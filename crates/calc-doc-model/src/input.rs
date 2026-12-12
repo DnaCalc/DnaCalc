@@ -97,6 +97,11 @@ pub struct FormulaText {
     storage: FormulaStorage,
     form: FormulaForm,
     explicit_form: bool,
+    /// The sheet names the formula's qualifiers spelled that the workbook did not hold when the
+    /// formula was entered (dc-s2nf4). Excel reads such a qualifier as another workbook's sheet,
+    /// so the reference stays #REF! when a sheet of that name is added later, and deleting such a
+    /// sheet leaves the text as typed; entering the formula again binds it. The text shows no mark.
+    unbound_sheets: Option<Arc<[String]>>,
 }
 
 #[derive(Clone, Debug)]
@@ -124,7 +129,35 @@ impl FormulaText {
             storage: FormulaStorage::Inline(text),
             form,
             explicit_form: true,
+            unbound_sheets: None,
         })
+    }
+
+    /// This formula with the text `text`, as a rewrite of its references leaves it (a copy, a
+    /// fill, a structural edit): the same form, and the same qualifiers unbound.
+    pub fn rewritten(&self, text: ExcelText) -> Result<Self, FormulaTextError> {
+        let mut formula = Self::with_form(text, self.form)?;
+        formula.explicit_form = self.explicit_form;
+        formula.unbound_sheets = self.unbound_sheets.clone();
+        Ok(formula)
+    }
+
+    /// The sheet names this formula's qualifiers spelled that the workbook did not hold when it
+    /// was entered; empty for most formulas.
+    pub fn unbound_sheets(&self) -> &[String] {
+        self.unbound_sheets.as_deref().unwrap_or(&[])
+    }
+
+    /// This formula with `names` added to its unbound sheet names (see [`Self::unbound_sheets`]).
+    pub fn with_unbound_sheets(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        let mut all: Vec<String> = self.unbound_sheets().to_vec();
+        for name in names {
+            if !all.iter().any(|held| held.to_lowercase() == name.to_lowercase()) {
+                all.push(name);
+            }
+        }
+        self.unbound_sheets = (!all.is_empty()).then(|| all.into());
+        self
     }
 
     pub fn member(block: Arc<FormulaBlock>, at: CellKey) -> Option<Self> {
@@ -136,6 +169,7 @@ impl FormulaText {
                 at,
                 text: Arc::new(OnceLock::new()),
             },
+            unbound_sheets: None,
         })
     }
     /// Whether an ingress selected a dialect. `new` retains the legacy API's context-free
@@ -193,11 +227,15 @@ impl FormulaText {
             storage: FormulaStorage::Inline(self.text().clone()),
             form: self.form,
             explicit_form: self.explicit_form,
+            unbound_sheets: self.unbound_sheets.clone(),
         }
     }
     /// Page reuse must keep representation changes, even when authored text is equal.
     pub(crate) fn same_storage(&self, other: &Self) -> bool {
-        if self.form != other.form || self.explicit_form != other.explicit_form {
+        if self.form != other.form
+            || self.explicit_form != other.explicit_form
+            || self.unbound_sheets() != other.unbound_sheets()
+        {
             return false;
         }
         match (&self.storage, &other.storage) {
@@ -217,7 +255,10 @@ impl FormulaText {
 
 impl PartialEq for FormulaText {
     fn eq(&self, other: &Self) -> bool {
-        self.form == other.form && (self.same_storage(other) || self.rendered() == other.rendered())
+        // An unbound qualifier makes another formula of the same text (dc-s2nf4).
+        self.form == other.form
+            && self.unbound_sheets() == other.unbound_sheets()
+            && (self.same_storage(other) || self.rendered() == other.rendered())
     }
 }
 impl Eq for FormulaText {}
@@ -225,6 +266,7 @@ impl Hash for FormulaText {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.form.hash(state);
         self.rendered().hash(state);
+        self.unbound_sheets().hash(state);
     }
 }
 

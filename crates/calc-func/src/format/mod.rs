@@ -2108,14 +2108,20 @@ fn fraction_layout(
                     } else {
                         numeric_denominator(whole.iter().filter_map(place))
                     }
-                } else if matches!(decimals[0], FractionToken::Placeholder(_))
-                    && !whole.iter().any(|token| matches!(token, FractionToken::Digit(_)))
-                {
-                    // Unless a literal digit stands before the point ("a0/4c5.0" is 5ths).
-                    DenominatorCalculation::Approximate(7)
                 } else {
+                    // After the point a literal digit is added at the weight 10^-k, k the
+                    // placeholders before it there, and the sum is truncated: ".42" is 6, "4.4"
+                    // 8, ".019" (1+9)/10 = 1, ".04" 0 (approximate), "1#9" 1, "5.0" 5.
                     let base = whole.iter().filter_map(place).fold(0u16, |n, digit| n.wrapping_mul(10).wrapping_add(u16::from(digit)));
-                    let sum = decimals.iter().filter_map(|token| place(token)).fold(base, |n, digit| n.wrapping_add(u16::from(digit)));
+                    let (mut tenths, mut scale) = (0u64, 0u32);
+                    for token in &decimals {
+                        match token {
+                            FractionToken::Digit(n) => tenths += u64::from(*n as u8 - b'0') * 10u64.pow(4u32.saturating_sub(scale)),
+                            _ => scale += 1,
+                        }
+                    }
+                    let added = u16::try_from(tenths / 10u64.pow(4)).unwrap_or(u16::MAX);
+                    let sum = base.wrapping_add(added);
                     let encoded = sum.wrapping_neg() as i16;
                     if encoded < 0 {
                         DenominatorCalculation::Fixed(u64::from(encoded.unsigned_abs()))
@@ -2288,11 +2294,32 @@ impl FractionLayout {
         };
         let mut tail = self.denominator_tail.iter().peekable();
         let mut later_field = false;
+        // After a later point the places write by runs of one kind: 0 a zero, # nothing, ? a
+        // space, except the first place of the second run, which writes 0; a literal digit ends a
+        // run (Excel 16.0.20625 en-ZA, lane fxc2's lab of "0/4a." and 1-3 of 0-9#?, 1,884 of
+        // 1,884 codes: "?#" writes " 0", "0#" "00", "##" nothing, "??" two spaces, "#1#" "10").
+        let mut after_point = false;
+        let mut run: (u32, Option<char>) = (0, None);
         while let Some(token) = tail.next() {
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
                 FractionToken::Percent => out.push('%'),
-                FractionToken::Digit(digit) => out.push(*digit),
+                FractionToken::Digit(digit) => {
+                    out.push(*digit);
+                    run.1 = None;
+                }
+                FractionToken::Placeholder(place) if after_point && !self.decimal_denominator => {
+                    let first = run.1 != Some(*place);
+                    if first {
+                        run = (run.0 + 1, Some(*place));
+                    }
+                    match place {
+                        '0' => out.push(shape('0')),
+                        _ if first && run.0 == 2 => out.push(shape('0')),
+                        '?' => out.push(' '),
+                        _ => {}
+                    }
+                }
                 FractionToken::Placeholder(first) => {
                     let mut places = vec![*first];
                     while let Some(FractionToken::Placeholder(place)) = tail.peek() {
@@ -2331,6 +2358,8 @@ impl FractionLayout {
                 FractionToken::Point => {
                     out.extend(remaining.by_ref().map(char::from).map(shape));
                     out.push_str(self.decimal);
+                    after_point = true;
+                    run = (0, None);
                 }
                 FractionToken::Group | FractionToken::Slash => unreachable!("parsed denominator field"),
             }
@@ -3508,6 +3537,15 @@ mod tests {
             (1234.567, "0/4a.04", "1234567/4000a.04"),
             (0.0, "51/1Z04X.42", "51/1Z04X.42"),
             (76.2766607595115, "a0/4c5.0", "a381/4c5.0"),
+            // dc-adg2j: places after a later point write by runs; the digits after that point
+            // weigh 10^-k after k placeholders.
+            (0.5, "0/4a.?#", "1/4a. 0"),
+            (0.5, "0/4a.0#", "1/4a.00"),
+            (0.5, "0/4a.##", "1/4a."),
+            (0.5, "0/4a.#1#", "1/4a.10"),
+            (1234.567, "0/4a.019", "1235/4a.019"),
+            (1234.567, "0/4a.1#9", "1235/4a.19"),
+            (1234.567, "0/4a.01", "1234567/4000a.01"),
             (1.1228855501101014e-07, "a0/4c5.0", "a0/4c5.0"),
             (f64::from_bits(0x4037_66c0_8e55_ae4c), ",.5/X2-a0Z", ",198445491.5/X2-a4Z"),
             (f64::from_bits(0xbf74_7ae1_47ae_147b), "1 ./Zc1X0.0", "-11./Zc1X00.0"),

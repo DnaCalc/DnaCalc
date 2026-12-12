@@ -435,6 +435,12 @@ fn beta_cdf_reports_absorbed_large_shape_error() {
         exact(call(name, args(0.01, 2.0_f64.powi(60), f64::from_bits(40.0_f64.to_bits() - 1))), 0.0);
         exact(call(name, args(0.0, 1e100, 25569.0)), 0.0);
         exact(call(name, args(1.0, 1e100, 25569.0)), 1.0);
+        // The shape sum is the x87 one, double rounded: just above half an ulp of the first shape
+        // the second still ties back to it (lane fxd1, fuzz seed 1212871, Excel 16.0.20625.20174).
+        let first = 5.070_602_400_912_917_6e30;
+        let z = 2.384_185_791_015_625e-7;
+        error(call(name, args(z, first, 2.0_f64.powi(49) + 0.125)), Num);
+        exact(call(name, args(z, first, 1.5 * 2.0_f64.powi(49))), 0.0);
     }
 }
 

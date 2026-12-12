@@ -430,14 +430,15 @@ pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
     if !(-308..=308).contains(&position) {
         return None;
     }
-    // Excel 20527 keeps the reciprocal of 10^15 in x87 precision for this
-    // measured 15-digit scale. Storing it as binary64 first or using a single
-    // correctly rounded decimal conversion changes answers near midpoints.
-    if trimmed.len() == 15 && scale == -15 {
-        let coefficient: u64 = trimmed.parse().ok()?;
-        return Some(crate::ported::excel_numeric::decimal_scale_15(coefficient as f64));
-    }
-    let n: f64 = format!("{kept}e{}", scale + dropped).parse().ok()?;
+    // Excel scales the (at most 15) kept digits in the x87 registers with its table of powers of
+    // ten, one hexadecimal digit of the exponent at a time, each product at precision 64, and
+    // stores once; a single correctly rounded conversion differs near midpoints (Excel 20527: 15
+    // digits at 10^-15; Excel 16.0.20625.20206, lane fxo4 2026-12-12: VALUE of 4,247 texts at
+    // scales -330 to 300, all as here, among them VALUE("4022800.8089836") = 4022800.8089835998
+    // and VALUE("2.5876317516494E-172") one unit above the nearest, dc-f58jt).
+    let coefficient: u64 = kept.parse().ok()?;
+    let scale = scale + dropped;
+    let n = crate::ported::excel_numeric::excel_x87_decimal_scale(coefficient as f64, scale as i32);
     Some(if n.is_subnormal() { 0.0 } else { n })
 }
 

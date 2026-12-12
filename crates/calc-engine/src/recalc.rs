@@ -3492,7 +3492,10 @@ fn bind<'a>(
     };
     let name_trace = RefCell::new(Vec::new());
     let spelling = (at.sheet(), form, source);
-    let binding = match repeated_sources.get(&spelling) {
+    // A formula with a qualifier unbound at entry compiles against its own view of the sheets,
+    // so it shares no plan with another formula of the same text (dc-s2nf4).
+    let unbound = !text.unbound_sheets().is_empty();
+    let binding = match repeated_sources.get(&spelling).filter(|_| !unbound) {
         Some(plan) => Binding::Placed(instantiate(plan, anchor), role),
         None => {
             let mut position_independent = false;
@@ -3515,6 +3518,7 @@ fn bind<'a>(
                         });
                     let prior = key
                         .as_ref()
+                        .filter(|_| !unbound)
                         .and_then(|key| state.templates.get(key))
                         .filter(|plan| {
                             crate::contract::name_bindings_valid(inputs, plan.name_bindings())
@@ -3529,7 +3533,7 @@ fn bind<'a>(
                             &parse_formula(&chars.iter().collect::<String>()),
                             ReferenceNotation::A1,
                             source_anchor,
-                            &SnapshotCatalog::traced(inputs, &name_trace),
+                            &SnapshotCatalog::traced(inputs, &name_trace).for_formula(text),
                             form,
                             &state.callables,
                         ),
@@ -3537,13 +3541,13 @@ fn bind<'a>(
                             &parse_formula(&chars.iter().collect::<String>()),
                             ReferenceNotation::A1,
                             source_anchor,
-                            &SnapshotCatalog::traced(inputs, &name_trace),
+                            &SnapshotCatalog::traced(inputs, &name_trace).for_formula(text),
                             &mut state.plans,
                             form,
                             &state.callables,
                         )
                         .inspect(|plan| {
-                            if let Some(key) = key {
+                            if let Some(key) = key.filter(|_| !unbound) {
                                 state.templates.insert(key, Arc::clone(plan));
                             }
                         }),
@@ -3552,7 +3556,7 @@ fn bind<'a>(
                         Ok(plan) => {
                             // Inputs and callable bindings are fixed for this whole binding batch.
                             // Bound this fast lookup even if every formula has a different source.
-                            if position_independent && repeated_sources.len() < 4096 {
+                            if position_independent && !unbound && repeated_sources.len() < 4096 {
                                 repeated_sources.insert(spelling, Arc::clone(&plan));
                             }
                             Binding::Placed(instantiate(&plan, anchor), role)

@@ -3869,44 +3869,19 @@ impl Server {
                 extend,
                 page_height,
             } => {
+                use dna_calc_model::selection::{NavContext, NavRefusal, Navigation};
                 let session = self.book.session();
-        let selection = session.selection();
+                let selection = session.selection();
                 let at = selection.active.ok_or("no active cell")?;
-                if matches!(
-                    nav,
-                    dna_calc_model::selection::Navigation::Column
-                        | dna_calc_model::selection::Navigation::Row
-                ) && selection.areas.len() > 1
-                {
-                    return Ok(self.done(false,Some("Axis expansion for disjoint selections is not modelled; select one rectangle".to_owned()),0.0));
-                }
-                let merges = self.book.host().merged_areas(at.sheet());
-                let active_merge = merges.iter().copied().find(|a| a.contains(at));
-                if extend
-                    && active_merge.is_none()
-                    && selection.areas.first().is_some_and(|area| {
-                        (at.row() != area.first().row() && at.row() != area.last().row())
-                            || (at.column() != area.first().column()
-                                && at.column() != area.last().column())
-                    })
-                {
-                    return Ok(self.done(false,Some("Range extension from an interior active cell awaits Excel measurement; select an anchor corner first".to_owned()),0.0));
-                }
                 let host = self.book.host();
-                if matches!(
-                    nav,
-                    dna_calc_model::selection::Navigation::All
-                        | dna_calc_model::selection::Navigation::Column
-                        | dna_calc_model::selection::Navigation::Row
-                ) && host
-                    .model()
-                    .definitions()
-                    .tables()
-                    .iter()
-                    .any(|table| table.area.contains(at))
-                {
-                    return Ok(self.done(false,Some("Table selection stages are not modelled; use the name box to select an explicit range".to_owned()),0.0));
-                }
+                let merges = host.merged_areas(at.sheet());
+                let in_table = matches!(nav, Navigation::All | Navigation::Column | Navigation::Row)
+                    && host
+                        .model()
+                        .definitions()
+                        .tables()
+                        .iter()
+                        .any(|table| table.area.contains(at));
                 let occupied = if matches!(
                     nav,
                     dna_calc_model::selection::Navigation::Edge(_)
@@ -3948,155 +3923,27 @@ impl Server {
                         });
                     }
                 }
-                let metrics = dna_calc_model::geometry::sheet_metrics(
+                let metrics = dna_calc_model::geometry::navigation_metrics(
                     host.sheet_geometry(at.sheet())
                         .as_ref()
                         .map(wire::geometry_of)
                         .as_ref(),
                 );
-                let mut selection = selection.clone();
-                let mut nav = nav;
-                if !extend && let Some(merged) = merges.iter().copied().find(|a| a.contains(at)) {
-                    use dna_calc_model::selection::{NavAction, Navigation};
-                    if let Navigation::Walk {
-                        horizontal,
-                        reverse,
-                    } = nav
-                        && selection.areas.as_slice() == [merged]
-                    {
-                        nav = Navigation::Step(match (horizontal, reverse) {
-                            (true, false) => NavAction::Right,
-                            (true, true) => NavAction::Left,
-                            (false, false) => NavAction::Down,
-                            (false, true) => NavAction::Up,
-                        });
-                    }
-                    let edge = match nav {
-                        Navigation::Step(NavAction::Down | NavAction::CommitDown) => {
-                            Some((merged.last().row(), merged.first().column()))
-                        }
-                        Navigation::Step(
-                            NavAction::Right | NavAction::NextColumn | NavAction::CommitRight,
-                        ) => Some((merged.first().row(), merged.last().column())),
-                        Navigation::Step(
-                            NavAction::Up | NavAction::Left | NavAction::PrevColumn,
-                        ) => Some((merged.first().row(), merged.first().column())),
-                        _ => None,
-                    };
-                    if let Some((row, col)) = edge {
-                        selection.active =
-                            Some(CellKey::new(at.sheet(), row, col).expect("merge edge"));
-                    }
-                }
-                let mut next = if extend
-                    && active_merge.is_some()
-                    && !matches!(
-                        nav,
-                        dna_calc_model::selection::Navigation::Row
-                            | dna_calc_model::selection::Navigation::Column
-                            | dna_calc_model::selection::Navigation::All
-                    ) {
-                    dna_calc_model::selection::extend_merged(
-                        &selection,
-                        active_merge.unwrap(),
-                        nav,
-                        &metrics,
-                        f64::from(page_height),
-                        &occupied,
-                        used,
-                    )
-                } else {
-                    dna_calc_model::selection::navigate(
-                        &selection,
-                        nav,
-                        extend,
-                        &metrics,
-                        f64::from(page_height),
-                        &occupied,
-                        used,
-                    )
+                let cx = NavContext {
+                    merges: &merges,
+                    metrics: &metrics,
+                    page_span: f64::from(page_height),
+                    occupied: &occupied,
+                    used,
+                    in_table,
                 };
-                // Walk visits each merged identity once within a larger selected rectangle.
-                // Jump to the covered run's edge instead of snapping back to its anchor.
-                if !extend
-                    && let dna_calc_model::selection::Navigation::Walk {
-                        horizontal,
-                        reverse,
-                    } = nav
-                {
-                    let mut visited = std::collections::BTreeSet::new();
-                    while let Some(target) = next.active {
-                        let Some(merge) = merges
-                            .iter()
-                            .find(|a| a.contains(target) && a.first() != target)
-                        else {
-                            break;
-                        };
-                        if !visited.insert(target) {
-                            return Err("Merged selection navigation did not advance".into());
-                        }
-                        let area = next
-                            .areas
-                            .iter()
-                            .find(|a| a.contains(target))
-                            .copied()
-                            .unwrap_or_else(|| GridArea::cell(target));
-                        let full_line = if horizontal {
-                            area.first().column() == merge.first().column()
-                                && area.last().column() == merge.last().column()
-                        } else {
-                            area.first().row() == merge.first().row()
-                                && area.last().row() == merge.last().row()
-                        };
-                        if reverse
-                            && (full_line
-                                || if horizontal {
-                                    target.row() == merge.first().row()
-                                } else {
-                                    target.column() == merge.first().column()
-                                })
-                        {
-                            next.active = Some(merge.first());
-                            break;
-                        }
-                        let edge = if full_line {
-                            merge.last()
-                        } else if horizontal {
-                            CellKey::new(
-                                target.sheet(),
-                                target.row(),
-                                if reverse {
-                                    merge.first().column()
-                                } else {
-                                    merge.last().column()
-                                },
-                            )
-                            .expect("merged walk column")
-                        } else {
-                            CellKey::new(
-                                target.sheet(),
-                                if reverse {
-                                    merge.first().row()
-                                } else {
-                                    merge.last().row()
-                                },
-                                target.column(),
-                            )
-                            .expect("merged walk row")
-                        };
-                        next.active = Some(edge);
-                        next = dna_calc_model::selection::navigate(
-                            &next,
-                            nav,
-                            false,
-                            &metrics,
-                            f64::from(page_height),
-                            &occupied,
-                            used,
-                        );
+                match dna_calc_model::selection::resolve_navigation(&selection, nav, extend, &cx) {
+                    Ok(next) => SkinIntent::Select(next),
+                    Err(NavRefusal::Declined(message)) => {
+                        return Ok(self.done(false, Some(message.to_owned()), 0.0));
                     }
+                    Err(NavRefusal::Failed(message)) => return Err(message.into()),
                 }
-                SkinIntent::Select(next)
             }
             Intent::EnterCell { at, text } => SkinIntent::EnterCell {
                 at: cell(at)?,
@@ -4205,36 +4052,7 @@ impl Server {
         let intent = if let SkinIntent::Select(mut selection) = intent {
             if let Some(at) = selection.active {
                 let merges = self.book.host().merged_areas(at.sheet());
-                if let Some(merged) = merges.iter().find(|a| a.contains(at)) {
-                    selection.active = Some(merged.first());
-                }
-                for area in &mut selection.areas {
-                    loop {
-                        let before = *area;
-                        for merge in &merges {
-                            if area.intersection(*merge).is_some() {
-                                *area = GridArea::new(
-                                    CellKey::new(
-                                        area.sheet(),
-                                        area.first().row().min(merge.first().row()),
-                                        area.first().column().min(merge.first().column()),
-                                    )
-                                    .expect("merge start"),
-                                    CellKey::new(
-                                        area.sheet(),
-                                        area.last().row().max(merge.last().row()),
-                                        area.last().column().max(merge.last().column()),
-                                    )
-                                    .expect("merge end"),
-                                )
-                                .expect("one sheet");
-                            }
-                        }
-                        if *area == before {
-                            break;
-                        }
-                    }
-                }
+                dna_calc_model::selection::snap_to_merges(&mut selection, &merges);
             }
             SkinIntent::Select(selection)
         } else {

@@ -6659,6 +6659,16 @@ fn sheet_probes__criteria_logical_text() {
     sheet_probes::criteria_logical_text();
 }
 
+/// Native-only: none; the replies are embedded. dc-j9k.539, dc-f58jt: NUMBERVALUE ignores only ASCII
+/// spaces, tabs, line feeds and carriage returns, takes another space as a separator only, and
+/// moves its default group to the decimal when the decimal is a space; the decimal reader scales
+/// its digits in the x87 registers (1,305 probes, those still open pinned).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__numbervalue_reading() {
+    sheet_probes::numbervalue_reading();
+}
+
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]

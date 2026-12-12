@@ -557,6 +557,26 @@ fn stage_slice<T>(
         base,
         operations: edits.iter().map(CellEdit::to_operation).collect(),
     };
+    // A formula set into a cell (typed, pasted, filled or written by a macro) whose qualifier
+    // names a sheet the workbook does not hold keeps that qualifier unbound: Excel reads it as
+    // another workbook's sheet, so a sheet of that name added later does not bind it (dc-s2nf4).
+    for operation in &mut batch.operations {
+        let (at, formula) = match operation {
+            WorkbookOp::SetCell {
+                at,
+                input: CellInput::Formula(formula),
+            } => (*at, formula),
+            WorkbookOp::SetArray {
+                array,
+                input: CellInput::Formula(formula),
+            } => (array.area().first(), formula),
+            _ => continue,
+        };
+        let names = calc_engine::unbound_sheet_names(&host.model, at, formula);
+        if !names.is_empty() {
+            *formula = formula.clone().with_unbound_sheets(names);
+        }
+    }
     if host.precision_as_displayed() {
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {

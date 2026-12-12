@@ -93,11 +93,13 @@ impl FormulaRewriter for ReferenceRewriter {
         change: &StructuralChange,
     ) -> Option<FormulaText> {
         let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
+        // A qualifier unbound at entry names no sheet of this workbook: deleting a sheet of that
+        // name leaves it as typed (dc-s2nf4).
         let rewritten = transform_formula(
             &text,
             at,
             &fml_edit(root, change),
-            &SnapshotCatalog::new(root),
+            &SnapshotCatalog::new(root).for_formula(formula),
         );
         // A structural edit may split one group's reference occurrences differently. The
         // first slice materializes it before moving any member, even for constant formulas.
@@ -106,11 +108,9 @@ impl FormulaRewriter for ReferenceRewriter {
             None if formula.block().is_some() => text,
             None => return None,
         };
-        FormulaText::with_form(
-            ExcelText::from_utf16_code_units(rewritten.encode_utf16().collect()),
-            formula.form(),
-        )
-        .ok()
+        formula
+            .rewritten(ExcelText::from_utf16_code_units(rewritten.encode_utf16().collect()))
+            .ok()
     }
 
     fn name(
@@ -179,7 +179,7 @@ pub fn relocate_formula(
     to: CellKey,
 ) -> Option<FormulaText> {
     let text = String::from_utf16(formula.text().utf16_code_units()).ok()?;
-    let catalog = SnapshotCatalog::new(root);
+    let catalog = SnapshotCatalog::new(root).for_formula(formula);
     let relative = convert_notation(
         &text,
         from,
@@ -194,11 +194,10 @@ pub fn relocate_formula(
         ReferenceNotation::A1,
         &catalog,
     )?;
-    FormulaText::with_form(
-        ExcelText::from_utf16_code_units(placed.encode_utf16().collect()),
-        formula.form(),
-    )
-    .ok()
+    // A copy keeps the source's unbound qualifiers (dc-s2nf4).
+    formula
+        .rewritten(ExcelText::from_utf16_code_units(placed.encode_utf16().collect()))
+        .ok()
 }
 
 /// CalcFml's move of the cells of `area` so that its top-left cell is `to`, with the two sheets'
@@ -234,13 +233,11 @@ pub fn move_references(
         &text,
         at,
         &move_edit(root, area, to)?,
-        &SnapshotCatalog::new(root),
+        &SnapshotCatalog::new(root).for_formula(formula),
     )?;
-    FormulaText::with_form(
-        ExcelText::from_utf16_code_units(moved.encode_utf16().collect()),
-        formula.form(),
-    )
-    .ok()
+    formula
+        .rewritten(ExcelText::from_utf16_code_units(moved.encode_utf16().collect()))
+        .ok()
 }
 
 /// The formula a move of the cells of `area` to `to` leaves the defined name of `scope` with,
