@@ -382,7 +382,8 @@ fn empty_and_invalid_regex_patterns() {
         error(call("REGEXREPLACE", vec![t("abc"), t(pattern), t("X")]), Value);
     }
     assert_eq!(call("REGEXTEST", vec![t("aaa"), t("a*")]).unwrap().as_logical(), Some(true));
-    refused(call("REGEXTEST", vec![t("aaa"), t("a??")]));
+    // A lazy optional reads (dc-zmk.12): it matches the empty string.
+    assert_eq!(call("REGEXTEST", vec![t("aaa"), t("a??")]).unwrap().as_logical(), Some(true));
 }
 
 /// Excel 20527 empty-pattern replacement positions at CRLF, UTF-16 and leading LF boundaries.
@@ -1648,7 +1649,8 @@ fn delimited_split_regex_and_conversions() {
         c(&e, "REGEXREPLACE", vec![t("ab12"), t("[0-9]"), t("x")]),
         "abxx",
     );
-    refused(c(&e, "REGEXTEST", vec![t("ab"), t("(a|b)")]));
+    // Alternation reads (dc-zmk.12).
+    assert_eq!(c(&e, "REGEXTEST", vec![t("ab"), t("(a|b)")]).unwrap().as_logical(), Some(true));
     text(c(&e, "VALUETOTEXT", vec![t("a\"b"), n(1.0)]), "\"a\"\"b\"");
     text(
         c(
