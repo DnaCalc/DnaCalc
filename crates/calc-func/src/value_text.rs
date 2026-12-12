@@ -200,6 +200,9 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
                 text.push(char::from_u32(u32::from('0') + u32::from(c) - zero).unwrap());
             }
             Ok('\u{ff10}'..='\u{ff19}') if measured_digits => return Err(Unread::Rejected),
+            // Excel 16.0.20625 (lane fxo4, Touchstone 2026-12-12): these spaces are in no number,
+            // date or time form ("12" & c & "34" and c & "12" are #VALUE!).
+            Ok('\u{0085}' | '\u{1680}' | '\u{2028}' | '\u{205f}') if measured_digits => beyond = true,
             // A digit of another script, a space other than ASCII's, or a profile whose
             // separators or currency lie beyond ASCII: what Excel reads is not modelled.
             Ok(c) if c.is_numeric() || c.is_whitespace() || !ascii_profile => {
@@ -493,9 +496,15 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
             while at < bytes.len() && bytes[at].is_ascii_digit() {
                 at += 1;
             }
-            let run = &text[start..at];
+            let mut run = &text[start..at];
             if run.len() > 9 {
-                return Err(Unread::Rejected);
+                // After a point the digits are a fraction rounded to milliseconds, so the ninth
+                // and later ones cannot change it (Excel 16.0.20625, dc-sw4x8: " 3 jan
+                // 12:00.1234567890" and ".123456789012345" are 0:12:00.123).
+                if out.last() != Some(&Token::Sep('.')) {
+                    return Err(Unread::Rejected);
+                }
+                run = &run[..9];
             }
             out.push(Token::Number(run.parse().expect("digits"), run.len()));
         } else if b.is_ascii_alphabetic() {
@@ -886,11 +895,9 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                             consumed_date_field = true;
                             at += 3;
                         }
-                    } else if from == 0
-                        && let [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] =
-                            &tokens[at..]
-                    {
-                        // "1:2:3 .5" is 3723.5 s (dc-5q9br).
+                    } else if let [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] = &tokens[at..] {
+                        // "1:2:3 .5" is 3723.5 s (dc-5q9br), after a date too (dc-sw4x8: " 3 jan
+                        // 12:00:30 .5" is 12:00:30.5).
                         separated_fraction = milliseconds(*f, *len);
                         fractioned = true;
                         at += 3;
@@ -916,8 +923,11 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                     [Token::Sep('.'), Token::Sep(' '), Token::Number(f, len), ..] if from == 0 => {
                         Some((*f, *len, 3, true))
                     }
-                    [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] if from == 0 => {
-                        Some((*f, *len, 3, false))
+                    // After a date too, with a blank after the point as well (Excel 16.0.20625,
+                    // dc-sw4x8: " 3 jan 12:00 .5" and " 3 jan 12:00 . 5" are 0:12:00.5).
+                    [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] => Some((*f, *len, 3, false)),
+                    [Token::Sep(' '), Token::Sep('.'), Token::Sep(' '), Token::Number(f, len), ..] if from > 0 => {
+                        Some((*f, *len, 4, false))
                     }
                     _ => None,
                 };
@@ -1027,6 +1037,17 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     // them, another character ("12 am _", "12 am +") or a digit after ("12:30-1") are #VALUE!,
     // and after a fraction so is the dot.
     if !fractioned {
+        let rest = &tokens[at.min(tokens.len())..];
+        // After a date, a number after hours and minutes is ignored (Excel 16.0.20625,
+        // dc-sw4x8: " 3 jan 12:00-5", " 3 jan 12:00/5" and " 3 jan 12:00 5" are 3 Jan 12:00).
+        if from > 0
+            && colon
+            && !marked
+            && at == from + 3
+            && matches!(rest, [Token::Sep('-' | '/' | ' '), Token::Number(..)])
+        {
+            at = tokens.len();
+        }
         let rest = &tokens[at.min(tokens.len())..];
         let blank = Token::Sep(' ');
         let mut end = usize::from(rest.first() == Some(&blank));
@@ -1177,6 +1198,12 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                     if context.profile.short_date_order != DateComponentOrder::Ymd {
                         return Err(Unread::NotModelled);
                     }
+                    // A second number of three or more digits, leading zeros included, is no
+                    // month or day (Excel 16.0.20625, lane fxo4: "33-010", "1-003", "1/010" are
+                    // #VALUE!; "1-03", "2024-12" read).
+                    if b.1 > 2 {
+                        return Err(Unread::Rejected);
+                    }
                     // Month and day, or day and month, of the clock's year (2024, a leap year,
                     // stands in to test them when there is no clock); else year and month.
                     let year = this_year(context);
@@ -1214,6 +1241,9 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
             }
             let nums: Vec<(i64, usize)> = elements.iter().filter_map(|t| number(t)).collect();
             match (*at, nums.as_slice()) {
+                // A day of three or more digits is no day (Excel 16.0.20625, dc-sw4x8: " 003 jan
+                // 12:00.5" is #VALUE!).
+                (1, [d, ..]) if d.1 > 2 => Err(Unread::Rejected),
                 // day month year
                 (1, [d, y]) if elements.len() == 3 => serial_1900(year_field(y.0, y.1)?, month, d.0),
                 // day month
@@ -1336,6 +1366,36 @@ mod tests {
     }
 
     const V: Result<f64, Unread> = Err(Unread::Rejected);
+
+    /// Excel 16.0.20625 through Touchstone (lane fxo4's replies and the dc-sw4x8 sheet probes,
+    /// 2026-12-12): four Unicode spaces are in no number form; a two-number date's second number
+    /// of three or more digits, and a day of three or more digits, are #VALUE!; a fraction's
+    /// tenth and later digits, a number after hours and minutes after a date, and a point after
+    /// a blank read.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn value_reader_rows_of_dc_sw4x8() {
+        for text in [
+            "12\u{85}34", "12\u{1680}34", "12\u{2028}34", "\u{205f}12", "33-010", "1-010", "2024-010", "33/010",
+            "1-003", "33-0010", "1/010", "003 jan 12:00.5",
+        ] {
+            assert_eq!(host(text), V, "{text:?}");
+        }
+        for (text, bits) in [
+            ("3 jan 12:00.1234567890", 0x40e6_7920_4447_4090_u64),
+            ("3 jan 12:00.123456789012345", 0x40e6_7920_4447_4090),
+            ("3 jan 12:00.9999999999", 0x40e6_7920_445c_8a0d),
+            ("3 jan 12:00-5", 0x40e6_7930_0000_0000),
+            ("3 jan 12:00 5", 0x40e6_7930_0000_0000),
+            ("3 jan 12:00 .5", 0x40e6_7920_4450_6729),
+            ("3 jan 12:00 . 5", 0x40e6_7920_4450_6729),
+            ("3 jan 12:00:30 .5", 0x40e6_7930_02e4_5067),
+            ("2024-12", 0x40e6_4760_0000_0000),
+        ] {
+            let value = f64::from_bits(bits);
+            assert_eq!(host(text).map(f64::to_bits), Ok(value.to_bits()), "{text:?}");
+        }
+    }
 
     /// Every row is Excel's VALUE of the text on this machine (16.0.20430, en-ZA), read ad hoc.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
