@@ -995,16 +995,20 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
     // (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xc042c27b05bf1a0b).
     assert_error(&format!("=NORM.S.INV({PU})"), WorksheetErrorCode::Num);
     assert_bits(&format!("=NORM.S.INV({PX})"), 0xc042_c27b_05bf_1a0b);
-    // T.INV of a positive subnormal is still refused (dc-0nrwp).
+    // T.INV takes 2p without the two-tailed halving flush: the least subnormal is zero to the test,
+    // the largest inverts (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xdfd6a09e667f3cd4).
+    assert_error(&format!("=T.INV({PU},2)"), WorksheetErrorCode::Num);
+    assert_bits(&format!("=T.INV({PX},2)"), 0xdfd6_a09e_667f_3cd4);
+    // BESSELJ of a computed subnormal x is still refused (dc-0nrwp).
     for x in [PU, PX] {
         assert!(
             matches!(
-                eval_formula(&format!("=T.INV({x},2)")),
+                eval_formula(&format!("=BESSELJ({x},2)")),
                 Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
                     argument: Some(0), ..
                 }))
             ),
-            "T.INV({x},2) must refuse the probability"
+            "BESSELJ({x},2) must refuse x"
         );
     }
 }

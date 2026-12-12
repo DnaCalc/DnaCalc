@@ -4353,10 +4353,10 @@ fn dc_ibp2__error_fallback() {
 
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
-    // T.INV still refuses a computed subnormal probability (dc-0nrwp).
+    // BESSELJ still refuses a computed subnormal x (dc-0nrwp).
     let unmodelled_probability = catalogue()
-        .resolve_surface(Notation::Call, "T.INV")
-        .expect("T.INV")
+        .resolve_surface(Notation::Call, "BESSELJ")
+        .expect("BESSELJ")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4400,7 +4400,7 @@ fn dc_ibp2__error_fallback() {
         (retained.outcome, retained.reads),
         (Ok(CalcValue::number(f64::from_bits(1))), vec![])
     );
-    let refused = book.evaluate("=IFERROR(T.INV(EXP(-745),2),A1)", at);
+    let refused = book.evaluate("=IFERROR(BESSELJ(EXP(-745),2),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
@@ -4416,7 +4416,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Call T.INV", "Call IFERROR"]
+        ["Prefix -", "Call EXP", "Call BESSELJ", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA

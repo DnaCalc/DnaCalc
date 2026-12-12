@@ -937,7 +937,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
         ("SLN", &[(2, Any)]),
         ("SYD", &[(3, Positive)]),
-        ("T.INV", &[(0, Positive)]),
     ]
 };
 

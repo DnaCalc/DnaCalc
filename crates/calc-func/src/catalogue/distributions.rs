@@ -249,21 +249,13 @@ ported_shared_family! {
         let x = num(s, a, 0)?;
         let alpha = num_with_subnormal(s, a, 1)?;
         let beta = num_with_subnormal(s, a, 2)?;
-        let cumulative = flag(s, a, 3)?;
-        if bg::gamma_dist_subnormal_quotient_unmodelled(x, beta, cumulative) {
-            return Err(s.not_modelled(Some(0)));
-        }
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
     }
     55 gammadist |s, a, sv| {
         let x = num(s, a, 0)?;
         let alpha = num_with_subnormal(s, a, 1)?;
         let beta = num_with_subnormal(s, a, 2)?;
-        let cumulative = flag(s, a, 3)?;
-        if bg::gamma_dist_subnormal_quotient_unmodelled(x, beta, cumulative) {
-            return Err(s.not_modelled(Some(0)));
-        }
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
     }
     56 gamma_inv |s, a, sv| {
         let p = num(s, a, 0)?;

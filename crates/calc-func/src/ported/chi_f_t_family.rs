@@ -636,6 +636,16 @@ pub fn t_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksheet
     if probability == 0.5 {
         return Ok(0.0);
     }
+    // A computed subnormal probability (Excel 16.0.20625.20174, dc-0nrwp): below 2^-1026 it is zero
+    // to the test; from there the two-tailed inverse takes 2p without the halving flush, #NUM! where
+    // 2p is itself subnormal and, at one degree of freedom, #DIV/0! where the stored pi p is.
+    if probability.is_subnormal() && !crate::catalogue::excel_hi16_zero(probability) {
+        if v != 1.0 && (2.0 * probability).is_subnormal() {
+            return Err(WorksheetErrorCode::Num);
+        }
+        return Ok(-t_inv_2t_core(2.0 * probability, v)?);
+    }
+    let probability = if crate::catalogue::excel_hi16_zero(probability) { 0.0 } else { probability };
     // Excel 20527: 524/524 signed one/two-tail pairs. Form the lower
     // probability directly, so tiny p is never lost in 1 - (1 - p).
     if probability < 0.5 {
@@ -653,6 +663,11 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
     if probability.is_finite() && (probability / 2.0).abs() < f64::MIN_POSITIVE {
         return Err(if v == 1.0 { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
     }
+    t_inv_2t_core(probability, v)
+}
+
+/// T.INV.2T after its halving flush, at `v` whole degrees of freedom.
+fn t_inv_2t_core(probability: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
     if !probability.is_finite() || probability < 0.0 || probability >= 2.0 {
         return Err(WorksheetErrorCode::Num);
     }
@@ -678,6 +693,11 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
         // is exact in the exponent, so this matches both adjacent double-rounding controls and
         // 0x001fffffffffffff bit-for-bit (0x7fb45f306dc9c883, dc-shqi1).
         let arg = crate::ported::excel_numeric::excel_x87_mul(std::f64::consts::PI, p / 2.0);
+        // A subnormal stored angle (T.INV of a subnormal p) leaves a subnormal tangent, zero to the
+        // reciprocal's division (dc-0nrwp).
+        if arg.is_subnormal() {
+            return Err(WorksheetErrorCode::Div0);
+        }
         return Ok(sign * crate::ported::excel_numeric::excel_x87_recip(crate::ported::tan::tan_kernel(arg)));
     }
     if p == 0.0 {

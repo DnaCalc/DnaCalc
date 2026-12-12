@@ -22,8 +22,8 @@
 //!   Excel's deadline and is not held; GAMMA, TIME and SERIESSUM were asked again alone).
 //! - `subnormal_distributions.json` (dc-0nrwp; 1,046 probes, the same Excel, 2026-12-12): the
 //!   distribution and statistics functions at computed subnormal arguments on both sides of
-//!   2^-1026 (lane fxd1); the T.INV and GAMMA.DIST probes still refused are in
-//!   `subnormal_distributions.known.tsv`.
+//!   2^-1026 (lane fxd1). Its probes write k as a literal, which Excel reads to 15 significant
+//!   digits (as the compiler does), so a 16-digit k lands a few units below k * 2^-1074.
 //! - `regression_edges.json` (dc-j9k.656, dc-j9k.423, dc-qajso; 276 probes, the same Excel,
 //!   2026-12-12): LINEST and TREND over two and three values with one near DBL_MAX, 2^1023 or
 //!   0.9 DBL_MAX, and the beads' representative rows with SLOPE, INTERCEPT and LINEST's statistics.

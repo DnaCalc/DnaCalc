@@ -532,20 +532,6 @@ fn validate_gamma_shape(alpha: f64, beta: f64) -> Result<(), WorksheetErrorCode>
     Ok(())
 }
 
-/// Whether GAMMA.DIST's cumulative at a positive subnormal `x` is unmodelled. Up to 1.5 * 2^-1025
-/// Excel's `x / beta` is the x87 quotient (0x0002000000000001 and 0x0003000000000000 exact, and
-/// every lower probe); from 2^-1024 - 2^-1074 to the largest subnormal it is about 2^-48 relative
-/// below it at scales 1e-10, 0.001 and 1e-200 (Excel 16.0.20625.20174, dc-0nrwp:
-/// GAMMA.DIST(2^-1024, 1, 1e-10, TRUE) is 19 units below, half as many relative units at shape
-/// 0.5); normal x is exact. Where the quotient flushes to zero the answer is 0, as the kernel's.
-pub(crate) fn gamma_dist_subnormal_quotient_unmodelled(x: f64, beta: f64, cumulative: bool) -> bool {
-    cumulative
-        && x.is_subnormal()
-        && x.to_bits() > 0x0003_0000_0000_0000
-        && beta.is_normal()
-        && flush_subnormal(crate::ported::excel_numeric::excel_x87_div(x, beta)) != 0.0
-}
-
 pub fn gamma_dist_kernel(
     x: f64,
     alpha: f64,

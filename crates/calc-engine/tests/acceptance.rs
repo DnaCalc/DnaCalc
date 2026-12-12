@@ -2138,8 +2138,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(1, 1), formula("Data!A1*Data!A2")),
             set(c(2, 1), formula("A1+Data!A1")),
             set(c(3, 1), formula("IF(A2>10,\"big\",\"small\")")),
-            // T.INV still refuses a computed subnormal probability (dc-0nrwp).
-            set(c(4, 1), formula("_xlfn.T.INV(EXP(-745),2)")),
+            // BESSELJ still refuses a computed subnormal x (dc-0nrwp).
+            set(c(4, 1), formula("BESSELJ(EXP(-745),2)")),
             set(c(5, 1), formula("A4+1")),
             // A reference to another workbook (L3 binds 3-D references, which this row held
             // before; external references stay refused).
@@ -2147,11 +2147,11 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(7, 1), unpaired),
             set(c(8, 1), formula("0.1+0.2-0.3")),
             // A formula that reads Data!A1 and Data!A2 and is refused when it runs: Calc!A4's
-            // refusal of a subnormal probability. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
+            // refusal of a subnormal x. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
             // before, is one Excel refuses to enter, since COUNTIFS's range takes only a reference
             // (dc-mx3x); XLOOKUP's lookup array and CHISQ.TEST's ranges, before that, were measured
             // by L3 and dc-10y and lift.)
-            set(c(9, 1), formula("Data!A1*Data!A2*0+_xlfn.T.INV(EXP(-745),2)")),
+            set(c(9, 1), formula("Data!A1*Data!A2*0+BESSELJ(EXP(-745),2)")),
             set(c(1, 3), formula("A2*2")),
         ],
     );
@@ -2172,8 +2172,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
         c(9, 1),
     ];
 
-    // Excel 16.0.20625.20174 gives #NUM! for T.INV of the computed subnormal 2^-1074 at 2 degrees
-    // of freedom (dc-0nrwp, na5 sweep1 and lane fxd1's sheet cases). A matching file cache still cannot count as a calculation.
+    // Excel 16.0.20625.20142 gives #NUM! for BESSELJ of the computed subnormal 2^-1074 at order 2
+    // (dc-0nrwp, na5 sweep1). A matching file cache still cannot count as a calculation.
     // Calc!A5's addition propagates the same error.
     let part = Arc::new(SourcePart::new(
         "xl/worksheets/sheet2.xml".to_owned(),
