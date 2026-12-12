@@ -396,10 +396,12 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let mut negative_places = places.is_sign_negative();
     // Excel 20527 en-ZA (dc-7ofm locale answers): from -2147483647 places down, a negative
     // value whose 15-digit magnitude is below 0.01 keeps its minus ("-R0"); a larger one, as
-    // for any other negative places, shows "R0".
+    // for any other negative places, shows "R0". A 15-digit magnitude below the least normal
+    // number is zero, which has no minus (Excel 16.0.20625, dc-0ufsf: -DBL_MIN, whose 15 digits
+    // 2.22507385850720e-308 are subnormal, is "R0").
     if places <= -2_147_483_647.0 && number < 0.0 {
         let fifteen: f64 = format!("{:.14e}", number.abs()).parse().unwrap_or(0.0);
-        negative_places = fifteen >= 0.01;
+        negative_places = fifteen >= 0.01 || fifteen < f64::MIN_POSITIVE;
     }
     let places = checked_places(places)?;
     let (_, profile) = profile(site)?;
