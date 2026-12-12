@@ -353,6 +353,10 @@ pub(super) fn matrix_edges() {
     check(include_bytes!("../fixtures/sheet_probes/matrix_edges.json"), 42, &[]);
 }
 
+pub(super) fn regex_syntax() {
+    check(include_bytes!("../fixtures/sheet_probes/regex_syntax.json"), 60, &[]);
+}
+
 pub(super) fn paired_edges() {
     check(include_bytes!("../fixtures/sheet_probes/paired_edges.json"), 88, &[]);
 }
