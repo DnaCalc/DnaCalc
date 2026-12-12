@@ -2795,6 +2795,34 @@ fn ets_unordered_timeline_is_slotted_in_the_order_given() {
     exact(smape(0xc07882c4e8fa6825, 0xc06b07ff37a11e4e), w(0x3fb913b8e4763672));
 }
 
+/// A timeline given out of order is slotted in time order (lane cbn1, run 7, fuzz seed 20261217):
+/// given as 1, 11.5, 3, ..., 8 the last time lies three and a half steps after 8 and takes a
+/// fourth (four of twelve slots missing: #NUM!), with 8.008 for 8 it takes the third; 6.5, 2, 3, 4
+/// put 6.5 two and a half steps after 4 (#NUM!), and 6.5, 2, 3, 4.001 answer.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_slots_in_time_order() {
+    let w = f64::from_bits;
+    let values = col(&[10.0, 12.0, 15.0, 13.0, 16.0, 19.0, 17.0, 20.0]);
+    let stat = |last: f64, statistic: f64| {
+        call("FORECAST.ETS.STAT", vec![
+            values.clone(),
+            col(&[1.0, 11.5, 3.0, 4.0, 5.0, 6.0, 7.0, last]),
+            n(statistic),
+            n(10.0),
+            n(1.0),
+            n(3.0),
+        ])
+    };
+    error(stat(8.0, w(0x4013ff0000000000)), Num);
+    exact(stat(w(0x402004189374bc6a), 5.0), 0.0);
+    let step = |values: &[f64], last: f64| {
+        call("FORECAST.ETS.STAT", vec![col(values), col(&[6.5, 2.0, 3.0, last]), n(8.0), n(0.0), n(0.0)])
+    };
+    error(step(&[-10.0, 12.0, 14.0, 16.0], 4.0), Num);
+    exact(step(&[10.0, 12.0, 14.0, 16.0], w(0x4010010624dd2f1b)), 1.0);
+}
+
 /// A missing slot is completed from the grid of a later time that lies within a tenth of a step of
 /// a whole number of steps from the time before the gap (lane cbn1): times 1, 2, 4.001, 5, 6 (step
 /// 0.999) complete slot 2 at 1002/2001 of the way from 2 to 4.001 (recorded rows, 4.002 and 4.01
