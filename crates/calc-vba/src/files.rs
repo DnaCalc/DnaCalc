@@ -15,6 +15,32 @@ pub use calcvba_hal::model::{HostPolicy, WindowsMountAccess};
 
 scoped_tls_hkt::scoped_thread_local!(static FILES: for<'a> &'a FileSession);
 
+/// Build the native services used by workbook facets without a mounted session.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn native_local_host() -> Arc<dyn HostServices> {
+    HostBuilder::new()
+        .profile(calcvba_hal::model::native_host_profile())
+        .policy(HostPolicy {
+            deterministic_mode: false,
+            allow_com_activation: false,
+            allow_process_spawn: false,
+            ..HostPolicy::default()
+        })
+        .build()
+}
+
+/// The same native local clock that VBA workbook procedures use for Now.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn native_vba_clock() -> impl Fn() -> Option<f64> {
+    let host = native_local_host();
+    move || {
+        let time = host.time_locale();
+        let date = time.date_serial_now_variant().ok()?.as_date_f64()?;
+        let within_day = time.time_serial_now_variant().ok()?.as_date_f64()?;
+        Some(date + within_day)
+    }
+}
+
 /// One mounted file namespace and its per-drive current directories.
 pub struct FileSession {
     host: Arc<dyn HostServices>,

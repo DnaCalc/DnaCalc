@@ -95,6 +95,105 @@ fn close_intervals(a: f64, b: f64) -> bool {
     difference <= 3e-7 && difference <= a.min(b) * 1e-9
 }
 
+/// Intervals the step selection counts as one: within 3e-7 and below 1% of the shorter
+/// (dc-d53zp, Excel 16.0.20625, lane cbn1: four intervals (s, s(1 + r), s(1 - r), s) are one at
+/// s = 1 up to r = 3e-7, at s = 100 up to r = 1e-9 and at s = 1e-9 up to r = 1e-3; the recorded
+/// rows bisected the relative bound at 1%).
+fn same_interval(a: f64, b: f64) -> bool {
+    let difference = (a - b).abs();
+    difference <= 3e-7 && difference < a.min(b) * 0.01
+}
+
+/// The step for four or more intervals, none repeated, that no single bin holds a majority of
+/// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
+/// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
+/// can sit in bin `bins`) count their intervals; the window of a bin start `x` holds the intervals
+/// whose bin START lies in `[0.9 x, 1.1 x]`, not the intervals themselves. When the most any window
+/// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
+/// (then the first) answers its earliest interval, else the first empty bin holding it answers its
+/// start, the filled bin's interval only if the bin starts within 10% of the interval itself hold
+/// the most, the empty bin's start only if its window holds three or more filled bins; otherwise
+/// #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
+/// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
+/// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
+fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
+    let start = |k: f64| minimum + k * width;
+    // (bin, intervals in it, its earliest interval in timeline order)
+    let mut filled: Vec<(f64, usize, f64)> = Vec::new();
+    for &interval in intervals {
+        let k = ((interval - minimum) / width).floor();
+        if k <= bins {
+            match filled.iter_mut().find(|bin| bin.0 == k) {
+                Some(bin) => bin.1 += 1,
+                None => filled.push((k, 1, interval)),
+            }
+        }
+    }
+    filled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let held = |k: f64| {
+        let x = start(k);
+        filled
+            .iter()
+            .filter(|bin| {
+                let s = start(bin.0);
+                s >= 0.9 * x && s <= 1.1 * x
+            })
+            .map(|bin| bin.1)
+            .sum::<usize>()
+    };
+    // Every window that holds the most starts at the first bin whose window reaches some filled
+    // bin's start, so only those bins need counting.
+    let mut entries = Vec::with_capacity(filled.len());
+    for bin in &filled {
+        let target = start(bin.0);
+        let mut k = ((target / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
+        while k > 0.0 && 1.1 * start(k - 1.0) >= target {
+            k -= 1.0;
+        }
+        while k < bin.0 && 1.1 * start(k) < target {
+            k += 1.0;
+        }
+        entries.push(k);
+    }
+    let most = entries.iter().map(|&k| held(k)).max().unwrap_or(0);
+    let count = intervals.len();
+    if !(2 * most > count && (most >= 3 || most == count)) {
+        return None;
+    }
+    let mut fullest: Vec<_> = filled.iter().collect();
+    fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
+    if let Some(bin) = fullest.into_iter().find(|bin| held(bin.0) == most) {
+        // The interval answered must itself hold the most, counted over the bin starts within 10%
+        // of it rather than of its bin's start; otherwise there is no step (Gemini 4 Carbon round
+        // c-win1, lane cbn1: times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 are #NUM!
+        // in Excel; 6,000 re-asked fuzz rows +28/-0, every measured step set unchanged).
+        let interval = bin.2;
+        let around: usize = filled
+            .iter()
+            .filter(|other| {
+                let x = start(other.0);
+                x >= 0.9 * interval && x <= 1.1 * interval
+            })
+            .map(|other| other.1)
+            .sum();
+        return (around >= most).then_some(interval);
+    }
+    // An empty bin's start answers only when its window holds three or more filled bins, not the
+    // most intervals through a bin holding several (lane cbn1: times -417.27, 70.17, 316.83, 473.07,
+    // 690.87, 913.37 are #NUM! in Excel; 6,000 re-asked fuzz rows +55/-0, every measured step set
+    // unchanged).
+    entries
+        .iter()
+        .copied()
+        .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
+        .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
+        .filter(|&k| {
+            let x = start(k);
+            filled.iter().filter(|bin| (0.9 * x..=1.1 * x).contains(&start(bin.0))).count() >= 3
+        })
+        .map(start)
+}
+
 fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -108,11 +207,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
     let mut best = (0, 0);
     let mut tied = false;
     let mut start = 0;
+    let mut distinct = 0;
     while start < sorted.len() {
+        distinct += 1;
         let representative = sorted[start].1;
         let mut first = sorted[start].0;
         let mut end = start + 1;
-        while end < sorted.len() && close_intervals(representative, sorted[end].1) {
+        while end < sorted.len() && same_interval(representative, sorted[end].1) {
             first = first.min(sorted[end].0);
             end += 1;
         }
@@ -125,39 +226,174 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<f64> {
         }
         start = end;
     }
-    if !tied && best.0 >= intervals.len().div_ceil(2) {
+    // A strict majority of one interval (close spellings counted together) is the step, unless
+    // three or more distinct intervals all lie within 4% of the shortest (one histogram bin): then
+    // the histogram below answers its start, the shortest (lane cbn1: times 1, 1.99, 3, ..., 12 are
+    // step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 step 0.99951171875 in Excel's forecasts, while
+    // intervals 1, 1, 1, x and 96.5, 100, 100 keep their majority; 6,000 re-asked fuzz rows +2/-0,
+    // the witness banks, the recorded rows and every measured step set unchanged but the one
+    // measured fuzz step it fixes. Two or three bins are unmeasured and keep the majority).
+    let count = intervals.len();
+    let single_bin = (25.0 * (sorted[sorted.len() - 1].1 - minimum) / minimum).floor() < 1.0;
+    if !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin) {
         return Ok(intervals[best.1]);
     }
-    if tied && intervals.iter().all(|&d| {
-        let ratio = d / minimum;
-        ratio.is_finite() && ratio.fract() == 0.0
-    }) {
+    // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
+    // #NUM! (timelines 1, 2, 4, 5, 7, 9, 10 and 1, 2, 4, 5, 7, 8, ...: SEASONALITY bank rows).
+    // Single intervals that tie at one each go on to the histogram ((0.5, 100, 102.5) is 100).
+    if tied
+        && best.0 >= 2
+        && intervals.iter().all(|&d| {
+            let ratio = d / minimum;
+            ratio.is_finite() && ratio.fract() == 0.0
+        })
+    {
         return fail(WorksheetErrorCode::Num);
     }
-    // At a close tie, Excel retains the earliest representative of the
-    // shortest interval group while every interval is below 112% of it
-    // (Touchstone 16.0.20625.20142, five adjacent boundaries, dc-j9k.96).
-    let first_minimum = intervals.iter().copied()
-        .find(|&interval| close_intervals(interval, minimum))
+    // Otherwise a histogram of the intervals decides (dc-d53zp, Excel 16.0.20625 through
+    // Touchstone, lane cbn1 with two Gemini 4 Carbon rounds): `bins` equal bins from the
+    // shortest interval, `bins = floor(25 (max - min) / min) + 1`, interval `d` in bin
+    // `floor((d - min) / width)` when that is below `bins` (so the longest is outside unless the
+    // division rounds it in). Bin `k` starts at `min + k width`. Measured on FORECAST.ETS.STAT(8):
+    // 48,335 of 48,400 timelines with intervals (a, 100, c), 401/401 and 401/401 on two fine
+    // scans, 240/240 on every order of {90, 100, x}, and 2,760 of 2,780 recorded rows that the
+    // earlier rule had all wrong.
+    let first_minimum = intervals
+        .iter()
+        .copied()
+        .find(|&interval| same_interval(interval, minimum))
         .unwrap_or(minimum);
-    if intervals.iter().all(|&interval| interval < first_minimum * 1.12) {
+    let maximum = sorted[sorted.len() - 1].1;
+    let bins = (25.0 * (maximum - minimum) / minimum).floor() + 1.0;
+    // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins,
+    // unless one interval is the most frequent and repeats: then the passes below decide (four
+    // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
+    // tied pairs give the shortest).
+    if bins <= 3.0 && (best.0 < 2 || tied) {
         return Ok(first_minimum);
     }
-    // Two intervals beyond that band are #NUM!, near a multiple of the shorter one or not
-    // (Excel 16.0.20625.20174, dc-j9k.827/.835: [0, 1, 1 + r] for r = 1.12 to 4.0 and
-    // [0, r, r + 1] for r = 1.12 to 3.96, 222 timelines). Longer timelines stay dc-d53zp's.
-    if intervals.len() == 2 {
+    // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
+    if count == 2 {
         return fail(WorksheetErrorCode::Num);
     }
-    // Calendar-shaped gaps without a dominant interval retain the shortest
-    // step when all gaps are close to its multiples.
+    let width = (maximum - minimum) / bins;
+    if !bins.is_finite() || !(width > 0.0) {
+        return Err(unfinished(site));
+    }
+    let start = |k: f64| minimum + k * width;
+    let mut filled: Vec<(f64, Vec<f64>)> = Vec::new();
+    for &interval in intervals {
+        let k = ((interval - minimum) / width).floor();
+        if k < bins {
+            match filled.iter_mut().find(|bin| bin.0 == k) {
+                Some(bin) => bin.1.push(interval),
+                None => filled.push((k, vec![interval])),
+            }
+        }
+    }
+    filled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // A filled bin answers with its earliest interval in timeline order (close spellings of one
+    // interval differ in their last bits).
+    let earliest = |members: &[f64]| members[0];
+    // 1. A bin holding a strict majority: its start, or its earliest interval when its intervals
+    //    lie within the closeness band's absolute 3e-7 of each other (lane cbn1: (26, 100, 101) is
+    //    the bin start 7298/73 but times 2^-40 or 2^-30 it is the earlier of 100 and 101, 6
+    //    recorded rows on shifted, negative and scaled timelines).
+    if let Some(bin) = filled.iter().find(|bin| 2 * bin.1.len() > count) {
+        let lo = bin.1.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = bin.1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if hi - lo <= 3e-7 {
+            return Ok(bin.1[0]);
+        }
+        return Ok(start(bin.0));
+    }
+    // Four or more intervals, none repeated: windows of +-10% counted over bin starts decide.
+    if count >= 4 && best.0 < 2 && bins <= (1u64 << 50) as f64 {
+        return match window_step(intervals, minimum, width, bins) {
+            Some(step) => Ok(step),
+            None => fail(WorksheetErrorCode::Num),
+        };
+    }
+    // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
+    //    filled bin, else the start of the first such empty bin. Only the first few bins can
+    //    qualify (the shortest interval must reach 90% of the start).
+    // Filled bins are tried fullest first, then in order (lane cbn1: four intervals (1, 1 + r,
+    // 1 - r, 1) at r = 0.02 .. 0.03 give 1, the start of the bin holding both 1s, though the
+    // first bin's start 1 - r also has every interval within 10%).
+    let within = |x: f64| intervals.iter().all(|&d| d >= 0.9 * x && d <= 1.1 * x);
+    let mut fullest: Vec<_> = filled.iter().collect();
+    fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
+    if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
+        return Ok(earliest(&bin.1));
+    }
+    let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
+    let mut k = 0.0;
+    while k <= last && k < bins {
+        if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
+            return Ok(start(k));
+        }
+        k += 1.0;
+    }
+    // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority:
+    //    its earliest interval. The longest interval also counts beyond the 10% when the division
+    //    rounds it into the histogram (its bin index below `bins`) and the window's end falls in
+    //    or past its bin (lane cbn1: (98.4, 30, 90) is 90, (109.6, 20, 100) is 100, 30 recorded
+    //    rows; on the (a, 100, c) grid 7 such timelines are 100 in Excel and all 454 whose longest
+    //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained). The window
+    //    ends strictly below 110% (lane cbn1: times 1, 2, 3.1, 4, 5 are #NUM!, their 1.1000000000000001
+    //    equal to 1.1 times the bin start 1; 49,669 of 49,732 measured steps, 2 more than with <=).
+    let mut forward = (0, None);
+    for bin in &filled {
+        let x = start(bin.0);
+        let last_bin = ((1.1 * x - minimum) / width).floor();
+        let held = intervals
+            .iter()
+            .filter(|&&d| {
+                let k = ((d - minimum) / width).floor();
+                d >= x && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin))
+            })
+            .count();
+        if held > forward.0 {
+            forward = (held, Some(bin));
+        }
+    }
+    if let (held, Some(bin)) = forward
+        && 2 * held > count
+    {
+        return Ok(earliest(&bin.1));
+    }
+    // 4. The first interval, when it is the shortest and a strict majority of intervals both have
+    //    it within 10% below them (0.9 d <= first) and lie below the fourth bin's start: the one
+    //    place the order of the timeline enters. (Lane cbn1: on the (a, 100, c) grid a = 89.5 is
+    //    #NUM! where 100 is 1.117 times it; the earlier 112% bound answered 89.5 at 17 such rows and
+    //    was right at two, c = 125 and 167.5, which stay unexplained. 49,669 -> 49,684 of 49,732
+    //    measured steps.)
+    //    Of three intervals it is also the step when the last lies below the fourth bin's start
+    //    (lane cbn1: times 1, 2, 4, 5.1153833 are step 1 in Excel and #NUM! once the last interval
+    //    reaches the fourth bin's start 1 + 3/26; 52 re-asked fuzz rows and 15 measured fuzz
+    //    timelines; the (a, 100, c) grid, whose longest interval is last, is unchanged).
+    let first = intervals[0];
+    if same_interval(first, minimum) {
+        let fourth = minimum + 3.0 * width;
+        let held = intervals
+            .iter()
+            .filter(|&&d| 0.9 * d <= first && d < fourth)
+            .count();
+        if 2 * held > count || (count == 3 && intervals[2] < fourth) {
+            return Ok(first);
+        }
+    }
+    // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
     if intervals.iter().all(|&d| {
         let periods = (d / minimum).round();
-        periods.is_finite() && d <= (periods * minimum) * 1.1 && d >= (periods * minimum) * 0.9
+        periods.is_finite()
+            && periods >= 1.0
+            && d <= (periods * minimum) * 1.1
+            && d >= (periods * minimum) * 0.9
     }) {
         return Ok(minimum);
     }
-    Err(unfinished(site))
+    fail(WorksheetErrorCode::Num)
 }
 
 fn prepare(
@@ -174,6 +410,7 @@ fn prepare(
         return fail(WorksheetErrorCode::Div0);
     }
     let ordered = t.windows(2).all(|p| p[0] <= p[1]);
+    let given = if ordered { Vec::new() } else { t.clone() };
     let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
@@ -186,22 +423,51 @@ fn prepare(
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
+    // Each time is counted in steps from the first time of the slot before it, not from the time
+    // just before it; times that fall in the first slot move its anchor along (Excel 16.0.20625,
+    // fzx1's second-pass rows, lane cbn1: [1, 10, 100, 1000] at times 0, 100, 149, 253 fits slots
+    // 0, 1, 1, 3 on all 12 statistics that differed, and at 0, 49, 153, 253 slots 0, 0, 1, 2).
+    let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
-        let raw_gap = diff / step;
+        let raw_gap = (times[i + 1] - anchor) / step;
         let rounded = raw_gap.round();
-        if !rounded.is_finite() || rounded > 1_000_000.0 {
+        if !rounded.is_finite() {
+            return Err(unfinished(site));
+        }
+        if rounded > 1_000_000.0 {
+            // A gap of a million slots leaves more than 30% of the grid missing for any history
+            // under 700,000 points, which the missing-point rule below answers #NUM! (Excel 16.0.20625:
+            // recorded FORECAST.ETS and SEASONALITY rows with intervals of 0.003 beside 13,000).
+            if times.len() < 700_000 {
+                return fail(WorksheetErrorCode::Num);
+            }
             return Err(unfinished(site));
         }
         uniform &= close_intervals(diff, step);
-        // An interior half-step belongs to the earlier observation's slot.
-        // The last observation rounds its interval upward at the midpoint.
+        // An interior time exactly half a step past a whole number of steps from its anchor rounds
+        // down (0.5 merges into the anchor's slot, 1.5 is one step on), but up when it is the
+        // second-to-last time or at least two steps from the anchor; the last time rounds up
+        // (Excel 16.0.20625 through Touchstone, lane cbn1: 0, 100, 150, 253 puts 150 in its own slot
+        // and 0, 100, 150, 250, 350, 450 merges it; 0, 250, 350, ... takes three steps for 250).
+        // Measured: 120 half-gap rows 103 -> 114, 114 half-step rows 107 -> 112, 6,000 re-asked
+        // fuzz rows +79/-0, against the earlier half-to-even slot. Open: recorded SEASONALITY row
+        // 1, 2, 3.5, 5, 6..11 needs 5 two slots past 3.5 (exactly four steps from the first time).
         let gap = if raw_gap.fract() == 0.5 && i + 1 < intervals.len() {
-            raw_gap.floor()
+            if i + 2 == intervals.len() || raw_gap >= 2.0 { raw_gap.ceil() } else { raw_gap.floor() }
         } else {
             rounded
         } as usize;
         let position = positions[i].checked_add(gap).ok_or_else(|| unfinished(site))?;
+        if gap > 0 || position == 0 {
+            anchor = times[i + 1];
+        }
         positions.push(position);
+    }
+    if !ordered {
+        positions = given_order_positions(site, &given, &times, step)?;
+    }
+    if !intervals.contains(&step) {
+        positions = anchored_positions(&times, step);
     }
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
@@ -219,6 +485,7 @@ fn prepare(
     // Excel measures the forecast horizon from the first timestamp in the last
     // fitted slot (dc-j9k.838). Later timestamps can collapse into that slot.
     let last = times[positions.partition_point(|&position| position < last_position)];
+    let slotted: Vec<(f64, usize)> = times.iter().copied().zip(positions.iter().copied()).collect();
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
     let pairs: Vec<_> = pairs
@@ -281,7 +548,20 @@ fn prepare(
     completed.push(values[0]);
     for (i, pair) in positions.windows(2).enumerate() {
         let gap = pair[1] - pair[0];
+        let anchored = if gap > 1 && completion != 0.0 {
+            completion_origin(&slotted, pair[0], pair[1], step)
+        } else {
+            None
+        };
+        if anchored.is_some() {
+            preparation_exact = false;
+        }
         for j in 1..gap {
+            if let Some(origin) = anchored {
+                let fraction = ((pair[0] + j) as f64 - origin) / (pair[1] as f64 - origin);
+                completed.push(values[i] + (values[i + 1] - values[i]) * fraction);
+                continue;
+            }
             if completion != 0.0 {
                 let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
                     let fraction = exact_ratio(j as f64, gap as f64)?;
@@ -313,6 +593,127 @@ fn prepare(
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
+}
+
+/// The slots of a timeline whose step is a histogram bin start rather than one of its intervals
+/// (dc-d53zp; lane cbn1, from Excel's answers): every time is counted from one anchor, the first
+/// time of the last run of three or more times spaced within a tenth of a step of one step apart,
+/// else of the longest such run (the first on ties), and takes the nearest whole number of steps
+/// from it. Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)
+/// answer exactly while 473.06, the first time of the run 473.06, 690.87, 913.37, lies less than
+/// 5.5 steps after -771.39, the slots 0, 3, 4, 5, 6, 7 (Excel's value from them to the ulp), and are
+/// #NUM! beyond, where -771.39 takes a slot of its own below (3 of 9 missing); the walk counted
+/// each time from the one before and answered #NUM! on both sides. 6,000 re-asked fuzz rows +9/-0;
+/// witness banks and the measured step sets unchanged. Steps that are intervals keep the walk (the
+/// same anchor there loses fuzz rows such as 181.06, 393.23, -78.88, 251.05, 47.94).
+fn anchored_positions(times: &[f64], step: f64) -> Vec<usize> {
+    let n = times.len();
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for i in 1..=n {
+        if i == n || ((times[i] - times[i - 1]) / step - 1.0).abs() >= 0.1 {
+            runs.push((start, i - start));
+            start = i;
+        }
+    }
+    let anchor = match runs.iter().rev().find(|run| run.1 >= 3) {
+        Some(run) => run.0,
+        None => {
+            let longest = runs.iter().map(|run| run.1).max().unwrap_or(1);
+            runs.iter().find(|run| run.1 == longest).map_or(0, |run| run.0)
+        }
+    };
+    let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
+    let lowest = slots[0];
+    slots.iter().map(|&slot| (slot - lowest) as usize).collect()
+}
+
+/// Where a run of missing slots is completed from: the real position of the last time before it,
+/// when a later time anchors the grid (dc-d53zp; lane cbn1, from Excel's answers). Of the times
+/// after the first time beyond the run, the one closest to a whole number of steps from the time
+/// before the run (the earliest on ties) anchors when it lies within a tenth of a step of it; the
+/// time before the run then sits `(t - anchor) / step` from the anchor's slot, the time beyond at its
+/// own slot, and each missing slot interpolates linearly between them. Otherwise (`None`) the
+/// missing slots are the plain average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step
+/// 0.999) complete slot 2 at the fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to
+/// the bit); on each of 236 re-asked fuzz timelines where the completion matters, every anchor was
+/// tried and the one this rule picks reproduces Excel (the next time itself must not anchor: 0.092
+/// of a step from the grid it would give 0.522 where Excel averages; 0.0878 from a later time
+/// anchors, 0.188 does not). On 233 of the 236 the anchor is also the first time of the last run of
+/// three or more times about a step apart (as in `anchored_positions`) when that lies after the gap;
+/// the other three need 690.87 where both take 473.06, a whole step before it (1 ulp). Open: 12 of
+/// the six-point fuzz rows stay 1-2 ulps off; no arithmetic form of the completion moves them.
+fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<f64> {
+    let previous = slotted.iter().rev().find(|time| time.1 == before)?.0;
+    let next = slotted.iter().position(|time| time.1 == after)?;
+    let mut closest: Option<(f64, f64, usize)> = None;
+    for &(time, slot) in &slotted[next + 1..] {
+        let steps = (time - previous) / step - (slot - before) as f64;
+        let distance = (steps - steps.round()).abs();
+        if closest.is_none_or(|best| distance < best.0) {
+            closest = Some((distance, time, slot));
+        }
+    }
+    let (distance, anchor, slot) = closest?;
+    (distance <= 0.1).then(|| slot as f64 + (previous - anchor) / step)
+}
+
+/// The slots of a timeline given out of order: its distinct times are placed in the order given,
+/// each counted in steps from the nearest time that opened a slot before it (the first time given
+/// opens slot 0), exact halves to even; then the lowest slot is moved to 0. On a sorted timeline this
+/// is the walk in `prepare`. Measured (Excel 16.0.20625 through Touchstone, lane cbn1): times given as
+/// -392.11, -216.20, 399.48, -20.85 count 399.48 from -216.20 (2e-11 past 3.5 steps: slot 5, two of
+/// six slots missing, #NUM!) where the sorted walk counts it from -20.85; 6,000 re-asked fuzz rows
+/// +75/-1 (the loss, -4.5, 2, 1, 4, ..., 12, puts 2 exactly 6.5 steps after -4.5 and Excel rounds that
+/// half up), the recorded rows and the full witness bank unchanged. Slots that would not rise with
+/// the times are unmeasured and refused.
+fn given_order_positions(
+    site: &Site<'_>,
+    given: &[f64],
+    times: &[f64],
+    step: f64,
+) -> Step<Vec<usize>> {
+    use std::collections::{BTreeMap, HashMap};
+    // f64 keys in numeric order (finite times only reach here).
+    let key = |x: f64| {
+        let bits = x.to_bits();
+        if bits >> 63 == 1 { !bits } else { bits | (1 << 63) }
+    };
+    let mut openers: BTreeMap<u64, (f64, i64)> = BTreeMap::new();
+    let mut slots: HashMap<u64, i64> = HashMap::new();
+    let mut opened: HashMap<i64, ()> = HashMap::new();
+    for &time in given {
+        let k = key(time);
+        if slots.contains_key(&k) {
+            continue;
+        }
+        let below = openers.range(..=k).next_back().map(|(_, v)| *v);
+        let above = openers.range(k..).next().map(|(_, v)| *v);
+        let nearest = match (below, above) {
+            (Some(b), Some(a)) => Some(if (a.0 - time).abs() < (time - b.0).abs() { a } else { b }),
+            (b, a) => b.or(a),
+        };
+        let slot = match nearest {
+            None => 0,
+            Some((from, from_slot)) => {
+                let steps = ((time - from) / step).round_ties_even();
+                if !steps.is_finite() || steps.abs() > 1_000_000.0 {
+                    return Err(unfinished(site));
+                }
+                from_slot + steps as i64
+            }
+        };
+        if opened.insert(slot, ()).is_none() {
+            openers.insert(k, (time, slot));
+        }
+        slots.insert(k, slot);
+    }
+    let lowest = slots.values().copied().min().unwrap_or(0);
+    let positions: Vec<usize> = times.iter().map(|&time| (slots[&key(time)] - lowest) as usize).collect();
+    if positions.windows(2).any(|pair| pair[0] > pair[1]) {
+        return Err(unfinished(site));
+    }
+    Ok(positions)
 }
 
 /// Sufficient exact-arithmetic region for the initial ordinary least-squares
@@ -576,13 +977,6 @@ fn search_window(searched: usize, period: usize) -> usize {
     }
 }
 
-fn statistic_window(n: usize) -> usize {
-    if n <= 10 {
-        n
-    } else {
-        ((n as f64 * 0.4) as usize).min(10)
-    }
-}
 
 struct Model {
     level: f64,
@@ -709,8 +1103,13 @@ impl Model {
         reset
     }
 
-    fn statistics(&self, y: &[f64]) -> [f64; 4] {
-        let count = statistic_window(y.len());
+    /// MASE, SMAPE, MAE and RMSE over the last errors: the parameter search's validation window
+    /// on the history (period one for the nonseasonal fit). It reaches eleven at 28 points of
+    /// period 10 (Excel 16.0.20625, bank row cb24-s1-092: RMSE 0.8463 over the last 11 errors, where
+    /// a ten-point cap gave 0.8844); every other bank row has at most 25 points, where it is
+    /// min(N, floor(0.4 N)) as before.
+    fn statistics(&self, y: &[f64], period: usize) -> [f64; 4] {
+        let count = search_window(y.len(), period);
         let start = y.len() - count;
         let mae = self.errors[start..]
             .iter()
@@ -863,7 +1262,7 @@ fn exact_seasonal(
         // admitted horizon. No general seasonal variance expression is assumed.
         Output::Confidence => site.number((model.squared_errors() / y.len() as f64).sqrt()),
         Output::Statistic => {
-            let statistics = model.statistics(y);
+            let statistics = model.statistics(y, period);
             site.number(match statistic as u8 {
                 1 => 0.751,
                 2 | 3 => 0.001,
@@ -955,7 +1354,7 @@ fn nonseasonal_fit(
     let (alpha, mut beta) = chosen;
     let mut model = Model::run(y, alpha, beta, None);
     let squared_errors = model.squared_errors();
-    let statistics = model.statistics(y);
+    let statistics = model.statistics(y, 1);
     model.finish(y, &mut beta);
     match output {
         Output::Forecast => {
@@ -1046,7 +1445,13 @@ fn confidence_interval(
             low + (high - low) * fraction
         }
     };
-    let probability = (1.0 + confidence) / 2.0;
+    // The quantile's probability is the stored x87 complement the zero-interval check uses, not
+    // (1 + c) / 2 (lane cbn1: a recorded two-point row at confidence 0.2248 was 6 ulp off;
+    // CONFINT bank +1/-0, recorded differences 74 -> 72).
+    let probability = crate::ported::excel_numeric::excel_x87_sub(
+        1.0,
+        crate::ported::excel_numeric::excel_x87_sub(1.0, confidence) / 2.0,
+    );
     // Valid confidence immediately below one rounds this probability
     // to one. Sixteen fresh selections identify the internal fallback.
     let z = if probability == 1.0 {
@@ -1136,21 +1541,29 @@ const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.998, 0.899, 0.001),
 ];
 
-/// Least-squares residuals of the history against its position 1..n.
+/// Least-squares residuals of the history against its position x = 1..n, from raw moment sums
+/// as [`regression_slope`] forms them: slope b = (n Sxy - Sx Sy) / (n Sxx - Sx^2), intercept
+/// a = Sy/n - b (Sx/n), residual y - (a + b x). (Lane cbn1, dc-9ikqp: on exact ties the period
+/// turns on the sign of a slope that is zero in exact arithmetic; at 333 pairs of Excel's own
+/// switches in one gradient family this form puts the zero between the pair 292 times, the centred
+/// form 32. SEASONALITY bank 33,441 -> 33,527, +107/-21, every loss a gradient-walk row on an
+/// exact boundary.)
 fn detrended(y: &[f64]) -> Vec<f64> {
     let n = y.len() as f64;
-    let mx = (n + 1.0) / 2.0;
-    let my = y.iter().sum::<f64>() / n;
-    let (mut sxy, mut sxx) = (0.0, 0.0);
+    let (mut sx, mut sy, mut sxx, mut sxy) = (0.0, 0.0, 0.0, 0.0);
     for (i, &v) in y.iter().enumerate() {
-        let dx = i as f64 + 1.0 - mx;
-        sxy += dx * (v - my);
-        sxx += dx * dx;
+        let x = (i + 1) as f64;
+        sx += x;
+        sy += v;
+        sxx += x * x;
+        sxy += x * v;
     }
-    let slope = if sxx == 0.0 { 0.0 } else { sxy / sxx };
+    let denominator = n * sxx - sx * sx;
+    let slope = if denominator == 0.0 { 0.0 } else { (n * sxy - sx * sy) / denominator };
+    let intercept = sy / n - slope * (sx / n);
     y.iter()
         .enumerate()
-        .map(|(i, &v)| v - (my + slope * (i as f64 + 1.0 - mx)))
+        .map(|(i, &v)| v - (intercept + slope * (i + 1) as f64))
         .collect()
 }
 
@@ -1439,7 +1852,12 @@ fn detect_period(y: &[f64]) -> usize {
         let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
         let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
         let b = ((1.0 / (inv_p - inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        let (left, right) = (a.max(1), (b + 2).min(n - 1));
+        let left = a.max(1);
+        // From period five on, the window for the autocorrelation peak stops two lags short of
+        // the doubled period (dc-j9k.839, lane cbn1 after a Gemini 4 Carbon round on 3,556
+        // fourteen-point series: n = 14 with the peak at frequency 3 had right = 9, Excel reads
+        // the window to 8 and answers 4 where we answered 5; SEASONALITY bank +701/-0).
+        let right = if p_bin >= 5 { (b + 2).min(n - 1).min(2 * p_bin - 2) } else { (b + 2).min(n - 1) };
         if p_bin == 4 {
             period_four_right = Some(right);
         }
@@ -1775,9 +2193,13 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     if y.len() < start {
         let n = y.len();
         let mut tau = 0.0;
+        // A phase with one observation (a seasonality above half the history) adds slope 0
+        // (lane cbn1: seasonality 7 on twelve points, re-asked fuzz rows).
         for q in 0..p {
             let phase: Vec<f64> = (q..n).step_by(p).map(|i| y[i]).collect();
-            tau += regression_slope(&phase);
+            if phase.len() > 1 {
+                tau += regression_slope(&phase);
+            }
         }
         tau /= p as f64;
         tau /= p as f64;
@@ -1880,7 +2302,7 @@ fn seasonal_general(
     }
     match output {
         Output::Statistic => {
-            let statistics = model.statistics(y);
+            let statistics = model.statistics(y, period);
             finite(site, match statistic as u8 {
                 1 => alpha,
                 2 => beta,
@@ -1917,6 +2339,22 @@ fn seasonal_general(
     }
 }
 
+/// Whether an explicit seasonality `season` (at least 2) is fitted seasonally on `n` prepared
+/// points: up to half the history, and above that from 12/7 of a cycle on; at 5/3 of a cycle or
+/// less (and so at or beyond one cycle) the nonseasonal model fits. Measured (Excel 16.0.20625
+/// through Touchstone, lane cbn1, re-asked fuzz rows): seasonality 7 on 12 and 13 points is
+/// seasonal; 3 and 4 on 5, 7 on 11, 8 on 12 and 11 on 17 points are not. Between 5/3 and 12/7 of
+/// a cycle it is unmeasured (`None`).
+fn explicit_period_is_seasonal(n: usize, season: f64) -> Option<bool> {
+    if season <= (n / 2) as f64 || 7.0 * n as f64 >= 12.0 * season {
+        Some(true)
+    } else if 3.0 * n as f64 <= 5.0 * season {
+        Some(false)
+    } else {
+        None
+    }
+}
+
 /// Route a history the measured paths refused: the automatic or explicit
 /// period, then the seasonal or nonseasonal general fit.
 fn general(
@@ -1932,10 +2370,12 @@ fn general(
         0
     } else if season == 1.0 {
         detect_period(y)
-    } else if season > (y.len() / 2) as f64 {
-        0
     } else {
-        season as usize
+        match explicit_period_is_seasonal(y.len(), season) {
+            Some(true) => season as usize,
+            Some(false) => 0,
+            None => return Err(unfinished(site)),
+        }
     };
     if period >= 2 {
         seasonal_general(site, y, period, output, statistic, horizon, confidence)
@@ -2092,15 +2532,14 @@ pub(super) fn evaluate(
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
     if target < series.first {
-        // A reversed input timeline can admit extrapolation before its minimum
-        // where an ascending one returns NUM. Its admission rule is still open.
-        if !series.ordered {
-            return Err(unfinished(site));
-        }
+        // An unordered timeline forecasts within one step before its first time as a sorted one
+        // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
+        // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
+        // and reversed). For the other outputs an unordered timeline's rule is still open.
         // Touchstone (eng21): within one step before the first timestamp the
         // forecast interpolates towards the backward extrapolation at
         // first - step; at or before that point it is NUM.
-        if output != Output::Forecast {
+        if output != Output::Forecast && series.ordered {
             return fail(WorksheetErrorCode::Num);
         }
         // Excel measures prehistory from the last timestamp ((target - last)/step - first_horizon):
@@ -2108,35 +2547,39 @@ pub(super) fn evaluate(
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
         let first_horizon = -((series.values.len() - 1) as f64);
         let along = (target - series.last) / series.step - first_horizon;
+        if !series.ordered && output != Output::Forecast {
+            return Err(unfinished(site));
+        }
         if along < -0.999 {
             return fail(WorksheetErrorCode::Num);
         }
         let fitted = |h: f64| -> Step<f64> {
-            match evaluate_fitted(site, &series, output, statistic, confidence, season, h)?.core_ref() {
+            match evaluate_fitted_raw(site, &series, output, statistic, confidence, season, h)?.core_ref() {
                 CoreRef::Number(v) => Ok(v),
                 _ => Err(unfinished(site)),
             }
         };
         let first = fitted(first_horizon)?;
         if along > -0.001 {
-            return site.number(first);
+            return site.number(cancellation_zero(&series, first));
         }
         let second = fitted(first_horizon + 1.0)?;
         let increment = crate::ported::excel_numeric::excel_x87_mul(second - first, along);
-        return finite(site, first + increment);
+        return finite(site, cancellation_zero(&series, first + increment));
     }
     if output == Output::Confidence && target <= series.last {
-        // On directly observed timelines Excel returns zero inside the last historical
+        // Excel returns zero inside the last historical
         // interval and #NUM! within a thousandth of a step of either end: zero exactly when
         // -0.999 <= (target - last) / step <= -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
         // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1). Two to twenty
         // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do),
         // whatever the seasonality (fzd1, dc-j9k.785: 120 rows, 4 to 12 points, seasonality 0 to 6)
         // and whatever the order the timeline is given in (dc-j9k.786: 80 rows over descending and
-        // shuffled timelines answer as the sorted one does).
+        // shuffled timelines answer as the sorted one does). Uneven timelines and timelines whose
+        // last points share a slot do the same, measured from the last slot's first time (lane
+        // cbn1: 34 recorded rows such as times 0, 100, 200, 220 at target 199 are zero in Excel).
         let along = (target - series.last) / series.step;
-        if series.directly_observed
-            && (2..=20).contains(&series.values.len())
+        if (2..=20).contains(&series.values.len())
             && (-0.999..=-0.001).contains(&along)
         {
             return site.number(0.0);
@@ -2213,11 +2656,13 @@ pub(super) fn evaluate(
         }
         // Excel snaps targets within 0.001 of a timeline point; otherwise
         // FORECAST.ETS interpolates the two fitted forecasts with stored x87
-        // operations and CONFINT interpolates the forecast error variance.
+        // operations and CONFINT interpolates the forecast error variance. The distance to the next
+        // point is measured exactly, not as 1 - fraction (lane cbn1: horizon -0.00099999999999998
+        // snaps to the last timestamp, a re-asked fuzz row).
         if fraction <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon);
         }
-        if 1.0 - fraction <= 0.001 {
+        if (lower_horizon + 1.0) - horizon <= 0.001 {
             return evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon + 1.0);
         }
         if output == Output::Confidence {
@@ -2229,17 +2674,17 @@ pub(super) fn evaluate(
             // does before the first timestamp (Touchstone, eng21).
             let anchor = lower_horizon + 1.0;
             let fitted = |h: f64| -> Step<f64> {
-                match evaluate_fitted(site, &series, output, statistic, confidence, season, h)?.core_ref() {
+                match evaluate_fitted_raw(site, &series, output, statistic, confidence, season, h)?.core_ref() {
                     CoreRef::Number(v) => Ok(v),
                     _ => Err(unfinished(site)),
                 }
             };
             let first = fitted(anchor)?;
             let second = fitted(anchor + 1.0)?;
-            return finite(site, first + (second - first) * (horizon - anchor));
+            return finite(site, cancellation_zero(&series, first + (second - first) * (horizon - anchor)));
         }
-        let lower = evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon)?;
-        let upper = evaluate_fitted(site, &series, output, statistic, confidence, season, lower_horizon + 1.0)?;
+        let lower = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon)?;
+        let upper = evaluate_fitted_raw(site, &series, output, statistic, confidence, season, lower_horizon + 1.0)?;
         let (lower, upper) = match (lower.core_ref(), upper.core_ref()) {
             (CoreRef::Number(lower), CoreRef::Number(upper)) => (lower, upper),
             _ => return Err(unfinished(site)),
@@ -2247,7 +2692,7 @@ pub(super) fn evaluate(
         use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         let difference = excel_x87_sub(upper, lower);
         let increment = excel_x87_mul(difference, fraction);
-        return site.number(excel_x87_add(lower, increment));
+        return site.number(cancellation_zero(&series, excel_x87_add(lower, increment)));
     }
     evaluate_fitted(site, &series, output, statistic, confidence, season, horizon)
 }
@@ -2261,22 +2706,39 @@ fn evaluate_fitted(
     season: f64,
     horizon: f64,
 ) -> Step<CalcValue> {
-    let value = or_general(
-        evaluate_measured(site, series, output, statistic, confidence, season, horizon),
-        || general(site, &series.values, season, output, statistic, horizon, confidence),
-    )?;
-    // Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
-    // the history's largest value is the cancellation residue of the fit, and is returned as 0
-    // (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept).
+    let value = evaluate_fitted_raw(site, series, output, statistic, confidence, season, horizon)?;
     if output == Output::Forecast {
         if let CoreRef::Number(v) = value.core_ref() {
-            let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
-            if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 {
-                return site.number(0.0);
-            }
+            return site.number(cancellation_zero(series, v));
         }
     }
     Ok(value)
+}
+
+/// Excel 16.0.20625 (dc-j9k.711): a forecast under 3e-7 in magnitude and under a thousandth of
+/// the history's largest value is the cancellation residue of the fit, and is returned as 0
+/// (bisected on [y1, y2] pairs, ratio between 1000 and 1001; 3e-7 itself is kept). It applies to
+/// the forecast returned, not to the fitted values an interpolation starts from (lane cbn1: 184
+/// re-asked fuzz rows on two-point histories before the first time and inside the history).
+fn cancellation_zero(series: &Series, v: f64) -> f64 {
+    let scale = series.values.iter().fold(0.0_f64, |m, y| m.max(y.abs()));
+    if v != 0.0 && v.abs() < 3e-7 && v.abs() < scale * 1e-3 { 0.0 } else { v }
+}
+
+/// The fitted value or statistic at `horizon`, before the cancellation zero.
+fn evaluate_fitted_raw(
+    site: &Site<'_>,
+    series: &Series,
+    output: Output,
+    statistic: f64,
+    confidence: f64,
+    season: f64,
+    horizon: f64,
+) -> Step<CalcValue> {
+    or_general(
+        evaluate_measured(site, series, output, statistic, confidence, season, horizon),
+        || general(site, &series.values, season, output, statistic, horizon, confidence),
+    )
 }
 
 fn evaluate_measured(
@@ -2313,8 +2775,12 @@ fn evaluate_measured(
     // Measured (dc-6332.5): every prepared history of four or fewer points is
     // fitted nonseasonally, whether the period is automatic, explicit two or zero.
     let short_history = series.values.len() <= 4;
-    let nonseasonal_mode =
-        season == 0.0 || short_history || season > (series.values.len() / 2) as f64;
+    let explicit = (season > 1.0 && !short_history)
+        .then(|| explicit_period_is_seasonal(series.values.len(), season));
+    if explicit == Some(None) {
+        return Err(unfinished(site));
+    }
+    let nonseasonal_mode = season == 0.0 || short_history || explicit == Some(Some(false));
     // The five-point curvature detector above identifies no seasonality for
     // these directly observed histories. The existing nonseasonal forecast
     // agrees with independent Excel controls for exact-scaled histories and
@@ -2370,7 +2836,7 @@ fn evaluate_measured(
     if output == Output::Seasonality {
         return site.number(0.0);
     }
-    // An explicit period longer than half the data uses the nonseasonal model.
+    // An explicit period of 3/5 of the data or longer uses the nonseasonal model.
     match output {
         Output::Forecast => {
             let product = horizon * trend;

@@ -43,8 +43,13 @@ const DISP_E_BADPARAMCOUNT: i32 = 0x8002_000Eu32 as i32;
 
 // Per-thread registry of active session `ObjectModel`s, keyed by an opaque `u64`
 // id held by `SpreadsheetHost` (which must be `Send + Sync` for `HostServices`).
+struct ModelRegistration {
+    model: Rc<dyn ObjectModel>,
+    application_events: Weak<EventHub>,
+}
+
 thread_local! {
-    static SESSION_MODELS: RefCell<HashMap<u64, Rc<dyn ObjectModel>>> = RefCell::new(HashMap::new());
+    static SESSION_MODELS: RefCell<HashMap<u64, ModelRegistration>> = RefCell::new(HashMap::new());
 }
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
@@ -54,16 +59,14 @@ pub(crate) fn register_model(model: Rc<dyn ObjectModel>) -> u64 {
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .expect("VBA object-model id exhausted");
     SESSION_MODELS.with(|map| {
-        map.borrow_mut().insert(id, model);
+        map.borrow_mut().insert(id, ModelRegistration { model, application_events: Weak::new() });
     });
     id
 }
 
 pub(crate) fn unregister_model(id: u64) {
     if id != 0 {
-        SESSION_MODELS.with(|map| {
-            map.borrow_mut().remove(&id);
-        });
+        SESSION_MODELS.with(|map| { map.borrow_mut().remove(&id); });
     }
 }
 
@@ -71,10 +74,10 @@ pub(crate) fn get_model(id: u64) -> Option<Rc<dyn ObjectModel>> {
     if id == 0 {
         return None;
     }
-    SESSION_MODELS.with(|map| map.borrow().get(&id).cloned())
+    SESSION_MODELS.with(|map| map.borrow().get(&id).map(|entry| entry.model.clone()))
 }
 
-/// Active event subscriptions for a document object (`Worksheet` or `Workbook`).
+/// Active event subscriptions for a projected event source.
 pub(crate) struct EventHub {
     pub(crate) interface: InterfaceId,
     next: Cell<u64>,
@@ -104,9 +107,21 @@ impl EventHub {
             .collect()
     }
 
+    pub(crate) fn has_callbacks(&self, name: &str) -> bool {
+        self.callbacks.borrow().values().any(|(descriptor, _)| descriptor.name.eq_ignore_ascii_case(name))
+    }
+
     pub(crate) fn callback(&self, id: u64) -> Option<EventCallback> {
         self.callbacks.borrow().get(&id).map(|(_, cb)| cb.clone())
     }
+}
+
+pub(crate) fn register_application_events(id: u64, hub: &Rc<EventHub>) {
+    SESSION_MODELS.with(|map| {
+        if let Some(entry) = map.borrow_mut().get_mut(&id) {
+            entry.application_events = Rc::downgrade(hub);
+        }
+    });
 }
 
 struct Subscription {
@@ -149,6 +164,14 @@ pub(crate) fn wrap_object(
     hub: Option<Rc<EventHub>>,
 ) -> HostObject {
     let iid = descriptor::interface_iid_bytes(object.interface);
+    let hub = hub.or_else(|| {
+        if Some(object.interface) != descriptor::interface_id_by_name("Application") {
+            return None;
+        }
+        SESSION_MODELS.with(|map| map.borrow().values().find_map(|entry| {
+            if Rc::ptr_eq(&entry.model, &model) { entry.application_events.upgrade() } else { None }
+        }))
+    });
     let inner = Rc::new_cyclic(|weak| ModelObject {
         self_weak: weak.clone(),
         model,
@@ -568,6 +591,85 @@ pub(crate) fn auto_to_variant(
 }
 
 #[cfg(test)]
+mod dispatch_tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dispatch_object_result_preserves_nothing_and_scalar_empty() {
+        use calc_object_model::ObjectKey;
+
+        struct EmptyRange;
+        impl ObjectModel for EmptyRange {
+            fn application(&self) -> ObjectRef {
+                ObjectRef::new(Descriptor::get().id("_Application").unwrap(), ObjectKey::Application)
+            }
+
+            fn invoke(&self, _: &ObjectRef, _: &Call<'_>) -> Result<AutoValue, AutoError> {
+                Ok(AutoValue::Empty)
+            }
+        }
+
+        let range = ObjectRef::new(Descriptor::get().id("Range").unwrap(), ObjectKey::Host(1));
+        let range = wrap_object(Rc::new(EmptyRange), range, None, None);
+        let range = unwrap_model_object(&range.object_ref()).unwrap();
+        let call = |member| range.invoke_late(Some(member), InvokeKind::Get, &[], &[]).unwrap();
+        let table = call("ListObject");
+        assert_eq!(table.vtype(), VarType::Object);
+        assert!(table.as_object_ref().is_none());
+        assert_eq!(call("Value2").vtype(), VarType::Empty);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn declared_office_dispatch_ids_reach_the_workbook_object_model() {
+        use calc_object_model::{ObjectKey, command_bars::CommandBars};
+
+        #[derive(Default)]
+        struct OfficeModel(CommandBars);
+
+        impl ObjectModel for OfficeModel {
+            fn application(&self) -> ObjectRef {
+                let interface = Descriptor::get().id("_Application").unwrap();
+                ObjectRef::new(interface, ObjectKey::Application)
+            }
+
+            fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+                self.0.invoke(self.application(), target, call, None)
+            }
+        }
+
+        let model = Rc::new(OfficeModel::default());
+        let application = wrap_object(model.clone(), model.application(), None, None);
+        let application = unwrap_model_object(&application.object_ref()).unwrap();
+        let bars = application
+            .invoke_late(Some("CommandBars"), InvokeKind::Get, &[], &[])
+            .unwrap();
+        let bars = unwrap_model_object(&bars.as_object_ref().unwrap()).unwrap();
+        let bar = bars
+            .invoke_late(
+                Some("Item"),
+                InvokeKind::Get,
+                &[Variant::from_string("Worksheet Menu Bar")],
+                &[None],
+            )
+            .unwrap();
+        let bar = unwrap_model_object(&bar.as_object_ref().unwrap()).unwrap();
+        let controls = Descriptor::get()
+            .member(bar.object.interface, "Controls", InvokeKind::Get)
+            .unwrap();
+        let controls = bar
+            .invoke_early_hal(controls.dispid, TypeLibMemberInvokeKind::PropertyGet, &[])
+            .unwrap();
+        let controls = unwrap_model_object(&controls.as_object_ref().unwrap()).unwrap();
+        let count = controls
+            .invoke_late(Some("Count"), InvokeKind::Get, &[], &[])
+            .unwrap();
+        assert_eq!(count.as_i32(), Some(9));
+    }
+}
+
+#[cfg(test)]
 mod array_tests {
     use super::*;
 
@@ -586,6 +688,20 @@ mod array_tests {
         assert_eq!(decoded.shape, AutoArrayShape::Vector { lower: -3 });
         assert!(matches!(decoded.values.as_slice(), [AutoValue::I4(7), AutoValue::I4(8)]));
     }
+}
+
+/// Dispinterfaces declare the result directly. Dual members put it in an out parameter.
+fn returns_object(member: &Member) -> bool {
+    let result = match member.retval() {
+        Some(parameter) => {
+            let TypeRef::Pointer(out) = parameter.type_ref().underlying() else {
+                return false;
+            };
+            *out
+        }
+        None => TypeRef::parse(&member.ret).underlying(),
+    };
+    matches!(result, TypeRef::Pointer(interface) if matches!(*interface, TypeRef::Named(_)))
 }
 
 impl ModelObject {
@@ -608,15 +724,7 @@ impl ModelObject {
             .model
             .invoke_with_observation(&self.object, &call)
             .map_err(|err| map_auto_error(&*self.model, err))?;
-        let mut value = if matches!(result, AutoValue::Empty)
-            && member.retval().is_some_and(|parameter| match parameter.type_ref().underlying() {
-                TypeRef::Pointer(out) => match *out {
-                    TypeRef::Pointer(interface) => matches!(*interface, TypeRef::Named(_)),
-                    _ => false,
-                },
-                _ => false,
-            })
-        {
+        let mut value = if matches!(result, AutoValue::Empty) && returns_object(member) {
             Variant::nothing()
         } else {
             auto_to_variant(result, &self.model).map_err(|err| map_auto_error(&*self.model, err))?
@@ -640,17 +748,22 @@ impl ModelObject {
             TypeLibMemberInvokeKind::PropertyPutRef => InvokeKind::Putref,
         };
         let (values, names) = unpack_dynamic_args(args);
-        if member_dispid >= crate::descriptor::APPLICATION_ALIAS_BASE {
-            let index = (member_dispid - crate::descriptor::APPLICATION_ALIAS_BASE) as usize;
-            let alias = crate::descriptor::application_alias_members(Descriptor::get())
-                .get(index)
+        let interface = self.object.interface;
+        if let Some(member) = lookup_member_by_dispid(interface, member_dispid, kind) {
+            return self.invoke_member(member, &values, &names);
+        }
+        // Office's declared dispatch IDs can be greater than our Application alias base.
+        let base = crate::descriptor::APPLICATION_ALIAS_BASE;
+        if kind == InvokeKind::Method
+            && member_dispid >= base
+            && d_is_application(interface)
+            && let Some(alias) = crate::descriptor::application_alias_members(Descriptor::get())
+                .get((member_dispid - base) as usize)
                 .copied()
-                .ok_or_else(|| fault(438, format!("unknown member dispid {member_dispid}")))?;
+        {
             return self.invoke_application_alias(alias, &values, &names);
         }
-        let member = lookup_member_by_dispid(self.object.interface, member_dispid, kind)
-            .ok_or_else(|| fault(438, format!("unknown member dispid {member_dispid}")))?;
-        self.invoke_member(member, &values, &names)
+        Err(fault(438, format!("unknown member dispid {member_dispid}")))
     }
 
     /// `Application.<name>(...)` for a worksheet-function name: the call `WorksheetFunction.<name>`
@@ -971,7 +1084,11 @@ impl HostObjectServices for ModelObject {
         descriptor: &EventDescriptor,
         callback: EventCallback,
     ) -> Result<EventSubscription, i32> {
-        let Some(hub) = &self.hub else {
+        let application = Some(self.object.interface) == descriptor::interface_id_by_name("Application");
+        let hub = self.hub.as_ref().filter(|_| {
+            !application || !crate::runtime::spreadsheet::worksheet_function_call_active()
+        });
+        let Some(hub) = hub else {
             let err = AutoError::not_modelled(
                 "spreadsheet WithEvents subscriptions are not modelled",
                 "dc-hsa5.12",
@@ -983,25 +1100,24 @@ impl HostObjectServices for ModelObject {
         };
         let d = Descriptor::get();
         let iface_name = &d.ty(hub.interface).name;
-        let doc_events_iid = descriptor::interface_iid_bytes(
-            d.id("DocEvents").expect("DocEvents in descriptor"),
-        );
-        let book_events_iid = descriptor::interface_iid_bytes(
-            d.id("WorkbookEvents").expect("WorkbookEvents in descriptor"),
-        );
-
-        let host_type = match iface_name.as_str() {
-            "_Worksheet" => "Worksheet",
-            "_Workbook" => "Workbook",
-            _ => "",
+        if application
+            && !["WorkbookOpen", "SheetSelectionChange", "WindowActivate", "WindowDeactivate"]
+                .iter()
+                .any(|name| descriptor.name.eq_ignore_ascii_case(name))
+        {
+            let err = AutoError::not_modelled(format!("AppEvents.{}", descriptor.name), "dc-p89s2");
+            crate::events::record_event_refusal(err.description());
+            return Err(438);
+        }
+        let (host_type, event_interface) = match iface_name.as_str() {
+            "_Worksheet" => ("Worksheet", "DocEvents"),
+            "_Workbook" => ("Workbook", "WorkbookEvents"),
+            "_Application" => ("Application", "AppEvents"),
+            _ => return Err(459),
         };
-        let expected_events = if host_type == "Worksheet" {
-            doc_events_iid
-        } else {
-            book_events_iid
-        };
+        let expected_events = descriptor::interface_iid_bytes(d.id(event_interface).expect("event interface in descriptor"));
         let valid = descriptor.interface == expected_events
-            && descriptor::document_event(d, host_type, &descriptor.name).is_some_and(
+            && descriptor::event_for_object(d, host_type, &descriptor.name).is_some_and(
                 |(member, shape)| {
                     member.dispid == descriptor.dispatch_id
                         && shape.len() == descriptor.parameters.len()

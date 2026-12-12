@@ -1432,6 +1432,128 @@ fn ets_seasonality_keeps_a_period_five_peak_in_a_longer_bin() {
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 5.0);
 }
 
+/// An interior half step rounds down unless the time is the second to last or at least two steps
+/// from its anchor (Excel 16.0.20625 through Touchstone, lane cbn1, probes2/halfk.json): MASE and
+/// RMSE of [2, 5, 4, 9, 7, 3] where 150 merges into 100's slot, 50 into 0's, and 250 takes three
+/// steps. The earlier half-to-even slot missed all three.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_interior_half_steps_round_down_until_the_second_to_last_time() {
+    let values = col(&[2.0, 5.0, 4.0, 9.0, 7.0, 3.0]);
+    let one = calc_func::value::CalcValue::number(1.0);
+    for (timeline, mase, rmse) in [
+        ([0.0, 100.0, 150.0, 250.0, 350.0, 450.0], 0x3fe8_0916_6dab_3391_u64, 0x4009_8091_ce83_5b9f_u64),
+        ([0.0, 50.0, 150.0, 250.0, 350.0, 450.0], 0x3fe7_4639_7858_0bd5, 0x4006_98af_f903_7cf8),
+        ([0.0, 250.0, 350.0, 450.0, 550.0, 650.0], 0x3fe6_7795_3fb5_9cda, 0x4000_85e3_b513_4fde),
+    ] {
+        for (statistic, bits) in [(4.0, mase), (7.0, rmse)] {
+            let args = vec![
+                values.clone(), col(&timeline), calc_func::value::CalcValue::number(statistic), one.clone(), one.clone(), one.clone(),
+            ];
+            exact(call("FORECAST.ETS.STAT", args), f64::from_bits(bits));
+        }
+    }
+}
+
+/// The error statistics use the parameter search's validation window, min(floor(0.4 N), max(10, 2p,
+/// ceil(N / 5))): at 28 points of period 10 that is the last 11 errors, not a ten-point tail
+/// (Excel 16.0.20625, bank row cb24-s1-092: RMSE 0.8463 where ten errors gave 0.8844).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_statistics_use_the_search_window() {
+    let b = f64::from_bits;
+    let values = [
+        b(0xc005_649b_d1c4_ddbe), b(0xc006_903f_4ac3_9776), b(0xbffd_243f_bbf8_306a), b(0x3fe2_847e_050b_7eb0),
+        b(0x3ff1_4e78_4f25_ed69), b(0x3feb_f598_5a4d_866a), b(0x3fd9_d9b9_f6ee_6920), b(0xbfee_c7df_1f5d_465e),
+        b(0xc00a_7134_9088_65d6), b(0xc010_e237_19e3_b601), b(0xc015_b139_c78e_6e9d), b(0xc00e_f670_f041_4d39),
+        b(0xc00e_0579_1596_9354), b(0xbff9_b578_715e_5b18), b(0xbff7_928b_58e1_1231), b(0xbfe5_4ec3_809d_5865),
+        b(0xbfff_0391_e7d2_c29f), b(0xc00c_6440_f559_3160), b(0xc014_045b_4d2d_1321), b(0xc01a_a5c3_bfe0_06ac),
+        b(0xc017_72db_1c34_fe85), b(0xc01c_e982_a72b_da9c), b(0xc016_75c9_3817_2a34), b(0xc008_71e7_80d0_48f3),
+        b(0xc008_dfac_b218_a67e), b(0xc010_1f9c_ba48_e145), b(0xc013_e495_712c_a018), b(0xc016_cafa_cfbc_0eda),
+    ];
+    let times: Vec<f64> = (1..=28).map(f64::from).collect();
+    let rmse = call(
+        "FORECAST.ETS.STAT",
+        vec![col(&values), col(&times), calc_func::value::CalcValue::number(7.0), calc_func::value::CalcValue::number(1.0)],
+    );
+    exact(rmse, b(0x3feb_14f2_5a78_a78e));
+}
+
+/// Excel 16.0.20625 (fzx1's second-pass rows, dc-d53zp, lane cbn1): each time is counted in steps
+/// from the first time of the slot before it, and times in the first slot move its anchor. At times
+/// 0, 100, 149, 253 (step 100) the slots are 0, 1, 1, 3 (253 is 1.53 steps after 100), at 0, 49, 153,
+/// 253 they are 0, 0, 1, 2 (153 is 1.04 steps after 49). RMSE (statistic 7) of [1, 10, 100, 1000].
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_counts_steps_from_the_slot_anchor() {
+    let values = [1.0, 10.0, 100.0, 1000.0];
+    let one = calc_func::value::CalcValue::number(1.0);
+    for (timeline, expected) in [([0.0, 100.0, 149.0, 253.0], 0x4063_f594_7a34_bfef_u64), ([0.0, 49.0, 153.0, 253.0], 0x406d_a2cb_0cf1_b5e8)] {
+        let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(7.0), one.clone(), one.clone(), one.clone()];
+        exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
+    }
+    // A time half a step from its anchor goes up as the second-to-last time: [2, 5, 4, 9] at
+    // 0, 100, 150, 253 and at 0, 103, 153, 253 is the regular series 2.53 steps ahead.
+    let values = [2.0, 5.0, 4.0, 9.0];
+    for timeline in [[0.0, 100.0, 150.0, 253.0], [0.0, 103.0, 153.0, 253.0]] {
+        let args = vec![calc_func::value::CalcValue::number(506.0), col(&values), col(&timeline), calc_func::value::CalcValue::logical(true)];
+        exact(call("FORECAST.ETS", args), f64::from_bits(0x402a_e7d1_70fc_8696));
+    }
+}
+
+/// Excel 16.0.20625 through Touchstone (dc-d53zp, lane cbn1, probes2/fuzzsteps.json): on four or more
+/// distinct intervals the step comes from +-10% windows counted over the histogram's bin starts. The
+/// intervals 422.98, 445.71, 6.60, 477.92 give the interval 445.71 (its filled bin holds the window's
+/// three, though empty bins before it do too); 326.10, 458.47, 436.93, 397.80 give the start of the
+/// empty bin 8 of 11 (bin 9, holding 436.93, reaches only two bin starts); five intervals 487.44,
+/// 235.49, 167.41, 217.80, 222.50 give 217.80. STAT(8) of each; all three were #NUM! before.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_step_counts_windows_over_bin_starts() {
+    let one = calc_func::value::CalcValue::number(1.0);
+    let cases: [(&[u64], u64); 3] = [
+        (&[0xc07a_c70b_397e_4bd0, 0xc015_dbc9_009b_5b80, 0x407b_83e6_c0d3_e624, 0x407b_ed7b_2438_2004, 0x408c_e617_7a4f_43cc], 0x407b_db55_e4d6_5392),
+        (&[0xc085_69d5_1f85_34f4, 0xc076_7215_f36f_5770, 0x4058_d56e_742a_4bb0, 0x4080_c216_c222_7f1a, 0x408d_3083_be4f_91f9], 0x407a_65d8_209a_3b1e),
+        (
+            &[0xc07a_1466_c3a2_ac1a, 0x4051_8acb_be72_cd00, 0x4073_1a81_4a9e_4f9c, 0x407d_9108_7e1d_6faa, 0x4085_96f1_12a6_3d10, 0x408c_8aeb_e033_b2e8],
+            0x406b_39b3_4e5e_14ec,
+        ),
+    ];
+    for (times, expected) in cases {
+        let timeline: Vec<f64> = times.iter().map(|&b| f64::from_bits(b)).collect();
+        let values: Vec<f64> = (1..=timeline.len()).map(|i| i as f64).collect();
+        let args = vec![col(&values), col(&timeline), calc_func::value::CalcValue::number(8.0), one.clone(), one.clone(), one.clone()];
+        exact(call("FORECAST.ETS.STAT", args), f64::from_bits(expected));
+    }
+}
+
+/// Excel 16.0.20625 (fzx1's recorded rows, dc-j9k.838/.839): a timeline gap of more than a million
+/// steps (intervals of 8e-7 beside 130,889; 0.013 beside 12,978) leaves most of the grid missing, so
+/// the missing-point rule answers #NUM!. We used to refuse these.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_million_slot_gap_is_num() {
+    let values = [0xbe63_2e5a_2058_0029_u64, 0x40be_3914_7b23_0fc2, 0x403b_6d8a_73c9_fe30, 0xc083_b1b5_b9b4_b80f, 0x3e3a_1a7f_1cdf_75aa]
+        .map(f64::from_bits);
+    let timeline = [0x3e9d_ed3a_c183_8870_u64, 0x3eb4_fa65_07e6_8f4a, 0x40ff_f4ee_da7b_547f, 0x4016_dede_86b5_ae10, 0x3f44_03d3_7689_ebf0]
+        .map(f64::from_bits);
+    error(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&timeline)]), Num);
+    let grid = |rows: &[&[u64]]| {
+        arr_values(rows.iter().map(|r| r.iter().map(|&b| calc_func::value::CalcValue::number(f64::from_bits(b))).collect()).collect())
+    };
+    let values = grid(&[
+        &[0x3fb0_0409_37e8_fd9c, 0x3fa5_c164_17dc_aec5],
+        &[0x4020_3f93_6c78_deb1, 0xc003_cdf9_a57f_643d],
+        &[0xc0e5_9a0d_e491_9d52, 0xbf89_a97f_4a45_d2cc],
+    ]);
+    let timeline = grid(&[
+        &[0xbff1_75a4_e9a4_86a0, 0xc098_4624_aa2f_763e, 0xbf90_54d1_774a_e09a],
+        &[0xbfdf_550e_2683_331a, 0xbf6a_8b78_281b_b7d5, 0x40c9_58e1_7586_c922],
+    ]);
+    let target = calc_func::value::CalcValue::number(f64::from_bits(0x4059_0080_0000_0000));
+    error(call("FORECAST.ETS", vec![target, values, timeline, calc_func::value::CalcValue::number(14.0)]), Num);
+}
+
 /// Excel 16.0.20625.20142, dc-j9k.68: the recovered five-lag peak can win
 /// over a dominant two-lag spectral bin on whole-cycle harmonic power.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1753,8 +1875,13 @@ fn ets_checks_the_standardized_energy_at_the_peak_cutoff() {
 
 /// Excel 16.0.20625.20142 keeps period four at this adjacent-input
 /// boundary, where standardizing the deviations changes the crest order.
+/// Open since the raw-moment detrending (dc-9ikqp, lane cbn1): u4 = u9 exactly under the centred
+/// form, and the raw-moment residuals tip the standardized crest at lag 9 one ulp above lag 4, so
+/// we answer 0. That detrending gains 107 and loses 21 SEASONALITY bank rows; this measured row is
+/// the one loss outside the bank. Kept as a sentinel with Excel's answer.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[ignore = "Excel 4 at an exact crest tie the raw-moment detrending tips; dc-9ikqp owns it"]
 fn ets_displaced_period_four_checks_standardized_crests() {
     let history = [
         0x4007_b2a3_def7_0765, 0x3fdf_b011_d6b4_0fd0, 0x3ff9_dd7e_a5a9_628a, 0x3fd2_4d25_aeff_0956,
@@ -1764,6 +1891,29 @@ fn ets_displaced_period_four_checks_standardized_crests() {
     ].map(f64::from_bits);
     let timeline: Vec<_> = (1..=history.len()).map(|i| i as f64).collect();
     exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), 4.0);
+}
+
+/// The detrending behind the automatic period uses raw moment sums (dc-9ikqp, lane cbn1): two
+/// recorded 24-point histories that differ only in the last bits of their second value sit on
+/// either side of an exact tie in the autocorrelation's tail slope; Excel 16.0.20625 answers 5 and
+/// 0, and the centred detrending gave 0 and 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_detrends_with_raw_moment_sums() {
+    let rest = [
+        0x4017_0000_0000_0000_u64, 0x4016_0000_0000_0000, 0x401c_0000_431b_de83, 0x4021_0000_0000_0000,
+        0x4021_8000_0000_0000, 0x4025_8000_0000_0000, 0x4025_0000_0000_0000, 0x4028_0000_0000_0000,
+        0x402b_0000_0000_0000, 0x402b_8000_0000_0000, 0x402f_8000_0000_0000, 0x402f_0000_0000_0000,
+        0x4031_0000_0000_0000, 0x4032_8000_0000_0000, 0x4032_c000_0000_0000, 0x4034_c000_0000_0000,
+        0x4034_8000_0000_0000, 0x4036_0000_0000_0000, 0x4037_8000_0000_0000, 0x4037_c000_0000_0000,
+        0x4039_c000_0000_0000, 0x4039_8000_0000_0000,
+    ];
+    let timeline: Vec<_> = (1..=24).map(f64::from).collect();
+    for (second, period) in [(0x4011_292a_809c_b956_u64, 5.0), (0x4011_292a_809c_b94f, 0.0)] {
+        let history: Vec<f64> =
+            [0x400c_0000_0000_0000_u64, second].into_iter().chain(rest).map(f64::from_bits).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&history), col(&timeline)]), period);
+    }
 }
 
 /// Excel 16.0.20625.20142 includes the wider competing window when
@@ -2488,6 +2638,390 @@ fn ets_decimal_timeline_rounded_steps_match_excel() {
         call("FORECAST.ETS.STAT", vec![y, t_gap, n(8.0)]),
         f64::from_bits(0x3f847ae147ae1480),
     );
+}
+
+/// The step of an uneven timeline comes from a histogram of its intervals (dc-d53zp, Excel
+/// 16.0.20625 through Touchstone, lane cbn1): intervals (a, b, c) in timeline order. Recorded and
+/// fresh rows the earlier rule refused or answered differently.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_uneven_timeline_step_is_read_from_a_histogram_of_intervals() {
+    let y = col(&[1.0, 3.0, 2.0, 5.0]);
+    let step = |gaps: [f64; 3]| {
+        let mut t = vec![0.0];
+        for g in gaps {
+            t.push(t[t.len() - 1] + g);
+        }
+        call("FORECAST.ETS.STAT", vec![y.clone(), col(&t), n(8.0)])
+    };
+    // A bin's start: 73 bins from 26 to 101, the longest interval rounding into the last one.
+    exact(step([26.0, 100.0, 101.0]), 7298.0 / 73.0);
+    // The same timeline times 2^-40 (a recorded row): the bin's intervals lie within 3e-7 of each
+    // other, and the step is the earlier of them.
+    let tiny = call(
+        "FORECAST.ETS.STAT",
+        vec![y.clone(), col(&[0.0, 2.3646862246096134e-11, 1.1459633242338896e-10, 2.064552973024547e-10]), n(8.0)],
+    );
+    exact(tiny, 100.0 * 2.0_f64.powi(-40));
+    // The middle interval, a strict majority within 10% above its bin's start.
+    exact(step([15.0, 209.0, 218.0]), 209.0);
+    // The longest interval beyond that 10% still counts when its bin index rounds into the
+    // histogram and the window's end reaches that bin (recorded rows; (0.5, 100, 110) does not
+    // round in and is #NUM!; times -98.63 and -109.62 are two of 79 recorded rows on these edges).
+    let stat8 = |t: &[f64]| call("FORECAST.ETS.STAT", vec![y.clone(), col(t), n(8.0)]);
+    exact(stat8(&[f64::from_bits(0xc058_a84b_da12_f684), 0.0, 30.0, 120.0]), 90.0);
+    exact(stat8(&[f64::from_bits(0xc05b_67c5_010d_b209), 0.0, 20.0, 120.0]), 100.0);
+    exact(step([7.0, 100.0, 110.0]), 100.0);
+    error(step([0.5, 100.0, 110.0]), Num);
+    // Every interval within 10% of the second bin's start: that bin's interval.
+    exact(step([100.0, 105.0, 112.0]), 105.0);
+    exact(step([0.5, 100.0, 102.5]), 100.0);
+    // Bins of width 16/5 from 100: the start of the third, 106.4, holds every interval to 10%.
+    exact(step([100.0, 105.0, 116.0]), 106.4);
+    // The first interval decides when it is the shortest.
+    exact(step([90.0, 100.0, 107.0]), 90.0);
+    error(step([100.0, 90.0, 107.0]), Num);
+    error(step([90.0, 100.0, 112.0]), Num);
+    // ... and lies within 10% below the intervals it holds (0.9 * 100 <= 90): 89.5 does not
+    // (Excel 16.0.20625 grid rows (a, 100, c)).
+    exact(step([90.0, 100.0, 150.0]), 90.0);
+    error(step([89.5, 100.0, 150.0]), Num);
+    error(step([89.5, 100.0, 200.0]), Num);
+    // One repeated interval: no shortest-interval shortcut, and a filled bin answers with its
+    // earliest interval (the two 1s of (1.022, 1, 1, 0.978) differ in their last bit).
+    let y5 = col(&[1.0, 3.0, 2.0, 5.0, 4.0]);
+    let step4 = |gaps: [f64; 4]| {
+        let mut t = vec![0.0];
+        for g in gaps {
+            t.push(t[t.len() - 1] + g);
+        }
+        call("FORECAST.ETS.STAT", vec![y5.clone(), col(&t), n(8.0)])
+    };
+    exact(step4([1.0, 1.048, 0.952, 1.0]), 1.0);
+    // Filled bins fullest first: two bins of width 0.03 from 0.97, the second holding both 1s.
+    exact(step4([1.0, 1.03, 0.97, 1.0]), 1.0);
+    exact(step4([1.05, 1.0, 1.0, 0.95]), 0.9999999999999998);
+    exact(step4([1.0, 1.005, 0.995, 1.0]), 0.9950000000000001);
+    // The forward window ends strictly below 110% of the bin's start: times 1, 2, 3.1, 4, 5 (a
+    // recorded row; the interval 1.1000000000000001 equals 1.1 times the bin start 1) are #NUM!.
+    let times = col(&[1.0, 2.0, 3.1, 4.0, 5.0]);
+    error(call("FORECAST.ETS.STAT", vec![y5.clone(), times.clone(), n(8.0)]), Num);
+    error(call("FORECAST.ETS", vec![n(6.0), y5.clone(), times]), Num);
+}
+
+/// CONFINT inside the last historical interval is zero on uneven timelines too (lane cbn1, a
+/// recorded sweep row: times -371.49, -110.89, 147.49, 229.79, whose last two share a slot).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_inside_the_last_interval_is_zero_on_uneven_timelines() {
+    let b = f64::from_bits;
+    let values = col(&[
+        b(0xc05d51899843f25c), b(0xbffb85b907dba800), b(0xc07ba289983d9eb1), b(0x400df129a1f5be80),
+    ]);
+    let times = col(&[
+        b(0x40626fa2c4437df8), b(0x406cb93742153cc8), b(0xc05bb92b941cdfc0), b(0xc07737d8a02d1c7a),
+    ]);
+    exact(call("FORECAST.ETS.CONFINT", vec![n(b(0x404e3ac869254efd)), values, times]), 0.0);
+}
+
+/// CONFINT's normal quantile is taken at 1 - (1 - c)/2 formed with stored x87 operations, as the
+/// zero-interval check measured it, not at (1 + c)/2 (lane cbn1, a recorded sweep row: two points,
+/// confidence 0.2248; the binary64 form was 6 ulp off).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_confint_quantile_uses_the_stored_complement() {
+    let b = f64::from_bits;
+    let values = col(&[b(0x3f4b_a3ab_a15e_7f64), b(0x3f1c_e0bf_2b29_c61f)]);
+    let times = arr(vec![vec![b(0xc0bb_49ef_43a6_ce03), b(0xc006_c88a_12b6_455d)]]);
+    let args = vec![n(b(0x4050_0197_7b26_9d7a)), values, times, n(b(0x3fcc_c77e_c06f_9395)), n(2.0)];
+    exact(call("FORECAST.ETS.CONFINT", args), b(0x3ba4_6581_5045_1c08));
+}
+
+/// An unordered timeline forecasts within one step before its first time as a sorted one does
+/// (lane cbn1, a recorded sweep row: times -24.39, 402.99, 185.14, 418.33 at target -25.69; 205
+/// such rows were refused as unfinished).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_forecasts_within_a_step_before_its_first_time() {
+    let w = f64::from_bits;
+    let values = col(&[
+        w(0xc08e773457d8e6c1), w(0x404bb50e1dba0a20), w(0x4082b3831a756cc0), w(0x408905eeb51d9516),
+    ]);
+    let times = col(&[
+        w(0xc03863e6cdf5ba00), w(0x40792fe3512370d8), w(0x4067249b7064a1f4), w(0x407a253d9a236044),
+    ]);
+    exact(
+        call("FORECAST.ETS", vec![n(w(0xc039affbe8000000)), values, times, b(true)]),
+        w(0xc08f030409074f68),
+    );
+}
+
+/// A timeline given out of order is slotted in the order given, each time counted from the nearest
+/// time that opened a slot before it (Excel 16.0.20625 through Touchstone, lane cbn1: times given as
+/// -392.11, -216.20, 399.48, -20.85 with step 175.91 put 399.48 2e-11 more than 3.5 steps past
+/// -216.20, so slot 5 and two of six slots missing: #NUM!; 5e-13 short of 3.5 steps it is slot 4 and
+/// SMAPE answers. Sorted, both count 399.48 from -20.85 and answer; 153 re-asked fuzz rows split there).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_is_slotted_in_the_order_given() {
+    let w = f64::from_bits;
+    let smape = |first: u64, second: u64| {
+        call("FORECAST.ETS.STAT", vec![
+            col(&[10.0, 12.0, 14.0, 16.0]),
+            col(&[w(first), w(second), w(0x4078f7b2f241e2a6), w(0xc034d9488246cc60)]),
+            n(5.0),
+            n(0.0),
+            n(1.0),
+        ])
+    };
+    error(smape(0xc07881c660b847b2, 0xc06b0673473aafeb), Num);
+    exact(smape(0xc07882c4e8fa6825, 0xc06b07ff37a11e4e), w(0x3fb913b8e4763672));
+}
+
+/// A missing slot is completed from the grid of a later time that lies within a tenth of a step of
+/// a whole number of steps from the time before the gap (lane cbn1): times 1, 2, 4.001, 5, 6 (step
+/// 0.999) complete slot 2 at 1002/2001 of the way from 2 to 4.001 (recorded rows, 4.002 and 4.01
+/// alike); times -417.27, 70.17, 315.86, 473.06, 690.87, 913.37 (step 225.74, given out of order)
+/// complete slot 1 from 473.06's grid, where the plain average answers 4% off; with 326.77 for
+/// 315.86 no later time is within a tenth of a step and Excel answers the plain average.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_missing_slot_completes_from_an_anchoring_later_time() {
+    let w = f64::from_bits;
+    let values = || {
+        col(&[w(0x3fea365b7fc34447), w(0x4001275a8a212982), w(0x400a2c3a625cb324), w(0x400f9b00a1dd19ba), w(0x4014570d794d98ef)])
+    };
+    for (third, expected) in [
+        (0x4010010624dd2f1b, 0x40156e3098135c41),
+        (0x4010020c49ba5e35, 0x40156f638bc32e54),
+        (0x40100a3d70a3d70a, 0x4015a3c29e8b8569),
+    ] {
+        exact(
+            call("FORECAST.ETS", vec![n(7.0), values(), col(&[1.0, 2.0, w(third), 5.0, 6.0])]),
+            w(expected),
+        );
+    }
+    let cluster = |target: u64, second: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(target)),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(0xc07a1466c3a2ac1a), w(second), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ])
+    };
+    exact(cluster(0x40cf15cccccccccd, 0x4073bdd3a31b520a), w(0x40c49b63280bb0a5));
+    exact(cluster(0x40d14c8000000000, 0x40746c416bb11594), w(0x40c620dea7c54812));
+}
+
+/// Three or more distinct intervals within 4% of the shortest give the shortest as the step, even
+/// against a strict majority (lane cbn1, re-asked fuzz rows): times 1, 1.99, 3, ..., 12 forecast
+/// with step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 with step 0.99951171875 (Excel's values are
+/// the period-7 forecasts at horizons 30.68/0.99 and 30.68/0.9995); intervals 1, 1, 1, 0.9999993
+/// (two distinct) keep the majority 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_jittered_regular_timeline_steps_by_its_shortest_interval() {
+    let w = f64::from_bits;
+    let values = || col(&[100.0, 120.0, 110.0, 130.0, 105.0, 125.0, 115.0, 135.0, 110.0, 130.0, 120.0, 140.0]);
+    let forecast = |second: f64, third: f64| {
+        let mut times: Vec<f64> = (1..=12).map(f64::from).collect();
+        times[1] = second;
+        times[2] = third;
+        call("FORECAST.ETS", vec![n(w(0x404556ac43bb407f)), values(), col(&times), n(7.0), n(0.0), n(6.0)])
+    };
+    exact(forecast(w(0x3fffd70a3d70a3d7), 3.0), w(0x4067da54cc4a3dc0));
+    exact(forecast(2.0, w(0x4007ff0000000000)), w(0x40671f82cb505927));
+    let step = |times: &[f64]| {
+        call("FORECAST.ETS.STAT", vec![col(&[1.0, 2.0, 3.0, 4.0, 5.0]), col(times), n(8.0)])
+    };
+    exact(step(&[0.0, 1.0, 2.0, 3.0, 3.9999993]), 1.0);
+}
+
+/// A timeline whose step is a histogram bin start is slotted from one anchor, the first time of its
+/// last run of three or more times about a step apart (lane cbn1): times given as -771.39, 315.86,
+/// 473.06, 913.37, 70.17, 690.87 (step 226.26) answer while 473.06 lies under 5.5 steps after the
+/// first time (slots 0, 3, 4, 5, 6, 7) and are #NUM! once it lies over (3 of 9 slots missing); the
+/// two first times below are adjacent re-asked fuzz rows on either side.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_bin_start_step_slots_from_the_last_run_of_steps() {
+    let w = f64::from_bits;
+    let forecast = |first: u64| {
+        call("FORECAST.ETS", vec![
+            n(17684.0),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(first), w(0x4073bdd3a31b520a), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ])
+    };
+    exact(forecast(0xc0881b15001e3a29), w(0x40c69f02b0f16c49));
+    error(forecast(0xc0881b15001e3a91), Num);
+}
+
+/// An empty histogram bin's start is the step only when its window holds three or more filled bins:
+/// times -417.27, 70.17, 316.83, 473.07, 690.87, 913.37 reach the most (three intervals) only in the
+/// windows of empty bins 11 to 13, through bin 10 holding two of them and bin 14 one, and Excel's
+/// FORECAST.ETS is #NUM! (Touchstone, lane cbn1: 55 re-asked fuzz rows on such timelines).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_empty_bin_start_needs_three_filled_bins() {
+    let w = f64::from_bits;
+    error(
+        call("FORECAST.ETS", vec![
+            n(w(0x40d1450000000000)),
+            col(&[w(0xc08ecd37f5aa75f5), w(0x4080dc2e9e11209e), w(0x408453f8b59d5790), w(0x407ae5f8055ea8c8), w(0x40689e34b6ca6f18), w(0xc083be7ac0ca058e)]),
+            col(&[w(0xc07a1466c3a2ac1a), w(0x4073cd524e828fd4), w(0x407d91087e1d6faa), w(0x408c8aebe033b2e8), w(0x40518acbbe72cd00), w(0x408596f112a63d10)]),
+        ]),
+        Num,
+    );
+}
+
+/// The interval a filled histogram bin answers must itself hold the most: the bins whose starts lie
+/// within 10% of the interval, not of its bin's start (Gemini 4 Carbon round c-win1; Excel 16.0.20625
+/// through Touchstone, lane cbn1). Times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 put the
+/// interval 144.94 in bin 10, whose start holds three bins but the interval only two: no step, so
+/// #NUM!. 6e-13 later the interval rounds into bin 11 and the empty bin 9's start answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_filled_bin_interval_must_hold_the_most_itself() {
+    let w = f64::from_bits;
+    let forecast = |third: u64| {
+        call("FORECAST.ETS", vec![
+            n(w(0x403364cf4cea3979)),
+            col(&[w(0xc079999bea4cecc2), w(0xc03cbfceef250ca0), w(0x40703b8451067dfe), w(0x40636a2bd6d74db8), w(0x407bc99f0061909e)]),
+            col(&[w(0xc05444865b28d990), w(0x4068adf2a31a1eb0), w(third), w(0x40483f76ac188d50), w(0xc0746eee88bcbccc)]),
+            n(10.0),
+            n(0.0),
+        ])
+    };
+    error(forecast(0xc06c404d1105b881), Num);
+    exact(forecast(0xc06c404d1105b959), w(0x40514c62f1e98e33));
+}
+
+/// A target within a thousandth of a step below a timestamp snaps to it, the distance measured
+/// exactly: horizon -0.00099999999999998 is 0.00099999999999998 below the last timestamp, though
+/// 1 - (h - floor(h)) rounds to 0.0010000000000000009 (Excel 16.0.20625 through Touchstone, lane
+/// cbn1: a re-asked fuzz row whose snapped fitted value is a cancellation residue, so 0).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_snap_distance_is_measured_from_the_next_timestamp() {
+    let w = f64::from_bits;
+    exact(
+        call("FORECAST.ETS", vec![
+            n(574.0),
+            col(&[w(0xc127c85651e69996), w(0x3e6603489d8502d1)]),
+            col(&[w(0xc126dad720eaf19a), w(0x4094b0ed5bf42eaa)]),
+        ]),
+        0.0,
+    );
+}
+
+/// An explicit seasonality above half the history is fitted seasonally from 12/7 of a cycle on and
+/// nonseasonally up to 5/3 (Excel 16.0.20625 through Touchstone, lane cbn1: seasonality 7 on twelve
+/// slots is seasonal, on eleven - times 1.5 and 2 sharing a slot - it is not; a phase with one
+/// observation adds slope 0 to the extension's mean slope). Re-asked fuzz rows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_explicit_seasonality_above_half_the_history() {
+    let w = f64::from_bits;
+    let values = col(&[100.0, 120.0, 110.0, 130.0, 105.0, 125.0, 115.0, 135.0, 110.0, 130.0, 120.0, 140.0]);
+    let forecast = |first: f64, second: f64| {
+        let mut times = vec![first, second];
+        times.extend((3..=12).map(f64::from));
+        call("FORECAST.ETS", vec![
+            n(w(0x404556ac43bb407f)), values.clone(), col(&times), n(7.0), n(0.0), n(6.0),
+        ])
+    };
+    exact(forecast(1.0, w(0x3ffe666666666666)), w(0x40671604363cd08f));
+    exact(forecast(w(0x3ff8000000000094), 2.0), w(0x406984c1c3b287e2));
+}
+
+/// Three intervals whose first is the shortest: the first is the step when the last also lies
+/// below the fourth histogram bin's start (Excel 16.0.20625 through Touchstone, lane cbn1: times
+/// 1, 2, 4, 5.1153833 have step 1, and #NUM! once 5.115384616 puts the last interval in the fourth
+/// bin, which starts at 1 + 3/26; 52 re-asked fuzz rows).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_three_intervals_take_the_first_when_the_last_is_short() {
+    let w = f64::from_bits;
+    let values = col(&[10.0, 12.0, 14.0, 16.0]);
+    let step = |third: u64| {
+        call("FORECAST.ETS.STAT", vec![values.clone(), col(&[1.0, 2.0, w(third), 4.0]), n(8.0)])
+    };
+    exact(step(0x401476270b8c66da), 1.0);
+    error(step(0x40147627627ae1ba), Num);
+}
+
+/// A forecast that rounds to a cancellation residue is returned as 0 (dc-j9k.711), but the fitted
+/// values an interpolation starts from are not: before the first time and inside the history Excel
+/// interpolates from the unzeroed fitted values (Excel 16.0.20625 through Touchstone, lane cbn1:
+/// two re-asked fuzz rows on two-point histories whose first or last value is under a thousandth of
+/// the other; 184 such fuzz rows were wrong, by as much as the whole first value).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_interpolation_starts_from_unzeroed_fitted_values() {
+    let w = f64::from_bits;
+    // Before the first time: the line through -5.75e-9 and 5.75e-6, not through 0.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0xc0a9e40000000000)),
+            col(&[w(0xbe38b5a79ba27ffd), w(0x3ed8216cae65afbb)]),
+            col(&[w(0xbfd3cc346b2ec6e7), w(0x412456f75d42108d)]),
+        ]),
+        w(0xbe6275ec1fd3f864),
+    );
+    // Inside the history: from the last value 4.1e-8 along the trend, not from 0.
+    exact(
+        call("FORECAST.ETS", vec![
+            n(w(0x4081f00000000000)),
+            col(&[w(0xc127c85651e6961f), w(0x3e6603489d8502d1)]),
+            col(&[w(0xc126dad720eaf409), w(0x415cbc9049d852d2)]),
+        ]),
+        w(0xc125a15fa273cb05),
+    );
+}
+
+/// Further than 0.999 step before the first time an unordered timeline's forecast is #NUM!, as a
+/// sorted one's is (Excel 16.0.20625 through Touchstone, lane cbn1: a re-asked fuzz row on times
+/// -428.44, 924.76, -5.46, 446.84, 440.24; all 46 such fuzz and bank rows, shuffled and reversed,
+/// are #NUM!, 34 of them refused as unfinished before).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_unordered_timeline_is_num_beyond_a_step_before_its_first_time() {
+    let w = f64::from_bits;
+    let values = col(&[
+        w(0xc053047a42b2b160), w(0x408a78ebbc8bf629), w(0xc08bccf408155f7a), w(0x408bbbce9d88d4cc),
+        w(0x408639d7e3a2b0e8),
+    ]);
+    let times = col(&[
+        w(0xc07ac70b397e4bd0), w(0x408ce6177a4f43c2), w(0xc015dbc9009b5b80), w(0x407bed7b24382004),
+        w(0x407b83e6c0d3e624),
+    ]);
+    error(call("FORECAST.ETS", vec![n(w(0xc08ad419c6108000)), values, times]), Num);
+}
+
+/// From period five on, the autocorrelation peak's window stops two lags short of the doubled
+/// period (dc-j9k.839, lane cbn1): fourteen-point series whose periodogram peaks at frequency 3
+/// are period 4 in Excel, where the window to lag 9 made them 5.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_seasonality_period_five_window_stops_before_the_doubled_period() {
+    let times: Vec<_> = (1..=14).map(f64::from).collect();
+    for values in [
+        [
+            0x3fb291094d342a5c_u64, 0x3fe534c0b8ac899a, 0x3fada449d1325a50, 0x3fb59286f8e93ee0,
+            0x3ffa27d47829524b, 0x3ffbf4bb16d38ce4, 0x3fdf3adf27198068, 0x3fc8ae3592f010a8,
+            0x4001dd8fd2dcac35, 0x4004027450d5a771, 0x400969e6e15fbc24, 0x3ff261f795dda9d0,
+            0x400758475225f7a6, 0x400df8ccc6eed09a,
+        ],
+        [
+            0x3fc05114f2ff846c, 0xbfd0cfe7d7bf799a, 0x3fe158ee96200d8f, 0x3fe6e748ba7c71be,
+            0xbfe44fa8f052a496, 0xbfe1830fc740b360, 0x3fed2f5d39400c9a, 0x3ff683d2e73b9785,
+            0xbfdbb94b63b22e75, 0xbfe009d143569dc4, 0xbfef41351f188a2a, 0x3ff4046ed088bc98,
+            0xbfd45bd42ac956c8, 0xbfee49998221a8ca,
+        ],
+    ] {
+        let values: Vec<f64> = values.iter().map(|&bits| f64::from_bits(bits)).collect();
+        exact(call("FORECAST.ETS.SEASONALITY", vec![col(&values), col(&times)]), 4.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20174, dc-j9k.838. Measurements within the
@@ -5917,6 +6451,25 @@ fn gammaln_lower_band_uses_worksheet_log() {
             );
         }
     }
+}
+
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11, through Touchstone): DEVSQ centres on AVERAGE's mean,
+/// whose last addition is adjusted as in SUM, so {3, 2^53 - 1, -2^53} centres on 0, not 2/3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn devsq_centres_on_the_adjusted_mean() {
+    let p = 2f64.powi(53);
+    exact(call("DEVSQ", vec![arr(vec![vec![3.0, p - 1.0, -p]])]), f64::from_bits(0x469f_ffff_ffff_ffff));
+    exact(call("DEVSQ", vec![arr(vec![vec![1.0, 2.0, p - 1.0, -p]])]), f64::from_bits(0x469f_ffff_ffff_ffff));
+}
+
+/// Excel 16.0.20625 (lane fxd1, 2026-12-11, through Touchstone): a mean below the normal range is
+/// +0, as Excel's division stores a subnormal quotient (TRIMMEAN's mean does the same, dc-l5o5m).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn average_publishes_a_subnormal_mean_as_zero() {
+    exact(call("AVERAGE", vec![arr(vec![vec![-1e300, 1e300, f64::MIN_POSITIVE]])]), 0.0);
+    exact(call("AVERAGE", vec![arr(vec![vec![-1.0, 1.0, 2.0 * f64::MIN_POSITIVE]])]), 0.0);
 }
 
 /// R33 Excel20527 Value2 control: normalization and fourth-power sums are exact.

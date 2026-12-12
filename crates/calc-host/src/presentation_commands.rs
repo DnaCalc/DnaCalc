@@ -228,11 +228,20 @@ pub fn autofit_cells(
     target: GridArea,
     visible: impl Fn(CellKey) -> bool,
 ) -> Result<Vec<CellKey>, String> {
-    if host.model().sheet_by_id(target.sheet()).is_none() {
-        return Err("The sheet is unavailable".to_owned());
-    }
     if host.sheet_edit_refused(target.sheet()) {
         return Err("Fitting a protected sheet is unavailable here".to_owned());
+    }
+    autofit_samples(host, target, visible)
+}
+
+/// Collect samples after the caller has checked its axis-specific protection rule.
+pub(crate) fn autofit_samples(
+    host: &HostState,
+    target: GridArea,
+    visible: impl Fn(CellKey) -> bool,
+) -> Result<Vec<CellKey>, String> {
+    if host.model().sheet_by_id(target.sheet()).is_none() {
+        return Err("The sheet is unavailable".to_owned());
     }
     if host.merged_areas(target.sheet()).iter().any(|merge| {
         merge.first().row() <= target.last().row()

@@ -327,6 +327,48 @@ impl WebView {
         })
     }
 
+    /// Turns off the browser's own keys (F5 and Ctrl+R reload, Ctrl+P print, Ctrl+F find, F12 and
+    /// Ctrl+Shift+I developer tools, Ctrl+Plus zoom) for a page that is an application: it takes
+    /// them for its own commands, as Excel's F5, Ctrl+R, Ctrl+P, Ctrl+F and F12 are, and a reload
+    /// would lose its unsaved work. The page still receives every key; editing keys stay.
+    pub fn disable_browser_keys(&self) -> Result<(), String> {
+        let settings = unsafe { self.view.Settings() }.map_err(|e| e.to_string())?;
+        let settings = settings
+            .cast::<ICoreWebView2Settings3>()
+            .map_err(|e| format!("this WebView2 runtime cannot turn off browser keys: {e}"))?;
+        unsafe { settings.SetAreBrowserAcceleratorKeysEnabled(false) }.map_err(|e| e.to_string())
+    }
+
+    /// Lets the page at `origin` read the clipboard without WebView2's prompt: the application's
+    /// own Paste button and menu read it, as Excel's do (dc-drsgm). Ctrl+V needs no permission
+    /// (its paste event carries the text). Other permissions, and other pages, keep the default.
+    pub fn allow_clipboard_read(&self, origin: &str) -> Result<(), String> {
+        let origin = origin.to_owned();
+        let mut token = 0i64;
+        unsafe {
+            self.view
+                .add_PermissionRequested(
+                    &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                        if let Some(args) = args {
+                            let mut uri = PWSTR::null();
+                            args.Uri(&mut uri)?;
+                            let uri = take_pwstr(uri);
+                            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                            args.PermissionKind(&mut kind)?;
+                            if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+                                && crate::page_origin::same_origin(&uri, &origin)
+                            {
+                                args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )
+                .map_err(|e| e.to_string())
+        }
+    }
+
     /// Runs `source` in every document before its own scripts (the page side of the bridge).
     pub fn add_script(&self, source: &str) -> Result<(), String> {
         let view = self.view.clone();

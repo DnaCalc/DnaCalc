@@ -1,0 +1,52 @@
+diff --git a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+index 1522c10b4..80dbd2553 100644
+--- a/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
++++ b/crates/calc-func/src/ported/excel_numeric/x87_chains.rs
+@@ -2056,6 +2056,11 @@ fn beta_bgrat<F: Fpu>(
+         return (below_two_to_minus_970(total, w, b), 1);
+     }
+ 
++    if std::env::var("FXD1_DBG").is_ok() {
++        let hx = |e: &Ext80| e.0.iter().rev().map(|b| format!("{b:02x}")).collect::<String>();
++        eprintln!("BGQ q={:016x} r={:016x} w={:016x} eg={} u={} d1={} d2={} d3={} summ={}",
++            q.to_bits(), r.to_bits(), w.to_bits(), hx(&eg), hx(&u), hx(&d[1]), hx(&d[2]), hx(&d[3]), hx(&summ));
++    }
+     let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no);
+     let corr_stored = F::store(&correction, CW);
+     let flushed = corr_stored.abs() < f64::MIN_POSITIVE;
+@@ -2092,7 +2097,18 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
+     let normalized = F::div(&load(numerator), &denominator, CW);
+     let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &normalized, CW);
+     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
+-    F::mul(&prefactor, &scaled_sum, CW)
++    let fxd1_out = F::mul(&prefactor, &scaled_sum, CW);
++    if std::env::var("FXD1_DBG").is_ok() {
++        let hx = |e: &Ext80| e.0.iter().rev().map(|b| format!("{b:02x}")).collect::<String>();
++        eprintln!(
++            "BG a={:016x} b={:016x} nu={:016x} lnx={:016x} z={:016x} power={:016x} lnbase={:016x} logpower={:016x} lnnu={:016x} lnbeta={:016x} num={:016x} den={} norm={} ez={} pref={} sno={} ssum={} corr={}",
++            a.to_bits(), b.to_bits(), nu.to_bits(), lnx.to_bits(), z.to_bits(), power.to_bits(),
++            F::store(&ln_base, CW).to_bits(), log_power.to_bits(), F::store(&ln_nu, CW).to_bits(),
++            F::store(&ln_beta, CW).to_bits(), numerator.to_bits(), hx(&denominator), hx(&normalized),
++            hx(&exp_ext::<F>(&load(-z))), hx(&prefactor), hx(s_no), hx(&scaled_sum), hx(&fxd1_out)
++        );
++    }
++    fxd1_out
+ }
+ 
+ /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
+diff --git a/crates/calc-func/src/ported/special_math_common.rs b/crates/calc-func/src/ported/special_math_common.rs
+index 26c2d58fc..00e7402d7 100644
+--- a/crates/calc-func/src/ported/special_math_common.rs
++++ b/crates/calc-func/src/ported/special_math_common.rs
+@@ -1265,6 +1265,11 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
+         let s = excel_x87_add(s, small);
+         let s = excel_x87_sub(s, excel_x87_mul(small, excel_log(ab)));
+         let s = excel_x87_sub(s, excel_log1p_times(large, h));
++        if std::env::var("FXD1_DBG").is_ok() {
++            eprintln!("LB a={:016x} b={:016x} gl={:016x} sl={:016x} sab={:016x} ds={:016x} ab={:016x} h={:016x} l05={:016x} lab={:016x} blab={:016x} llh={:016x} s={:016x}",
++                a.to_bits(), b.to_bits(), gammaln_excel(small).to_bits(), stirling_error(large).to_bits(), stirling_error(ab).to_bits(), ds.to_bits(), ab.to_bits(), h.to_bits(),
++                excel_log1p_times(0.5, h).to_bits(), excel_log(ab).to_bits(), excel_x87_mul(small, excel_log(ab)).to_bits(), excel_log1p_times(large, h).to_bits(), s.to_bits());
++        }
+         return if s.is_finite() {
+             s
+         } else {

@@ -37,9 +37,9 @@ use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
 use calc_host::value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea, SheetId};
 use calc_host::{
-    CalcMode, CellEdit, CellInput, FiniteNumber, HostOptions, HostSession, MemorySource,
-    NameEdit, NameScope, OpenPolicy, PackageRead, ProjectedValue, ProjectionRequest, SheetChange,
-    SkinIntent, WorkbookCommand, project,
+    CalcMode, CellEdit, CellInput, FiniteNumber, HostOptions, HostSession, MemorySource, NameEdit,
+    NameScope, OpenPolicy, PackageRead, ProjectedValue, ProjectionRequest, SheetChange, SkinIntent,
+    WorkbookCommand, project,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -55,14 +55,21 @@ const USAGE: &str = "cargo xtask cells predict [--family F] | cargo xtask cells 
 /// A1 column letters and row of `text` (`B12`, `$B$12`), 1-based.
 pub fn a1(text: &str) -> Option<(u32, u32)> {
     let text = text.replace('$', "");
-    let letters: String = text.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let letters: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_alphabetic())
+        .collect();
     let digits = &text[letters.len()..];
-    if letters.is_empty() || letters.len() > 3 || digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if letters.is_empty()
+        || letters.len() > 3
+        || digits.is_empty()
+        || !digits.bytes().all(|b| b.is_ascii_digit())
+    {
         return None;
     }
-    let column = letters
-        .bytes()
-        .fold(0u32, |n, b| n * 26 + u32::from(b.to_ascii_uppercase() - b'A' + 1));
+    let column = letters.bytes().fold(0u32, |n, b| {
+        n * 26 + u32::from(b.to_ascii_uppercase() - b'A' + 1)
+    });
     let row: u32 = digits.parse().ok()?;
     (row >= 1 && row <= 1_048_576 && column <= 16_384).then_some((row, column))
 }
@@ -150,13 +157,95 @@ pub fn resolved(set: &Value, case: &Value) -> Value {
     out
 }
 
-/// DNA Calc's answer for one case: `{"value", "spill"}`, or an error naming the layout step that
-/// the host refused.
-pub fn evaluate(
+/// The witness form of a projected cell value.
+fn projected_form(value: &ProjectedValue) -> String {
+    match value {
+        ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => {
+            witness_form(value)
+        }
+        ProjectedValue::Empty => "blank".to_owned(),
+        // CalcFml's entry check claims Excel refuses this formula at entry: scored as Excel's
+        // refused entry (CompileError::Rejected).
+        ProjectedValue::NotModeled {
+            refusal: calc_host::NotModeled::Compile(calc_fml::CompileError::Rejected { .. }),
+            ..
+        } => "entry:refused".to_owned(),
+        ProjectedValue::NotModeled { refusal, .. } => format!("fault:NotModeled:{refusal:?}"),
+        other => format!("fault:{other:?}"),
+    }
+}
+
+/// A laid-out case workbook: the host session and its sheet ids by upper-case name.
+pub struct LaidOut {
+    session: HostSession,
+    ids: BTreeMap<String, SheetId>,
+}
+
+impl LaidOut {
+    fn sheet_id(&self, name: &str) -> Option<SheetId> {
+        self.ids.get(&name.to_ascii_uppercase()).copied()
+    }
+
+    fn key(&self, at: &str) -> Result<CellKey, String> {
+        let (sheet, (row, column)) = address(at).ok_or_else(|| format!("{at} is not Sheet!A1"))?;
+        CellKey::new(
+            self.sheet_id(&sheet)
+                .ok_or_else(|| format!("{at} names no sheet"))?,
+            row,
+            column,
+        )
+        .map_err(|e| format!("{at}: {e:?}"))
+    }
+
+    /// Enter one probe formula; `false` when the host refuses the entry (Excel's refused Formula2).
+    pub fn enter(&mut self, at: &str, formula: &str) -> Result<bool, String> {
+        let key = self.key(at)?;
+        let receipt = self.session.dispatch(SkinIntent::EnterCell {
+            at: key,
+            text: formula.to_owned(),
+        });
+        Ok(receipt.error.is_none())
+    }
+
+    /// The probe's value and, when it spilled beyond one cell, the whole spill range.
+    pub fn read(&self, at: &str) -> Result<Value, String> {
+        let at = self.key(at)?;
+        let host = self.session.host();
+        let shown = |key: CellKey| -> Result<String, String> {
+            let page = project(host, &ProjectionRequest { cells: vec![key] })
+                .map_err(|e| format!("project: {e:?}"))?;
+            let cell = page.cells().first().ok_or("project: no cell")?;
+            Ok(projected_form(cell.value()))
+        };
+        let value = shown(at)?;
+        let spill = match host.spill_area(at) {
+            Some(area) if area.first() != area.last() => {
+                let (first, last) = (area.first(), area.last());
+                let mut rows = Vec::new();
+                for r in first.row()..=last.row() {
+                    let mut cells = Vec::new();
+                    for c in first.column()..=last.column() {
+                        cells.push(shown(
+                            CellKey::new(at.sheet(), r, c).map_err(|e| format!("{e:?}"))?,
+                        )?);
+                    }
+                    rows.push(cells);
+                }
+                Value::from(rows)
+            }
+            _ => Value::Null,
+        };
+        Ok(json!({"value": value, "spill": spill}))
+    }
+}
+
+/// Lay out a case's sheets, constants, names, formula cells and hidden axes in a new workbook, as
+/// Touchstone's worker does for a sheet case (`_CASE`).
+pub fn lay_out(
     case: &Value,
     locale: Option<calc_host::FormatProfile>,
     clock: Option<f64>,
-) -> Result<Value, String> {
+) -> Result<LaidOut, String> {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
     let mut session = HostSession::open(
         source,
@@ -192,7 +281,12 @@ pub fn evaluate(
             .host()
             .sheets()
             .iter()
-            .find(|s| s.name().text().to_string_lossy().eq_ignore_ascii_case(&name))
+            .find(|s| {
+                s.name()
+                    .text()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&name)
+            })
             .map(|s| s.id())
             .ok_or_else(|| format!("sheet {name}: not found after entry"))?;
         ids.insert(name.to_ascii_uppercase(), id);
@@ -209,7 +303,9 @@ pub fn evaluate(
             for (at, content) in cells {
                 let (row, column) = a1(at).ok_or_else(|| format!("cell {at}"))?;
                 let key = CellKey::new(id, row, column).map_err(|e| format!("cell {at}: {e:?}"))?;
-                let content = content.as_str().ok_or_else(|| format!("cell {at}: not a string"))?;
+                let content = content
+                    .as_str()
+                    .ok_or_else(|| format!("cell {at}: not a string"))?;
                 // Excel's side enters an error constant as its error formula (`=#N/A`), as the
                 // Touchstone worker and cell-context-job.ps1 do: the cell holds a formula.
                 if let Some(spelling) = content.strip_prefix("error:").and_then(error_formula) {
@@ -220,7 +316,10 @@ pub fn evaluate(
                     if content.starts_with("text:") {
                         text_cells.push(GridArea::cell(key));
                     }
-                    edits.push(CellEdit::Set { at: key, input: constant(content)? });
+                    edits.push(CellEdit::Set {
+                        at: key,
+                        input: constant(content)?,
+                    });
                 }
             }
         }
@@ -256,7 +355,10 @@ pub fn evaluate(
         }
     }
     for (key, formula) in formulas {
-        let receipt = session.dispatch(SkinIntent::EnterCell { at: key, text: formula.clone() });
+        let receipt = session.dispatch(SkinIntent::EnterCell {
+            at: key,
+            text: formula.clone(),
+        });
         if let Some(error) = receipt.error {
             return Err(format!("formula {formula}: {error}"));
         }
@@ -265,7 +367,10 @@ pub fn evaluate(
         let id = sheet_id(sheet["name"].as_str().unwrap_or_default()).ok_or("sheet id")?;
         for (field, rows) in [("hidden_rows", true), ("hidden_columns", false)] {
             for index in sheet[field].as_array().into_iter().flatten() {
-                let first = index.as_u64().ok_or_else(|| format!("{field}: not a number"))? as u32;
+                let first = index
+                    .as_u64()
+                    .ok_or_else(|| format!("{field}: not a number"))?
+                    as u32;
                 let receipt = session.dispatch(SkinIntent::Command(WorkbookCommand::AxisFormat {
                     sheet: id,
                     rows,
@@ -280,51 +385,111 @@ pub fn evaluate(
             }
         }
     }
-    let (sheet, (row, column)) =
-        address(case["at"].as_str().ok_or("case: at")?).ok_or("case: at is not Sheet!A1")?;
-    let at = CellKey::new(sheet_id(&sheet).ok_or("case: at names no sheet")?, row, column)
-        .map_err(|e| format!("at: {e:?}"))?;
+    Ok(LaidOut { session, ids })
+}
+
+/// DNA Calc's answer for one case: `{"value", "spill"}`, or an error naming the layout step that
+/// the host refused.
+pub fn evaluate(
+    case: &Value,
+    locale: Option<calc_host::FormatProfile>,
+    clock: Option<f64>,
+) -> Result<Value, String> {
+    let mut laid = lay_out(case, locale, clock)?;
+    let at = case["at"].as_str().ok_or("case: at")?;
     let formula = case["formula"].as_str().ok_or("case: formula")?;
-    let receipt = session.dispatch(SkinIntent::EnterCell { at, text: formula.to_owned() });
-    if receipt.error.is_some() {
+    if !laid.enter(at, formula)? {
         // Excel refuses the same entries with its "There's a problem with this formula"
         // message (the Excel job records a refused Formula2 assignment the same way).
         return Ok(json!({"value": "entry:refused", "spill": null}));
     }
-    let host = session.host();
-    let shown = |key: CellKey| -> Result<String, String> {
-        let page = project(host, &ProjectionRequest { cells: vec![key] }).map_err(|e| format!("project: {e:?}"))?;
-        let cell = page.cells().first().ok_or("project: no cell")?;
-        Ok(match cell.value() {
-            ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => witness_form(value),
-            ProjectedValue::Empty => "blank".to_owned(),
-            // CalcFml's entry check claims Excel refuses this formula at entry: scored as Excel's
-            // refused entry (CompileError::Rejected).
-            ProjectedValue::NotModeled {
-                refusal: calc_host::NotModeled::Compile(calc_fml::CompileError::Rejected { .. }),
-                ..
-            } => "entry:refused".to_owned(),
-            ProjectedValue::NotModeled { refusal, .. } => format!("fault:NotModeled:{refusal:?}"),
-            other => format!("fault:{other:?}"),
-        })
-    };
-    let value = shown(at)?;
-    let spill = match host.spill_area(at) {
-        Some(area) if area.first() != area.last() => {
-            let (first, last) = (area.first(), area.last());
-            let mut rows = Vec::new();
-            for r in first.row()..=last.row() {
-                let mut cells = Vec::new();
-                for c in first.column()..=last.column() {
-                    cells.push(shown(CellKey::new(at.sheet(), r, c).map_err(|e| format!("{e:?}"))?)?);
-                }
-                rows.push(cells);
-            }
-            Value::from(rows)
+    laid.read(at)
+}
+
+/// DNA Calc's answers for a sheet case's probes (`{"sheets", "names", "probes": [{"at",
+/// "formula"}]}`), as the worker asks them: calculation manual, every probe entered, one
+/// recalculation, then each probe and its spill read.
+pub fn evaluate_probes(
+    case: &Value,
+    locale: Option<calc_host::FormatProfile>,
+    clock: Option<f64>,
+) -> Result<Vec<Value>, String> {
+    let timing = std::env::var_os("DNACALC_DEEP_TIMING").is_some();
+    let t0 = std::time::Instant::now();
+    let mut laid = lay_out(case, locale, clock)?;
+    let t_layout = t0.elapsed().as_secs_f64();
+    let probes = case["probes"].as_array().ok_or("case: probes")?;
+    let receipt = laid
+        .session
+        .dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));
+    if let Some(error) = receipt.error {
+        return Err(format!("manual calculation: {error}"));
+    }
+    // Every probe in one Formula2 put (one transaction, as the worker's Formula2 entries are
+    // calculated together); when the host refuses one, each is entered alone to find it.
+    let mut entries = Vec::with_capacity(probes.len());
+    for probe in probes {
+        let at = laid.key(probe["at"].as_str().ok_or("probe: at")?)?;
+        let formula = probe["formula"].as_str().ok_or("probe: formula")?;
+        entries.push((GridArea::cell(at), formula.to_owned()));
+    }
+    let receipt = laid.session.dispatch(SkinIntent::EnterEntries {
+        entries,
+        form: calc_host::FormulaForm::Dynamic,
+    });
+    let mut entered = vec![true; probes.len()];
+    if timing {
+        eprintln!("evaluate_probes: one put {:?}", receipt.error);
+    }
+    if receipt.error.is_some() {
+        for (i, probe) in probes.iter().enumerate() {
+            let at = probe["at"].as_str().unwrap_or_default();
+            entered[i] = laid.enter(at, probe["formula"].as_str().unwrap_or_default())?;
         }
-        _ => Value::Null,
-    };
-    Ok(json!({"value": value, "spill": spill}))
+    }
+    let t_enter = t0.elapsed().as_secs_f64();
+    let receipt = laid.session.dispatch(SkinIntent::Recalculate);
+    if let Some(error) = receipt.error {
+        return Err(format!("recalculate: {error}"));
+    }
+    if timing {
+        eprintln!(
+            "evaluate_probes: layout {t_layout:.2}s enter {:.2}s recalc {:.2}s",
+            t_enter - t_layout,
+            t0.elapsed().as_secs_f64() - t_enter
+        );
+    }
+    let keys = probes
+        .iter()
+        .map(|probe| laid.key(probe["at"].as_str().unwrap_or_default()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let host = laid.session.host();
+    let page = project(
+        host,
+        &ProjectionRequest {
+            cells: keys.clone(),
+        },
+    )
+    .map_err(|e| format!("project: {e:?}"))?;
+    if page.cells().len() != keys.len() {
+        return Err("project: probe count".to_owned());
+    }
+    keys.iter()
+        .zip(page.cells())
+        .zip(entered)
+        .zip(probes)
+        .map(|(((key, cell), ok), probe)| {
+            if !ok {
+                return Ok(json!({"value": "entry:refused", "spill": null}));
+            }
+            match host.spill_area(*key) {
+                Some(area) if area.first() != area.last() => {
+                    laid.read(probe["at"].as_str().unwrap_or_default())
+                }
+                _ => Ok(json!({"value": projected_form(cell.value()), "spill": null})),
+            }
+        })
+        .collect()
 }
 
 /// The witness form of one bank argument cell (`0x` hex, text, logical, blank, `{"error"}`), or
@@ -379,20 +544,24 @@ pub fn serial_single(
     // The attested culture with the recorded separators; without one no profile is assumed.
     let locale = context.and_then(|c| {
         let profile = calc_host::FormatProfile::for_culture(c.locale.as_deref()?)?;
-        profile.with_separators(c.decimal_separator.as_deref()?, c.thousands_separator.as_deref()?)
+        profile.with_separators(
+            c.decimal_separator.as_deref()?,
+            c.thousands_separator.as_deref()?,
+        )
     });
     let built = (|| -> Result<Value, String> {
         let mut cells = serde_json::Map::new();
         let mut refs = Vec::new();
         let mut column = 2u32;
-        let mut place = |arg: &Value, cells: &mut serde_json::Map<String, Value>| -> Result<String, String> {
-            let at = format!("{}1", column_letters(column));
-            column += 1;
-            if let Some(content) = argument_cell(arg)? {
-                cells.insert(at.clone(), Value::String(content));
-            }
-            Ok(at)
-        };
+        let mut place =
+            |arg: &Value, cells: &mut serde_json::Map<String, Value>| -> Result<String, String> {
+                let at = format!("{}1", column_letters(column));
+                column += 1;
+                if let Some(content) = argument_cell(arg)? {
+                    cells.insert(at.clone(), Value::String(content));
+                }
+                Ok(at)
+            };
         for arg in args {
             match arg {
                 Value::Array(rows) => {
@@ -413,7 +582,11 @@ pub fn serial_single(
                         }
                         indices.push(line.join(","));
                     }
-                    refs.push(format!("CHOOSE({{{}}},{})", indices.join(";"), sources.join(",")));
+                    refs.push(format!(
+                        "CHOOSE({{{}}},{})",
+                        indices.join(";"),
+                        sources.join(",")
+                    ));
                 }
                 Value::Object(range) if range.contains_key("range") => {
                     return Err("a range argument has no serial-single layout".to_owned());
@@ -449,7 +622,10 @@ pub fn range_single(
 ) -> String {
     let locale = context.and_then(|c| {
         let profile = calc_host::FormatProfile::for_culture(c.locale.as_deref()?)?;
-        profile.with_separators(c.decimal_separator.as_deref()?, c.thousands_separator.as_deref()?)
+        profile.with_separators(
+            c.decimal_separator.as_deref()?,
+            c.thousands_separator.as_deref()?,
+        )
     });
     let built = (|| -> Result<Value, String> {
         let mut cells = serde_json::Map::new();
@@ -530,12 +706,17 @@ pub fn special_single(
 ) -> String {
     let locale = context.and_then(|c| {
         let profile = calc_host::FormatProfile::for_culture(c.locale.as_deref()?)?;
-        profile.with_separators(c.decimal_separator.as_deref()?, c.thousands_separator.as_deref()?)
+        profile.with_separators(
+            c.decimal_separator.as_deref()?,
+            c.thousands_separator.as_deref()?,
+        )
     });
     let rows_of = |node: &Value| -> Result<Vec<Vec<Value>>, String> {
         let list = node.as_array().ok_or("an array argument is a list")?;
         let rows: Vec<Vec<Value>> = if !list.is_empty() && list.iter().all(Value::is_array) {
-            list.iter().map(|r| r.as_array().cloned().unwrap_or_default()).collect()
+            list.iter()
+                .map(|r| r.as_array().cloned().unwrap_or_default())
+                .collect()
         } else {
             vec![list.clone()]
         };
@@ -563,7 +744,8 @@ pub fn special_single(
                 for (r, row) in rows.iter().enumerate() {
                     for (c, cell) in row.iter().enumerate() {
                         if let Some(content) = argument_cell(cell)? {
-                            let at = format!("{}{}", column_letters(range_column + c as u32), r + 1);
+                            let at =
+                                format!("{}{}", column_letters(range_column + c as u32), r + 1);
                             q_cells.insert(at, Value::String(content));
                         }
                     }
@@ -591,18 +773,28 @@ pub fn special_single(
                     }
                     indices.push(line.join(","));
                 }
-                refs.push(format!("CHOOSE({{{}}},{})", indices.join(";"), sources.join(",")));
+                refs.push(format!(
+                    "CHOOSE({{{}}},{})",
+                    indices.join(";"),
+                    sources.join(",")
+                ));
                 offset += k;
             } else {
                 let at_column = column_letters(2 + offset);
                 match literal {
                     Some(Value::String(text)) => {
                         refs.push(format!("\"{}\"", text.replace('"', "\"\"")));
-                        s_cells.insert(format!("{at_column}1"), Value::String(format!("text:{text}")));
+                        s_cells.insert(
+                            format!("{at_column}1"),
+                            Value::String(format!("text:{text}")),
+                        );
                     }
                     Some(Value::Bool(b)) => {
                         refs.push(if *b { "TRUE" } else { "FALSE" }.to_owned());
-                        s_cells.insert(format!("{at_column}1"), Value::String(format!("logical:{b}")));
+                        s_cells.insert(
+                            format!("{at_column}1"),
+                            Value::String(format!("logical:{b}")),
+                        );
                     }
                     Some(_) => return Err("a literal is text or a logical".to_owned()),
                     None => {
@@ -619,7 +811,11 @@ pub fn special_single(
         if let Some((r, c)) = index {
             formula = format!("INDEX({formula},{r},{c})");
         }
-        let at = if crate::fuzz::oracle::row_lifts(function, &sent) { "A!A1" } else { "S!A1" };
+        let at = if crate::fuzz::oracle::row_lifts(function, &sent) {
+            "A!A1"
+        } else {
+            "S!A1"
+        };
         let case = json!({
             "sheets": [{"name": "S", "cells": s_cells}, {"name": "A"}, {"name": "Q", "cells": q_cells}],
             "names": {},
@@ -703,11 +899,17 @@ fn read_sets(dir: &Path, family: Option<&str>) -> Result<Vec<(PathBuf, Value)>, 
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Ok(out);
     };
-    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
     paths.sort();
     for path in paths {
-        let doc: Value = serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let doc: Value = serde_json::from_slice(
+            &std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?,
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
         if doc["format"] != FORMAT {
             continue;
         }
@@ -750,29 +952,48 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     if verb == "predict" {
-        // The en-ZA profile of this repository's Excel host (dc-7ofm); a prediction is not a verdict.
-        let locale = calc_host::FormatProfile::for_culture("en-ZA").and_then(|p| p.with_separators(".", " "));
+        // The en-ZA profile of this repository's Excel host (dc-7ofm), or the profile and clock a
+        // set records (capture_provenance, as an answered set does); a prediction is not a verdict.
+        let host = calc_host::FormatProfile::for_culture("en-ZA")
+            .and_then(|p| p.with_separators(".", " "));
         for (path, set) in read_sets(&ws.root.join(CASES), family.as_deref())? {
+            let locale = recorded_locale(&set).or(host);
+            let clock = recorded_clock(&set);
             for case in set["cases"].as_array().into_iter().flatten() {
-                let answer = evaluate(&resolved(&set, case), locale, None).unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
-                println!("{}\t{}\t{}\t{}", path.file_name().unwrap().to_string_lossy(), case["id"].as_str().unwrap_or("?"), case["formula"].as_str().unwrap_or("?"), answer);
+                let answer = evaluate(&resolved(&set, case), locale, clock).unwrap_or_else(
+                    |e| json!({"value": format!("fault:Layout:{e}"), "spill": null}),
+                );
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    path.file_name().unwrap().to_string_lossy(),
+                    case["id"].as_str().unwrap_or("?"),
+                    case["formula"].as_str().unwrap_or("?"),
+                    answer
+                );
             }
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let answers = legacy_root(&ws.root).path.join(crate::evidence::CHECKOUT).join(ANSWERS);
+    let answers = legacy_root(&ws.root)
+        .path
+        .join(crate::evidence::CHECKOUT)
+        .join(ANSWERS);
     let cases = read_sets(&ws.root.join(CASES), family.as_deref())?;
     let answered = read_sets(&answers, family.as_deref())?;
     // function -> (cases, matched, mismatched, refused, awaiting answer)
     let mut counts: BTreeMap<String, [usize; 5]> = BTreeMap::new();
     let mut differences = Vec::new();
-    let mut by_id: BTreeMap<String, (Value, Option<calc_host::FormatProfile>, Option<f64>)> = BTreeMap::new();
+    let mut by_id: BTreeMap<String, (Value, Option<calc_host::FormatProfile>, Option<f64>)> =
+        BTreeMap::new();
     for (_, set) in &answered {
         let locale = recorded_locale(set);
         let clock = recorded_clock(set);
         for case in set["cases"].as_array().into_iter().flatten() {
             if let Some(id) = case["id"].as_str() {
-                by_id.insert(format!("{}/{id}", set["family"].as_str().unwrap_or("")), (resolved(set, case), locale, clock));
+                by_id.insert(
+                    format!("{}/{id}", set["family"].as_str().unwrap_or("")),
+                    (resolved(set, case), locale, clock),
+                );
             }
         }
     }
@@ -781,7 +1002,11 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             let function = case["function"].as_str().unwrap_or("?").to_owned();
             let entry = counts.entry(function.clone()).or_default();
             entry[0] += 1;
-            let key = format!("{}/{}", set["family"].as_str().unwrap_or(""), case["id"].as_str().unwrap_or(""));
+            let key = format!(
+                "{}/{}",
+                set["family"].as_str().unwrap_or(""),
+                case["id"].as_str().unwrap_or("")
+            );
             let Some((excel, locale, clock)) = by_id.get(&key) else {
                 entry[4] += 1;
                 continue;
@@ -792,17 +1017,23 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
                 continue;
             }
             // Excel could not hold the layout as written: a failure that no calculation fixes.
-            if excel["answer"]["value"].as_str().is_some_and(|v| v.starts_with("unread:")) {
+            if excel["answer"]["value"]
+                .as_str()
+                .is_some_and(|v| v.starts_with("unread:"))
+            {
                 entry[3] += 1;
                 differences.push(json!({"id": key, "function": function, "excel": excel["answer"], "dna_calc": null}));
                 continue;
             }
-            let ours = evaluate(excel, *locale, *clock).unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
+            let ours = evaluate(excel, *locale, *clock)
+                .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
             let theirs = &excel["answer"];
             if ours == *theirs {
                 entry[1] += 1;
             } else {
-                let refused = ours["value"].as_str().is_some_and(|v| v.starts_with("fault:"));
+                let refused = ours["value"]
+                    .as_str()
+                    .is_some_and(|v| v.starts_with("fault:"));
                 entry[if refused { 3 } else { 2 }] += 1;
                 differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
             }
@@ -810,19 +1041,31 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     }
     let mut totals = [0usize; 5];
     for (function, c) in &counts {
-        println!("xtask cells: {function:<14} {:>6} cases {:>6} matched {:>5} mismatched {:>5} refused {:>6} awaiting an Excel answer", c[0], c[1], c[2], c[3], c[4]);
+        println!(
+            "xtask cells: {function:<14} {:>6} cases {:>6} matched {:>5} mismatched {:>5} refused {:>6} awaiting an Excel answer",
+            c[0], c[1], c[2], c[3], c[4]
+        );
         for (t, v) in totals.iter_mut().zip(c) {
             *t += v;
         }
     }
     println!(
         "xtask cells: {} of {} cases matched; failed {} (mismatched {}, refused {}, awaiting an Excel answer {})",
-        totals[1], totals[0], totals[2] + totals[3] + totals[4], totals[2], totals[3], totals[4]
+        totals[1],
+        totals[0],
+        totals[2] + totals[3] + totals[4],
+        totals[2],
+        totals[3],
+        totals[4]
     );
     if let Some(path) = report {
         let functions: Vec<Value> = counts.iter().map(|(f, c)| json!({"function": f, "cases": c[0], "matched": c[1], "mismatched": c[2], "refused": c[3], "awaiting": c[4]})).collect();
         let doc = json!({"format": "dnacalc-cell-context-report/1", "functions": functions, "differences": differences});
-        std::fs::write(&path, serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(
+            &path,
+            serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n",
+        )
+        .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -837,7 +1080,10 @@ mod tests {
         assert_eq!(a1("$AB$12"), Some((12, 28)));
         assert_eq!(a1("XFD1048576"), Some((1_048_576, 16_384)));
         assert_eq!(a1("XFE1"), None);
-        assert_eq!(address("'My Sheet'!C3"), Some(("My Sheet".to_owned(), (3, 3))));
+        assert_eq!(
+            address("'My Sheet'!C3"),
+            Some(("My Sheet".to_owned(), (3, 3)))
+        );
     }
 
     #[test]
@@ -850,10 +1096,19 @@ mod tests {
         });
         let answer = evaluate(&case, None, None).unwrap();
         assert_eq!(answer["value"], format!("0x{:016x}", 2f64.to_bits()));
-        assert_eq!(answer["spill"], json!([[format!("0x{:016x}", 2f64.to_bits())], [format!("0x{:016x}", 3f64.to_bits())]]));
+        assert_eq!(
+            answer["spill"],
+            json!([
+                [format!("0x{:016x}", 2f64.to_bits())],
+                [format!("0x{:016x}", 3f64.to_bits())]
+            ])
+        );
         let sheet = json!({"id": "s", "function": "SHEET", "sheets": [{"name": "A", "cells": {}}, {"name": "B", "cells": {}}],
             "at": "B!A1", "formula": "=SHEET()"});
-        assert_eq!(evaluate(&sheet, None, None).unwrap()["value"], format!("0x{:016x}", 2f64.to_bits()));
+        assert_eq!(
+            evaluate(&sheet, None, None).unwrap()["value"],
+            format!("0x{:016x}", 2f64.to_bits())
+        );
         let text = json!({"id": "f", "function": "FORMULATEXT", "sheets": [{"name": "S", "cells": {"A1": "=1+2"}}],
             "at": "S!C1", "formula": "=FORMULATEXT(A1)"});
         assert_eq!(evaluate(&text, None, None).unwrap()["value"], "text:=1+2");
@@ -863,12 +1118,33 @@ mod tests {
     fn a_serial_single_call_sits_in_s_a1_with_its_arguments_from_b1() {
         let one = format!("0x{:016x}", 1f64.to_bits());
         assert_eq!(serial_single("ROW", &[json!(" abc ")], None, None), one);
-        assert_eq!(serial_single("COLUMN", &[json!(true)], None, None), format!("0x{:016x}", 2f64.to_bits()));
+        assert_eq!(
+            serial_single("COLUMN", &[json!(true)], None, None),
+            format!("0x{:016x}", 2f64.to_bits())
+        );
         // OFFSET(B1, 1, 0) reads the blank B2 below the arguments; Value2 shows it as 0.
-        assert_eq!(serial_single("OFFSET", &[json!("x"), json!(one), json!("0x0000000000000000")], None, None), "0x0000000000000000");
-        assert_eq!(serial_single("SUM", &[json!([["0x4000000000000000", "0x4008000000000000"]])], None, None),
-                   format!("0x{:016x}", 5f64.to_bits()));
-        assert_eq!(serial_single("ROW", &[json!({"error": "NA"})], Some((1, 1)), None), one);
+        assert_eq!(
+            serial_single(
+                "OFFSET",
+                &[json!("x"), json!(one), json!("0x0000000000000000")],
+                None,
+                None
+            ),
+            "0x0000000000000000"
+        );
+        assert_eq!(
+            serial_single(
+                "SUM",
+                &[json!([["0x4000000000000000", "0x4008000000000000"]])],
+                None,
+                None
+            ),
+            format!("0x{:016x}", 5f64.to_bits())
+        );
+        assert_eq!(
+            serial_single("ROW", &[json!({"error": "NA"})], Some((1, 1)), None),
+            one
+        );
     }
 
     #[test]
@@ -928,20 +1204,35 @@ mod tests {
     /// Native-only: exercises the application's HostSession and workbook entry route.
     #[test]
     fn ets_text_options_are_read_before_the_unequal_history_shape() {
-        let locale = calc_host::FormatProfile::for_culture("en-ZA").and_then(|p| p.with_separators(".", " "));
+        let locale = calc_host::FormatProfile::for_culture("en-ZA")
+            .and_then(|p| p.with_separators(".", " "));
         // Excel 16.0.20527 read these options from cells in a serial single-call layout.
-        for (input, expected) in [("bad", "error:Value"), ("1,234", "error:Value"), ("1", "error:NA"), ("25%", "error:NA")] {
+        for (input, expected) in [
+            ("bad", "error:Value"),
+            ("1,234", "error:Value"),
+            ("1", "error:NA"),
+            ("25%", "error:NA"),
+        ] {
             for name in ["FORECAST.ETS.STAT", "FORECAST.ETS.SEASONALITY"] {
                 let formula = format!("={name}(3,{{1;2}},{{1;2}},B1)");
                 let case = json!({"sheets": [{"name": "S", "cells": {"B1": format!("text:{input}")}}],
                     "names": {}, "at": "S!A1", "formula": formula});
-                assert_eq!(evaluate(&case, locale, None).unwrap()["value"], expected, "{name}, option {input:?}");
+                assert_eq!(
+                    evaluate(&case, locale, None).unwrap()["value"],
+                    expected,
+                    "{name}, option {input:?}"
+                );
             }
         }
         // Excel reads this as a date in the current year. With no recorded clock,
         // the application must not claim to have decided the shape result.
         let case = json!({"sheets": [{"name": "S", "cells": {"B1": "text:1/2"}}], "names": {},
             "at": "S!A1", "formula": "=FORECAST.ETS.STAT(3,{1;2},{1;2},B1)"});
-        assert!(evaluate(&case, locale, None).unwrap()["value"].as_str().unwrap().starts_with("fault:NotModeled"));
+        assert!(
+            evaluate(&case, locale, None).unwrap()["value"]
+                .as_str()
+                .unwrap()
+                .starts_with("fault:NotModeled")
+        );
     }
 }

@@ -47,7 +47,8 @@ use crate::controller::{Controller, EditOrigin, grid::GridController};
 use crate::skin::{Skin, SkinContext, SkinId};
 use crate::style::{css, styled};
 use crate::wire;
-use calc_value::{CellKey, GridArea};
+use calc_value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS};
+use dna_calc_model::WorksheetMenu;
 use geometry::{GridMetrics, HitTarget, Viewport, cell_rect, visible_col_range, visible_row_range};
 use leptos::prelude::*;
 use panes::Panes;
@@ -468,6 +469,53 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     let subscription: StoredValue<Option<(u64, u64)>> = StoredValue::new(None);
     let scroller: NodeRef<leptos::html::Div> = NodeRef::new();
     let layer: NodeRef<leptos::html::Div> = NodeRef::new();
+    if ctx.index == 0 {
+        // The host can answer VisibleRange from the displayed cells rather than from
+        // the wider tile subscription or the worksheet's used range.
+        let reported = StoredValue::new(None);
+        Effect::new(move |_| {
+            let workbook = controller.summary.with(|summary| summary.workbook);
+            if workbook == 0 {
+                return;
+            }
+            let unsplit = ctx.layout.with(|layout| {
+                layout.split.is_none() && layout.frozen_rows == 0 && layout.frozen_columns == 0
+            });
+            let area = controller.sheet.get().and_then(|sheet| {
+                if !unsplit
+                    || !ctx.loaded.get()
+                    || ctx.source.get() != Some((controller.generation.get(), sheet))
+                    || scroller.get().is_none()
+                {
+                    return None;
+                }
+                let v = viewport.get();
+                metrics.with(|m| {
+                    let (top, bottom) = visible_row_range(m, &v, MAX_ROW)?;
+                    let (left, right) = visible_col_range(m, &v, MAX_COLUMN)?;
+                    let first = CellKey::new(sheet, top, left).ok()?;
+                    let last = CellKey::new(sheet, bottom, right).ok()?;
+                    GridArea::new(first, last).ok().map(wire::Area::of)
+                })
+            });
+            let reading = Some((workbook, area));
+            if reported.get_value() != reading {
+                reported.set_value(reading);
+                controller.ask_result(
+                    wire::Request::ReportWindowVisibleRange { workbook, area },
+                    |_| {},
+                );
+            }
+        });
+        on_cleanup(move || {
+            if let Some((workbook, Some(_))) = reported.try_get_value().flatten() {
+                controller.ask_result(
+                    wire::Request::ReportWindowVisibleRange { workbook, area: None },
+                    |_| {},
+                );
+            }
+        });
+    }
     let assist = controller.assist.another_field();
     controller.register_editor_surface(
         dna_calc_model::SurfaceDescriptor::editor_with_navigation(EditOrigin::Cell, SkinId::Grid),
@@ -1138,9 +1186,11 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 );
                 if let Some(layer) = layer.get_untracked() {
                     let rect = layer.get_bounding_client_rect();
-                    controller
-                        .context_menu
-                        .set(Some((rect.left() + cell.x, rect.top() + cell.y + cell.h)));
+                    controller.context_menu.set(Some(WorksheetMenu {
+                        x: rect.left() + cell.x,
+                        y: rect.top() + cell.y + cell.h,
+                        target: controller.active_key_untracked().and_then(|at| controller.cell_menu_target(at)),
+                    }));
                 }
             });
             return;
@@ -1406,26 +1456,27 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                 controller.focus_editor();
                 return;
             }
-            if let Some(HitTarget::Cell { row, col }) = hit {
-                if let Some(sheet) = controller.sheet.get_untracked()
-                    && let Ok(at) = CellKey::new(sheet, row, col)
-                    && !controller
-                        .areas
-                        .with_untracked(|areas| areas.iter().any(|a| a.contains(at)))
-                {
-                    controller.select(row, col);
+            let target = match hit {
+                Some(HitTarget::Cell { row, col }) => {
+                    let Some(at) = controller.sheet.get_untracked().and_then(|sheet| CellKey::new(sheet, row, col).ok()) else {
+                        return;
+                    };
+                    if !controller.areas.with_untracked(|areas| areas.iter().any(|area| area.contains(at))) {
+                        controller.select(row, col);
+                    }
+                    controller.cell_menu_target(at)
                 }
-            }
-            match hit {
-                Some(
-                    hit @ (HitTarget::ColumnHeader { .. }
-                    | HitTarget::RowHeader { .. }
-                    | HitTarget::Corner),
-                ) => press(hit, false, false),
+                Some(hit @ HitTarget::ColumnHeader { .. }) => {
+                    press(hit, false, false);
+                    Some(wire::WorksheetMenuTarget::Column)
+                }
+                Some(hit @ (HitTarget::RowHeader { .. } | HitTarget::Corner)) => {
+                    press(hit, false, false);
+                    None
+                }
                 None | Some(HitTarget::Outside) => return,
-                _ => {}
-            }
-            controller.context_menu.set(Some((x, y)));
+            };
+            controller.context_menu.set(Some(WorksheetMenu { x, y, target }));
         });
     };
     // Hit only the existing selection's border; its rectangles come from the common pane map.
@@ -2113,13 +2164,14 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
         })
     };
     let semantic_headers = move || {
+        let r1c1 = controller.r1c1_references.get();
         plan.with(|plan| {
             plan.semantic_columns
                 .iter()
                 .map(|col| {
                     view! {
                         <span role="columnheader" aria-colindex=(col + 1).to_string()>
-                            {cells::column_letters(*col)}
+                            {if r1c1 { col.to_string() } else { cells::column_letters(*col) }}
                         </span>
                     }
                 })
@@ -2130,6 +2182,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
     let announcement = Memo::new(move |_| plan.with(|plan| plan.announcement.clone()));
     let headers_view = move || {
         let areas = controller.areas.get();
+        let r1c1 = controller.r1c1_references.get();
         plan.with(|plan| {
             let columns = plan
                 .col_headers
@@ -2163,7 +2216,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                                 12.0 * zoom.get(),
                             )
                         >
-                            {header.label.clone()}
+                            {if r1c1 { header.col.to_string() } else { header.label.clone() }}
                         </div>
                     }
                 })
@@ -2284,6 +2337,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             .collect_view()
     };
     let active_view = move || {
+        let focused = controller.focus_cell.get() && ctx.active.get() == ctx.index;
         let (row, col) = controller.active.get();
         let merged = published_geometry.get().and_then(|g| {
             controller
@@ -2302,6 +2356,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
         rects.into_iter().map(|rect|{let rect=decoration::selection_rect(rect);view! {
             <div
                 class="dc-active"
+                class:dc-focus-cell-active=focused
                 data-dnacalc="active-cell"
                 use:css=format!(
                     "{}{}",
@@ -2317,10 +2372,34 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             ></div>
         }}).collect_view()
     };
+    let focus_bands = move || {
+        if !controller.focus_cell.get() || ctx.active.get() != ctx.index {
+            return None;
+        }
+        let active = controller.active_key()?;
+        let (sheet, row, col) = (active.sheet(), active.row(), active.column());
+        let metrics = metrics.get();
+        let viewport = viewport.get();
+        let panes = panes.get();
+        Some([
+            ("row", row, (row, 1), (row, MAX_COLUMNS)),
+            ("column", col, (1, col), (MAX_ROWS, col)),
+        ].into_iter().filter_map(|(axis, index, first, last)| {
+            let first = CellKey::new(sheet, first.0, first.1).ok()?;
+            let last = CellKey::new(sheet, last.0, last.1).ok()?;
+            let area = GridArea::new(first, last).ok()?;
+            Some(panes.area_rects(area, &metrics, &viewport).into_iter().map(move |rect| {
+                view! {
+                    <div class="dc-focus-cell-band" data-dnacalc="focus-cell-band"
+                        data-axis=axis data-index=index aria-hidden="true" use:css=rect_style(&rect)></div>
+                }
+            }).collect_view())
+        }).collect_view())
+    };
     let filter_open = controller.tool_field(|s| &s.filter.open, |s| &mut s.filter.open);
     let filter_headers =
         move || {
-            let g = ctx.layout.get();
+            let g = sheet_geometry.get().unwrap_or_default();
             let filters = g
                 .auto_filter
                 .into_iter()
@@ -2706,8 +2785,8 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
             })
             .collect_view()
     };
-    // The sheet's form controls (dc-zjsg.8), over the shapes: a click on a part writes the control's linked cell as
-    // Excel's control does (one undoable edit). Button clicks use the workbook's drawing action.
+    // The sheet's form controls (dc-zjsg.8) sit over the shapes. The workbook handles assigned checkbox and button
+    // actions. Other clicks write to the control's linked cell as one edit.
     let act = move |control: &wire::controls::DrawnControl, act: &str, index: Option<usize>| {
         match wire::controls::control_action(control, act, index) {
             Some(wire::controls::ControlAction::Write(key, text)) => {
@@ -3758,6 +3837,7 @@ fn grid_pane(controller: GridController, ctx: PaneContext) -> impl IntoView {
                         {controls_view}
                         {markers_view}
                         {number_as_text_markers}
+                        {focus_bands}
                         {invalid_view}
                         {selection_view}
                         {spill_outline}

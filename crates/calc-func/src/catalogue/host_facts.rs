@@ -391,6 +391,13 @@ fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     }
 }
 
+/// Whether FORMULATEXT shows a formula: Excel 16.0.20625 gives #N/A for one longer than 8,192
+/// UTF-16 units as it shows it, its leading `=` included (wh1 and na3, 2026-12-06: 372 terms of
+/// 1E20 read back as 8,184 units and are shown; 373, 8,206 units, and 400 are #N/A).
+fn shown_length_admitted(text: &str) -> bool {
+    text.encode_utf16().count() <= 8192
+}
+
 fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let at = first_cell(site, a, 0, sv)?;
     // A range of one area gives one answer per cell (Excel 16.0.20527, 2026-11-16, Touchstone sheet
@@ -416,8 +423,8 @@ fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
                 Some(texts) => texts
                     .into_iter()
                     .map(|text| match text {
-                        Some(text) => crate::catalogue::kit::text_value(&text),
-                        None => CalcValue::error(WorksheetErrorCode::NA),
+                        Some(text) if shown_length_admitted(&text) => crate::catalogue::kit::text_value(&text),
+                        _ => CalcValue::error(WorksheetErrorCode::NA),
                     })
                     .collect(),
                 None => return Err(site.not_modelled(Some(0))),
@@ -435,8 +442,8 @@ fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
         return fail(WorksheetErrorCode::NA);
     }
     match sv.host().and_then(|host| host.formula_text(at)) {
-        Some(Some(text)) => Ok(crate::catalogue::kit::text_value(&text)),
-        Some(None) => fail(WorksheetErrorCode::NA),
+        Some(Some(text)) if shown_length_admitted(&text) => Ok(crate::catalogue::kit::text_value(&text)),
+        Some(_) => fail(WorksheetErrorCode::NA),
         None => Err(site.not_modelled(Some(0))),
     }
 }
@@ -527,8 +534,18 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     if a.len() % 2 != 0 {
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     }
-    if matches!(a[0].core_ref(), CoreRef::Reference(_)) {
-        return Err(Exit::Error(WorksheetErrorCode::NA));
+    // A reference first is the legacy order (pivot table, name): #REF! when it touches no pivot
+    // table, else #N/A (Excel 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and
+    // (B2,B1) are #REF! in a workbook with no pivot table, lxb1 2026-12-08; the M3 oracle's
+    // (PvOne!$B$3,PvOne!$A$3), (PvOne!$A$3,"[Region].[East]") and
+    // (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    if let CoreRef::Reference(first) = a[0].core_ref() {
+        let has_pivot = sv.host().and_then(|host| host.pivot_table_at(first.areas()));
+        return Err(Exit::Error(if has_pivot == Some(false) {
+            WorksheetErrorCode::Ref
+        } else {
+            WorksheetErrorCode::NA
+        }));
     }
     let name = String::from_utf16(text_arg(site, a, 0)?.utf16_code_units())
         .map_err(|_| site.not_modelled(Some(0)))?;
@@ -583,4 +600,103 @@ ported_shared_family! {
     // is read back with @ before the array, as is a range at the same place;
     // ROWS(A1:A3*1) lifts the range instead.
     9 fieldvalue_fn |s, a, sv| { fieldvalue(s, a) }
+}
+
+#[cfg(test)]
+mod getpivotdata_tests {
+    use crate::call::{HostFacts, PreparedArguments};
+    use crate::value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, NumericMode, ReferenceLike, SheetId, WorksheetErrorCode};
+    use crate::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    /// A workbook that has a pivot table or none; every cell holds 1E20 added `.1` times as Excel
+    /// shows it (100000000000000000000+...).
+    struct Host(bool, usize);
+
+    impl HostFacts for Host {
+        fn pivot_data_cell(&mut self, _: &str, _: &[GridArea], _: &[(String, CalcValue)]) -> crate::PivotLookup {
+            crate::PivotLookup::Error(WorksheetErrorCode::Ref)
+        }
+        fn pivot_table_at(&mut self, _: &[GridArea]) -> Option<bool> {
+            Some(self.0)
+        }
+        fn is_external_sheet(&mut self, _: SheetId) -> bool {
+            false
+        }
+        fn sheet_named(&mut self, _: &str) -> Option<SheetId> {
+            None
+        }
+        fn sheet_name(&mut self, _: SheetId) -> Option<String> {
+            None
+        }
+        fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn crate::WorkbookFacts>> {
+            None
+        }
+        fn caller(&mut self) -> Option<CellKey> {
+            None
+        }
+        fn is_formula(&mut self, _: CellKey) -> Option<bool> {
+            None
+        }
+        fn formula_text(&mut self, _: CellKey) -> Option<Option<String>> {
+            Some(Some(format!("={}", vec!["100000000000000000000"; self.1].join("+"))))
+        }
+        fn sheet_index(&mut self, _: SheetId) -> Option<u32> {
+            None
+        }
+        fn sheet_count(&mut self) -> Option<u32> {
+            None
+        }
+    }
+
+    struct Given(Vec<CalcValue>);
+
+    impl PreparedArguments for Given {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    /// Excel 16.0.20625 (lxb1 2026-12-08, Touchstone sheet cases; the M3 pivot oracle): a reference
+    /// first is #REF! in a workbook with no pivot table there and #N/A at a pivot table.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn getpivotdata_with_a_reference_first_is_ref_without_a_pivot_table() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let area = |r1, c1, r2, c2| {
+            CalcValue::reference(ReferenceLike::area(
+                GridArea::new(CellKey::new(sheet, r1, c1).unwrap(), CellKey::new(sheet, r2, c2).unwrap()).unwrap(),
+            ))
+        };
+        let sales = CalcValue::text(ExcelText::from_interop_assignment("Sales"));
+        let call = |pivot: bool, args: Vec<CalcValue>| {
+            let mode = NumericMode::Fast;
+            let mut host = Host(pivot, 0);
+            let target = catalogue().resolve_surface(Notation::Call, "GETPIVOTDATA").unwrap();
+            invoke(target, &mut Given(args), &mut EvalServices::new(&mode).with_host(&mut host), &mut FunctionCallScratch::new())
+        };
+        let error = |code| Ok(CalcValue::error(code));
+        assert_eq!(call(false, vec![area(1, 1, 2, 2), sales.clone()]), error(WorksheetErrorCode::Ref));
+        assert_eq!(call(false, vec![area(2, 2, 2, 2), area(1, 2, 1, 2)]), error(WorksheetErrorCode::Ref));
+        assert_eq!(call(true, vec![area(3, 1, 3, 1), sales]), error(WorksheetErrorCode::NA));
+    }
+    /// Excel 16.0.20625 (wh1 and na3, 2026-12-06): FORMULATEXT shows 372 terms of 1E20 (8,184
+    /// units) and is #N/A for 373 (8,206 units).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulatext_is_na_past_8192_units() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let cell = CalcValue::reference(ReferenceLike::cell(CellKey::new(sheet, 1, 1).unwrap()));
+        let call = |terms: usize| {
+            let mode = NumericMode::Fast;
+            let mut host = Host(false, terms);
+            let target = catalogue().resolve_surface(Notation::Call, "FORMULATEXT").unwrap();
+            invoke(target, &mut Given(vec![cell.clone()]), &mut EvalServices::new(&mode).with_host(&mut host), &mut FunctionCallScratch::new())
+        };
+        let shown = call(372).unwrap();
+        assert_eq!(shown.as_text().map(|t| t.len_utf16_code_units()), Some(8184));
+        assert_eq!(call(373), Ok(CalcValue::error(WorksheetErrorCode::NA)));
+    }
 }

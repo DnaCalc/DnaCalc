@@ -305,15 +305,28 @@ impl ReviewDraft {
     }
 }
 
+/// A worksheet shortcut menu opened at a viewport position.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorksheetMenu {
+    pub x: f64,
+    pub y: f64,
+    pub target: Option<wire::WorksheetMenuTarget>,
+}
+
 pub struct RuntimeState {
     review_sequence: u64,
     pub font_revision: u64,
+    pub r1c1_references: bool,
+    /// The application mouse pointer, as an XlMousePointer value.
+    pub mouse_pointer: i32,
+    /// Whether the worksheet highlights the active cell's row and column.
+    pub focus_cell: bool,
     pub tools: ToolState,
     pub active_calculation: Option<(u64, u64)>,
     pub calculation_frontier: u64,
     pub selection_focus: Option<crate::FocusTicket>,
     pub callback_focus: Option<crate::FocusTicket>,
-    pub context_menu: Option<(f64, f64)>,
+    pub context_menu: Option<WorksheetMenu>,
     pub review_open: bool,
     pub review_edit: Option<ReviewDraft>,
     pub validation_decision: Option<wire::ValidationDecision>,
@@ -406,6 +419,9 @@ impl Default for RuntimeState {
         Self {
             review_sequence: 0,
             font_revision: 0,
+            r1c1_references: false,
+            mouse_pointer: -4143,
+            focus_cell: false,
             tools: ToolState::default(),
             active_calculation: None,
             calculation_frontier: 0,

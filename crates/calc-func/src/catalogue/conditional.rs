@@ -40,11 +40,10 @@
 //! repertoire, and nearly equal numbers in the bands where Excel's rounding departs from the exact
 //! one) the cell's verdict is unknown; patterns match text ignoring case character by character
 //! (the simple lower-case mapping, so ß matches no ss) and are unknown on text holding a
-//! character beyond the BMP, except a pattern of * alone, which matches every text. The verdict is also unknown for a text longer
-//! than 255 characters against a text criterion or a pattern, for text that coercion refuses
-//! against = a number, for text spelling TRUE or FALSE against a logical criterion, for text
-//! spelling the criterion's error literal (or any, against an ordering), and for an error added
-//! after #N/A ordered against an error literal. A row's verdict is no when any criterion rules it
+//! character beyond the BMP, except a pattern of * alone, which matches every text. The verdict is also unknown for text
+//! that coercion refuses against = a number, for text spelling TRUE or FALSE against a logical
+//! criterion, and for an error added after #N/A ordered against an error literal. Text of any
+//! length compares, and text spelling an error literal is text, which no error criterion meets. A row's verdict is no when any criterion rules it
 //! out, else unknown when any verdict is unknown. A call refuses as not modelled when an unknown
 //! row decides its result: any such row for a count, and for the others one whose target cell
 //! holds a number or an error.
@@ -75,8 +74,9 @@ use crate::value::{
 use std::cmp::Ordering;
 
 /// The longest criterion text, operator and escapes included, in UTF-16 code units: a longer one
-/// is #VALUE!. Also the longest text a text criterion or a pattern compares: Excel's pages for
-/// SUMIF and COUNTIF say they return incorrect results beyond 255 characters.
+/// is #VALUE! (a 255-character criterion from a cell or a concatenation is read, 256 is #VALUE!).
+/// A cell's text of any length is compared (Excel 16.0.20625, lane fxc1 2026-12-11), whatever
+/// Excel's pages for SUMIF and COUNTIF say about results beyond 255 characters.
 const LONGEST_TEXT: usize = 255;
 
 use calc_catalogue::conditional::{
@@ -1225,24 +1225,20 @@ impl Criterion {
                     };
                     ordering.map_or(Match::Unknown, |ordering| Match::of(op.holds(ordering)))
                 }
-                CoreRef::Text(text)
-                    if ERROR_CRITERIA.iter().any(|(spelling, code)| {
-                        (code == operand || !op.is_equality())
-                            && spells(text.utf16_code_units(), spelling)
-                    }) =>
-                {
-                    Match::Unknown
-                }
+                // Text spelling an error literal is text: it never meets an error criterion
+                // (Excel 16.0.20625, lane fxc1 2026-12-11: SUMIF over the text "#VALUE!" and the
+                // error #VALUE! with criterion "#VALUE!" adds the error's row alone, "<>#VALUE!"
+                // every other row, "<#VALUE!" no text).
                 _ => Match::of(*op == Op::NotEqual),
             }),
             Criterion::Text(op, operand) => {
                 let Some(text) = value.as_text() else {
                     return Ok(Match::of(*op == Op::NotEqual));
                 };
+                // A text longer than 255 characters compares as any text does (Excel 16.0.20625,
+                // lane fxc1 2026-12-11: 256 and 300 x's against ">"&REPT("x",254), "<y" and a
+                // 255-x criterion).
                 let units = text.utf16_code_units();
-                if units.len() > LONGEST_TEXT {
-                    return Ok(Match::Unknown);
-                }
                 let want = if op.is_equality() {
                     Want::Equality
                 } else {
@@ -1258,9 +1254,7 @@ impl Criterion {
                     None => Match::No,
                     Some(text) => {
                         let units = text.utf16_code_units();
-                        if units.len() > LONGEST_TEXT {
-                            Match::Unknown
-                        } else if tokens.iter().all(|token| *token == Token::Run) {
+                        if tokens.iter().all(|token| *token == Token::Run) {
                             Match::Yes
                         } else if units.iter().any(|&unit| is_surrogate(unit))
                             || tokens.iter().any(
@@ -1331,4 +1325,97 @@ fn wildcard(pattern: &[Token], text: &[u16]) -> bool {
         }
     }
     pattern[p..].iter().all(|token| *token == Token::Run)
+}
+
+#[cfg(test)]
+mod excel_criteria_tests {
+    use crate::call::{CellReader, PreparedArguments, Unreadable};
+    use crate::value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, NumericMode, ReferenceLike, SheetId, WorksheetErrorCode};
+    use crate::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    use std::ops::ControlFlow;
+
+    struct Sheet(Vec<(CellKey, CalcValue)>);
+
+    impl CellReader for Sheet {
+        fn read_area(
+            &mut self,
+            area: GridArea,
+            visit: &mut dyn FnMut(CellKey, &CalcValue) -> ControlFlow<()>,
+        ) -> Result<(), Unreadable> {
+            for (key, value) in &self.0 {
+                if area.contains(*key) && visit(*key, value).is_break() {
+                    break;
+                }
+            }
+            Ok(())
+        }
+
+        fn subtotal_exclusions(&mut self, _: GridArea) -> Option<crate::call::SubtotalExclusions> {
+            None
+        }
+    }
+
+    struct Given(Vec<CalcValue>);
+
+    impl PreparedArguments for Given {
+        fn count(&self) -> usize {
+            self.0.len()
+        }
+        fn argument(&mut self, index: usize) -> CalcValue {
+            self.0[index].clone()
+        }
+    }
+
+    fn text(s: &str) -> CalcValue {
+        CalcValue::text(ExcelText::from_interop_assignment(s))
+    }
+
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11; dc-dcyl4, quirks G013 and G014):
+    /// A1:A8 hold the text "#VALUE!", the error #VALUE!, #N/A, the text "#N/A", #DIV/0!, 5, 255
+    /// x's and 256 x's; B1:B8 hold 10, 20, 40, ..., 1280.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sumif_reads_error_look_alike_text_and_long_text_as_text() {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        let at = |row: u32, column: u32| CellKey::new(sheet, row, column).unwrap();
+        let column_a = [
+            text("#VALUE!"),
+            CalcValue::error(WorksheetErrorCode::Value),
+            CalcValue::error(WorksheetErrorCode::NA),
+            text("#N/A"),
+            CalcValue::error(WorksheetErrorCode::Div0),
+            CalcValue::number(5.0),
+            text(&"x".repeat(255)),
+            text(&"x".repeat(256)),
+        ];
+        let mut cells = Vec::new();
+        for (row, value) in column_a.into_iter().enumerate() {
+            cells.push((at(row as u32 + 1, 1), value));
+            cells.push((at(row as u32 + 1, 2), CalcValue::number(10.0 * f64::from(1u32 << row))));
+        }
+        let range = |column: u32| {
+            CalcValue::reference(ReferenceLike::area(GridArea::new(at(1, column), at(8, column)).unwrap()))
+        };
+        let sumif = |criterion: CalcValue| {
+            let mode = NumericMode::Fast;
+            let mut reader = Sheet(cells.clone());
+            let target = catalogue().resolve_surface(Notation::Call, "SUMIF").unwrap();
+            invoke(
+                target,
+                &mut Given(vec![range(1), criterion, range(2)]),
+                &mut EvalServices::with_cells(&mode, &mut reader),
+                &mut FunctionCallScratch::new(),
+            )
+        };
+        let n = |x: f64| Ok(CalcValue::number(x));
+        assert_eq!(sumif(text("#VALUE!")), n(20.0));
+        assert_eq!(sumif(CalcValue::error(WorksheetErrorCode::Value)), n(20.0));
+        assert_eq!(sumif(text("#N/A")), n(40.0));
+        assert_eq!(sumif(text("<>#VALUE!")), n(2530.0));
+        assert_eq!(sumif(text("<#VALUE!")), n(160.0));
+        assert_eq!(sumif(text(&"x".repeat(255))), n(640.0));
+        assert_eq!(sumif(text("x*")), n(1920.0));
+        assert_eq!(sumif(text("#*")), n(90.0));
+        assert_eq!(sumif(text(&"x".repeat(256))), Ok(CalcValue::error(WorksheetErrorCode::Value)));
+    }
 }

@@ -79,8 +79,13 @@ html,body{height:100%}
 .dc-replace,.dc-format-dialog,.dc-names-dialog{max-width:min(430px,calc(100vw - 48px));padding:24px;border:1px solid var(--dna-line);border-radius:10px;color:var(--dna-ink);background:var(--dna-paper);box-shadow:0 12px 60px #0005;line-height:1.5}
 .dc-replace::backdrop,.dc-format-dialog::backdrop,.dc-names-dialog::backdrop{background:#0006}
 [data-dnacalc="vba-msgbox"] p{white-space:pre-wrap;overflow-wrap:anywhere}
+[data-dnacalc="vba-inputbox"] label{display:grid;gap:8px;margin-bottom:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+[data-dnacalc="vba-inputbox"] input{min-width:0;font:inherit;color:var(--dna-ink);background:var(--dna-paper);border:1px solid var(--dna-ink-3);border-radius:4px;padding:6px 8px}
 .dc-replace h2{font-size:18px;margin:0}
 .dc-dialog-actions{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.dc-app[data-mouse-pointer="arrow"],.dc-app[data-mouse-pointer="arrow"] *{cursor:default!important}
+.dc-app[data-mouse-pointer="wait"],.dc-app[data-mouse-pointer="wait"] *{cursor:wait!important}
+.dc-app[data-mouse-pointer="text"],.dc-app[data-mouse-pointer="text"] *{cursor:text!important}
 .dc-app :focus-visible{outline:2px solid var(--dna-accent-ink);outline-offset:2px}
 @media(max-width:700px){
  .dc-doc{max-width:calc(100vw - 140px)}
@@ -140,7 +145,7 @@ html,body{height:100%}
 .dc-find-hit code,.dc-find-hit span{overflow-wrap:anywhere;white-space:pre-wrap;min-width:0}
 .dc-find-hit span{grid-column:1/-1;color:var(--dna-ink-2);font-size:12px}
 .dc-find-hit:disabled{opacity:.6;cursor:default}
-.dc-context-menu{position:fixed;inset:auto;margin:0;width:244px;max-height:calc(100dvh - 16px);overflow:auto;box-sizing:border-box;padding:10px}
+.dc-context-menu{position:fixed;inset:auto;margin:0;width:244px;overflow:auto;box-sizing:border-box;padding:10px}
 .dc-context-menu[open]{display:flex;flex-direction:column;gap:4px}
 .dc-context-menu>strong{padding:4px 6px}
 .dc-context-menu button{text-align:left;min-height:30px;padding:5px 8px;border-color:transparent;background:var(--dna-paper)}
@@ -222,6 +227,7 @@ html,body{height:100%}
 @media(max-width:700px){.dc-file-body{position:fixed;left:12px;right:12px;top:90px;width:auto;max-height:65vh}}
 
 .dc-addin-ribbon{flex-shrink:0;padding:4px 8px;border-bottom:1px solid var(--dna-line);background:var(--dna-paper-2)}
+.dc-addin-quick-access{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:4px}
 .dc-addin-ribbon nav,.dc-addin-ribbon-groups{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px}
 .dc-addin-ribbon nav button[aria-pressed=true]{border-bottom:2px solid currentColor;font-weight:600}
 .dc-addin-ribbon-groups fieldset{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0;padding:3px 6px 6px;border:1px solid var(--dna-line)}
@@ -233,3 +239,8 @@ html,body{height:100%}
 .dc-addin-ribbon details>div button{display:block;width:100%;text-align:left}
 .dc-addin-ribbon details details>div{left:100%;top:0}
 .dc-addin-ribbon-error:empty{display:none}
+.dc-command-bar-popup-backdrop{position:fixed;inset:0;z-index:110}
+.dc-command-bar-popup{position:fixed;z-index:111;box-sizing:border-box;width:min(18rem,100vw);max-height:min(12rem,100vh);overflow:auto;padding:6px;border:1px solid var(--dna-line);background:var(--dna-paper);box-shadow:0 4px 12px #0003}
+.dc-command-bar-popup button{display:block;width:100%;text-align:left}
+.dc-command-bar-popup summary{cursor:pointer}
+.dc-command-bar-popup details>div{padding-inline-start:1rem}

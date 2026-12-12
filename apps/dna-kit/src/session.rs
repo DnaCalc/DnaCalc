@@ -1694,6 +1694,14 @@ impl Session {
         let resolution = self.inner().keymap.borrow().resolve(input, &context);
         match resolution {
             Resolution::Command(command) => {
+                // Ctrl+V on the worksheet: the browser's paste event brings the system clipboard's
+                // text, with no permission asked, when the key is left to it (dc-drsgm).
+                if focus == Focus::Stage && component.is_none()
+                    && self.inner().commands.borrow().handler(&command, &context).is_ok()
+                    && crate::system_clipboard::defer_paste(self, &command)
+                {
+                    return false;
+                }
                 let _ = self.run(&Invocation::of(command));
                 true
             }

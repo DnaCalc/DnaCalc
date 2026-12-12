@@ -1517,7 +1517,7 @@ impl Run<'_, '_> {
         // Legacy controls confirm the first argument, including beneath
         // SUMPRODUCT and after INDEX; eng13 q01/q03 confirm the second.
         // A one-cell reference still supplies its value.
-        if rejects_multi_cell_reference(target)
+        if rejects_multi_cell_reference(target, index)
             && let CoreRef::Reference(reference) = value.core_ref()
             && let [area] = reference.areas()
             && area.cell_count() > 1
@@ -2849,8 +2849,10 @@ fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue)
 
 /// The measured reference-origin policy of these binary functions (OxFunc-Evidence,
 /// W111 MROUND/QUOTIENT reference controls).
-fn rejects_multi_cell_reference(target: Target) -> bool {
+fn rejects_multi_cell_reference(target: Target, index: usize) -> bool {
     target.0.traits().reject_multi_cell_reference
+        || calc_catalogue::declaration(target.0.id())
+            .is_some_and(|entry| calc_catalogue::rejects_multi_cell_reference(entry, index))
 }
 
 /// Whether `target` runs once per reference of an array of references in a formula of `form`.

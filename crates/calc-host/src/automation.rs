@@ -32,6 +32,8 @@ const OWNER: &str = "dc-oxh8w";
 type Reply = Result<AutoValue, AutoError>;
 mod application;
 mod books;
+mod scheduled;
+pub use calc_object_model::command_bars::{MenuItem as CommandBarMenuItem, PopupMenu as CommandBarPopupMenu};
 pub use books::{
     AppCalculate, BookFactory, BookRunner, BookTarget, HostRuntime, opener_events_enabled, set_book_factory,
     set_book_read_only,
@@ -41,8 +43,9 @@ mod cells;
 pub(crate) mod clipboard;
 pub use crate::automation::clipboard::PageCopy;
 pub use crate::automation::find::FindSettings;
-pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, RuntimeEvent, Subscription};
+pub use crate::runtime::{AppCommand, FeedEvent, MarkedArea, MarkedCopy, MousePointer, RuntimeEvent, Subscription};
 mod formatting;
+pub use formatting::with_autofit_measurement;
 mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
@@ -288,7 +291,9 @@ pub(super) struct BookState {
     /// The workbook's file name (`Workbook.FullName`): one value for every scope, set by Save As and by the session.
     full_name: String,
     /// An add-in workbook remains available by name without appearing in the visible workbook list.
-    is_addin: bool,
+    is_addin_package: bool,
+    /// An Automation override of the package's initial workbook presentation.
+    is_addin_override: Option<bool>,
     /// The active cell the workbook's session last reported.
     active: Option<CellKey>,
     /// The model, formats and sheet kinds the workbook's session last reported.
@@ -439,6 +444,7 @@ impl WorkbookAutomation {
         handlers.on("Workbook", "FullName", InvokeKind::Get, Self::full_name);
         handlers.on("Workbook", "Path", InvokeKind::Get, Self::path);
         handlers.on("Workbook", "LinkSources", InvokeKind::Method, Self::link_sources);
+        handlers.on("Workbook", "ChangeLink", InvokeKind::Method, Self::change_link);
         handlers.on(
             "Workbook",
             "ActiveSheet",
@@ -535,8 +541,22 @@ impl WorkbookAutomation {
         self.handlers
             .coverage("workbook", &self.fallback.handlers().implemented())
     }
-    fn worksheet_functions(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+    fn worksheet_functions(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_access(|access| {
+            // File add-ins can pass a range from another open workbook. Its
+            // session supplies the worksheet function's reference services.
+            if matches!(access, Access::Session(..)) {
+                let range = call.args.iter().find_map(|value| match value {
+                    AutoValue::Object(ObjectRef {
+                        key: ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. },
+                        ..
+                    }) => Some(held),
+                    _ => None,
+                });
+                if let Some(result) = range.and_then(|held| self.range_book_call(held, target, call)) {
+                    return result;
+                }
+            }
             let access = RefCell::new(access);
             worksheet_function::dispatch(
                 call,
@@ -611,6 +631,11 @@ impl WorkbookAutomation {
             events,
         })
     }
+
+    /// Forward this workbook's ordinary session events to the application's VBA subscribers.
+    pub fn application_event_source(self: &Rc<Self>) -> Rc<dyn WorkbookEventObserver> {
+        Rc::new(ApplicationEventSource(self.clone()))
+    }
     /// Lend `session` synchronously for a VBA document event callback. When
     /// `strict_file_provenance` is true (file projects, dc-snz.15), reading a cached
     /// or uncertified cell refuses explicitly so VBA `On Error` cannot hide it.
@@ -664,9 +689,13 @@ impl WorkbookAutomation {
     }
     /// The workbook's active window: the `Wn` of `Workbook_WindowActivate`.
     pub fn active_window_object(&self) -> Result<ObjectRef, AutoError> {
-        let meta = self.metadata()?;
-        let number = self.runtime().windows.active(meta.workbook);
-        Ok(object("Window", ObjectKey::BookWindow { workbook: meta.workbook, number }))
+        let workbook = self.workbook_identity()?;
+        self.workbook_window_object(self.runtime().windows.active(workbook))
+    }
+    /// The window of this workbook with the given WindowNumber.
+    pub fn workbook_window_object(&self, number: u32) -> Result<ObjectRef, AutoError> {
+        let workbook = self.workbook_identity()?;
+        Ok(object("Window", ObjectKey::BookWindow { workbook, number }))
     }
     /// The workbook object identity for the current scope.
     pub fn workbook_object(&self) -> Result<ObjectRef, AutoError> {
@@ -752,7 +781,7 @@ impl WorkbookAutomation {
         });
         self.runtime().with_book(workbook, |book| {
             book.full_name = full_name.to_owned();
-            book.is_addin = host.loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
+            book.is_addin_package = host.loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             book.active = active;
             book.view = Some(view);
         });
@@ -809,7 +838,7 @@ impl WorkbookAutomation {
             chart_parts: Rc::new(chart_parts(session.host())),
         });
         self.runtime().with_book(workbook, |book| {
-            book.is_addin = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
+            book.is_addin_package = session.host().loaded().spreadsheet_format() == crate::SpreadsheetFormat::Xlam;
             if !session_name.is_empty() {
                 book.full_name = session_name.to_owned();
             }
@@ -1502,11 +1531,7 @@ impl WorkbookAutomation {
                 if book.target.as_deref() == Some(" ") && book.absolute_target.is_none() {
                     continue;
                 }
-                let path = [book.target.as_deref(), book.absolute_target.as_deref()]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|saved| windows_link_path(saved, &full_name))
-                    .ok_or_else(unavailable)?;
+                let path = external_book_path(book, &full_name).ok_or_else(unavailable)?;
                 paths.push(AutoValue::text(&path));
             }
             if paths.is_empty() {
@@ -1514,6 +1539,53 @@ impl WorkbookAutomation {
             } else {
                 Ok(AutoValue::Array(Box::new(AutoArray::vector(1, paths))))
             }
+        })
+    }
+
+    fn change_link(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if !(2..=3).contains(&call.args.len()) {
+            return Err(geometry::bad_count());
+        }
+        let refusal = || AutoError::not_modelled("Workbook.ChangeLink external workbook reference", "dc-q6ynq");
+        if !matches!(call.arg(2), AutoValue::Missing | AutoValue::I2(1) | AutoValue::I4(1)
+            | AutoValue::R4(1.0) | AutoValue::R8(1.0))
+        {
+            return Err(refusal());
+        }
+        let old = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        let replacement = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let full_name = self.book_full_name(&meta);
+            let source = windows_link_path(&old, &full_name).ok_or_else(refusal)?;
+            let destination = windows_link_path(&replacement, &full_name).ok_or_else(refusal)?;
+            if destination.starts_with("\\\\") {
+                return Err(refusal());
+            }
+            let destination = format!("file:///{}", destination.trim_start_matches('\\').replace('\\', "/"));
+            let edits: Vec<_> = meta.model.definitions().external_books()
+                .filter_map(|(number, book)| {
+                    let current = external_book_path(book, &full_name)?;
+                    calc_value::workbook_names_equal(&source, &current).then(|| {
+                        crate::CellEdit::RetargetExternalBook { number, target: destination.clone() }
+                    })
+                }).collect();
+            if edits.is_empty() {
+                return Err(AutoError::excel(1004, "Unable to change this workbook link"));
+            }
+            let receipt = session.dispatch_from(
+                crate::CommandIngress::Automation, crate::SkinIntent::Edit { edits },
+            );
+            if receipt.error.is_some() {
+                return Err(refusal());
+            }
+            let result = Self::settle(session, receipt.recalc, call);
+            self.context_changed(session);
+            result.map(|()| AutoValue::Empty).map_err(|cause| AutoError::AfterCommit {
+                revision: session.host().revision().get(),
+                cause: Box::new(cause),
+            })
         })
     }
     fn worksheet_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1832,6 +1904,9 @@ impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
     }
+    fn command_bars(&self) -> Option<Rc<calc_object_model::command_bars::CommandBars>> {
+        Some(self.runtime().command_bars.clone())
+    }
     fn get_dynamic_property(&self, target: &ObjectRef, name: &str) -> Option<Reply> {
         let ObjectKey::Worksheet { workbook, sheet } = target.key else { return None };
         if self.scope.borrow().as_ref()?.workbook != workbook {
@@ -1841,6 +1916,56 @@ impl ObjectModel for WorkbookAutomation {
     }
     fn invoke(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.policy.check(call)?;
+        if calc_object_model::command_bars::CommandBars::handles(target, call) {
+            if let Some(refusal) = self.host.with_invocation(&mut |_| {
+                Err(AutoError::not_modelled(
+                    format!("{} inside a worksheet invocation", call.label()),
+                    "dc-gvj4p",
+                ))
+            }) {
+                return refusal;
+            }
+            let workbook = self.workbook_identity()?;
+            let runtime = self.runtime();
+            let member = call.member.name.as_str();
+            if member == "Execute" && call.member.invoke == InvokeKind::Method
+                && let Some((action, enabled)) = runtime.command_bars.selected_cell_filter(target)
+            {
+                if !call.args.is_empty() {
+                    return Err(geometry::bad_count());
+                }
+                if !enabled {
+                    return Err(AutoError::Status(0x8000_4005_u32 as i32));
+                }
+                return self.active_book_call(target, call)
+                    .unwrap_or_else(|| self.execute_selected_cell_filter(call, action));
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.invoke == InvokeKind::Method
+                && matches!(member, "GetPressedMso" | "ExecuteMso")
+                && call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("FocusActiveCell"))
+            {
+                if call.args.len() != 1 {
+                    return Err(geometry::bad_count());
+                }
+                if member == "GetPressedMso" {
+                    return Ok(AutoValue::Bool(runtime.focus_cell()));
+                }
+                runtime.execute_app(self.actor(), AppCommand::SetFocusCell(!runtime.focus_cell()))?;
+                return Ok(AutoValue::Empty);
+            }
+            if calc_object_model::command_bars::CommandBars::is_collection(target)
+                && call.member.invoke == InvokeKind::Method
+                && member == "ExecuteMso"
+                && call.arg(0).as_text().is_some_and(|id| id.eq_ignore_ascii_case("SortClear"))
+            {
+                if call.args.len() != 1 {
+                    return Err(geometry::bad_count());
+                }
+                return self.execute_sort_clear(call.lcid);
+            }
+            return runtime.command_bars.invoke(self.application(), target, call, Some(workbook));
+        }
         if let Some(routed) = self.foreign_call(target, call) {
             return routed;
         }
@@ -1956,6 +2081,87 @@ impl WorkbookAutomation {
     }
 }
 
+/// Application events forwarded from the workbook that produced them.
+#[derive(Clone, Copy)]
+pub enum ApplicationEvent<'a> {
+    /// An existing workbook opened.
+    WorkbookOpen,
+    /// The user or a macro selected new areas on a worksheet.
+    SheetSelectionChange { sheet: SheetId, target: &'a [GridArea] },
+    /// A window of the originating workbook became active or inactive.
+    WindowActivation { window: u32, active: bool },
+}
+
+/// A workbook project that owns subscriptions to its application's events.
+pub trait ApplicationEventObserver {
+    /// Run a subscriber while the workbook that produced the event is available for a loan.
+    fn deliver(
+        &self,
+        origin: &Rc<WorkbookAutomation>,
+        session: &mut HostSession,
+        event: ApplicationEvent<'_>,
+    ) -> Result<(), String>;
+}
+
+impl HostRuntime {
+    /// Register the current project's event receiver for a workbook without extending its lifetime.
+    pub fn register_application_event_observer(
+        &self,
+        workbook: u64,
+        session: &HostSession,
+        observer: std::rc::Weak<dyn ApplicationEventObserver>,
+    ) {
+        let registration = session.workbook_event_handler_registration();
+        self.application_event_observers.borrow_mut().insert(workbook, ApplicationObserverRegistration { registration, observer });
+    }
+}
+
+struct ApplicationObserverRegistration {
+    registration: std::rc::Weak<()>,
+    observer: std::rc::Weak<dyn ApplicationEventObserver>,
+}
+
+struct ApplicationEventSource(Rc<WorkbookAutomation>);
+
+impl ApplicationEventSource {
+    fn deliver(&self, session: &mut HostSession, event: ApplicationEvent<'_>) -> Result<(), String> {
+        let runtime = self.0.runtime();
+        let recipients: Vec<_> = runtime.application_event_observers.borrow().keys().copied().collect();
+        let mut failure = None;
+        for workbook in recipients {
+            if !session.workbook_events_enabled() {
+                break;
+            }
+            let observer = runtime.application_event_observers.borrow().get(&workbook)
+                .filter(|entry| entry.registration.strong_count() > 0)
+                .and_then(|entry| entry.observer.upgrade());
+            if let Some(observer) = observer
+                && let Err(reason) = observer.deliver(&self.0, session, event)
+            {
+                failure.get_or_insert(reason);
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+
+impl WorkbookEventObserver for ApplicationEventSource {
+    fn workbook_open(&self, session: &mut HostSession) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::WorkbookOpen)
+    }
+
+    fn selection_changed(&self, session: &mut HostSession, sheet: SheetId, target: &[GridArea]) -> Result<(), String> {
+        self.deliver(session, ApplicationEvent::SheetSelectionChange { sheet, target })
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
+        if let crate::DocumentEvent::WindowActivation { window, active } = *event {
+            self.deliver(session, ApplicationEvent::WindowActivation { window, active })?;
+        }
+        Ok(())
+    }
+}
+
 /// Adapter that forwards session events through the workbook Automation profile.
 pub struct AutomationObserver {
     model: Rc<WorkbookAutomation>,
@@ -2052,6 +2258,24 @@ impl WorkbookEventObserver for AutomationObserver {
             "SheetSelectionChange",
         )
         .map_err(|error| error.description())
+    }
+
+    fn document_event(&self, session: &mut HostSession, event: &crate::DocumentEvent, _cancel: &mut bool) -> Result<(), String> {
+        let crate::DocumentEvent::WindowActivation { window, active } = *event else {
+            return Ok(());
+        };
+        let name = if active { "WindowActivate" } else { "WindowDeactivate" };
+        let events_enabled = session.workbook_events_switch();
+        self.model.with_event_session(session, false, || {
+            let workbook = self.model.workbook_object()?;
+            let window = AutoValue::Object(self.model.workbook_window_object(window)?);
+            let document = self.events.raise(&workbook, "WorkbookEvents", name, std::slice::from_ref(&window));
+            if !events_enabled.get() {
+                return document;
+            }
+            let application = self.events.raise(&self.model.application(), "AppEvents", name, &[AutoValue::Object(workbook), window]);
+            document.and(application)
+        }).map_err(|error: AutoError| error.description())
     }
 
     fn worksheet_calculate(&self, session: &mut HostSession, sheet: SheetId) -> Result<(), String> {
@@ -2154,12 +2378,19 @@ fn windows_drive(path: &str) -> Option<&str> {
     }
 }
 
+fn external_book_path(book: &calc_doc_model::ExternalBook, workbook: &str) -> Option<String> {
+    [book.target.as_deref(), book.absolute_target.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|target| windows_link_path(target, workbook))
+}
+
 /// Interpret saved Windows workbook paths without opening the link or consulting the filesystem.
 fn windows_link_path(saved: &str, workbook: &str) -> Option<String> {
-    let path = if saved
+    let file_url = saved
         .get(..8)
-        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:///"))
-    {
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file:///"));
+    let path = if file_url {
         let path = &saved[8..];
         if path.contains('%') {
             return None;
@@ -2174,14 +2405,16 @@ fn windows_link_path(saved: &str, workbook: &str) -> Option<String> {
     {
         return None;
     }
-    if windows_drive(path).is_some() || path.starts_with(r"\\") {
-        Some(path.replace('/', "\\"))
-    } else if path.starts_with('\\') {
-        Some(format!(
-            "{}{}",
-            windows_drive(workbook)?,
-            path.replace('/', "\\")
-        ))
+    let path = path.replace('/', "\\");
+    if windows_drive(&path).is_some() || path.starts_with(r"\\") {
+        Some(path)
+    } else if file_url || path.starts_with('\\') {
+        let rooted = format!("\\{}", path.trim_start_matches('\\'));
+        if let Some(drive) = windows_drive(workbook) {
+            Some(format!("{drive}{rooted}"))
+        } else {
+            Some(rooted)
+        }
     } else {
         None
     }

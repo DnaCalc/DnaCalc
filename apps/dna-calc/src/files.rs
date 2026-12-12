@@ -65,12 +65,19 @@ pub(crate) fn controls(
     controller: Controller,
     replace: Callback<Replacement>,
     save_open: RwSignal<bool>,
+    file_commands: impl FnOnce(Callback<()>) -> AnyView,
 ) -> impl IntoView {
     let items = RwSignal::new(templates());
     let selected = RwSignal::new(String::new());
     let input = NodeRef::<leptos::html::Input>::new();
     let editing = NodeRef::<leptos::html::Input>::new();
     let menu = NodeRef::<leptos::html::Details>::new();
+    let close_menu = Callback::new(move |()| {
+        if let Some(menu) = menu.get_untracked() {
+            menu.set_open(false);
+        }
+        crate::app::focus("[data-dnacalc=file-toggle]");
+    });
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let name = RwSignal::new(String::new());
     let kind = RwSignal::new("xlsx".to_owned());
@@ -131,10 +138,7 @@ pub(crate) fn controls(
             on:keydown=move |ev: leptos::ev::KeyboardEvent| {
                 if ev.key() == "Escape" {
                     ev.prevent_default();
-                    if let Some(menu) = menu.get_untracked() {
-                        menu.set_open(false);
-                    }
-                    crate::app::focus("[data-dnacalc=file-toggle]");
+                    close_menu.run(());
                 }
             }
         >
@@ -451,6 +455,7 @@ pub(crate) fn controls(
                 >
                     "Mount folder for macros…"
                 </button>
+                {file_commands(close_menu)}
             </div>
         </details>
         <dialog

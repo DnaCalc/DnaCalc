@@ -54,8 +54,14 @@ pub fn z_test_kernel(
     let count = values.len() as f64;
     // Live ZTEST probes with small supplied sigma distinguish x87 rounding of both
     // the running sum and the quotient for the mean.
-    let total = values.iter().copied().fold(0.0, excel_x87_add);
-    let mean = excel_x87_div(total, count);
+    // The mean is AVERAGE's: the final addition adjusted as in SUM before the division (Excel
+    // 16.0.20625, lane fxd1 2026-12-11: Z.TEST fuzz seed 1211091, a sum ending 2^53 - 1 - 2^53 is 0).
+    let (mut last_left, mut total) = (0.0, 0.0);
+    for &value in values {
+        last_left = total;
+        total = excel_x87_add(total, value);
+    }
+    let mean = excel_x87_div(crate::adjust_final_sum(last_left, total), count);
     let sigma = match sigma {
         Some(value) => value,
         None => {
@@ -168,5 +174,20 @@ mod tests {
         let values = [0xbf5b_a0d2_755d_21cb_u64, 0x3eb2_efef_abb2_8122, 0x411d_1f5e_0371_11e9, 0x4111_96d5_b80a_b2b5, 0x3fb8_b96f_c5b1_dd01].map(b);
         let got = z_test_kernel(&values, b(0xc022_db51_488a_33a9), None).unwrap();
         assert_eq!(got.to_bits(), 0x3fae_a5cc_d29c_e387);
+    }
+
+    /// Excel 16.0.20625 (lane fxd1, 2026-12-11, Z.TEST fuzz seed 1211091 row fxd1-Z.TEST-00001): the
+    /// mean is AVERAGE's, so a sum whose last addition cancels (2^53 - 1 then -2^53) is 0, not -1.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn z_test_mean_adjusts_the_final_addition_as_average_does() {
+        let b = f64::from_bits;
+        let values = [
+            0xc202a05f20000000_u64, 0xbf50624dd2f1a9fc, 0x3f1a36e2eb1c432d, 0x3cd203af9ee75616,
+            0x4202a05f20000000, 0x433fffffffffffff, 0xc340000000000000,
+        ]
+        .map(b);
+        let got = z_test_kernel(&values, b(0xbf847ae147ae147b), Some(b(0x3fb999999999999a))).unwrap();
+        assert_eq!(got.to_bits(), 0x3fd952a182d4efdd);
     }
 }

@@ -39,9 +39,12 @@ pub fn worksheet_formula_display(text: &str, legacy: bool) -> Option<String> {
     if shown.len() <= LIMIT / crate::eval::MAX_ENTRY_NUMBER_DISPLAY_LEN {
         return Some(shown);
     }
-    let expanded = crate::eval::canonicalize_entry_numbers(&crate::parse_formula(&shown))
-        .unwrap_or(shown);
-    (expanded.encode_utf16().count() <= LIMIT).then_some(expanded)
+    // An entry kept compact because its expansion passes the limit (dc-7xppb) is measured as
+    // Excel shows it. Other stored text is already canonical and is shown as stored, since
+    // canonicalizing it again is not idempotent (dc-62krk).
+    let expanded = crate::eval::canonicalize_entry_numbers(&crate::parse_formula(&shown));
+    let length = expanded.as_deref().unwrap_or(&shown).encode_utf16().count();
+    (length <= LIMIT).then_some(shown)
 }
 
 fn display_formula_tokens(text: &str, normalize_sheet_qualifiers: bool) -> String {

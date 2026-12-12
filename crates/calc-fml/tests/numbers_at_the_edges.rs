@@ -987,6 +987,18 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
     for (x, expected) in [(PU, 0x4087_4385_446d_71c3), (PX, 0x4086_232b_dd7a_bcd2)] {
         assert_bits(&format!("=GAMMALN({x})"), expected);
     }
+    // Excel returns #DIV/0! for this significance. CalcFunc still refuses it (dc-hlpbw).
+    for x in [PU, PX] {
+        assert!(
+            matches!(
+                eval_formula(&format!("=CEILING.PRECISE(1.5,{x})")),
+                Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
+                    argument: Some(1), ..
+                }))
+            ),
+            "CEILING.PRECISE(1.5,{x}) must refuse the significance"
+        );
+    }
 }
 
 /// dc-hlpbw, Excel 16.0.20625.20142 (na5 sweep1): the reciprocal trigonometric functions divide by

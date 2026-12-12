@@ -221,7 +221,7 @@ impl TileStream {
                 stamp,
                 fragment: 0,
                 final_fragment: false,
-                geometry: self.geometry.clone(),
+                geometry: Vec::new(),
                 cells: Vec::new(),
                 removed: Vec::new(),
             };
@@ -238,6 +238,27 @@ impl TileStream {
                 batches.push(batch);
                 Ok(())
             };
+            let mut start_next = |batch: &mut TileBatch| -> Result<(), String> {
+                let fragment = batch.fragment.checked_add(1).ok_or("Tile fragment count exhausted")?;
+                let next = TileBatch {
+                    stamp,
+                    fragment,
+                    final_fragment: false,
+                    geometry: Vec::new(),
+                    cells: Vec::new(),
+                    removed: Vec::new(),
+                };
+                append(std::mem::replace(batch, next))
+            };
+            let geometry_budget = MAX_TILE_BYTES - batch.retained_bytes();
+            for (sheet, geometry) in &self.geometry {
+                for part in GeometryFragment::split(geometry.clone(), geometry_budget)? {
+                    if batch.retained_bytes().saturating_add(part.retained_bytes()) > MAX_TILE_BYTES {
+                        start_next(&mut batch)?;
+                    }
+                    batch.geometry.push((*sheet, part));
+                }
+            }
             for (cell, removed) in cells
                 .into_iter()
                 .map(|c| (Some(c), None))
@@ -253,19 +274,7 @@ impl TileStream {
                     {
                         return Err("A cell exceeds the tile fragment budget".into());
                     }
-                    let next_fragment = batch
-                        .fragment
-                        .checked_add(1)
-                        .ok_or("Tile fragment count exhausted")?;
-                    append(batch)?;
-                    batch = TileBatch {
-                        stamp,
-                        fragment: next_fragment,
-                        final_fragment: false,
-                        geometry: Vec::new(),
-                        cells: Vec::new(),
-                        removed: Vec::new(),
-                    };
+                    start_next(&mut batch)?;
                 }
                 if let Some(cell) = cell {
                     batch.cells.push(cell);
@@ -276,9 +285,6 @@ impl TileStream {
                 if batch.retained_bytes() > MAX_TILE_BYTES {
                     return Err("A cell exceeds the tile fragment budget".into());
                 }
-            }
-            if batch.retained_bytes() > MAX_TILE_BYTES {
-                return Err("Sheet geometry exceeds the tile fragment budget".into());
             }
             batch.final_fragment = true;
             // Every fragment and the aggregate budget are validated before any admission.

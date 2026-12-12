@@ -1,0 +1,110 @@
+gen 1
+# Designed batches, thirteenth set (lane fzb1, dc-gp8ef, 2026-12-11): the lessons of dc-je54t
+# (lane cbn1) carried to their siblings. (1) basym, the large-shape arm of the incomplete beta,
+# adds two Stirling corrections in the x87 register before subtracting the third (81d36ad9c,
+# NEGBINOM.DIST cumulative at f = 144516, s = 133366): every function that reaches the incomplete
+# beta with both shapes large and x near the mean. (2) The binomial and negative binomial masses
+# multiply by EXP of what the stored exponent dropped (6b782a06d): the other masses built the
+# same way at large counts, POISSON and HYPGEOM.
+
+batch lesson/basym-beta-cdf
+  claim  sampled: shapes log-uniform in [2^7, 2^24), x within four standard deviations of the mean
+  call   BETA.DIST(x, a, b, TRUE)
+  call   BETADIST(x, a, b)
+  a    = loguniform 2^7..2^24
+  b    = loguniform 2^7..2^24
+  d    = uniform -4..4
+  m    = a / (a + b)
+  s    = sqrt(a * b / ((a + b) * (a + b) * (a + b + 1)))
+  x    = clamp(m + d * s, 0, 1)
+  space  sample 300000 of (a, b, d) seed 1
+
+batch lesson/basym-f-cdf
+  claim  sampled: degrees of freedom log-uniform in [2^8, 2^25) as integers, x within four standard deviations of 1
+  call   F.DIST(x, d1, d2, TRUE)
+  call   F.DIST.RT(x, d1, d2)
+  call   FDIST(x, d1, d2)
+  a    = loguniform 2^8..2^25
+  b    = loguniform 2^8..2^25
+  d1   = floor(a)
+  d2   = floor(b)
+  d    = uniform -4..4
+  x    = max(1 + d * sqrt(2 / d1 + 2 / d2), 0)
+  space  sample 300000 of (a, b, d) seed 1
+
+batch lesson/basym-binom-cdf
+  claim  sampled: n log-uniform in [2^8, 2^31), p uniform, k within four standard deviations of the mean
+  call   BINOM.DIST(k, n, p, TRUE)
+  call   BINOMDIST(k, n, p, TRUE)
+  n0   = loguniform 2^8..2^31
+  n    = floor(n0)
+  p    = uniform 0.02..0.98
+  d    = uniform -4..4
+  k    = clamp(floor(n * p + d * sqrt(n * p * (1 - p))), 0, n)
+  space  sample 300000 of (n0, p, d) seed 1
+
+batch lesson/basym-negbinom-cdf
+  claim  sampled: successes log-uniform in [2^8, 2^27), p uniform in [0.05, 0.95], failures within four standard deviations of the mean
+  call   NEGBINOM.DIST(f, s, p, TRUE)
+  s0   = loguniform 2^8..2^27
+  s    = floor(s0)
+  p    = uniform 0.05..0.95
+  d    = uniform -4..4
+  f    = max(floor(s * (1 - p) / p + d * sqrt(s * (1 - p)) / p), 0)
+  space  sample 300000 of (s0, p, d) seed 1
+
+batch lesson/basym-beta-inverse
+  claim  sampled: probability uniform, shapes log-uniform in [2^7, 2^24)
+  call   BETA.INV(q, a, b)
+  call   BETAINV(q, a, b)
+  q    = uniform 0..1
+  a    = loguniform 2^7..2^24
+  b    = loguniform 2^7..2^24
+  space  sample 200000 of (q, a, b) seed 1
+
+batch lesson/basym-f-inverse
+  claim  sampled: probability uniform, degrees of freedom log-uniform in [2^8, 2^25) as integers
+  call   F.INV(q, d1, d2)
+  call   F.INV.RT(q, d1, d2)
+  call   FINV(q, d1, d2)
+  q    = uniform 0..1
+  a    = loguniform 2^8..2^25
+  b    = loguniform 2^8..2^25
+  d1   = floor(a)
+  d2   = floor(b)
+  space  sample 200000 of (q, a, b) seed 1
+
+batch lesson/basym-binom-inverse
+  claim  sampled: n log-uniform in [2^8, 2^20), p uniform, alpha uniform
+  call   BINOM.INV(n, p, q)
+  call   CRITBINOM(n, p, q)
+  n0   = loguniform 2^8..2^20
+  n    = floor(n0)
+  p    = uniform 0.02..0.98
+  q    = uniform 0..1
+  space  sample 200000 of (n0, p, q) seed 1
+
+batch lesson/mass-poisson-large-mean
+  claim  sampled: mean log-uniform in [2^8, 2^31), k within six standard deviations of it
+  call   POISSON.DIST(k, m, FALSE)
+  call   POISSON(k, m, FALSE)
+  m    = loguniform 2^8..2^31
+  d    = uniform -6..6
+  k    = max(floor(m + d * sqrt(m)), 0)
+  space  sample 300000 of (m, d) seed 1
+
+batch lesson/mass-hypgeom-large-population
+  claim  sampled: population log-uniform in [2^10, 2^31), successes and draws uniform shares of it, the count within four standard deviations of the mean
+  call   HYPGEOM.DIST(x, n, k, pop, FALSE)
+  call   HYPGEOMDIST(x, n, k, pop)
+  p0   = loguniform 2^10..2^31
+  pop  = floor(p0)
+  u    = uniform 0.01..0.99
+  v    = uniform 0.01..0.99
+  k    = max(floor(pop * u), 1)
+  n    = max(floor(pop * v), 1)
+  d    = uniform -4..4
+  mu   = n * k / pop
+  sd   = sqrt(mu * (1 - k / pop) * (pop - n) / max(pop - 1, 1))
+  x    = clamp(floor(mu + d * sd), 0, min(n, k))
+  space  sample 300000 of (p0, u, v, d) seed 1

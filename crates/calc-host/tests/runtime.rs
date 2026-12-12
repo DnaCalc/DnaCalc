@@ -5,7 +5,7 @@ use calc_host::{
     *,
 };
 use calc_object_model::profile::ApplicationHost;
-use calc_value::CellKey;
+use calc_value::{CellKey, GridArea};
 use calc_host::automation::{Actor, CallerContext, FileOrigin, Grant};
 use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel, ObjectRef};
 use std::{
@@ -404,6 +404,47 @@ fn runtime_zoom_and_scroll_are_what_the_window_reads() {
     assert!(matches!(read("Zoom"), AutoValue::I4(80)));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn window_visible_range_uses_only_its_displayed_worksheet() {
+    let runtime = HostRuntime::new();
+    let bytes = calc_doc::blank_package_for_sheets(&["First", "Second"]).unwrap();
+    let session = Rc::new(RefCell::new(
+        HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    ));
+    let model = Rc::new(WorkbookAutomation::with_runtime(Rc::new(SharedHost { session: session.clone() }), &runtime));
+    model.context_changed(&session.borrow());
+    model.register_owned(Rc::new(Runner(Rc::new(Cell::new(0)))), true);
+    let workbook = model.workbook_identity().unwrap();
+    runtime.bind_session(workbook, session.clone());
+    let (sheet, other_sheet) = {
+        let held = session.borrow();
+        let sheets = held.host().sheets();
+        (sheets[0].id(), sheets[1].id())
+    };
+    let window = obj_of(get(&model, "ActiveWindow"));
+    let visible_range = |window: &ObjectRef| {
+        model.invoke(window, &window_call(window, "VisibleRange", InvokeKind::Get, vec![]))
+    };
+    let unavailable = |reply| assert!(matches!(reply, Err(AutoError::NotModelled { .. })));
+    unavailable(visible_range(&window));
+
+    let area = GridArea::new(CellKey::new(sheet, 5, 3).unwrap(), CellKey::new(sheet, 13, 12).unwrap()).unwrap();
+    runtime.report_window_visible_range(workbook, 1, Some(area));
+    let range = obj_of(visible_range(&window).unwrap());
+    let address = model.invoke(&range, &call(&range, "Address")).unwrap();
+    assert_eq!(address.as_text().as_deref(), Some("$C$5:$L$13"));
+
+    runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet: other_sheet }).unwrap();
+    unavailable(visible_range(&window));
+    runtime.execute_view(Actor::User, automation::ViewCommand::Activate { workbook, window: 1, sheet }).unwrap();
+
+    assert_eq!(runtime.open_window(workbook), Some(2));
+    unavailable(visible_range(&obj_of(get(&model, "ActiveWindow"))));
+    runtime.report_window_visible_range(workbook, 1, None);
+    unavailable(visible_range(&window));
+}
+
 /// dc-29zzx (HOST_LAYERS 5.5): Zoom and Scroll view commands name the window they act on; a command for window 2
 /// changes window 2's record only, window 1 keeps its own, and a window that is not open is refused.
 /// Native-only: opens a workbook from a fixture file.
@@ -538,10 +579,32 @@ fn new_window_adds_a_window_with_its_own_flags_and_caption() {
     // The new window is the active one, and its flags are its own.
     let active = object(get(&a1, "ActiveWindow"));
     assert!(matches!(read(&a1, &active, "WindowNumber"), AutoValue::I4(2)));
+    let workbook = a1.workbook_object().unwrap();
+    let collections = [
+        object(get(&a1, "Windows")),
+        object(read(&a1, &workbook, "Windows")),
+    ];
+    let item = |windows: &ObjectRef, key| {
+        object(a1.invoke(windows, &window_call(windows, "Item", InvokeKind::Get, vec![key])).unwrap())
+    };
+    for windows in &collections {
+        assert_eq!(item(windows, AutoValue::I4(1)), second);
+        assert_eq!(item(windows, AutoValue::I4(2)), first);
+        assert_eq!(item(windows, AutoValue::text(&format!("{plain}:1"))), first);
+    }
+    assert!(matches!(read(&a1, &second, "Index"), AutoValue::I4(1)));
+    assert!(matches!(read(&a1, &first, "Index"), AutoValue::I4(2)));
     a1.invoke(&second, &window_call(&second, "DisplayWorkbookTabs", InvokeKind::Put, vec![AutoValue::Bool(false)]))
         .unwrap();
     assert!(matches!(read(&a1, &second, "DisplayWorkbookTabs"), AutoValue::Bool(false)));
     assert!(matches!(read(&a1, &first, "DisplayWorkbookTabs"), AutoValue::Bool(true)));
+
+    a1.invoke(&first, &window_call(&first, "Activate", InvokeKind::Method, vec![])).unwrap();
+    for windows in &collections {
+        assert_eq!(item(windows, AutoValue::I4(1)), first);
+        assert_eq!(item(windows, AutoValue::I4(2)), second);
+    }
+    assert!(matches!(read(&a1, &second, "WindowNumber"), AutoValue::I4(2)));
 
     a1.invoke(&second, &window_call(&second, "Close", InvokeKind::Method, vec![])).unwrap();
     assert_eq!(count(&a1), 1);
@@ -801,6 +864,167 @@ fn status_bar_and_marked_copy_reach_every_subscriber_through_the_runtime_feed() 
         page.next_batch().into_iter().map(|e| e.event).collect::<Vec<_>>().as_slice(),
         [RuntimeEvent::StatusBar(None)]
     ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn addin_compatibility_the_application_caption_is_shared_within_one_runtime() {
+    use calc_host::automation::RuntimeEvent;
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert_eq!(get(&first, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    put(&first, "Caption", AutoValue::text("Caption witness"));
+    assert_eq!(get(&second, "Caption").as_text().as_deref(), Some("Caption witness"));
+    assert_eq!(get(&isolated, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    let events = feed.next_batch();
+    assert!(matches!(events.as_slice(), [event]
+        if matches!(&event.event, RuntimeEvent::Caption(Some(text)) if text.to_string_lossy() == "Caption witness")
+    ));
+    put(&second, "Caption", AutoValue::text("Caption witness"));
+    assert!(feed.next_batch().is_empty());
+    put(&second, "Caption", AutoValue::text(""));
+    assert_eq!(get(&first, "Caption").as_text().as_deref(), Some("Microsoft Excel"));
+    assert!(matches!(feed.next_batch().as_slice(),
+        [event] if event.event == RuntimeEvent::Caption(None)
+    ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_reference_style_is_shared_within_one_runtime() {
+    use calc_host::automation::RuntimeEvent;
+    use calc_object_model::geometry::ReferenceStyle;
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(1)));
+    put(&first, "ReferenceStyle", AutoValue::I4(-4150));
+    assert!(matches!(get(&second, "ReferenceStyle"), AutoValue::I4(-4150)));
+    assert!(matches!(get(&isolated, "ReferenceStyle"), AutoValue::I4(1)));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::ReferenceStyle(ReferenceStyle::R1C1)
+    ));
+    put(&second, "ReferenceStyle", AutoValue::I4(-4150));
+    assert!(feed.next_batch().is_empty());
+
+    let app = second.application();
+    let invalid = Call {
+        interface: app.interface,
+        member: Descriptor::get().member(app.interface, "ReferenceStyle", InvokeKind::Put).unwrap(),
+        args: vec![AutoValue::I4(11)],
+        lcid: 0,
+    };
+    assert!(matches!(second.invoke(&app, &invalid), Err(AutoError::Excel { .. })));
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(-4150)));
+    assert!(feed.next_batch().is_empty());
+
+    put(&second, "ReferenceStyle", AutoValue::I4(1));
+    assert!(matches!(get(&first, "ReferenceStyle"), AutoValue::I4(1)));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::ReferenceStyle(ReferenceStyle::A1)
+    ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_default_save_format_is_xlsx() {
+    let runtime = HostRuntime::new();
+    let model = book(&runtime, &Rc::new(Cell::new(0)));
+
+    assert!(matches!(get(&model, "DefaultSaveFormat"), AutoValue::I4(51)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn office_focus_cell_tracks_the_application_toggle() {
+    use calc_host::automation::{AppCommand, RuntimeEvent};
+
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+    let command = |model: &WorkbookAutomation, name, control| {
+        let AutoValue::Object(bars) = get(model, "CommandBars") else {
+            panic!("Application.CommandBars did not return an object");
+        };
+        model.invoke(&bars, &Call {
+            interface: bars.interface,
+            member: Descriptor::get().member(bars.interface, name, InvokeKind::Method).unwrap(),
+            args: vec![AutoValue::text(control)],
+            lcid: 0,
+        })
+    };
+    let pressed = |model: &WorkbookAutomation| {
+        let AutoValue::Bool(pressed) = command(model, "GetPressedMso", "FocusActiveCell").unwrap() else {
+            panic!("GetPressedMso did not return a Boolean");
+        };
+        pressed
+    };
+
+    assert!(!pressed(&first));
+    assert!(matches!(command(&first, "ExecuteMso", "FocusActiveCell"), Ok(AutoValue::Empty)));
+    assert!(pressed(&second));
+    assert!(!pressed(&isolated));
+    assert!(matches!(feed.next_batch().as_slice(), [event]
+        if event.event == RuntimeEvent::FocusCell(true)));
+    assert!(command(&second, "ExecuteMso", "NotAFocusCellCommand").is_err());
+    assert!(pressed(&first));
+    command(&second, "ExecuteMso", "FocusActiveCell").unwrap();
+    assert!(!pressed(&first));
+    runtime.execute_app(Actor::User, AppCommand::SetFocusCell(true)).unwrap();
+    assert!(pressed(&first));
+    assert!(!pressed(&isolated));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_cursor_keeps_its_pointer_until_changed() {
+    let drops = Rc::new(Cell::new(0));
+    let runtime = HostRuntime::new();
+    let first = book(&runtime, &drops);
+    let second = book(&runtime, &drops);
+    let separate = HostRuntime::new();
+    let isolated = book(&separate, &drops);
+    let feed = runtime.subscribe();
+
+    assert!(matches!(get(&first, "Cursor"), AutoValue::I4(-4143)));
+    for pointer in [2, 3, 1, -4143] {
+        put(&first, "Cursor", AutoValue::I4(pointer));
+        assert!(matches!(get(&second, "Cursor"), AutoValue::I4(actual) if actual == pointer));
+        assert!(matches!(get(&isolated, "Cursor"), AutoValue::I4(-4143)));
+        assert_eq!(feed.next_batch().len(), 1);
+        put(&second, "Cursor", AutoValue::I4(pointer));
+        assert!(feed.next_batch().is_empty());
+    }
+    let app = second.application();
+    let invalid = Call {
+        interface: app.interface,
+        member: Descriptor::get().member(app.interface, "Cursor", InvokeKind::Put).unwrap(),
+        args: vec![AutoValue::I4(88)],
+        lcid: 0,
+    };
+    assert!(matches!(
+        second.invoke(&app, &invalid),
+        Err(AutoError::Excel { number: 1004, .. })
+    ));
+    assert!(matches!(get(&first, "Cursor"), AutoValue::I4(-4143)));
+    assert!(feed.next_batch().is_empty());
 }
 
 /// dc-nddci (HOST_LAYERS 5.8, review F4): the session resets ScreenUpdating itself when a macro's checkpoint is

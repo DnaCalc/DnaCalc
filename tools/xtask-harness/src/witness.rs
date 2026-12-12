@@ -615,6 +615,7 @@ fn environment(
         addins_open: None,
         defined_names: None,
         cell_layout: None,
+        week_start: None,
     };
     // dc-1943: all 989 FIXED calls in this particular bank were replayed on the same
     // en-ZA host, with identical results. The captured replay is retained under
@@ -2479,11 +2480,25 @@ pub(crate) fn calculate_with_context(
 /// calc-func alone cannot), and the reading was asked in Touchstone's bulk layout, whose special
 /// path [`crate::cell_context::special_single`] rebuilds.
 fn host_lifted(
+    function: &str,
     direct: &str,
     args: &[Value],
     context: Option<&calc_verdict::WitnessInvocation>,
 ) -> bool {
-    matches!(direct, "fault:ReferenceArgument" | "fault:ReferenceRequired")
+    // A kernel that refuses an array at a parameter the catalogue lifts is refusing calc-fml's
+    // work too: SORTBY's sort orders, which the evaluator lifts with Excel's first-result rule
+    // (lane fxc1, 2026-12-11: the host route matched Excel 16.0.20625's spill on 146 of 146
+    // lifted SORTBY formulas, the 139 fnb bank rows that have no blank among them included).
+    let refused = match direct {
+        "fault:ReferenceArgument" | "fault:ReferenceRequired" => true,
+        "fault:NotImplemented" => args
+            .iter()
+            .map(crate::fuzz::oracle::json_arg_to_touchstone)
+            .collect::<Result<Vec<_>, _>>()
+            .is_ok_and(|sent| crate::fuzz::oracle::row_lifts(function, &sent)),
+        _ => false,
+    };
+    refused
         && context.is_some_and(|c| c.cell_layout.as_deref() == Some("touchstone/1-bulk"))
         && args.iter().any(|a| a.get("range").is_some() || a.is_array())
 }
@@ -2520,7 +2535,7 @@ fn calculate_with_route(
             )
         } else {
             let direct = witness_call::calculate(function, args, index, context, apply);
-            if apply && host_lifted(&direct, args, context) {
+            if apply && host_lifted(function, &direct, args, context) {
                 return (crate::cell_context::special_single(function, args, index, context), true);
             }
             direct
@@ -2790,11 +2805,17 @@ pub(crate) fn build_order(build: &Option<String>) -> (u64, u64) {
 /// The bank does not retain that evaluation order, so a single recorded value cannot
 /// judge a stateless invocation. Keep the row in the failure denominator and report it.
 fn order_dependent_weeknum(reading: &Reading) -> bool {
-    if reading.function != "WEEKNUM" {
+    reads_week_start(&reading.function, &reading.args)
+}
+
+/// Whether a call of `function` with `args` reads the week start an earlier WEEKNUM or
+/// ISOWEEKNUM of its calculation left: WEEKNUM with a return type below 1 or from 22 up (calc-func
+/// dates.rs, dc-amhpx).
+pub(crate) fn reads_week_start(function: &str, args: &[Value]) -> bool {
+    if function != "WEEKNUM" {
         return false;
     }
-    let Some(value) = reading
-        .args
+    let Some(value) = args
         .get(1)
         .and_then(|arg| decode_argument(arg, "return_type").ok())
         .and_then(|arg| arg.as_number())
@@ -2819,8 +2840,14 @@ fn order_dependent_weeknum(reading: &Reading) -> bool {
 }
 
 fn exclusion_reason(reading: &Reading, source: &Source) -> Option<&'static str> {
-    // A recaptured call ran alone in its own calculation pass, so no earlier call set its state.
-    if order_dependent_weeknum(reading) && !source.path.starts_with(RECAPTURES) {
+    // A recaptured call ran alone in its own calculation pass, so no earlier call set its state;
+    // a reading whose invocation attests the week start (`week_start`) is judged with it.
+    let attested_week = source
+        .env
+        .invocation
+        .as_ref()
+        .is_some_and(|invocation| invocation.week_start.is_some());
+    if order_dependent_weeknum(reading) && !source.path.starts_with(RECAPTURES) && !attested_week {
         return Some("order-dependent");
     }
     if reading.function == "TEXTSPLIT"
@@ -6036,6 +6063,16 @@ mod tests {
         let status = status_of("WEEKNUM", &[row]);
         assert_eq!((status.rows, status.matched, status.excluded), (1, 0, 1));
         assert_eq!(status_class(&status), "excluded");
+        assert_eq!(exclusion_reason(&r, &source), Some("order-dependent"));
+        // dc-snm7w: a set whose invocation attests the week start is judged with it.
+        let mut attested = source;
+        attested.env.invocation = Some(calc_verdict::WitnessInvocation {
+            week_start: Some("none".into()),
+            ..witness_call::touchstone_bulk_context()
+        });
+        assert_eq!(exclusion_reason(&r, &attested), None);
+        let context = attested.env.invocation.as_ref();
+        assert_eq!(witness_call::calculate("WEEKNUM", &r.args, None, context, true), "error:Num");
     }
 
     #[test]
@@ -6357,6 +6394,39 @@ mod tests {
                 "ADDRESS",
                 json!(["0x41242e8c00000000", {"range": [row]}, {"range": [row]}, {"range": [row]}, {"range": [["0x40c4c68000000000"]]}]),
             ),
+        );
+    }
+
+    /// Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): SORTBY lifts over an array of sort
+    /// orders, the first successful position giving its sorted array's first value and later
+    /// ones a blank (one pair) or #VALUE! (more pairs). calc-func's kernel refuses the array
+    /// (NotImplemented); calc-fml lifts it, so the judge answers through the host route.
+    #[test]
+    fn the_judge_answers_a_lifted_sortby_order_through_the_host_route() {
+        let context = calc_verdict::WitnessInvocation {
+            input_transport: Some("cell_value2_bulk".into()),
+            cell_layout: Some("touchstone/1-bulk".into()),
+            compatibility_version: Some("2".into()),
+            date_system: Some("1900".into()),
+            decimal_separator: Some(".".into()),
+            thousands_separator: Some("\u{a0}".into()),
+            locale: Some("en-ZA".into()),
+            ..Default::default()
+        };
+        let judge_row = |args: Value| {
+            calculate_with_context("SORTBY", args.as_array().unwrap(), None, Some(&context), true)
+        };
+        let column = |values: &[&str]| json!(values.iter().map(|v| json!([v])).collect::<Vec<_>>());
+        let array = column(&["0x4008000000000000", "0x3ff0000000000000", "0x4000000000000000"]);
+        let by = column(&["0x403e000000000000", "0x4024000000000000", "0x4034000000000000"]);
+        let one = "0x3ff0000000000000";
+        assert_eq!(
+            judge_row(json!([array, by, column(&[one, one])])),
+            r#"array:{"array":{"rows":2,"columns":1,"cells":[{"number":"3ff0000000000000"},{"number":"0000000000000000"}]}}"#
+        );
+        assert_eq!(
+            judge_row(json!([array, by, column(&["0x4000000000000000", one, one])])),
+            r#"array:{"array":{"rows":3,"columns":1,"cells":[{"error":"value"},{"number":"3ff0000000000000"},{"number":"0000000000000000"}]}}"#
         );
     }
 

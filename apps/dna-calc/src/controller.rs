@@ -25,7 +25,7 @@
 //! `src/dnacalc-skin-leptos/src/state_handles.rs` (shared state behind one handle), onto calc-host's
 //! session.
 
-use dna_calc_model::Target;
+use dna_calc_model::{Target, WorksheetMenu};
 use crate::workbook_command::{WorkbookCommand, area_target, cell_target, target_cell};
 use crate::model_adapter::{Field, ModelField};
 use crate::port;
@@ -81,6 +81,7 @@ mod editing;
 use editing::field_selection;
 mod files;
 pub(crate) mod grid;
+mod pictures;
 
 #[path = "input_adapter.rs"]
 mod input_adapter;
@@ -88,6 +89,7 @@ mod input_adapter;
 type CommandAnswer = Box<dyn FnOnce(Result<Reply, String>, Option<Vec<u8>>)>;
 type SaveDownload = Box<dyn FnOnce(String, Vec<u8>)>;
 type SheetWindows = fn(Controller, SheetId) -> Vec<wire::SheetWindow>;
+type FitMeasurement = fn(bool, &[wire::Cell]) -> Result<Vec<(u32, u64)>, String>;
 
 type ValidationCallback = Box<dyn FnOnce(Result<Outcome, String>)>;
 
@@ -103,16 +105,19 @@ struct ReviewFields {
 pub struct Controller {
     model: RwSignal<Model>,
     sheet_windows: StoredValue<Option<SheetWindows>>,
+    fit_measurement: StoredValue<Option<FitMeasurement>>,
     review: StoredValue<ReviewFields>,
     service: StoredValue<std::rc::Rc<dyn dna_calc_model::WorkbookTransport>, LocalStorage>,
+    pictures: StoredValue<pictures::PictureRequests, LocalStorage>,
     skin_registry: StoredValue<crate::skin::SkinRegistry>,
     #[cfg(target_arch = "wasm32")]
     input_surfaces: StoredValue<input_adapter::Surfaces, LocalStorage>,
     pub active_skin: ModelField<Option<String>>,
     pub find_open: ModelField<Option<FindMode>>,
-    pub context_menu: ModelField<Option<(f64, f64)>>,
+    pub context_menu: ModelField<Option<WorksheetMenu>>,
     pub review_open: ModelField<bool>,
     pub(crate) shortcuts: RwSignal<Vec<String>>,
+    custom_undo_label: RwSignal<Option<String>>,
     pub validation_decision: ModelField<Option<wire::ValidationDecision>>,
     validation_callback: StoredValue<Option<ValidationCallback>, LocalStorage>,
     validation_outcome: ModelField<Option<Outcome>>,
@@ -151,6 +156,9 @@ pub struct Controller {
     /// The cells of the session's selection, as the application's subscription delivered them.
     pub selection: ModelField<Snapshot<ViewMirror>>,
     pub status: ModelField<Status>,
+    pub r1c1_references: ModelField<bool>,
+    pub mouse_pointer: ModelField<i32>,
+    pub focus_cell: ModelField<bool>,
     /// Where an edit is in progress, if one is.
     pub editing: ModelField<Option<EditOrigin>>,
     /// The text being edited, or the active cell's input when nothing is.
@@ -179,6 +187,7 @@ pub struct Controller {
     personal_template: StoredValue<Option<String>>,
     save_download: StoredValue<Option<(u64, u64, SaveDownload)>, LocalStorage>,
     pub(crate) msgbox: RwSignal<Option<wire::VbaMsgBox>>,
+    pub(crate) inputbox: RwSignal<Option<wire::VbaInputBox>>,
     pub(crate) vba_print: RwSignal<Option<std::sync::Arc<wire::VbaPrint>>>,
     deferred_version: ModelField<u64>,
     replaying: ModelField<bool>,
@@ -293,13 +302,16 @@ impl Controller {
         let controller = Controller {
             model,
             sheet_windows: StoredValue::new(None),
+            fit_measurement: StoredValue::new(None),
             review,
             service: StoredValue::new_local(service.clone()),
+            pictures: StoredValue::new_local(pictures::PictureRequests::default()),
             skin_registry: StoredValue::new(crate::skin::SkinRegistry::new()),
             #[cfg(target_arch = "wasm32")]
             input_surfaces: StoredValue::new_local(input_adapter::Surfaces::default()),
             active_skin: Field::new(model, |m| &m.active_skin, |m| &mut m.active_skin),
             shortcuts: RwSignal::new(Vec::new()),
+            custom_undo_label: RwSignal::new(None),
             find_open: Field::new(model, |m| &m.find, |m| &mut m.find),
             context_menu: Field::new(
                 model,
@@ -408,6 +420,21 @@ impl Controller {
                 |m| &mut m.runtime.selection,
             ),
             status: Field::new(model, |m| &m.runtime.status, |m| &mut m.runtime.status),
+            r1c1_references: Field::new(
+                model,
+                |m| &m.runtime.r1c1_references,
+                |m| &mut m.runtime.r1c1_references,
+            ),
+            mouse_pointer: Field::new(
+                model,
+                |m| &m.runtime.mouse_pointer,
+                |m| &mut m.runtime.mouse_pointer,
+            ),
+            focus_cell: Field::new(
+                model,
+                |m| &m.runtime.focus_cell,
+                |m| &mut m.runtime.focus_cell,
+            ),
             editing: Field::new(model, |m| &m.edit.surface, |m| &mut m.edit.surface),
             edit_text,
             assist,
@@ -464,6 +491,7 @@ impl Controller {
             personal_template: StoredValue::new(None),
             save_download: StoredValue::new_local(None),
             msgbox: RwSignal::new(None),
+            inputbox: RwSignal::new(None),
             vba_print: RwSignal::new(None),
             deferred_version: Field::new(
                 model,
@@ -646,6 +674,10 @@ impl Controller {
                 }
                 let report = match reply {
                     Ok(Reply::VbaRun(report)) => report,
+                    Ok(Reply::Done { outcome, .. }) => {
+                        controller.applied(&outcome, true);
+                        return;
+                    }
                     Ok(_) => return controller.say("The workbook did not report the macro result", true),
                     Err(reason) => return controller.say(reason, true),
                 };
@@ -816,6 +848,34 @@ impl Controller {
         CellKey::new(sheet, row, column).ok()
     }
 
+    /// The structured table containing the active cell in the current projection.
+    pub(crate) fn table_view(&self) -> Option<wire::TableView> {
+        let at = self.active_key()?;
+        self.with_active_geometry(at, |geometry| Self::table_containing(geometry, at).cloned())?
+    }
+
+    pub(crate) fn cell_menu_target(&self, at: CellKey) -> Option<wire::WorksheetMenuTarget> {
+        use wire::WorksheetMenuTarget::{Cell, ListRange};
+        self.with_active_geometry(at, |geometry| {
+            let Some(table) = Self::table_containing(geometry, at) else {
+                return Some(Cell);
+            };
+            let area = table.area.area()?;
+            let header = table.headers && at.row() == area.first().row();
+            let total = table.totals && at.row() == area.last().row();
+            (!header && !total).then_some(ListRange)
+        }).unwrap_or(Some(Cell))
+    }
+
+    fn table_containing(geometry: &wire::Geometry, at: CellKey) -> Option<&wire::TableView> {
+        geometry.tables.iter().find(|table| table.area.area().is_some_and(|area| area.contains(at)))
+    }
+
+    fn with_active_geometry<R>(&self, at: CellKey, read: impl Fn(&wire::Geometry) -> R) -> Option<R> {
+        self.with_active_cell_mirror(at, |mirror| mirror.geometry(at.sheet()).map(&read))
+            .or_else(|| self.model.with(|model| model.runtime.grid_geometry.get(&at.sheet()).map(read)))
+    }
+
     /// The active cell as displayed by the committed projection; `None` when it is empty.
     pub fn active_cell(&self) -> Option<wire::Cell> {
         let at = self.active_key()?;
@@ -853,16 +913,64 @@ impl Controller {
     /// Projection controls bracket binary fragments. Only a closed transaction and its
     /// completion barrier replace the root a skin can read.
     fn receive(&self, event: Event) {
+        if let Event::WorkbookPresented(outcome) = event {
+            let message = format!("Showing {}", outcome.summary.name);
+            self.installed(*outcome, message);
+            return;
+        }
         if let Event::VbaMsgBox(prompt) = event {
             self.msgbox.set(Some(prompt));
+            return;
+        }
+        if let Event::VbaInputBox(prompt) = event {
+            self.inputbox.set(Some(prompt));
             return;
         }
         if let Event::VbaPrint(job) = event {
             self.vba_print.set(Some(job.into()));
             return;
         }
+        if let Event::VbaAutoFit(job) = event {
+            let controller = *self;
+            let sizes = self.fit_measurement.get_value()
+                .ok_or_else(|| "No text measurement is available on this page".to_owned())
+                .and_then(|measure| measure(job.rows, &job.cells));
+            self.ask_result(Request::AnswerVbaAutoFit { id: job.id, sizes }, move |reply| {
+                match reply {
+                    Ok(Reply::VbaAutoFitAnswered) => {}
+                    Ok(_) => controller.say("The workbook did not accept the AutoFit measurement", true),
+                    Err(error) => controller.say(error, true),
+                }
+            });
+            return;
+        }
         if let Event::ShortcutsChanged(keys) = event {
             self.shortcuts.set(keys);
+            return;
+        }
+        if let Event::CaptionChanged(caption) = event {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+                document.set_title(caption.as_deref().unwrap_or("DNA Calc"));
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = caption;
+            return;
+        }
+        if let Event::ReferenceStyleChanged { r1c1 } = event {
+            self.r1c1_references.set(r1c1);
+            return;
+        }
+        if let Event::MousePointerChanged(pointer) = event {
+            self.mouse_pointer.set(pointer);
+            return;
+        }
+        if let Event::FocusCellChanged(enabled) = event {
+            self.focus_cell.set(enabled);
+            return;
+        }
+        if let Event::CustomUndoChanged(label) = event {
+            self.custom_undo_label.set(label);
             return;
         }
         // The desktop app's VBA debugger stopped, or the call that stopped returned (dc-dkxbo).
@@ -1128,8 +1236,16 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
+            | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
-            | Event::VbaPrint(_) => {
+            | Event::VbaInputBox(_)
+            | Event::WorkbookPresented(_)
+            | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_) => {
                 unreachable!("owner controls are handled above")
             }
         };
@@ -1150,8 +1266,16 @@ impl Controller {
             | Event::WorkbookEventFailed { .. }
             | Event::VbaStopped { .. }
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
+            | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaMsgBox(_)
-            | Event::VbaPrint(_) => {
+            | Event::VbaInputBox(_)
+            | Event::WorkbookPresented(_)
+            | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_) => {
                 unreachable!("owner controls are handled above")
             }
             Event::ProjectionFailed { .. } => {
@@ -1183,9 +1307,12 @@ impl Controller {
         }
     }
 
-    /// A new workbook is open (an open or a new workbook): a new generation, the first sheet
-    /// active at A1, and the application's selection subscription.
-    fn installed(&self, summary: Summary, message: String) {
+    /// A workbook is shown: a new generation and the application's selection subscription.
+    fn installed(&self, outcome: Outcome, message: String) {
+        let summary = outcome.summary;
+        let confirmed = outcome.selection.and_then(|(active, areas)| {
+            Some((active.cell()?, areas.into_iter().filter_map(|area| area.area()).collect::<Vec<_>>()))
+        });
         self.personal_template.set_value(None);
         self.saving.set(false);
         let restore_focus = self
@@ -1194,6 +1321,7 @@ impl Controller {
         let prior_focus = self.model.with_untracked(|m| m.runtime.callback_focus);
         self.model.update(|m| {
             m.reset_workbook();
+            m.confirmed_selection = confirmed.clone();
             m.runtime.tools.page.views.extend(
                 summary
                     .sheet_view_modes
@@ -1212,14 +1340,13 @@ impl Controller {
         self.save_download.set_value(None);
         self.model.update(|model| model.runtime.grid_geometry.clear());
         self.mirrors.update_value(BTreeMap::clear);
-        let first = summary
-            .initial_cell
+        let initial_cell = confirmed.as_ref().map(|(at, _)| Key::of(*at)).or(summary.initial_cell);
+        let first = initial_cell
             .and_then(Key::cell)
             .map(|at| at.sheet())
             .filter(|id| summary.sheets.iter().any(|(s, _)| s.id() == *id))
             .or_else(|| summary.sheets.first().map(|(sheet, _)| sheet.id()));
-        let initial = summary
-            .initial_cell
+        let initial = initial_cell
             .and_then(Key::cell)
             .filter(|at| Some(at.sheet()) == first)
             .map_or((1, 1), |at| (at.row(), at.column()));
@@ -1262,9 +1389,12 @@ impl Controller {
             .map(|(r, c, b, d)| (r + b - initial.0, c + d - initial.1));
         self.sheet.set(first);
         self.active.set(initial);
-        self.corner.set(corner.unwrap_or(initial));
-        self.areas.set(
-            first
+        if let Some((at, areas)) = &confirmed {
+            self.corner.set(areas.first().map_or(initial, |area| opposite(*area, *at)));
+            self.areas.set(areas.clone());
+        } else {
+            self.corner.set(corner.unwrap_or(initial));
+            self.areas.set(first
                 .and_then(|sheet| {
                     let far = corner.unwrap_or(initial);
                     GridArea::new(
@@ -1274,8 +1404,8 @@ impl Controller {
                     .ok()
                 })
                 .into_iter()
-                .collect(),
-        );
+                .collect());
+        }
         self.deferred.update_value(VecDeque::clear);
         self.deferred_version.update(|v| *v += 1);
         self.selection_epoch.update_value(|v| *v += 1);
@@ -1286,7 +1416,7 @@ impl Controller {
         self.paste_preview.set(None);
         self.selection.set(ViewMirror::default().into());
         self.subscribe(wire::Interest::Selection, self.selection);
-        if let Some(at) = self.active_key_untracked() {
+        if confirmed.is_none() && let Some(at) = self.active_key_untracked() {
             // The stored range itself, not the active cell alone: the reply resets the areas.
             let areas = self.areas.get_untracked();
             if !areas.is_empty() {
@@ -1326,6 +1456,10 @@ impl Controller {
         self.focus_active_skin();
     }
 
+    pub fn undo_label(&self) -> String {
+        self.custom_undo_label.get().unwrap_or_else(|| "Undo".into())
+    }
+
     pub fn history_available(&self, redo: bool) -> bool {
         if self.assist.readonly.get() {
             return false;
@@ -1337,7 +1471,7 @@ impl Controller {
                 if redo {
                     summary.redo > 0
                 } else {
-                    summary.undo > 0
+                    summary.undo > 0 || self.custom_undo_label.get().is_some()
                 }
             })
         }
@@ -3089,6 +3223,57 @@ mod template_lifecycle_tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn picture_reads_leave_room_for_other_requests_and_drop_a_retired_view() {
+        let root = Owner::new();
+        root.with(|| {
+            let transport = std::rc::Rc::new(HeldTransport::default());
+            let controller = Controller::with_transport(transport.clone());
+            let cell = controller.active_key_untracked().unwrap();
+            let at = Key::of(cell);
+            let sheet = Sheet::of(cell.sheet());
+            transport.hold.set(true);
+
+            let old_view = root.child();
+            old_view.with(|| {
+                for id in 1..=240 {
+                    controller.request_picture(
+                        Request::ShapePicture { sheet, id },
+                        Box::new(|_, _| panic!("the retired view received a picture")),
+                    );
+                }
+            });
+            let in_flight = transport.pending.borrow().len();
+            assert!((1..240).contains(&in_flight));
+            controller.call(Request::Ping, None, |_, _| {});
+            assert_eq!(transport.pending.borrow().len(), in_flight + 1);
+            assert!(matches!(
+                transport.pending.borrow()[in_flight].0,
+                Request::Ping
+            ));
+
+            old_view.cleanup();
+            let arrived = std::rc::Rc::new(std::cell::Cell::new(false));
+            let received = arrived.clone();
+            controller.request_picture(
+                Request::CellImage { at },
+                Box::new(move |_, _| received.set(true)),
+            );
+            for id in 1..=in_flight as u32 {
+                let (request, _, reply) = transport.pending.borrow_mut().remove(0);
+                assert_eq!(request, Request::ShapePicture { sheet, id });
+                reply(Ok(Reply::ShapePicture(None)), None);
+            }
+            let (_, _, ping) = transport.pending.borrow_mut().remove(0);
+            ping(Err("test transport".into()), None);
+            let (request, _, reply) = transport.pending.borrow_mut().remove(0);
+            assert_eq!(request, Request::CellImage { at });
+            reply(Ok(Reply::CellImage(None)), None);
+            assert!(arrived.get() && transport.pending.borrow().is_empty());
+        });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_shape_click_uses_a_workbook_command_envelope() {
         let root = Owner::new();
         root.with(|| {
@@ -3239,6 +3424,60 @@ mod template_lifecycle_tests {
             for (request, bytes, answer) in transport.pending.take() {
                 transport.inner.call(request, bytes, answer);
             }
+        });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn table_filter_uses_published_geometry_after_an_external_edit() {
+        let root = Owner::new();
+        root.with(|| {
+            let controller = Controller::with_transport(std::rc::Rc::new(
+                dna_calc_worker::transport::InProcessTransport::default(),
+            ));
+            let at = controller.active_key_untracked().unwrap();
+            let last = CellKey::new(at.sheet(), 3, 2).unwrap();
+            let area = Area::of(GridArea::new(at, last).unwrap());
+            let grid = grid::GridController::new(controller);
+            let mirror = controller.new_grid_mirror();
+            controller.subscribe(wire::Interest::Areas(vec![area]), mirror);
+            let revision = controller.summary.get_untracked().revision;
+            controller.send_command(
+                Request::Intent(wire::Intent::Table {
+                    revision,
+                    change: wire::TableChange::Create { area, name: "InputTable".into() },
+                }),
+                None,
+                move |reply, _| {
+                    let Reply::Done { outcome, .. } = reply.unwrap() else { panic!("expected table creation reply") };
+                    assert!(outcome.accepted, "{:?}", outcome.error);
+                    let sheet = Sheet::of(at.sheet());
+                    controller.ask(Request::Geometry(sheet), move |reply| {
+                        let Reply::Geometry(geometry) = reply else { panic!("expected sheet geometry") };
+                        grid.remember_grid_geometry(at.sheet(), geometry);
+                    });
+                    let table = controller.table_view().expect("created table");
+                    assert!(table.filter.is_some());
+                    assert!(grid.filter_view().is_some());
+                    // A macro edit publishes through the same stream without a grid action reply.
+                    controller.send_command(
+                        Request::Intent(wire::Intent::AutoFilter {
+                            sheet,
+                            revision: outcome.summary.revision,
+                            table: Some(table.part),
+                            change: wire::FilterChange::Remove,
+                        }),
+                        None,
+                        |reply, _| {
+                            let Reply::Done { outcome, .. } = reply.unwrap() else { panic!("expected filter removal reply") };
+                            assert!(outcome.accepted, "{:?}", outcome.error);
+                        },
+                    );
+                },
+            );
+            assert!(mirror.with_untracked(|mirror| mirror.geometry(at.sheet()).unwrap().tables[0].filter.is_none()));
+            assert!(controller.table_view().unwrap().filter.is_none());
+            assert!(grid.filter_view().is_none());
         });
     }
 

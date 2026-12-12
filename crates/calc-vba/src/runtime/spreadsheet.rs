@@ -271,6 +271,8 @@ pub(crate) fn worksheet_function_call_active() -> bool {
 /// `Send + Sync`) and forwards non-DNA COM references to Windows COM when enabled.
 pub(crate) struct SpreadsheetHost {
     base: Arc<dyn HostServices>,
+    #[cfg(not(target_arch = "wasm32"))]
+    native_local: Option<Arc<dyn HostServices>>,
     /// Whether `base` came from a mounted [`crate::files::FileSession`].
     has_mounted_files: bool,
     /// Thread-local handle to this session's `Rc<dyn ObjectModel>` (`projection::SESSION_MODELS`).
@@ -326,6 +328,11 @@ fn typed_fault_to_hal(err: calcvba_host_api::TypedFault) -> HalError {
 pub(crate) const TYPED_RANGE_IID: calcvba_host_api::InterfaceId = descriptor::TYPED_RANGE_IID;
 
 impl SpreadsheetHost {
+    pub(super) fn application_events(&self) -> Result<crate::events::EventSource, String> {
+        let model = self.model().map_err(|error| error.to_string())?;
+        crate::events::EventSource::application(self.model_id, model)
+    }
+
     pub(crate) fn typed_range(self: &Arc<Self>, range: Range) -> calcvba_host_api::HostObject {
         let host = self.clone();
         calcvba_host_api::HostObject::new(
@@ -389,6 +396,9 @@ impl SpreadsheetHost {
                 .build()
         });
         Self {
+            #[cfg(not(target_arch = "wasm32"))]
+            native_local: (external_model && !has_mounted_files)
+                .then(crate::files::native_local_host),
             types_only,
             late,
             detached_workbooks,
@@ -411,6 +421,16 @@ impl SpreadsheetHost {
     pub(super) fn model(&self) -> HalResult<Rc<dyn ObjectModel>> {
         projection::get_model(self.model_id)
             .ok_or_else(|| fault(429, "spreadsheet object model is unavailable on this thread"))
+    }
+
+    fn settings(&self) -> &dyn ProcessEnvHal {
+        // The Linux settings store already serves mounted VBA sessions. Use it for hosted
+        // workbooks too. The enclosing PolicyHost still mediates each settings operation.
+        #[cfg(target_os = "linux")]
+        if let Some(native) = &self.native_local {
+            return native.process();
+        }
+        self.base.process()
     }
 
     /// Whether `object` is one of DNA's own spreadsheet or document objects.
@@ -605,12 +625,16 @@ impl HostServices for SpreadsheetHost {
         self.base.fs()
     }
     fn process(&self) -> &dyn ProcessEnvHal {
-        self.base.process()
+        self
     }
     fn com(&self) -> &dyn ComHal {
         self
     }
     fn time_locale(&self) -> &dyn TimeLocaleHal {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(native) = &self.native_local {
+            return native.time_locale();
+        }
         self.base.time_locale()
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {
@@ -621,6 +645,40 @@ impl HostServices for SpreadsheetHost {
     }
     fn diag(&self) -> &dyn DiagnosticsHal {
         self.base.diag()
+    }
+}
+
+impl ProcessEnvHal for SpreadsheetHost {
+    fn command_variant(&self) -> HalResult<Variant> {
+        self.base.process().command_variant()
+    }
+
+    fn get_setting_variant(&self, app: Variant, section: Variant, key: Variant, default: Variant) -> HalResult<Variant> {
+        self.settings().get_setting_variant(app, section, key, default)
+    }
+
+    fn get_all_settings_variant(&self, app: Variant, section: Variant) -> HalResult<Variant> {
+        self.settings().get_all_settings_variant(app, section)
+    }
+
+    fn save_setting_variant(&self, app: Variant, section: Variant, key: Variant, value: Variant) -> HalResult<Variant> {
+        self.settings().save_setting_variant(app, section, key, value)
+    }
+
+    fn delete_setting_variant(&self, app: Variant, section: Variant, key: Variant) -> HalResult<Variant> {
+        self.settings().delete_setting_variant(app, section, key)
+    }
+
+    fn shell_variant(&self, command: Variant, window_style: Variant) -> HalResult<Variant> {
+        self.base.process().shell_variant(command, window_style)
+    }
+
+    fn environ_variant(&self, key: Variant) -> HalResult<Variant> {
+        self.base.process().environ_variant(key)
+    }
+
+    fn dir_variant(&self, path: Variant, attributes: Variant) -> HalResult<Variant> {
+        self.base.process().dir_variant(path, attributes)
     }
 }
 
@@ -639,9 +697,15 @@ impl UiInteractionHal for SpreadsheetHost {
     }
 
     fn input_box_variant(&self, prompt: Variant, default: Variant) -> HalResult<Variant> {
-        match crate::dialog::inputbox(&prompt) {
-            Some(answer) => Ok(answer),
-            None => self.base.ui().input_box_variant(prompt, default),
+        match crate::dialog::inputbox(&prompt, &default) {
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => self.base.ui().input_box_variant(prompt, default),
+            Err(reason) => Err(HalError::adapter_fault(
+                self.profile(),
+                CapabilityId::UiInteraction,
+                "input_box",
+                reason,
+            )),
         }
     }
 

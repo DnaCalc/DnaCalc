@@ -21,8 +21,8 @@ pub enum AppCalculate {
 pub trait BookRunner {
     /// `Application.Run` of `request` (an unqualified `Module.Name` or `Name`) in this workbook.
     fn run(&self, name: &str, request: &str, arguments: &[AutoValue]) -> Reply;
-    /// An application-level key press reaching the workbook that registered it.
-    fn run_on_key(&self, procedure: &str) -> Reply {
+    /// Invoke an application command in the workbook that registered its macro.
+    fn run_registered_macro(&self, procedure: &str) -> Reply {
         self.run(procedure, procedure, &[])
     }
     /// Whether `request` names a public procedure of this workbook (`Application.Run` of a bare name).
@@ -122,7 +122,9 @@ struct Books {
 /// dropped: it is left to the process at thread exit, because dropping its sessions while the thread
 /// tears down its other thread-locals touches destroyed ones (dc-edqo0).
 pub struct HostRuntime {
+    pub(crate) command_bars: Rc<calc_object_model::command_bars::CommandBars>,
     books: RefCell<Books>,
+    pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
     /// The window table (HOST_LAYERS 5.3).
@@ -141,6 +143,8 @@ pub struct HostRuntime {
     scopes: RefCell<Vec<ScopeSet>>,
     /// The change feed's subscribers (HOST_LAYERS 5.6).
     pub(crate) feed: RefCell<Vec<std::rc::Weak<crate::runtime::feed::Subscription>>>,
+    pub(super) application_event_observers:
+        RefCell<std::collections::BTreeMap<u64, super::ApplicationObserverRegistration>>,
 }
 
 impl HostRuntime {
@@ -159,6 +163,8 @@ impl HostRuntime {
                 factory: None,
             }),
             app: Default::default(),
+            scheduled_macros: Default::default(),
+            command_bars: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
             open_providers: Default::default(),
@@ -166,6 +172,7 @@ impl HostRuntime {
             book_state: Default::default(),
             scopes: Default::default(),
             feed: Default::default(),
+            application_event_observers: Default::default(),
         }
     }
     /// A new, empty runtime. Join it with [`WorkbookAutomation::with_runtime`].
@@ -193,8 +200,41 @@ impl HostRuntime {
         self.app.enable_events.get()
     }
 
-    fn is_addin(&self, workbook: u64) -> bool {
-        self.book_state.borrow().get(&workbook).is_some_and(|book| book.is_addin)
+    /// Whether a workbook is currently presented as a hidden add-in.
+    pub fn is_addin(&self, workbook: u64) -> bool {
+        self.book_state.borrow().get(&workbook)
+            .is_some_and(|book| book.is_addin_override.unwrap_or(book.is_addin_package))
+    }
+
+    fn set_is_addin(&self, workbook: u64, hidden: bool) {
+        if self.is_addin(workbook) == hidden {
+            return;
+        }
+        self.with_book(workbook, |book| book.is_addin_override = Some(hidden));
+        if hidden {
+            let mut books = self.books.borrow_mut();
+            books.history.retain(|id| *id != workbook);
+            if books.active == workbook {
+                books.active = books.history.first().copied().unwrap_or(0);
+            }
+        } else {
+            self.activate_workbook(workbook);
+        }
+    }
+
+    pub(crate) fn reset_addin_presentation(&self, workbook: u64, format: crate::SpreadsheetFormat) {
+        let is_addin_package = format == crate::SpreadsheetFormat::Xlam;
+        self.set_is_addin(workbook, is_addin_package);
+        self.with_book(workbook, |book| {
+            book.is_addin_package = is_addin_package;
+            book.is_addin_override = None;
+        });
+    }
+
+    /// The current visible workbook in this application, if one is active.
+    pub fn active_workbook(&self) -> Option<u64> {
+        let id = self.books.borrow().active;
+        (id != 0).then_some(id)
     }
 
     /// Register `handle` as an open workbook of this runtime (once). Drops workbooks whose handle is gone.
@@ -275,9 +315,16 @@ impl HostRuntime {
         books.history.insert(0, id);
     }
 
+    pub(crate) fn workbook_is_active(&self, id: u64) -> bool {
+        self.books.borrow().active == id
+    }
+
     /// Remove a workbook from the application and release its session after the owner closes it.
     pub fn detach_workbook(&self, id: u64) {
-        if self.is_addin(id) {
+        self.application_event_observers.borrow_mut().remove(&id);
+        if self.book_state.borrow().get(&id).is_some_and(|book| book.is_addin_package)
+            || self.is_addin(id)
+        {
             let mut bindings = self.app.shortcut_bindings.borrow_mut();
             let before = bindings.len();
             bindings.retain(|_, (workbook, _)| *workbook != id);
@@ -285,6 +332,14 @@ impl HostRuntime {
                 self.note_shortcuts_changed();
             }
         }
+
+        self.command_bars.detach(id);
+        self.scheduled_macros.detach(id);
+        let mut undo = self.app.custom_undo.borrow_mut();
+        if undo.as_ref().is_some_and(|job| job.owner == id) {
+            undo.take();
+        }
+        drop(undo);
         self.release_session(id);
         let mut books = self.books.borrow_mut();
         books.entries.retain(|entry| entry.id != id && entry.automation.strong_count() > 0);
@@ -319,16 +374,68 @@ impl HostRuntime {
         if procedure.is_empty() {
             return Ok(true);
         }
-        let runner = self.books.borrow().entries.iter().rev()
-            .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
-            .find_map(|entry| entry.runner.clone());
-        let Some(runner) = runner.filter(|_| self.session_of(workbook).is_some()) else {
-            return Err(AutoError::not_modelled(
+        let runner = self.registered_macro_runner(workbook).ok_or_else(|| {
+            AutoError::not_modelled(
                 "Application.OnKey reopening a closed workbook", "dc-bqg56",
-            ));
-        };
-        runner.run_on_key(&procedure)?;
+            )
+        })?;
+        runner.run_registered_macro(&procedure)?;
         Ok(true)
+    }
+
+    /// The application's custom Undo command caption, if a macro registered one.
+    pub fn custom_undo_label(&self) -> Option<String> {
+        self.app.custom_undo.borrow().as_ref().map(|job| job.label.clone())
+    }
+
+    /// Run the application's current VBA Undo command, consuming its registration before dispatch.
+    pub fn run_custom_undo(&self) -> Result<bool, AutoError> {
+        let Some(job) = self.app.custom_undo.borrow_mut().take() else {
+            return Ok(false);
+        };
+        let runner = self.registered_macro_runner(job.owner).ok_or(AutoError::Disconnected)?;
+        let _scope = self.app.begin_undo_callback();
+        runner.run_registered_macro(&job.procedure)?;
+        Ok(true)
+    }
+
+    /// The visible legacy menus in the current application.
+    pub fn command_bar_menus(&self) -> Vec<calc_object_model::command_bars::Menu> {
+        self.command_bars.menus()
+    }
+
+    /// The shortcut menu opened by an application command bar.
+    pub fn command_bar_popup(&self) -> Option<calc_object_model::command_bars::PopupMenu> {
+        self.command_bars.popup()
+    }
+
+    /// Dismiss the shortcut menu displayed by the carrier.
+    pub fn dismiss_command_bar_popup(&self, token: u64) {
+        self.command_bars.dismiss_popup(token);
+    }
+
+    /// Dispatch an announced command bar button through its owning workbook's macro project.
+    pub fn press_command_bar_button(&self, token: u64, opening: Option<u64>) -> Result<(), AutoError> {
+        let (workbook, procedure) = self.command_bars.action(token, opening)?;
+        let runner = self.registered_macro_runner(workbook).ok_or(AutoError::Disconnected)?;
+        runner.run_registered_macro(&procedure)?;
+        Ok(())
+    }
+
+    /// Run one due VBA callback when the application's owner is idle.
+    pub fn run_due_scheduled_macro(&self, ready: bool) -> Option<Result<(), AutoError>> {
+        let (workbook, procedure) = self.scheduled_macros.take_due(ready)?;
+        let outcome = self.registered_macro_runner(workbook)
+            .ok_or(AutoError::Disconnected)
+            .and_then(|runner| runner.run_registered_macro(&procedure));
+        Some(outcome.map(|_| ()))
+    }
+
+    fn registered_macro_runner(&self, workbook: u64) -> Option<Rc<dyn BookRunner>> {
+        self.books.borrow().entries.iter().rev()
+            .filter(|entry| entry.id == workbook && entry.automation.strong_count() > 0)
+            .find_map(|entry| entry.runner.clone())
+            .filter(|_| self.session_of(workbook).is_some())
     }
 
     /// Deliver F12 to its registered macro. False lets the application open Save As.
@@ -585,6 +692,8 @@ impl WorkbookAutomation {
     }
     pub(super) fn register_books(handlers: &mut Handlers<Self>) {
         handlers.on("Application", "OnKey", InvokeKind::Method, Self::on_key);
+        handlers.on("Application", "OnTime", InvokeKind::Method, Self::schedule_macro);
+        handlers.on("Application", "OnUndo", InvokeKind::Method, Self::on_undo);
         handlers.on(
             "Application",
             "ActiveWorkbook",
@@ -610,6 +719,9 @@ impl WorkbookAutomation {
         );
         handlers.on("Workbooks", "Close", InvokeKind::Method, Self::books_close);
         handlers.on("Workbook", "IsAddin", InvokeKind::Get, Self::workbook_is_addin);
+        handlers.on("Workbook", "IsAddin", InvokeKind::Put, Self::workbook_set_is_addin);
+        handlers.on("Workbook", "IsInplace", InvokeKind::Get, Self::workbook_is_inplace);
+        handlers.on("Workbook", "ProtectStructure", InvokeKind::Get, Self::workbook_protect_structure);
         handlers.on("Application", "MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on("Application", "_MacroOptions", InvokeKind::Method, Self::macro_options);
         handlers.on(
@@ -854,6 +966,35 @@ impl WorkbookAutomation {
             Ok(AutoValue::Bool(self.runtime().is_addin(meta.workbook)))
         })
     }
+    fn workbook_set_is_addin(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, meta| self.put_is_addin(meta.workbook, call))
+    }
+    fn put_is_addin(&self, workbook: u64, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let AutoValue::Bool(hidden) = call.arg(0) else {
+            return Err(geometry::type_mismatch());
+        };
+        self.runtime().set_is_addin(workbook, *hidden);
+        Ok(AutoValue::Empty)
+    }
+    fn workbook_is_inplace(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |_, _| {
+            no_args(call)?;
+            // CalcHost opens its workbooks in their own sessions. It does not host in-place OLE editing.
+            Ok(AutoValue::Bool(false))
+        })
+    }
+    fn workbook_protect_structure(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_target(target, |access, _| {
+            no_args(call)?;
+            let Access::Session(session, _) = access else {
+                return Err(AutoError::not_modelled(call.label(), OWNER));
+            };
+            Ok(AutoValue::Bool(session.host().loaded().structure_protected()))
+        })
+    }
     pub(super) fn workbook_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |_, meta| {
             no_args(call)?;
@@ -990,6 +1131,7 @@ impl WorkbookAutomation {
                 "Name" => Some(AutoValue::text(book_name(&book.full_name))),
                 "FullName" => Some(AutoValue::text(&book.full_name)),
                 "Path" => Some(AutoValue::text(book_path(&book.full_name))),
+                "IsAddin" if call.member.invoke == InvokeKind::Put => return Some(self.put_is_addin(id, call)),
                 "IsAddin" => Some(AutoValue::Bool(book.is_addin)),
                 "Close" => return Some(self.close_book(&book, call)),
                 _ => None,
@@ -1111,6 +1253,45 @@ impl WorkbookAutomation {
             procedure,
         })?;
         Ok(AutoValue::Empty)
+    }
+
+    fn on_undo(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 2 {
+            return Err(geometry::bad_count());
+        }
+        let label = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        let procedure = call.arg(1).as_text().ok_or_else(geometry::type_mismatch)?;
+        let runtime = self.runtime();
+        if runtime.app.invoking_undo.get() {
+            return Ok(AutoValue::Empty);
+        }
+        self.with_write(|session| {
+            let metadata = self.metadata()?;
+            self.validate(target, &metadata)?;
+            let other_books: Vec<_> = {
+                let domain = runtime.calculation_domain();
+                domain.workbook_ids()
+                    .filter(|id| id.get() != metadata.workbook && !runtime.is_addin(id.get()))
+                    .filter_map(|id| domain.shared(id))
+                    .collect()
+            };
+            let mut other_sessions = other_books.iter()
+                .map(|book| book.try_borrow_mut().map_err(|_| busy()))
+                .collect::<Result<Vec<_>, _>>()?;
+            session.discard_undo_history();
+            for book in &mut other_sessions {
+                book.discard_undo_history();
+            }
+            let undo = (!procedure.is_empty()).then(|| {
+                let id = runtime.app.next_custom_undo.get();
+                runtime.app.next_custom_undo.set(id.checked_add(1).expect("undo identity exhausted"));
+                crate::runtime::app_state::UndoMacro {
+                    id, owner: metadata.workbook, label: label.clone(), procedure: procedure.clone(),
+                }
+            });
+            runtime.app.custom_undo.replace(undo);
+            Ok(AutoValue::Empty)
+        })
     }
 
     pub(super) fn unregister(&self, id: u64) {

@@ -16,6 +16,7 @@ pub mod scenario_manager;
 pub mod session;
 pub mod sort_dialog;
 pub mod stale_values;
+pub mod system_clipboard;
 pub mod view;
 pub use session::{Focus, Following, Session};
 pub use view::{

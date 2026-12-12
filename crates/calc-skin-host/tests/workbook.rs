@@ -5529,3 +5529,115 @@ fn choosing_guarded_mediates_the_workbooks_formula_routes() {
     page.run(Operation::SetMacroSecurity(MacroSecurity::Off)).unwrap();
     assert_eq!(level(), MacroSecurity::Off);
 }
+
+/// dc-dac89, dc-7e5b6: a workbook the program saves counts as unchanged until it is edited again,
+/// takes the name and place it was saved under, and its file holds what was shown. A failed write
+/// leaves it changed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_saved_workbook_is_unchanged_until_it_is_edited_again() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    assert!(!host.file().unwrap().unsaved, "a workbook just opened has no changes");
+    operator.commit(batch(1, vec![enter(at, "5")])).unwrap();
+    while host.advance() {}
+    assert!(host.file().unwrap().unsaved);
+    assert!(ask(&operator, query::CloseSummaryOf).has_changes);
+
+    let refused = host.save_as("C:\\Work\\Sales.xlsx", calc_host::SpreadsheetFormat::Xlsx, |_| Err("the disk is full".into()));
+    assert_eq!(refused, Err("the disk is full".to_owned()));
+    assert!(host.file().unwrap().unsaved, "a failed write leaves the workbook changed");
+    assert_eq!(host.file().unwrap().location, None);
+
+    let mut written = Vec::new();
+    let saved = host.save_as("C:\\Work\\Sales.xlsx", calc_host::SpreadsheetFormat::Xlsx, |bytes| {
+        written = bytes.to_vec();
+        Ok(())
+    });
+    assert_eq!(saved, Ok(true));
+    let file = host.file().unwrap();
+    assert!(!file.unsaved, "saved: no changes");
+    assert_eq!(file.name, "Sales.xlsx");
+    assert_eq!(file.location.as_deref(), Some("C:\\Work\\Sales.xlsx"));
+    assert!(!ask(&operator, query::CloseSummaryOf).has_changes);
+
+    let reopened = SkinHost::new(
+        HostSession::open(Arc::new(MemorySource::new(written)), &OpenPolicy::default(), HostOptions::default()).unwrap(),
+    );
+    let reread = port(&reopened);
+    let sheet = Sheet::of(reopened.with_session(SelectionCause::Open, |session| session.host().sheets()[0].id()));
+    let at_again = Key(sheet.0, sheet.1, 1, 1);
+    let cells = ask(&reread, query::Cells { interest: Interest::Area(Area(at_again, at_again)) }).cells;
+    assert_eq!(cells[0].shown.value, RawValue::Number { bits: 5.0f64.to_bits() }, "the file holds what was shown");
+
+    operator.commit(batch(2, vec![enter(at, "6")])).unwrap();
+    assert!(host.file().unwrap().unsaved, "an edit after the save is a change again");
+}
+
+/// dc-7e5b6: in the program, NOW reads the machine's clock the program gives the workbook, at once
+/// and at each recalculation the person asks for (F9), as the old page's worker does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn now_reads_the_clock_the_program_gives() {
+    fn noon() -> Option<f64> {
+        Some(46_000.5)
+    }
+    let (host, sheet) = workbook();
+    host.set_wall_clock(noon);
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    operator.commit(batch(1, vec![enter(at, "=NOW()")])).unwrap();
+    while host.advance() {}
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
+    assert_eq!(cells[0].shown.value, RawValue::Number { bits: 46_000.5f64.to_bits() });
+}
+
+/// dc-7e5b6: a General cell typed =NOW() shows a date and time and =TODAY() a date, as in Excel
+/// (Windows, 2026-12-11: Classic showed 46367.20518); a cell formatted otherwise keeps its format,
+/// and one Undo takes the entry and its format away together.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn now_and_today_typed_into_a_general_cell_show_a_date() {
+    fn noon() -> Option<f64> {
+        Some(46_000.5)
+    }
+    // The program's Classic formats under en-US regional settings.
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let host = SkinHost::new(session);
+    host.set_wall_clock(noon);
+    let operator = port(&host);
+    let key = |row| Key(sheet.0, sheet.1, row, 1);
+    let shown = |row| {
+        while host.advance() {}
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(key(row), key(row))) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    operator.commit(batch(1, vec![enter(key(1), "=NOW()")])).unwrap();
+    assert_eq!(shown(1), "12/9/2025 12:00");
+    operator.commit(batch(2, vec![enter(key(2), "=today( )")])).unwrap();
+    assert_eq!(shown(2), "12/9/2025");
+    // A3 formatted 0.00 first keeps that format.
+    operator.commit(batch(3, vec![enter(key(3), "1")])).unwrap();
+    let at = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(format_cells(4, at, vec![Area(key(3), key(3))], CellFormatting {
+        number_format: Some("0.00".into()),
+        ..Default::default()
+    })).unwrap();
+    operator.commit(batch(5, vec![enter(key(3), "=NOW()")])).unwrap();
+    assert_eq!(shown(3), "46000.50");
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(2), "");
+    // Typed again after the Undo, 2 shows as a number: the date format went with the entry.
+    operator.commit(batch(6, vec![enter(key(2), "2")])).unwrap();
+    assert_eq!(shown(2), "2");
+}

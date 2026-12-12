@@ -66,6 +66,7 @@ impl WorkbookAutomation {
         );
         on("Worksheet", "Shapes", Get, Self::sheet_shapes);
         // Tables.
+        on("Range", "ListObject", Get, Self::range_list_object);
         on("ListObjects", "Count", Get, Self::tables_count);
         on("ListObjects", "Item", Get, Self::tables_item);
         on("ListObjects", "_Default", Get, Self::tables_item);
@@ -85,18 +86,26 @@ impl WorkbookAutomation {
         on("ListObject", "DataBodyRange", Get, Self::table_body);
         on("ListObject", "HeaderRowRange", Get, Self::table_header);
         on("ListObject", "ShowTotals", Get, Self::table_show_totals);
+        on("ListObject", "ShowAutoFilter", Get, Self::table_show_auto_filter);
         on("ListObject", "ShowTotals", Put, Self::table_put_show_totals);
         on("ListObject", "TableStyle", Get, Self::table_style);
         on("ListObject", "TableStyle", Put, Self::table_put_style);
         on("ListObject", "ListColumns", Get, Self::table_columns);
         on("ListObject", "ListRows", Get, Self::table_rows);
+        on("ListColumns", "Add", Method, Self::columns_add);
         on("ListColumns", "Count", Get, Self::columns_count);
         on("ListColumns", "Item", Get, Self::columns_item);
         on("ListColumns", "_Default", Get, Self::columns_item);
+        on("ListColumn", "DataBodyRange", Get, Self::column_body);
+        on("ListColumn", "Delete", Method, Self::column_delete);
         on("ListColumn", "Name", Get, Self::column_name);
         on("ListColumn", "Name", Put, Self::column_put_name);
         on("ListRows", "Count", Get, Self::rows_count);
         on("ListRows", "Add", Method, Self::rows_add);
+        on("ListRows", "Item", Get, Self::rows_item);
+        on("ListRows", "_Default", Get, Self::rows_item);
+        on("ListRow", "Range", Get, Self::row_range);
+        on("ListRow", "Delete", Method, Self::row_delete);
         // Charts.
         on("ChartObjects", "Count", Get, Self::chart_objects_count);
         on("ChartObjects", "Item", Method, Self::chart_objects_item);
@@ -558,6 +567,33 @@ impl WorkbookAutomation {
 
     // --- tables --------------------------------------------------------------------------------
 
+    fn range_list_object(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_range(target, |_, meta, range, view| {
+            let [area] = range.areas() else {
+                return Err(AutoError::not_modelled("Range.ListObject for multiple areas", "dc-5wcnb"));
+            };
+            if view != RangeAxis::Cells || area.first() != area.last() {
+                return Err(AutoError::not_modelled("Range.ListObject for multiple cells", "dc-5wcnb"));
+            }
+            let at = area.first();
+            let table = meta
+                .model
+                .definitions()
+                .tables()
+                .iter()
+                .find(|table| table.area.contains(at));
+            Ok(table.map_or(AutoValue::Empty, |table| {
+                report(
+                    meta.workbook,
+                    at.sheet(),
+                    "ListObject",
+                    ReportItem::ListObject(table.part.clone()),
+                )
+            }))
+        })
+    }
+
     fn tables_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Table> {
         session
             .host()
@@ -584,7 +620,8 @@ impl WorkbookAutomation {
             ReportItem::ListObject(part)
             | ReportItem::ListColumns(part)
             | ReportItem::ListColumn(part, _)
-            | ReportItem::ListRows(part) => Ok(part),
+            | ReportItem::ListRows(part)
+            | ReportItem::ListRow(part, _) => Ok(part),
             _ => Err(geometry::type_mismatch()),
         }
     }
@@ -876,18 +913,27 @@ impl WorkbookAutomation {
     }
     fn table_body(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.table_area_reply(target, |t| {
-            let (first, last) = (
-                t.area.first().row() + t.header_rows,
-                t.area.last().row() - t.totals_rows,
-            );
-            (first <= last).then(|| {
-                GridArea::new(
-                    CellKey::new(t.sheet, first, t.area.first().column()).unwrap(),
-                    CellKey::new(t.sheet, last, t.area.last().column()).unwrap(),
-                )
-                .unwrap()
-            })
+        self.table_area_reply(target, |table| {
+            Self::data_body_area(table, table.area.first().column(), table.area.last().column())
+        })
+    }
+    fn data_body_area(table: &calc_doc_model::Table, left: u32, right: u32) -> Option<GridArea> {
+        let first = table.area.first().row() + table.header_rows;
+        let last = table.area.last().row().checked_sub(table.totals_rows)?;
+        if first > last || right > table.area.last().column() {
+            return None;
+        }
+        GridArea::new(
+            CellKey::new(table.sheet, first, left).ok()?,
+            CellKey::new(table.sheet, last, right).ok()?,
+        ).ok()
+    }
+    fn table_show_auto_filter(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let part = Self::table_part(target)?;
+        self.read_host(target, |session, sheet, _| {
+            let table = Self::table_of(session, sheet, &part)?;
+            Ok(AutoValue::Bool(table.filter.is_some()))
         })
     }
     fn table_show_totals(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -979,6 +1025,43 @@ impl WorkbookAutomation {
         no_args(call)?;
         self.table_child(target, "ListRows", ReportItem::ListRows)
     }
+    fn columns_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 1 {
+            return Err(geometry::bad_count());
+        }
+        let position = call.arg(0);
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let part = Self::table_part(target)?;
+        let mut index = 0;
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            let count = table.columns.len() as i64;
+            let position = if position.is_missing() {
+                count + 1
+            } else {
+                geometry::integer(position)?
+            };
+            if !(1..=count + 1).contains(&position) {
+                return Err(AutoError::excel(1004, "The table column position is outside the table"));
+            }
+            index = (position - 1) as u32;
+            let first = table.area.first();
+            let last = table.area.last();
+            CellKey::new(sheet, last.row(), last.column() + 1)
+                .map_err(|_| AutoError::excel(1004, "There is no room to add a column"))?;
+            let column = first.column() + index;
+            let cells = GridArea::new(
+                CellKey::new(sheet, first.row(), column).unwrap(),
+                CellKey::new(sheet, last.row(), column).unwrap(),
+            ).unwrap();
+            Ok(WorkbookCommand::Table {
+                revision: session.host().revision().get(),
+                change: TableChange::InsertColumn { part: part.clone(), cells },
+            })
+        })?;
+        Ok(report(workbook, sheet, "ListColumn", ReportItem::ListColumn(part, index)))
+    }
     fn columns_count(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let part = Self::table_part(target)?;
@@ -1012,6 +1095,41 @@ impl WorkbookAutomation {
                 "ListColumn",
                 ReportItem::ListColumn(part.clone(), index as u32),
             ))
+        })
+    }
+    fn column_body(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ReportItem::ListColumn(_, index) = Self::report_key(target)?.2 else {
+            return Err(geometry::type_mismatch());
+        };
+        self.table_area_reply(target, |table| {
+            let column = table.area.first().column() + index;
+            Self::data_body_area(table, column, column)
+        })
+    }
+    fn column_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, sheet, ReportItem::ListColumn(part, index)) = Self::report_key(target)? else {
+            return Err(geometry::type_mismatch());
+        };
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            if index as usize >= table.columns.len() {
+                return Err(AutoError::excel(424, "Object required"));
+            }
+            if table.columns.len() == 1 {
+                return Err(AutoError::not_modelled("ListColumn.Delete of the only column", "dc-7f3k6"));
+            }
+            let column = table.area.first().column() + index;
+            let cells = GridArea::new(
+                CellKey::new(sheet, table.area.first().row(), column).unwrap(),
+                CellKey::new(sheet, table.area.last().row(), column).unwrap(),
+            ).unwrap();
+            Ok(WorkbookCommand::Table {
+                revision: session.host().revision().get(),
+                change: TableChange::DeleteColumn { part: part.clone(), cells },
+            })
         })
     }
     fn column_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1083,48 +1201,113 @@ impl WorkbookAutomation {
         self.read_host(target, |s, sheet, _| {
             let t = Self::table_of(s, sheet, &part)?;
             Ok(AutoValue::I4(
-                (t.area.row_count() - t.header_rows - t.totals_rows) as i32,
+                Self::data_rows(&t) as i32,
             ))
         })
     }
-    /// `ListRows.Add(Position, AlwaysInsert)`: a new last row (a position inside the table needs
-    /// Excel's row shift, dc-piw0.1).
-    fn rows_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
-        if !call.arg(0).is_missing() || !call.arg(1).is_missing() {
-            return Err(AutoError::not_modelled(
-                "ListRows.Add Position and AlwaysInsert",
-                TABLES,
-            ));
+    fn rows_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
         }
+        let requested = geometry::integer(call.arg(0))?;
+        let (workbook, _, _) = Self::report_key(target)?;
         let part = Self::table_part(target)?;
-        self.command(call, |s| {
-            let table = s
-                .host()
-                .model()
-                .definitions()
-                .tables()
-                .iter()
-                .find(|t| t.part == part)
-                .ok_or_else(|| AutoError::excel(424, "Object required"))?;
-            let last = table.area.last();
-            let row = last
-                .row()
-                .checked_add(1)
-                .ok_or_else(|| AutoError::excel(1004, ""))?;
-            let area = GridArea::new(
-                table.area.first(),
-                CellKey::new(table.sheet, row, last.column())
-                    .map_err(|_| AutoError::excel(1004, ""))?,
-            )
-            .unwrap();
+        self.read_host(target, |session, sheet, _| {
+            let table = Self::table_of(session, sheet, &part)?;
+            if !(1..=i64::from(Self::data_rows(&table))).contains(&requested) {
+                return Err(AutoError::excel(9, "Subscript out of range"));
+            }
+            Ok(report(workbook, sheet, "ListRow", ReportItem::ListRow(part.clone(), (requested - 1) as u32)))
+        })
+    }
+    fn data_rows(table: &calc_doc_model::Table) -> u32 {
+        table.area.row_count().saturating_sub(table.header_rows + table.totals_rows)
+    }
+    fn table_row_cells(table: &calc_doc_model::Table, index: u32) -> Option<GridArea> {
+        let row = table.area.first().row() + table.header_rows + index;
+        GridArea::new(
+            CellKey::new(table.sheet, row, table.area.first().column()).ok()?,
+            CellKey::new(table.sheet, row, table.area.last().column()).ok()?,
+        ).ok()
+    }
+    fn row_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let ReportItem::ListRow(_, index) = Self::report_key(target)?.2 else {
+            return Err(geometry::type_mismatch());
+        };
+        self.table_area_reply(target, |table| {
+            if index >= Self::data_rows(table) {
+                return None;
+            }
+            Self::table_row_cells(table, index)
+        })
+    }
+    fn row_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (_, sheet, ReportItem::ListRow(part, index)) = Self::report_key(target)? else {
+            return Err(geometry::type_mismatch());
+        };
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            let count = Self::data_rows(&table);
+            if index >= count {
+                return Err(AutoError::excel(424, "Object required"));
+            }
+            if count == 1 {
+                return Err(AutoError::not_modelled("ListRow.Delete of the only data row", "dc-7f3k6"));
+            }
             Ok(WorkbookCommand::Table {
-                revision: s.host().revision().get(),
-                change: TableChange::Resize {
-                    part: part.clone(),
-                    area,
+                revision: session.host().revision().get(),
+                change: TableChange::ShiftRow {
+                    part: part.clone(), cells: Self::table_row_cells(&table, index).unwrap(), insert: false,
                 },
             })
         })
+    }
+    fn rows_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        let position = call.arg(0);
+        let always_insert = call.arg(1).is_missing() || geometry::boolean(call.arg(1))?;
+        let (workbook, sheet, _) = Self::report_key(target)?;
+        let part = Self::table_part(target)?;
+        let mut index = 0;
+        self.command(call, |session| {
+            let table = Self::table_of(session, sheet, &part)?;
+            self.guard_table_features(session, sheet, 1004)?;
+            let count = Self::data_rows(&table);
+            let position = if position.is_missing() { i64::from(count) + 1 } else { geometry::integer(position)? };
+            if !(1..=i64::from(count) + 1).contains(&position) {
+                return Err(AutoError::excel(1004, "The row position is outside the table"));
+            }
+            index = (position - 1) as u32;
+            let next_row = table.area.last().row() + 1;
+            let below = GridArea::new(
+                CellKey::new(sheet, next_row, table.area.first().column())
+                    .map_err(|_| AutoError::excel(1004, "There is no room to add a row"))?,
+                CellKey::new(sheet, next_row, table.area.last().column()).unwrap(),
+            ).unwrap();
+            let empty_below = !always_insert && !session.host().occupied_areas(sheet).iter()
+                .any(|area| area.intersection(below).is_some());
+            let change = if empty_below {
+                if index != count || table.totals_rows != 0 {
+                    return Err(AutoError::not_modelled(
+                        "ListRows.Add with AlwaysInsert false inside the table or above totals", "dc-7f3k6",
+                    ));
+                }
+                TableChange::Resize {
+                    part: part.clone(), area: GridArea::new(table.area.first(), below.last()).unwrap(),
+                }
+            } else {
+                TableChange::ShiftRow {
+                    part: part.clone(), cells: Self::table_row_cells(&table, index).unwrap(), insert: true,
+                }
+            };
+            Ok(WorkbookCommand::Table { revision: session.host().revision().get(), change })
+        })?;
+        Ok(report(workbook, sheet, "ListRow", ReportItem::ListRow(part, index)))
     }
 }
 

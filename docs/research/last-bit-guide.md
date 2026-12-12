@@ -530,6 +530,45 @@ better program to protect a count.
     and "bank +1" is a lottery ticket. Quote the gains and losses of the function's recipe batches
     before and after the change (`batch diff` once GB.2, dc-f6yns, lands), list the lost rows,
     and keep the bank for what it is good at: a named regression the next change must not break.
+81. **Vary an argument the reading should not see.** PERCENTRANK at 17 to 300 significant places
+    published one rank with different 15th digits: the 15 digits are read from `rank * 10^places`
+    (an x87 product, stored), not from the rank. Rank formulas scored against the wrong reading
+    topped at 14,963 of 15,000; with the right one the plain binary64 rank read 15,000 (lane fxd1,
+    dc-97kwk). When a reading's error looks like noise below one ulp, ask the same value under
+    every value of a "cosmetic" argument first.
+82. **Use the oracle's own rounding function to read a hidden double.** Excel's ROUNDDOWN at the
+    same places, given our rank nudged by -3..3 ulps, said which neighbour Excel's PERCENTRANK
+    held on every row (366 rows +1, 94 rows -1). That located the fault (it was not the rank) in
+    one batch of 5,400 questions.
+83. **A duplicate value is a probe of the summation order.** TRIMMEAN with repeated values
+    matched no ordering of the kept values at all (four equal values did not give that value
+    back); the program sums every value between the cuts and subtracts the surplus copies of the
+    cut values (2,692 of 2,692). Feed data with ties to any trimmed, ranked or sorted reduction.
+84. **An answer that depends on the order of the inputs names a one-pass program.** PERCENTRANK's
+    #NUM!/#DIV/0! for distances beyond DBL_MAX changed with the order of two equal-role values
+    (216 of 216 permutations): the first overflowing value met in the given order decides.
+    Permute the inputs of any row whose error class surprises before fitting a rule on sorted data.
+85. **Ask which way Excel broke each exact tie, stage by stage.** Boundary rows include many that
+    sit on an exact binary64 tie at some Horner stage in our arithmetic. Excel resolved N's ties half
+    to even as we did, but D's last three sums the other way in 7.5% to 19% of tie rows, at a rate that
+    ran smoothly with x and vanished near two points. Same inputs round the same way, so the stage's
+    exact value was off by a polynomial in t whose roots are where the rate vanishes; its value at
+    t = 0 (one ulp of D2) set the scale. That move ran to millions of ulp in D5, out of reach of every
+    local search, and took ERF below 0.5 from 164,518 to 173,554 of 173,674 boundary rows and 60,000 of
+    60,000 fresh ones (dc-j9k.6; `ties.c`, `cubic.c` in docs/research/erf-low-bits-2026-12-05).
+86. **Search in the moves the data can see.** After the tie reading, ERF's last 96 boundary misses
+    each came back by flipping one of D's late sums, yet no single coefficient moved them (the score
+    fell on both sides of D5). A local search whose moves add a small polynomial in t, with random
+    roots, to a Horner tail of N or D reached all 169,674 rows in a few thousand steps, and three
+    seeds agreed to an ulp except where the data leave a coefficient free (D5 over 52 ulp: take the
+    middle). Moves shaped like the error converge where coordinate moves stall (`poly.c`).
+87. **Feed every reduction a sum whose last addition cancels.** SUM and AVERAGE set a final
+    addition to 0 when its result is 50 binary exponents below the left operand (`adjust_final_sum`).
+    Which other functions do that is a per-function fact: random data almost never shows it. Seven
+    values ending `2^53 - 1, -2^53` showed Z.TEST, ZTEST and DEVSQ centre on AVERAGE's adjusted
+    mean (fuzz 3,535 and 3,315 Z rows; DEVSQ 4 of 1,500 cancellation-rich rows), while TRIMMEAN keeps
+    the residual (21 of 1,500, where lane fxd1 had copied AVERAGE without such a row) and VAR, STDEV,
+    AVEDEV, SKEW, KURT and T.TEST matched either way on those samples (dc-tj4vd, lane fxd1).
 
 ## Traps we fell into
 
@@ -616,6 +655,11 @@ better program to protect a count.
   one by one as each rises above DBL_MIN (4.3668261 b, then 4.3668577 b from 3e4 DBL_MIN, ...),
   and the engine already had all of it. Score bit for bit on the rows Excel was asked.
 
+- Counting a variant on the recorded-difference rows alone (cbn1, ETS): those files hold only rows
+  that differed, so a variant cannot lose anything there. An uncentred seasonal start gained 26
+  recorded rows "with no losses" and lost 1,300 bank rows; judge the bank per row
+  (`cargo xtask witness judge --func F --bank full --trace rows.jsonl`) before reading a gain.
+
 ## Toolbox
 
 | Tool | Where | Use |
@@ -640,7 +684,7 @@ better program to protect a count.
 | Bank trace triage | `cargo xtask witness judge --func F --bank full --report r.json --trace t.jsonl` | per-row actual and expected; split what is left by regime before naming an owner |
 | Hidden-term boundary probe (`gen.c`, `exp1.py`, `an2.py`), per-term offset-set search (`fbl1_t1.c`, `fbl1_t2.c`), candidate-separating generator (`gen2`, `exp3.py`) | docs/research/atanh-tail-2026-12-04/ | read the error profile of a hidden stored term, then one term's expression, then freeze rows on which the surviving forms disagree |
 | 80-bit boundary probe (`bg_ties.py`, `bg_ask.py`), store-mask and input-nudge scorers (`bg_score.py`, `bg_cover.py`), per-shape offsets (`bg_shape.py`) and float128 term check (`gtrue.c`, `bg_true.py`) | docs/research/bgrat-g-2026-12-04/ | read how far an extended intermediate is from Excel's, which factor carries it, and each term's share |
-| Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
+| Boundary-row generator (`gen.c`, `gen2.c`, `gen3.c`), coefficient scans by band (`scan1.c`, `pref.c`, `grid2.c`), low-bit searches (`srch.c`, `anneal.c`), store race (`race3.c`, `fin.c`), tie direction by stage (`ties.c`), coordinated polynomial move (`cubic.c`), polynomial-move search (`poly.c`) on the host's x87 (`emu.h`) | docs/research/erf-low-bits-2026-12-05/ | read the low bits of a rational's coefficients once its shape is known |
 | Parallel edge bisection (`bis.py`, `bisa.py`, `bisb.py`), exact flush quantity in 60 digits (`edge2.py`, `bd.py`, `bd2.py`), rounding-boundary test (`c1.py`), residual regression on edges (`reg.py`) | docs/research/bgrat-flush-edge-2026-12-05/ | bisect hundreds of edges in one batch per round; read a stored value's grid from the jumps; score a candidate on both sides of every edge |
 | Flush-edge runs and per-run offset intervals (`d1.py`, `d4.py`, `d2.py`), noise simulation (`d8.py`), frozen-argument designs (`d9.py`, `d11.py`, `d14.py`), store candidates and planted-store power check (`d5.py`, `d6.py`, `d13.py`, `d15.py`, `d16.py`), input tie tables (`a5.py`, `a7.py`) | docs/research/bgrat-flush-residual-2026-12-06/ | size and kind of a hidden value's error from one-bit comparisons; which arguments it depends on |
 | Corner samples (`t1.py`, `r1.py`), rows on which two forms differ (`n1.py`, `n2.py`), far-tail scans around DBL_MIN (`s1.py`, `s3.py`, `s4.py`, `s5.py`) | docs/research/far-tail-scan-2026-12-06/ | find refusals, flush rules and binary64-against-x87 statements across functions in minutes |

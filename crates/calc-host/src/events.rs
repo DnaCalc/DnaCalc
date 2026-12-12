@@ -24,6 +24,8 @@ pub enum WorkbookEvent {
         /// Areas written by the command on this worksheet.
         target: Vec<GridArea>,
     },
+    /// A scheduled Application.OnTime callback failed.
+    ScheduledMacro,
     /// A successful calculation evaluated formulas or was explicitly requested.
     AfterCalculate,
     /// The worksheet selection changed.
@@ -80,6 +82,13 @@ pub enum DocumentEvent {
     SheetActivate {
         /// The sheet that was entered.
         sheet: SheetId,
+    },
+    /// Two windows of the same workbook exchanged activation.
+    WindowActivation {
+        /// The window receiving the notification.
+        window: u32,
+        /// True for the incoming window, false for the outgoing window.
+        active: bool,
     },
 }
 
@@ -362,8 +371,10 @@ pub(crate) struct WorkbookEventState {
     // Retained values may outlive a drain of the observation report.
     observation_tags: std::cell::RefCell<ObservationTags>,
     owner: Option<Rc<dyn WorkbookEventHandler>>,
+    owner_registration: Option<Rc<()>>,
     observers: BTreeMap<WorkbookEventObserverId, Rc<dyn WorkbookEventObserver>>,
     application_observer: Option<WorkbookEventObserverId>,
+    vba_application_observer: Option<WorkbookEventObserverId>,
     next_observer: u64,
     /// `Application.EnableEvents`: the runtime's cell once the session joins one; one value for every workbook.
     enabled: std::cell::RefCell<Rc<Cell<bool>>>,
@@ -388,8 +399,10 @@ impl Default for WorkbookEventState {
             observations: Default::default(),
             observation_tags: Default::default(),
             owner: None,
+            owner_registration: None,
             observers: BTreeMap::new(),
             application_observer: None,
+            vba_application_observer: None,
             next_observer: 1,
             enabled: std::cell::RefCell::new(Rc::new(Cell::new(true))),
             identity: Rc::new(()),
@@ -434,8 +447,13 @@ impl HostSession {
     }
     /// Replace or clear the owning handler and refresh the workbook context.
     pub fn set_workbook_event_handler(&mut self, owner: Option<Rc<dyn WorkbookEventHandler>>) {
+        self.workbook_events.owner_registration = owner.as_ref().map(|_| Rc::new(()));
         self.workbook_events.owner = owner;
         self.notify_workbook_context();
+    }
+
+    pub(crate) fn workbook_event_handler_registration(&self) -> std::rc::Weak<()> {
+        self.workbook_events.owner_registration.as_ref().map(Rc::downgrade).unwrap_or_default()
     }
     /// Set the session-wide event delivery switch used by the owner and observers.
     pub fn set_workbook_events_enabled(&mut self, enabled: bool) {
@@ -469,6 +487,13 @@ impl HostSession {
         }
         self.workbook_events.application_observer =
             observer.map(|observer| self.add_workbook_event_observer(observer));
+    }
+    /// Set the observer that forwards events from this workbook to installed VBA projects.
+    pub fn set_vba_application_event_observer(&mut self, observer: Rc<dyn WorkbookEventObserver>) {
+        if let Some(previous) = self.workbook_events.vba_application_observer.take() {
+            self.remove_workbook_event_observer(previous);
+        }
+        self.workbook_events.vba_application_observer = Some(self.add_workbook_event_observer(observer));
     }
     /// Register an independent observer and immediately deliver its current context.
     ///
@@ -596,6 +621,11 @@ impl HostSession {
                 .as_ref()
                 .is_some_and(|current| Rc::ptr_eq(current, owner))
     }
+    /// Record the failure of an Application.OnTime callback for the workbook receiving it.
+    pub fn record_scheduled_macro_failure(&mut self, reason: String) {
+        self.record_event_failure(WorkbookEvent::ScheduledMacro, reason);
+    }
+
     fn record_event_failure(&mut self, event: WorkbookEvent, reason: String) {
         let state = &mut self.workbook_events;
         let sequence = state.next;
@@ -926,6 +956,14 @@ impl HostSession {
             event,
             DocumentEvent::BeforeClose | DocumentEvent::BeforePrint | DocumentEvent::BeforeDoubleClick { .. }
         )
+    }
+
+    /// Notify the outgoing window and then the incoming one, after activation is visible.
+    pub(crate) fn notify_window_switch(&mut self, previous: u32, current: u32) {
+        if previous != current {
+            self.notify_document_event(DocumentEvent::WindowActivation { window: previous, active: false });
+            self.notify_document_event(DocumentEvent::WindowActivation { window: current, active: true });
+        }
     }
     /// The application finished a save: raises `AfterSave(Success)`.
     pub fn notify_after_save(&mut self, success: bool) {

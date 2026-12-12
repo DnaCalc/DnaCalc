@@ -1,0 +1,98 @@
+gen 1
+# Designed batches, fourth set (lane fzb1, dc-gp8ef, 2026-12-11): calendars and day counts,
+# where month ends, leap days, February and the five bases disagree.
+
+batch yearfrac/spans
+  claim  exhaustive: start every day of 1999..2000 and 2023..2024, ends -70..400 days away in steps of 3 (crossing month ends, February and leap days), all five bases
+  call   YEARFRAC(s, e, b)
+  s    = cat(ints 36161..36891, ints 44927..45656)
+  k    = ints -70..400 step 3
+  e    = s + k
+  b    = list 0 1 2 3 4
+  space  s * k * b
+
+batch days360/feb-and-31st
+  claim  exhaustive: every pair of days in 2023..2024 within 70 days, both methods
+  call   DAYS360(s, e, m)
+  s    = ints 44927..45656
+  k    = ints -5..70
+  e    = s + k
+  m    = list FALSE TRUE
+  space  s * k * m
+
+batch datedif/units
+  claim  exhaustive: start every day of 2023..2024, end within 400 days, the six units
+  call   DATEDIF(s, e, u)
+  s    = ints 44927..45656
+  k    = ints 0..400 step 7
+  e    = s + k
+  u    = list "Y" "M" "D" "MD" "YM" "YD"
+  space  s * k * u
+
+batch networkdays/spans
+  claim  exhaustive: start every day of 2024, spans -40..400 days
+  call   NETWORKDAYS(s, e)
+  call   NETWORKDAYS.INTL(s, e)
+  s    = ints 45292..45657
+  k    = ints -40..400 step 3
+  e    = s + k
+  space  s * k
+
+batch workday/steps
+  claim  exhaustive: start every day of 2024, steps -60..60
+  call   WORKDAY(s, n)
+  call   WORKDAY.INTL(s, n)
+  s    = ints 45292..45657
+  n    = ints -60..60
+  space  s * n
+
+batch workday-intl/weekend-codes
+  claim  exhaustive: start every day of a 2024 quarter, steps -20..20, weekend codes 1..7 and 11..17
+  call   WORKDAY.INTL(s, n, w)
+  call   NETWORKDAYS.INTL(s, n, w)
+  s    = ints 45292..45382
+  n    = ints -20..20
+  w    = list 1 2 3 4 5 6 7 11 12 13 14 15 16 17
+  space  s * n * w
+
+batch coupons/schedules
+  claim  exhaustive: settlement every 7th day of 2024, maturity 1..30 years after on month ends and 15ths, frequencies 1 2 4, the five bases
+  call   COUPDAYS(st, mt, f, b)
+  call   COUPDAYBS(st, mt, f, b)
+  call   COUPDAYSNC(st, mt, f, b)
+  call   COUPNCD(st, mt, f, b)
+  call   COUPPCD(st, mt, f, b)
+  call   COUPNUM(st, mt, f, b)
+  st   = ints 45292..45657 step 7
+  y    = ints 1..30
+  md   = list 0 14 29 30
+  mt   = 45292 + y * 365 + md
+  f    = list 1 2 4
+  b    = list 0 1 2 3 4
+  space  st * y * md * f * b
+
+batch bonds/typed-prices
+  claim  exhaustive: settlement every 30th day of 2024, 1..30 year maturities, typed coupons 0..10% step 0.25%, price 95 100 105, frequencies 1 2 4, bases 0 and 1
+  call   YIELD(st, mt, c, p, 100, f, b)
+  call   DURATION(st, mt, c, p, f, b)
+  call   MDURATION(st, mt, c, p, f, b)
+  st   = ints 45292..45657 step 30
+  y    = ints 1..30
+  mt   = st + y * 365 + 3
+  c    = dec 0.0000..0.1000 step 0.0025
+  p    = list 95 100 105
+  f    = list 1 2 4
+  b    = list 0 1
+  space  st * y * c * p * f * b
+
+batch bonds/typed-yields
+  claim  exhaustive: the same schedules, typed yields 0..12% step 0.25%
+  call   PRICE(st, mt, c, yl, 100, f, b)
+  st   = ints 45292..45657 step 30
+  y    = ints 1..30
+  mt   = st + y * 365 + 3
+  c    = dec 0.00..0.10 step 0.01
+  yl   = dec 0.0000..0.1200 step 0.0025
+  f    = list 1 2 4
+  b    = list 0 1
+  space  st * y * c * yl * f * b

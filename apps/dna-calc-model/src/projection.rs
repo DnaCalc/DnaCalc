@@ -1048,6 +1048,14 @@ pub enum Request {
         control: String,
         action: AddinRibbonAction,
     },
+    /// Press a currently available legacy CommandBar button.
+    PressCommandBar {
+        token: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opening: Option<u64>,
+    },
+    /// Close the displayed opening of a legacy shortcut menu.
+    DismissCommandBarPopup { token: u64 },
     /// The native host unloads the add-in it loaded from `path`.
     UnloadAddin {
         path: String,
@@ -1086,6 +1094,10 @@ pub enum Request {
         patch: crate::format::FormatPatch,
     },
     Summary,
+    /// The displayed grid cells of the workbook's main window, measured by its page.
+    ReportWindowVisibleRange { workbook: u64, area: Option<Area> },
+    /// Set worksheet Focus Cell highlighting for the application.
+    SetFocusCell { enabled: bool },
     Command(CommandEnvelope),
     Find(FindOptions),
     GoToSpecial {
@@ -1291,8 +1303,12 @@ pub enum Request {
     ClearFileDialogAnswers,
     /// Return the button picked in a native worker's modal VBA message box.
     AnswerVbaMsgBox { id: u64, button: i32 },
+    /// Return the text entered in a native worker's VBA input box, or `None` for Cancel.
+    AnswerVbaInputBox { id: u64, text: Option<String> },
     /// Complete synchronous VBA PrintOut or PrintPreview on the native serve connection.
     AnswerVbaPrint { id: u64, result: Result<(), String> },
+    /// Return the measured band sizes to a waiting Range.AutoFit call.
+    AnswerVbaAutoFit { id: u64, sizes: Result<Vec<(u32, u64)>, String> },
     /// Drain pending writes/deletions made by macros into writable File System Access API mounts.
     TakeMountWrites,
     /// Flush and close the worker's OPFS synchronous access handle cleanly before shutdown.
@@ -1303,7 +1319,7 @@ pub enum Request {
     RunVbaProcedure {
         procedure: String,
     },
-    /// Click a drawing or Forms button, resolving the saved assignment in the workbook.
+    /// Click a drawing or Forms control, resolving the saved assignment in the workbook.
     ClickShape { sheet: Sheet, id: u32 },
     /// Deliver the unmodified F12 key to the application.
     PressF12,
@@ -1410,12 +1426,28 @@ pub struct VbaMsgBox {
     pub default_button: Option<i32>,
 }
 
+/// A VBA input box awaiting the page's text or cancellation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VbaInputBox {
+    pub id: u64,
+    pub prompt: String,
+    pub default_text: String,
+}
+
 /// One prepared worksheet the browser presents while its VBA caller waits.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct VbaPrint {
     pub id: u64,
     pub document: crate::printing::PrintDocument,
     pub preview: bool,
+}
+
+/// Displayed contents to measure while a Range.AutoFit call waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VbaAutoFit {
+    pub id: u64,
+    pub rows: bool,
+    pub cells: Vec<Cell>,
 }
 
 /// One policy denial audited during [`Request::RunVbaProcedure`].
@@ -1528,6 +1560,57 @@ pub struct AddinList {
     /// Tabs and groups contributed by the loaded workbook add-ins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ribbon: Vec<AddinRibbonTab>,
+    /// Saved Quick Access Toolbar controls from the loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quick_access: Vec<AddinRibbonGroup>,
+    /// Direct RibbonX Backstage buttons shown in the File menu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_commands: Vec<AddinFileCommand>,
+    /// RibbonX contributions to worksheet shortcut menus from loaded workbook add-ins.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub worksheet_menus: Vec<AddinWorksheetMenu>,
+    /// The shortcut menu opened by a loaded workbook add-in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_bar_popup: Option<CommandBarPopup>,
+}
+
+/// A workbook's RibbonX command in the File menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinFileCommand {
+    pub path: String,
+    pub id: String,
+    pub label: String,
+    pub enabled: bool,
+    /// Whether invoking the command closes the File menu.
+    pub definitive: bool,
+}
+
+/// A workbook's RibbonX contribution to a worksheet shortcut menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddinWorksheetMenu {
+    pub target: WorksheetMenuTarget,
+    pub group: AddinRibbonGroup,
+}
+
+/// The worksheet surface for a RibbonX shortcut menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WorksheetMenuTarget {
+    Cell,
+    Column,
+    ListRange,
+}
+
+/// A displayed shortcut menu opened by VBA.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommandBarPopup {
+    /// This opening's identity, used when dismissing it.
+    pub token: u64,
+    /// Optional screen coordinates. Missing coordinates use the pointer.
+    pub at: (Option<i32>, Option<i32>),
+    /// The bar's caption.
+    pub label: String,
+    /// Visible controls in their command bar order.
+    pub controls: Vec<AddinRibbonControl>,
 }
 
 /// A tab contributed by an Excel add-in.
@@ -1536,18 +1619,41 @@ pub struct AddinRibbonTab {
     pub addin: String,
     pub id: String,
     pub label: String,
+    /// A workbook context required to display and operate the tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<AddinRibbonContext>,
     pub groups: Vec<AddinRibbonGroup>,
+}
+
+/// The workbook selection context for a contextual RibbonX tab.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AddinRibbonContext {
+    /// The active cell is within a structured table.
+    Table,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AddinRibbonGroup {
-    pub addin: String,
+    pub source: AddinRibbonSource,
     pub label: String,
     pub controls: Vec<AddinRibbonControl>,
 }
 
+/// The host object that accepts actions from a projected ribbon group.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AddinRibbonSource {
+    /// A workbook's saved RibbonX.
+    Workbook { path: String },
+    /// Excel's application command bar registry.
+    CommandBars,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AddinRibbonKind {
+    /// Excel’s Filter toggle, backed by the active table’s AutoFilter.
+    TableFilter,
+    /// A built-in sort by the active column of a structured table.
+    TableSort { descending: bool },
     Button,
     Toggle,
     Menu,
@@ -2090,6 +2196,8 @@ pub enum Reply {
     FormatSelection(Result<crate::format::FormatSelection, String>),
     FormatPreview(Result<Cell, String>),
     Summary(Summary),
+    WindowVisibleRangeReported,
+    FocusCellSet,
     Found(Result<Found, String>),
     SpecialCells(Result<Vec<Area>, String>),
     SelectionStats(Result<SelectionStats, String>),
@@ -2169,7 +2277,10 @@ pub enum Reply {
     VbaRun(VbaRunOutcome),
     /// The socket delivered the selected button to the waiting invocation.
     VbaMsgBoxAnswered,
+    /// The socket delivered the input box answer to the waiting invocation.
+    VbaInputBoxAnswered,
     VbaPrintAnswered,
+    VbaAutoFitAnswered,
     /// True if Application.OnKey consumed the press. False invokes ordinary Save As.
     F12Handled(bool),
     ShortcutHandled(bool),
@@ -2404,9 +2515,23 @@ impl Cell {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     VbaMsgBox(VbaMsgBox),
+    VbaInputBox(VbaInputBox),
     VbaPrint(Box<VbaPrint>),
+    VbaAutoFit(VbaAutoFit),
+    /// Automation changed which open workbook this page is showing.
+    WorkbookPresented(Box<Outcome>),
     /// Application shortcuts that currently replace the original key action.
     ShortcutsChanged(Vec<String>),
+    /// The registered VBA label for this workbook's Undo command, or the default label.
+    CustomUndoChanged(Option<String>),
+    /// The title VBA assigned to the application, if it assigned one.
+    CaptionChanged(Option<String>),
+    /// Whether the application displays worksheet references in R1C1 notation.
+    ReferenceStyleChanged { r1c1: bool },
+    /// The mouse pointer requested by VBA, as an XlMousePointer value.
+    MousePointerChanged(i32),
+    /// Whether the worksheet highlights the active cell's row and column.
+    FocusCellChanged(bool),
     WorkbookEventFailed {
         workbook: u64,
         sequence: u64,

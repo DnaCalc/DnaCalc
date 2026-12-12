@@ -6,17 +6,41 @@
 //! subscribers of the same feed and none keeps a copy of the state. Names are provisional.
 use super::exec::Actor;
 use calc_object_model::AutoError;
+use calc_object_model::geometry::ReferenceStyle;
 use crate::automation::{HostRuntime, clipboard};
 use calc_value::{GridArea, SheetId};
 use crate::copy as calc_host_copy;
 use std::{cell::Cell, cell::RefCell, rc::Rc};
 use std::collections::VecDeque;
 
+/// Excel's application mouse pointer (XlMousePointer).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum MousePointer {
+    /// Let the current view decide the pointer.
+    #[default]
+    Default = -4143,
+    /// Use the ordinary arrow.
+    Arrow = 1,
+    /// Use the busy pointer.
+    Wait = 2,
+    /// Use the text selection pointer.
+    IBeam = 3,
+}
+
 /// A command on application state (HOST_LAYERS 5.5).
 #[derive(Debug)]
 pub enum AppCommand {
     /// `Application.StatusBar`: text, or `None` for the default status.
     SetStatusBar(Option<String>),
+    /// `Application.Caption`: text, or `None` to restore the default.
+    SetCaption(Option<calc_value::ExcelText>),
+    /// `Application.ReferenceStyle`.
+    SetReferenceStyle(ReferenceStyle),
+    /// `Application.Cursor`.
+    SetMousePointer(MousePointer),
+    /// Set worksheet Focus Cell highlighting.
+    SetFocusCell(bool),
     /// `Application.ScreenUpdating`.
     SetScreenUpdating(bool),
     /// `Application.DisplayAlerts`.
@@ -97,6 +121,14 @@ pub struct MarkedArea {
 pub enum RuntimeEvent {
     /// The status bar text, or `None` for the default status.
     StatusBar(Option<String>),
+    /// The main window's custom title, or `None` after restoring its default.
+    Caption(Option<calc_value::ExcelText>),
+    /// The reference style used by the workbook display.
+    ReferenceStyle(ReferenceStyle),
+    /// The application mouse pointer changed.
+    MousePointer(MousePointer),
+    /// Worksheet Focus Cell highlighting changed.
+    FocusCell(bool),
     /// `ScreenUpdating` changed.
     ScreenUpdating(bool),
     /// `DisplayAlerts` changed.
@@ -116,7 +148,11 @@ impl RuntimeEvent {
     /// A view event is one a screen shows (the marked copy); `ScreenUpdating = False` withholds it. Status events
     /// pass (HOST_LAYERS 5.6).
     pub fn is_view(&self) -> bool {
-        matches!(self, RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. })
+        matches!(
+            self,
+            RuntimeEvent::CopyMark(_) | RuntimeEvent::Selection { .. } | RuntimeEvent::ReferenceStyle(_)
+                | RuntimeEvent::FocusCell(_)
+        )
     }
 }
 
@@ -203,6 +239,26 @@ impl HostRuntime {
         }
     }
 
+    /// The title to project on the face when VBA has overridden its default.
+    pub fn custom_caption(&self) -> Option<String> {
+        self.app.caption.borrow().as_ref().map(calc_value::ExcelText::to_string_lossy)
+    }
+
+    /// Whether the workbook display uses R1C1 references.
+    pub fn r1c1_references(&self) -> bool {
+        self.app.reference_style.get() == ReferenceStyle::R1C1
+    }
+
+    /// The appearance requested for the application mouse pointer.
+    pub fn mouse_pointer(&self) -> MousePointer {
+        self.app.mouse_pointer.get()
+    }
+
+    /// Whether worksheet Focus Cell highlighting is enabled for this application.
+    pub fn focus_cell(&self) -> bool {
+        self.app.focus_cell.get()
+    }
+
     /// Run an application command as `actor`: change the state once and publish it on the feed. A command that
     /// changes nothing publishes nothing.
     pub fn execute_app(&self, actor: Actor, command: AppCommand) -> Result<(), AutoError> {
@@ -214,6 +270,26 @@ impl HostRuntime {
                     RuntimeEvent::StatusBar(text)
                 })
             }
+            AppCommand::SetCaption(caption) => {
+                let caption = caption.filter(|text| !text.utf16_code_units().is_empty());
+                let mut current = self.app.caption.borrow_mut();
+                if *current == caption {
+                    None
+                } else {
+                    *current = caption.clone();
+                    Some(RuntimeEvent::Caption(caption))
+                }
+            }
+            AppCommand::SetReferenceStyle(style) => {
+                (self.app.reference_style.replace(style) != style)
+                    .then_some(RuntimeEvent::ReferenceStyle(style))
+            }
+            AppCommand::SetMousePointer(pointer) => {
+                (self.app.mouse_pointer.replace(pointer) != pointer)
+                    .then_some(RuntimeEvent::MousePointer(pointer))
+            }
+            AppCommand::SetFocusCell(enabled) => (self.app.focus_cell.replace(enabled) != enabled)
+                .then_some(RuntimeEvent::FocusCell(enabled)),
             AppCommand::SetScreenUpdating(enabled) => (self.app.screen_updating.replace(enabled) != enabled)
                 .then_some(RuntimeEvent::ScreenUpdating(enabled)),
             AppCommand::SetDisplayAlerts(enabled) => (self.app.display_alerts.replace(enabled) != enabled)

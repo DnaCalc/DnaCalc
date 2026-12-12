@@ -1,4 +1,5 @@
-//! Checked Touchstone evidence for the numeric BINOM.DIST batch pilot.
+//! Checked Touchstone evidence for numeric batches (number and logical arguments, number and
+//! error answers), first run for the BINOM.DIST pilot.
 
 use crate::fuzz::oracle::{connect_client, echo_matches_arg};
 use calc_verdict::batch::{AnswerDigestHasher, ArgDigestHasher, CHUNK_ROWS, ValueToken};
@@ -49,10 +50,13 @@ fn excel_key(env: &Value) -> Result<String, String> {
         }
         key.insert(name, value.clone());
     }
+    // The workers stopped reporting add-in lists (Excel 16.0.20625.20142 onward). A missing list
+    // is keyed as unobserved: distinct from an observed empty or null list, never refused.
     for name in ["addins_open", "addins_installed"] {
-        let value = env
-            .get(name)
-            .ok_or_else(|| format!("Excel environment has no {name} observation"))?;
+        let Some(value) = env.get(name) else {
+            key.insert(name, json!({"unobserved": true}));
+            continue;
+        };
         let normalized = if value.is_null() {
             Value::Null
         } else {
@@ -161,7 +165,7 @@ fn check_reply(
                 Answer::Number(bits) => Ok(ValueToken::Number(*bits)),
                 Answer::Error(code) => Ok(ValueToken::from_excel_error(code)),
                 answer => Err(format!(
-                    "unexpected BINOM.DIST answer at offset {offset}: {answer:?}"
+                    "batch runs read number and error answers only; offset {offset}: {answer:?}"
                 )),
             }
         })
@@ -471,7 +475,7 @@ fn numeric_arg(arg: &Argument) -> Result<Arg, String> {
     match arg {
         Argument::Number(bits) => Ok(Arg::Number(*bits)),
         Argument::Logical(value) => Ok(Arg::Boolean(*value)),
-        _ => Err("BINOM.DIST pilot accepts only number and logical arguments".into()),
+        _ => Err("batch runs take number and logical arguments only".into()),
     }
 }
 
@@ -496,9 +500,18 @@ struct ExcelVisit {
     run_id: String,
     commit: String,
     budget: f64,
+    /// Excel seconds charged: the cost model's latency + per_row x rows once the ramp has measured
+    /// it, the reply time before. Time spent waiting in the broker's queue is not charged.
     used: f64,
     key: Option<String>,
+    /// The cost model from the ramp (seconds; seconds per row), `None` until measured.
+    cost: Option<(f64, f64)>,
+    /// Bulk or, for the ramp, interactive (its own worker: a ramp measures Excel, not the queue).
+    priority: Priority,
 }
+
+/// Each request waits up to this long; the visit budget charges Excel's cost, not the wait.
+const REQUEST_WAIT: Duration = Duration::from_secs(600);
 
 impl ExcelVisit {
     fn remaining(&self) -> f64 {
@@ -518,16 +531,19 @@ impl ExcelVisit {
         let mut request = Request::new(function, rows);
         request.order = order;
         request.echo_inputs = true;
-        request.priority = Some(Priority::Bulk);
+        request.priority = Some(self.priority);
         let sent = request.rows.clone();
         let started = Instant::now();
-        let deadline = Duration::from_secs_f64(self.remaining());
         let result = self
             .client
             .submit(request)
-            .and_then(|handle| handle.wait_timeout(deadline.saturating_sub(started.elapsed())));
+            .and_then(|handle| handle.wait_timeout(REQUEST_WAIT));
         let seconds = started.elapsed().as_secs_f64();
-        self.used += seconds;
+        let charged = match self.cost {
+            Some((latency, per_row)) => (latency + per_row * sent.len() as f64).min(seconds),
+            None => seconds,
+        };
+        self.used += charged;
         let seconds_since_epoch = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|err| err.to_string())?
@@ -536,7 +552,8 @@ impl ExcelVisit {
             "run_id": self.run_id, "commit": self.commit, "function": function,
             "client_os": std::env::consts::OS, "client_arch": std::env::consts::ARCH,
             "client_host": std::env::var("HOSTNAME").or_else(|_| std::env::var("COMPUTERNAME")).ok(),
-            "unix_time": seconds_since_epoch, "scope": scope, "calls": sent.len(), "seconds": seconds
+            "unix_time": seconds_since_epoch, "scope": scope, "calls": sent.len(), "seconds": seconds,
+            "charged_seconds": charged, "priority": format!("{:?}", self.priority)
         });
         let checked = match result {
             Ok(reply) => {
@@ -564,22 +581,25 @@ impl ExcelVisit {
     }
 }
 
+/// The cost ramp: 64, 256, 1,024 and 4,096 rows spread over the batch, asked at interactive
+/// priority, which has its own worker: bulk shares one worker while w1 is down, and 64 MROUND
+/// rows that cost Excel 25 ms waited 22.6 s in its queue (coordinator, broker batch 22239). The
+/// fastest of two replies at each size is kept; the cost model is fitted from the smallest and
+/// largest sizes and charged from then on. Returns the size the first chunk's pieces start at.
 fn ramp(
     visit: &mut ExcelVisit,
     batch: &Batch,
     call: usize,
     function: &str,
     out: &mut impl Write,
-) -> Result<f64, String> {
-    let mut last: Option<(u64, f64)> = None;
-    let mut latency: f64 = 0.0;
-    let mut per_row: f64 = 0.0;
-    for width in [64, 256, 1_024, 4_096].map(|size| size.min(batch.len())) {
-        let predicted = latency + per_row * width as f64;
+) -> Result<usize, String> {
+    visit.priority = Priority::Interactive;
+    let mut points: Vec<(usize, f64)> = Vec::new();
+    for width in [64, 256, 1_024, 4_096].map(|size| size.min(batch.len() as usize)) {
         if width == 0
-            || last.is_some_and(|(previous, _)| previous == width)
-            || predicted >= 2.0
-            || predicted >= visit.remaining()
+            || points
+                .last()
+                .is_some_and(|(previous, _)| *previous == width)
         {
             break;
         }
@@ -593,31 +613,81 @@ fn ramp(
                     .collect::<Result<_, _>>()
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let (_, elapsed) = visit.ask(function, rows, Order::Any, json!({"ramp_rows": width}))?;
-        match last {
-            None => {
-                latency = elapsed;
-                per_row = elapsed / width as f64;
-            }
-            Some((previous, elapsed_previous)) => {
-                per_row = ((elapsed - elapsed_previous) / (width - previous) as f64).max(0.000_001);
-                latency = latency.min((elapsed - per_row * width as f64).max(0.0));
+        let mut fastest = f64::INFINITY;
+        for attempt in 0..2 {
+            let (_, elapsed) = visit.ask(
+                function,
+                rows.clone(),
+                Order::Any,
+                json!({"ramp_rows": width, "attempt": attempt}),
+            )?;
+            writeln!(
+                out,
+                "ramp rows={width} attempt={attempt} seconds={elapsed:.3}"
+            )
+            .map_err(|error| error.to_string())?;
+            fastest = fastest.min(elapsed);
+            if fastest < 1.0 {
+                break;
             }
         }
-        last = Some((width, elapsed));
-        writeln!(out, "ramp rows={width} seconds={elapsed:.3}")
+        points.push((width, fastest));
+        if fastest >= 4.0 {
+            break;
+        }
+    }
+    visit.priority = Priority::Bulk;
+    let (&(small, t_small), &(large, t_large)) = match (points.first(), points.last()) {
+        (Some(first), Some(last)) => (first, last),
+        _ => return Err("recipe has no rows for an Excel cost ramp".into()),
+    };
+    let per_row = if large > small {
+        ((t_large - t_small) / (large - small) as f64).max(1e-6)
+    } else {
+        (t_small / small as f64).max(1e-6)
+    };
+    let latency = (t_small - per_row * small as f64).max(0.0);
+    visit.cost = Some((latency, per_row));
+    writeln!(out, "cost latency={latency:.3} per_row={per_row:.7}")
+        .map_err(|error| error.to_string())?;
+    Ok(large.max(1_024))
+}
+
+/// One chunk asked in pieces that start at `size`, grow by four while a piece answers within 2 s
+/// and halve past 8 s, so a slow start costs time and not the visit. Every piece is checked
+/// against its own rows; the chunk's tokens are the pieces' tokens in order.
+fn ask_in_pieces(
+    visit: &mut ExcelVisit,
+    function: &str,
+    rows: Vec<Vec<Arg>>,
+    scope: &Value,
+    size: &mut usize,
+    out: &mut impl Write,
+) -> Result<(Vec<ValueToken>, f64), String> {
+    let mut tokens = Vec::with_capacity(rows.len());
+    let mut seconds = 0.0;
+    let mut offset = 0usize;
+    while offset < rows.len() {
+        let take = (*size).max(64).min(rows.len() - offset);
+        let piece = rows[offset..offset + take].to_vec();
+        let (piece_tokens, elapsed) = visit.ask(
+            function,
+            piece,
+            Order::Any,
+            json!({"chunk": scope, "piece_offset": offset, "piece_rows": take}),
+        )?;
+        tokens.extend(piece_tokens);
+        seconds += elapsed;
+        offset += take;
+        writeln!(out, "  piece rows={take} seconds={elapsed:.3}")
             .map_err(|error| error.to_string())?;
+        if elapsed < 2.0 {
+            *size = (take * 4).min(CHUNK_ROWS as usize);
+        } else if elapsed > 8.0 {
+            *size = (take / 2).max(256);
+        }
     }
-    if last.is_none() {
-        return Err("recipe has no rows for an Excel cost ramp".into());
-    }
-    let estimate = latency + per_row * batch.len().min(CHUNK_ROWS) as f64;
-    if estimate >= visit.remaining() {
-        return Err(format!(
-            "estimated {estimate:.3} Excel seconds for a chunk exceeds the remaining visit budget"
-        ));
-    }
-    Ok(estimate)
+    Ok((tokens, seconds))
 }
 
 pub(super) fn run(
@@ -629,9 +699,6 @@ pub(super) fn run(
     let opts = RunOptions::parse(flags)?;
     let name = opts.batch.ok_or("batch run requires --batch")?;
     let function = opts.function.ok_or("batch run requires --func")?;
-    if !function.eq_ignore_ascii_case("BINOM.DIST") {
-        return Err("batch run supports the numeric BINOM.DIST pilot".into());
-    }
     let batch = batches
         .iter()
         .find(|batch| batch.name == name)
@@ -698,7 +765,9 @@ pub(super) fn run(
         return Ok(());
     }
     if opts.status {
-        return Err("--status needs --verify-only: a line is written from a verified capture".into());
+        return Err(
+            "--status needs --verify-only: a line is written from a verified capture".into(),
+        );
     }
 
     let commit = run_output(Command::new("git").args(["rev-parse", "HEAD"]))?
@@ -716,8 +785,14 @@ pub(super) fn run(
         budget: opts.seconds.unwrap_or(EXCEL_VISIT_SECONDS) as f64,
         used: 0.0,
         key: manifest.key.clone(),
+        cost: None,
+        priority: Priority::Bulk,
     };
-    let mut estimate = ramp(&mut visit, batch, call_index, &call.function, out)?;
+    let mut piece_size = ramp(&mut visit, batch, call_index, &call.function, out)?;
+    // The visit stops when the cost model's charge for the next chunk no longer fits.
+    let estimate = visit.cost.map_or(f64::INFINITY, |(latency, per_row)| {
+        latency + per_row * CHUNK_ROWS.min(batch.len()) as f64
+    });
     let mut captured = 0;
     for (chunk, range) in chunk_ranges(batch.len(), None)? {
         if manifest.chunks.contains_key(&chunk) {
@@ -734,13 +809,15 @@ pub(super) fn run(
                 "chunk {chunk}: watched engine used different arguments"
             ));
         }
-        let (excel_tokens, duration) = visit.ask(
+        let (excel_tokens, duration) = ask_in_pieces(
+            &mut visit,
             &call.function,
             rows,
-            Order::Any,
-            json!({
+            &json!({
                 "chunk": chunk, "start": range.start, "end": range.end, "arg_digest": arg_digest
             }),
+            &mut piece_size,
+            out,
         )?;
         let key = visit
             .key
@@ -757,7 +834,7 @@ pub(super) fn run(
             .count();
         captured += 1;
         verified_rows += range.end - range.start;
-        estimate = estimate.max(duration);
+        let _ = duration;
         writeln!(
             out,
             "chunk {chunk} rows={} differences={} seconds={duration:.3}",
@@ -855,9 +932,6 @@ impl AskChanged {
         endpoint: Option<&Path>,
     ) -> Result<Self, String> {
         let call = &batch.calls[call_index];
-        if !call.function.eq_ignore_ascii_case("BINOM.DIST") {
-            return Err("batch diff --ask supports the numeric BINOM.DIST pilot".into());
-        }
         let dir = evidence_dir(dir)?;
         let lock = lock_runner(&dir)?;
         let commit = run_output(Command::new("git").args(["rev-parse", "HEAD"]))?
@@ -875,6 +949,8 @@ impl AskChanged {
             budget: EXCEL_VISIT_SECONDS as f64,
             used: 0.0,
             key: Manifest::load(&dir.join(format!("{}.manifest", call.run_id)), batch.len())?.key,
+            cost: None,
+            priority: Priority::Bulk,
         };
         let readings = fs::OpenOptions::new()
             .create(true)
@@ -992,11 +1068,11 @@ mod tests {
         env.as_object_mut().unwrap().remove("user_culture");
         env["addins_open"] = Value::Null;
         assert_ne!(excel_key(&env).unwrap(), key);
+        let null_key = excel_key(&env).unwrap();
         env.as_object_mut().unwrap().remove("addins_open");
-        assert_eq!(
-            excel_key(&env).unwrap_err(),
-            "Excel environment has no addins_open observation"
-        );
+        let unobserved = excel_key(&env).unwrap();
+        assert_ne!(unobserved, key);
+        assert_ne!(unobserved, null_key);
     }
 
     fn serial_reply(env: Value) -> Reply {

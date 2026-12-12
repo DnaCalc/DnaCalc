@@ -14,6 +14,38 @@ mod browser {
     use web_sys::{ErrorEvent, MessageEvent, Worker, WorkerOptions, WorkerType};
 
     const SAVE_COPY: &str = "file.download-copy";
+    /// In DNA Calc's own window the program opens and saves files itself, because it knows where a
+    /// workbook's file is (dc-7e5b6, dc-dac89): these ask it to.
+    const OPEN: &str = "file.open";
+    const SAVE: &str = "file.save";
+    const SAVE_AS: &str = "file.save-as";
+
+    /// The program's command route when the page runs in DNA Calc's window (the desktop bridge's
+    /// `__dnacalcDesktop.command`), or `None` in a browser.
+    fn desktop_command(window: &web_sys::Window) -> Option<js_sys::Function> {
+        let desktop = js_sys::Reflect::get(window, &JsValue::from_str("__dnacalcDesktop")).ok()?;
+        js_sys::Reflect::get(&desktop, &JsValue::from_str("command")).ok()?.dyn_into().ok()
+    }
+
+    /// Opens, in this page, the workbook the program read from the file the person chose in its Open
+    /// dialog (the bridge's `dnacalc-desktop-open` event: its name and bytes): the same open, and the
+    /// same review of an edited workbook, as the file input's.
+    fn receive_desktop_opens(window: &web_sys::Window, state: Session) -> Result<(), JsValue> {
+        let opened = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let detail = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).unwrap_or(JsValue::NULL);
+            let name = js_sys::Reflect::get(&detail, &JsValue::from_str("name")).ok().and_then(|name| name.as_string());
+            let bytes = js_sys::Reflect::get(&detail, &JsValue::from_str("bytes")).ok();
+            match (name, bytes) {
+                (Some(name), Some(bytes)) => {
+                    dna_kit::workbook_open::request(state, name, js_sys::Uint8Array::new(&bytes).to_vec())
+                }
+                _ => state.refuse(Refusal::Transport("The program sent no workbook to open".into())),
+            }
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-open", opened.as_ref().unchecked_ref())?;
+        opened.forget();
+        Ok(())
+    }
 
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
@@ -114,7 +146,42 @@ mod browser {
                 });
                 Ok(())
             }).when("mode:ready")]);
-            let open = view! {
+            let desktop = desktop_command(&window);
+            if let Some(command) = desktop.clone() {
+                let ask = move |name: &'static str| -> Result<(), String> {
+                    command
+                        .call1(&JsValue::NULL, &JsValue::from_str(name))
+                        .map(|_| ())
+                        .map_err(|error| format!("The program did not take {name}: {error:?}"))
+                };
+                let (open, save, save_as) = (ask.clone(), ask.clone(), ask);
+                state.install(vec![
+                    ViewCommand::global(OPEN, "Open", &["Ctrl+O"], move |_| open(OPEN)).when("mode:ready"),
+                    ViewCommand::global(SAVE, "Save", &["Ctrl+S"], move |_| save(SAVE)).when("mode:ready"),
+                    ViewCommand::global(SAVE_AS, "Save As", &["F12"], move |_| save_as(SAVE_AS)).when("mode:ready"),
+                ]);
+                if let Err(error) = receive_desktop_opens(&window, state) {
+                    state.refuse(Refusal::Transport(format!("{error:?}")));
+                }
+            }
+            let ready_to_save = move || {
+                state.stamp().is_some() && state.mode() == InputMode::Ready && matches!(state.seam(), Seam::Idle)
+            };
+            let open = if desktop.is_some() {
+                view! {
+                    <button type="button" data-dnacalc="desktop-open" on:click=move |_| { let _ = state.command(OPEN); }>
+                        "Open…"
+                    </button>
+                    <button type="button" data-dnacalc="desktop-save" disabled=move || !ready_to_save()
+                        on:click=move |_| { let _ = state.command(SAVE); }>
+                        "Save"
+                    </button>
+                    <button type="button" data-dnacalc="desktop-save-as" disabled=move || !ready_to_save()
+                        on:click=move |_| { let _ = state.command(SAVE_AS); }>
+                        "Save As…"
+                    </button>
+                }.into_any()
+            } else { view! {
                 <label class="dna-book-open">
                     "Open workbook"
                     <input type="file" accept=".xlsx,.xlsm,.xlsb,.xls" data-dnacalc="open-file" on:change=move |event| {
@@ -137,7 +204,7 @@ mod browser {
                     on:click=move |_| { let _ = state.command(SAVE_COPY); }>
                     "Download a copy"
                 </button>
-            }.into_any();
+            }.into_any() };
             let chrome = dna_shell::workbook::install(&registry, state);
             workbook(&registry, state, chrome, open)
         }).forget();

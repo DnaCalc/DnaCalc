@@ -9,6 +9,8 @@ pub(crate) const REL_2006: &str =
     "http://schemas.microsoft.com/office/2006/relationships/ui/extensibility";
 pub(crate) const REL_2007: &str =
     "http://schemas.microsoft.com/office/2007/relationships/ui/extensibility";
+pub(crate) const REL_QUICK_ACCESS: &str =
+    "http://schemas.microsoft.com/office/2006/relationships/ui/userCustomization";
 
 /// The supported elements of the two Office RibbonX grammars.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +19,12 @@ pub enum RibbonKind {
     CustomUi,
     /// Main ribbon.
     Ribbon,
+    /// The Quick Access Toolbar.
+    QuickAccessToolbar,
+    /// Controls available across documents.
+    SharedControls,
+    /// Controls saved for the workbook.
+    DocumentControls,
     /// The main tab collection.
     Tabs,
     /// A named tab.
@@ -63,6 +71,9 @@ impl RibbonKind {
     fn parse(name: &str) -> Option<Self> {
         Some(match name {
             "ribbon" => Self::Ribbon,
+            "qat" => Self::QuickAccessToolbar,
+            "sharedControls" => Self::SharedControls,
+            "documentControls" => Self::DocumentControls,
             "tabs" => Self::Tabs,
             "tab" => Self::Tab,
             "group" => Self::Group,
@@ -91,7 +102,9 @@ impl RibbonKind {
         use RibbonKind::*;
         match self {
             CustomUi => matches!(child, Ribbon | Backstage | ContextMenus),
-            Ribbon => matches!(child, Tabs | ContextualTabs | Menu),
+            Ribbon => matches!(child, Tabs | ContextualTabs | Menu | QuickAccessToolbar),
+            QuickAccessToolbar => matches!(child, DocumentControls | SharedControls),
+            DocumentControls | SharedControls => matches!(child, Button | Separator),
             Tabs | TabSet => child == Tab,
             Tab => matches!(child, Group | Box),
             ContextualTabs => child == TabSet,
@@ -125,11 +138,22 @@ pub struct RibbonElement {
     /// The role of the element.
     pub kind: RibbonKind,
     attributes: Vec<(String, String)>,
+    saved_toolbar: bool,
     /// Children in the order they appear in the XML.
     pub children: Vec<RibbonElement>,
 }
 
 impl RibbonElement {
+    /// Create a presentation item returned by an indexed RibbonX callback.
+    pub fn item(id: String, label: String) -> Self {
+        Self {
+            kind: RibbonKind::Item,
+            attributes: vec![("id".into(), id), ("label".into(), label)],
+            saved_toolbar: false,
+            children: Vec::new(),
+        }
+    }
+
     /// A property or a callback name as declared on this element.
     pub fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes
@@ -154,6 +178,16 @@ impl RibbonElement {
             .find_map(|name| self.attribute(name))
     }
 
+    /// Whether the button comes from the workbook's saved toolbar customization.
+    pub fn is_saved_toolbar_button(&self) -> bool {
+        self.saved_toolbar && self.kind == RibbonKind::Button
+    }
+
+    /// Whether this tab set belongs to Excel's structured-table selection.
+    pub fn is_table_tab_set(&self) -> bool {
+        self.kind == RibbonKind::TabSet && self.attribute("idMso") == Some("TabSetTableToolsExcel")
+    }
+
     /// Child elements of one kind in document order.
     pub fn children_of(&self, kind: RibbonKind) -> impl Iterator<Item = &RibbonElement> {
         self.children.iter().filter(move |child| child.kind == kind)
@@ -168,27 +202,51 @@ pub struct RibbonDocument {
 }
 
 impl RibbonDocument {
-    /// Read RibbonX from an internal root relationship, preferring the Office 2010
-    /// part when both versions are present.
+    /// Read RibbonX and saved Quick Access Toolbar controls from internal package relationships.
+    /// The Office 2010 part takes precedence over the Office 2007 part for the main ribbon.
     pub fn from_package(package: &Package) -> Result<Option<Self>, String> {
         let Some(relationships) = package.relationships_of(None) else {
             return Ok(None);
         };
-        let Some(target) = [REL_2007, REL_2006].into_iter().find_map(|kind| {
-            relationships
-                .items()
-                .iter()
-                .find(|rel| rel.kind == kind && rel.mode == TargetMode::Internal)
-                .and_then(|rel| rel.resolved.as_deref())
-        }) else {
-            return Ok(None);
+        let read = |kinds: &[&str], saved_toolbar| {
+            kinds.iter().find_map(|kind| {
+                relationships
+                    .items()
+                    .iter()
+                    .find(|rel| rel.kind == *kind && rel.mode == TargetMode::Internal)
+                    .and_then(|rel| rel.resolved.as_deref())
+            }).map(|target| {
+                let part = package.read_xml(target).map_err(|why| why.to_string())?;
+                Self::parse_part(&part, saved_toolbar)
+            }).transpose()
         };
-        let part = package.read_xml(target).map_err(|why| why.to_string())?;
-        Self::parse(&part).map(Some)
+        let ribbon = read(&[REL_2007, REL_2006], false)?;
+        let quick_access = read(&[REL_QUICK_ACCESS], true).map(|customization| {
+            customization.map(|mut document| {
+                document.root.children.retain_mut(|element| {
+                    element.children.retain(|child| child.kind == RibbonKind::QuickAccessToolbar);
+                    element.kind == RibbonKind::Ribbon && !element.children.is_empty()
+                });
+                document
+            })
+        });
+        let Some(mut ribbon) = ribbon else {
+            return quick_access;
+        };
+        // A separate toolbar part may add a band of controls. Keep the primary
+        // ribbon and its onLoad callback even if that optional part is malformed.
+        if let Ok(Some(mut customization)) = quick_access {
+            ribbon.root.children.append(&mut customization.root.children);
+        }
+        Ok(Some(ribbon))
     }
 
     /// Read the ribbon from a bounded XML part or the XML a COM add-in supplied.
     pub fn parse(part: &XmlPart) -> Result<Self, String> {
+        Self::parse_part(part, false)
+    }
+
+    fn parse_part(part: &XmlPart, saved_toolbar: bool) -> Result<Self, String> {
         let mut reader = part.reader();
         let Some(XmlEvent::Start(root)) = reader.next_event().map_err(|why| why.to_string())?
         else {
@@ -198,12 +256,13 @@ impl RibbonDocument {
             Some(ns @ (RIBBON_2006 | RIBBON_2009)) if root.name.local == "customUI" => ns,
             _ => return Err("expected a customUI document in an Office ribbon namespace".into()),
         };
-        let children = read_children(&mut reader, namespace, RibbonKind::CustomUi)?;
+        let children = read_children(&mut reader, namespace, RibbonKind::CustomUi, saved_toolbar)?;
         reader.next_event().map_err(|why| why.to_string())?;
         Ok(Self {
             root: RibbonElement {
                 kind: RibbonKind::CustomUi,
                 attributes: attributes(root.attributes),
+                saved_toolbar,
                 children,
             },
         })
@@ -222,6 +281,7 @@ fn read_children(
     reader: &mut XmlReader<'_>,
     namespace: &str,
     parent: RibbonKind,
+    saved_toolbar: bool,
 ) -> Result<Vec<RibbonElement>, String> {
     let mut children = Vec::new();
     loop {
@@ -235,7 +295,8 @@ fn read_children(
                     children.push(RibbonElement {
                         kind,
                         attributes: attributes(element.attributes),
-                        children: read_children(reader, namespace, kind)?,
+                        saved_toolbar,
+                        children: read_children(reader, namespace, kind, saved_toolbar)?,
                     });
                 } else {
                     reader.skip_element().map_err(|why| why.to_string())?;
@@ -256,6 +317,39 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reads_saved_quick_access_buttons_in_order() {
+        let xml = br#"<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui">
+<ribbon><qat><documentControls>
+<button id="first" label="First" onAction="FirstAction"/>
+<separator id="divider"/>
+<button id="second" label="Second" onAction="SecondAction" visible="false"/>
+</documentControls></qat></ribbon>
+</customUI>"#;
+        let primary = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Initialize"><ribbon><tabs/></ribbon></customUI>"#;
+        let source = source_vba_package_with_ribbon(
+            &[],
+            SourceRibbon {
+                office_2010: Some(primary),
+                saved_toolbar: Some(xml),
+                ..SourceRibbon::default()
+            },
+        ).unwrap();
+        let book = open(Arc::new(MemorySource::new(source)), &OpenPolicy::default()).unwrap();
+        let document = RibbonDocument::from_package(book.package()).unwrap().unwrap();
+        assert_eq!(document.root.attribute("onLoad"), Some("Initialize"));
+        let ribbon = &document.root.children[1];
+        let toolbar = &ribbon.children[0];
+        let controls = &toolbar.children[0].children;
+        assert_eq!(
+            controls.iter().map(RibbonElement::id).collect::<Vec<_>>(),
+            [Some("first"), Some("divider"), Some("second")],
+        );
+        assert_eq!(controls[0].attribute("onAction"), Some("FirstAction"));
+        assert_eq!(controls[2].attribute("visible"), Some("false"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn reads_ribbon_versions_in_relationship_preference_and_control_order() {
         let old = br#"<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="Load2007"/>"#;
         let recent = br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui" onLoad="Load2010">
@@ -271,6 +365,7 @@ mod tests {
                 SourceRibbon {
                     office_2007: Some(old),
                     office_2010,
+                    ..SourceRibbon::default()
                 },
             )
             .unwrap();

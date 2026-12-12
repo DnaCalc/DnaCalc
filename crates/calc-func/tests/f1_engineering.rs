@@ -83,6 +83,23 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// IMPOWER's angle is a stored x87 product of the argument and the exponent (Excel 16.0.20625
+/// through Touchstone, dc-3gtyc, lane cbn1): at exponents 2.7011... times powers of two the
+/// binary64 product is one ulp from Excel's angle. Base i isolates the angle (modulus one).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_angle_is_a_stored_x87_product() {
+    let b = f64::from_bits;
+    for (z, exponent, expected) in [
+        ("i", 0x404e_4a62_99df_565c_u64, "0.611498510682568+0.791245582251807i"),
+        ("i", 0x40ae_4a62_99df_565c, "-0.297911703751651+0.954593430088322i"),
+        ("0+355i", 0xc015_9be2_8aa9_cb80, "-9.87148565041559E-15-1.34872678548418E-14i"),
+        ("3-4j", 0x4073_8017_e0c1_b83a, "1.15754947323249E+218-3.517270668675E+217j"),
+    ] {
+        text(call("IMPOWER", vec![t(z), n(b(exponent))]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMABS takes the larger part times
 /// sqrt(y), y = 1 + r^2 for the parts' ratio r, except that while (y - 1)^2 is below 2^-61 the
 /// root is 1 + (y - 1) / 2 (the switch lies between r = 2.5659e-5 and 2.5664e-5).
@@ -479,6 +496,10 @@ fn complex_text_uses_directed_fifteen_x87_including_binade4_and_slivers() {
         (0x219f_f787_85c9_2417, "1.00000646001945E-146"),
         (0x034f_ef0f_31cd_bac7, "1.00001192003583E-292"),
         (0x034f_f04c_a142_9bce, "1.00016360049087E-292"),
+        // The published 16-digit value is read by the shared Q0.64 reader (lane cbn1 after a
+        // Gemini 4 Carbon round): recorded rows where the 64-bit chain rounded up.
+        (0x034f_fb13_4f69_8bc3, "1.00148178337314E-292"),
+        (0x219f_fda6_6804_cb9d, "1.00075438659164E-146"),
         // Exact binary64 half-way ties round half up (unlike Q0.64 number_text).
         (0x3ff0_0020_0000_0000, "1.00003051757813"),
         (0x3ff0_0060_0000_0000, "1.00009155273438"),
@@ -763,6 +784,50 @@ fn complex_tangent_and_cotangent_saturate_at_asymmetric_imaginary_limits() {
         error(call("IMTAN", vec![t(input)]), Num);
         error(call("IMCOT", vec![t(input)]), Num);
     }
+}
+
+/// IMSEC divides the hyperbolic factors by the half-denominator before the circular products,
+/// as IMCSC does (dc-f566q, Excel 16.0.20625 through Touchstone, lane cbn1).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_secant_takes_the_cosecant_form() {
+    for (input, expected) in [
+        ("-58606.125+7.5i", "-0.00106125071599024-0.000312018541649786i"),
+        ("200000+0.00001i", "1.00256250269913-7.18185557455961E-07i"),
+        ("-200000-0.00001i", "1.00256250269913-7.18185557455961E-07i"),
+        ("61898.5630617091+0.00946508288230761i", "-1.02870369480919+0.00235165926434251i"),
+    ] {
+        text(call("IMSEC", vec![t(input)]), expected);
+    }
+}
+
+/// An IMPOWER angle that overflows binary64 is "0" for a negative exponent and #NUM! for a
+/// positive one, whatever the modulus (dc-3gtyc, Excel 16.0.20625 through Touchstone, lane cbn1;
+/// the sweep rows were -0.49 .. -0.5 to the power -DBL_MAX).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_overflowing_angle_decides_before_the_magnitude() {
+    let max = f64::MAX;
+    for base in ["-0.49", "-0.5", "-0.49+0.1i", "-2"] {
+        text(call("IMPOWER", vec![t(base), n(-max)]), "0");
+        text(call("IMPOWER", vec![t(base), n(-1e308)]), "0");
+        error(call("IMPOWER", vec![t(base), n(max)]), Num);
+    }
+    // Finite angles leave it to the magnitude: an infinite power is #NUM!, a vanishing one "0".
+    error(call("IMPOWER", vec![t("-0.49"), n(-1e300)]), Num);
+    error(call("IMPOWER", vec![t("0.5i"), n(-1e308)]), Num);
+    text(call("IMPOWER", vec![t("0.5i"), n(-max)]), "0");
+    text(call("IMPOWER", vec![t("-0.49"), n(1e300)]), "0");
+    // Above 2^27 - 1 the angle is not reduced: both parts are the magnitude times DBL_MAX.
+    text(
+        call("IMPOWER", vec![t("-0.99999999"), n(1e8)]),
+        "6.61334340120036E+307+6.61334340120036E+307i",
+    );
+    text(
+        call("IMPOWER", vec![t("-1.00000001"), n(-2e8)]),
+        "2.43291317108585E+307+2.43291317108585E+307i",
+    );
+    error(call("IMPOWER", vec![t("-1"), n(1e8)]), Num);
 }
 
 /// Excel 20527 Value2 controls and independent literal and complex-zero controls.
@@ -1969,6 +2034,22 @@ fn bessel_k_original_answer_uses_stored_pc64() {
     );
 }
 
+/// K0 and K1 above 2 store the x87 root, then form the scale and the product in the registers, as
+/// I1 does (dc-gsqva, lane cbn1): recorded rows one ulp off with the binary64 root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bessel_k_large_arguments_take_the_x87_root() {
+    for (x, order, expected) in [
+        (0x400fffffffffffff_u64, 1.0, 0x3f8990f2dbb6e3c7_u64),
+        (0x4010000000000003, 2.0, 0x3f91d1ade67408c5),
+        (0x404fffffffffffff, 0.0, 0x39ffca0fd6fe500e),
+        (0x402ffffffffffff3, 1.0, 0x3e635da3815f88df),
+        (0x403000000000000f, 1.0, 0x3e635da3815f8731),
+    ] {
+        exact(call("BESSELK", vec![n(f64::from_bits(x)), n(order)]), f64::from_bits(expected));
+    }
+}
+
 /// Original Excel20228 held-out Bessel bank and R16 Value2 captures.
 /// R27 retains the complete remaining mismatch lists in its research evidence.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2529,6 +2610,19 @@ fn complex_coefficients_below_1e_309_are_num() {
         let r = f1_support::call("IMREAL", vec![f1_support::t(arg)]).unwrap();
         assert_eq!(r.core(), &calc_func::value::CoreValue::Number(0.0), "{arg}");
     }
+}
+
+/// Each product of a complex product is the stored x87 one and each part their stored x87 sum
+/// (dc-c2jb9, the sweep's seven real factors; binary64 products give 7.17671669156239E+28).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn improduct_parts_are_stored_x87_sums_of_stored_products() {
+    let factors = [
+        0x40759fffffffffe0_u64, 0xc049000000000004, 0x4078a00000000002, 0x4058800001000000,
+        0xc32fffffffffffff, 0x4051bffffffffffc, 0x4074fffffffffffc,
+    ];
+    let args = factors.iter().map(|&bits| n(f64::from_bits(bits))).collect();
+    text(call("IMPRODUCT", args), "7.1767166915624E+28");
 }
 
 /// Excel 16.0 build 20527 (Touchstone relay, 2026-11-25; dc-j9k.339-.347): IMPRODUCT multiplies argument by

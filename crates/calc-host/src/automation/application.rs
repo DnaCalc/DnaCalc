@@ -90,6 +90,12 @@ impl WorkbookAutomation {
             InvokeKind::Put,
             Self::put_status_bar,
         );
+        handlers.on("Application", "Caption", InvokeKind::Get, Self::get_caption);
+        handlers.on("Application", "Caption", InvokeKind::Put, Self::put_caption);
+        handlers.on("Application", "ReferenceStyle", InvokeKind::Get, Self::get_reference_style);
+        handlers.on("Application", "ReferenceStyle", InvokeKind::Put, Self::put_reference_style);
+        handlers.on("Application", "Cursor", InvokeKind::Get, Self::get_cursor);
+        handlers.on("Application", "Cursor", InvokeKind::Put, Self::put_cursor);
         handlers.on("Application", "Build", InvokeKind::Get, Self::get_build);
         handlers.on(
             "Application",
@@ -132,6 +138,12 @@ impl WorkbookAutomation {
             "DefaultFilePath",
             InvokeKind::Put,
             Self::put_default_file_path,
+        );
+        handlers.on(
+            "Application",
+            "DefaultSaveFormat",
+            InvokeKind::Get,
+            Self::get_default_save_format,
         );
         handlers.on(
             "Application",
@@ -307,6 +319,12 @@ impl WorkbookAutomation {
     fn get_path_separator(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
         excel_no_args(call)?;
         Ok(AutoValue::text("\\"))
+    }
+
+    fn get_default_save_format(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        excel_no_args(call)?;
+        // CalcDoc creates new workbooks as XLSX (xlOpenXMLWorkbook).
+        Ok(AutoValue::I4(51))
     }
 
     fn get_default_file_path(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -718,6 +736,80 @@ impl WorkbookAutomation {
             };
             Ok(SessionCommand::SetCalcMode(mode))
         })
+    }
+
+    fn get_caption(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let runtime = self.runtime();
+        let caption = runtime.app.caption.borrow();
+        Ok(caption.as_ref().map_or_else(
+            || AutoValue::text("Microsoft Excel"),
+            |caption| AutoValue::Text(caption.clone()),
+        ))
+    }
+
+    fn put_caption(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let caption = match call.arg(0) {
+            AutoValue::Empty => None,
+            AutoValue::Text(text) => Some(text.clone()),
+            _ => return Err(geometry::type_mismatch()),
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetCaption(caption))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_reference_style(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(match self.runtime().app.reference_style.get() {
+            geometry::ReferenceStyle::A1 => 1,
+            geometry::ReferenceStyle::R1C1 => -4150,
+        }))
+    }
+
+    fn put_reference_style(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let style = match geometry::integer(call.arg(0)) {
+            Ok(1) => geometry::ReferenceStyle::A1,
+            Ok(-4150) => geometry::ReferenceStyle::R1C1,
+            _ => {
+                return Err(AutoError::excel(
+                    1004,
+                    "Unable to set the ReferenceStyle property of the Application class",
+                ));
+            }
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetReferenceStyle(style))?;
+        Ok(AutoValue::Empty)
+    }
+
+    fn get_cursor(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        Ok(AutoValue::I4(self.runtime().mouse_pointer() as i32))
+    }
+
+    fn put_cursor(&self, _: &ObjectRef, call: &Call<'_>) -> Reply {
+        use super::MousePointer;
+
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let pointer = match geometry::integer(call.arg(0))? {
+            -4143 => MousePointer::Default,
+            1 => MousePointer::Arrow,
+            2 => MousePointer::Wait,
+            3 => MousePointer::IBeam,
+            _ => return Err(AutoError::excel(
+                1004,
+                "Unable to set the Cursor property of the Application class",
+            )),
+        };
+        self.runtime().execute_app(self.actor(), AppCommand::SetMousePointer(pointer))?;
+        Ok(AutoValue::Empty)
     }
 
     /// The text in the status bar, or False when Excel's own status shows.

@@ -48,6 +48,11 @@ impl VbaAddin {
         self.events.functions()
     }
 
+    /// The installed workbook's identity and project for a view of its live session.
+    pub fn editing_project(&self) -> Option<(u64, Rc<WorkbookEvents>)> {
+        Some((self.events.automation.workbook_identity().ok()?, self.events.clone()))
+    }
+
     /// Register the hidden workbook and deliver its file open and optional
     /// installation events. A refusing handler leaves a diagnostic for the owner.
     pub fn install(&self, user_install: bool) -> Vec<String> {
@@ -83,10 +88,10 @@ impl VbaAddin {
     }
 
     /// Send an action to one of the controls in this installed add-in's ribbon.
-    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput) -> Result<(), String> {
+    pub fn invoke_ribbon(&self, id: &str, input: crate::RibbonInput, in_table: bool) -> Result<(), String> {
         self.ribbon.as_ref().ok().and_then(Option::as_ref)
             .ok_or("The add-in has no workbook ribbon")?
-            .invoke(&self.events, &mut self.session.borrow_mut(), id, input)
+            .invoke(&self.events, &mut self.session.borrow_mut(), id, input, in_table)
     }
 
     /// Deliver the closing and uninstall handlers before releasing the workbook.

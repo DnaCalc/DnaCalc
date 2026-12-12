@@ -157,13 +157,12 @@ fn refresh(book: &mut HostSession) -> Result<(), String> {
         Err(format!("{:?}", receipt.error))
     }
 }
-/// The non-empty cells of `Out` inside `area`, as Excel's capture spells them.
+/// The non-empty cells inside `area`, as Excel's capture spells them.
 fn dna_cells(book: &HostSession, area: GridArea) -> BTreeMap<String, String> {
-    let out = sheet(book, "Out");
     let mut keys = Vec::new();
     for r in area.first().row()..=area.last().row() {
         for c in area.first().column()..=area.last().column() {
-            keys.push(CellKey::new(out, r, c).unwrap());
+            keys.push(CellKey::new(area.sheet(), r, c).unwrap());
         }
     }
     let page = project(
@@ -197,6 +196,15 @@ fn excel_cells_at(id: &str, stage: &str, area: GridArea) -> BTreeMap<String, Str
     excel_cells_in(CELLS, id, stage, area)
 }
 fn excel_cells_in(data: &str, id: &str, stage: &str, area: GridArea) -> BTreeMap<String, String> {
+    excel_cells_on(data, id, stage, "Out", area)
+}
+fn excel_cells_on(
+    data: &str,
+    id: &str,
+    stage: &str,
+    sheet: &str,
+    area: GridArea,
+) -> BTreeMap<String, String> {
     let (top, bottom, left, right) = (
         area.first().row(),
         area.last().row(),
@@ -206,7 +214,7 @@ fn excel_cells_in(data: &str, id: &str, stage: &str, area: GridArea) -> BTreeMap
     let mut cells = BTreeMap::new();
     for line in data.lines().skip(1) {
         let f: Vec<&str> = line.splitn(6, '\t').collect();
-        if f[0] != id || f[1] != stage || f[2] != "Out" {
+        if f[0] != id || f[1] != stage || f[2] != sheet {
             continue;
         }
         let split = f[3].find(|c: char| c.is_ascii_digit()).unwrap();
@@ -938,6 +946,156 @@ fn dc_8wp_15__a_pivot_created_from_a_source_beside_another_pivot_follows_excel()
     let reopened = open(&saved);
     assert_eq!(areas(&reopened), ["C20:D22", "C4:H9"]);
     assert_eq!(dna_cells(&reopened, area), excel_cells_at(id, "2", area), "{id}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__a_table_column_insert_moves_its_row_band_and_refreshes_the_pivot() {
+    let id = "tbl-add-listcolumn";
+    let want = excel(id);
+    let mut book = open(BASE_TABLE);
+    let src = sheet(&book, "Src");
+    insert_table_column(&mut book, "F", src);
+    let table = &book.host().model().definitions().tables()[0];
+    assert_eq!(format!("{}={}", table.name, a1(table.area)), want.tables[1]);
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    let area = area_on(&want.pivots[2], sheet(&book, "Out"));
+    assert_eq!(dna_cells(&book, area), excel_cells(id, area));
+    let src_area = GridArea::new(at(src, "A1"), at(src, "I18")).unwrap();
+    assert_eq!(dna_cells(&book, src_area), excel_cells_on(CELLS, id, "2", "Src", src_area));
+
+    for (id, column) in [("tbl-col-add-pos1", "B"), ("tbl-col-add-pos3", "D")] {
+        let want = excel_in(M7_NAMES, id);
+        let mut book = open(BASE_TABLE);
+        let src = sheet(&book, "Src");
+        insert_table_column(&mut book, column, src);
+        assert_eq!(table_now(&book), want.tables[1], "{id}");
+        assert_eq!(format!("{}@{}", pivot_now(&book), cache_field_names(&book)), want.pivots[1], "{id}");
+        refresh(&mut book).unwrap();
+        assert_eq!(format!("{}@{}", pivot_now(&book), cache_field_names(&book)), want.pivots[2], "{id}");
+        let out = area_on(&want.pivots[2], sheet(&book, "Out"));
+        assert_eq!(dna_cells(&book, out), excel_cells_in(M7_CELLS, id, "2", out), "{id}");
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let reopened = open(&saved);
+        assert_eq!(table_now(&reopened), want.tables[3], "{id}: reopened");
+        assert_eq!(format!("{}@{}", pivot_now(&reopened), cache_field_names(&reopened)), want.pivots[3], "{id}: reopened");
+        assert_eq!(dna_cells(&reopened, out), excel_cells_in(M7_CELLS, id, "2", out), "{id}: reopened");
+    }
+}
+
+fn insert_table_column(book: &mut HostSession, column: &str, sheet: SheetId) {
+    let table = &book.host().model().definitions().tables()[0];
+    let cells = GridArea::new(
+        at(sheet, &format!("{column}{}", table.area.first().row())),
+        at(sheet, &format!("{column}{}", table.area.last().row())),
+    ).unwrap();
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+        revision: book.host().revision().get(),
+        change: calc_host::TableChange::InsertColumn { part: table.part.clone(), cells },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__inserting_a_table_column_preserves_the_header_format_reference() {
+    use super::round_trip::package_with_part_from;
+    let styled = package_with_part_from(BASE_TABLE, "xl/styles.xml", |xml| {
+        xml.replace("<dxfs count=\"0\"/>", "<dxfs count=\"1\"><dxf><font><b/></font></dxf></dxfs>")
+    });
+    let part = "xl/tables/table1.xml";
+    let styled = package_with_part_from(&styled, part, |xml| {
+        xml.replacen("<table ", "<table headerRowDxfId=\"0\" ", 1)
+    });
+    let mut book = open(&styled);
+    let src = sheet(&book, "Src");
+    insert_table_column(&mut book, "D", src);
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(package_part(&saved, part).contains("headerRowDxfId=\"0\""));
+    let reopened = open(&saved);
+    assert_eq!(table_now(&reopened), excel_in(M7_NAMES, "tbl-col-add-pos3").tables[1]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__table_column_delete_moves_the_row_band_and_refreshes_the_pivot() {
+    let id = "tbl-del-listcolumn-used";
+    let want = excel(id);
+    let mut book = open(BASE_TABLE);
+    let src = sheet(&book, "Src");
+    let table = &book.host().model().definitions().tables()[0];
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+        revision: book.host().revision().get(),
+        change: calc_host::TableChange::DeleteColumn {
+            part: table.part.clone(),
+            cells: GridArea::new(at(src, "C2"), at(src, "C14")).unwrap(),
+        },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let table = &book.host().model().definitions().tables()[0];
+    assert_eq!(format!("{}={}", table.name, a1(table.area)), want.tables[1]);
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    let out = area_on(&want.pivots[2], sheet(&book, "Out"));
+    assert_eq!(dna_cells(&book, out), excel_cells(id, out));
+    let source = GridArea::new(at(src, "A1"), at(src, "I18")).unwrap();
+    assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "2", "Src", source));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = open(&saved);
+    assert_eq!(pivot_now(&reopened), want.pivots[3]);
+    assert_eq!(dna_cells(&reopened, out), excel_cells(id, out));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f3k6__table_row_add_and_delete_move_the_column_band_and_refresh_the_pivot() {
+    for (id, row, region) in [
+        ("tbl-add-listrow", 15, Some("West")),
+        ("tbl-add-listrow-existing-keys", 15, Some("North")),
+        ("tbl-del-listrow", 7, None),
+    ] {
+        let insert = region.is_some();
+        let want = excel(id);
+        let mut book = open(BASE_TABLE);
+        let src = sheet(&book, "Src");
+        let table = &book.host().model().definitions().tables()[0];
+        let cells = GridArea::new(
+            at(src, &format!("B{row}")), at(src, &format!("E{row}")),
+        ).unwrap();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Table {
+            revision: book.host().revision().get(),
+            change: calc_host::TableChange::ShiftRow { part: table.part.clone(), cells, insert },
+        }));
+        assert!(receipt.accepted(), "{id}: {receipt:?}");
+        if let Some(region) = region {
+            for (address, value) in [("B15", region), ("C15", "Alpha"), ("D15", "500"), ("E15", "9")] {
+                let receipt = book.dispatch(SkinIntent::EnterCell { at: at(src, address), text: value.into() });
+                assert!(receipt.accepted(), "{id} {address}: {receipt:?}");
+            }
+        }
+        let table = &book.host().model().definitions().tables()[0];
+        assert_eq!(format!("{}={}", table.name, a1(table.area)), want.tables[1], "{id}");
+        assert_eq!(pivot_now(&book), want.pivots[1], "{id}");
+        let source = GridArea::new(at(src, "A1"), at(src, "I19")).unwrap();
+        assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "1", "Src", source), "{id}: before refresh");
+        refresh(&mut book).unwrap();
+        assert_eq!(pivot_now(&book), want.pivots[2], "{id}");
+        let out = area_on(&want.pivots[2], sheet(&book, "Out"));
+        assert_eq!(dna_cells(&book, out), excel_cells(id, out), "{id}");
+        assert_eq!(dna_cells(&book, source), excel_cells_on(CELLS, id, "2", "Src", source), "{id}");
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let reopened = open(&saved);
+        assert_eq!(pivot_now(&reopened), want.pivots[3], "{id}: reopened");
+        assert_eq!(dna_cells(&reopened, out), excel_cells(id, out), "{id}: reopened");
+    }
 }
 
 /// (scenario, workbook, change, first column, count): a column edit on the source sheet, then a refresh.

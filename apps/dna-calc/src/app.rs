@@ -864,11 +864,18 @@ pub fn app_with_transport(
         }
     };
 
-    let (addin_menu, addin_ribbon) = crate::addins::controls(controller);
+    let (addin_menu, addin_ribbon, addin_worksheet_commands, addin_file_commands) =
+        crate::addins::controls(controller);
     view! {
         <div
             class="dc-app"
             data-dnacalc="app"
+            data-mouse-pointer=move || match controller.mouse_pointer.get() {
+                1 => Some("arrow"),
+                2 => Some("wait"),
+                3 => Some("text"),
+                _ => None,
+            }
             inert=move || controller.replacing.get().then_some("")
             on:keydown:capture=on_shortcut
             on:keydown=on_app_key
@@ -942,7 +949,7 @@ pub fn app_with_transport(
                 >
                     "Save"
                 </button>
-                {crate::files::controls(controller, request_replace, save_as_open)}
+                {crate::files::controls(controller, request_replace, save_as_open, addin_file_commands)}
                 {addin_menu}
                 {crate::macros::controls(controller)}
                 <button
@@ -951,10 +958,10 @@ pub fn app_with_transport(
                     disabled=move || {
                         controller.command_availability(dna_calc_model::CommandId::Undo).is_err()
                     }
-                    title="Undo (Ctrl+Z)"
+                    title=move || format!("{} (Ctrl+Z)", controller.undo_label())
                     on:click=move |_| controller.undo()
                 >
-                    "Undo"
+                    {move || controller.undo_label()}
                 </button>
                 <button
                     type="button"
@@ -1052,6 +1059,17 @@ pub fn app_with_transport(
                     <summary data-dnacalc="settings-toggle">"Settings & diagnostics"</summary>
                     <div class="dc-settings-body">
                         <h2>"Display and calculation"</h2>
+                        <button
+                            type="button"
+                            data-dnacalc="focus-cell-toggle"
+                            aria-pressed=move || controller.focus_cell.get().to_string()
+                            on:click=move |_| controller.ask(
+                                wire::Request::SetFocusCell { enabled: !controller.focus_cell.get_untracked() },
+                                |_| {},
+                            )
+                        >
+                            "Focus Cell"
+                        </button>
                         <label class="dc-setting-label">
                             "Theme"
                             <select
@@ -1704,13 +1722,14 @@ pub fn app_with_transport(
                 }}
             </footer>
             {crate::review::controls(controller)}
-            {crate::commands::controls(controller)}
+            {crate::commands::controls(controller, addin_worksheet_commands)}
             {crate::format::controls(controller)}
             {crate::page_setup::controls(controller)}
             {crate::printing::controls(controller)}
             {crate::names::controls(controller)}
             {crate::format::diagnostic(controller)}
             {crate::macros::message_box(controller)}
+            {crate::macros::input_box(controller)}
             {crate::printing::vba_print_dialog(controller)}
             <dialog
                 class="dc-replace"

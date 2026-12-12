@@ -1027,13 +1027,19 @@ impl LoadedWorkbook {
 
     /// Whether a rectangular shift can preserve this sheet's position metadata today.
     pub fn cell_shift_metadata_supported(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, false)
+        self.cell_position_metadata_supported(sheet, false, false, false)
     }
 
     /// [`Self::cell_shift_metadata_supported`] for a shift whose caller has checked every pivot table and cache
     /// itself (dc-8wp.16): the sheet's pivot table relationships do not refuse it; the pivot parts are not changed.
     pub fn cell_shift_metadata_supported_beside_pivots(&self, sheet: SheetId) -> bool {
-        self.cell_position_metadata_supported(sheet, false, true)
+        self.cell_position_metadata_supported(sheet, false, true, false)
+    }
+
+    /// Validate the imported table parts for a cell shift that also edits one table.
+    /// The caller checks whether the shift intersects any other table or pivot.
+    pub fn table_cell_shift_metadata_supported(&self, sheet: SheetId, pivots_checked: bool) -> bool {
+        self.cell_position_metadata_supported(sheet, false, pivots_checked, true)
     }
 
     fn cell_position_metadata_supported(
@@ -1041,6 +1047,7 @@ impl LoadedWorkbook {
         sheet: SheetId,
         sorting: bool,
         pivots_checked: bool,
+        check_tables: bool,
     ) -> bool {
         let review_supported = sorting
             && self
@@ -1049,8 +1056,8 @@ impl LoadedWorkbook {
         let Some(sheet) = self.sheet(sheet) else {
             return true;
         };
-        let tables_supported = sorting
-            && tables::sorting_supported(
+        let tables_supported = check_tables
+            && tables::position_metadata_supported(
                 &self.package,
                 sheet.part().name(),
                 sheet.id(),
@@ -1131,7 +1138,7 @@ impl LoadedWorkbook {
     /// Source text records follow the canonical row permutation. Unknown cell attributes,
     /// formula storage and positional objects still refuse before mutation.
     pub fn cell_sort_metadata_supported(&self, sheet: SheetId) -> bool {
-        if !self.cell_position_metadata_supported(sheet, true, false) {
+        if !self.cell_position_metadata_supported(sheet, true, false, true) {
             return false;
         }
         let Some(sheet) = self.sheet(sheet) else {
@@ -1427,9 +1434,8 @@ impl LoadedWorkbook {
             names.push((name, None));
         }
         for sheet in self.sheets.iter() {
-            // A worksheet the load read gives the code name it found there; only a sheet it did
-            // not read (preserved, partless) is read here (dc-pun36: reading every sheet part
-            // again in full took 10-23 s on each of three 44-48 MB workbooks, debug build).
+            // Read only the preserved parts the loader skipped, such as chart sheets.
+            // Reopening every sheet part added 10–23 seconds on 44–48 MB workbooks (dc-pun36).
             let name = match &sheet.code_name {
                 Some(name) => name.clone(),
                 None => self.code_name_in(sheet.part().name(), "sheetPr")?,
@@ -1965,6 +1971,14 @@ struct WorkbookPart {
     defined_names: Vec<DefinedName>,
     /// The relationship IDs of its `externalReference` elements, in order (dc-ylr).
     external_references: Vec<String>,
+}
+
+pub(crate) fn external_link_parts(package: &Package, workbook: &str) -> Result<Vec<Option<String>>, LoadError> {
+    let parts = read_workbook(package, workbook)?.external_references;
+    let relationships = package.relationships_of(Some(workbook));
+    Ok(parts.into_iter().map(|id| {
+        external::link_part(relationships?, &id).map(str::to_owned)
+    }).collect())
 }
 
 /// The text of the `definedName` element whose start tag was just read, with its `_xHHHH_`

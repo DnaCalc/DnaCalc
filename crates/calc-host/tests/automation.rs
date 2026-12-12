@@ -247,6 +247,35 @@ fn dc_17spk_12__formula2_spills_and_reports_obstruction() {
     ));
 }
 
+/// Formula2Local uses dynamic array evaluation and returns the A1 text in the default locale.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn addin_compatibility_formula2_local_enters_and_reads_a_dynamic_formula() {
+    let (host, model, _) = blank_report();
+    let anchor = range(&model, "D2");
+    let child = range(&model, "D3");
+    invoke_kind(
+        &model,
+        &anchor,
+        "Formula2Local",
+        InvokeKind::Put,
+        vec![AutoValue::text("=SEQUENCE(2,1)")],
+    ).unwrap();
+    assert_eq!(text(&model, &anchor, "Formula2Local"), "=SEQUENCE(2,1)");
+    assert_eq!(text(&model, &anchor, "Formula2"), "=SEQUENCE(2,1)");
+    assert_eq!(text(&model, &child, "Formula2Local"), "");
+    let value = invoke(&model, &child, "Value2", vec![]).unwrap();
+    assert!(matches!(value, AutoValue::R8(2.0)), "{value:?}");
+
+    fill(&host, (1, 1), &[&["11"], &["22"], &["33"]]);
+    let legacy = range(&model, "C2");
+    invoke_kind(&model, &legacy, "Formula", InvokeKind::Put, vec![AutoValue::text("=A1:A3")]).unwrap();
+    assert_eq!(text(&model, &legacy, "Formula2Local"), "=@A1:A3");
+    assert!(matches!(invoke(&model, &legacy, "Value2", vec![]), Ok(AutoValue::R8(22.0))));
+    enter(&host, at(&host, 6, 4), "1.5");
+    assert_eq!(text(&model, &range(&model, "D6"), "Formula2Local"), "1.5");
+}
+
 // P09: FormulaArray at B2:B5 preserves one CSE extent and each member's formula.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1590,6 +1619,64 @@ fn dc_xki2a__linksources_lists_saved_workbook_paths() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn change_link_rebinds_the_calculation_and_updates_the_saved_relationships() {
+    #[derive(Debug)]
+    struct Add;
+    impl UserFunction for Add {
+        fn call(&self, arguments: &[CalcValue]) -> Result<CalcValue, String> {
+            Ok(CalcValue::number(4000. + arguments[0].as_number().unwrap()))
+        }
+    }
+
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(bytes.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() },
+    ).unwrap();
+    let (host, model) = setup_session(session);
+    let workbook = model.workbook_object().unwrap();
+    let held = invoke_kind(&model, &workbook, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+    let AutoValue::Array(paths) = held else { panic!("expected the saved paths: {held:?}") };
+    let old = &paths.values[1];
+    let destination = r"C:\Cases\Relinked.xlam";
+    let mut functions = CallableTable::default();
+    functions.register_for(Some(destination), "AddFunc", Rc::new(Add)).unwrap();
+    host.session.borrow_mut().set_user_functions(functions);
+    let cell = at(&host, 6, 2);
+    let calculate = |selection| {
+        let mut session = host.session.borrow_mut();
+        let receipt = session.dispatch(SkinIntent::Calculate { scope: CalcScope::Workbook, selection });
+        assert!(receipt.accepted(), "{receipt:?}");
+        while session.has_pending_calculation() {
+            assert!(!matches!(session.advance_calculation(), HostProgress::Failed(_) | HostProgress::Waiting { .. }));
+        }
+        let page = project(session.host(), &ProjectionRequest { cells: vec![cell] }).unwrap();
+        page.cells()[0].value().clone()
+    };
+    assert!(matches!(calculate(EvalSelection::ForceAll), ProjectedValue::NotModeled { .. }));
+    invoke_kind(&model, &workbook, "ChangeLink", InvokeKind::Method,
+        vec![old.clone(), AutoValue::text(destination), AutoValue::I4(1)]).unwrap();
+    let result = calculate(EvalSelection::DirtyAndVolatile);
+    assert!(matches!(&result, ProjectedValue::Calculated { value, .. } if value.as_number() == Some(4002.)), "{result:?}");
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let saved = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let link = saved.host().model().definitions().external_book(2).unwrap();
+    assert_eq!(link.target.as_deref(), Some("file:///C:/Cases/Relinked.xlam"));
+    assert_eq!(link.absolute_target, link.target);
+    assert!(link.sheets.iter().all(|sheet| !sheet.cached));
+    let (_, saved) = setup_session(saved);
+    let workbook = saved.workbook_object().unwrap();
+    let actual = invoke_kind(&saved, &workbook, "LinkSources", InvokeKind::Method, vec![]).unwrap();
+    let AutoValue::Array(updated) = actual else { panic!("expected the saved paths: {actual:?}") };
+    assert_eq!(updated.values[0].as_text(), paths.values[0].as_text());
+    assert_eq!(updated.values[1].as_text().as_deref(), Some(destination));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn workbook_range_members_follow_identity_selection_and_address_flags() {
     let (host, model) = setup();
     host.session
@@ -2505,6 +2592,12 @@ fn worksheet_and_range_navigation_use_the_selected_object_and_tracked_geometry()
     let rows = obj(invoke(&model, &other_range, "Rows", vec![]).unwrap());
     let row = obj(invoke(&model, &rows, "Item", vec![AutoValue::I4(2)]).unwrap());
     assert_eq!(text(&model, &row, "Address"), "$B$3:$C$3");
+    let columns = obj(invoke(&model, &other_range, "Columns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::text("b")]).unwrap());
+    assert_eq!(text(&model, &column, "Address"), "$C$2:$C$3");
+    let all_columns = obj(invoke(&model, &other, "Columns", vec![]).unwrap());
+    let span = obj(invoke(&model, &all_columns, "_Default", vec![AutoValue::text("B:D")]).unwrap());
+    assert_eq!(text(&model, &span, "Address"), "$B:$D");
     let cells = obj(invoke(&model, &rows, "Cells", vec![]).unwrap());
     let cell = obj(invoke(&model, &cells, "Item", vec![AutoValue::I4(2)]).unwrap());
     assert_eq!(text(&model, &cell, "Address"), "$C$2");
@@ -2579,10 +2672,9 @@ fn workbook_names_keep_their_identity_and_resolve_through_the_workbook_binder() 
         .unwrap())
     );
     assert_eq!(text(&model, &name, "Name"), "InputBlock");
-    assert_eq!(
-        text(&model, &name, "RefersTo"),
-        format!("='{sheet}'!$A$10:$B$11")
-    );
+    let formula = format!("='{sheet}'!$A$10:$B$11");
+    assert_eq!(text(&model, &name, "RefersTo"), formula);
+    assert_eq!(text(&model, &name, "RefersToLocal"), formula);
     let referred = obj(invoke(&model, &name, "RefersToRange", vec![]).unwrap());
     assert_eq!(text(&model, &referred, "Address"), "$A$10:$B$11");
     let node = host
@@ -3014,6 +3106,112 @@ fn names_index_order_is_alphabetical_and_local_names_cannot_silently_shadow_a_he
     // The listing now includes the sheet-local name (one more than the global ones defined above).
     let listed = invoke(&model, &names, "Count", vec![]).unwrap();
     assert!(matches!(listed, AutoValue::I4(n) if n >= 2), "{listed:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_visibility_reads_and_saves_the_scoped_definition() {
+    let source = crate::round_trip::package_with_names(
+        r#"<definedName name="Shown">1</definedName><definedName name="HiddenWitness" hidden="1" comment="keep">2</definedName>"#,
+    );
+    let open = |bytes| HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (host, model) = setup_session(open(source));
+    let name = |model: &WorkbookAutomation, name: &str| {
+        let workbook = obj(invoke(model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+        let names = obj(invoke(model, &workbook, "Names", vec![]).unwrap());
+        obj(invoke_kind(model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)]).unwrap())
+    };
+    let shown = name(&model, "Shown");
+    let hidden = name(&model, "HiddenWitness");
+    let read = |model: &WorkbookAutomation, name: &ObjectRef| {
+        match invoke(model, name, "Visible", vec![]).unwrap() {
+            AutoValue::Bool(visible) => visible,
+            other => panic!("Expected a Boolean visibility flag, got {other:?}"),
+        }
+    };
+    assert!(read(&model, &shown));
+    assert!(!read(&model, &hidden));
+    for (definition, visible) in [(&shown, false), (&hidden, true)] {
+        invoke_kind(&model, definition, "Visible", InvokeKind::Put, vec![AutoValue::Bool(visible)]).unwrap();
+        assert_eq!(read(&model, definition), visible);
+    }
+    assert_eq!(name(&model, "Shown"), shown);
+    assert_eq!(name(&model, "HiddenWitness"), hidden);
+
+    let mut bytes = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+    let (reopened, automation) = setup_session(open(bytes));
+    assert!(!read(&automation, &name(&automation, "Shown")));
+    assert!(read(&automation, &name(&automation, "HiddenWitness")));
+    let session = reopened.session.borrow();
+    let names = session.host().defined_names();
+    assert_eq!(names[1].comment.as_deref(), Some("keep"));
+    assert_eq!(names[1].formula, "2");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_r1c1_formula_uses_the_stored_definition_origin() {
+    let source = crate::round_trip::package_with_names(
+        r#"<definedName name="MixedWitness">$B3:D$4</definedName><definedName name="AbsoluteWitness">$B$3</definedName>"#,
+    );
+    let (_, model) = setup_session(HostSession::open(
+        Arc::new(MemorySource::new(source)),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap());
+    let workbook = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &workbook, "Names", vec![]).unwrap());
+    let item = |name| obj(invoke_kind(
+        &model, &names, "Item", InvokeKind::Method, vec![AutoValue::text(name)],
+    ).unwrap());
+    let mixed = item("MixedWitness");
+    let absolute = item("AbsoluteWitness");
+
+    for selected in ["A1", "J20"] {
+        invoke_kind(&model, &range(&model, selected), "Select", InvokeKind::Method, vec![]).unwrap();
+        assert_eq!(text(&model, &mixed, "RefersTo"), "=$B3:D$4");
+        for property in ["RefersToR1C1", "RefersToR1C1Local"] {
+            assert_eq!(text(&model, &mixed, property), "=R[2]C2:R4C[3]");
+            assert_eq!(text(&model, &absolute, property), "=R3C2");
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_refers_to_local_requires_supported_formula_syntax() {
+    let (_, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                locale: Some(calc_func::locale::format_profile(calc_func::locale::LocaleId::DeDe)),
+                ..Default::default()
+            },
+        )
+        .unwrap(),
+    );
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    let name = obj(invoke_kind(
+        &model,
+        &names,
+        "Add",
+        InvokeKind::Method,
+        vec![AutoValue::text("LocalTotal"), AutoValue::text("=SUM(1.5,2)")],
+    ).unwrap());
+    assert_eq!(text(&model, &name, "RefersTo"), "=SUM(1.5,2)");
+    for property in ["RefersToLocal", "RefersToR1C1Local"] {
+        assert!(matches!(
+            invoke(&model, &name, property, vec![]),
+            Err(AutoError::NotModelled { what, .. }) if what.contains("language or separators")
+        ));
+    }
 }
 
 // The E6 inputs/answers are retained in calc-xll-reference's three independent Excel runs.
@@ -3934,6 +4132,54 @@ fn tables_add(
             headers.map_or(AutoValue::Missing, AutoValue::I4),
         ],
     )
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn application_converts_formula_style_and_absoluteness() {
+    let (_, model, _) = blank_report();
+    let app = model.application();
+    let convert = |formula, from, to, reference_type, relative_to| {
+        invoke_kind(
+            &model,
+            &app,
+            "ConvertFormula",
+            InvokeKind::Method,
+            vec![AutoValue::text(formula), AutoValue::I4(from), to, reference_type, relative_to],
+        )
+    };
+    let a1 = AutoValue::I4(1);
+    let r1c1 = AutoValue::I4(-4150);
+    let missing = AutoValue::Missing;
+    let origin = AutoValue::Object(range(&model, "D5"));
+    let text = |reply: Result<AutoValue, AutoError>| reply.unwrap().as_text().unwrap();
+    assert_eq!(
+        text(convert("=R10C2", -4150, a1.clone(), missing.clone(), missing.clone())),
+        "=$B$10"
+    );
+    assert_eq!(
+        text(convert("=R[-1]C", -4150, a1, AutoValue::I4(1), origin.clone())),
+        "=$D$4"
+    );
+    assert_eq!(
+        text(convert("=SUM(B3:D$4)", 1, missing.clone(), AutoValue::I4(2), origin.clone())),
+        "=SUM(B$3:D$4)"
+    );
+    assert_eq!(
+        text(convert("=SUM($B$3:D$4)", 1, r1c1.clone(), AutoValue::I4(4), origin.clone())),
+        "=SUM(R[-2]C[-2]:R[-1]C)"
+    );
+    assert_eq!(
+        text(convert("=B$3", 1, r1c1, AutoValue::I4(3), origin)),
+        "=R[-2]C2"
+    );
+    let over_limit = format!(r#"="{}""#, "a".repeat(253));
+    for formula in ["A1", "=SUM(", &over_limit] {
+        assert!(matches!(
+            convert(formula, 1, missing.clone(), missing.clone(), missing.clone()),
+            Err(AutoError::Excel { number: 1004, .. })
+        ));
+    }
 }
 
 /// Q0, Q1, Q2, Q7, Q8: the report macro of excel-questions.md through the members, read back as
@@ -5979,6 +6225,49 @@ fn dc_1nbp_6_e11_array_puts_into_areas_read_back_as_excel() {
         ["equal-areas", "broadcast", "unequal-height", "unequal-width", "overlap", "overlap-reversed"]
     );
     assert_eq!(refused, ["wide-payload"]);
+}
+
+/// Read a table through a worksheet cell, including the header and the gap between tables.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_range_returns_the_list_object_at_its_cell() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["First", "Second"], &["1", "2"]]);
+    fill(&host, (1, 4), &[&["Fourth"], &["3"]]);
+    let before = obj(tables_add(&model, &sheet, &range(&model, "A1:B2"), Some(1)).unwrap());
+    let after = obj(tables_add(&model, &sheet, &range(&model, "D1:D2"), Some(1)).unwrap());
+    for (address, table) in [("A1", &before), ("B2", &before), ("D2", &after)] {
+        let found = obj(invoke(&model, &range(&model, address), "ListObject", vec![]).unwrap());
+        assert_eq!(&found, table, "{address}");
+    }
+    assert!(matches!(
+        invoke(&model, &range(&model, "C2"), "ListObject", vec![]),
+        Ok(AutoValue::Empty)
+    ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn table_show_auto_filter_reads_the_current_table_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["First"], &["1"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "A1:A2"), Some(1)).unwrap());
+    let shown = || invoke(&model, &table, "ShowAutoFilter", vec![]).unwrap();
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    {
+        let mut session = host.session.borrow_mut();
+        let table = &session.host().model().definitions().tables()[0];
+        let command = calc_host::WorkbookCommand::TableFilter {
+            sheet: table.sheet,
+            revision: session.host().revision().get(),
+            part: table.part.clone(),
+            change: calc_host::FilterChange::Remove,
+        };
+        let result = session.execute(calc_host::SessionCommand::Command(command));
+        assert_eq!(result.error, None);
+        model.context_changed(&session);
+    }
+    assert!(matches!(shown(), AutoValue::Bool(false)));
 }
 
 // --- dc-piw0.10: the recorded Excel answers Q11-Q17 (one test each) ---------------------------------
@@ -9758,15 +10047,18 @@ mod xlc {
                     "_Application.Names Get()",
                     "Names.Add Method('Total',_,_,_,_,_,_,_,_,'=R1C1:R3C1')",
                 ],
-                Some(AutoError::not_modelled(
-                    "Names.Add RefersToR1C1",
-                    "dc-oxh8w.43",
-                )),
+                None,
             ),
             (
                 "xlcDeleteName",
                 vec![text("Total")],
-                &["_Application.Names Get()", "Names.Item Method('Total')"],
+                &["_Application.Names Get()", "Names.Item Method('Total')", "Name.Delete Method()"],
+                None,
+            ),
+            (
+                "xlcDeleteName",
+                vec![text("MissingName")],
+                &["_Application.Names Get()", "Names.Item Method('MissingName')"],
                 Some(AutoError::excel(1004, "")),
             ),
             (
@@ -9808,6 +10100,13 @@ mod xlc {
                         invoke(&model, &selection, "RowHeight", vec![]).unwrap(),
                         AutoValue::R8(30.0)
                     ));
+                }
+                "xlcDefineName" => {
+                    let names = obj(invoke(&model, &model.application(), "Names", vec![]).unwrap());
+                    let name = obj(invoke_kind(
+                        &model, &names, "Item", InvokeKind::Method, vec![text("Total")],
+                    ).unwrap());
+                    assert_eq!(super::text(&model, &name, "RefersTo"), "=$A$1:$A$3");
                 }
                 _ => {}
             }
@@ -10381,6 +10680,73 @@ fn dc_oxh8w_4__names_add_defines_and_redefines_a_workbook_name() {
         invoke(&model, &names, "Count", vec![]).unwrap(),
         AutoValue::I4(1)
     ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_delete_removes_the_live_definition_and_recalculates_its_readers() {
+    let (host, model, sheet) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    let local_names = obj(invoke(&model, &sheet, "Names", vec![]).unwrap());
+    let add = |names, spelling, formula| {
+        obj(invoke_kind(
+            &model, names, "Add", InvokeKind::Method,
+            vec![AutoValue::text(spelling), AutoValue::text(formula)],
+        ).unwrap())
+    };
+    let temporary = add(&names, "TemporaryRate", "=7");
+    let local = add(&local_names, "NearbyRate", "=11");
+    put_formula(&model, "B2", AutoValue::text("=TemporaryRate"));
+    put_formula(&model, "C2", AutoValue::text("=NearbyRate"));
+    assert!(matches!(cell_text(&model, "B2"), AutoValue::R8(7.0)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::R8(11.0)));
+
+    let delete = |name| invoke_kind(&model, name, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(delete(&temporary), Ok(AutoValue::Empty)));
+    assert!(matches!(cell_text(&model, "B2"), AutoValue::Error(2029)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::R8(11.0)));
+    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(1)));
+    assert!(matches!(delete(&temporary), Err(AutoError::Excel { number: 1004, .. })));
+
+    assert!(matches!(delete(&local), Ok(AutoValue::Empty)));
+    assert!(matches!(cell_text(&model, "C2"), AutoValue::Error(2029)));
+    assert!(host.session.borrow().host().model().definitions().names().is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn names_add_converts_an_r1c1_definition_at_the_document_origin() {
+    let (host, model, _) = blank_report();
+    let book = obj(invoke(&model, &model.application(), "ActiveWorkbook", vec![]).unwrap());
+    let names = obj(invoke(&model, &book, "Names", vec![]).unwrap());
+    invoke_kind(&model, &range(&model, "J20"), "Select", InvokeKind::Method, vec![]).unwrap();
+
+    let add = |name, formula| {
+        let mut arguments = vec![AutoValue::Missing; 10];
+        arguments[0] = AutoValue::text(name);
+        arguments[9] = AutoValue::text(formula);
+        invoke_kind(&model, &names, "Add", InvokeKind::Method, arguments)
+    };
+    let sheet_title = sheet_names(&host)[0].clone();
+    let absolute_formula = format!("={sheet_title}!R2C3");
+    let fixed = obj(add("FixedOrigin", &absolute_formula).unwrap());
+    assert_eq!(text(&model, &fixed, "RefersTo"), format!("={sheet_title}!$C$2"));
+    assert_eq!(text(&model, &fixed, "RefersToR1C1"), absolute_formula);
+    let mixed = obj(add("MixedOrigin", "=R[2]C2:R4C[3]").unwrap());
+    assert_eq!(text(&model, &mixed, "RefersTo"), "=$B3:D$4");
+    assert_eq!(text(&model, &mixed, "RefersToR1C1"), "=R[2]C2:R4C[3]");
+    let constant = obj(add("ConstantName", "=1+2").unwrap());
+    assert_eq!(text(&model, &constant, "RefersTo"), "=1+2");
+    let previous_row = obj(add("PreviousRow", "=R[-1]C").unwrap());
+    assert_eq!(text(&model, &previous_row, "RefersTo"), "=A1048576");
+    assert!(matches!(add("InvalidOrigin", "=R1048577C1"), Err(AutoError::NotModelled { .. })));
+    assert!(matches!(invoke(&model, &names, "Count", vec![]).unwrap(), AutoValue::I4(4)));
+    enter(&host, at(&host, 2, 3), "17");
+    enter(&host, at(&host, 1, 1), "=FixedOrigin+ConstantName");
+    enter(&host, at(&host, 3, 3), "=PreviousRow");
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::R8(20.0)));
+    assert!(matches!(cell_text(&model, "C3"), AutoValue::R8(17.0)));
 }
 
 /// dc-oxh8w.4: Range.Copy and Range.Cut with a Destination relocate formulas; a cut moves references.
@@ -19443,6 +19809,266 @@ fn dc_xki2a__auto_filter_uses_displayed_file_values_without_calculating() {
     assert_eq!(filter.filtered_rows, [3].into());
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_columns_add_appends_and_shifts_cells_in_the_table_rows() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Column5"], &["apple", "6"], &["pear", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    fill(&host, (4, 6), &[&["moving"]]);
+    fill(&host, (6, 6), &[&["fixed"]]);
+    fill(&host, (7, 8), &[&["=F4"]]);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(invoke(&model, &table, "ShowAutoFilter", vec![]), Ok(AutoValue::Bool(false))));
+
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let added = obj(invoke_kind(&model, &columns, "Add", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(text(&model, &added, "Name"), "Column6");
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 3);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    assert_eq!(text(&model, &table_range, "Address"), "$C$3:$E$5");
+    assert_eq!(text(&model, &range(&model, "E3"), "Value2"), "Column6");
+    assert_eq!(text(&model, &range(&model, "G4"), "Value2"), "moving");
+    assert_eq!(text(&model, &range(&model, "F6"), "Value2"), "fixed");
+    assert_eq!(text(&model, &range(&model, "H7"), "Formula"), "=G4");
+    assert!(matches!(invoke(&model, &range(&model, "F4"), "Value2", vec![]), Ok(AutoValue::Empty)));
+    assert!(matches!(invoke(&model, &table, "ShowAutoFilter", vec![]), Ok(AutoValue::Bool(false))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_columns_add_at_a_position_keeps_the_existing_columns_and_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host, (3, 3),
+        &[&["Item", "Quantity"], &["apple", "6"], &["pear", "7"]],
+    );
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(
+        &model, &table_range, "AutoFilter", InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text(">6")],
+    ).unwrap();
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let add = |position| invoke_kind(
+        &model, &columns, "Add", InvokeKind::Method, vec![AutoValue::I4(position)],
+    );
+    assert!(matches!(add(0), Err(AutoError::Excel { .. })));
+    let added = obj(add(2).unwrap());
+    assert_eq!(text(&model, &added, "Name"), "Column1");
+    let session = host.session.borrow();
+    let table = &session.host().model().definitions().tables()[0];
+    assert_eq!(table.columns, ["Item", "Column1", "Quantity"]);
+    let filter = table.filter.as_ref().unwrap();
+    assert_eq!(filter.filtered_rows, [4].into());
+    assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [5]);
+    drop(session);
+    assert!(matches!(invoke(&model, &range(&model, "E5"), "Value2", vec![]), Ok(AutoValue::R8(7.0))));
+    assert!(matches!(invoke(&model, &range(&model, "D5"), "Value2", vec![]), Ok(AutoValue::Empty)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_column_data_body_range_addresses_and_writes_just_the_column_data() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Quantity"], &["apple", "6"], &["pear", "7"], &["plum", "8"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D6"), Some(1)).unwrap());
+    invoke_kind(&model, &table, "ShowTotals", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let total = range(&model, "D7");
+    let total_formula = text(&model, &total, "Formula");
+    assert!(matches!(invoke(&model, &total, "Value2", vec![]), Ok(AutoValue::R8(21.0))));
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    let body = obj(invoke(&model, &column, "DataBodyRange", vec![]).unwrap());
+    assert_eq!(text(&model, &body, "Address"), "$D$4:$D$6");
+    invoke_kind(&model, &body, "Value2", InvokeKind::Put, vec![AutoValue::I4(19)]).unwrap();
+    assert_eq!(text(&model, &range(&model, "D3"), "Value2"), "Quantity");
+    for address in ["D4", "D5", "D6"] {
+        assert!(matches!(invoke(&model, &range(&model, address), "Value2", vec![]), Ok(AutoValue::R8(19.0))));
+    }
+    assert_eq!(text(&model, &total, "Formula"), total_formula);
+    assert!(matches!(invoke(&model, &total, "Value2", vec![]), Ok(AutoValue::R8(57.0))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Region", "Units"], &["apple", "East", "6"], &["pear", "West", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:E5"), Some(1)).unwrap());
+    fill(&host, (4, 7), &[&["moving"]]);
+    fill(&host, (6, 6), &[&["fixed"]]);
+    fill(&host, (7, 8), &[&["=G4"]]);
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method,
+        vec![AutoValue::I4(2), AutoValue::text("West")]).unwrap();
+    let columns = obj(invoke(&model, &table, "ListColumns", vec![]).unwrap());
+    let column = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    invoke_kind(&model, &column, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+    assert_eq!(text(&model, &range(&model, "D3"), "Value2"), "Units");
+    assert_eq!(text(&model, &range(&model, "F4"), "Value2"), "moving");
+    assert_eq!(text(&model, &range(&model, "F6"), "Value2"), "fixed");
+    assert_eq!(text(&model, &range(&model, "H7"), "Formula"), "=F4");
+    assert!(matches!(invoke(&model, &range(&model, "G4"), "Value2", vec![]), Ok(AutoValue::Empty)));
+    let session = host.session.borrow();
+    let filter = session.host().model().definitions().tables()[0].filter.as_ref().unwrap();
+    assert!(filter.columns.is_empty());
+    assert!(filter.filtered_rows.is_empty());
+    drop(session);
+
+    fill(&host, (8, 8), &[&["=SUM(Table1[Units])"]]);
+    let remaining = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
+    let revision = host.session.borrow().host().revision();
+    let refused = invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]);
+    assert!(matches!(refused, Err(AutoError::NotModelled { what, .. })
+        if what.contains("structured reference uses the deleted table column")));
+    assert_eq!(host.session.borrow().host().revision(), revision);
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn list_rows_add_returns_the_row_and_honors_position_and_blank_below() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (3, 3), &[&["Item", "Units"], &["apple", "6"], &["pear", "7"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D5"), Some(1)).unwrap());
+    fill(&host, (7, 4), &[&["marker"]]);
+    fill(&host, (7, 5), &[&["outside"]]);
+    let rows = obj(invoke(&model, &table, "ListRows", vec![]).unwrap());
+    let add = |args| obj(invoke_kind(&model, &rows, "Add", InvokeKind::Method, args).unwrap());
+    let address = |row| text(&model, &obj(invoke(&model, row, "Range", vec![]).unwrap()), "Address");
+    let appended = add(vec![AutoValue::Missing, AutoValue::Bool(false)]);
+    assert_eq!(address(&appended), "$C$6:$D$6");
+    assert_eq!(text(&model, &range(&model, "D7"), "Value2"), "marker");
+    let inserted = add(vec![AutoValue::I4(2)]);
+    assert_eq!(address(&inserted), "$C$5:$D$5");
+    assert_eq!(text(&model, &range(&model, "C6"), "Value2"), "pear");
+    assert_eq!(text(&model, &range(&model, "D8"), "Value2"), "marker");
+    assert_eq!(text(&model, &range(&model, "E7"), "Value2"), "outside");
+    let same_row = obj(invoke(&model, &rows, "Item", vec![AutoValue::I4(2)]).unwrap());
+    assert_eq!(address(&same_row), "$C$5:$D$5");
+    invoke_kind(&model, &same_row, "Delete", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(int(invoke(&model, &rows, "Count", vec![]).unwrap()), 3);
+    assert_eq!(text(&model, &range(&model, "C5"), "Value2"), "pear");
+    assert_eq!(text(&model, &range(&model, "D7"), "Value2"), "marker");
+    assert_eq!(text(&model, &range(&model, "E7"), "Value2"), "outside");
+    let appended_over_value = add(vec![AutoValue::Missing, AutoValue::Bool(false)]);
+    assert_eq!(address(&appended_over_value), "$C$7:$D$7");
+    assert_eq!(text(&model, &range(&model, "D8"), "Value2"), "marker");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cell_command_bar_filters_the_active_table_column_by_the_literal_value() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host,
+        (1, 1),
+        &[&["Id", "Group"], &["1", "A*"], &["2", "Apple"], &["3", "a*"]],
+    );
+    tables_add(&model, &sheet, &range(&model, "A1:B4"), Some(1)).unwrap();
+    select_cells(&host, (2, 2), (2, 2));
+    execute_cell_filter(&model, 12232);
+    let session = host.session.borrow();
+    let defs = session.host().model().definitions();
+    let filter = defs.tables()[0].filter.as_ref().unwrap();
+    assert_eq!(filter.filtered_rows, [3].into());
+    assert_eq!(filter.columns.keys().copied().collect::<Vec<_>>(), [2]);
+    assert!(defs.auto_filter(defs.tables()[0].sheet).is_none());
+}
+
+fn execute_cell_filter(model: &WorkbookAutomation, id: i32) {
+    let bars = obj(invoke(model, &model.application(), "CommandBars", vec![]).unwrap());
+    let cell = obj(invoke(model, &bars, "Item", vec![AutoValue::text("Cell")]).unwrap());
+    assert_eq!(text(model, &cell, "Name"), "Cell");
+    let action = obj(invoke_kind(
+        model,
+        &cell,
+        "FindControl",
+        InvokeKind::Method,
+        vec![
+            AutoValue::Missing, AutoValue::I4(id), AutoValue::Missing,
+            AutoValue::Missing, AutoValue::Bool(true),
+        ],
+    ).unwrap());
+    invoke_kind(model, &action, "Execute", InvokeKind::Method, vec![]).unwrap();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn cell_command_bar_uses_the_selected_fill_and_font_as_filter_criteria() {
+    let (host, model, sheet) = blank_report();
+    fill(&host, (1, 1), &[&["Id", "Group"], &["1", "East"], &["2", "West"], &["3", "North"]]);
+    let table = obj(tables_add(&model, &sheet, &range(&model, "A1:B4"), Some(1)).unwrap());
+    invoke_kind(&model, &table, "TableStyle", InvokeKind::Put, vec![AutoValue::text("")]).unwrap();
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    for (address, fill, font) in [("B2", 255, 255), ("B3", 0xff0000, 255), ("B4", 255, 0xff0000)] {
+        let cell = range(&model, address);
+        for (property, color) in [("Interior", fill), ("Font", font)] {
+            let style = obj(invoke(&model, &cell, property, vec![]).unwrap());
+            invoke_kind(&model, &style, "Color", InvokeKind::Put, vec![AutoValue::I4(color)]).unwrap();
+        }
+    }
+    select_cells(&host, (2, 2), (2, 2));
+    let hidden = || {
+        host.session.borrow().host().model().definitions().tables()[0]
+            .filter.as_ref().unwrap().filtered_rows.clone()
+    };
+    execute_cell_filter(&model, 12233);
+    assert_eq!(hidden(), [3].into());
+    invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]).unwrap();
+    execute_cell_filter(&model, 12234);
+    assert_eq!(hidden(), [4].into());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn range_auto_filter_uses_the_table_filter_for_a_list_object_range() {
+    let (host, model, sheet) = blank_report();
+    fill(
+        &host,
+        (3, 3),
+        &[&["Item", "Quantity"], &["a", "5"], &["b", "15"], &["c", "25"]],
+    );
+    let table = obj(tables_add(&model, &sheet, &range(&model, "C3:D6"), Some(1)).unwrap());
+    let table_range = obj(invoke(&model, &table, "Range", vec![]).unwrap());
+    let filter = |args| invoke_kind(&model, &table_range, "AutoFilter", InvokeKind::Method, args);
+    let shown = || invoke(&model, &table, "ShowAutoFilter", vec![]).unwrap();
+
+    filter(vec![AutoValue::I4(2), AutoValue::text(">10")]).unwrap();
+    {
+        let session = host.session.borrow();
+        let definitions = session.host().model().definitions();
+        let table = &definitions.tables()[0];
+        let table_filter = table.filter.as_ref().unwrap();
+        assert_eq!(table_filter.filtered_rows, [4].into());
+        assert_eq!(table_filter.columns.keys().copied().collect::<Vec<_>>(), [4]);
+        assert!(definitions.auto_filter(table.sheet).is_none());
+    }
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    assert!(matches!(filter(vec![AutoValue::I4(3)]), Err(AutoError::Excel { number: 1004, .. })));
+    let body_cell = range(&model, "D4");
+    invoke_kind(&model, &body_cell, "AutoFilter", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(shown(), AutoValue::Bool(false)));
+    filter(vec![AutoValue::I4(1), AutoValue::text("b")]).unwrap();
+    let table_filter = || {
+        let session = host.session.borrow();
+        session.host().model().definitions().tables()[0].filter.clone().unwrap()
+    };
+    assert_eq!(table_filter().filtered_rows, [4, 6].into());
+
+    select_cells(&host, (5, 3), (5, 3));
+    let show_all = || invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]);
+    show_all().unwrap();
+    assert!(table_filter().filtered_rows.is_empty());
+    assert!(table_filter().columns.is_empty());
+    assert!(matches!(shown(), AutoValue::Bool(true)));
+    assert!(matches!(show_all(), Err(AutoError::Excel { number: 1004, .. })));
+}
+
 /// dc-oxh8w.43: Range.AutoFilter switches the filter on and off and sets one column's criterion through the
 /// host's own AutoFilter command; Worksheet.AutoFilterMode, FilterMode and ShowAllData read and clear it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -19541,6 +20167,17 @@ fn dc_oxh8w_43__range_auto_filter_sets_criteria() {
         invoke_kind(&model, &sheet, "ShowAllData", InvokeKind::Method, vec![]),
         Err(AutoError::Excel { number: 1004, .. })
     ));
+    let bars = obj(invoke(&model, &model.application(), "CommandBars", vec![]).unwrap());
+    let clear = || invoke_kind(
+        &model, &bars, "ExecuteMso", InvokeKind::Method, vec![t("SortClear")],
+    );
+    filter("A1:B5", vec![AutoValue::I4(2), t(">10")]).unwrap();
+    assert_eq!(hidden(), vec![2]);
+    assert!(matches!(clear(), Ok(AutoValue::Empty)));
+    assert!(hidden().is_empty());
+    assert!(matches!(get("AutoFilterMode"), AutoValue::Bool(true)));
+    assert!(matches!(get("FilterMode"), AutoValue::Bool(false)));
+    assert!(matches!(clear(), Err(AutoError::Status(code)) if code == 0x8000_4005_u32 as i32));
     // Argument errors are 1004; colour filters refuse typed.
     assert!(matches!(
         filter("A1:B5", vec![AutoValue::I4(3), t(">1")]),
@@ -21708,6 +22345,37 @@ fn dc_9b7zd__unprotect_checks_the_password_hash_a_file_holds() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_xki2a__unprotect_checks_the_legacy_verifier_a_file_holds() {
     check_unprotect_from_file(r#"password="CF7A""#, "123");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbook_open_for_editing_reports_is_inplace_false() {
+    let (_, model) = setup();
+    let workbook = model.workbook_object().unwrap();
+    let result = invoke(&model, &workbook, "IsInplace", vec![]);
+    assert!(matches!(result, Ok(AutoValue::Bool(false))), "{result:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn workbook_protect_structure_reports_the_saved_workbook_flag() {
+    use xls_kit::{Sheet, record, xls};
+
+    for (records, protected) in [
+        (Vec::new(), false),
+        (record(0x0019, &1u16.to_le_bytes()), false), // WINDOWPROTECT
+        (record(0x0012, &1u16.to_le_bytes()), true),  // PROTECT
+    ] {
+        let package = xls(false, &records, &[Sheet::worksheet("Book", Vec::new())]);
+        let (_, model) = setup_session(HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap());
+        let workbook = model.workbook_object().unwrap();
+        let value = invoke(&model, &workbook, "ProtectStructure", vec![]).unwrap();
+        assert!(matches!(value, AutoValue::Bool(actual) if actual == protected), "{value:?}");
+    }
 }
 
 fn check_unprotect_from_file(hash_attributes: &str, password: &str) {

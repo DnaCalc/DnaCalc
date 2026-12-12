@@ -43,6 +43,9 @@
   // is channel 0 and its messages are unprefixed; a later one is channel N and its messages carry
   // `@N` and U+0002 in front, both ways.
   var CHANNEL_MARK = "\u0002";
+  // The program's own file commands (Classic's Open, Save, Save As) travel apart from every Worker
+  // channel, marked `desktop:` both ways.
+  var DESKTOP_MARK = "desktop:";
   var channels = 0;
   var receivers = new Map();
 
@@ -105,6 +108,7 @@
     this._receive = function (event, bytes) {
       var data = event.data;
       if (typeof data !== "string" || (!socketCarrier && data.startsWith("ribbon:"))) { return; }
+      if (!socketCarrier && data.startsWith(DESKTOP_MARK)) { return; }
       if (channelOf(data) !== channel) { return; }
       if (channel !== 0) { data = data.slice(data.indexOf(CHANNEL_MARK) + 1); }
       var split = data.indexOf(SEPARATOR);
@@ -133,7 +137,8 @@
     // Legacy pages wait for Started; level-1 skin pages start a SkinHost channel directly.
     var workbookHello = "hello";
     if (socketCarrier && options) {
-      if (options.name === "dnacalc-vba-dialogs") workbookHello = "hello:vba-dialogs";
+      if (options.name === "dnacalc-vba-autofit") workbookHello = "hello:vba-autofit";
+      else if (options.name === "dnacalc-vba-dialogs") workbookHello = "hello:vba-dialogs";
       else if (options.name === "dnacalc-vba-msgbox") workbookHello = "hello:vba-msgbox";
     }
     host.postMessage(prefix + (isSkinV1 ? "hello:skin-v1" : workbookHello));
@@ -251,5 +256,23 @@
   }
   // The desktop marker selects native file dialogs in the page. The socket route uses the
   // browser's file input and downloads, even though its workbook worker is native.
-  if (!socketCarrier) { window.__dnacalcDesktop = { native: NativeWorker !== undefined }; }
+  if (!socketCarrier) {
+    window.__dnacalcDesktop = {
+      native: NativeWorker !== undefined,
+      // Asks the program to run one of its file commands (`file.open`, `file.save`, `file.save-as`).
+      command: function (name) { host.postMessage(DESKTOP_MARK + name); }
+    };
+    // The workbook the person chose in the program's Open dialog: `desktop:open:NAME`, U+0001 and its
+    // bytes. The page opens it as it opens a file it read itself.
+    var OPEN_MARK = DESKTOP_MARK + "open:";
+    host.addEventListener("message", function (event) {
+      var data = event.data;
+      if (typeof data !== "string" || !data.startsWith(OPEN_MARK)) { return; }
+      var split = data.indexOf(SEPARATOR);
+      if (split < 0) { return; }
+      window.dispatchEvent(new CustomEvent("dnacalc-desktop-open", {
+        detail: { name: data.slice(OPEN_MARK.length, split), bytes: decode(data.slice(split + 1)) }
+      }));
+    });
+  }
 })();

@@ -554,6 +554,8 @@ pub(crate) fn prepare(
     let mut scenario_changes = Vec::new();
     let mut structure = None;
     let mut page_setup = None;
+    // The edits of the cells a person typed (Enter, Enter Selection), for the formats Excel gives them.
+    let mut typed = Vec::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
     });
@@ -749,7 +751,11 @@ pub(crate) fn prepare(
                             request.base.unwrap_or(base.model),
                         )?;
                     }
-                    edits.extend(prepare_entry(&state.session(), at, text)?);
+                    let entry = prepare_entry(&state.session(), at, text)?;
+                    if matches!(change, ModelChange::Enter { .. }) {
+                        typed.extend(entry.iter().cloned());
+                    }
+                    edits.extend(entry);
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::EnterSelection { at, areas: selected, .. }
@@ -783,6 +789,9 @@ pub(crate) fn prepare(
                             _ => return Err(invalid("The selection entry produced an unsupported edit")),
                         };
                         rules(&state.session(), at)?;
+                    }
+                    if matches!(change, ModelChange::EnterSelection { .. }) {
+                        typed.extend(entries.iter().cloned());
                     }
                     edits.extend(entries);
                     areas.extend(targets);
@@ -1693,6 +1702,19 @@ pub(crate) fn prepare(
                     presentation.push(change.clone());
                 }
             }
+        }
+    }
+    // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
+    // formats: its style table is the one committed.
+    if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
+        let formats = state.session().prepare_entry_formats(&typed).map_err(refusal)?;
+        if !formats.is_empty() {
+            // The cells whose format the preview reports, and the page redraws.
+            ranges_with_metadata.extend(typed.iter().filter_map(|edit| match edit {
+                CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                _ => None,
+            }));
+            edits.extend(formats);
         }
     }
     if before.view_part().as_ref() == &part {

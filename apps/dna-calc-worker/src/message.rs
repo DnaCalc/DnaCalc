@@ -34,6 +34,8 @@ pub enum AddinCommand<'a> {
     Load(&'a str),
     LoadVba(&'a str, dna_calc_model::MacroSecurity),
     RibbonAction(&'a str, &'a str, &'a wire::AddinRibbonAction),
+    LegacyMenuAction(u64, Option<u64>),
+    DismissCommandBarPopup(u64),
     Unload(&'a str),
 }
 
@@ -43,6 +45,11 @@ impl PageMessage {
             message: wire::decode(text)?,
             bytes,
         })
+    }
+
+    /// A geometry observation can update the window without activating its workbook.
+    pub fn reports_window_visible_range(&self) -> bool {
+        matches!(self.message.request, Request::ReportWindowVisibleRange { .. })
     }
 
     /// Classifies platform services before the native compositor borrows the workbook server.
@@ -56,6 +63,8 @@ impl PageMessage {
                 Request::AddinRibbonAction { path, control, action } => {
                     Some(AddinCommand::RibbonAction(path, control, action))
                 }
+                Request::PressCommandBar { token, opening } => Some(AddinCommand::LegacyMenuAction(*token, *opening)),
+                Request::DismissCommandBarPopup { token } => Some(AddinCommand::DismissCommandBarPopup(*token)),
                 Request::UnloadAddin { path } => Some(AddinCommand::Unload(path)),
                 _ => None,
             };

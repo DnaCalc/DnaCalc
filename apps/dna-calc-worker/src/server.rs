@@ -23,6 +23,7 @@ use dna_calc_model::printing::PrintDocument;
 use std::collections::BTreeMap;
 
 type PrintOutput = dyn Fn(PrintDocument, bool) -> Result<(), String>;
+type FitMeasurement = dyn Fn(bool, Vec<wire::Cell>) -> Result<Vec<(u32, u64)>, String>;
 
 struct OpenOriginScope {
     slot: std::rc::Rc<std::cell::Cell<Option<crate::workbook::FileOrigin>>>,
@@ -89,6 +90,8 @@ impl PendingSave {
 }
 
 pub struct Server {
+    /// An installed add-in's lifetime belongs to the add-in host while shown here.
+    addin_return_policy: Option<dna_calc_model::MacroPolicy>,
     workbook_observer: Option<std::rc::Rc<dyn calc_host::WorkbookEventObserver>>,
     open_file_location: Option<String>,
     calculation_budget: calc_host::WorkBudget,
@@ -98,6 +101,11 @@ pub struct Server {
     runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
     addin_scope: Option<std::rc::Rc<calc_host_vba::WorkbookEvents>>,
     shortcut_generation: u64,
+    custom_undo_label: Option<String>,
+    caption: Option<String>,
+    r1c1_references: bool,
+    mouse_pointer: calc_host::automation::MousePointer,
+    focus_cell: bool,
     commands: calc_host::CommandJournal<(Result<Reply, String>, Option<Vec<u8>>)>,
     validation_pending: Option<(u64, u64, Selection, SkinIntent)>,
     book: Workbook,
@@ -144,6 +152,7 @@ pub struct Server {
     /// Registered file-picker answers from browser File System Access API picks (dc-8mc10).
     dialog_answers: calc_host_vba::DialogAnswers,
     print_output: Option<std::rc::Rc<PrintOutput>>,
+    autofit_measurement: Option<std::rc::Rc<FitMeasurement>>,
     /// Whether any explicit browser file-picker answer or Cancel has been registered.
     has_dialog_answers: bool,
     /// The person enabled this workbook's content from the bar (dc-psyfa): at the level Off its
@@ -503,7 +512,17 @@ impl Server {
         ));
         let workbook = runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
+        Self::for_book(runtime, book, workbook, browser_fs)
+    }
+
+    fn for_book(
+        runtime: std::rc::Rc<calc_host::automation::HostRuntime>,
+        book: Workbook,
+        workbook: u64,
+        browser_fs: calc_host_vba::files::VirtualFileSystem,
+    ) -> Self {
         Server {
+            addin_return_policy: None,
             workbook_observer: None,
             open_file_location: None,
             calculation_budget: calc_host::WorkBudget::UNLIMITED,
@@ -511,6 +530,11 @@ impl Server {
             runtime,
             addin_scope: None,
             shortcut_generation: 0,
+            custom_undo_label: None,
+            caption: None,
+            r1c1_references: false,
+            mouse_pointer: Default::default(),
+            focus_cell: false,
             commands: calc_host::CommandJournal::new(128, 16 * 1024 * 1024),
             validation_pending: None,
             book,
@@ -544,10 +568,58 @@ impl Server {
             browser_fs,
             dialog_answers: Default::default(),
             print_output: None,
+            autofit_measurement: None,
             has_dialog_answers: false,
             content_enabled: false,
             reported_mount_writes: 0,
         }
+    }
+
+    /// Present the installed project on this page without opening its file again.
+    pub fn present_addin(
+        &self,
+        workbook: u64,
+        session: std::rc::Rc<std::cell::RefCell<calc_host::HostSession>>,
+        project: std::rc::Rc<calc_host_vba::WorkbookEvents>,
+        level: dna_calc_model::MacroSecurity,
+    ) -> Self {
+        let book = Workbook::for_addin(session, project);
+        let mut view = Self::for_book(self.runtime.clone(), book, workbook, self.browser_fs.clone());
+        view.addin_return_policy = Some(self.macro_policy);
+        view.set_calculation_budget(self.calculation_budget);
+        view.set_macro_policy(dna_calc_model::MacroPolicy::pinned_for_serve(level));
+        view.dialog_answers = self.dialog_answers.clone();
+        view.has_dialog_answers = self.has_dialog_answers;
+        view.print_output = self.print_output.clone();
+        view.autofit_measurement = self.autofit_measurement.clone();
+        if let Some(functions) = &self.user_functions {
+            view.set_user_functions(functions.clone());
+        }
+        if let Some(connector) = &self.rtd_connector {
+            view.set_rtd_connector(connector.clone());
+        }
+        view
+    }
+
+    pub fn attached_addin(&self) -> bool {
+        self.addin_return_policy.is_some()
+    }
+
+    /// Stop publishing the outgoing view's subscriptions before its channel changes workbook.
+    pub fn retire_presentation(&mut self) {
+        for (_, subscription) in std::mem::take(&mut self.subscriptions) {
+            let _ = self.book.unsubscribe(subscription);
+        }
+        self.subscription_interests.clear();
+        self.overhang.clear();
+        self.last_subscription = None;
+        self.tile_streams.clear();
+        self.events.clear();
+    }
+
+    /// Initialise the page from the live workbook and its current selection.
+    pub fn workbook_presented(&self) -> Event {
+        Event::WorkbookPresented(Box::new(self.outcome(true, None, 0.0)))
     }
 
     /// Install the worker's OPFS-backed [`VirtualFileSystem`] once async startup finishes.
@@ -575,7 +647,21 @@ impl Server {
                 && self.book.has_pending_calculation()
     }
 
-    pub fn has_shortcut_updates(&self) -> bool {
+    pub fn has_application_updates(&self) -> bool {
+        self.has_shortcut_updates()
+            || self.caption != self.runtime.custom_caption()
+            || self.r1c1_references != self.runtime.r1c1_references()
+            || self.mouse_pointer != self.runtime.mouse_pointer()
+            || self.focus_cell != self.runtime.focus_cell()
+            || self.custom_undo_label != self.registered_undo_label()
+    }
+
+    fn registered_undo_label(&self) -> Option<String> {
+        (self.book.session().history_depth().0 == 0)
+            .then(|| self.runtime.custom_undo_label()).flatten()
+    }
+
+    fn has_shortcut_updates(&self) -> bool {
         self.shortcut_generation != self.runtime.shortcut_generation()
     }
     pub fn advance_calculation(&mut self) -> calc_host::HostProgress {
@@ -725,6 +811,10 @@ impl Server {
     /// Make the current workbook available to add-in events, including when its
     /// own VBA is held or it has no VBA project.
     pub fn focus_for_addins(&mut self, max_steps: u64) -> Result<(), String> {
+        if self.attached_addin() {
+            self.runtime.activate_workbook(self.workbook);
+            return Ok(());
+        }
         let project = self.book.macro_events().cloned();
         let replace = match (&self.addin_scope, &project) {
             (None, _) => true,
@@ -953,6 +1043,8 @@ impl Server {
                 | Request::LoadAddin { .. }
                 | Request::LoadVbaAddin { .. }
                 | Request::AddinRibbonAction { .. }
+                | Request::PressCommandBar { .. }
+                | Request::DismissCommandBarPopup { .. }
                 | Request::UnloadAddin { .. } => Err(ADDINS_DESKTOP_ONLY.to_owned()),
                 // The VBA debugger's agent listens on a socket: the desktop app answers this
                 // itself (dc-21icn).
@@ -1041,6 +1133,24 @@ impl Server {
                     },
                 )),
                 Request::Summary => Ok(Reply::Summary(self.summary())),
+                Request::ReportWindowVisibleRange { workbook, area: visible } => {
+                    if workbook == self.workbook {
+                        let visible = visible.map(area).transpose()?;
+                        if let Some(visible) = visible
+                            && self.book.host().model().sheet_by_id(visible.sheet()).is_none()
+                        {
+                            return Err("The workbook has no such worksheet".into());
+                        }
+                        self.runtime.report_window_visible_range(workbook, 1, visible);
+                    }
+                    Ok(Reply::WindowVisibleRangeReported)
+                }
+                Request::SetFocusCell { enabled } => {
+                    use calc_host::automation::{Actor, AppCommand};
+                    self.runtime.execute_app(Actor::User, AppCommand::SetFocusCell(enabled))
+                        .map_err(|why| why.description())?;
+                    Ok(Reply::FocusCellSet)
+                }
                 Request::Command(_) => Err("Nested command envelope".into()),
                 Request::Find(options) => {
                     Ok(Reply::Found(crate::search::find(&self.book, &options)))
@@ -1190,7 +1300,11 @@ impl Server {
                             }
                             let elapsed = crate::services::now_ms() - started;
                             let calculated = book.calculated_on_open();
+                            let addins_attached = self.addin_scope.is_some() || self.attached_addin();
                             self.install(book);
+                            if addins_attached {
+                                self.focus_for_addins(calc_vba::DEFAULT_STEP_BUDGET)?;
+                            }
                             self.run_macros_on_open();
                             self.book.notify_workbook_open();
                             Ok(Reply::Done {
@@ -1559,11 +1673,14 @@ impl Server {
                 Request::ClearFileDialogAnswers => {
                     self.dialog_answers.file_open.clear();
                     self.dialog_answers.file_save.clear();
-                    self.has_dialog_answers = self.dialog_answers.msgbox_handler.is_some();
+                    self.has_dialog_answers = self.dialog_answers.msgbox_handler.is_some()
+                        || self.dialog_answers.inputbox_handler.is_some();
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::AnswerVbaMsgBox { .. } => Err("No page message box is waiting".into()),
+                Request::AnswerVbaInputBox { .. } => Err("No page input box is waiting".into()),
                 Request::AnswerVbaPrint { .. } => Err("No VBA print request is waiting".into()),
+                Request::AnswerVbaAutoFit { .. } => Err("No VBA AutoFit request is waiting".into()),
                 Request::TakeMountWrites => {
                     let writes = self.browser_fs.take_mount_writes();
                     self.reported_mount_writes = 0;
@@ -1588,26 +1705,34 @@ impl Server {
                         _ => ("{F12}", Reply::F12Handled),
                     };
                     let files = self.browser_fs.file_session();
-                    let result = files.with(|| self.book.press_shortcut(&self.runtime, key));
+                    let (result, _) = self.dialog_answers.capture(|| {
+                        files.with(|| self.book.press_shortcut(&self.runtime, key))
+                    });
                     self.collect();
                     result.map(reply)
                 }
                 Request::VbaProcedures => self.book.vba_procedures().map(Reply::VbaProcedures),
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let started = crate::services::now_ms();
+                    let before = self.book.host().revision();
                     let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
                     let record = files.with(|| match request {
                         Request::ClickShape { sheet, id } => self.book.click_shape(sheet.id(), id, answers),
-                        Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers),
+                        Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers).map(Some),
                         _ => unreachable!(),
                     })?;
                     self.collect();
+                    let mut outcome = self.outcome(true, None, crate::services::now_ms() - started);
+                    outcome.committed = self.book.host().revision() != before;
+                    let Some(record) = record else {
+                        return Ok(Reply::Done { outcome, opened: None, saved: None });
+                    };
                     let current_directory = files.current_directory();
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
                         record,
-                        self.outcome(true, None, crate::services::now_ms() - started),
+                        outcome,
                         current_directory,
                         mount_writes,
                     )))
@@ -2192,6 +2317,12 @@ impl Server {
         self.has_dialog_answers = true;
     }
 
+    /// Presents input boxes through the native workbook channel while an invocation waits.
+    pub fn set_inputbox_handler(&mut self, handler: std::sync::Arc<calc_host_vba::InputBoxHandler>) {
+        self.dialog_answers.inputbox_handler = Some(handler);
+        self.has_dialog_answers = true;
+    }
+
     /// Supplies the page's dialog answers to a callback dispatched by the add-in host.
     pub fn addin_dialogs(&self) -> calc_host_vba::DialogAnswers {
         self.dialog_answers.clone()
@@ -2200,6 +2331,26 @@ impl Server {
     /// Ask this server's browser to present the worksheet while the print call waits.
     pub fn set_print_output(&mut self, output: impl Fn(PrintDocument, bool) -> Result<(), String> + 'static) {
         self.print_output = Some(std::rc::Rc::new(output));
+    }
+
+    /// Ask the attached page to measure projected cells while VBA waits for AutoFit.
+    pub fn set_autofit_measurement(
+        &mut self,
+        measure: impl Fn(bool, Vec<wire::Cell>) -> Result<Vec<(u32, u64)>, String> + 'static,
+    ) {
+        self.autofit_measurement = Some(std::rc::Rc::new(measure));
+    }
+
+    /// Prepare a session-scoped measurement provider for a serve command or add-in callback.
+    pub fn autofit_measurement(&self) -> Option<impl Fn(
+        &HostState, Axis, calc_host::value::SheetId, Vec<CellKey>,
+    ) -> Result<Vec<(u32, u64)>, String> + use<>> {
+        let measure = self.autofit_measurement.clone()?;
+        Some(move |host: &HostState, axis, sheet, keys| {
+            let metrics = Self::fit_metrics(host, sheet);
+            let cells = Self::fit_cells(host, sheet, &metrics, keys)?;
+            measure(axis == Axis::Rows, cells)
+        })
     }
 
     /// The formula policy for the open workbook at the level in force: Off denies its
@@ -2324,6 +2475,9 @@ impl Server {
     }
 
     fn install(&mut self, mut book: Workbook) {
+        if let Some(policy) = self.addin_return_policy {
+            self.macro_policy = policy;
+        }
         let fs_status = self.browser_fs.status();
         book.set_default_file_path(Some(fs_status.default_file_path));
         book.set_current_directory(Some(fs_status.current_directory));
@@ -2357,7 +2511,9 @@ impl Server {
         self.release_calculation_events(true);
         book.set_calculation_budget(self.calculation_budget);
         self.validation_pending = None;
-        self.runtime.detach_workbook(self.workbook);
+        if self.addin_return_policy.take().is_none() {
+            self.runtime.detach_workbook(self.workbook);
+        }
         self.addin_scope = None;
         self.workbook = self.runtime.adopt(book.shared_session());
         book.set_placement(calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook));
@@ -2659,29 +2815,42 @@ impl Server {
 
     fn fit_contents(&self, target: GridArea) -> Result<Reply, String> {
         let host = self.book.host();
-        let metrics = dna_calc_model::geometry::sheet_metrics(
-            host.sheet_geometry(target.sheet())
-                .as_ref()
-                .map(wire::geometry_of)
-                .as_ref(),
-        );
+        let sheet = target.sheet();
+        let metrics = Self::fit_metrics(&host, sheet);
         let keys = calc_host::autofit_cells(&host, target, |at| {
             metrics.width(at.column()) != 0. && metrics.height(at.row()) != 0.
         })?;
-        let projected = calc_host::project(&host, &calc_host::ProjectionRequest { cells: keys })
-            .map_err(|e| e.to_string())?;
-        let mut cells = Vec::new();
-        for p in projected.cells() {
-            let shown = self.book.shown(p);
-            if let Some(reason) = &shown.style.unsupported {
-                return Err(reason.clone());
-            }
-            cells.push(self.book.wire_cell(p, &shown));
-        }
+        let cells = Self::fit_cells(&host, sheet, &metrics, keys)?;
         Ok(Reply::FitContents {
             revision: host.revision().get(),
             cells,
         })
+    }
+
+    fn fit_metrics(host: &HostState, sheet: calc_host::value::SheetId) -> dna_calc_model::geometry::GridMetrics {
+        let geometry = host.sheet_geometry(sheet).as_ref().map(wire::geometry_of);
+        dna_calc_model::geometry::sheet_metrics(geometry.as_ref())
+    }
+
+    fn fit_cells(
+        host: &HostState,
+        sheet: calc_host::value::SheetId,
+        metrics: &dna_calc_model::geometry::GridMetrics,
+        keys: Vec<CellKey>,
+    ) -> Result<Vec<wire::Cell>, String> {
+        let projected = calc_host::project(host, &calc_host::ProjectionRequest { cells: keys })
+            .map_err(|e| e.to_string())?;
+        let formats = host.conditional_formats(sheet);
+        let palette = Workbook::read_palette(host);
+        let mut cells = Vec::new();
+        for p in projected.cells() {
+            let shown = Workbook::show_cell(host, p, &formats, palette.as_deref(), metrics.width(p.at().column()));
+            if let Some(reason) = shown.style.unsupported.as_ref() {
+                return Err(reason.to_owned());
+            }
+            cells.push(Workbook::project_wire_cell(host, p, &shown));
+        }
+        Ok(cells)
     }
 
     fn review(&self, at: CellKey) -> wire::Review {
@@ -3963,7 +4132,23 @@ impl Server {
                 to: area(to)?,
                 cut,
             },
-            Intent::Undo => SkinIntent::Undo,
+            Intent::Undo => {
+                let started = crate::services::now_ms();
+                let before = self.book.host().revision();
+                let files = self.browser_fs.file_session();
+                let answers = self.addin_dialogs();
+                let (result, _) = answers.capture(|| {
+                    files.with(|| self.book.run_custom_undo(&self.runtime))
+                });
+                if matches!(result, Ok(false)) {
+                    SkinIntent::Undo
+                } else {
+                    let elapsed = crate::services::now_ms() - started;
+                    let mut outcome = self.outcome(result.is_ok(), result.err(), elapsed);
+                    outcome.committed = self.book.host().revision() != before;
+                    return Ok(Reply::Done { outcome, opened: None, saved: None });
+                }
+            }
             Intent::Redo => SkinIntent::Redo,
             Intent::Recalculate => SkinIntent::Recalculate,
             Intent::Rebuild => SkinIntent::Rebuild,
@@ -4386,8 +4571,16 @@ impl Server {
             | Event::MountWritesPending { .. }
             | Event::WorkbookEventFailed { .. }
             | Event::VbaMsgBox(_)
+            | Event::VbaInputBox(_)
+            | Event::WorkbookPresented(_)
             | Event::VbaPrint(_)
+            | Event::VbaAutoFit(_)
             | Event::ShortcutsChanged(_)
+            | Event::CustomUndoChanged(_)
+            | Event::CaptionChanged(_)
+            | Event::ReferenceStyleChanged { .. }
+            | Event::MousePointerChanged(_)
+            | Event::FocusCellChanged(_)
             | Event::VbaStopped { .. } => true,
         });
     }
@@ -4712,6 +4905,31 @@ impl Server {
             self.shortcut_generation = self.runtime.shortcut_generation();
             self.events.push(Event::ShortcutsChanged(self.runtime.shortcuts()));
         }
+        let caption = self.runtime.custom_caption();
+        if self.caption != caption {
+            self.caption = caption.clone();
+            self.events.push(Event::CaptionChanged(caption));
+        }
+        let r1c1 = self.runtime.r1c1_references();
+        if self.r1c1_references != r1c1 {
+            self.r1c1_references = r1c1;
+            self.events.push(Event::ReferenceStyleChanged { r1c1 });
+        }
+        let pointer = self.runtime.mouse_pointer();
+        if self.mouse_pointer != pointer {
+            self.mouse_pointer = pointer;
+            self.events.push(Event::MousePointerChanged(pointer as i32));
+        }
+        let focus_cell = self.runtime.focus_cell();
+        if self.focus_cell != focus_cell {
+            self.focus_cell = focus_cell;
+            self.events.push(Event::FocusCellChanged(focus_cell));
+        }
+        let custom_undo_label = self.registered_undo_label();
+        if custom_undo_label != self.custom_undo_label {
+            self.custom_undo_label = custom_undo_label.clone();
+            self.events.push(Event::CustomUndoChanged(custom_undo_label));
+        }
         let written = self.book.take_macro_output_files();
         if !written.is_empty() {
             let count = written.len() as u64;
@@ -4730,6 +4948,7 @@ impl Server {
         for (index, failure) in failures.failures.into_iter().enumerate() {
             let event = match failure.event {
                 calc_host::WorkbookEvent::Open => "Workbook_Open",
+                calc_host::WorkbookEvent::ScheduledMacro => "Application.OnTime",
                 calc_host::WorkbookEvent::AfterCalculate => "AfterCalculate",
                 calc_host::WorkbookEvent::WorksheetChange { .. } => "Worksheet_Change",
                 calc_host::WorkbookEvent::WorksheetCalculate { .. } => "Worksheet_Calculate",
@@ -4743,6 +4962,8 @@ impl Server {
                     calc_host::DocumentEvent::NewSheet { .. } => "Workbook_NewSheet",
                     calc_host::DocumentEvent::SheetDeactivate { .. } => "Workbook_SheetDeactivate",
                     calc_host::DocumentEvent::SheetActivate { .. } => "Workbook_SheetActivate",
+                    calc_host::DocumentEvent::WindowActivation { active: true, .. } => "Workbook_WindowActivate",
+                    calc_host::DocumentEvent::WindowActivation { active: false, .. } => "Workbook_WindowDeactivate",
                 },
             };
             self.events.push(Event::WorkbookEventFailed {
@@ -5552,13 +5773,7 @@ impl Server {
                 let place = Self::drawing_place(host, sheet, &c.anchor, None)?;
                 let (mut link, mut position) = (v.link, 0);
                 let checked = match c.kind.as_str() {
-                    "CheckBox" => match v.linked.as_ref().map(|x| x.core_ref()) {
-                        Some(calc_value::CoreRef::Logical(true)) => "Checked".to_owned(),
-                        Some(calc_value::CoreRef::Logical(false)) => "Unchecked".to_owned(),
-                        Some(calc_value::CoreRef::Error(_)) => "Mixed".to_owned(),
-                        Some(calc_value::CoreRef::Number(n)) => if n != 0.0 { "Checked" } else { "Unchecked" }.to_owned(),
-                        _ => c.checked.clone().unwrap_or_else(|| "Unchecked".into()),
-                    },
+                    "CheckBox" => v.checkbox_state().to_owned(),
                     "Radio" => {
                         let (members, group_link, group_value) = group(c.id);
                         position = members.iter().position(|r| r.control.id == c.id).map_or(1, |p| p + 1);
@@ -7691,14 +7906,73 @@ mod tile_tests {
                 | Event::WorkbookEventFailed { .. }
                 | Event::VbaStopped { .. }
                 | Event::ShortcutsChanged(_)
+                | Event::CustomUndoChanged(_)
+                | Event::CaptionChanged(_)
+                | Event::ReferenceStyleChanged { .. }
+                | Event::MousePointerChanged(_)
+                | Event::FocusCellChanged(_)
                 | Event::VbaMsgBox(_)
-                | Event::VbaPrint(_) => {
+                | Event::VbaInputBox(_)
+                | Event::WorkbookPresented(_)
+                | Event::VbaPrint(_)
+                | Event::VbaAutoFit(_) => {
                     unreachable!("projection helper removes owner controls")
                 }
             }
         }
         barrier.expect("the completion barrier")
     }
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn large_sheet_geometry_commits_with_its_tiles() {
+        let mut server = Server::new();
+        let sheet = server.book().sheets()[0].id;
+        let wire_sheet = Sheet::of(sheet);
+        enter(&mut server, "Visible with custom row sizes");
+        subscribe(&mut server, 11);
+        let mut mirror = ViewMirror::default();
+        let first = receive(&mut mirror, projection_events(&mut server));
+        let old = mirror.geometry(sheet).unwrap().clone();
+        server.handle(Request::TileAck(first), None).reply.unwrap();
+
+        let edits = (1..=5_000)
+            .map(|row| {
+                let height = if row % 2 == 0 { 19.0 } else { 21.0 };
+                let format = calc_host::AxisFormat::new(Some(height), false, false).unwrap();
+                let edit = calc_host::AxisFormatEdit::new(sheet, calc_host::Axis::Rows, row, format).unwrap();
+                calc_host::CellEdit::AxisFormat(edit)
+            })
+            .collect();
+        let result = server.book_mut().dispatch(SkinIntent::Edit { edits });
+        assert!(result.accepted(), "{result:?}");
+        let expected = server.geometry(wire_sheet).rows;
+        assert_eq!(expected.len(), 5_000);
+        server.collect();
+        let events = projection_events(&mut server);
+        assert!(!events.iter().any(|e| matches!(e, Event::ProjectionFailed { .. })), "{events:?}");
+        let mut geometry_fragments = 0;
+        for event in events {
+            match event {
+                Event::TileAdmission(stamp) => { mirror.admit(stamp).unwrap(); }
+                Event::Tiles(batch) => {
+                    geometry_fragments += usize::from(!batch.geometry.is_empty());
+                    let bytes = wire::encode_tiles(&batch).unwrap();
+                    assert!(bytes.len() <= wire::MAX_TILE_BYTES);
+                    mirror.stage(&wire::decode_tiles(&bytes).unwrap()).unwrap();
+                    assert_eq!(mirror.geometry(sheet), Some(&old));
+                }
+                Event::TileCompletion(barrier) => {
+                    assert_eq!(mirror.complete(barrier), Ok(TileApply::Applied(barrier)));
+                }
+                other => panic!("Unexpected publication event {other:?}"),
+            }
+        }
+        assert!(geometry_fragments > 1);
+        assert_eq!(mirror.geometry(sheet).unwrap().rows, expected);
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        assert_eq!(mirror.cell(at).unwrap().text, "Visible with custom row sizes");
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fragmented_spills_shrink_atomically_through_the_application_codec() {

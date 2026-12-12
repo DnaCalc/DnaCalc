@@ -1,0 +1,218 @@
+gen 1
+# Designed batches, sixth set (lane fzb1, dc-gp8ef, 2026-12-11): exhaustive small grids and
+# numbers as a person types them, for the functions the first five sets do not reach: integer
+# conversions and bit operations, inverse trigonometry, ROMAN and BASE, GCD and LCM, text
+# lengths and positions, the short depreciation and rate functions, TIME and ISOWEEKNUM.
+
+batch roman/every-number
+  claim  exhaustive: every whole number 0..3999 and the halves 0.5..10.5, the five forms and TRUE/FALSE
+  call   ROMAN(n, f)
+  n    = cat(ints 0..3999, dec 0.5..10.5 step 1, list -1 4000)
+  f    = list 0 1 2 3 4 TRUE FALSE
+  space  n * f
+
+batch base/radix-grid
+  claim  exhaustive: 0..1100 in every radix 2..36, minimum lengths 0..12
+  call   BASE(n, r, l)
+  n    = ints 0..1100
+  r    = ints 2..36
+  l    = list 0 1 3 8 12
+  space  n * r * l
+
+batch base/powers
+  claim  exhaustive: 2^k and its two neighbours for k 0..53 in every radix, as Excel limits n below 2^53
+  call   BASE(n, r)
+  k    = ints 0..53
+  d    = list -1 0 1
+  n    = max(pow2(k) + d, 0)
+  r    = ints 2..36
+  space  k * d * r
+
+batch gcd-lcm/pairs
+  claim  exhaustive: every pair 0..150, with the typed halves that truncate
+  call   GCD(a, b)
+  call   LCM(a, b)
+  a    = cat(ints 0..150, list 2.5 7.9 1e10)
+  b    = ints 0..150
+  space  a * b
+
+batch dec2x/edges
+  claim  exhaustive: around the signed limits of DEC2BIN (+-512), DEC2OCT (+-2^29) and DEC2HEX (+-2^39) and 0..600, places blank-like 0..12
+  call   DEC2BIN(n, p)
+  call   DEC2OCT(n, p)
+  call   DEC2HEX(n, p)
+  c    = list 0 512 -512 536870912 -536870912 549755813888 -549755813888
+  d    = ints -3..600
+  n    = c + d
+  p    = list 1 2 3 8 10 12
+  space  c * d * p
+
+batch bits/small-and-edges
+  claim  exhaustive: every pair 0..80, and 2^48 - 1 and its neighbours against 0..80
+  call   BITAND(a, b)
+  call   BITOR(a, b)
+  call   BITXOR(a, b)
+  a    = cat(ints 0..80, list 281474976710655 281474976710654 281474976710656 140737488355328 1.5)
+  b    = ints 0..80
+  space  a * b
+
+batch bits/shifts
+  claim  exhaustive: shifts -60..60 of 0..40 and of 2^48 - 1, 2^47, 2^40 and 3
+  call   BITLSHIFT(n, s)
+  call   BITRSHIFT(n, s)
+  n    = cat(ints 0..40, list 281474976710655 140737488355328 1099511627776 3)
+  s    = ints -60..60
+  space  n * s
+
+batch inverse-trig/typed
+  claim  exhaustive: x -1.0000..1.0000 step 0.0001 as typed
+  call   ACOS(x)
+  call   ASIN(x)
+  call   ATANH(x)
+  call   FISHER(x)
+  x    = dec -1.0000..1.0000 step 0.0001
+  space  x
+
+batch inverse-trig/typed-wide
+  claim  exhaustive: x -100.00..100.00 step 0.01 as typed
+  call   ATAN(x)
+  call   ASINH(x)
+  call   ACOSH(x)
+  call   ACOT(x)
+  call   FISHERINV(x)
+  x    = dec -100.00..100.00 step 0.01
+  space  x
+
+batch atan2/dyadic-grid
+  claim  exhaustive: every pair of multiples of 1/16 in -4..4, both orders and the axes
+  call   ATAN2(x, y)
+  i    = ints -64..64
+  j    = ints -64..64
+  x    = i / 16
+  y    = j / 16
+  space  i * j
+
+batch degrees-radians/typed
+  claim  exhaustive: -720.0..720.0 step 0.1 as typed
+  call   RADIANS(x)
+  call   DEGREES(x)
+  x    = dec -720.0..720.0 step 0.1
+  space  x
+
+batch mid/positions
+  claim  exhaustive: start -1..12 and length -1..12 over texts of length 0, 1, 5 and 10 with a surrogate pair
+  call   MID(t, s, l)
+  t    = list "" "a" "abcde" "0123456789" "a😀b" "éx"
+  s    = ints -1..12
+  l    = ints -1..12
+  space  t * s * l
+
+batch left-right/lengths
+  claim  exhaustive: n -1..12 and typed halves over the same texts
+  call   LEFT(t, n)
+  call   RIGHT(t, n)
+  t    = list "" "a" "abcde" "0123456789" "a😀b" "éx"
+  n    = cat(ints -1..12, dec 0.5..5.5 step 1)
+  space  t * n
+
+batch find/starts
+  claim  exhaustive: every start -1..12 for needles empty, one character, two characters and absent
+  call   FIND(f, t, s)
+  call   SEARCH(f, t, s)
+  f    = list "" "a" "A" "ab" "?" "*" "~*" "z" "😀"
+  t    = list "" "a" "abAB?*ab" "0123456789" "a😀b"
+  s    = ints -1..12
+  space  f * t * s
+
+batch rept/length-limit
+  claim  exhaustive: counts around the 32,767-character result limit for texts of 1, 2 and 3 characters
+  call   REPT(t, n)
+  t    = list "a" "ab" "abc" ""
+  c    = list 0 10922 16383 32767
+  d    = ints -3..3
+  n    = max(c + d, 0)
+  space  t * c * d
+
+batch char-unichar/codes
+  claim  exhaustive: CHAR 0..256 and typed halves; UNICHAR around 0, 0xD800, 0xDFFF, 0xFFFE, 0x10FFFF and 1..300
+  call   CHAR(n)
+  call   UNICHAR(n)
+  call   UNICODE(n)
+  n    = cat(ints 0..300, dec 0.5..10.5 step 1, list 55295 55296 56319 56320 57343 57344 65533 65534 65535 65536 1114111 1114112)
+  space  n
+
+batch time/typed
+  claim  exhaustive: hours -1..25, minutes -61..121 step 4, seconds -61..121 step 6, all whole
+  call   TIME(h, m, s)
+  h    = ints -1..25
+  m    = ints -61..121 step 4
+  s    = ints -61..121 step 6
+  space  h * m * s
+
+batch isoweeknum/every-day
+  claim  exhaustive: every day from 1900-01-01 to 2100-12-31
+  call   ISOWEEKNUM(d)
+  call   WEEKNUM(d, 21)
+  d    = ints 1..73415
+  space  d
+
+batch depreciation/db-typed
+  claim  exhaustive: typed costs and salvages, lives 1..12, every period 1..13, months 1, 6 and 12
+  call   DB(c, sv, l, p, m)
+  c    = list 1000 2500.5 10000
+  sv   = list 0 100 999.99
+  l    = ints 1..12
+  p    = ints 1..13
+  m    = list 1 6 12
+  space  c * sv * l * p * m
+
+batch depreciation/ddb-typed
+  claim  exhaustive: the same costs, salvages, lives and periods, factors 1, 1.5, 2 and 3
+  call   DDB(c, sv, l, p, f)
+  c    = list 1000 2500.5 10000
+  sv   = list 0 100 999.99
+  l    = ints 1..12
+  p    = ints 1..13
+  f    = list 1 1.5 2 3
+  space  c * sv * l * p * f
+
+batch depreciation/syd
+  claim  exhaustive: SYD over typed costs and salvages, lives 1..40 and every period 1..41
+  call   SYD(c, sv, l, p)
+  c    = list 1000 2500.5 10000 0.03
+  sv   = list 0 100 999.99
+  l    = ints 1..40
+  p    = ints 1..41
+  space  c * sv * l * p
+
+batch depreciation/sln
+  claim  exhaustive: SLN over typed costs and salvages and lives 0..400 step 0.25
+  call   SLN(c, sv, l)
+  c    = list 1000 2500.5 10000 0.03
+  sv   = list 0 100 999.99
+  l    = dec 0.00..400.00 step 0.25
+  space  c * sv * l
+
+batch rates/effect-nominal
+  claim  exhaustive: typed rates 0.0001..1.0000 step 0.0001 and periods 1..12, 52 and 365
+  call   EFFECT(r, n)
+  call   NOMINAL(r, n)
+  r    = dec 0.0001..1.0000 step 0.0001
+  n    = cat(ints 1..12, list 52 365)
+  space  r * n
+
+batch dollar-de-fr/typed
+  claim  exhaustive: typed prices 0.00..10.00 step 0.01 and every fraction 1..33
+  call   DOLLARDE(x, f)
+  call   DOLLARFR(x, f)
+  x    = dec 0.00..10.00 step 0.01
+  f    = ints 1..33
+  space  x * f
+
+batch pduration-rri/typed
+  claim  exhaustive: typed rates 0.001..0.300 step 0.001 and the three value ratios
+  call   PDURATION(r, pv, fv)
+  r    = dec 0.001..0.300 step 0.001
+  pv   = list 100 1000 2500.5
+  fv   = list 200 1500 2500.5 99.99
+  space  r * pv * fv

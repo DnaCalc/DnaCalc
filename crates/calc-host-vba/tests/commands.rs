@@ -1094,8 +1094,7 @@ fn dc_711ye__name_local_compiles_and_me_in_a_standard_module_does_not() {
 }
 
 /// (name, in a worksheet module, statement).
-const HOST_MEMBERS: [(&str, bool, &str); 3] = [
-    ("Cb", false, "Application.CommandBars(\"Cell\").Enabled = True"),
+const HOST_MEMBERS: [(&str, bool, &str); 2] = [
     ("Prn", true, "PrintOut"),
     ("Shp", true, "Shapes(\"x\").Delete"),
 ];
@@ -1133,13 +1132,34 @@ fn host_members_compile_and_refuse_when_run(cases: &[(&str, bool, &str)]) {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// dc-711ye cause 2: a project that mentions CommandBars, or PrintOut or Shapes bare in a worksheet
-/// module (the sheet's own members), compiles; running one that acts on them fails with a run-time
-/// error, not a compile refusal.
+/// dc-711ye cause 2: bare PrintOut and Shapes in a worksheet module compile and raise runtime errors.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_711ye__unmodelled_host_members_compile_and_refuse_when_run() {
     host_members_compile_and_refuse_when_run(&HOST_MEMBERS);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_cell_command_bar_preserves_enabled_changes_from_vba() {
+    let source = r#"
+Public Function DisableCellBar() As Boolean
+    Application.CommandBars("Cell").Enabled = False
+    DisableCellBar = Application.CommandBars("Cell").Enabled
+End Function
+Public Function EnableCellBar() As Boolean
+    Application.CommandBars("Cell").Enabled = True
+    EnableCellBar = Application.CommandBars("Cell").Enabled
+End Function
+"#;
+    for backend in backends() {
+        let (mut session, owner) =
+            try_project_sources(source, "", calc_macro_security::VbaPolicy::Guarded, backend).unwrap();
+        for (entry, enabled) in [("Module1.DisableCellBar", false), ("Module1.EnableCellBar", true)] {
+            let run = owner.run_procedure(&mut session, entry, &[]);
+            assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Bool(enabled)), "{backend:?}: {run:?}");
+        }
+    }
 }
 
 /// Native-only: waits for the Windows descriptor regeneration (Dialogs, Toolbars; RUN-ON-WINDOWS.txt, dc-711ye).

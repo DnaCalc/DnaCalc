@@ -1,0 +1,156 @@
+//! Classic's copy and paste with other programs (dc-drsgm), against the real workbook service:
+//! Copy and Cut put the cells' shown text on the system clipboard, Ctrl+V is left to the browser's
+//! paste event, the workbook's own text pastes its cells, and other text is entered as typed.
+#![cfg(not(target_arch = "wasm32"))]
+
+use calc_skin::SourceRef;
+use calc_skin::grid::Area;
+use dna_kit::Focus;
+use dna_kit::system_clipboard::{self, Bridge};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+mod page;
+use page::Page;
+
+/// The system clipboard as the page sees it through its bridge.
+fn clipboard(page: &Page) -> Rc<RefCell<Option<String>>> {
+    let held = Rc::new(RefCell::new(None));
+    let write = held.clone();
+    system_clipboard::attach(page.session, Bridge {
+        write: Rc::new(move |text, done| {
+            *write.borrow_mut() = Some(text);
+            done(true);
+        }),
+        read: None,
+    });
+    held
+}
+
+fn enter(page: &Page, row: u32, column: u32, text: &str) {
+    let at = page.at(row, column);
+    page.session.select_cell(at);
+    page.settle();
+    page.session.begin_edit(at, Some(text.into()));
+    page.session.commit_edit();
+    page.settle();
+}
+
+fn select(page: &Page, first: (u32, u32), last: (u32, u32)) {
+    let area = Area(page.at(first.0, first.1), page.at(last.0, last.1));
+    let mut selection = page.session.selection().expect("a selection");
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![area] };
+    selection.active = Some(area.0);
+    page.session.select(selection);
+    page.settle();
+}
+
+/// Ctrl+V on the worksheet, then the paste event the browser raises with the clipboard's text.
+fn paste(page: &Page, text: &str) {
+    assert!(!page.press("Ctrl+V", Focus::Stage), "Ctrl+V is left to the browser's paste event");
+    assert!(system_clipboard::paste_deferred(page.session));
+    assert!(system_clipboard::paste_event(page.session, text.into()), "the worksheet takes the paste");
+    page.settle();
+}
+
+fn selected(page: &Page) -> Vec<Area> {
+    match page.session.selection().expect("a selection").target {
+        SourceRef::Cells { areas, .. } => areas,
+        other => panic!("not cells: {other:?}"),
+    }
+}
+
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
+fn copy_puts_shown_text_on_the_system_clipboard_and_its_paste_keeps_the_formulas() {
+    let page = Page::open();
+    let held = clipboard(&page);
+    enter(&page, 2, 2, "1234.5");
+    enter(&page, 3, 2, "=B2*2");
+    select(&page, (2, 2), (3, 2));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    assert_eq!(held.borrow().as_deref(), Some("1234.5\r\n2469\r\n"), "Excel's text of the copied cells");
+
+    select(&page, (5, 4), (5, 4));
+    let text = held.borrow().clone().unwrap();
+    paste(&page, &text);
+    assert_eq!(page.shown(page.at(5, 4)), "1234.5");
+    assert_eq!(page.shown(page.at(6, 4)), "2469");
+    // The copied cells, not their text: D6 holds =D5*2.
+    enter(&page, 5, 4, "10");
+    assert_eq!(page.shown(page.at(6, 4)), "20");
+    // Line ends may come back from the clipboard otherwise; still the workbook's own text.
+    select(&page, (5, 6), (5, 6));
+    paste(&page, "1234.5\n2469");
+    enter(&page, 5, 6, "3");
+    assert_eq!(page.shown(page.at(6, 6)), "6");
+}
+
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
+fn text_from_another_program_is_entered_as_typed_in_one_edit() {
+    let page = Page::open();
+    let _held = clipboard(&page);
+    enter(&page, 3, 3, "old");
+    enter(&page, 1, 1, "7");
+    // A copy in the workbook, then another program's text on the clipboard.
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    select(&page, (2, 2), (2, 2));
+    paste(&page, "12\t=B2*2\r\nhello\t\r\n");
+    assert_eq!(page.shown(page.at(2, 2)), "12");
+    assert_eq!(page.shown(page.at(2, 3)), "24", "a field that starts with = is a formula");
+    assert_eq!(page.shown(page.at(3, 2)), "hello");
+    assert_eq!(page.shown(page.at(3, 3)), "", "an empty field empties its cell");
+    assert_eq!(selected(&page), vec![Area(page.at(2, 2), page.at(3, 3))], "the pasted cells are selected");
+    // The workbook's copy ended when another program took the clipboard.
+    assert_eq!(dna_kit::paste_special::clipboard_outline(page.session), None);
+
+    page.session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 2)), "");
+    assert_eq!(page.shown(page.at(2, 3)), "");
+    assert_eq!(page.shown(page.at(3, 3)), "old", "one Undo takes the whole paste back");
+}
+
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
+fn a_copied_column_holds_its_used_rows_and_cut_cells_move_on_paste() {
+    let page = Page::open();
+    let held = clipboard(&page);
+    enter(&page, 1, 1, "1");
+    enter(&page, 2, 1, "two");
+    enter(&page, 4, 2, "=A1+1");
+    select(&page, (1, 1), (1_048_576, 1));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    assert_eq!(held.borrow().as_deref(), Some("1\r\ntwo\r\n\r\n\r\n"), "rows down to the last used row");
+
+    select(&page, (4, 2), (4, 2));
+    assert!(page.press("Ctrl+X", Focus::Stage));
+    assert_eq!(held.borrow().as_deref(), Some("2\r\n"));
+    select(&page, (6, 5), (6, 5));
+    paste(&page, "2\r\n");
+    assert_eq!(page.shown(page.at(6, 5)), "2");
+    assert_eq!(page.shown(page.at(4, 2)), "", "cut cells move");
+}
+
+/// Native-only: links the workbook service and drives the page core through its packets.
+#[test]
+fn without_a_bridge_or_a_waiting_ctrl_v_paste_stays_inside_the_workbook() {
+    let page = Page::open();
+    enter(&page, 1, 1, "5");
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    select(&page, (2, 1), (2, 1));
+    assert!(page.press("Ctrl+V", Focus::Stage), "no bridge: Ctrl+V runs Paste");
+    assert_eq!(page.shown(page.at(2, 1)), "5");
+    // A paste event no Ctrl+V of the worksheet waits for belongs to a text field.
+    let _held = clipboard(&page);
+    assert!(!system_clipboard::paste_event(page.session, "x".into()));
+    // A Ctrl+V whose paste event never came still pastes the workbook's copy.
+    select(&page, (3, 1), (3, 1));
+    assert!(!page.press("Ctrl+V", Focus::Stage));
+    assert!(system_clipboard::paste_event_missed(page.session));
+    page.settle();
+    assert_eq!(page.shown(page.at(3, 1)), "5");
+}

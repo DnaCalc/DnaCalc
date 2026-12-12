@@ -729,6 +729,43 @@ fn a_project_that_lists_msforms_compiles_against_its_types_and_constants() {
     }
 }
 
+// The upstream CalcVBA catalogue provides these declarations. A hosted workbook must be
+// able to bind them without access to a live Windows VBE.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_workbook_can_compile_a_vbide_event_variable() {
+    let references = ProjectReferences::of_source_libraries(&[(
+        "VBIDE".into(),
+        Some("{0002E157-0000-0000-C000-000000000046}".into()),
+    )]);
+    for backend in backends() {
+        let workbook = load_file_project_with(
+            &[
+                module(
+                    "EditorListener",
+                    ModuleKind::Class,
+                    "Option Explicit\nPrivate WithEvents Clicks As VBIDE.CommandBarEvents\n",
+                ),
+                module(
+                    "ReadMetadata",
+                    ModuleKind::Standard,
+                    "Option Explicit\nPublic Function ReadKind() As Long\n ReadKind = vbext_ct_ClassModule\nEnd Function\n",
+                ),
+            ],
+            &references,
+            1_000,
+            Some(backend),
+            DocumentEvents::Workbook,
+        )
+        .unwrap_or_else(|error| panic!("{backend:?}: {error}"));
+        assert_eq!(
+            workbook.functions().call("ReadKind", &[]).unwrap().as_number(),
+            Some(2.0),
+            "{backend:?}",
+        );
+    }
+}
+
 // A UserForm module compiles as a class with a default instance named after it, and answers the
 // members of MSForms.UserForm (Show, Hide, Caption) and the form events (dc-1jia7). Before, a
 // project with a form failed at compile on `UserForm1.Show` ("expected variable or procedure,

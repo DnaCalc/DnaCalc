@@ -597,12 +597,12 @@ impl WorkbookAutomation {
 }
 
 impl WorkbookAutomation {
-    /// Names.Add(Name, RefersTo): a workbook-level name, redefining the name when it exists, as Excel does.
+    /// Define or redefine a name using one invariant A1 or R1C1 formula argument.
     fn names_add(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 11 {
             return Err(geometry::bad_count());
         }
-        // Visible, MacroType, ShortcutKey, Category, the Local forms and the R1C1 forms are not modelled.
+        // The metadata options and localized formula arguments have their own semantics.
         for (index, what) in [
             (2, "Visible"),
             (3, "MacroType"),
@@ -611,7 +611,6 @@ impl WorkbookAutomation {
             (6, "NameLocal"),
             (7, "RefersToLocal"),
             (8, "CategoryLocal"),
-            (9, "RefersToR1C1"),
             (10, "RefersToR1C1Local"),
         ] {
             let missing = call.arg(index).is_missing();
@@ -629,12 +628,17 @@ impl WorkbookAutomation {
             Some(at) => (Some(name[..at].to_owned()), name[at + 1..].to_owned()),
             None => (None, name),
         };
+        let r1c1 = !call.arg(9).is_missing();
+        if r1c1 && !call.arg(1).is_missing() {
+            return Err(AutoError::not_modelled("Names.Add with multiple formula arguments", OWNER));
+        }
+        let formula_argument = if r1c1 { (9, "RefersToR1C1") } else { (1, "RefersTo") };
         let formula = call
-            .arg(1)
+            .arg(formula_argument.0)
             .as_text()
             .filter(|text| text.starts_with('='))
             .ok_or_else(|| {
-                AutoError::not_modelled("Names.Add RefersTo other than formula text", OWNER)
+                AutoError::not_modelled(format!("Names.Add {} other than formula text", formula_argument.1), OWNER)
             })?;
         let mut result = Ok(AutoValue::Empty);
         let reply = self.with_write(|session| {
@@ -679,6 +683,19 @@ impl WorkbookAutomation {
                     calc_doc_model::NameScope::Sheet(sheet)
                 }
             };
+            let formula = if r1c1 {
+                let model = session.host().model();
+                let sheet = match scope {
+                    calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                    calc_doc_model::NameScope::Workbook => Self::session_active_sheet(session),
+                }
+                .ok_or_else(|| AutoError::not_modelled("Names.Add RefersToR1C1 without a worksheet", OWNER))?;
+                let body = formula.strip_prefix('=').expect("Names.Add requires a formula");
+                calc_engine::convert_defined_name_r1c1(model, body, sheet)
+                    .ok_or_else(|| AutoError::not_modelled("Names.Add RefersToR1C1 formula syntax or reference", OWNER))?
+            } else {
+                formula.clone()
+            };
             let existing = session
                 .host()
                 .model()
@@ -706,7 +723,7 @@ impl WorkbookAutomation {
                     version: existing.as_ref().map(|(_, version, _)| *version),
                     scope,
                     name: name.clone(),
-                    formula: Some(formula.clone()),
+                    formula: Some(formula),
                 })),
             );
             if let Some(error) = receipt.error {

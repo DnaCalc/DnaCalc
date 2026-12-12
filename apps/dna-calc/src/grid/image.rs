@@ -7,7 +7,6 @@ use super::{
 use crate::style::css;
 use crate::{controller::Controller, wire};
 use leptos::prelude::*;
-use std::{cell::Cell, rc::Rc};
 
 /// Draw pictures above either grid painter. Ignore replies after the view has gone.
 pub(super) fn cells(
@@ -24,18 +23,11 @@ pub(super) fn cells(
             rect.x, rect.y, rect.w, rect.h, panes.anchor_clip_style(cell, metrics, viewport)
         );
         let image = RwSignal::new(None::<(String, wire::CellImage)>);
-        let alive = Rc::new(Cell::new(true));
-        let callback_alive = alive.clone();
-        let held = StoredValue::new_local(alive);
-        controller.call(wire::Request::CellImage { at: wire::Key::of(cell.shown.at) }, None, move |reply, bytes| {
+        controller.request_picture(wire::Request::CellImage { at: wire::Key::of(cell.shown.at) }, Box::new(move |reply, bytes| {
             let (Ok(wire::Reply::CellImage(Some(info))), Some(bytes)) = (reply, bytes) else { return };
-            if !callback_alive.get() { return; }
             let src = data_url(&info.content_type, &bytes);
             image.set(Some((src, info)));
-        });
-        on_cleanup(move || {
-            held.with_value(|alive| alive.set(false));
-        });
+        }));
         let scale = plan.scale;
         view! {
             <div data-dnacalc="cell-image" data-cell=cell.address.clone() use:css=style>
@@ -76,16 +68,10 @@ pub(super) fn shape_picture(
     flip: [bool; 2],
 ) -> impl IntoView + use<> {
     let src = RwSignal::new(None::<String>);
-    let alive = Rc::new(Cell::new(true));
-    let callback_alive = alive.clone();
-    let held = StoredValue::new_local(alive);
-    controller.call(wire::Request::ShapePicture { sheet, id }, None, move |reply, bytes| {
+    controller.request_picture(wire::Request::ShapePicture { sheet, id }, Box::new(move |reply, bytes| {
         let (Ok(wire::Reply::ShapePicture(Some(content_type))), Some(bytes)) = (reply, bytes) else { return };
-        if callback_alive.get() {
-            src.set(Some(data_url(&content_type, &bytes)));
-        }
-    });
-    on_cleanup(move || held.with_value(|alive| alive.set(false)));
+        src.set(Some(data_url(&content_type, &bytes)));
+    }));
     let style = wire::drawn_shapes::crop_style(crop);
     // A flipped picture is its box mirrored with the cropped image in it (a flip turns after the crop).
     let frame = format!("position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden;{}", wire::drawn_shapes::flip_style(flip));

@@ -23,6 +23,7 @@ impl GridController {
     pub(crate) fn new(core: Controller) -> Self {
         // A save from any skin includes the workbook windows remembered by the grid.
         core.sheet_windows.set_value(Some(Self::sheet_windows));
+        core.fit_measurement.set_value(Some(crate::grid::autofit::measure));
         let model = core.model;
         Self {
             core,
@@ -405,74 +406,14 @@ impl GridController {
         );
     }
 
-    pub fn table_view(&self) -> Option<wire::TableView> {
-        let at = self.active_key()?;
-        self.grid_geometry.with(|all| {
-            all.get(&at.sheet()).and_then(|g| {
-                g.tables
-                    .iter()
-                    .find(|t| t.area.area().is_some_and(|a| a.contains(at)))
-                    .cloned()
-            })
-        })
-    }
     pub fn filter_view(&self) -> Option<wire::FilterView> {
-        if let Some(table) = self.table_view() {
-            return table.filter;
-        }
-        let sheet = self.sheet.get()?;
-        self.grid_geometry
-            .with(|all| all.get(&sheet).and_then(|g| g.auto_filter.clone()))
-    }
-    pub fn filter_command(&self, change: wire::FilterChange) {
-        self.filter_command_revision(change, None);
-    }
-    fn filter_command_revision(&self, change: wire::FilterChange, expected: Option<u64>) {
-        let controller = *self;
-        let generation = self.generation.get_untracked();
-        let target = self.sheet.get_untracked();
-        let table = self.table_view().map(|t| t.part);
-        self.after_input(move || {
-            if controller.generation.get_untracked() != generation
-                || controller.sheet.get_untracked() != target
-                || controller.table_view().map(|t| t.part) != table
-            {
-                controller.say("The filter target changed; reopen it", true);
-                return;
+        let at = self.active_key()?;
+        self.with_active_geometry(at, |geometry| {
+            match Controller::table_containing(geometry, at) {
+                Some(table) => table.filter.clone(),
+                None => geometry.auto_filter.clone(),
             }
-            if controller.editing.get_untracked().is_some() {
-                controller.say("Finish the entry before filtering", true);
-                return;
-            }
-            let Some(sheet) = controller.sheet.get_untracked() else {
-                return;
-            };
-            let revision = controller.summary.get_untracked().revision;
-            if expected.is_some_and(|r| r != revision) {
-                controller.say(
-                    "The filter draft is out of date; load its values again",
-                    true,
-                );
-                return;
-            }
-            controller.dispatch(
-                WorkbookCommand::AutoFilter {
-                    sheet: Target::Sheet(sheet),
-                    revision,
-                    table,
-                    change,
-                },
-                move |outcome| {
-                    if outcome.accepted {
-                        controller.model.update(|m| {
-                            m.runtime.tools.filter.loaded = false;
-                            m.runtime.tools.filter.epoch += 1;
-                        });
-                        controller.say("AutoFilter updated", false);
-                    }
-                },
-            );
-        });
+        })?
     }
     pub fn enable_filter(&self) {
         let areas = self.areas.get_untracked();
@@ -1140,6 +1081,111 @@ impl GridController {
                 controller.structural_choice.set(None);
                 controller.focus_active_skin();
             }
+        });
+    }
+}
+
+impl Controller {
+    pub(crate) fn sort_table_column(&self, descending: bool) {
+        let controller = *self;
+        let Some(part) = self.table_view().map(|table| table.part) else {
+            return;
+        };
+        let generation = self.generation.get_untracked();
+        let column = self.active.get_untracked().1;
+        self.after_input(move || {
+            if controller.generation.get_untracked() != generation
+                || controller.editing.get_untracked().is_some()
+            {
+                return;
+            }
+            let Some(current) = controller.table_view().filter(|table| table.part == part) else {
+                return;
+            };
+            let Some(area) = current.area.area() else {
+                return;
+            };
+            let top = area.first().row() + u32::from(current.headers);
+            let bottom = area.last().row() - u32::from(current.totals);
+            if top > bottom {
+                return;
+            }
+            let body = GridArea::new(
+                CellKey::new(area.sheet(), top, area.first().column()).unwrap(),
+                CellKey::new(area.sheet(), bottom, area.last().column()).unwrap(),
+            )
+            .unwrap();
+            controller.dispatch(
+                WorkbookCommand::SortRows {
+                    area: area_target(body),
+                    keys: vec![(column, descending)],
+                    header: false,
+                    revision: controller.summary.get_untracked().revision,
+                },
+                |_| {},
+            );
+        });
+    }
+
+    pub(crate) fn toggle_table_filter(&self) {
+        let Some(table) = self.table_view() else {
+            return;
+        };
+        let change = match table.filter {
+            Some(_) => wire::FilterChange::Remove,
+            None => wire::FilterChange::Enable(table.area),
+        };
+        self.filter_command(change);
+    }
+
+    pub fn filter_command(&self, change: wire::FilterChange) {
+        self.filter_command_revision(change, None);
+    }
+    fn filter_command_revision(&self, change: wire::FilterChange, expected: Option<u64>) {
+        let controller = *self;
+        let generation = self.generation.get_untracked();
+        let target = self.sheet.get_untracked();
+        let table = self.table_view().map(|t| t.part);
+        self.after_input(move || {
+            if controller.generation.get_untracked() != generation
+                || controller.sheet.get_untracked() != target
+                || controller.table_view().map(|t| t.part) != table
+            {
+                controller.say("The filter target changed; reopen it", true);
+                return;
+            }
+            if controller.editing.get_untracked().is_some() {
+                controller.say("Finish the entry before filtering", true);
+                return;
+            }
+            let Some(sheet) = controller.sheet.get_untracked() else {
+                return;
+            };
+            let revision = controller.summary.get_untracked().revision;
+            if expected.is_some_and(|r| r != revision) {
+                controller.say(
+                    "The filter draft is out of date; load its values again",
+                    true,
+                );
+                return;
+            }
+            controller.dispatch(
+                WorkbookCommand::AutoFilter {
+                    sheet: Target::Sheet(sheet),
+                    revision,
+                    table,
+                    change,
+                },
+                move |outcome| {
+                    if outcome.accepted {
+                        controller.model.update(|m| {
+                            m.runtime.tools.filter.loaded = false;
+                            m.runtime.tools.filter.epoch += 1;
+                        });
+                        controller.say("AutoFilter updated", false);
+                    }
+                },
+            );
         });
     }
 }

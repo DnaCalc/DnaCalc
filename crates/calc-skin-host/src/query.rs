@@ -1145,8 +1145,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     chart: sheet.kind() == SheetKind::Chart,
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
-                edited: stamp.model != state.opened_at.model,
-                layout_edited: stamp.view != state.opened_at.view,
+                edited: stamp.model != state.saved_at.model,
+                layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),
                 pending_proposals: state.proposals.values().filter(|proposal| {
@@ -1918,14 +1918,18 @@ fn close_summary(state: &State, meter: &mut QueryWork) -> Result<CloseSummary, R
     let held = state.session(); let host = held.host();
     let after = host.model();
     let before = host.loaded().model();
+    // Once saved, the file no longer holds the model that was loaded: any later change counts.
+    let resaved = state.saved_at.model != state.opened_at.model || state.saved_at.view != state.opened_at.view;
     let mut result = CloseSummary {
-        layout_edited: stamp.view != state.opened_at.view && after.view_part() != before.view_part(),
+        layout_edited: stamp.view != state.saved_at.view
+            && (resaved || after.view_part() != before.view_part()),
         ..CloseSummary::default()
     };
     result.has_changes = result.layout_edited;
-    if stamp.model == state.opened_at.model {
+    if stamp.model == state.saved_at.model {
         return Ok(result);
     }
+    result.has_changes |= resaved;
     let literal = |input: &calc_doc_model::CellInput| !matches!(input, calc_doc_model::CellInput::Formula(_));
     let mut retained = BTreeSet::new();
     for sheet in after.sheets() {

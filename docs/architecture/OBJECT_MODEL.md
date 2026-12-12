@@ -90,7 +90,8 @@ text panics on a name the descriptor lacks.
 |---|---|---|
 | **values-only**: application members that need no workbook. the Formula Explorer uses it; DNA Calc's workbook profile falls back to it | `calc-object-model` (`profile::values_only`), portable, host services through a small `ApplicationHost` trait (Hwnd, Run, version) | Application and Book1 shell, including AutomationSecurity get; WorksheetFunction scalar/array calls through the function catalogue. Caller, ThisCell, Range, Union refuse with Excel 1004 "needs a workbook: open in DNA Calc" (dc-svqh). Inline harness event targets answer geometry only. |
 | **workbook**: DNA Calc's workbook members | `calc_host::automation` (calc-host), over the session | Application/Workbooks/Workbook/Worksheet/Range metadata and reads; Worksheet.Range/Cells/Index, Workbook.Sheets/Worksheets/Names, Range.Cells/Item/Offset/Resize/Areas/EntireRow/EntireColumn, Areas and workbook Names/Name queries. WorksheetFunction uses the invocation's callback or the session's catalogue services. Range.Value/Value2 writes and ClearContents, Application/Worksheet/Range calculation use Automation ingress outside worksheet invocations. |
-| **COM by nature** | `calc-com-host` | COMAddIns, COMAddIn (connect through IDTExtensibility2), CommandBars and controls (the bounded model), ribbon GetCustomUI |
+| **Legacy Office menus** | `calc-object-model::command_bars`, held by `HostRuntime` for workbook callers | CommandBars and their controls. VBA and COM use the same registry. `dnacalc serve` presents workbook menus on the Add-ins tab. |
+| **COM by nature** | `calc-com-host` | COMAddIns, COMAddIn (connect through IDTExtensibility2), ribbon GetCustomUI |
 
 Session access for the workbook profile (calc-host): one trait the desktop implements, with three contexts:
 - **worksheet invocation** (an XLL or VBA UDF is running): reads go through that invocation's

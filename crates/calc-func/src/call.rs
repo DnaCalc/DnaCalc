@@ -153,6 +153,14 @@ pub trait HostFacts {
         fields: &[(String, CalcValue)],
     ) -> PivotLookup;
 
+    /// Whether any of `areas` touches a pivot table, `None` when the host cannot say.
+    /// GETPIVOTDATA with a reference for its data field asks it: #REF! without a pivot table,
+    /// #N/A with one.
+    fn pivot_table_at(&mut self, areas: &[GridArea]) -> Option<bool> {
+        let _ = areas;
+        None
+    }
+
     /// Whether `sheet` is a sheet of another workbook, read from the workbook's link to it
     /// (dc-ylr): Excel 16.0.20527 (2026-10-30, the other book closed) gives SUMIF, COUNTIF,
     /// SUMIFS, COUNTIFS, AVERAGEIF and OFFSET #VALUE! for a reference to it, and CELL, ISFORMULA

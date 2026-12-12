@@ -184,10 +184,16 @@ fn exp_running_argument<F: Fpu>(start: f64, terms: &[f64]) -> (f64, f64) {
     (stored, dropped)
 }
 
-/// F.DIST's density: [`excel_exp_running`], with the stored correction `1 + (registers - stored)`
-/// divided by `x` and stored before it multiplies the exponential. Read from Excel 16.0.20625
-/// (dc-j9k.73): on runs of 1,500 adjacent `x` at four pairs of degrees of freedom, dividing the
-/// product by `x` gave 882, 795, 934 and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+/// F.DIST's density: [`excel_exp_running`], with the stored correction divided by `x` and stored
+/// before it multiplies the exponential. Read from Excel 16.0.20625 (dc-j9k.73): on runs of 1,500
+/// adjacent `x` at four pairs of degrees of freedom, dividing the product by `x` gave 882, 795, 934
+/// and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+///
+/// The correction is EXP of what the stores dropped, as for the binomial masses (dc-je54t), not
+/// the stored `1 + dropped` (dc-2ay1o, lane fxd1): the two differ only where `1 + dropped` rounds
+/// twice, to a 64-bit tie and then to a binary64 tie. All 8 recorded F.DIST(x, 215, 345, FALSE)
+/// rows 1 or 2 ulp low have `dropped = 2^-53 + 2^-64` exactly, where `1 + dropped` stores 1 and
+/// Excel's factor is `1 + 2^-52`; the full bank's other 5,756 F.DIST rows keep their answers.
 pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
     exp_running_over::<Native>(start, terms, x)
 }
@@ -199,7 +205,7 @@ fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
     // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
     // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
     F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
 }
@@ -625,7 +631,11 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let sa = load(stirling_error(a));
     let sb = load(stirling_error(b));
     let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
-    let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
+    // One statement: Excel adds the two corrections in the register and stores only the difference
+    // (Excel 16.0.20625 through Touchstone, lane cbn1: NEGBINOM.DIST(144516, 133366, p, TRUE) at 13
+    // probabilities beside 0.48000465705034710, where the stored sum left u = EXP(-bc) one unit high
+    // and four answers 1 ulp low; 325 of 325 neighbouring (f, s, p) rows after, 321 before).
+    let bc = st(F::sub(&F::add(&sa, &sb, CW), &sab, CW));
     let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
     // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2 / dc-7me49): the right-associated pre-E0 product
     // `raw = st(t * st(u * summ))` flushes to 0.0 when `< DBL_MIN`, then multiplies by `E0`.
@@ -2094,7 +2104,9 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
 /// shape or a subnormal seed.
 fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    if total >= TWO_TO_MINUS_970 {
+    // The test is `total < 2^-970`, so a NaN total (a seed from an overflowed shift sum) stays
+    // NaN and answers #NUM! (dc-j9k.821).
+    if !(total < TWO_TO_MINUS_970) {
         total
     } else if b == 1.0 || w.is_subnormal() {
         0.0

@@ -14,6 +14,8 @@ pub mod boundary;
 pub mod cluster;
 pub mod coverage;
 mod deep;
+mod deep_shapes;
+mod deep_sheets;
 pub mod domain;
 pub mod fractal;
 pub mod hints;
@@ -870,7 +872,12 @@ pub fn write_outputs(
             cfg.function.to_ascii_lowercase(),
             cfg.seed
         );
-        let ctx = cfg.live_invocation.clone().unwrap_or_else(touchstone_bulk_context);
+        let mut ctx = cfg.live_invocation.clone().unwrap_or_else(touchstone_bulk_context);
+        if cfg.function == "WEEKNUM" {
+            // The rows that read the week start were asked in requests of their own
+            // (oracle::request_chunks).
+            ctx.week_start = Some("none".to_owned());
+        }
         if let Some(bank_path) = &cfg.bank_rows_out {
             if let Some(parent) = bank_path.parent() {
                 fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;

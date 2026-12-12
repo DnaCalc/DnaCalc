@@ -398,8 +398,27 @@ impl Workbook {
         } else {
             Macros::None
         };
-        let mut workbook = Workbook {
-            session: Rc::new(RefCell::new(session)),
+        let mut workbook = Self::for_session(Rc::new(RefCell::new(session)), name, output_format, unsaved, macros);
+        if workbook.session.borrow().calc_mode() != CalcMode::Manual {
+            let started = crate::services::now_ms();
+            workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
+            if !workbook.session.borrow().has_pending_calculation() {
+                workbook.calculated_on_open = Some(crate::services::now_ms() - started);
+            }
+        }
+        Ok(workbook)
+    }
+
+    fn for_session(
+        session: Rc<RefCell<HostSession>>,
+        name: String,
+        output_format: calc_host::SpreadsheetFormat,
+        unsaved: bool,
+        macros: Macros,
+    ) -> Self {
+        let palette = Self::read_palette(session.borrow().host());
+        Self {
+            session,
             name,
             changed: false,
             unsaved,
@@ -416,20 +435,26 @@ impl Workbook {
             macro_note: None,
             portability: OnceCell::new(),
             addin_functions: None,
-            palette: None,
+            palette,
             conditional: RefCell::default(),
             display_metrics: RefCell::default(),
-        };
-        let palette = Self::read_palette(&workbook.host());
-        workbook.palette = palette;
-        if workbook.session.borrow().calc_mode() != CalcMode::Manual {
-            let started = crate::services::now_ms();
-            workbook.session.borrow_mut().dispatch(SkinIntent::Recalculate);
-            if !workbook.session.borrow().has_pending_calculation() {
-                workbook.calculated_on_open = Some(crate::services::now_ms() - started);
-            }
         }
-        Ok(workbook)
+    }
+
+    pub(crate) fn for_addin(
+        session: Rc<RefCell<HostSession>>,
+        project: Rc<calc_host_vba::WorkbookEvents>,
+    ) -> Self {
+        let (name, format, changed) = {
+            let session = session.borrow();
+            let name = session.file_full_name().rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+            let host = session.host();
+            (name, host.loaded().spreadsheet_format(), host.revision().get() != 0)
+        };
+        let mut book = Self::for_session(session, name, format, false, Macros::Enabled);
+        book.macro_events = Some(project);
+        book.changed = changed;
+        book
     }
 
     pub(crate) fn notify_workbook_open(&mut self) {
@@ -575,14 +600,23 @@ impl Workbook {
         }))
     }
 
-    /// Deliver a drawing click through the same enabled workbook project and change feed.
+    /// Deliver a drawing click through the workbook's change feed and enabled VBA project.
     pub fn click_shape(
         &mut self,
         sheet: SheetId,
         id: u32,
         answers: Option<&calc_host_vba::DialogAnswers>,
-    ) -> Result<calc_host_vba::InvocationRecord, String> {
-        self.run_vba(|events, session| events.click_shape(session, sheet, id, answers))
+    ) -> Result<Option<calc_host_vba::InvocationRecord>, String> {
+        let toggle = self.host().toggle_assigned_forms_checkbox(sheet, id);
+        if let Some(toggle) = toggle {
+            if let Some(error) = self.dispatch(toggle).error {
+                return Err(error.to_string());
+            }
+            if self.macro_events.is_none() {
+                return Ok(None);
+            }
+        }
+        self.run_vba(|events, session| events.click_shape(session, sheet, id, answers)).map(Some)
     }
 
     /// Send a key press to the application's registered procedure.
@@ -594,6 +628,20 @@ impl Workbook {
         sample_browser_clock(&mut self.session.borrow_mut());
         let before = self.session.borrow().host().revision();
         let result = runtime.press_shortcut(key).map_err(|why| why.description());
+        self.finish_vba_edits(before);
+        result
+    }
+
+    /// Resolve a workbook Undo command through the application's VBA registration.
+    pub fn run_custom_undo(
+        &mut self,
+        runtime: &calc_host::automation::HostRuntime,
+    ) -> Result<bool, String> {
+        if self.session.borrow().history_depth().0 != 0 {
+            return Ok(false);
+        }
+        let before = self.host().revision();
+        let result = runtime.run_custom_undo().map_err(|why| why.description());
         self.finish_vba_edits(before);
         result
     }

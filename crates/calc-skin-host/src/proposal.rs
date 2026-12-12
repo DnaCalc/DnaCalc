@@ -181,6 +181,7 @@ fn prepare_units<'a>(
             staging.selection_seq = state.selection_seq;
             staging.selection = state.selection.clone();
             staging.opened_at = state.opened_at;
+            staging.saved_at = state.saved_at;
             let mut request = unit.batch.clone();
             request.workbook = Some(staging.stamp().workbook);
             request.base = Some(staging.stamp().model);

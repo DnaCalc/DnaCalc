@@ -96,10 +96,16 @@ impl ParsedComplex {
     pub(crate) fn sub(self, other: Self) -> Self {
         Self::new(self.re - other.re, self.im - other.im, None)
     }
+    /// Each product is the x87 one stored to binary64, and each part their stored x87 sum or
+    /// difference (dc-c2jb9, lane cbn1: the sweep's real IMPRODUCT row of seven factors is
+    /// 7.1767166915624E+28 that way, 7.17671669156239E+28 with binary64 products; 1,500 of
+    /// 1,500 fresh complex products of two to seven factors match, where keeping both products
+    /// in the registers before one store matched 1,428).
     pub(crate) fn mul(self, other: Self) -> Self {
+        use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         Self::new(
-            self.re * other.re - self.im * other.im,
-            self.re * other.im + self.im * other.re,
+            excel_x87_sub(excel_x87_mul(self.re, other.re), excel_x87_mul(self.im, other.im)),
+            excel_x87_add(excel_x87_mul(self.re, other.im), excel_x87_mul(self.im, other.re)),
             None,
         )
     }
@@ -476,16 +482,28 @@ impl ParsedComplex {
             let real = crate::ported::sec::sec_kernel(self.re)?;
             return Ok(Self::new(real, 0.0, None));
         }
-        self.circular_reciprocal(Self::cos)
-    }
-    pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
+        // IMCSC's form with cos for sin (dc-f566q, Excel 16.0.20625 through Touchstone, lane cbn1:
+        // 1,501 of 1,507 random operands, where 1/cos(z) held 737; the six left are IMCSC's too).
         let magnitude = self.im.abs();
-        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::sin);
+        if magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(Self::cos);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        // The series and single-exponential forms apply separately to y and 2y.
+        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
+        let denom = excel_x87_sub((cosh_double - 1.0) / 2.0, -cos * cos);
+        if denom == 0.0 {
+            return Err(WorksheetErrorCode::Num);
+        }
+        Ok(Self::quotient(
+            excel_x87_mul(cos, excel_x87_div(cosh, denom)),
+            excel_x87_mul(sin, excel_x87_div(sinh, denom)),
+        ))
+    }
+    /// `(sinh y, cosh y, cosh 2y)` as IMCSC and IMSEC form them (dc-j9k.604): the series and
+    /// single-exponential forms apply separately to y and 2y.
+    fn reciprocal_hyperbolic_parts(self) -> (f64, f64, f64) {
+        let magnitude = self.im.abs();
         let hyperbolic = Self::hyperbolic_parts(self.im);
         let (sinh, cosh) = if magnitude <= HYPERBOLIC_COSH_SERIES_MAX || magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
             hyperbolic
@@ -508,6 +526,16 @@ impl ParsedComplex {
             let exponential = crate::ported::exp_fn::exp_kernel(doubled);
             (exponential + 1.0 / exponential) / 2.0
         };
+        (sinh, cosh, cosh_double)
+    }
+    pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
+        let magnitude = self.im.abs();
+        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(Self::sin);
+        }
+        crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
+        let (sin, cos) = complex_circular_parts(self.re);
+        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
         // Excel 16.0.20625.20142 (dc-j9k.604) divides the hyperbolic factors by the
         // half-denominator before the circular products. The quotient can overflow
         // before a small circular factor would bring the finished component into range.
@@ -602,6 +630,19 @@ impl ParsedComplex {
         if squares_modulus && (self.re * self.re + self.im * self.im).is_infinite() {
             return Err(WorksheetErrorCode::Num);
         }
+        // An angle `argument * n` that overflows binary64 decides before the magnitude: "0" for a
+        // negative exponent and #NUM! for a positive one, whatever the modulus (Excel 16.0.20625
+        // through Touchstone, dc-3gtyc, lane cbn1: IMPOWER(-0.49, -1e308) is "0" where -1e300 is
+        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883).
+        if let Ok(argument) = self.argument()
+            && (argument * exponent).is_infinite()
+        {
+            return if exponent < 0.0 {
+                Ok(Self::new(0.0, 0.0, None))
+            } else {
+                Err(WorksheetErrorCode::Num)
+            };
+        }
         // The squared modulus drops a square below the binary64 normal range (Excel 20625,
         // dc-df5cy: "-1E-151+1E-154i" ^ 1 is "-9.99999500000375E-152+9.99999500000604E-155i").
         // A part that small stops counting in the modulus, though the angle keeps it; with both
@@ -629,10 +670,19 @@ impl ParsedComplex {
         }
         // The angle is IMARGUMENT's (`atan` of the part ratio with the quadrant offset), not
         // atan2: 602 of 602 random off-axis rows (Excel 20625, dc-j9k.595; atan2 matched 515).
-        let angle = self.argument()? * exponent;
-        // Excel 20527 rejects complex-power angles above 2^27 - 1 in magnitude.
+        // The product is a stored x87 multiply (lane cbn1, dc-3gtyc: IMPOWER("i", n) isolates the
+        // angle; at n = 2.7011... times powers of two Excel's angle was one ulp from the binary64
+        // product, the double-rounded one matches: 1,800 of 1,800 rows on five bases, 5,487 of 5,487
+        // fuzz rows, where the binary64 product had 1,717 and 5,484).
+        let angle = crate::ported::excel_numeric::excel_x87_mul(self.argument()?, exponent);
+        // Above 2^27 - 1 in magnitude the circular factors are not formed: both parts are the
+        // magnitude times DBL_MAX, positive whatever the angle's sign, so a magnitude of 1 or more
+        // is #NUM! when published (Excel 16.0.20625 through Touchstone, dc-3gtyc, lane cbn1:
+        // IMPOWER(-0.99999999, 1e8) is e^-1 DBL_MAX in both parts, IMPOWER(-1, 1e8) #NUM!,
+        // IMPOWER(-1.00000001, -2e8) 2.43291317108585E+307 in both; angles up to 2^27 - 1 compute).
         if angle.abs() > 134_217_727.0 {
-            return Err(WorksheetErrorCode::Num);
+            let part = scale * f64::MAX;
+            return Ok(Self::new(part, part, None));
         }
         // Excel's circular argument reduction on and off the axes (dc-j9k.595), flushing
         // subnormal products to 0 before complex formatting (dc-j9k.645).

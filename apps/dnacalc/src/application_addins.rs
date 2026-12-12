@@ -2,6 +2,7 @@
 
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
+use calc_host_vba::files::FileSession;
 use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use dna_calc_protocol::{AddinList, AddinRibbonAction, AddinRibbonTab, LoadedAddin};
 use std::{path::{Path, PathBuf}, rc::Rc};
@@ -63,6 +64,7 @@ pub(crate) struct VbaAddins {
 struct VbaEntry {
     path: PathBuf,
     addin: calc_host_vba::VbaAddin,
+    level: MacroSecurity,
     notes: Vec<String>,
 }
 
@@ -74,6 +76,7 @@ impl VbaAddins {
     pub(crate) fn load(
         &mut self,
         path: &str,
+        files: Option<&FileSession>,
         level: MacroSecurity,
         runtime: &Rc<calc_host::automation::HostRuntime>,
         base: &CallableTable,
@@ -89,13 +92,22 @@ impl VbaAddins {
         let bytes = std::fs::read(&canonical).map_err(|why| format!("{path}: {why}"))?;
         let by = format!("add-in load at {}", level.key());
         let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
-        let location = canonical.to_string_lossy().replace('/', "\\");
+        let location = files
+            .and_then(|files| files.windows_path(&canonical))
+            .unwrap_or_else(|| canonical.to_string_lossy().replace('/', "\\"));
         let addin = calc_host_vba::VbaAddin::prepare(runtime, &name, &location, bytes, &grant, steps)
             .map_err(|why| format!("{path}: {why}"))?;
         self.functions(base)?.add_from(&addin.functions())?;
         let notes = addin.install(install);
-        self.loaded.push(VbaEntry { path: canonical, addin, notes });
+        self.loaded.push(VbaEntry { path: canonical, addin, level, notes });
         Ok(())
+    }
+
+    pub(crate) fn editing_project(&self, workbook: u64) -> Option<(Rc<calc_host_vba::WorkbookEvents>, MacroSecurity)> {
+        self.loaded.iter().find_map(|entry| {
+            let (id, project) = entry.addin.editing_project()?;
+            (id == workbook).then_some((project, entry.level))
+        })
     }
 
     pub(crate) fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {
@@ -117,7 +129,7 @@ impl VbaAddins {
     }
 
     pub(crate) fn ribbon_action(
-        &self, path: &str, control: &str, action: &AddinRibbonAction,
+        &self, path: &str, control: &str, action: &AddinRibbonAction, in_table: bool,
     ) -> Result<(), String> {
         use calc_host_vba::RibbonInput;
         let entry = self.loaded.iter().find(|entry| entry.path == Path::new(path))
@@ -128,7 +140,7 @@ impl VbaAddins {
             AddinRibbonAction::Text(text) => RibbonInput::Text(text.clone()),
             AddinRibbonAction::Select(index) => RibbonInput::Select(*index),
         };
-        entry.addin.invoke_ribbon(control, input)
+        entry.addin.invoke_ribbon(control, input, in_table)
     }
 
     pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
@@ -151,6 +163,9 @@ impl VbaAddins {
         for (entry, mut loaded) in self.loaded.iter().zip(self.list()) {
             if let Some((ribbon, errors)) = entry.addin.ribbon_snapshot() {
                 loaded.notes.extend(errors);
+                list.quick_access.extend(crate::addin_ribbon::quick_access(&loaded.path, &ribbon));
+                list.file_commands.extend(crate::addin_ribbon::file_commands(&loaded.path, &ribbon));
+                list.worksheet_menus.extend(crate::addin_ribbon::worksheet_menus(&loaded.path, &ribbon));
                 for tab in crate::addin_ribbon::tabs(&loaded.path, &ribbon) {
                     merge_ribbon_tab(&mut list.ribbon, tab);
                 }
@@ -160,8 +175,10 @@ impl VbaAddins {
     }
 }
 
-fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
-    if let Some(existing) = tabs.iter_mut().find(|tab| tab.addin == incoming.addin && tab.id == incoming.id) {
+pub(crate) fn merge_ribbon_tab(tabs: &mut Vec<AddinRibbonTab>, mut incoming: AddinRibbonTab) {
+    if let Some(existing) = tabs.iter_mut().find(|tab| {
+        tab.addin == incoming.addin && tab.id == incoming.id && tab.context == incoming.context
+    }) {
         existing.groups.append(&mut incoming.groups);
     } else {
         tabs.push(incoming);

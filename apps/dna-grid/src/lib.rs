@@ -75,6 +75,10 @@ struct AdditionalRange {
 #[derive(Clone, Copy, Default)]
 struct AddSelection(RwSignal<Option<AdditionalRange>>);
 
+/// The worksheet grid's client size in CSS pixels, as its resize observer last measured it.
+#[derive(Clone, Copy, Default)]
+struct GridViewport(RwSignal<(i32, i32)>);
+
 #[derive(Clone)]
 struct SelectionDrag {
     anchor: Key,
@@ -1844,6 +1848,7 @@ fn InlineCellEditor(
     on_cleanup(move || {
         mounted_editor.try_set(None);
     });
+    reclaim_keys(session, assist);
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
             on:pointerdown=|event| event.stop_propagation()
@@ -1852,6 +1857,32 @@ fn InlineCellEditor(
             {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
         </div>
     }.into_any()
+}
+
+/// A frame that redraws the worksheet window builds the in-cell editor again while its draft is
+/// open, and removing the old field leaves the keys with the document body: everything typed after
+/// it was lost (Windows, 2026-12-11: A12 kept "67" of "678" and the rest of the typing). The shell
+/// moves the caret only when a draft starts, so the new field takes the keys back itself, at the
+/// end of the draft (where the keys typed meanwhile went), unless the person has moved them to
+/// another control (the Formula Bar, a dialog).
+fn reclaim_keys(session: Session, assist: FormulaAssist) {
+    let field = assist.field;
+    request_animation_frame(move || {
+        let Some(input) = field.get_untracked() else { return };
+        if !session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell) {
+            return;
+        }
+        let lost = document().active_element().is_none_or(|element| {
+            element.tag_name() == "BODY" || element.tag_name() == "HTML"
+                || element.matches("[data-dnacalc=grid], .dna-book-stage").unwrap_or(false)
+        });
+        if lost && input.is_connected() {
+            let _ = input.focus();
+            let end = input.value().encode_utf16().count();
+            assist.caret.set(end);
+            let _ = input.set_selection_range(end as u32, end as u32);
+        }
+    });
 }
 
 fn heading_area(at: Key, rows: bool, first: u32, last: u32) -> Area {
@@ -2113,7 +2144,7 @@ fn worksheet(
             return Some(page_of(Key(slot, generation, 1, 1)));
         }
         active.get().map(|at| {
-            if editable { paging::projected(session, at) } else { page_of(at) }
+            if editable { paging::draw(session, at) } else { page_of(at) }
         })
     });
     let point_geometry = editable.then(|| session.following::<query::Geometry>());
@@ -2409,7 +2440,7 @@ fn worksheet(
                 let reference_sheet = point_sheet();
                 if editable && reference_sheet.is_none() {
                     paging::restore_from_runtime(session);
-                    paging::restore(session, Area(first, last));
+                    untrack(|| paging::restore(session, Area(first, last)));
                 }
                 if reference_sheet.is_none() && point_viewport.get_value().is_some() {
                     // The loading placeholder can clamp scroll to zero. Restore after the home grid mounts.
@@ -2739,6 +2770,17 @@ fn worksheet(
                                     if editable && session.mode() == InputMode::Point {
                                         return;
                                     }
+                                    // A click on another cell enters the draft there and then selects
+                                    // that cell, as Excel does; it used to move the selection away from
+                                    // the draft, which then refused ("The selection changed during this
+                                    // edit.", Windows 2026-12-11). A click that picked a reference has
+                                    // already returned at pointerdown.
+                                    if editable && session.mode().editing()
+                                        && session.edit().is_some_and(|draft| draft.at != key)
+                                    {
+                                        session.commit_edit_then(move || session.select_cell(key));
+                                        return;
+                                    }
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                     if painted_drag.get_untracked() {
                                         painted_drag.set(false);
@@ -2938,7 +2980,7 @@ fn worksheet(
     }
     .add_any_attr(wheel);
     if editable {
-        scrollbars::layout(focus, content, chart_scroll, worksheet).into_any()
+        scrollbars::layout(focus, content, chart_scroll, session.local::<GridViewport>().0, worksheet).into_any()
     } else {
         worksheet.into_any()
     }

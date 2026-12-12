@@ -47,8 +47,8 @@ enum RegexAtom {
     HorizontalSpace,
     StartOfText,
     EndOfText,
-    /// `$`: the end of the text, or before a newline that ends it (PCRE2 without multiline). A
-    /// text with a line break is refused before matching, so here it is the end of the text.
+    /// `$` and `\Z`: the end of the text, or before a CR, LF or CR LF that ends it (PCRE2
+    /// without multiline, newline convention ANYCRLF).
     EndOfLine,
     WordBoundary,
     NotWordBoundary,
@@ -182,7 +182,15 @@ fn is_word_boundary(chars: &[char], position: usize) -> bool {
 fn zero_width_atom_matches(atom: &RegexAtom, chars: &[char], position: usize) -> Option<bool> {
     Some(match atom {
         RegexAtom::StartOfText => position == 0,
-        RegexAtom::EndOfText | RegexAtom::EndOfLine => position == chars.len(),
+        RegexAtom::EndOfText => position == chars.len(),
+        // `$` and `\Z`: the end, or before a newline that ends the text. Excel's newline
+        // convention is PCRE2's ANYCRLF: CR, LF or CR LF, not VT, FF, NEL or U+2028 (Excel
+        // 16.0.20625, lane fxc1 2026-12-11: "b$" finds b in "ab\n", "ab\r" and "ab\r\n", not
+        // in "ab\u{2028}" or "ab\n\n"; "b\r?$" finds "b\r" in "ab\r\n").
+        RegexAtom::EndOfLine => matches!(
+            &chars[position.min(chars.len())..],
+            [] | ['\n'] | ['\r'] | ['\r', '\n']
+        ),
         RegexAtom::WordBoundary => is_word_boundary(chars, position),
         RegexAtom::NotWordBoundary => !is_word_boundary(chars, position),
         _ => return None,
@@ -266,6 +274,8 @@ pub(crate) struct RegexMatches {
     pub chars: Vec<char>,
     pub found: Vec<RegexMatch>,
     pub group_count: usize,
+    /// Each group's name, by number from 0 (group 1), for `${name}` in a replacement.
+    pub group_names: Vec<Option<String>>,
 }
 
 struct RegexMatcher<'a> {
@@ -275,6 +285,10 @@ struct RegexMatcher<'a> {
     groups: Vec<Option<MatchRange>>,
     extended: bool,
     remaining_steps: usize,
+    /// A match may not end here: PCRE2's NOTEMPTY_ATSTART retry at an empty match's position.
+    reject_empty_at: Option<usize>,
+    /// The pattern holds a CR or an LF itself (PCRE2_HASCRORLF), which stops the CR LF skip.
+    names_cr_or_lf: bool,
 }
 
 impl RegexMatcher<'_> {
@@ -298,7 +312,7 @@ impl RegexMatcher<'_> {
         self.spend(1)?;
         let tokens = self.tokens;
         let Some(token) = tokens.get(index) else {
-            return Ok(Some(position));
+            return Ok((self.reject_empty_at != Some(position)).then_some(position));
         };
         let next = index + 1;
         match &token.atom {
@@ -400,30 +414,123 @@ impl RegexMatcher<'_> {
         Ok(None)
     }
 
-    fn find(&mut self, first_only: bool) -> Result<Vec<RegexMatch>, PatternError> {
+    /// Every match, as PCRE2's global loop finds them (pcre2demo): search from where the last
+    /// match ended; after an empty match, first try a non-empty match anchored at the same place
+    /// and, when there is none, search again one character on. Excel 16.0.20625 through
+    /// Touchstone (lane fxc1, 2026-12-11, dc-mnvil): REGEXEXTRACT("ab",".*?",1) is
+    /// {"","a","","b",""}, ("aab","a*?",1) {"","a","","a","",""}, ("ab","a*",1) {"a","",""},
+    /// ("a😀b",".*?",1) steps over the emoji as one character.
+    fn find(&mut self, limit: Option<usize>) -> Result<Vec<RegexMatch>, PatternError> {
         let mut found = Vec::new();
+        let length = self.chars.len();
+        // Each character's offset in UTF-16 units, as Excel's text and PCRE2 count them.
+        let units: Vec<usize> = self
+            .chars
+            .iter()
+            .scan(0, |offset, ch| {
+                let at = *offset;
+                *offset += ch.len_utf16();
+                Some(at)
+            })
+            .collect();
+        let total_units: usize = self.chars.iter().map(|ch| ch.len_utf16()).sum();
         let mut start = 0;
-        while start <= self.chars.len() {
-            if let Some(end) = self.match_from(0, start)? {
-                // Global iteration after a zero-length extended match needs separate observations.
-                if self.extended && !first_only && start == end {
-                    return Err(Unsupported);
-                }
-                found.push(RegexMatch {
-                    whole: (start, end),
-                    groups: self.groups.clone(),
-                });
-                if first_only {
-                    break;
-                }
-                self.groups.fill(None);
-                start = end.max(start + 1);
+        let mut after_empty = false;
+        loop {
+            let hit = if after_empty {
+                self.reject_empty_at = Some(start);
+                let end = self.match_from(0, start);
+                self.reject_empty_at = None;
+                end?.map(|end| (start, end))
             } else {
-                start += 1;
+                let mut hit = None;
+                let mut position = start;
+                while position <= length {
+                    if let Some(end) = self.match_from(0, position)? {
+                        hit = Some((position, end));
+                        break;
+                    }
+                    position += 1;
+                    // PCRE2's bump-along passes over an LF just after a CR when the pattern
+                    // names neither (REGEXREPLACE("c\u{e9}\r\n_","\\B","-") puts no "-"
+                    // between the CR and the LF).
+                    if !self.names_cr_or_lf
+                        && self.chars.get(position) == Some(&'\n')
+                        && self.chars[position - 1] == '\r'
+                    {
+                        position += 1;
+                    }
+                }
+                hit
+            };
+            match hit {
+                Some((begin, end)) => {
+                    found.push(RegexMatch {
+                        whole: (begin, end),
+                        groups: self.groups.clone(),
+                    });
+                    // A scan for the first n matches stops at the n-th: a later step into a
+                    // surrogate pair is never taken (REGEXREPLACE("a\u{1F600}b","x*","-",2) is
+                    // "a-\u{1F600}b", with occurrence -1 it is #VALUE!).
+                    if limit == Some(found.len()) {
+                        break;
+                    }
+                    self.groups.fill(None);
+                    start = end;
+                    after_empty = begin == end;
+                }
+                None if after_empty && start < length => {
+                    // The step is one UTF-16 unit: before a character outside the BMP it lands
+                    // inside the surrogate pair and the call is #VALUE!, as a pattern that does
+                    // not compile is (Excel: ("a\u{1F600}b","a*",1) and ("a\u{1F600}b","\b",1)
+                    // are #VALUE!, REGEXREPLACE alike; ".*?" takes the emoji in its retry).
+                    if u32::from(self.chars[start]) > 0xffff {
+                        return Err(Invalid);
+                    }
+                    // The step is two units at an LF after a CR, when a unit is left after the
+                    // LF: the CR LF test reads one unit late. Before the first unit it reads the
+                    // unit that holds the text's length, which is a CR for 13 units. x* gives 4
+                    // matches in "a\r\nb", 3 in "\r\n" and in "\r\nb", 5 in "ab\r\n"; b*? in
+                    // "a\r\nb" never reaches the b; a 13-unit text that starts with LF gives 13
+                    // (12 and 14 units give 13 and 15); REGEXREPLACE("a\r\nb","x*","-") is
+                    // "-a-\r-\nb-".
+                    let unit = units[start];
+                    let before = if start == 0 { total_units as u32 } else { u32::from(self.chars[start - 1]) };
+                    let crlf = before == u32::from('\r') && self.chars[start] == '\n';
+                    after_empty = false;
+                    if crlf && unit + 1 < total_units && start + 1 < length {
+                        // Two units from the LF land inside a character outside the BMP after it.
+                        if u32::from(self.chars[start + 1]) > 0xffff {
+                            return Err(Invalid);
+                        }
+                        start += 2;
+                    } else {
+                        start += 1;
+                    }
+                }
+                None => break,
             }
         }
         Ok(found)
     }
+}
+
+/// Whether a pattern's literals or classes hold CR or LF.
+fn pattern_names_cr_or_lf(tokens: &[RegexToken]) -> bool {
+    let named = |atom: &RegexAtom| match atom {
+        RegexAtom::Literal(ch) => matches!(ch, '\r' | '\n'),
+        RegexAtom::LookBehind(chars) => chars.iter().any(|ch| matches!(ch, '\r' | '\n')),
+        RegexAtom::Class(class) => class.items.iter().any(|item| match item {
+            RegexClassItem::Single(ch) => matches!(ch, '\r' | '\n'),
+            RegexClassItem::Range(low, high, _) => (*low..=*high).contains(&'\n') || (*low..=*high).contains(&'\r'),
+            _ => false,
+        }),
+        _ => false,
+    };
+    tokens.iter().any(|token| match &token.atom {
+        RegexAtom::NotFollowedBy(atom) => named(atom),
+        atom => named(atom),
+    })
 }
 
 fn escaped_literal_char(ch: char) -> Option<char> {
@@ -453,7 +560,8 @@ fn parse_escape_atom(chars: &[char], index: &mut usize) -> Result<RegexAtom, Pat
         'S' => RegexAtom::NotSpace,
         'h' => RegexAtom::HorizontalSpace,
         'A' => RegexAtom::StartOfText,
-        'Z' | 'z' => RegexAtom::EndOfText,
+        'Z' => RegexAtom::EndOfLine,
+        'z' => RegexAtom::EndOfText,
         'b' => RegexAtom::WordBoundary,
         'B' => RegexAtom::NotWordBoundary,
         ch => {
@@ -637,6 +745,7 @@ pub(crate) struct RegexPattern {
     tokens: Vec<RegexToken>,
     group_count: usize,
     extended: bool,
+    group_names: Vec<Option<String>>,
 }
 
 pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
@@ -771,6 +880,7 @@ pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, Pattern
         tokens,
         group_count: names.len(),
         extended,
+        group_names: names,
     })
 }
 
@@ -781,7 +891,17 @@ pub(crate) fn regex_matches(
     case_sensitive: bool,
     first_only: bool,
 ) -> Result<RegexMatches, PatternError> {
-    parse_regex_pattern(pattern)?.matches(text, case_sensitive, first_only)
+    regex_matches_up_to(text, pattern, case_sensitive, first_only.then_some(1))
+}
+
+/// The first `limit` matches (every match for `None`) and the pattern's group names by number.
+pub(crate) fn regex_matches_up_to(
+    text: &str,
+    pattern: &str,
+    case_sensitive: bool,
+    limit: Option<usize>,
+) -> Result<RegexMatches, PatternError> {
+    parse_regex_pattern(pattern)?.matches(text, case_sensitive, limit)
 }
 
 impl RegexPattern {
@@ -789,7 +909,7 @@ impl RegexPattern {
         &self,
         text: &str,
         case_sensitive: bool,
-        first_only: bool,
+        limit: Option<usize>,
     ) -> Result<RegexMatches, PatternError> {
         let chars: Vec<char> = text.chars().collect();
         let tokens = &self.tokens;
@@ -797,30 +917,6 @@ impl RegexPattern {
         let extended = self.extended;
         // Bound recursive depth and backtracking work for the extended syntax.
         if extended && tokens.len() > 256 {
-            return Err(Unsupported);
-        }
-        // Empty REGEXEXTRACT matches at CRLF, supplementary characters and the leading-LF
-        // boundary need an array-shape model. A first match is still at the start.
-        // REGEXREPLACE has a separate measured scan for an empty pattern.
-        if tokens.is_empty()
-            && !first_only
-            && (chars.iter().any(|ch| u32::from(*ch) > 0xffff)
-                || text.contains("\r\n")
-                || (chars.len() == 13 && chars.first() == Some(&'\n')))
-        {
-            return Err(Unsupported);
-        }
-        // Before a final newline dollar also matches. Excel's newline convention remains unmeasured.
-        if tokens
-            .iter()
-            .any(|token| token.atom == RegexAtom::EndOfLine)
-            && chars.iter().any(|&ch| {
-                matches!(
-                    ch,
-                    '\n' | '\r' | '\u{000b}' | '\u{000c}' | '\u{0085}' | '\u{2028}' | '\u{2029}'
-                )
-            })
-        {
             return Err(Unsupported);
         }
         // The fn3 readings admit Unicode range closure through the same simple fold as
@@ -845,12 +941,15 @@ impl RegexPattern {
             groups: vec![None; group_count],
             extended,
             remaining_steps: if extended { 1_000_000 } else { usize::MAX },
+            reject_empty_at: None,
+            names_cr_or_lf: pattern_names_cr_or_lf(tokens),
         }
-        .find(first_only)?;
+        .find(limit)?;
         Ok(RegexMatches {
             chars,
             found,
             group_count,
+            group_names: self.group_names.clone(),
         })
     }
 }
@@ -1265,7 +1364,8 @@ mod tests {
             regex_matches("ab", "b$", true, false).unwrap().found[0].whole,
             (1, 2)
         );
-        assert_eq!(regex_matches("ab\n", "b$", true, true), Err(Unsupported));
+        // `$` before a final newline (Excel 16.0.20625: REGEXEXTRACT("ab\n","b$") is "b").
+        assert_eq!(regex_matches("ab\n", "b$", true, true).unwrap().found[0].whole, (1, 2));
         // An unclosed class does not compile: #VALUE! (REGEXTEST("hello","[") in Excel).
         assert_eq!(regex_matches("hello", "[", true, true), Err(Invalid));
         assert_eq!(regex_matches("hello", "a[bc", true, true), Err(Invalid));
@@ -1334,5 +1434,32 @@ mod tests {
             Ok(2500.27)
         );
         assert_eq!(numbervalue(&t("3.5%"), Some('.'), Some(',')), Ok(0.035));
+    }
+    /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11, dc-mnvil): every match as
+    /// PCRE2's global loop finds them, Excel's CR LF steps and the UTF-16 step into a pair.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn all_matches_retry_an_empty_match_and_step_as_excel() {
+        let all = |text: &str, pattern: &str| -> Result<Vec<String>, PatternError> {
+            let found = regex_matches(text, pattern, true, false)?;
+            Ok(found.found.iter().map(|m| found.chars[m.whole.0..m.whole.1].iter().collect()).collect())
+        };
+        let texts = |items: &[&str]| -> Result<Vec<String>, PatternError> { Ok(items.iter().map(|s| s.to_string()).collect()) };
+        assert_eq!(all("ab", ".*?"), texts(&["", "a", "", "b", ""]));
+        assert_eq!(all("aab", "a*?"), texts(&["", "a", "", "a", "", ""]));
+        assert_eq!(all("ab", "a*"), texts(&["a", "", ""]));
+        assert_eq!(all("a\u{1F600}b", ".*?"), texts(&["", "a", "", "\u{1F600}", "", "b", ""]));
+        // A step onto the second unit of a surrogate pair is #VALUE! (Invalid).
+        assert_eq!(all("a\u{1F600}b", "a*"), Err(Invalid));
+        assert_eq!(all("\u{1F600}", ""), Err(Invalid));
+        // The CR LF step reads one unit late; before the text it reads the length unit.
+        assert_eq!(all("a\r\nb", "x*").map(|m| m.len()), Ok(4));
+        assert_eq!(all("a\r\nb", "b*?"), texts(&["", "", "", ""]));
+        assert_eq!(all("\r\n", "x*").map(|m| m.len()), Ok(3));
+        assert_eq!(all("ab\r\n", "x*").map(|m| m.len()), Ok(5));
+        assert_eq!(all("\nbbbbbbbbbbbb", "x*").map(|m| m.len()), Ok(13));
+        assert_eq!(all("\nbbbbbbbbbbb", "x*").map(|m| m.len()), Ok(13));
+        // PCRE2's bump-along passes over the LF of a CR LF.
+        assert_eq!(all("c\r\n_", "\\B").map(|m| m.len()), Ok(0));
     }
 }

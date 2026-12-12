@@ -16,6 +16,7 @@ use std::{
 };
 
 mod addin;
+mod application_events;
 mod ribbon;
 mod forms;
 mod trust;
@@ -31,6 +32,7 @@ pub struct WorkbookEvents {
     sheets: BTreeMap<SheetId, EventSource>,
     module_kinds: BTreeMap<String, ModuleKind>,
     book: Option<EventSource>,
+    application_events: Option<EventSource>,
     max_steps: u64,
     file_project: bool,
     automatic_events: bool,
@@ -50,7 +52,7 @@ pub use command::{
     Denial, InvocationKind, InvocationRecord, Outcome, ProcedureArg, ProcedureEntry,
     ProcedureKind, ProcedureResult,
 };
-pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, MsgBoxHandler};
+pub use calc_vba::{DialogAnswer, DialogAnswers, DialogCall, InputBoxHandler, MsgBoxHandler};
 pub use calc_vba::files;
 /// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
 pub use calc_vba::forms as userforms;
@@ -694,7 +696,13 @@ impl WorkbookEvents {
         // The project is what this workbook offers the other open workbooks' qualified calls (dc-snz.9).
         session.set_project_functions(Some(self.functions()));
         session.set_user_functions(functions);
-        session.set_workbook_event_handler(Some(self));
+        session.set_workbook_event_handler(Some(self.clone()));
+        if self.application_events.is_some()
+            && let Ok(workbook) = self.automation.workbook_identity()
+        {
+            let observer: Rc<dyn calc_host::automation::ApplicationEventObserver> = self.clone();
+            self.automation.runtime().register_application_event_observer(workbook, session, Rc::downgrade(&observer));
+        }
     }
 }
 
@@ -945,10 +953,12 @@ fn prepare_project(
         ),
     };
     let project = loaded?;
+    let application_events = automatic_events.then(|| project.application_events()).transpose()?;
     let audit = _policy.as_ref().and_then(|_| calc_vba::policy::current_audit());
     let mut owner = WorkbookEvents {
         project,
         automation: automation.clone(),
+        application_events,
         sheets: BTreeMap::new(),
         module_kinds: modules.iter()
             .map(|module| (module.name.to_ascii_lowercase(), module.kind))
@@ -1008,18 +1018,19 @@ impl WorkbookEventHandler for WorkbookEvents {
                     source.open_model(self.max_steps)
                 })?;
             self.sync_current_directory(session);
-            // The opened book becomes the active one: Excel goes on with Workbook_Activate, then
-            // Workbook_WindowActivate (mvr1 finding 6).
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.plain_model("Activate", self.max_steps)
-                })?;
-            self.automation.context_changed(session);
-            let window = self.automation.active_window_object().map_err(|e| e.description())?;
-            self.automation
-                .with_event_session(session, self.file_project, || {
-                    source.sheet_event_object("WindowActivate", window, self.max_steps)
-                })?;
+            // An ordinary workbook becomes active on open. An installed file add-in stays hidden.
+            if session.host().loaded().spreadsheet_format() != calc_host::SpreadsheetFormat::Xlam {
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.plain_model("Activate", self.max_steps)
+                    })?;
+                self.automation.context_changed(session);
+                let window = self.automation.active_window_object().map_err(|e| e.description())?;
+                self.automation
+                    .with_event_session(session, self.file_project, || {
+                        source.sheet_event_object("WindowActivate", window, self.max_steps)
+                    })?;
+            }
         }
         // Auto_Open runs when a person opens the book, after Workbook_Open; not when VBA opens it.
         if !self.opened_by_program.get() {
@@ -1210,6 +1221,15 @@ impl WorkbookEventHandler for WorkbookEvents {
                         .with_event_session(session, self.file_project, || {
                             book.sheet_event_object(workbook, sheet_obj, steps)
                         })?;
+                }
+            }
+            E::WindowActivation { window, active } => {
+                if let Some(book) = &self.book {
+                    let name = if active { "WindowActivate" } else { "WindowDeactivate" };
+                    let window = self.automation.workbook_window_object(window).map_err(|error| error.description())?;
+                    self.automation.with_event_session(session, self.file_project, || {
+                        book.sheet_event_object(name, window, steps)
+                    })?;
                 }
             }
         }

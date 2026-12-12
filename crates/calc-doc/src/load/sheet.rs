@@ -1120,7 +1120,10 @@ pub(super) fn preserved_sheet(package: &Package, part: &str) -> Result<SheetLoad
 /// The records of a sheet that has no part (`r:id=""`, or an `r:id` no relationship defines):
 /// an empty sheet, as Excel opens it. `name` stands for the part it has not.
 pub(super) fn partless_sheet(name: &str) -> SheetLoad {
-    empty_load(Arc::new(SourcePart::new(name.to_owned(), 0, 0)))
+    let mut loaded = empty_load(Arc::new(SourcePart::new(name.to_owned(), 0, 0)));
+    // There is no sheet part that could contain a persisted VBA code name.
+    loaded.code_name = Some(None);
+    loaded
 }
 
 fn empty_load(source: Arc<SourcePart>) -> SheetLoad {

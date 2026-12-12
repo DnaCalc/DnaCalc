@@ -9,10 +9,13 @@ const FORMULA_OWNER: &str = "dc-17spk.12";
 /// Why a Range.Formula answer is the simplest Excel-like one: ~/codex-runs/eng4/excel-questions.md.
 impl WorkbookAutomation {
     pub(super) fn register_formula(handlers: &mut Handlers<Self>) {
+        handlers.on("Application", "ConvertFormula", InvokeKind::Method, Self::app_convert_formula);
         handlers.on("Range", "Formula", InvokeKind::Get, Self::range_formula);
         handlers.on("Range", "Formula", InvokeKind::Put, Self::put_formula);
-        handlers.on("Range", "Formula2", InvokeKind::Get, Self::range_formula);
-        handlers.on("Range", "Formula2", InvokeKind::Put, Self::put_formula2);
+        for name in ["Formula2", "Formula2Local"] {
+            handlers.on("Range", name, InvokeKind::Get, Self::range_formula);
+            handlers.on("Range", name, InvokeKind::Put, Self::put_formula2);
+        }
         handlers.on(
             "Range",
             "FormulaArray",
@@ -81,6 +84,78 @@ impl WorkbookAutomation {
         ))))
     }
 
+    fn app_convert_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        use calc_fml::reference::{ReferenceNotation, ReferenceType};
+
+        let invalid = || AutoError::excel(1004, "Application-defined or object-defined error");
+        if call.args.len() > 5 {
+            return Err(geometry::bad_count());
+        }
+        let relative_to = match call.arg(4) {
+            AutoValue::Missing | AutoValue::Empty => None,
+            AutoValue::Object(ObjectRef {
+                key: ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. },
+                ..
+            }) => Some(reference),
+            _ => return Err(geometry::type_mismatch()),
+        };
+        let routed = match relative_to {
+            Some(reference) => self.range_book_call(reference, target, call),
+            None => self.active_book_call(target, call),
+        };
+        if let Some(reply) = routed {
+            return reply;
+        }
+        let style = |value| match geometry::integer(value)? {
+            1 => Ok(ReferenceNotation::A1),
+            -4150 => Ok(ReferenceNotation::R1C1),
+            _ => Err(invalid()),
+        };
+        let input = call.arg(0).as_text().ok_or_else(geometry::type_mismatch)?;
+        if input.encode_utf16().count() > 255 {
+            return Err(invalid());
+        }
+        let body = input.strip_prefix('=').ok_or_else(invalid)?;
+        let from = style(call.arg(1))?;
+        let to = match call.arg(2) {
+            AutoValue::Missing | AutoValue::Empty => from,
+            arg => style(arg)?,
+        };
+        let reference_type = match call.arg(3) {
+            AutoValue::Missing | AutoValue::Empty => None,
+            arg => Some(match geometry::integer(arg)? {
+                1 => ReferenceType::Absolute,
+                2 => ReferenceType::AbsoluteRow,
+                3 => ReferenceType::AbsoluteColumn,
+                4 => ReferenceType::Relative,
+                _ => return Err(invalid()),
+            }),
+        };
+        self.with_target(target, |access, meta| {
+            let at = if let Some(reference) = relative_to {
+                let range = self.resolve(access, reference)?;
+                let [area] = range.areas() else {
+                    return Err(invalid());
+                };
+                if area.first() != area.last() {
+                    return Err(invalid());
+                }
+                area.first()
+            } else {
+                match access {
+                    Access::Invocation(context) => context.user_view().map(|view| view.selection),
+                    Access::Session(..) => self.book_active(meta),
+                }
+                .ok_or_else(invalid)?
+            };
+            let formula = calc_engine::convert_formula_reference_type(
+                &meta.model, body, at, from, to, reference_type,
+            )
+            .ok_or_else(invalid)?;
+            Ok(AutoValue::text(&format!("={formula}")))
+        })
+    }
+
     /// What Excel's `Range.Formula` answers (dc-piw0.10 Q16): always a String. A formula is its text in
     /// canonical case with the spaces around `:` removed (`=SUM( A1:A2 )`); a constant is its text: a number
     /// to 15 significant digits (a date-formatted number is its serial), TRUE/FALSE, an error constant
@@ -98,8 +173,12 @@ impl WorkbookAutomation {
             no_args(call)?;
             let area = range.areas()[0];
             let cells = Self::session_cells(access, area, "Range.Formula")?;
+            let local = call.member.name == "Formula2Local";
+            if local && let Access::Session(session, _) = access {
+                require_formula2_local_profile(session.host(), call)?;
+            }
+            let formula2 = local || call.member.name == "Formula2";
             let root = access_model(access);
-            let formula2 = call.member.name == "Formula2";
             let values = cells
                 .iter()
                 .map(|cell| {
@@ -114,7 +193,7 @@ impl WorkbookAutomation {
                         input = root.cell(at);
                     }
                     let Some(CellInput::Formula(formula)) = input else {
-                        return if formula2 {
+                        return if formula2 && !local {
                             match (cell.spill(), cell.value()) {
                                 (Some(crate::ProjectedSpill::Filled(_)), _)
                                 | (_, ProjectedValue::Empty) => Ok(AutoValue::text("")),
@@ -414,6 +493,9 @@ impl WorkbookAutomation {
             if call.args.len() != 1 {
                 return Err(geometry::bad_count());
             }
+            if call.member.name == "Formula2Local" {
+                require_formula2_local_profile(session.host(), call)?;
+            }
             let area = range.areas()[0];
             let mut entries = match call.arg(0) {
                 AutoValue::Array(a) => {
@@ -461,6 +543,25 @@ impl WorkbookAutomation {
             Ok(SessionCommand::EnterEntries { entries, form })
         })
     }
+}
+
+/// Whether local formula text uses the same function names and separators as stored formulas.
+pub(super) fn local_formula_syntax_is_invariant(profile: Option<calc_fml::FormatProfile>) -> bool {
+    profile.is_none_or(|profile| {
+        profile.id.stable_name().starts_with("en-")
+            && profile.decimal_separator == "."
+            && profile.list_separator == ","
+    })
+}
+
+fn require_formula2_local_profile(host: &crate::HostState, call: &Call<'_>) -> Result<(), AutoError> {
+    if !local_formula_syntax_is_invariant(host.entry_environment().profile) {
+        return Err(AutoError::not_modelled(
+            format!("{} for this language or separators", call.label()),
+            FORMULA_OWNER,
+        ));
+    }
+    Ok(())
 }
 
 /// Show the authored formula through Excel's array-evaluation readback.

@@ -148,6 +148,10 @@ impl AutoError {
 pub trait ObjectModel {
     /// The Application object.
     fn application(&self) -> ObjectRef;
+    /// The application's legacy command bars, when provided by the host.
+    fn command_bars(&self) -> Option<std::rc::Rc<crate::command_bars::CommandBars>> {
+        None
+    }
     /// Get an instance-specific property whose name is absent from the type library.
     fn get_dynamic_property(&self, _target: &ObjectRef, _name: &str) -> Option<Result<AutoValue, AutoError>> {
         None

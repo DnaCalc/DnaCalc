@@ -235,6 +235,7 @@ pub(crate) fn blank_package_with_sheets(
         let definitions = [
             (project.ribbon.office_2007, crate::ribbon::REL_2006, "customUI/customUI.xml"),
             (project.ribbon.office_2010, crate::ribbon::REL_2007, "customUI/customUI14.xml"),
+            (project.ribbon.saved_toolbar, crate::ribbon::REL_QUICK_ACCESS, "userCustomization/customUI.xml"),
         ];
         for (index, (bytes, relationship, path)) in definitions.into_iter().enumerate() {
             if let Some(bytes) = bytes {

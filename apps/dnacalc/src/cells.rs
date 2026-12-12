@@ -252,6 +252,7 @@ pub(crate) fn read_answers(path: Option<&str>) -> Result<DialogAnswers, Failure>
         msgbox_default_button,
         msgbox_handler: None,
         inputbox,
+        inputbox_handler: None,
         file_open,
         file_save,
         userform_close,
@@ -349,8 +350,9 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             let reason = book.macros["reason"].as_str().unwrap_or("the file has no VBA project");
             return Err(fail(format!("the project was not admitted on open: {reason}")));
         }
-        let mut session = book.session.borrow_mut();
-        let calculation = session::drain(&mut session);
+        let calculation = session::drain(&mut book.session.borrow_mut());
+        let calculation = calculation.and_then(|()| book.run_due_vba_macro());
+        let session = book.session.borrow();
         let at_open = session.workbook_event_failures();
         let last_open_failure = at_open.failures.last().map_or(0, |failure| failure.sequence);
         let open_revision = session.host().revision().get();
@@ -453,6 +455,8 @@ fn run_actions(book: &session::Book, actions: &[RunAction]) -> Result<(), Failur
             return Err(fail(error.to_string()));
         }
         session::drain(&mut session)?;
+        drop(session);
+        book.run_due_vba_macro()?;
     }
     Ok(())
 }

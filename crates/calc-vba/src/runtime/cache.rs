@@ -19,6 +19,10 @@ pub struct OwnedSession {
     debug_modules: Vec<crate::debug::DebugModule>,
 }
 impl OwnedSession {
+    pub(crate) fn application_events(&self) -> Result<crate::events::EventSource, String> {
+        self.spreadsheet.as_ref().ok_or("No spreadsheet application")?.application_events()
+    }
+
     pub(crate) fn form_session(&self) -> std::rc::Weak<calcvba_host::OwnedSession> {
         std::rc::Rc::downgrade(&self.inner)
     }

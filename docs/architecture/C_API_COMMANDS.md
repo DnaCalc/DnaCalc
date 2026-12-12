@@ -88,7 +88,8 @@ the Windows host's own dispatch; this section lists what the portable translatio
 | 51 | `PASTE` | `Worksheet.Paste` | from the workbook profile's clipboard |
 | 52 | `CLEAR` (1 all, 2 formats, 3 formulas, 4 notes) | `Range.Clear`, `ClearFormats`, `ClearContents`, `ClearComments` (selection) | type 3 only |
 | 54, 55 | `EDIT.DELETE`, `INSERT` (omitted or 1 to 4) | `Range.Delete`, `Range.Insert`, or the entire row or column | supported cell shifts and whole axes, omitted INSERT with CutCopyMode off |
-| 61, 110 | `DEFINE.NAME`, `DELETE.NAME` | `Names.Add` (RefersToR1C1), `Names.Item` then `Name.Delete` | refused by the member |
+| 61 | `DEFINE.NAME` | `Names.Add` (RefersToR1C1) | invariant R1C1 formulas |
+| 110 | `DELETE.NAME` | `Names.Item` then `Name.Delete` | refused by the member |
 | 96, 97 | `FORMULA`, `FORMULA.FILL` | `Range.FormulaR1C1` (new) | yes |
 | 109 | `SELECT` | `Range.Select` | refused by the member |
 | 122 | `MESSAGE` | `Application.StatusBar` (new) | yes |

@@ -146,7 +146,8 @@ pub use result::{
 pub use spill::Spill;
 pub use state::{CalculationInputVersion, EngineState, FormulaNode, PrerequisiteError};
 pub use structural::{
-    ReferenceRewriter, convert_formula_notation, move_name, move_references, relocate_formula,
+    ReferenceRewriter, convert_defined_name_r1c1, convert_formula_notation, convert_formula_reference_type,
+    move_name, move_references, relocate_formula,
     relocate_formula_losslessly, shift_formula,
 };
 

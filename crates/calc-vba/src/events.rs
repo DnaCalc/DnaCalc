@@ -61,6 +61,10 @@ impl LoadedProject {
         calcvba_host_api::Session::attach_document(&*self.session, module, source.object())
             .map_err(|e| format!("automatic document attachment ({module}, dc-hsa5.12): {e}"))
     }
+    /// Enable Application.WithEvents on the owning spreadsheet projection.
+    pub fn application_events(&self) -> Result<EventSource, String> {
+        self.session.application_events()
+    }
     /// Attach the UserForm container to its predeclared document instance.
     pub fn attach_form(
         &self,
@@ -179,10 +183,11 @@ impl ProjectReferences {
                 .com_references()
                 .iter()
                 .filter(|reference| {
-                    !crate::typelib_table::is_implemented_library(
-                        reference.guid().as_deref(),
-                        Some(reference.name()),
-                    )
+                    use crate::typelib_table::{is_implemented_library, is_portable_catalog_library};
+                    let guid = reference.guid();
+                    let name = Some(reference.name());
+                    !is_implemented_library(guid.as_deref(), name)
+                        && !is_portable_catalog_library(guid.as_deref(), name)
                 })
                 .map(|reference| reference.name().to_owned())
                 .collect();
