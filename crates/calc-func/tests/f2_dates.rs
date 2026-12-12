@@ -837,6 +837,21 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
     }
 }
 
+/// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
+/// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
+/// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_without_a_host_grammar_refuses_text_it_cannot_read() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for text in ["12:30", "1/3", "%1e3", "2.500,27"] {
+        refused(c(&env, "NUMBERVALUE", vec![t(text)]));
+    }
+    refused(c(&env, "NUMBERVALUE", vec![t("12:30"), t("."), t(",")]));
+    exact(c(&env, "NUMBERVALUE", vec![t("1,234.5"), t("."), t(",")]), 1234.5);
+    error(c(&env, "NUMBERVALUE", vec![t("abc"), t("."), t(",")]), Value);
+}
+
 /// Two numbers read as a date take a month and a day of one or two digits, as three numbers do
 /// (lane cbn1, run 7, Excel 16.0.20625 through Touchstone; IMSEC fuzz seed 20261221).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

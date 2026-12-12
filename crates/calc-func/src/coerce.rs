@@ -352,7 +352,7 @@ fn decimal_form(text: &[u8]) -> bool {
 }
 
 /// Whether the text holds a character that some script writes as a digit.
-fn holds_digit(text: &ExcelText) -> bool {
+pub(crate) fn holds_digit(text: &ExcelText) -> bool {
     char::decode_utf16(text.utf16_code_units().iter().copied())
         .any(|c| c.is_ok_and(char::is_numeric))
 }
