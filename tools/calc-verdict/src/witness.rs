@@ -178,6 +178,14 @@ fn error_from_variant(name: &str) -> Option<WorksheetErrorCode> {
 const TYPED_KINDS: [&str; 6] = ["number", "text", "logical", "empty", "missing", "array"];
 
 fn scalar(node: &Value, path: &str) -> Result<CalcValue, String> {
+    // The fuzz lanes' bank rows write an array argument as `array:` and its rows of cell tokens
+    // (fc6: CHISQ.TEST, CHITEST, EXPAND, FORECAST.ETS.CONFINT); Excel was asked the array.
+    if let Value::String(text) = node
+        && let Some(body) = text.strip_prefix("array:")
+        && let Ok(rows @ Value::Array(_)) = serde_json::from_str::<Value>(body)
+    {
+        return decode_argument(&rows, path);
+    }
     match node {
         Value::String(text) => Ok(match bits(text) {
             Some(b) => CalcValue::number(f64::from_bits(b)),
@@ -793,6 +801,32 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(bad_date.clock_serial(), Err("fault:WitnessClock"));
+    }
+
+    /// The fuzz lanes' bank rows (fc6: CHISQ.TEST, CHITEST, EXPAND, FORECAST.ETS.CONFINT) write an
+    /// array argument as the text `array:` and its rows of cell tokens. Excel was asked the array;
+    /// read as text, CHISQ.TEST saw two one-cell ranges and answered #N/A where Excel said #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn prefixed_array_argument_text_reads_as_its_array() {
+        let token = json!("array:[[\"0x3ff0000000000000\"],[\"0xc000000000000000\"]]");
+        let (value, form) = decode_formed_argument(&token, "args[0]").unwrap();
+        let array = value.as_array().expect("an array");
+        assert_eq!((array.shape().rows, array.shape().cols), (2, 1));
+        assert_eq!(form, crate::portfolio::Form::Literal);
+        assert_eq!(
+            decode_argument(&json!([["0x3ff0000000000000"], ["0xc000000000000000"]]), "args[0]").unwrap(),
+            value
+        );
+        // Other text keeps its value, including text that only starts like the prefix.
+        assert_eq!(
+            decode_argument(&json!("array:"), "args[0]").unwrap(),
+            CalcValue::text(ExcelText::from_interop_assignment("array:"))
+        );
+        assert_eq!(
+            decode_argument(&json!("array:x"), "args[0]").unwrap(),
+            CalcValue::text(ExcelText::from_interop_assignment("array:x"))
+        );
     }
 
     fn n(bits: u64) -> CalcValue {
