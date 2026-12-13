@@ -35,6 +35,7 @@ canvas { display: block; width: 100%; height: auto; cursor: cell }
 .status b { color: var(--ink) }
 .help { margin: 0; font-size: 13px; color: var(--muted) }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: var(--shade); padding: 14px }
+.overlay[hidden] { display: none }
 .dialog { background: var(--cell); width: min(400px, 100%); border: 1px solid var(--grid); border-radius: 6px; box-shadow: 0 12px 40px rgba(0,0,0,.25); overflow: hidden }
 .dialog .bar { padding: 7px 12px; font: 600 12px var(--body); background: var(--head); border-bottom: 1px solid var(--grid) }
 .dialog .body { padding: 14px 16px 16px; display: grid; gap: 10px }
