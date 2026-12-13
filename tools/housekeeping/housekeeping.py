@@ -114,6 +114,15 @@ if SWEEP:
                 f[1] += int(r['asked']) - int(r.get('compared') or 0) - int(r.get('refused_by_us') or 0)
         last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
         wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
+        # 13 Dec: clusters from the stopped sweep aged into "probably fixed" while deep still found them
+        C = {}; L = {}
+        for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
+            if int(r.get('differed') or 0): L[r['function']] = max(L.get(r['function'], ''), r.get('time') or '')
+        if os.path.exists(D + 'found.tsv'):
+            for r in csv.DictReader(open(D + 'found.tsv', errors='replace'), delimiter='\t'):
+                k = C.setdefault(r.get('bead') or '', ['', []]); t = r.get('time') or ''
+                k[0] = max(k[0], t, *(L.get(f.split(' ')[0], '') for f in (r.get('function') or '').split(',')))
+                if t[:10] not in k[1]: k[1].append(t[:10])
         out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest, 'stopped': wait}
 print(json.dumps(out))
 '''
@@ -189,7 +198,7 @@ def check_fuzz_bugs(hosts, open_beads):
     nobody looked into (NUMBERVALUE: 15 days, and it was our own test that was wrong)."""
     clusters = next((h['sweep']['clusters'] for h in hosts.values() if h and h['sweep']), {})
     for b in open_beads:
-        c = clusters.get(b.get('external_ref'))
+        c = clusters.get(b['id'])  # deep's found.tsv names the bead; the old sweep's external_ref is not read
         if not c:
             continue
         name = b['title'].replace('Fuzz discrepancy: ', '')
@@ -283,6 +292,15 @@ def check_public(hosts, open_beads):
             yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
     except OSError as e:
         yield 99, f'dnacalc.com: {e}'
+    try:  # 13 Dec 2026: the live Handbook ran the engine of 9 November; its daily job said "UNCHANGED" for a week
+        get = lambda url: json.load(urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'housekeeping'}), timeout=20))
+        rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
+        pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
+        old = (time.time() - int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', pin).strip() or 0)) / 86400
+        if old > 14:
+            yield old, f'handbook.dnacalc.com computes with the engine of {day(old)} ago ({pin[:9]}): bump tools/efh-engine/source.json'
+    except Exception as e:
+        yield 99, f'handbook.dnacalc.com engine: {e}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
     old = (time.time() - max(built)) / 86400 if built else None
     if old is None or old > 14:
