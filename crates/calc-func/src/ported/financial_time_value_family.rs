@@ -1479,7 +1479,12 @@ pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, Financial
     // is an x87 double-rounded add (targeted live discriminators 4/4).
     let base = excel_x87_add(1.0, effect_rate);
     let reciprocal = 1.0 / periods;
-    let powered = if periods <= 2.0 {
+    // Two periods take the x87 square root stored to binary64 (Excel 16.0.20625 through Touchstone,
+    // dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD model, and
+    // NOMINAL(DBL_MAX, 2)).
+    let powered = if periods == 2.0 {
+        crate::ported::excel_numeric::excel_sqrt_staged(base)
+    } else if periods <= 2.0 {
         excel_pow_x87_direct(base, reciprocal)
     } else {
         excel_pow_chain(base, reciprocal)
@@ -2691,6 +2696,25 @@ mod tests {
     /// Lane fzb1's deep fuzz, FV seed 1 (Excel 16.0.20625.20174 through Touchstone): with
     /// `factor - 1` in binary64 both were one unit off. The second has a fractional period count,
     /// so its power runs FYL2X; Excel's bits are the AMD machine's.
+    /// dc-n7ifw (lane fxc2, Excel 16.0.20625 through Touchstone): rows where the square root and the
+    /// x87 power differ, and the deep fuzz's NOMINAL(DBL_MAX, 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn nominal_two_periods_is_the_stored_x87_square_root() {
+        for (effect, excel) in [
+            (1.306381475102731e+302, 0x5f5bef01788b7f6d),
+            (3.0116995575827655e+290, 0x5e263c902d8095c2),
+            (3.053474173007362e+245, 0x597abfc3cd073435),
+            (5.595938018161141e+249, 0x59ec4a53f8e99d1e),
+            (4.570407306055923e+107, 0x4b2c3baae93457ef),
+            (2.8426078906345394e+259, 0x5aeec443b4fe883d),
+            (1.7976931348623157e+308, 0x6000000000000000),
+        ] {
+            let excel: u64 = excel;
+            assert_eq!(nominal(effect, 2.0).unwrap().to_bits(), excel, "NOMINAL({effect}, 2)");
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fv_growth_less_one_is_the_stored_x87_difference() {
