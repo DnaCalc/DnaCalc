@@ -531,28 +531,33 @@ fn prepare(
     let huge_gaps = times.windows(2).filter(|p| huge(((p[1] - p[0]) / step).round())).count();
     let lone_huge_gap = huge_gaps == 1;
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
-    // #DIV/0! where the timeline has an anchor (see below; without one it stays #NUM!): lane cbn1,
+    // #DIV/0! where the timeline is anchored at its first time; anchored at a later time (the first
+    // time of its last run of three, see `anchored_positions`) each such gap counts as one step and
+    // the timeline answers (seed 20261219: 295 SEASONALITY rows such as -1e-15, -1e-100, DBL_MIN,
+    // 1e-100, 0.001, 0.1 are 0, none lost); with no anchor it stays #NUM!: lane cbn1,
     // run 7, Excel 16.0.20625 on re-asked fuzz rows, e.g. SEASONALITY of times -1e-100, 1e-100, 1e-15,
     // 1e-10, 1e-7, 10 (step 2e-100) is #DIV/0! and with -1 for 1e-10 (no anchor) #NUM!; seed 20261219
     // +3,433 SEASONALITY rows, seed 20261217 +897 SEASONALITY and +1 CONFINT. Lost: 56 rows Excel answers
     // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
     // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
+    let mut every_huge_one = false;
     if huge_gaps >= 2 {
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !huge(gap));
         if largest >= 9_007_199_254_740_992.0 && !moderate {
-            if slotting != Slotting::Walk && anchored_positions(&times, step).is_none() {
-                return fail(WorksheetErrorCode::Num);
+            match anchor_index(&times, step) {
+                None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
+                Some(anchor) if anchor > 0 => every_huge_one = true,
+                _ => return fail(WorksheetErrorCode::Div0),
             }
-            return fail(WorksheetErrorCode::Div0);
         }
     }
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
         let mut raw_gap = (times[i + 1] - anchor) / step;
         let mut rounded = raw_gap.round();
-        if lone_huge_gap && huge(rounded) && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY) {
+        if (every_huge_one && huge(rounded)) || (lone_huge_gap && huge(rounded) && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY)) {
             raw_gap = 1.0;
             rounded = 1.0;
         }
@@ -752,6 +757,14 @@ fn prepare(
 /// witness banks and the measured step sets unchanged. Steps that are intervals keep the walk (the
 /// same anchor there loses fuzz rows such as 181.06, 393.23, -78.88, 251.05, 47.94).
 fn anchored_positions(times: &[f64], step: f64) -> Option<Vec<usize>> {
+    let anchor = anchor_index(times, step)?;
+    let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
+    let lowest = slots[0];
+    Some(slots.iter().map(|&slot| (slot - lowest) as usize).collect())
+}
+
+/// The anchor `anchored_positions` counts from, by index.
+fn anchor_index(times: &[f64], step: f64) -> Option<usize> {
     let n = times.len();
     let mut runs = Vec::new();
     let mut start = 0;
@@ -764,14 +777,11 @@ fn anchored_positions(times: &[f64], step: f64) -> Option<Vec<usize>> {
             start = i;
         }
     }
-    let anchor = match runs.iter().rev().find(|run| run.1 >= 3) {
-        Some(run) => run.0,
-        None if runs[0].1 >= 2 => 0,
-        None => return None,
-    };
-    let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
-    let lowest = slots[0];
-    Some(slots.iter().map(|&slot| (slot - lowest) as usize).collect())
+    match runs.iter().rev().find(|run| run.1 >= 3) {
+        Some(run) => Some(run.0),
+        None if runs[0].1 >= 2 => Some(0),
+        None => None,
+    }
 }
 
 /// Where a run of missing slots is completed from: the real position of the first time of the slot

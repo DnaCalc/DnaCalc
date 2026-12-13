@@ -2896,6 +2896,14 @@ fn ets_extreme_timelines() {
     let times = |first: f64| [first, rest[0], rest[1], rest[2], rest[3], rest[4]];
     error(seasonality(&values, &times(w(0x2b2bff2ee48e0530))), Div0);
     error(seasonality(&[w(0x7e37e43c8800759c), values[1], values[2], values[3], values[4], values[5]], &times(-1.0)), Num);
+    // Anchored at a later time (the run -1e-100, DBL_MIN, 1e-100) each such gap counts as one step.
+    exact(
+        seasonality(
+            &[w(0xbcd203af9ee75616), 10.0, w(0x3e7ad7f29abcaf48), 100.0, w(0xbcd203af9ee75616), f64::MAX],
+            &[w(0xbcd203af9ee75616), w(0x3f50624dd2f1a9fc), w(0x3fb999999999999a), f64::MIN_POSITIVE, w(0xab2bff2ee48e0530), w(0x2b2bff2ee48e0530)],
+        ),
+        0.0,
+    );
     exact(
         call("FORECAST.ETS", vec![
             n(10.0),
