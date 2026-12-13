@@ -355,3 +355,21 @@ store. What is left is an operation of another kind (a different algorithm for a
 whose result is chosen per row). It needs Excel rows that hold one leaf fixed while another moves: fixed `b`
 and stored `z` with x and a moving (is the residual a function of (b, z), the series, or of x, the power?),
 and fixed x and a with b moving (the flat-top runs, which already show it changes with every ulp of b).
+
+## 2026-12-13, lane fxd1 run 10 (offline; BETA.INV/BETAINV at tiny p, dc-n4jwx)
+
+Scripts in `fxd1-2026-12-13-run10/` (paths point at `dna-koderbot:~/codex-runs/fxd1/w14` and fxo2's frozen
+rows `~/codex-runs/fxo2/beta-ask-11.json`, `beta-live-11.json`; `rep2.py` traces them, `rep4.py` the bank).
+
+- **The tiny-p answers are hypersensitive to the correction's last bit** (`nsim.py`): a Python re-run of
+  `beta_newton_lower` against the engine's BETA.DIST (Soft-AMD probe) reproduces the engine on 370 of fxo2's
+  372 rows; with a random ±1-ulp density at every iterate only 118 keep the engine's answer and 112 match
+  Excel (engine 364). So Excel's BETAINV uses our density and CDF staging along almost every path.
+- **No single nudge explains the misses** (`nsim2.py`): of the 8 rows the engine misses, a ±1-ulp change of
+  one density or CDF on the path gives Excel's answer in 2 (both CDF nudges), none in the other 6.
+- **Stop rules** (`feat.py`, `gate.py`, `bestcorr.py`): 7 of the 8 misses are the best iterate at our first
+  CDF repeat; 32 rows run past a first repeat of the same crawl pattern. Tracking the best by the
+  correction instead of the residual loses 435 bank rows. A stop at the first repeat only for p < 1e-253
+  gains 7 and loses 1 (p 5.68e-261) on fxo2's rows and gains cb14 with no bank loss: a fitted threshold,
+  not landed. `n4gen.py` makes 160 designed rows (p 1e-300..1e-235, both shapes in 1.05..200, each with a
+  first repeat whose stop changes the answer); `n4ask.py` asks and judges them.
