@@ -523,8 +523,13 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
             anchor: active,
             cursor: active,
         });
-    range.cursor = next_cell(range.cursor, direction, layout, merges);
-    if !extend {
+    if extend {
+        // A merge away from the cursor may have expanded the added rectangle.
+        // Shift its visible edge just as for a single selection.
+        let selected = selection_rectangle(session, range.anchor, range.cursor);
+        range.cursor = shift_corner(selected, range.anchor, direction, layout, merges);
+    } else {
+        range.cursor = next_cell(range.cursor, direction, layout, merges);
         range.anchor = merge_at(merges, range.cursor).map_or(range.cursor, |area| area.0);
     }
     let next = selection_rectangle(session, range.anchor, range.cursor);

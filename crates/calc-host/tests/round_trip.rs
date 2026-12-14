@@ -15873,6 +15873,18 @@ fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
+    check_sort_around_stationary_array(None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_a_stationary_array_with_one_hidden_row() {
+    for row in [2, 3] {
+        check_sort_around_stationary_array(Some(row));
+    }
+}
+
+fn check_sort_around_stationary_array(hidden: Option<u32>) {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for legacy in [true, false] {
         let mut book = session(&calc_host::blank_package());
@@ -15890,9 +15902,14 @@ fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
             enter(&mut book, at(sheet, "B2"), "=A1*{1,2;3,4}")
         };
         assert!(setup.accepted(), "{setup:?}");
-        let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+        if let Some(first) = hidden {
+            assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+                sheet, rows: true, first, count: 1, size_bits: None, hidden: Some(true),
+            })).accepted());
+        }
+        let sort = |book: &mut HostSession, last, column| book.dispatch(SkinIntent::Command(W::SortRows {
             area: area("A1", last),
-            keys: vec![SortKey { column: 1, descending: false }],
+            keys: vec![SortKey { column, descending: false }],
             header: false,
             revision: book.host().revision().get(),
         }));
@@ -15900,6 +15917,12 @@ fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
             let key = |addr| at(sheet, addr);
             for (addr, value) in [("A1", first), ("A2", 2.), ("A3", 3.), ("A4", 5. - first)] {
                 assert_eq!(host.model().cell(key(addr)), Some(&number(value)));
+            }
+            if let Some(hidden) = hidden {
+                let geometry = host.sheet_geometry(sheet).unwrap();
+                for row in [2, 3] {
+                    assert_eq!(geometry.rows.get(&row).is_some_and(|format| format.hidden), row == hidden);
+                }
             }
             let owner = host.model().definitions().array_containing(key("B2")).unwrap();
             assert_eq!(owner.kind() == ArrayKind::Legacy, legacy);
@@ -15909,11 +15932,17 @@ fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
         };
         let before = book.host().revision();
         for last in ["B4", "C3"] {
-            assert!(!sort(&mut book, last).accepted(), "partial or displaced array at {last}");
+            assert!(!sort(&mut book, last, 1).accepted(), "partial or displaced array at {last}");
             assert_eq!(book.host().revision(), before);
             check(book.host(), sheet, 4.);
         }
-        let sorted = sort(&mut book, "C4");
+        if hidden.is_some() {
+            let refused = sort(&mut book, "C4", 2);
+            assert!(!refused.accepted(), "partly hidden array key");
+            assert!(refused.error.unwrap().to_string().contains("array formulas"));
+            assert_eq!(book.host().revision(), before);
+        }
+        let sorted = sort(&mut book, "C4", 1);
         assert!(sorted.accepted(), "legacy={legacy} {sorted:?}");
         check(book.host(), sheet, 1.);
         assert!(book.dispatch(SkinIntent::Undo).accepted());

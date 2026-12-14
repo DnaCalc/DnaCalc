@@ -3051,3 +3051,109 @@ fn classic_merge_shrinks_across_overlapping_column_spans_without_skipping_a_gap(
     assert!(page.press("Shift+ArrowLeft", Focus::Stage));
     check(2);
 }
+
+/// Native-only: uses Classic Add to Selection and the workbook command table.
+#[test]
+fn classic_merge_extends_the_added_range_from_its_expanded_edge() {
+    let page = Page::open();
+    enter(&page, 2, 2, "=6*7");
+    for (first, last) in [((3, 4), (3, 6)), ((2, 2), (4, 2))] {
+        select(&page, first, last);
+        key_tip(&page, &["h", "m", "m"]);
+    }
+    let original = select(&page, (2, 1), (2, 1));
+    let session = page.session;
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Shift+F8", Focus::Stage));
+    for (chord, col) in [
+        ("ArrowRight", 2), ("Shift+ArrowRight", 3), ("Shift+ArrowRight", 6),
+        ("Shift+ArrowRight", 7), ("Shift+ArrowLeft", 6), ("Shift+ArrowLeft", 3),
+        ("Shift+ArrowLeft", 2),
+    ] {
+        assert!(page.press(chord, Focus::Stage));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![original, Area(page.at(2, 2), page.at(4, col))],
+        }, "{chord} to column {col}");
+        assert_eq!(session.active(), Some(page.at(2, 2)));
+        assert_eq!(session.entry(), "=6*7");
+    }
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, vec![Area(page.at(3, 4), page.at(3, 6))]);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges.len(), 2);
+}
+
+/// Native-only: uses Classic preview, worksheet review notes, history and XLSX reopen.
+#[test]
+fn page_setup_preview_adds_and_removes_note_pages_for_the_selection() {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+    use dna_grid::printing::{SELECTION, cancel, set_notes_at_end};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "Plan");
+    enter(&page, 2, 1, "Other");
+    for (row, text) in [(1, "Approved"), (2, "Deferred")] {
+        let receipt = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+            book.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+                at: page.at(row, 1).cell().unwrap(),
+                revision: book.host().revision().get(),
+                action: ReviewAction::Create {
+                    parent: None, threaded: false, author: "Reviewer".into(),
+                    text: text.into(), timestamp: "2026-12-14T00:00:00Z".into(),
+                },
+            }))
+        });
+        assert!(receipt.accepted(), "{receipt:?}");
+        page.settle();
+    }
+    let area = select(&page, (1, 1), (1, 2));
+    let check = |enabled| {
+        let request = query::PrintSelectionOf { sheet: page.sheet, areas: vec![area] };
+        let doc = query::PrintSelectionOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(doc.plan.pages.len(), 1);
+        assert_eq!(doc.plan.pages[0].body, area);
+        if enabled {
+            assert_eq!(doc.plan.page_count(), 2);
+            assert_eq!(doc.plan.note_pages, [vec![area.0]]);
+            assert_eq!(doc.notes, ["Approved"]);
+        } else {
+            assert_eq!(doc.plan.page_count(), 1);
+            assert!(doc.notes.is_empty());
+        }
+    };
+    assert!(set_notes_at_end(session, true).is_err());
+    session.command(SELECTION).unwrap();
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    set_notes_at_end(session, false).unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_notes_at_end(session, true).unwrap();
+    page.settle();
+    check(true);
+    set_notes_at_end(session, false).unwrap();
+    page.settle();
+    check(false);
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(true);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(false);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.choice("sheet.comments"), Some("at-end"));
+    assert!(dialog::close(session));
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Notes.xlsx".into(), bytes);
+    page.settle();
+    check(true);
+    let request = query::PrintPreviewOf { sheet: page.sheet };
+    let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(doc.notes, ["Approved", "Deferred"]);
+}
