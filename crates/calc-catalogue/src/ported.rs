@@ -382,7 +382,7 @@ pub mod host_facts {
     2 "INFO" (1, 1) [V "type_text"] volatile true; three_d (None, None, Some(&[])); context [NumericMode, Host]; ;
     3 "SHEET" (0, 1) [R "value" ~ AggregateAtRoot] traits value_error_references; volatile true; three_d (Some(&[0]), None, None); context [NumericMode, Host]; ;
     4 "SHEETS" (0, 1) [R "reference" ~ ArrayAtRoot] traits value_error_references; volatile true; three_d (Some(&[0]), None, None); context [NumericMode, Host]; ;
-    5 "FORMULATEXT" (1, 1) [F "reference" @Reference] traits lift_dynamic_references; volatile true; three_d (None, Some(&[]), None); context [Host]; ;
+    5 "FORMULATEXT" (1, 1) [F "reference" @Reference] traits lift_dynamic_references, lift_computed_array; volatile true; three_d (None, Some(&[]), None); context [Host]; ;
     6 "ADDRESS" (2, 5) [V "row_num", V "column_num", V "abs_num", V "a1", V "sheet_text"] three_d (None, None, Some(&[])); context [NumericMode]; ;
     // Excel 20625 (dc-mlhgn) keeps a range whole in either leading slot
     // and calls once per element of an array of values or references.

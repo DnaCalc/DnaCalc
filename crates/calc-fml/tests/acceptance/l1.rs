@@ -569,6 +569,30 @@ mod arrays {
         assert_eq!(book.dynamic("={1,2}%"), numbers(&[&[0.01, 0.02]]));
     }
 
+    /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
+    /// An array selector returns values, even with one selector or a zero
+    /// selecting an entire row. A reference consumer keeps element errors.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn index_array_selectors_give_cell_values_to_reference_consumers() {
+        let mut book = data();
+        book.set("A2", e(W::NA));
+        for name in ["ISFORMULA", "FORMULATEXT", "ROW", "COLUMN", "AREAS"] {
+            let formula = format!("={name}(INDEX(A1:B3,{{2;3;4}},1))");
+            assert_eq!(
+                book.dynamic(&formula),
+                rows(&[&[e(W::NA)], &[e(W::Value)], &[e(W::Ref)]]),
+                "{formula}"
+            );
+        }
+        assert_eq!(book.dynamic("=INDEX(A1:B3,{1;3},0)"), numbers(&[&[1.0], &[3.0]]));
+        assert_eq!(book.dynamic("=INDEX(A1:B3,0,{1,2})"), numbers(&[&[1.0, 10.0]]));
+        assert_eq!(book.dynamic("=ROW(INDEX(A1:B3,3,1))"), n(3.0));
+        // Formula evaluation retains a one-element array until placement.
+        assert_eq!(book.dynamic("=ROW(INDEX(A1:B3,{3},1))"), rows(&[&[e(W::Value)]]));
+        assert_eq!(book.dynamic("=ROW(OFFSET(A1,{0;1},0))"), numbers(&[&[1.0], &[2.0]]));
+    }
+
     /// Touchstone 16.0.20625, dc-mlhgn. A single range stays whole.
     /// Computed arrays and arrays of references each supply one argument
     /// per position, including the errors returned by OFFSET.

@@ -2080,6 +2080,20 @@ impl Run<'_, '_> {
                                 element[*index] = CalcValue::error(WorksheetErrorCode::Value);
                             }
                         }
+                        // A reference-producing expression can yield a computed
+                        // array instead (dc-mlhgn). ISFORMULA and FORMULATEXT
+                        // propagate its errors and give #VALUE! for ordinary
+                        // values. Only references go to the reference kernel.
+                        Some(value)
+                            if target.0.parameter_class(*index) == Some(ParameterClass::Reference)
+                                && target.0.traits().lift_computed_array
+                                && value.as_reference().is_none() =>
+                        {
+                            held = Some(match value.core_ref() {
+                                CoreRef::Error(_) => value.clone(),
+                                _ => CalcValue::error(WorksheetErrorCode::Value),
+                            });
+                        }
                         Some(value) => {
                             match held_array_element(target, self.instance.plan.form, value) {
                                 None => element[*index] = value.clone(),
@@ -2147,6 +2161,13 @@ impl Run<'_, '_> {
                         [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
                         _ => CalcValue::error(WorksheetErrorCode::Value),
                     },
+                    // Excel 20625 (dc-mlhgn): INDEX lifted over row, column or
+                    // area numbers gives cell values. A zero selector can
+                    // return a whole row or column for one position, of which
+                    // only the first cell contributes to the result.
+                    CoreRef::Reference(reference) if target.0.id() == calc_catalogue::lookup::INDEX => {
+                        self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
+                    }
                     // dc-ebb.11: XLOOKUP over an array of lookup values gives the array of the
                     // cells' values, which a consumer such as HSTACK takes as values (Excel
                     // 16.0.20527 `=LET(keys,A1:A5,labels,UNIQUE(keys),HSTACK(labels,
