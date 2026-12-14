@@ -2512,20 +2512,6 @@ pub(crate) fn prepare_sort_rows_moving(
             ));
         }
     }
-    // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
-    // Check both authored and live bounds: the two may differ after recalc. A blocked
-    // spill has no row-sized result we can safely move.
-    let crosses_row = |extent: GridArea| {
-        extent.intersection(data).is_some()
-            && (extent.row_count() != 1 || !data.contains(extent.first()) || !data.contains(extent.last()))
-    };
-    if host.model().definitions().arrays_meeting(data).any(|array| {
-        crosses_row(array.area()) || host.engine.blocked_spill_area(array.anchor()).is_some()
-    }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
-        return Err(unavailable(
-            "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",
-        ));
-    }
     if host
         .model()
         .definitions()
@@ -2576,7 +2562,34 @@ pub(crate) fn prepare_sort_rows_moving(
         );
     }
     if block_height > 1 && !fixed_rows.is_empty() {
-        return Err(unavailable("merged blocks containing hidden or filtered rows"));
+        // A hidden tile stays put, just like a hidden single row. A change of
+        // visibility inside a tile would split it during the row permutation.
+        for row in first + 1..=data.last().row() {
+            if (row - first) % block_height != 0
+                && fixed_rows.contains(&row) != fixed_rows.contains(&(row - 1))
+            {
+                return Err(unavailable("merged blocks with only some rows hidden or filtered"));
+            }
+        }
+    }
+    // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
+    // Check both authored and live bounds: the two may differ after recalc. A blocked
+    // spill has no row-sized result we can safely move.
+    // A fully hidden owner is never read into a moving row or written over.
+    // check_destination above still requires the whole owner in the selection.
+    let crosses_row = |extent: GridArea| {
+        extent.intersection(data).is_some()
+            && (!data.contains(extent.first())
+                || !data.contains(extent.last())
+                || (extent.row_count() > 1
+                    && (extent.first().row()..=extent.last().row()).any(|row| !fixed_rows.contains(&row))))
+    };
+    if host.model().definitions().arrays_meeting(data).any(|array| {
+        crosses_row(array.area()) || host.engine.blocked_spill_area(array.anchor()).is_some()
+    }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
+        return Err(unavailable(
+            "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",
+        ));
     }
     if host
         .model()

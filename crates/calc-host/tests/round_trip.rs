@@ -14790,6 +14790,85 @@ fn dc_971p_64__sort_moves_vertical_merge_tiles_as_whole_blocks() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_them() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
+    for kind in ["merge", "legacy", "dynamic"] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        let hidden = area("A3", "A4");
+        for (addr, text) in [("A1", "5"), ("A5", "1")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let setup = match kind {
+            "merge" => {
+                assert!(enter(&mut book, at(sheet, "A3"), "=7*3").accepted());
+                book.dispatch(SkinIntent::Command(W::MergeCells {
+                    areas: vec![area("A1", "A2"), hidden, area("A5", "A6")],
+                    across: false,
+                }))
+            }
+            "legacy" => {
+                let CellInput::Formula(formula) = formula("21*{1;2}") else { unreachable!() };
+                book.dispatch(SkinIntent::Edit {
+                    edits: vec![CellEdit::SetArray {
+                        array: ArrayFormula::new(hidden, ArrayKind::Legacy),
+                        formula,
+                    }],
+                })
+            }
+            _ => enter(&mut book, at(sheet, "A3"), "=21*{1;2}"),
+        };
+        assert!(setup.accepted(), "{kind} {setup:?}");
+        let hide = |row| SkinIntent::Command(W::AxisFormat {
+            sheet, rows: true, first: row, count: 1, size_bits: None, hidden: Some(true),
+        });
+        let sort = |book: &mut HostSession| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", "A6"),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+        }));
+        assert!(book.dispatch(hide(3)).accepted());
+        let before = book.host().revision();
+        assert!(!sort(&mut book).accepted(), "{kind} must not split");
+        assert_eq!(book.host().revision(), before);
+        assert!(book.dispatch(hide(4)).accepted());
+        let check = |host: &calc_host::HostState, sheet, first| {
+            assert_eq!(host.model().cell(at(sheet, "A1")), calc_host::interpret_entry(first).unwrap().as_ref());
+            let (other, second) = match (first, kind) {
+                ("5", _) => ("A5", "1"),
+                (_, "merge") => ("A5", "5"),
+                _ => ("A2", "5"),
+            };
+            assert_eq!(host.model().cell(at(sheet, other)), calc_host::interpret_entry(second).unwrap().as_ref());
+            assert_eq!(calculated(host, at(sheet, "A3")), Some(CalcValue::number(21.)));
+            if kind == "merge" {
+                assert_eq!(host.merged_areas(sheet).len(), 3);
+            } else {
+                assert_eq!(calculated(host, at(sheet, "A4")), Some(CalcValue::number(42.)));
+            }
+            for row in [3, 4] {
+                assert!(host.sheet_geometry(sheet).unwrap().rows[&row].hidden);
+            }
+        };
+        let sorted = sort(&mut book);
+        assert!(sorted.accepted(), "{kind} {sorted:?}");
+        check(book.host(), sheet, "1");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), sheet, "5");
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), sheet, "1");
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, reopened.sheets()[0].id(), "1");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
