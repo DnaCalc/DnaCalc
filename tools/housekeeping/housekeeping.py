@@ -184,8 +184,19 @@ def check_stale(hosts, open_beads):
     with open(path, encoding='utf-8') as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
     newest = max(r['last_sweep_date'] for r in rows if r['last_sweep_date'][:2] == '20')
+    # 14 Dec 2026: fuzz coverage reads only the sweep stopped on 10 Dec, so re-running it changed
+    # nothing; and /status, published on 7 Dec, still showed the table of 24 Nov (18 functions, not 532)
+    deep = ((hosts.get('dna-firehorse') or {}).get('sweep') or {}).get('newest') or ''
+    how = f'fuzz coverage does not read fuzz deep, which ran until {deep[:10]}: dc-la6op' if deep[:10] > newest else 'cargo xtask fuzz coverage'
     if age(newest) > 4:
-        yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions (cargo xtask fuzz coverage)'
+        yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions ({how})'
+    try:
+        page = urllib.request.urlopen(urllib.request.Request('https://dnacalc.com/status/', headers={'User-Agent': 'housekeeping'}), timeout=20).read().decode('utf-8', 'replace')
+        shown = re.search(r'(\d+) functions · \d+ frontiers · \d+ open clusters · last sweep ([\d-]+)', page)
+        if shown and (int(shown[1]), shown[2]) != (len(rows), newest):
+            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {len(rows)} of {newest}: publish the site'
+    except Exception as e:
+        yield 99, f'dnacalc.com/status: {e}'
     for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
                              ('docs/fun/function-bank-data.js', 8, 'docs/fun/tools/refresh_function_bank.py')):
         last = run('git', '-C', ROOT, 'log', '-1', '--format=%cI', '--', path).strip()
