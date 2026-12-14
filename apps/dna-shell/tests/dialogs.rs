@@ -1801,6 +1801,31 @@ fn classic_merge_ctrl_period_visits_each_distinct_corner_anchor() {
     assert_eq!(session.entry(), "=6*7");
 }
 
+/// Native-only: drives the Classic shell and its workbook service.
+#[test]
+fn classic_merge_select_active_cell_keeps_the_whole_merge_for_the_toggle() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![Area(merged.0, page.at(3, 5))],
+    });
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    assert_eq!(session.active(), Some(merged.0));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![merged],
+    });
+    assert_eq!(session.entry(), "=6*7");
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(page.shown(merged.0), "42");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges, vec![merged]);
+}
+
 /// Native-only: uses Classic's Print Area key tips and saves and reopens the workbook.
 #[test]
 fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pages() {
@@ -1844,4 +1869,64 @@ fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pag
     session.open("Areas.xlsx".into(), bytes);
     page.settle();
     assert_eq!(read(), combined);
+}
+
+/// Native-only: drives the Classic Print Titles command through the shell, history and XLSX.
+#[test]
+fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "Region");
+    enter(&page, 2, 2, "=6*7");
+    enter(&page, 4, 4, "West");
+    enter(&page, 7, 6, "South");
+    let titles = select(&page, (1, 1), (2, 2));
+    let before = session.stamp().unwrap().model;
+    key_tip(&page, &["p", "i"]);
+    page.settle();
+    dialog::poll(session);
+    let opened = dialog::state(session).unwrap();
+    assert_eq!(opened.spec.tabs[opened.tab].id, "sheet");
+    assert_eq!((opened.text("sheet.rows"), opened.text("sheet.columns")), ("", ""));
+    dialog::press(session, "sheet.use-rows");
+    dialog::press(session, "sheet.use-columns");
+    let filled = dialog::state(session).unwrap();
+    assert_eq!((filled.text("sheet.rows"), filled.text("sheet.columns")), ("$1:$2", "$A:$B"));
+    for (field, value) in [("sheet.area", "D4:F7"), ("breaks.rows", "6"), ("breaks.columns", "5")] {
+        set(&page, field, Value::Text(value.into()));
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let printed = preview();
+    assert_eq!(printed.plan.pages.len(), 4);
+    for (part, (top, left, bottom, right)) in printed.plan.pages.iter().zip([
+        (4, 4, 5, 4), (6, 4, 7, 4), (4, 5, 5, 6), (6, 5, 7, 6),
+    ]) {
+        let body = Area(page.at(top, left), page.at(bottom, right));
+        assert_eq!(part.body, body);
+        assert_eq!(part.regions.iter().map(|r| r.area).collect::<Vec<_>>(), [
+            titles, Area(page.at(1, left), page.at(2, right)), Area(page.at(top, 1), page.at(bottom, 2)), body,
+        ]);
+    }
+    assert!(printed.cells.cells.iter().any(|c| c.at == titles.1 && c.text == "42"));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().plan.pages.len(), 1);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(preview().plan, printed.plan);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Titles.xlsx".into(), bytes);
+    page.settle();
+    let again = open(&page, dna_kit::dialogs::page_setup::PRINT_TITLES);
+    assert_eq!((again.text("sheet.rows"), again.text("sheet.columns")), ("$1:$2", "$A:$B"));
+    assert_eq!(again.text("sheet.area"), "$D$4:$F$7");
 }
