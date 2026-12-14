@@ -1196,13 +1196,19 @@ pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
     }
     let tokens = tokens(text)?;
     match time_at(&tokens, 0) {
-        Some((time, taken)) if taken == tokens.len() => Ok(time),
+        Some(time) if time.taken == tokens.len() => Ok(time.days),
         _ => Err(Unread::Rejected),
     }
 }
 
-/// The fraction of a day and the tokens taken.
-fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
+struct ParsedTime {
+    days: f64,
+    taken: usize,
+    /// A second point can also introduce the first number of a following date.
+    date_head: Option<Token>,
+}
+
+fn time_at(tokens: &[Token], from: usize) -> Option<ParsedTime> {
     let mut at = from;
     // Excel 20625 (dc-3k5n): "Jan:3" is 2^32 - 1 hours and 3 minutes.
     // With a decimal fraction these fields become minutes and seconds.
@@ -1370,16 +1376,27 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
     if !colon && !marked {
         return None;
     }
-    // After a date, a point on a later field (including AM/PM)
+    // A point on a later field (including AM/PM)
     // sets the scale of the first fraction's full value. Thus
     // "2-Jan-2012 1:2.30:4.1" has 30 + 30/10 seconds (dc-3k5n).
     let mut second_point = false;
+    let mut date_head = None;
     let separated_fraction = match (fraction, tokens.get(at)) {
-        (Some((_, _, whole)), Some(Token::Fraction(_, places, _)))
-            if from > 0 && !matches!(tokens[at - 1], Token::Fraction(..)) =>
+        (Some((_, _, whole)), Some(Token::Fraction(_, places, next)))
+            if !matches!(tokens[at - 1], Token::Fraction(..)) =>
         {
             second_point = true;
-            at += 1;
+            if from == 0 {
+                // Excel 20625 (dc-3k5n). In "4:27:16.125 am.0001/1/1"
+                // all four places scale 125, but the date starts with 1.
+                // The signed 32-bit value selects short or long year
+                // before year_field stores it in 16 bits (67537 gives
+                // 2001, while 65537 does not expand to 2001).
+                let n = i64::from(*next as i32);
+                date_head = Some(Token::Number(n, if n < 100 { 2 } else { 4 }));
+            } else {
+                at += 1;
+            }
             scaled_milliseconds(whole, *places)?
         }
         (Some((digits, places, _)), _) => milliseconds(digits, places)?,
@@ -1412,7 +1429,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
         return None;
     }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);
-    Some((seconds / 86_400.0, at - from))
+    Some(ParsedTime { days: seconds / 86_400.0, taken: at - from, date_head })
 }
 
 /// Excel 20625 (dc-3k5n). A complete time can precede a date or,
@@ -1435,11 +1452,10 @@ fn extra_fields(mut tokens: &[Token]) -> bool {
         if !time_field(*n, *len) {
             return false;
         }
-        tokens = match rest {
-            [] => return true,
-            [Token::Sep(' ' | '-' | '/'), tail @ ..] | [Token::Sep(','), Token::Sep(' '), tail @ ..] => tail,
-            _ => return false,
-        };
+        // Every further field admits the same separators as the first,
+        // including an optional space before a comma (dc-3k5n).
+        let Some(tail) = after_time(rest) else { return false };
+        tokens = tail;
     }
     true
 }
@@ -1668,18 +1684,21 @@ fn date_time(text: &str, context: &ReadContext<'_>, trailing_blank: bool) -> Res
     // A time at the start, or after the last space.
     let mut time = None;
     let mut date_tokens: &[Token] = &tokens;
-    if let Some((fraction, taken)) = time_at(&tokens, 0) {
-        time = Some(fraction);
-        date_tokens = after_time(&tokens[taken..]).ok_or(Unread::Rejected)?;
+    if let Some(parsed) = time_at(&tokens, 0) {
+        time = Some(parsed.days);
+        if let Some(first) = parsed.date_head {
+            tokens[parsed.taken] = first;
+        }
+        date_tokens = after_time(&tokens[parsed.taken..]).ok_or(Unread::Rejected)?;
     } else {
         for start in (1..tokens.len()).rev() {
             if tokens[start - 1] != Token::Sep(' ') {
                 continue;
             }
-            if let Some((fraction, taken)) = time_at(&tokens, start)
-                && start + taken == tokens.len()
+            if let Some(parsed) = time_at(&tokens, start)
+                && start + parsed.taken == tokens.len()
             {
-                time = Some(fraction);
+                time = Some(parsed.days);
                 date_tokens = &tokens[..start - 1];
                 break;
             }

@@ -1781,6 +1781,50 @@ fn comma_after_time_in_date_text() {
     }
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). A space before a comma is optional
+/// between extra fields too. The third example exceeds nine fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_time_extra_fields_with_spaced_commas() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for function in ["ABS", "VALUE"] {
+        for text in ["2001-08-13 8:03 3 , 4 , 5", "2001-08-13 8:03 3 , 4, 5 6"] {
+            exact(c(&env, function, vec![t(text)]), f64::from_bits(0x40e2_1f8a_bbbb_bbbc));
+        }
+        for text in ["2001-08-13 8:03 3 , 4 5 6 7", "2001-08-13 8:03 3 ,4", "2001-08-13 8:03 3 , 004"] {
+            error(c(&env, function, vec![t(text)]), Value);
+        }
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A second point on a later time
+/// field gives both the scale of the first fraction and the date's
+/// first number. The year uses its value even with leading zeroes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_second_time_point() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for (input, bits) in [
+        ("4:27:16.125 am.1/1/1", 0x40e2_0385_f1a2_b3c5),
+        ("4:27:16.125 am.01/1/1", 0x40e2_0385_f091_a2b4),
+        ("4:27:16.125 am.0001/1/1", 0x40e2_0385_f073_9c40),
+        ("4:27:16.125 am.1900/2/29", 0x404e_17c1_ce71_01d3),
+        ("11:04.05:02.2001/1/16", 0x40e2_056e_c1e5_79e3),
+        ("8:03.5 pm.1-Feb-01", 0x40e2_0770_2dd7_cc6c),
+        ("7:08:09.125 pm.67537/4/2", 0x40e2_0ef9_83b2_a7c7),
+        ("9:20:14.3 pm.2147420113/10/13", 0x40e2_273c_731a_ed6b),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "YEAR", vec![t("4:27:16.125 am.0001/1/1")]), 2001.0);
+    for input in [
+        "8:03.5 pm.1", "8:03.5.1/5/7", "11:04:05.125 pm 0001/3/4",
+        "7:08:09.125 pm.65537/4/2", "9:20:14.3 pm.2147485649/10/13",
+    ] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
 /// dc-iuwct.44 (Excel 16.0.20527 en-ZA, 52/53 + 17/17 + 10/10 frozen predictions):
 /// year-less date text resolves against the calculation clock's year (same clock source as
 /// TODAY/NOW) in VALUE, DATEVALUE, NUMBERVALUE, date functions, and arithmetic coercion,
