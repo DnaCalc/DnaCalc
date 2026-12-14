@@ -1064,6 +1064,27 @@ impl HostSession {
             .find(|tab| tab.visibility() == calc_doc_model::SheetVisibility::Visible)
     }
 
+    /// Excel selects the whole merged rectangle and uses its anchor as the active cell.
+    pub(crate) fn expand_selection_for_merges(&self, mut selection: Selection) -> Selection {
+        if let Some(active) = selection.active {
+            let merges = self.host.merged_areas(active.sheet());
+            let anchor = merges
+                .iter()
+                .find(|merged| merged.contains(active))
+                .map_or(active, |merged| merged.first());
+            selection.active = Some(anchor);
+            for area in &mut selection.areas {
+                *area = calc_session_types::grid::expand_for_merges(*area, merges.iter().copied());
+            }
+        }
+        selection
+    }
+
+    fn worksheet_start(&self, sheet: SheetId) -> Selection {
+        let at = CellKey::new(sheet, 1, 1).expect("A1 is in the worksheet");
+        self.expand_selection_for_merges(Selection::cell(at))
+    }
+
     /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
@@ -1092,7 +1113,7 @@ impl HostSession {
         let Some(sheet) = worksheet else {
             return;
         };
-        let at = calc_value::CellKey::new(sheet.id(), 1, 1).expect("A1 is in the worksheet");
+        let start = self.worksheet_start(sheet.id());
         let mut receipt = IntentReceipt {
             ingress: CommandIngress::UserInterface,
             seq: self.next_seq,
@@ -1103,7 +1124,7 @@ impl HostSession {
             revision: self.host.revision(),
             deltas: 0,
         };
-        self.select_quietly(Selection::cell(at), &mut receipt);
+        self.select_quietly(start, &mut receipt);
     }
 
     pub(crate) fn set_selection(&self, selection: Selection) {
@@ -1732,7 +1753,7 @@ impl HostSession {
                             .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
                             .map(|tab| {
                                 self.remembered_selection(tab.id()).unwrap_or_else(|| {
-                                    Selection::cell(CellKey::new(tab.id(), 1, 1).expect("A1 is valid"))
+                                    self.worksheet_start(tab.id())
                                 })
                             })
                     }

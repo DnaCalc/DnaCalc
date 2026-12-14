@@ -15244,6 +15244,12 @@ fn dc_971p_64__sort_relocates_local_ranges_with_fixed_index_arguments_in_merges_
     check_sort_fixed_scalar("1", |row| format!("SUM(A{row}:INDEX(A{row},Rates!A$1))/4"));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_relocates_local_ranges_with_fixed_offset_arguments_in_merges_and_arrays() {
+    check_sort_fixed_scalar("1", |row| format!("SUM(A{row}:OFFSET(A{row},0,Rates!A$1))/4"));
+}
+
 fn check_sort_fixed_scalar(rate: &str, expression_at: impl Fn(u32) -> String) {
     use calc_host::{ArrayFormula, ArrayKind, SheetChange, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
@@ -19943,6 +19949,10 @@ fn dc_971p_38__other_qualified_classes_and_invalid_fixed_cells_refuse_atomically
         "SUM(A1:INDEX(A1,Rates!A1))",
         "SUM(A1:INDEX(A1,SUM(Rates!A$1:A$2)))",
         "SUM(A1:INDEX(A1,Rates!A$1#))",
+        "SUM(A1:OFFSET(Rates!A$1,0,1))",
+        "SUM(A1:OFFSET(A1,0,Rates!A1))",
+        "SUM(A1:OFFSET(A1,SUM(Rates!A$1:A$2),0))",
+        "SUM(A1:OFFSET(A1,0,0,Rates!A$1#))",
         "SUM(Rates!$A$1:B2)",
         "SUM(Rates!$A$1:$B$2)",
         "SUM((Rates!$A$1,Rates!$B$1))",

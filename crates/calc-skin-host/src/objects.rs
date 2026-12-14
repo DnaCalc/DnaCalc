@@ -10,10 +10,30 @@ use calc_skin::{
 };
 use std::collections::BTreeMap;
 
+/// Include every repeated title strip as well as each worksheet body.
+/// Only explicit ranges can exclude objects that do not extend the used area.
+pub(crate) struct PrintRegions<'a> {
+    pub layout: &'a calc_skin::metrics::GridMetrics,
+    pub plan: &'a calc_skin::print::PrintPlan,
+    pub explicit: bool,
+}
+
+impl PrintRegions<'_> {
+    fn intersects(&self, place: ChartPlace, rotation: i64) -> bool {
+        let degrees = rotation as f64 / 60_000.;
+        let bounds = frame(place).rect(self.layout, 1.).unturned(degrees).turned_extent(degrees);
+        // Keep unknown or degenerate frames, including horizontal and vertical
+        // connectors. Their ink cannot be excluded from a rectangle by area.
+        !(bounds.width > 0. && bounds.height > 0. && bounds.x.is_finite() && bounds.y.is_finite())
+            || self.plan.pages.iter().flat_map(|page| &page.regions)
+                .any(|region| bounds.intersects(self.layout, region))
+    }
+}
+
 pub(crate) fn worksheet_objects(
     host: &HostState,
     sheet: Sheet,
-    printing: bool,
+    print: Option<&PrintRegions<'_>>,
     meter: &mut QueryWork,
 ) -> Result<WorksheetObjects, Refusal> {
     let id = checked_sheet(host, sheet)?;
@@ -29,11 +49,13 @@ pub(crate) fn worksheet_objects(
     let control_count = loaded.map_or(0, |sheet| sheet.shapes().controls.len());
     meter.work(0, (chart_count + sparkline_count + control_count) as u64, 0)?;
 
+    let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = host.charts(id);
     let charts = views
         .into_iter()
+        .filter(|chart| print.is_none_or(|regions| regions.intersects(chart.place, 0)))
         .map(|chart| {
-            let image = render_chart_image(&chart, None, printing, meter)?;
+            let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             let plots = chart
                 .plots
                 .into_iter()
@@ -69,15 +91,27 @@ pub(crate) fn worksheet_objects(
         })
         .collect::<Result<_, Refusal>>()?;
 
-    let drawings = host
-        .shapes(id)
-        .iter()
-        .filter(|shape| !printing || (shape.prints && !shape.hidden))
-        .map(|shape| drawing(host, sheet, shape, meter))
-        .collect::<Result<_, _>>()?;
+    let mut drawings = Vec::new();
+    for shape in host.shapes(id) {
+        if print.is_some() && (!shape.prints || shape.hidden) {
+            continue;
+        }
+        let scope = if shape.kind == ShapeKind::Picture { print } else { restricted };
+        if let Some(regions) = scope
+            && let Some(place) = host.frame_place(id, &shape.anchor, shape.edit_as.as_deref())
+            && !regions.intersects(place, shape.rotation)
+        {
+            meter.work(0, 1, 0)?;
+            continue;
+        }
+        drawings.push(drawing(host, sheet, shape, meter)?);
+    }
 
     let mut sparklines = Vec::new();
     for (group, views) in host.sparklines(id) {
+        if print.is_some() && views.len() != group.sparklines.len() {
+            return Err(crate::unavailable("dc-971p.57", "Printing with unresolved sparkline locations"));
+        }
         let kind = group.kind.as_deref().unwrap_or("line");
         let color = group
             .colour("colorSeries")
@@ -87,6 +121,11 @@ pub(crate) fn worksheet_objects(
                 LookColor::Indexed(index) => ObjectColor::Indexed(index),
             });
         for line in views {
+            if restricted.is_some_and(|regions| !regions.plan.pages.iter().flat_map(|page| &page.regions)
+                .any(|region| region.area.area().is_some_and(|area| area.contains(line.cell))))
+            {
+                continue;
+            }
             meter.work((line.values.len() + line.dates.len()) as u64, 0, 0)?;
             sparklines.push(SparklineObject {
                 at: Key::of(line.cell),
@@ -106,6 +145,10 @@ pub(crate) fn worksheet_objects(
     let controls = host
         .form_controls(id)
         .into_iter()
+        .filter(|view| restricted.is_none_or(|regions| {
+            host.frame_place(id, &view.control.anchor, None)
+                .is_none_or(|place| regions.intersects(place, 0))
+        }))
         .map(|view| {
             let control = view.control;
             let linked_cell = links.get(&control.id).copied();

@@ -5734,6 +5734,53 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_titles() {
+    for (bytes, column, row) in [
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4),
+    ] {
+        let (host, sheet) = object_fixture(bytes);
+        let operator = port(&host);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let request = |areas| query::PrintSelectionOf { sheet, areas };
+        let plain = Area(at(1, 1), at(2, 1));
+        let overlap = Area(at(row, column), at(row, column));
+        let selection = ask(&operator, request(vec![plain]));
+        assert_eq!(selection.plan.pages[0].body, plain);
+        let layout = worksheet_metrics(&selection.geometry);
+        assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
+        assert!(selection.pictures.is_empty() && selection.charts.is_empty());
+        let refused = |query| assert!(matches!(operator.ask(query, BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+        refused(request(vec![plain, overlap]).request());
+        refused(query::PrintPreviewOf { sheet }.request());
+
+        let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let settings = PageSettings {
+            print_area: Some("A35:A36".into()),
+            print_titles: Some(format!("${row}:${row}")),
+            ..Default::default()
+        };
+        operator.commit(revised(1, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+        let before = stamp();
+        let saved = ask(&operator, query::PrintPreviewOf { sheet });
+        assert_eq!(saved.plan.pages[0].body, Area(at(35, 1), at(36, 1)));
+        assert_eq!(saved.plan.pages[0].regions[0].area, Area(at(row, 1), at(row, 1)));
+        refused(query::PrintIgnoringAreaOf { sheet }.request());
+        // The object is outside this body but inside its repeated title row.
+        let below = Area(at(35, column), at(36, column));
+        let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Cells { sheet, areas: vec![below] } });
+        assert_eq!(plan.pages[0].regions[0].area, overlap);
+        refused(request(vec![below]).request());
+        assert_eq!(stamp(), before);
+        operator.run(Operation::Undo).unwrap();
+        refused(query::PrintPreviewOf { sheet }.request());
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_selection_includes_cropped_pictures_and_refuses_unrenderable_media_in_scope() {
     let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
     let operator = port(&host);
@@ -5924,6 +5971,7 @@ fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
     let selected = ask(&operator, query::PrintSelectionOf { sheet, areas: vec![data] });
     assert_eq!(selected.plan.pages.len(), 1);
     assert_eq!(selected.plan.pages[0].body, data);
+    assert!(selected.charts.is_empty());
     assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), Budget { nodes: 0, ..BUDGET }),
         Err(Refusal::OverBudget { .. })));
     let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) });

@@ -1249,7 +1249,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::OutputCandidates::encode(&structure::outputs(state, scope, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
-            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, false, &mut meter)?)?
+            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?
         }
         WorkbookQuery::ChartImage { object, comparison } => {
             if let Some(bound) = comparison && &bound_source(state, bound)? != object {
@@ -1749,6 +1749,25 @@ fn print_preview(
     {
         return Err(unavailable("dc-971p.57", "Printing displayed comments or unread review fields"));
     }
+    let explicit = match scope {
+        PrintScope::Selection(_) => true,
+        PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
+        PrintScope::IgnoreArea => false,
+    };
+    let plan = print_plan(host, id, scope)?;
+    let mut geometry = geometry_with_plan(host, id, Some(&plan));
+    // Match the plan's default column span for clipping. Without defaultColWidth,
+    // sheet_metrics needs a stored width. The displayed 8.43 omits padding.
+    let size = host.loaded().sheet(id).map(|sheet| sheet.geometry());
+    if size.and_then(|g| g.default_column_width).is_none() {
+        let digit = geometry.default_digit_px;
+        let defaults = metrics::sheet_metrics(Some(metrics::SheetBands {
+            base_column_width: size.and_then(|g| g.base_column_width),
+            default_digit_px: Some(digit),
+            ..Default::default()
+        }));
+        geometry.default_column_width = defaults.col_width / digit;
+    }
     // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
     // picture and grouped chart. Do not fetch or render images for those pages.
     let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {
@@ -1760,7 +1779,9 @@ fn print_preview(
         (Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let objects = crate::objects::worksheet_objects(host, sheet, true, meter)?;
+        let layout = worksheet_metrics(&geometry);
+        let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
+        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
         if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
             return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
         }
@@ -1772,7 +1793,6 @@ fn print_preview(
         (objects.charts, objects.drawings)
     };
     let budget = meter.limit;
-    let plan = print_plan(host, id, scope)?;
     let mut notes = Vec::new();
     if comments == "atEnd" {
         if plan.note_pages.is_empty() {
@@ -1791,27 +1811,13 @@ fn print_preview(
             notes.push(text.to_string());
         }
     }
-    let geometry = geometry_with_plan(host, id, Some(&plan));
-    let layout = worksheet_metrics(&geometry);
-    let mut pictures = Vec::new();
-    for drawing in drawings {
-        let unsupported = || unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name));
-        if drawing.kind != DrawingKind::Picture {
-            return Err(unsupported());
-        }
-        let degrees = drawing.rotation as f64 / 60_000.;
-        let bounds = drawing.frame.ok_or_else(unsupported)?.rect(&layout, 1.)
-            .unturned(degrees).turned_extent(degrees);
-        // A metafile outside the requested regions need not block Print Selection.
-        if !plan.pages.iter().flat_map(|page| &page.regions).any(|region| bounds.intersects(&layout, region)) {
-            continue;
-        }
-        if drawing.geometry.as_deref() != Some("rect")
+    for drawing in &drawings {
+        if drawing.kind != DrawingKind::Picture || drawing.frame.is_none()
+            || drawing.geometry.as_deref() != Some("rect")
             || drawing.picture.as_ref().and_then(|picture| picture.data_url.as_ref()).is_none()
         {
-            return Err(unsupported());
+            return Err(unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name)));
         }
-        pictures.push(drawing);
     }
     let areas = plan.pages.iter().flat_map(|page| &page.regions)
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
@@ -1835,7 +1841,7 @@ fn print_preview(
     Ok(WorksheetPrint {
         notes,
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
-        pictures,
+        pictures: drawings,
         geometry,
         plan,
         settings,

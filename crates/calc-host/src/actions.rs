@@ -3007,13 +3007,13 @@ pub(crate) fn sort_formula_references_supported(
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
     while let Some((node, mut reference_operator)) = nodes.pop() {
-        // In A1:INDEX(A1:B1,1,Rates!A$1) only the first INDEX argument
-        // supplies the reference. Its row, column and area numbers consume
-        // values. Still check each selector for nested reference operators,
+        // Only the first argument of INDEX or OFFSET supplies the reference.
+        // In A1:OFFSET(A1,0,Rates!A$1) the column offset consumes a value.
+        // Check each numeric argument for nested reference operators,
         // relative qualifiers and spill references in its own right.
         if reference_operator && node.kind() == SyntaxKind::CallExpr
             && let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children()
-            && name.text().eq_ignore_ascii_case("INDEX")
+            && (name.text().eq_ignore_ascii_case("INDEX") || name.text().eq_ignore_ascii_case("OFFSET"))
             && args.kind() == SyntaxKind::ArgumentList
         {
             nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, i == 0)));

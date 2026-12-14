@@ -244,7 +244,11 @@ fn format_cells_keeps_an_entry_it_cannot_accept_and_refuses_a_changed_workbook()
 }
 
 fn geometry(page: &Page) -> calc_skin::WorksheetGeometry {
-    let request = query::Geometry { sheet: page.sheet };
+    geometry_on(page, page.sheet)
+}
+
+fn geometry_on(page: &Page, sheet: calc_skin::grid::Sheet) -> calc_skin::WorksheetGeometry {
+    let request = query::Geometry { sheet };
     query::Geometry::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
 }
 
@@ -1654,10 +1658,36 @@ fn classic_merge_key_tips_merge_center_across_and_unmerge_with_a_warning() {
     page.settle();
     let Some(calc_skin::grid::Key(sheet, generation, _, _)) = session.active() else { panic!("an active cell") };
     let reopened = calc_skin::grid::Sheet(sheet, generation);
-    let request = query::Geometry { sheet: reopened };
-    let merges = query::Geometry::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.merges;
+    let merges = geometry_on(&page, reopened).merges;
     assert_eq!(merges.len(), 1);
     assert_eq!((merges[0].0.2, merges[0].0.3, merges[0].1.2, merges[0].1.3), (5, 2, 6, 3));
+}
+
+/// Native-only: reopens an XLSX through the Classic workbook service.
+#[test]
+fn classic_merge_can_toggle_the_initial_selection_after_reopen() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "=6*7");
+    select(&page, (1, 1), (2, 3));
+    key_tip(&page, &["h", "m", "c"]);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Merged.xlsx".into(), bytes);
+    page.settle();
+    let at = session.active().unwrap();
+    let sheet = calc_skin::grid::Sheet(at.0, at.1);
+    let merged = Area(at, calc_skin::grid::Key(at.0, at.1, 2, 3));
+    assert_eq!((at.2, at.3), (1, 1));
+    assert_eq!(session.entry(), "=6*7");
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet, areas: vec![merged] });
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry_on(&page, sheet).merges.is_empty());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry_on(&page, sheet).merges, [merged]);
 }
 
 /// Native-only: uses Classic Go To, merge commands and the workbook service.
