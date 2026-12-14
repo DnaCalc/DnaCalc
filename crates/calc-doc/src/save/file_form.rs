@@ -443,6 +443,43 @@ impl Walk<'_, '_> {
         }
     }
 
+    /// A lookup along one axis of a rectangle returns a whole row or
+    /// column. A pair of matching vectors still returns a single cell.
+    /// Excel 20625 worksheet spills, dc-mlhgn.
+    fn rectangular_return(&self, mut node: &SyntaxNode) -> bool {
+        while node.kind() == SyntaxKind::GroupingExpr {
+            let Some(inner) = node.child_nodes().next() else {
+                return false;
+            };
+            node = inner;
+        }
+        let rectangle = |text: &str| {
+            let address = text
+                .rsplit('!')
+                .next()
+                .unwrap_or(text)
+                .trim()
+                .trim_start_matches('=');
+            crate::load::address::area(&address.replace('$', ""))
+                .is_some_and(|(top, left, bottom, right)| top < bottom && left < right)
+        };
+        match node.kind() {
+            SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr => rectangle(&node.text()),
+            SyntaxKind::IdentifierExpr => {
+                (self.name_formula)(None, node.text().trim()).is_some_and(rectangle)
+            }
+            SyntaxKind::ArrayLiteralExpr => {
+                let separators = |kind| {
+                    node.children()
+                        .iter()
+                        .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
+                };
+                separators(TokenKind::Semicolon) && separators(TokenKind::Comma)
+            }
+            _ => false,
+        }
+    }
+
     fn call(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
         let Some(name) = first_token(node) else {
             return Ok(Shape { multi: true, ..Shape::default() });
@@ -536,8 +573,11 @@ impl Walk<'_, '_> {
                         .parse::<f64>()
                         .is_ok_and(|n| n != 0.0)
             });
-        let lookup_range = rule == FileShapeRule::LookupRange
-            && shapes.get(1).is_some_and(|shape| shape.multi);
+        let lookup_vector = rule == FileShapeRule::LookupRange
+            && shapes.get(1).is_some_and(|shape| shape.multi)
+            && !arguments
+                .get(2)
+                .is_some_and(|result| self.rectangular_return(result));
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
@@ -545,7 +585,7 @@ impl Walk<'_, '_> {
                 || takes_ranges
                 || entry.positions.is_empty()
                 || (literal_index && position == 0)
-                || (lookup_range && position == 2)
+                || (lookup_vector && position == 2)
             {
                 continue;
             }

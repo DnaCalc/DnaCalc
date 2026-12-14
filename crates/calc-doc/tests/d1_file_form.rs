@@ -317,3 +317,23 @@ fn trim_reference_file_forms_retain_the_measured_names() {
         assert_eq!(form(entered, &[]).0, saved);
     }
 }
+
+/// Excel 20625 (dc-mlhgn) spills a row or column for these scalar
+/// lookups. The dynamic form is inferred from worksheet results.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xlookup_returns_a_row_or_column_from_a_rectangle() {
+    for (entered, dynamic) in [
+        ("XLOOKUP(30,B1:B3,A1:B3)", true),
+        ("XLOOKUP(10,A1:B1,A1:B4)", true),
+        ("XLOOKUP(30,B1:B3,(A1:B3))", true),
+        ("XLOOKUP(30,B1:B3,Block)", true),
+        ("XLOOKUP(30,B1:B3,Data!$A$1:$B$3)", true),
+        ("XLOOKUP(30,B1:B3,{1,2;3,4;5,6})", true),
+        ("ISFORMULA(XLOOKUP(30,B1:B3,A1:B3))", true),
+        ("XLOOKUP(50,B1:B5,A1:A5)", false),
+    ] {
+        let names = [name("Block", "Sheet1!$A$1:$B$3")];
+        assert_eq!(form(entered, &names).1, dynamic, "{entered}");
+    }
+}

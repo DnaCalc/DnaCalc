@@ -1832,6 +1832,20 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
+        // A reference expression can yield a computed value instead
+        // (dc-mlhgn). ISFORMULA and FORMULATEXT propagate its error or
+        // give #VALUE!, both for a scalar and for each lifted element.
+        if target.0.traits().lift_computed_array
+            && target.0.parameter_class(0) == Some(ParameterClass::Reference)
+            && let [value] = arguments
+            && value.as_reference().is_none()
+        {
+            self.show_call(target, synthetic);
+            return Ok(match value.core_ref() {
+                CoreRef::Error(_) => value.clone(),
+                _ => CalcValue::error(WorksheetErrorCode::Value),
+            });
+        }
         let mut scratch = self.calls.pop().unwrap_or_default();
         let result = self.eager_chunk(
             target,
@@ -2045,6 +2059,19 @@ impl Run<'_, '_> {
         let mut previous_match: Option<(CalcValue, CalcValue)> = None;
         let mut cells = Vec::with_capacity(shape.rows * shape.cols);
         let mut element: Vec<CalcValue> = arguments.to_vec();
+        // A lifted XLOOKUP reads a match but passes if_not_found through
+        // unchanged. Keep a reference fallback as an array element so
+        // lifted_element can return it even when it names the same cells
+        // as a match (Excel 20625, dc-mlhgn).
+        let xlookup = target.0.id() == calc_catalogue::lookup::XLOOKUP;
+        if xlookup
+            && let Some(fallback) = element.get_mut(3)
+            && fallback.as_reference().is_some()
+        {
+            *fallback = CalcValue::array(
+                CalcArray::from_rows(vec![vec![fallback.clone()]]).expect("one fallback"),
+            );
+        }
         let sortby = target.0.id() == calc_catalogue::ported::arrays::SORTBY;
         for row in 0..shape.rows {
             for col in 0..shape.cols {
@@ -2079,20 +2106,6 @@ impl Run<'_, '_> {
                             } else {
                                 element[*index] = CalcValue::error(WorksheetErrorCode::Value);
                             }
-                        }
-                        // A reference-producing expression can yield a computed
-                        // array instead (dc-mlhgn). ISFORMULA and FORMULATEXT
-                        // propagate its errors and give #VALUE! for ordinary
-                        // values. Only references go to the reference kernel.
-                        Some(value)
-                            if target.0.parameter_class(*index) == Some(ParameterClass::Reference)
-                                && target.0.traits().lift_computed_array
-                                && value.as_reference().is_none() =>
-                        {
-                            held = Some(match value.core_ref() {
-                                CoreRef::Error(_) => value.clone(),
-                                _ => CalcValue::error(WorksheetErrorCode::Value),
-                            });
                         }
                         Some(value) => {
                             match held_array_element(target, self.instance.plan.form, value) {
@@ -2161,22 +2174,13 @@ impl Run<'_, '_> {
                         [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
                         _ => CalcValue::error(WorksheetErrorCode::Value),
                     },
-                    // Excel 20625 (dc-mlhgn): INDEX lifted over row, column or
-                    // area numbers gives cell values. A zero selector can
-                    // return a whole row or column for one position, of which
-                    // only the first cell contributes to the result.
-                    CoreRef::Reference(reference) if target.0.id() == calc_catalogue::lookup::INDEX => {
-                        self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
-                    }
-                    // dc-ebb.11: XLOOKUP over an array of lookup values gives the array of the
-                    // cells' values, which a consumer such as HSTACK takes as values (Excel
-                    // 16.0.20527 `=LET(keys,A1:A5,labels,UNIQUE(keys),HSTACK(labels,
-                    // XLOOKUP(labels,keys,B1:B5,,,-1)))` spills 5|11|7 beside the labels).
+                    // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
+                    // or XLOOKUP key contributes the first cell's value even
+                    // when the selected reference is a whole row or column.
                     CoreRef::Reference(reference)
-                        if target.0.id() == calc_catalogue::lookup::XLOOKUP
-                            && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
+                        if xlookup || target.0.id() == calc_catalogue::lookup::INDEX =>
                     {
-                        self.reader.value_of(reference)?
+                        self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
                     }
                     _ => value,
                 };

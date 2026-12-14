@@ -569,6 +569,60 @@ mod arrays {
         assert_eq!(book.dynamic("={1,2}%"), numbers(&[&[0.01, 0.02]]));
     }
 
+    /// Excel 20625 (dc-mlhgn). A reference expression can evaluate to
+    /// a scalar value or error after the formula has been admitted.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn computed_values_at_formula_information_arguments() {
+        let mut book = data();
+        for name in ["ISFORMULA", "FORMULATEXT"] {
+            for (expr, error) in [
+                ("XLOOKUP(30,B1:B3,{1;2;3})", W::Value),
+                ("XLOOKUP(99,B1:B3,A1:A3)", W::NA),
+                ("INDEX({1;2;3},1)", W::Value),
+                ("CHOOSE(1,1/0,B2)", W::Div0),
+            ] {
+                let formula = format!("={name}({expr})");
+                assert_eq!(book.dynamic(&formula), e(error), "{formula}");
+            }
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). Each lookup key in an array takes the
+    /// first value of its selected row or column, including errors.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn xlookup_array_keys_take_the_first_value_of_each_match() {
+        let mut book = data();
+        assert_eq!(
+            book.dynamic("=XLOOKUP(30,B1:B3,A1:B3)"),
+            numbers(&[&[3.0, 30.0]])
+        );
+        assert_eq!(
+            book.dynamic("=XLOOKUP({10;30},B1:B3,A1:B3)"),
+            numbers(&[&[1.0], &[3.0]])
+        );
+        assert_eq!(
+            book.dynamic("=XLOOKUP({1,10},A1:B1,A1:B3)"),
+            numbers(&[&[1.0, 10.0]])
+        );
+        // Both keys produce the same area, but only the missing key
+        // gives its fallback reference to ROW.
+        assert_eq!(
+            book.dynamic("=ROW(XLOOKUP({30;99},B1:B3,A1:B3,A3:B3))"),
+            rows(&[&[e(W::Value)], &[n(3.0)]])
+        );
+        book.set("A2", e(W::NA));
+        for name in ["ISFORMULA", "FORMULATEXT", "ROW", "COLUMN", "AREAS"] {
+            let formula = format!("={name}(XLOOKUP({{20;30;99}},B1:B3,A1:B3))");
+            assert_eq!(
+                book.dynamic(&formula),
+                rows(&[&[e(W::NA)], &[e(W::Value)], &[e(W::NA)]]),
+                "{formula}"
+            );
+        }
+    }
+
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.
