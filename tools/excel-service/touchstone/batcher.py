@@ -505,9 +505,18 @@ class Batcher:
         fns = {g["f"] for g in batch.groups}
         fixed = BATCH_FIXED_MS + SHAPE_FIXED_MS * len(batch.groups)
         if len(fns) == 1:
-            if batch.calls < MIN_PROBE_LEARN_CALLS:
-                return
             f = next(iter(fns))
+            if batch.calls < MIN_PROBE_LEARN_CALLS:
+                # A high estimate cuts a function's batches below the learning size, so it could never come down
+                # (2026-12-14: SYD estimated at 250 ms a call, its batches cut to 3 calls that took 11 ms in all).
+                # A small batch still bounds the cost from above (its fixed costs are charged to its calls):
+                # when that bound is well under the estimate, the bound becomes the estimate. It never raises one.
+                old = self.costs.get(f)
+                if old is not None and actual_ms > 0:
+                    bound = max(actual_ms - fixed, 0.0) * 1000 / batch.calls
+                    if bound < old / 2:
+                        self.costs[f] = max(MIN_COST_US, bound)
+                return
             net = max(actual_ms - fixed, 0.2 * actual_ms)
             measured = net * 1000 / batch.calls
             old = self.costs.get(f)
