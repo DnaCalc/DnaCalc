@@ -1712,6 +1712,49 @@ fn classic_merge_key_tips_merge_center_across_and_unmerge_with_a_warning() {
     assert_eq!((merges[0].0.2, merges[0].0.3, merges[0].1.2, merges[0].1.3), (5, 2, 6, 3));
 }
 
+/// Native-only: exercises Classic clipboard keys, undo and the saved workbook.
+#[test]
+fn classic_merge_clipboard_pastes_complete_tiles_with_their_formulas() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 1, "7");
+    enter(&page, 5, 1, "3");
+    enter(&page, 7, 1, "5");
+    enter(&page, 2, 2, "=A2*6");
+    let source = select(&page, (2, 2), (3, 4));
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    select(&page, (5, 2), (8, 4));
+    let before = session.stamp().unwrap().model.0;
+    assert!(page.press("Ctrl+V", Focus::Stage));
+    let top = Area(page.at(5, 2), page.at(6, 4));
+    let bottom = Area(page.at(7, 2), page.at(8, 4));
+    assert_eq!(geometry(&page).merges, [source, top, bottom]);
+    assert_eq!(session.stamp().unwrap().model.0, before + 1);
+    assert_eq!(page.shown(top.0), "18");
+    assert_eq!(page.shown(bottom.0), "30");
+    assert_eq!(format_of(&page, bottom).common.horizontal, Some(HorizontalAlignment::Center));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [source]);
+    assert_eq!(page.shown(top.0), "");
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [source, top, bottom]);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Copied.xlsx".into(), bytes);
+    page.settle();
+    let calc_skin::grid::Key(sheet, generation, _, _) = session.active().unwrap();
+    let merges = geometry_on(&page, calc_skin::grid::Sheet(sheet, generation)).merges;
+    let rects: Vec<_> = merges.iter().map(|Area(a, b)| (a.2, a.3, b.2, b.3)).collect();
+    assert_eq!(rects, [(2, 2, 3, 4), (5, 2, 6, 4), (7, 2, 8, 4)]);
+}
+
 /// Native-only: runs the Classic range drag commands and opens the saved XLSX.
 #[test]
 fn classic_merge_border_transfers_keep_the_rectangles_and_cells_in_one_edit() {

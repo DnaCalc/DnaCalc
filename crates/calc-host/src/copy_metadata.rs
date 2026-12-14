@@ -108,7 +108,7 @@ pub(crate) fn merge(mut areas: Vec<GridArea>) -> Vec<GridArea> {
         areas = out;
     }
 }
-fn map_area(a: GridArea, from: GridArea, tile: CellKey, transpose: bool) -> GridArea {
+pub(crate) fn map_area(a: GridArea, from: GridArea, tile: CellKey, transpose: bool) -> GridArea {
     let map = |at: CellKey| {
         CellKey::new(
             tile.sheet(),

@@ -57,6 +57,47 @@ impl PrintAreaEdit {
     }
 }
 
+/// The deck applies these changes directly. Preview applies them to the
+/// two draft fields first, so a user can review both axes before saving.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageBreakEdit {
+    Insert,
+    Remove,
+    Reset,
+}
+
+impl PageBreakEdit {
+    pub fn available(self, target: &Target) -> bool {
+        self == Self::Reset || matches!(target.areas.as_slice(), [area] if area.0.2 > 1 || area.0.3 > 1)
+    }
+
+    pub fn patch(self, target: &Target, rows: Option<Vec<u32>>, columns: Option<Vec<u32>>) -> PageSettings {
+        if !self.available(target) {
+            return PageSettings::default();
+        }
+        // Whole rows start in column A and whole columns in row 1.
+        let corner = target.areas.first().map(|area| area.0);
+        let update = |lines: Option<Vec<u32>>, line: u32| {
+            let mut lines = lines?;
+            match self {
+                Self::Reset if !lines.is_empty() => lines.clear(),
+                Self::Insert if line > 1 && !lines.contains(&line) => {
+                    lines.push(line);
+                    lines.sort_unstable();
+                }
+                Self::Remove if lines.contains(&line) => lines.retain(|&n| n != line),
+                _ => return None,
+            }
+            Some(lines)
+        };
+        PageSettings {
+            row_breaks: update(rows, corner.map_or(1, |key| key.2)),
+            column_breaks: update(columns, corner.map_or(1, |key| key.3)),
+            ..Default::default()
+        }
+    }
+}
+
 pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     [
         (PRINT_TITLES, "Print Titles"),
@@ -105,23 +146,15 @@ pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<V
                     Ok(_) => return,
                     Err(reason) => return session.refuse(reason),
                 };
-                // A whole row starts in column A, a whole column in row 1.
-                // At an interior cell both lines change in the same undo step.
-                let corner = target.areas[0].0;
-                let update = |lines: Option<Vec<u32>>, line: u32| {
-                    let mut lines = lines?;
-                    match command {
-                        RESET_BREAKS if !lines.is_empty() => lines.clear(),
-                        INSERT_BREAK if line > 1 && !lines.contains(&line) => lines.push(line),
-                        REMOVE_BREAK if lines.contains(&line) => lines.retain(|&n| n != line),
-                        _ => return None,
-                    }
-                    Some(lines)
+                let edit = match command {
+                    INSERT_BREAK => PageBreakEdit::Insert,
+                    REMOVE_BREAK => PageBreakEdit::Remove,
+                    RESET_BREAKS => PageBreakEdit::Reset,
+                    _ => return,
                 };
-                let row_breaks = update(current.row_breaks, corner.2);
-                let column_breaks = update(current.column_breaks, corner.3);
-                if row_breaks.is_some() || column_breaks.is_some() {
-                    submit(&target, PageSettings { row_breaks, column_breaks, ..Default::default() });
+                let patch = edit.patch(&target, current.row_breaks, current.column_breaks);
+                if patch.row_breaks.is_some() || patch.column_breaks.is_some() {
+                    submit(&target, patch);
                 }
             });
             Ok(())
@@ -798,6 +831,30 @@ mod tests {
         assert!(!(FAMILY.enabled)(&state, "sheet.use-rows"));
         (FAMILY.press)(&mut state, "sheet.use-columns");
         assert_eq!(settings(&state).unwrap().print_titles.as_deref(), Some("$2:$5,$AA:$AB"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn break_shortcuts_change_only_the_selected_axes_and_keep_other_lines() {
+        let mut target = target();
+        let at = |r, c| Key(0, 1, r, c);
+        let edit = |change: PageBreakEdit, target: &Target| change.patch(target, Some(vec![7]), Some(vec![3, 8]));
+        target.areas = vec![Area(at(4, 3), at(8, 6))];
+        let added = edit(PageBreakEdit::Insert, &target);
+        assert_eq!(added.row_breaks, Some(vec![4, 7]));
+        assert_eq!(added.column_breaks, None);
+        let removed = edit(PageBreakEdit::Remove, &target);
+        assert_eq!(removed.row_breaks, None);
+        assert_eq!(removed.column_breaks, Some(vec![8]));
+        target.areas = vec![Area(at(1, 5), at(1_048_576, 5))];
+        let column = edit(PageBreakEdit::Insert, &target);
+        assert_eq!(column.row_breaks, None);
+        assert_eq!(column.column_breaks, Some(vec![3, 5, 8]));
+        target.areas.push(Area(at(4, 1), at(4, 16_384)));
+        assert!(!PageBreakEdit::Insert.available(&target));
+        assert_eq!(edit(PageBreakEdit::Remove, &target), PageSettings::default());
+        let reset = edit(PageBreakEdit::Reset, &target);
+        assert_eq!((reset.row_breaks, reset.column_breaks), (Some(vec![]), Some(vec![])));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

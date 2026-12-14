@@ -995,7 +995,11 @@ pub(crate) fn prepare(
                             cut: false,
                         },
                     };
-                    let plan = prepare_paste_oriented(host, source, to, mode, transpose)
+                    let plan = if mode == PasteMode::All && !options.skip_blanks && options.arithmetic.is_none() {
+                        host.prepare_range_transfer(&copied.snapshot, to, false, transpose)
+                    } else {
+                        prepare_paste_oriented(host, source, to, mode, transpose)
+                    }
                     .map_err(excel)?
                     .with_cell_options(host, options)
                     .map_err(|reason| match reason {

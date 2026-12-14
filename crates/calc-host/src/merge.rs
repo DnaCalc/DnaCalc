@@ -159,37 +159,47 @@ impl HostState {
             return Err("Choose a different position for the whole range".into());
         }
         let snapshot = crate::CopySnapshot::capture(self, from).map_err(|e| e.to_string())?;
-        let source = crate::PasteSource::Snapshot {
-            snapshot: &snapshot,
-            cut,
-        };
-        let mut plan = crate::prepare_paste(self, source, to, crate::PasteMode::All)?;
+        self.prepare_range_transfer(&snapshot, to, cut, false)
+    }
+
+    /// Paste complete worksheet cells, including the rectangles from the copy revision.
+    /// The paste planner verifies the destination shape and any cut before mapping tiles.
+    pub fn prepare_range_transfer(
+        &self,
+        snapshot: &crate::CopySnapshot,
+        to: GridArea,
+        cut: bool,
+        transpose: bool,
+    ) -> Result<crate::PastePlan, String> {
+        let source = crate::PasteSource::Snapshot { snapshot, cut };
+        let mut plan = crate::prepare_paste_oriented(self, source, to, crate::PasteMode::All, transpose)?;
+        let to = plan.target();
+        let shape = snapshot.shape();
+        let from = shape.compact();
         let same_sheet = from.sheet() == to.sheet();
-        let mut original = self.merged_areas(from.sheet());
+        let mut original = if same_sheet || cut { self.merged_areas(from.sheet()) } else { Vec::new() };
         let mut moved = Vec::new();
-        for &rect in &original {
-            if !meets(from, rect) {
-                continue;
-            }
-            if !from.contains(rect.first()) || !from.contains(rect.last()) {
-                return Err("Select the entire merged cell before dragging it".into());
-            }
-            let shift = |cell: calc_value::CellKey| {
-                let row = to.first().row() + (cell.row() - from.first().row());
-                let col = to.first().column() + (cell.column() - from.first().column());
-                calc_value::CellKey::new(to.sheet(), row, col).expect("inside destination")
+        let (height, width) = if transpose {
+            (from.column_count(), from.row_count())
+        } else {
+            shape.size()
+        };
+        // Map each rectangle separately. Adjacent copies remain distinct
+        // merged cells even when they share an entire edge.
+        for &rect in &snapshot.merges {
+            let Some(packed) = shape.project(rect).filter(|a| a.cell_count() == rect.cell_count()) else {
+                return Err("Select the entire merged cell before copying or moving it".into());
             };
-            let target = GridArea::new(shift(rect.first()), shift(rect.last())).expect("one sheet");
-            if self
-                .model()
-                .definitions()
-                .tables()
-                .iter()
-                .any(|t| t.area.intersection(target).is_some())
-            {
-                return Err("Cannot merge cells of a table".into());
+            for row in (to.first().row()..=to.last().row()).step_by(height as usize) {
+                for col in (to.first().column()..=to.last().column()).step_by(width as usize) {
+                    let tile = CellKey::new(to.sheet(), row, col).expect("inside destination");
+                    let target = crate::copy_metadata::map_area(packed, from, tile, transpose);
+                    if self.model().definitions().tables().iter().any(|t| t.area.intersection(target).is_some()) {
+                        return Err("Cannot merge cells of a table".into());
+                    }
+                    moved.push(target);
+                }
             }
-            moved.push(target);
         }
         // A move may overlap its old location. Remove those rectangles
         // before checking whether the drop would split a different merge.

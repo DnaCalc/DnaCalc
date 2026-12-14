@@ -10,7 +10,7 @@ use calc_skin::{
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::{
-    PAPERS, PRINT_ERRORS, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
+    PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
     print_error_id, print_error_mode, print_margins, print_percentage, selected_title_band, title_bands,
 };
 use dna_kit::{Session, ViewCommand};
@@ -1120,8 +1120,40 @@ fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
     let fitted = matches!(bands, SheetBands::Breaks(settings) if fit_targets(settings).is_some());
     let invalid = row_text.as_ref().err().or(col_text.as_ref().err()).copied();
     let disabled = move || invalid.is_some() || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let target = untrack(|| dna_kit::dialog::Target::selection(session)).ok();
+    let break_buttons = matches!(bands, SheetBands::Breaks(_)).then(|| {
+        [
+            (PageBreakEdit::Insert, "print-insert-break", "Insert at selection"),
+            (PageBreakEdit::Remove, "print-remove-break", "Remove at selection"),
+            (PageBreakEdit::Reset, "print-reset-breaks", "Reset all breaks"),
+        ].into_iter().map(|(edit, id, label)| {
+            let target = target.clone().filter(|target| edit.available(target));
+            let unavailable = target.is_none();
+            view! {
+                <button type="button" data-dnacalc=id disabled=move || unavailable || disabled()
+                    on:click=move |_| {
+                        let (Some(target), Some(rows), Some(columns)) =
+                            (&target, rows.get_untracked(), columns.get_untracked()) else { return };
+                        if edit == PageBreakEdit::Reset {
+                            rows.set_value("");
+                            columns.set_value("");
+                        } else {
+                            let parse = |value: &str, axis| manual_break_lines(value, axis).map_err(|why| error.set(why));
+                            let Ok(r) = parse(&rows.value(), true) else { return };
+                            let Ok(c) = parse(&columns.value(), false) else { return };
+                            let patch = edit.patch(target, Some(r), Some(c));
+                            for (input, lines) in [(rows, patch.row_breaks), (columns, patch.column_breaks)] {
+                                if let Some(lines) = lines {
+                                    input.set_value(&lines.iter().map(u32::to_string).collect::<Vec<_>>().join(", "));
+                                }
+                            }
+                        }
+                        error.set(String::new());
+                    }>{label}</button>
+            }
+        }).collect_view()
+    });
     let selection_buttons = matches!(bands, SheetBands::Titles(_)).then(|| {
-        let target = untrack(|| dna_kit::dialog::Target::selection(session)).ok();
         [(true, "rows", rows), (false, "columns", columns)].into_iter().map(|(axis, name, input)| {
             let band = target.as_ref().and_then(|target| selected_title_band(target, axis));
             let unavailable = band.is_none();
@@ -1152,6 +1184,7 @@ fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
                 <label>{col_label}<input node_ref=columns data-dnacalc=format!("print-{name}-columns") disabled=disabled
                     value=col_text.unwrap_or_default() /></label>
                 {selection_buttons}
+                {break_buttons}
                 <span>{help}</span>
                 {fitted.then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
                 <button type="submit" data-dnacalc=format!("print-apply-{name}s") disabled=disabled>{button}</button>

@@ -14046,6 +14046,38 @@ fn dc_hsa5_10__table_formula_sources_keep_their_existing_storage() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_73__clipboard_merges_follow_the_captured_cells_across_gaps_and_transpose() {
+    use calc_host::{CopySnapshot, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+    let original = [area("B2", "D2"), area("B5", "D5")];
+    for (addr, text) in [("B2", "7"), ("B5", "8")] {
+        assert!(enter(&mut book, at(sheet, addr), text).accepted());
+    }
+    assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas: original.to_vec(), across: true })).accepted());
+    let snapshot = CopySnapshot::capture_areas(book.host(), &original).unwrap();
+    let split = CopySnapshot::capture(book.host(), area("C2", "D2")).unwrap();
+    assert!(book.dispatch(SkinIntent::Command(W::UnmergeCells { areas: original.to_vec() })).accepted());
+    assert!(enter(&mut book, at(sheet, "B2"), "9").accepted());
+    let start = GridArea::cell(at(sheet, "F2"));
+    let before = book.host().revision();
+    assert!(book.host().prepare_range_transfer(&split, start, false, false).is_err());
+    assert_eq!(book.host().revision(), before);
+    let plan = book.host().prepare_range_transfer(&snapshot, start, false, true).unwrap();
+    assert_eq!(plan.target(), area("F2", "G4"));
+    assert!(book.dispatch(SkinIntent::Command(W::Paste(plan))).accepted());
+    assert_eq!(book.host().merged_areas(sheet), [area("F2", "F4"), area("G2", "G4")]);
+    for (addr, value) in [("F2", 7.), ("G2", 8.), ("B2", 9.)] {
+        assert_eq!(book.host().model().cell(at(sheet, addr)), Some(&number(value)));
+    }
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.host().merged_areas(sheet).is_empty());
+    assert!(book.host().model().cell(at(sheet, "F2")).is_none());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx() {
     use calc_host::{
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C,
@@ -15442,6 +15474,62 @@ fn dc_971p_64__sort_between_large_hidden_text_spills_and_a_long_blank_tail() {
     let mut reopened = open(&bytes);
     settle(&mut reopened);
     check(&reopened, reopened.sheets()[0].id(), sorted);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_interleaved_hidden_labels_and_an_array() {
+    use calc_host::{Axis, AxisFormat, AxisFormatEdit, SortKey, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    // Neither the hidden positions, the visible positions nor run boundaries
+    // fit in a formula. Include a gap in the pattern and a non-A1 origin.
+    let mut edits = Vec::new();
+    let hidden = AxisFormat::default().with_hidden(true);
+    for row in (4..=4202).step_by(2).filter(|&n| n != 258) {
+        edits.push(CellEdit::AxisFormat(AxisFormatEdit::new(sheet, Axis::Rows, row, hidden).unwrap()));
+        if row != 4 {
+            edits.push(CellEdit::Set {
+                at: at(sheet, &format!("B{row}")),
+                input: calc_host::interpret_entry("Other").unwrap().unwrap(),
+            });
+        }
+    }
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    for (addr, text) in [("B3", "West"), ("B5", "North"), ("B258", "East"), ("B4", r#"={"é゠",42}"#)] {
+        assert!(enter(&mut book, at(sheet, addr), text).accepted());
+    }
+    let check = |host: &calc_host::HostState, sorted| {
+        let sheet = host.sheets()[0].id();
+        let labels = if sorted { ["East", "North", "West"] } else { ["West", "North", "East"] };
+        for (addr, text) in ["B3", "B5", if sorted { "B7" } else { "B258" }].into_iter().zip(labels) {
+            assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+        }
+        assert!(host.model().cell(at(sheet, if sorted { "B258" } else { "B7" })).is_none());
+        assert_eq!(calculated(host, at(sheet, "B4")).unwrap().as_text().unwrap().to_string_lossy(), "é゠");
+        assert_eq!(calculated(host, at(sheet, "C4")), Some(CalcValue::number(42.)));
+        let geometry = host.sheet_geometry(sheet).unwrap();
+        for row in [4, 256, 258, 260, 4202] {
+            assert_eq!(geometry.rows.get(&row).is_some_and(|r| r.hidden), row != 258);
+        }
+    };
+    check(book.host(), false);
+    let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(sheet, "B3"), at(sheet, "C4202")).unwrap(),
+        keys: vec![SortKey { column: 2, descending: false }],
+        header: false, revision: book.host().revision().get(),
+    }));
+    assert!(sorted.accepted(), "{sorted:?}");
+    check(book.host(), true);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    check(book.host(), false);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    check(book.host(), true);
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut reopened = open(&bytes);
+    settle(&mut reopened);
+    check(&reopened, true);
 }
 
 fn check_sort_with_hidden_labels(label: &str, cases: &[calc_host::SortOptions]) {

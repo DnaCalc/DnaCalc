@@ -2866,6 +2866,25 @@ pub(crate) fn prepare_sort_rows_moving(
                 return None;
             }
             encode(&fixed_rows.iter().map(|row| row - first + 1).collect())
+        }).or_else(|| {
+            // Alternating hidden rows can exhaust all three position lists.
+            // One digit per row keeps such masks compact. MID extracts the
+            // flag for each SEQUENCE position, so only hidden text receives
+            // a distinct key. Keep each literal within Excel's text limit.
+            let remaining = 8192 - length;
+            if hidden_labels.is_empty() || count as usize > remaining {
+                return None;
+            }
+            let mut mask = String::new();
+            for row in 1..=count {
+                if row > 1 && (row - 1) % 255 == 0 {
+                    mask.push_str("\"&\"");
+                }
+                mask.push(if hidden_labels.contains(&row) { '1' } else { '0' });
+            }
+            let rows = format!("{sequence}({count})");
+            let key = format!(",MID(\"{mask}\",{rows},1)*{rows},1");
+            (key.len() <= remaining).then_some(key)
         });
         if let Some(key) = key {
             formula.insert_str(first_key, &key);
@@ -2956,10 +2975,8 @@ pub(crate) fn prepare_sort_rows_moving(
                 edits.push(CellEdit::Clear { area: array.area() });
             }
         }
-        let copy =
-            crate::CopySnapshot::capture(host, band(source_row)).map_err(|e| e.to_string())?;
         edits.extend(
-            copy.sorted_row_edits(host, band(target_row))
+            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
                 .map_err(|e| e.to_string())?,
         );
     }
