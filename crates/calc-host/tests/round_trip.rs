@@ -14954,6 +14954,78 @@ fn check_hidden_merge_and_array_blocks(grouped: bool) {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_ends_in_hidden_detail_before_the_outline_summary() {
+    use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
+    for merged in [true, false] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        for (addr, text) in [("A1", "5"), ("A2", "1"), ("A5", "=SUM(A3:A4)")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        if merged {
+            assert!(enter(&mut book, at(sheet, "A3"), "21").accepted());
+            assert!(enter(&mut book, at(sheet, "A4"), "42").accepted());
+            assert!(book.dispatch(SkinIntent::Command(W::MergeCells {
+                areas: vec![area("A1", "B5")], across: true,
+            })).accepted());
+        } else {
+            assert!(enter(&mut book, at(sheet, "A3"), "=21*{1;2}").accepted());
+        }
+        assert!(book.dispatch(SkinIntent::Command(W::Outline {
+            sheet, rows: true, revision: book.host().revision().get(),
+            change: OutlineChange::Group { first: 3, last: 4 },
+        })).accepted());
+        let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", last),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false, revision: book.host().revision().get(),
+        }));
+        let before = book.host().revision();
+        assert!(!sort(&mut book, "B4").accepted());
+        assert_eq!(book.host().revision(), before);
+        assert!(book.dispatch(SkinIntent::Command(W::Outline {
+            sheet, rows: true, revision: book.host().revision().get(),
+            change: OutlineChange::ShowLevel(1),
+        })).accepted());
+        let collapsed = book.host().revision();
+        let with_summary = sort(&mut book, "B5");
+        assert!(!with_summary.accepted());
+        assert!(with_summary.error.unwrap().to_string().contains("outline"));
+        assert_eq!(book.host().revision(), collapsed);
+        let check = |host: &calc_host::HostState, sorted| {
+            let sheet = host.sheets()[0].id();
+            let keys = if sorted { ["1", "5"] } else { ["5", "1"] };
+            for (addr, key) in ["A1", "A2"].into_iter().zip(keys) {
+                assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(key).unwrap().as_ref());
+            }
+            assert_eq!(calculated(host, at(sheet, "A5")), Some(CalcValue::number(63.)));
+            assert_eq!(host.merged_areas(sheet).len(), if merged { 5 } else { 0 });
+            let groups = host.model().definitions().visible_axis_layouts().outline_groups(sheet, Axis::Rows);
+            assert_eq!(groups.len(), 1);
+            assert_eq!((groups[0].first, groups[0].last, groups[0].summary), (3, 4, 5));
+            assert!(groups[0].collapsed);
+            if !merged {
+                assert_eq!(calculated(host, at(sheet, "A4")), Some(CalcValue::number(42.)));
+            }
+        };
+        let sorted = sort(&mut book, "B4");
+        assert!(sorted.accepted(), "{sorted:?}");
+        check(book.host(), true);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), false);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), true);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, true);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
     use calc_host::SortOptions;
     check_sort_with_hidden_labels("Off list", &[

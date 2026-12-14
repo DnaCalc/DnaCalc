@@ -148,21 +148,36 @@ pub(crate) fn check_border_merges(
     allows: impl Fn(GridArea) -> bool,
 ) -> Result<(), Refusal> {
     let merges = host.merged_areas(selected.sheet());
-    let single_merge = merges.contains(&selected);
-    for merge in merges {
-        if selected.contains(merge.first()) && selected.contains(merge.last()) && allows(merge) {
-            continue;
+    // The host mirrors a stroke onto the facing strip. Match each complete
+    // side separately, so two Merge Across selections can meet row by row
+    // without treating several short edges as one long merged side.
+    let inside = |area: GridArea| selected.contains(area.first()) && selected.contains(area.last());
+    // Key by grid line (vertical or horizontal) and span. Facing sides
+    // use the same line, just beyond the last column or row of one cell.
+    let sides = |area: GridArea| {
+        let (top, left) = (area.first().row(), area.first().column());
+        let (bottom, right) = (area.last().row() + 1, area.last().column() + 1);
+        [
+            ((true, left), top, bottom), ((true, right), top, bottom),
+            ((false, top), left, right), ((false, bottom), left, right),
+        ]
+    };
+    let mut perimeter = BTreeSet::new();
+    for area in merges.iter().copied().filter(|area| inside(*area)) {
+        for (edge, outer) in sides(area).into_iter().zip(sides(selected)) {
+            if edge.0 == outer.0 {
+                perimeter.insert(edge);
+            }
         }
-        // Two adjacent merged cells can share one complete side. The
-        // host mirrors the stroke onto every cell of the facing strip.
-        // A shorter or longer side would leave a partial merged border.
-        if single_merge && merge.intersection(selected).is_none()
-            && ((merge.first().row() == selected.first().row() && merge.last().row() == selected.last().row())
-                || (merge.first().column() == selected.first().column() && merge.last().column() == selected.last().column()))
-        {
+    }
+    for merge in merges {
+        if inside(merge) && allows(merge) {
             continue;
         }
         if affected.iter().any(|area| merge.intersection(*area).is_some()) {
+            if merge.intersection(selected).is_none() && sides(merge).iter().any(|edge| perimeter.contains(edge)) {
+                continue;
+            }
             return Err(unavailable(OWNER, "Applying borders at merged cells"));
         }
     }

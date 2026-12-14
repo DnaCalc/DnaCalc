@@ -202,6 +202,20 @@ pub fn set_headings(session: Session, enabled: bool) -> Result<(), String> {
     })
 }
 
+pub fn center_horizontally(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { center_horizontally: Some(enabled), ..Default::default() };
+    change_setup(session, "Center horizontally", patch, |settings| {
+        settings.flag("printOptions", "horizontalCentered", false) == enabled
+    })
+}
+
+pub fn center_vertically(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { center_vertically: Some(enabled), ..Default::default() };
+    change_setup(session, "Center vertically", patch, |settings| {
+        settings.flag("printOptions", "verticalCentered", false) == enabled
+    })
+}
+
 fn change_setup(
     session: Session,
     label: &str,
@@ -731,6 +745,10 @@ pub fn mount(session: Session) -> impl IntoView {
                         doc.settings.print_gridlines(), set_gridlines)}
                     {setup_checkbox(session, "print-headings", "Print row and column headings",
                         doc.settings.flag("printOptions", "headings", false), set_headings)}
+                    {setup_checkbox(session, "print-center-horizontal", "Center horizontally",
+                        doc.settings.flag("printOptions", "horizontalCentered", false), center_horizontally)}
+                    {setup_checkbox(session, "print-center-vertical", "Center vertically",
+                        doc.settings.flag("printOptions", "verticalCentered", false), center_vertically)}
                     <select data-dnacalc="print-jump" aria-label="Go to preview page"
                         disabled=move || pages.get().is_none()
                         on:change=move |event| {
