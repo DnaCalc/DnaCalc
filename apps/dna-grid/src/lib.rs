@@ -2773,14 +2773,7 @@ fn worksheet(
                         });
                         // Center Across Selection retains each cell's independent hit target.
                         let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
-                            columns.iter().copied().skip_while(|&c| c <= column).take_while(|&c| {
-                                (c <= frozen_columns) == (column <= frozen_columns)
-                                    && !merge_slots.contains_key(&(row, c))
-                                    && cells.get(&Key(key.0, key.1, row, c)).is_some_and(|next| {
-                                        next.alignment.horizontal == H::CenterAcrossSelection
-                                            && next.input.is_empty() && matches!(next.shown.value, RawValue::Blank)
-                                    })
-                            }).map(column_width).sum::<f64>()
+                            alignment::across_width(key, &column_segments, &cells, &merge_slots, column_width)
                         } else { 0. };
                         let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
@@ -2793,15 +2786,11 @@ fn worksheet(
                         let stale_text = double && stale_value;
                         let number = matches!(value, Some(RawValue::Number { .. }));
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
-                        let entry = if (horizontal == H::Fill || number || shrink) && !text.is_empty() && across == 0. {
-                            let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
+                        let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
+                        let entry = if across > 0. {
+                            alignment::across_text(text, general, across, stale_text, separate_strike)
+                        } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
                             alignment::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
-                        } else if across > 0. {
-                            view! {
-                                <span class="dna-across-text" class:dna-stale-text=stale_text
-                                    style:width=format!("calc(100% + {across}px)")
-                                    style:text-decoration-line=separate_strike>{text}</span>
-                            }.into_any()
                         } else if wrap {
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
