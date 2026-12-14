@@ -103,6 +103,19 @@ pub(crate) fn with_event_read<T>(
     })
 }
 
+enum EventFailure {
+    Runtime(String),
+    Host(String),
+}
+
+impl EventFailure {
+    fn message(self) -> String {
+        match self {
+            Self::Host(reason) | Self::Runtime(reason) => reason,
+        }
+    }
+}
+
 struct EventSpreadsheet;
 impl crate::runtime::SpreadsheetContext for EventSpreadsheet {
     fn event_view(&self) -> bool {
@@ -449,14 +462,30 @@ impl EventSource {
         context: &dyn EventReadContext,
         max_steps: u64,
     ) -> Result<bool, String> {
+        self.before_save_with_confirmation(save_as_ui, context, max_steps, |_| false)
+    }
+
+    /// The desktop can acknowledge an unhandled VBA runtime error and continue
+    /// the pending save. Read Cancel from the same invocation, without a retry.
+    pub fn before_save_with_confirmation(
+        &self,
+        save_as_ui: bool,
+        context: &dyn EventReadContext,
+        max_steps: u64,
+        confirm: impl FnOnce(&str) -> bool,
+    ) -> Result<bool, String> {
         let mut args = [api::Value::Boolean(save_as_ui), api::Value::Boolean(false)];
-        self.raise(
+        match self.raise_checked(
             "BeforeSave",
             &mut args,
             Some(context),
             max_steps,
             next_lease(),
-        )?;
+        ) {
+            Ok(()) => {}
+            Err(EventFailure::Runtime(reason)) if confirm(&reason) => {}
+            Err(error) => return Err(error.message()),
+        }
         match args[1] {
             api::Value::Boolean(cancel) => Ok(cancel),
             _ => Err("invalid BeforeSave Cancel writeback (dc-hsa5.12)".into()),
@@ -480,13 +509,29 @@ impl EventSource {
         max_steps: u64,
         lease: u64,
     ) -> Result<(), String> {
+        self.raise_checked(name, arguments, context, max_steps, lease)
+            .map_err(EventFailure::message)
+    }
+
+    fn raise_checked(
+        &self,
+        name: &str,
+        arguments: &mut [api::Value],
+        context: Option<&dyn EventReadContext>,
+        max_steps: u64,
+        lease: u64,
+    ) -> Result<(), EventFailure> {
         if callback_active() {
             match api::with_native_callback_context(|budget| {
                 self.raise_in_context(name, arguments, context, budget, lease, true)
             }) {
                 Ok(result) => return result,
                 Err(_) if RUN_DEPTH.with(|d| d.get() > 0) => {}
-                Err(e) => return Err(format!("nested event context (dc-hsa5.12): {e}")),
+                Err(e) => {
+                    return Err(EventFailure::Host(format!(
+                        "nested event context (dc-hsa5.12): {e}"
+                    )));
+                }
             }
         }
         let mut budget = api::TypedContext {
@@ -503,7 +548,7 @@ impl EventSource {
         budget: &mut api::TypedContext,
         lease: u64,
         nested: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), EventFailure> {
         let ids = self.hub.matching_ids(name);
         let refused = RefCell::new(None);
         let result = crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
@@ -537,6 +582,10 @@ impl EventSource {
         // triggering VBA call cannot catch it and continue. Only the outer event
         // boundary drains it before a later top-level event receives a new budget.
         let fault = api::take_unhandled_event_fault(budget);
+        // CalcVBA supplies the VBA source for runtime faults. Budget exhaustion
+        // and backend failures have no VBA source. Nested faults still abort
+        // the triggering call and the outer handler owns the decision.
+        let runtime_error = !nested && fault.as_ref().is_some_and(|fault| fault.source.is_some());
         let fault_reason = fault.as_ref().map(|fault| {
             format!(
                 "VBA {name} event failed ({}: {}{}, dc-hsa5.12)",
@@ -561,9 +610,11 @@ impl EventSource {
                     subject: member,
                 }.description())
             }
+            (None, Some(reason)) if runtime_error => return Err(EventFailure::Runtime(reason)),
             (None, Some(reason)) => Err(reason),
             (None, None) => result,
         }
+        .map_err(EventFailure::Host)
     }
 }
 

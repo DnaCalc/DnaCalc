@@ -60,6 +60,8 @@ pub enum FormulaOperation {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum NativeWorkbookOperation {
     Recent,
+    New,
+    EnableMacros,
     Choose,
     OpenRecent { path: String },
     SaveAs(Box<Trial>),
@@ -69,7 +71,13 @@ pub enum NativeWorkbookOperation {
 pub enum NativeWorkbookAnswer {
     /// The native picker's current recent list. None selects browser workbook controls.
     Recent(Option<Vec<String>>),
-    Opened { name: String, trial: Box<Trial>, recent: Vec<String> },
+    Opened {
+        name: String,
+        trial: Box<Trial>,
+        recent: Vec<String>,
+        notes: Vec<String>,
+        can_enable_macros: bool,
+    },
     Saved { path: String, recent: Vec<String> },
     Cancelled,
 }

@@ -27,9 +27,8 @@
 //! A session file can carry a VBA project: it is then an .xlsm (theory 5a, dc-0f1k.4). calc-doc
 //! reads and writes the `vbaProject.bin` part as an opaque blob; [`open`] hands it over with the
 //! session, [`crate::Session::open_project`] has CalcVBA compile it, and [`save`] puts the part
-//! back as the session holds it: unchanged, or changed when a module was edited. A module typed
-//! into a session without a project has no project part to go into, so such a session is not
-//! saved until the module is unloaded.
+//! back as the session holds it: unchanged, or changed when a module was edited. For a new session,
+//! CalcVBA writes the loaded module sources into a fresh project with document modules.
 
 use crate::cf::{CellStyle, CfRuleSpec};
 use crate::grid;
@@ -46,9 +45,6 @@ pub const NAMESPACE: &str = "urn:dnacalc:onecalc-session";
 
 /// The version of the item this module reads and writes.
 pub const VERSION: &str = "1";
-
-/// The bead that owns the .xlsm save of a session with VBA.
-pub const VBA_BEAD: &str = "dc-0f1k.4";
 
 /// What a refused file says it can do instead.
 pub const OFFER: &str = "Open in DNA Calc";
@@ -209,32 +205,39 @@ pub fn open(bytes: &[u8]) -> Result<(Session, Option<calc_doc::SessionVba>), Ope
     Ok((session, file.vba))
 }
 
-/// The VBA project of an add-in file (an .xlam), as CalcVBA reads its project part (calc-doc
-/// reads only the package). An add-in without a VBA project is refused.
-pub fn read_vba_addin(bytes: &[u8]) -> Result<calc_vba::OfficeProject, String> {
-    let vba = calc_doc::read_vba_file(bytes.to_vec())
+/// The opaque VBA part for the desktop add-in host's shared XLAM loader.
+pub fn read_vba_addin(bytes: Vec<u8>) -> Result<Vec<u8>, String> {
+    calc_doc::read_vba_file(bytes)
         .map_err(|refusal| refusal.to_string())?
-        .ok_or("the add-in has no VBA project")?;
-    calc_vba::read_office_project(&vba.project)
+        .map(|vba| vba.project)
+        .ok_or_else(|| "the add-in has no VBA project".into())
 }
 
 /// The bytes of the file `session` is saved as, with its calculated result as the formula's cached
 /// result when that is a single value.
 pub fn save(session: &mut Session) -> Result<Vec<u8>, String> {
-    save_session(session, true)
+    let vba = session_vba(session)?;
+    save_session(session, true, vba)
 }
 
-/// Saves authored scratch cells and the formula without evaluating it for a file cache.
-pub(crate) fn save_authored(session: &mut Session) -> Result<Vec<u8>, String> {
-    save_session(session, false)
-}
-
-fn save_session(session: &mut Session, calculate: bool) -> Result<Vec<u8>, String> {
-    if session.has_vba_module() {
-        return Err(format!(
-            "A VBA module typed into a session without a VBA project has no project to be saved in ({VBA_BEAD}): open an .xlsm session to keep modules in its project, or unload the module to save the session as .xlsx."
-        ));
+pub(crate) fn session_vba(session: &Session) -> Result<Option<calc_doc::SessionVba>, String> {
+    if let Some(project) = session.project() {
+        return Ok(Some(project.vba.clone()));
     }
+    session
+        .has_vba_module()
+        .then(|| {
+            calc_doc::SessionVba::from_modules(&session.source_modules(), &[])
+                .map_err(|e| e.to_string())
+        })
+        .transpose()
+}
+
+pub(crate) fn save_session(
+    session: &mut Session,
+    calculate: bool,
+    vba: Option<calc_doc::SessionVba>,
+) -> Result<Vec<u8>, String> {
     let (_, sheet) = session.sheets().next().expect("a session has its sheet");
     let sheet_name = session.sheet_name(sheet).expect("its name").to_owned();
     let formula_cell = session.formula_cell();
@@ -324,7 +327,7 @@ fn save_session(session: &mut Session, calculate: bool) -> Result<Vec<u8>, Strin
         }),
         date_1904: session.options().date_1904,
         cached,
-        vba: session.project().map(|project| project.vba.clone()),
+        vba,
         look,
     };
     write_session(&file).map_err(|refusal| refusal.to_string())
@@ -564,7 +567,7 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_session_with_a_vba_module_refuses_to_save_naming_the_bead() {
+    fn a_typed_module_becomes_a_project_and_unloading_returns_to_xlsx() {
         let mut original = session();
         original
             .load_vba_module(
@@ -573,8 +576,20 @@ mod tests {
                 calc_vba::DEFAULT_STEP_BUDGET,
             )
             .unwrap();
-        let refusal = save(&mut original).unwrap_err();
-        assert!(refusal.contains(VBA_BEAD), "{refusal}");
+        original.set_formula("=Module1.Add2(40,2)");
+        let (mut reopened, vba) = open(&save(&mut original).unwrap()).unwrap();
+        let vba = vba.unwrap();
+        assert_eq!(vba.workbook_code_name.as_deref(), Some("ThisWorkbook"));
+        assert_eq!(vba.sheet_code_name.as_deref(), Some("Sheet1"));
+        reopened
+            .open_project(vba.clone(), "probe.xlsm", None)
+            .unwrap();
+        assert!(reopened.user_function_names().is_empty());
+        assert_eq!(open(&save(&mut reopened).unwrap()).unwrap().1, Some(vba));
+        reopened.enable_macros().unwrap();
+        assert_eq!(reopened.calculate().result, Some(CalcValue::number(42.0)));
+        original.unload_vba_module();
+        assert!(open(&save(&mut original).unwrap()).unwrap().1.is_none());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

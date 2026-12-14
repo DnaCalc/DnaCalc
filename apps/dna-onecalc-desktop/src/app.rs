@@ -246,21 +246,23 @@ fn dna_calc_beside_us() -> Option<PathBuf> {
     exe.is_file().then_some(exe)
 }
 
-fn session_files(open: bool) -> [FileFilter<'static>; 2] {
-    let (name, patterns) = if open {
-        ("Formula Explorer sessions (*.xlsx; *.xlsm; *.xls; *.xla; *.xlt)", "*.xlsx;*.xlsm;*.xls;*.xla;*.xlt")
-    } else {
-        ("Formula Explorer sessions (*.xlsx; *.xlsm)", "*.xlsx;*.xlsm")
-    };
-    [FileFilter { name, patterns }, FileFilter { name: "All files", patterns: "*.*" }]
-}
+const SESSION_FILES: [FileFilter<'static>; 2] = [
+    FileFilter {
+        name: "Formula Explorer sessions (*.xlsx; *.xlsm; *.xls; *.xla; *.xlt)",
+        patterns: "*.xlsx;*.xlsm;*.xls;*.xla;*.xlt",
+    },
+    FileFilter {
+        name: "All files",
+        patterns: "*.*",
+    },
+];
 
 impl Files for Dialogs {
     fn choose_open(&mut self) -> Result<Option<(String, Vec<u8>)>, String> {
         let path = if let Some(scripted) = self.open_files.pop_front() {
             scripted
         } else if let Some(path) =
-            dialogs::open_file(self.owner.cast(), "Open a session", &session_files(true))?
+            dialogs::open_file(self.owner.cast(), "Open a session", &SESSION_FILES)?
         {
             path
         } else {
@@ -369,6 +371,20 @@ impl Files for Dialogs {
         self.origin
     }
 
+    fn continue_save(&mut self, message: &str) -> bool {
+        !self.scripted
+            && matches!(
+                dialogs::message(
+                    self.owner.cast(),
+                    "Formula Explorer – VBA error",
+                    &format!("{message}\n\nEnd the macro and continue saving?"),
+                    Buttons::YesNo,
+                    true,
+                ),
+                Pressed::Yes
+            )
+    }
+
     fn choose_save(&mut self, suggested: &str, bytes: &[u8]) -> Result<Option<String>, String> {
         if let Some((directory, count)) = &mut self.save_dir {
             *count += 1;
@@ -384,15 +400,35 @@ impl Files for Dialogs {
         } else {
             "xlsx"
         };
-        let Some(path) = dialogs::save_file(
+        let filter = if extension == "xlsm" {
+            FileFilter {
+                name: "Excel Macro-Enabled Workbook (*.xlsm)",
+                patterns: "*.xlsm",
+            }
+        } else {
+            FileFilter {
+                name: "Excel Workbook (*.xlsx)",
+                patterns: "*.xlsx",
+            }
+        };
+        let Some(path) = dialogs::save_file_named(
             self.owner.cast(),
             "Save the session",
-            &session_files(false),
+            &[filter],
+            suggested,
             extension,
         )?
         else {
             return Ok(None);
         };
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+        {
+            return Err(format!(
+                "Save this session with the .{extension} extension."
+            ));
+        }
         std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(Some(path.display().to_string()))
     }

@@ -464,6 +464,31 @@ fn automatic_before_save_drains_unhandled_and_budget_faults_without_repeating_en
                     .as_number(),
                 Some(2.0)
             );
+
+            // Acknowledgement can resume an ordinary runtime error only. Cancel
+            // was set before the error and the handler must never be replayed.
+            let project = load_project(&modules, 10000, Some(backend)).unwrap();
+            let source = EventSource::workbook("Book");
+            project.attach_document("ThisWorkbook", &source).unwrap();
+            let mut asked = false;
+            let outcome = source.before_save_with_confirmation(false, &Read, 1000, |_| {
+                asked = true;
+                true
+            });
+            assert_eq!(asked, number == "5", "{backend:?}: {failure}");
+            if asked {
+                assert_eq!(outcome, Ok(true));
+            } else {
+                assert!(outcome.unwrap_err().contains("(-1:"));
+            }
+            assert_eq!(
+                project
+                    .functions()
+                    .call("EntryCount", &[])
+                    .unwrap()
+                    .as_number(),
+                Some(1.0)
+            );
         }
     }
 }

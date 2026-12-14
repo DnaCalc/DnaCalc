@@ -137,6 +137,27 @@ fn source_vba_workbook(
     let code_names: Vec<_> = (1..=sheet_names.len())
         .map(|index| format!("Sheet{index}"))
         .collect();
+    let sheets: Vec<_> = sheet_names
+        .iter()
+        .zip(&code_names)
+        .map(|(tab, code)| (*tab, Some(code.as_str())))
+        .collect();
+    let part = document_project(&code_names, modules)?;
+    Ok(crate::blank::blank_package_with_sheets(
+        &sheets,
+        false,
+        Some(crate::blank::Project {
+            part: &part,
+            workbook_code_name: Some(WORKBOOK_CODE_NAME),
+            ribbon,
+        }),
+    ))
+}
+
+fn document_project(
+    code_names: &[String],
+    modules: &[SourceModule<'_>],
+) -> Result<Vec<u8>, VbaWriteError> {
     let documents: Vec<_> = std::iter::once((SourceModuleKind::Workbook, WORKBOOK_CODE_NAME))
         .chain(
             code_names
@@ -169,20 +190,45 @@ fn source_vba_workbook(
         }
     }
 
-    let sheets: Vec<_> = sheet_names
-        .iter()
-        .zip(&code_names)
-        .map(|(tab, code)| (*tab, Some(code.as_str())))
-        .collect();
-    let part = write_vba_project(&project)?;
-    Ok(crate::blank::blank_package_with_sheets(
-        &sheets,
-        false,
-        Some(crate::blank::Project {
-            part: &part,
-            workbook_code_name: Some(WORKBOOK_CODE_NAME),
-            sheet_code_name: None,
-            ribbon,
-        }),
-    ))
+    write_vba_project(&project)
+}
+
+impl crate::SessionVba {
+    /// Author a session project, including document modules for the workbook,
+    /// its formula sheet and any additional worksheets named by code name.
+    pub fn from_modules(
+        modules: &[SourceModule<'_>],
+        additional_sheets: &[&str],
+    ) -> Result<Self, VbaWriteError> {
+        let codes = std::iter::once(SHEET_CODE_NAME)
+            .chain(additional_sheets.iter().copied())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        Ok(Self {
+            project: document_project(&codes, modules)?,
+            workbook_code_name: Some(WORKBOOK_CODE_NAME.into()),
+            sheet_code_name: Some(SHEET_CODE_NAME.into()),
+        })
+    }
+
+    /// Build a template around the held bytes. The first tab binds to the
+    /// session sheet. Additional tabs supply their own document code names.
+    pub fn blank_package(
+        &self,
+        sheet: &str,
+        additional: &[(&str, Option<&str>)],
+        date_1904: bool,
+    ) -> Vec<u8> {
+        let mut sheets = vec![(sheet, self.sheet_code_name.as_deref())];
+        sheets.extend_from_slice(additional);
+        crate::blank::blank_package_with_sheets(
+            &sheets,
+            date_1904,
+            Some(crate::blank::Project {
+                part: &self.project,
+                workbook_code_name: self.workbook_code_name.as_deref(),
+                ribbon: Default::default(),
+            }),
+        )
+    }
 }

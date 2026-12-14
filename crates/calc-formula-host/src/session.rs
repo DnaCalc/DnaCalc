@@ -221,12 +221,13 @@ pub struct Session {
     /// result, kept in the session file as ordinary cell formats and conditional formats
     /// (dc-0f1k.20).
     look: (crate::cf::CellStyle, Vec<crate::cf::CfRuleSpec>),
-    /// Whether the owner's published table includes a typed VBA module.
-    published_vba_loaded: bool,
+    /// Source of the successfully loaded standard modules. Desktop publishes their
+    /// functions with its add-ins, while a local session owns its callable table.
+    module_sources: Vec<(String, String)>,
     /// The typed module owned by a local session.
     vba_module: Option<calc_fml::CallableTable>,
     /// The VBA project the session's file carries (an .xlsm session), compiled.
-    project: Option<SessionProject>,
+    pub(crate) project: Option<SessionProject>,
     /// The macro security level in force (dc-15dk): the host sets what the person stored, or Enable
     /// all pinned by `--trust-macros` or `DNACALC_TRUST_ALL_MACROS=1`; a replacement session keeps it.
     macro_policy: calc_macro_security::MacroPolicy,
@@ -296,7 +297,7 @@ impl Session {
             options: SessionOptions::default(),
             look: Default::default(),
             addins: Vec::new(),
-            published_vba_loaded: false,
+            module_sources: Vec::new(),
             vba_module: None,
             project: None,
             macro_policy: calc_macro_security::MacroPolicy::default(),
@@ -426,19 +427,37 @@ impl Session {
         self.look = (style, rules);
     }
 
-    /// Records whether a VBA module is loaded, for a host that keeps the module beside its
-    /// add-ins and publishes the one table of functions itself.
-    pub fn set_vba_loaded(&mut self, loaded: bool) {
-        self.published_vba_loaded = loaded;
+    /// Keep a desktop module only after compilation and publication succeeded.
+    pub fn record_vba_module(&mut self, name: String, source: String) {
+        if let Some(held) = self
+            .module_sources
+            .iter_mut()
+            .find(|(n, _)| n.eq_ignore_ascii_case(&name))
+        {
+            *held = (name, source);
+        } else {
+            self.module_sources.push((name, source));
+        }
+    }
+
+    pub(crate) fn source_modules(&self) -> Vec<calc_doc::SourceModule<'_>> {
+        self.module_sources
+            .iter()
+            .map(|(name, source)| calc_doc::SourceModule {
+                name,
+                kind: calc_doc::SourceModuleKind::Standard,
+                source,
+            })
+            .collect()
     }
 
     /// Whether a VBA module is loaded.
     pub fn has_vba_module(&self) -> bool {
-        self.published_vba_loaded || self.vba_module.is_some()
+        !self.module_sources.is_empty()
     }
 
     pub fn has_published_vba_module(&self) -> bool {
-        self.published_vba_loaded
+        self.has_vba_module() && self.vba_module.is_none()
     }
 
     /// Adds a sheet named `name`.
@@ -692,6 +711,7 @@ impl Session {
             macros,
             notice: None,
             vba_mode: None,
+            inputs_code_name: None,
         });
         self.republish();
         // Under the level Unguarded (or its pin) the project runs as the file opens, a marked one
@@ -840,8 +860,16 @@ impl Session {
 
     /// Raises `Workbook_BeforeSave` for the enabled project before writing and returns its
     /// `Cancel` flag. The caller supplies Excel's `SaveAsUI` for the chosen save route.
-    /// Handler errors refuse the save. Excel's continuation after End is tracked by dc-0f1k.4.
     pub fn raise_before_save(&mut self, save_as_ui: bool) -> Result<bool, String> {
+        self.confirm_before_save(save_as_ui, |_| false)
+    }
+
+    /// Ask the desktop whether to continue after an unhandled VBA runtime error.
+    pub fn confirm_before_save(
+        &mut self,
+        save_as_ui: bool,
+        confirm: impl FnOnce(&str) -> bool,
+    ) -> Result<bool, String> {
         let Some(workbook) = self
             .project
             .as_ref()
@@ -852,7 +880,12 @@ impl Session {
             return Ok(false);
         };
         workbook
-            .before_save(save_as_ui, &NoWorkbookReads, calc_vba::DEFAULT_STEP_BUDGET)
+            .before_save_with_confirmation(
+                save_as_ui,
+                &NoWorkbookReads,
+                calc_vba::DEFAULT_STEP_BUDGET,
+                confirm,
+            )
             .map_err(|why| format!("Workbook_BeforeSave: {why}"))
     }
 
@@ -938,12 +971,14 @@ impl Session {
             return Err(format!("duplicate or empty user function: {name}"));
         }
         let names = functions.names().map(str::to_owned).collect();
+        self.module_sources = vec![(name.to_owned(), source.to_owned())];
         self.vba_module = Some(functions);
         self.republish();
         Ok(names)
     }
 
     pub fn unload_vba_module(&mut self) {
+        self.module_sources.clear();
         if self.vba_module.take().is_some() {
             self.republish();
         }
@@ -965,7 +1000,7 @@ impl Session {
     }
 
     pub fn clear_user_functions(&mut self) {
-        self.published_vba_loaded = false;
+        self.module_sources.clear();
         self.vba_module = None;
         self.set_user_functions(calc_fml::CallableTable::new());
     }
@@ -977,6 +1012,7 @@ impl Session {
 pub struct SessionProject {
     /// The part and code names a save writes back.
     pub vba: calc_doc::SessionVba,
+    pub(crate) inputs_code_name: Option<String>,
     parsed: Option<calc_vba::OfficeProject>,
     /// The file name `ThisWorkbook.Name` gives.
     pub file_name: String,

@@ -87,7 +87,7 @@ pub fn blank_package_named(sheet: &str) -> Vec<u8> {
 /// [`blank_package_named`] counting serial dates from 1904 (`workbookPr date1904="1"`) when
 /// `date_1904`, as Excel's date system option writes it.
 pub fn blank_package_named_in(sheet: &str, date_1904: bool) -> Vec<u8> {
-    blank_package_with(sheet, date_1904, None)
+    blank_package_with_sheets(&[(sheet, None)], date_1904, None)
 }
 
 /// A VBA project a new workbook carries: its `vbaProject.bin` part, and the code names the
@@ -95,7 +95,6 @@ pub fn blank_package_named_in(sheet: &str, date_1904: bool) -> Vec<u8> {
 pub(crate) struct Project<'a> {
     pub part: &'a [u8],
     pub workbook_code_name: Option<&'a str>,
-    pub sheet_code_name: Option<&'a str>,
     pub ribbon: crate::vba_write::SourceRibbon<'a>,
 }
 
@@ -138,18 +137,6 @@ pub fn blank_package_for_sheets_in(names: &[&str], date_1904: bool) -> Result<Ve
     }
     let sheets = names.iter().map(|&name| (name, None)).collect::<Vec<_>>();
     Ok(blank_package_with_sheets(&sheets, date_1904, None))
-}
-
-/// [`blank_package_named_in`], as an .xlsm carrying `project` when there is one: the macro-enabled
-/// workbook content type, the project part with its content type and its relationship from the
-/// workbook part, and the code names.
-pub(crate) fn blank_package_with(
-    sheet: &str,
-    date_1904: bool,
-    project: Option<Project<'_>>,
-) -> Vec<u8> {
-    let code_name = project.as_ref().and_then(|p| p.sheet_code_name);
-    blank_package_with_sheets(&[(sheet, code_name)], date_1904, project)
 }
 
 /// The blank workbook with all requested tabs and their optional VBA code names.
