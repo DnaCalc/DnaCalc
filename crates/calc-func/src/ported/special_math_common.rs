@@ -1904,7 +1904,9 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             "bup_140" => {
                 let n = 20;
                 w1 = bratio_bup(b0, a0, y0, x0, n, eps);
-                b0 += n as f64;
+                // dc-zhkj7: adding 20 to a small shape can land on a
+                // binary64 midpoint in PC64 before the store for bgrat.
+                b0 = add(b0, n as f64);
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1)?;
                 w1 = nw1;
                 w = add(0.5, sub(0.5, w1));

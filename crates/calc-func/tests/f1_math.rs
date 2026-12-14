@@ -357,6 +357,21 @@ fn exponentials_logarithms_and_roots() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-d7zbn. Both signs reject
+/// 2^31 - 1 as a root degree and accept the preceding odd integer.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn power_checks_the_stored_odd_root_degree() {
+    let power = |x, y| call("POWER", vec![n(x), n(y)]);
+    for sign in [-1.0, 1.0] {
+        error(power(-2.0, sign / 2_147_483_647.0), Num);
+    }
+    exact(power(-2.0, 1.0 / 2_147_483_645.0), f64::from_bits(0xbff0_0000_0016_2e43));
+    exact(power(-2.0, -1.0 / 2_147_483_645.0), f64::from_bits(0xbfef_ffff_ffd3_a37a));
+    exact(power(-2.25, f64::from_bits(0xbe06_4fc8_d536_c8c7)), f64::from_bits(0xbfef_ffff_ffb7_a090));
+    error(power(-2.25, f64::from_bits(0x3e10_b2a4_855e_9c81)), Num);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn power_shares_the_operator_rule() {

@@ -1897,6 +1897,23 @@ fn negative_pmt_due_uses_the_stored_reciprocal_coefficient() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-d7zbn. The second rate in the
+/// secant search is -1.0005, so the growth base crosses zero. The two
+/// reciprocal ties change the odd-root decision in opposite directions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_store_the_odd_root_degree() {
+    let fv = |t| call("FV", vec![n(-3.25), n(t), n(-0.75), n(1.0), n(0.0)]);
+    let rate = |t| call("RATE", vec![n(t), n(0.0), n(1e-8), n(-9.99999e-9), n(0.0), n(-0.9995)]);
+    let admit = f64::from_bits(0xbe06_4fc8_d536_c8c7);
+    let reject = f64::from_bits(0x3e10_b2a4_855e_9c81);
+    exact(fv(admit), f64::from_bits(0x3ff7_6276_2735_eca8));
+    exact(rate(admit), f64::from_bits(0xbfef_fbe7_6d15_619c));
+    error(fv(reject), Num);
+    error(rate(reject), Num);
+    error(rate(-1.0 / 2_147_483_647.0), Num);
+}
+
 /// R31 Excel20527 isolated present-value product tie; independently pinned public growth.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

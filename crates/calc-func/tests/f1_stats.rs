@@ -10,6 +10,44 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-zhkj7. The first three x values
+/// straddle a product tie at the recurrence split. The fourth separates
+/// the quotient store. The last row puts the shift by 20 on a PC64 tie.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_recurrence_stores_the_split_and_shift() {
+    let a = 0x4007_3cff_cc4b_dc38;
+    let b_shape = 0x4040_6bf4_c613_d12b;
+    for (x, alpha, beta, expected) in [
+        (0x3fae_b7e1_163a_f3be, a, b_shape, 0x3fd7_b8f6_93ea_b27d),
+        (0x3fae_b7e1_163a_f3bf, a, b_shape, 0x3fd7_b8f6_93ea_b27b),
+        (0x3fae_b7e1_163a_f3c0, a, b_shape, 0x3fd7_b8f6_93ea_b27b),
+        (0x3fc8_328c_fc92_86b8, 0x4021_b25d_badb_64bd, 0x4042_5581_e44d_8f28, 0x3fdf_9fe6_e3f4_7e7d),
+        (0x3fef_ffff_fff8_0000, 0x3f5f_eb7c_4e2f_dffe, 0x3f42_3192_dc2e_9396, 0x3fcd_aedb_ae4d_7156),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-zhkj7, Excel 16.0.20625.20206. Moving the recurrence split or
+/// rounding the shifted shape changes which Newton iterate wins.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_recurrence_stores_reach_both_inverses() {
+    for (p, alpha, beta, expected) in [
+        (0x3fe0_079f_5431_e6b1, 0x4020_477c_fae2_c987, 0x4033_9597_5021_887c, 0x3fd2_7b43_bc30_7fe4),
+        (0x3fd6_2da6_8772_f20e, 0x3f6f_ce2d_c609_2fff, 0x3f60_64ad_0699_f4cd, 0x3fef_c2d8_197f_9fbf),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-1r22l. The first pair straddles
 /// the PC64 tie at half an ulp of 2^-110. The exact sum in the last row
 /// isolates the division, whose mathematical result is 1/2731.

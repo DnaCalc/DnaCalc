@@ -1805,7 +1805,13 @@ fn beta_up_sum_split<F: Fpu>(a: f64, b: f64, x: f64, y: f64, coeff: &mut [f64]) 
     let last = terms - 1;
     let mut top = last - 1;
     if b > 1.0 && y > 1.0e-4 {
-        let r = (b - 1.0) * x / y - a;
+        // dc-zhkj7: at an integer r the adjacent terms have equal weight.
+        // Either the product or quotient can round through a midpoint and
+        // move one term between Horner evaluation and forward summation.
+        let bm1 = st(&F::sub(&load(b), &ext_one(), CW));
+        let product = st(&F::mul(&load(bm1), &load(x), CW));
+        let quotient = st(&F::div(&load(product), &load(y), CW));
+        let r = st(&F::sub(&load(quotient), &load(a), CW));
         if r < 1.0 {
             top = 0;
         } else if r < last as f64 {
