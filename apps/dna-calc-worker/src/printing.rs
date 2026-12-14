@@ -126,32 +126,9 @@ pub fn preview(
     if state.settings.flag("pageSetup", "blackAndWhite", false) {
         notices.push("Black and white preview uses browser grayscale. Excel printer colour conversion is awaiting measurement.".into());
     }
-    // Charts reach rows and columns the cells do not: the print range covers them.
     let metrics = dna_calc_model::geometry::sheet_metrics(
         host.sheet_geometry(sheet.id()).as_ref().map(wire::geometry_of).as_ref(),
     );
-    let (mut bottom, mut right) = (0, 0);
-    if state.print_area.is_empty() {
-        for chart in &charts {
-            let (x, y, w, h) = match &chart.place {
-                wire::ChartPlace::Cells { from, to } => (
-                    metrics.col_start(from.0.3) + from.1,
-                    metrics.row_start(from.0.2) + from.2,
-                    metrics.col_start(to.0.3) + to.1 - (metrics.col_start(from.0.3) + from.1),
-                    metrics.row_start(to.0.2) + to.2 - (metrics.row_start(from.0.2) + from.2),
-                ),
-                wire::ChartPlace::Sized { from, width, height } => (
-                    metrics.col_start(from.0.3) + from.1,
-                    metrics.row_start(from.0.2) + from.2,
-                    *width,
-                    *height,
-                ),
-                wire::ChartPlace::Absolute { x, y, width, height } => (*x, *y, *width, *height),
-            };
-            bottom = bottom.max(metrics.row_at((y + h - 1e-7).max(0.), 1048576));
-            right = right.max(metrics.col_at((x + w - 1e-7).max(0.), 16384));
-        }
-    }
     let bands = dna_calc_model::geometry::sheet_bands(&geometry);
     let print_geometry = calc_host::printing::Geometry {
         default_digit_px: bands.default_digit_px,
@@ -165,7 +142,7 @@ pub fn preview(
         rows: bands.rows.to_vec(),
         merges: geometry.merges.clone(),
     };
-    let plan = calc_host::print_plan::print_plan(&host, sheet.id(), &print_geometry, (bottom, right))?;
+    let plan = calc_host::print_plan::print_plan(&host, sheet.id(), &print_geometry, (0, 0))?;
     // Check cardinality before expanding a full-sheet area, title band, or sparse far-away cell.
     let mut keys = BTreeSet::new();
     for region in plan.pages.iter().flat_map(|p| &p.regions) {

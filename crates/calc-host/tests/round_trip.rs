@@ -15123,6 +15123,86 @@ fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_relocates_percentage_formulas_in_merges_and_arrays() {
+    use calc_host::{ArrayFormula, ArrayKind, SheetChange, SortKey, WorkbookCommand as W};
+    for kind in ["merge", "legacy", "dynamic"] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        assert!(book.dispatch(SkinIntent::Command(W::Sheet {
+            sheet: None,
+            change: SheetChange::Add { name: "Rates".into() },
+        })).accepted());
+        let rates = book.host().sheets()[1].id();
+        assert!(enter(&mut book, at(rates, "A1"), "25").accepted());
+        for (addr, text) in [("A1", "8"), ("A2", "4")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let expression = |row| {
+            let suffix = if kind == "merge" { "" } else { "*{1,2}" };
+            format!("A{row}*Rates!A$1%{suffix}")
+        };
+        let setup = match kind {
+            "merge" => {
+                assert!(enter(&mut book, at(sheet, "C1"), &format!("={}", expression(1))).accepted());
+                book.dispatch(SkinIntent::Command(W::MergeCells {
+                    areas: vec![area("A1", "B2"), area("C1", "D2")],
+                    across: true,
+                }))
+            }
+            "legacy" => {
+                let CellInput::Formula(formula) = formula(&expression(1)) else { unreachable!() };
+                book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                    array: ArrayFormula::new(area("C1", "D1"), ArrayKind::Legacy), formula,
+                }] })
+            }
+            _ => enter(&mut book, at(sheet, "C1"), &format!("={}", expression(1))),
+        };
+        assert!(setup.accepted(), "{kind} {setup:?}");
+        let check = |host: &calc_host::HostState, row| {
+            let sheet = host.sheets()[0].id();
+            let cell = |col, row| at(sheet, &format!("{col}{row}"));
+            assert_eq!(host.model().cell(cell("A", row)), Some(&number(8.)));
+            assert_eq!(host.model().cell(cell("A", 3 - row)), Some(&number(4.)));
+            let Some(CellInput::Formula(moved)) = host.model().cell(cell("C", row)) else {
+                panic!("{kind} missing formula in row {row}");
+            };
+            assert_eq!(moved.text().to_string_lossy(), expression(row));
+            assert_eq!(host.model().cell(cell("C", 3 - row)), None);
+            assert_eq!(calculated(host, cell("C", row)), Some(CalcValue::number(2.)));
+            if kind == "merge" {
+                assert_eq!(host.merged_areas(sheet).len(), 4);
+            } else {
+                let owner = host.model().definitions().array_containing(cell("C", row)).unwrap();
+                assert_eq!(owner.kind() == ArrayKind::Legacy, kind == "legacy");
+                assert_eq!(owner.anchor(), cell("C", row));
+                assert_eq!(calculated(host, cell("D", row)), Some(CalcValue::number(4.)));
+                assert_eq!(calculated(host, cell("D", 3 - row)), None);
+            }
+        };
+        check(book.host(), 1);
+        let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", "D2"),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+        }));
+        assert!(sorted.accepted(), "{kind} {sorted:?}");
+        check(book.host(), 2);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), 1);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), 2);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, 2);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {

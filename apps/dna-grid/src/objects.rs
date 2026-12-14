@@ -128,7 +128,7 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
     Ok(())
 }
 
-fn frame(rectangle: ObjectFrame, layout: &GridMetrics, column_scale: f64) -> (f64, f64, f64, f64) {
+pub(super) fn frame(rectangle: ObjectFrame, layout: &GridMetrics, column_scale: f64) -> (f64, f64, f64, f64) {
     let corner = |corner: ObjectCorner| {
         (
             layout.col_start(corner.cell.3) * column_scale + corner.dx * layout.scale,

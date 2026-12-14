@@ -799,6 +799,10 @@ impl Session {
         };
         let view = self.view();
         let mode = self.mode();
+        let single_destination = matches!(request.kind,
+            calc_skin::SpecialCells::Formulas(_) | calc_skin::SpecialCells::Constants(_)
+            | calc_skin::SpecialCells::Notes | calc_skin::SpecialCells::LastCell
+            | calc_skin::SpecialCells::Precedents { .. } | calc_skin::SpecialCells::Dependents { .. });
         self.ask_once(request, move |answer| {
             if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
@@ -811,7 +815,15 @@ impl Session {
             match answer {
                 Ok(found) if found.stamp.workbook == stamp.workbook && found.stamp.model == stamp.model => {
                     let active = found.body.active;
-                    selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas: found.body.areas };
+                    let areas = found.body.areas;
+                    let lone_hit = matches!(areas.as_slice(), [Area(a, b)] if a == b);
+                    selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas };
+                    // Navigate to a lone hit just like Go To, so a merged destination
+                    // selects the whole cell. Keep multi-cell sets and masks exact.
+                    if single_destination && lone_hit {
+                        self.navigate(Target::Source(selection.target));
+                        return;
+                    }
                     selection.active = Some(active);
                     selection.grouped.clear();
                     selection.item = None;

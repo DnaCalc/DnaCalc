@@ -73,6 +73,32 @@ pub fn print_areas(
         return crate::print_references(host, sheet, print_area);
     }
     let (mut bottom, mut right) = extent;
+    // Include visible chart frames even when the data ends earlier. Read
+    // anchors only, so break queries need neither a render nor a calculation.
+    let mut charts = host.model().definitions().charts(sheet).iter().filter(|c| !c.hidden).peekable();
+    if charts.peek().is_some() {
+        let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
+        let corner = |point: crate::ChartCorner| (
+            metrics.col_start(point.cell.column()) + point.dx,
+            metrics.row_start(point.cell.row()) + point.dy,
+        );
+        for chart in charts {
+            let Some(place) = host.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref()) else {
+                continue;
+            };
+            let (x, y) = match place {
+                crate::ChartPlace::Cells { to, .. } => corner(to),
+                crate::ChartPlace::Sized { from, width, height } => {
+                    let (x, y) = corner(from);
+                    (x + width, y + height)
+                }
+                crate::ChartPlace::Absolute { x, y, width, height } => (x + width, y + height),
+            };
+            // A frame ending exactly on a grid line does not reach the next cell.
+            bottom = bottom.max(metrics.row_at(y - 1e-7, calc_value::MAX_ROWS));
+            right = right.max(metrics.col_at(x - 1e-7, calc_value::MAX_COLUMNS));
+        }
+    }
     if let Some(a) = host.used_area(sheet) {
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());

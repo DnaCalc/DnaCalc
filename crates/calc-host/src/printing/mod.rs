@@ -20,7 +20,7 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    fn bands(&self) -> SheetBands<'_> {
+    pub(crate) fn bands(&self) -> SheetBands<'_> {
         SheetBands {
             default_digit_px: self.default_digit_px,
             default_row_height: self.default_row_height,

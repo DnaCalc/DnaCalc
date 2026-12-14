@@ -1826,6 +1826,41 @@ fn classic_merge_select_active_cell_keeps_the_whole_merge_for_the_toggle() {
     assert_eq!(geometry(&page).merges, vec![merged]);
 }
 
+/// Native-only: drives Go To Special and selection commands through the Classic shell.
+#[test]
+fn classic_merge_special_and_precedent_hits_keep_the_merge_for_the_toggle() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    select(&page, (1, 1), (1, 1));
+    session.select_special(query::SpecialCellsOf {
+        areas: vec![Area(page.at(1, 1), page.at(1, 1))],
+        active: page.at(1, 1),
+        kind: calc_skin::SpecialCells::Formulas(calc_skin::ValueKinds::ALL),
+    });
+    page.settle();
+    let check = || {
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![merged],
+        });
+        assert_eq!(session.entry(), "=6*7");
+    };
+    check();
+    enter(&page, 5, 1, "=B2");
+    select(&page, (5, 1), (5, 1));
+    assert!(page.press("Ctrl+[", Focus::Stage));
+    check();
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(page.shown(page.at(5, 1)), "42");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges, vec![merged]);
+    check();
+}
+
 /// Native-only: uses Classic's Print Area key tips and saves and reopens the workbook.
 #[test]
 fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pages() {
