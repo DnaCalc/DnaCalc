@@ -1898,6 +1898,43 @@ fn time_text_reads_all_whole_seconds_digits() {
     }
 }
 
+/// Excel 20625 (dc-3k5n). A fraction makes the AM/PM marker a
+/// numeric field even when a closing separator or date follows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_numeric_marker_before_a_date_or_another_field() {
+    let env = host();
+    for (input, bits) in [
+        ("2 am.4:09", 0x4146_c16c_1f79_22aa),
+        ("2 am.4 2004-01-02", 0x40f5_6924_5511_5ebd),
+        ("11:08 pm.4:", 0x40e8_45d7_7707_d00f),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["2 am.4:099", "2 am.60:09", "11:08 pm.4:09"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n) rounds a following field to milliseconds
+/// using the width of the fraction in a shifted time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_shifted_fraction_with_a_following_field() {
+    let env = host();
+    for (input, bits) in [
+        (" :2.5:04", 0x3fb6_3c39_f368_9986),
+        (" :2.12345678901234567:5", 0x429f_3097_03da_85b0),
+        (" 6 May 12:07:26.0023 4", 0x40e4_0969_eb6c_d8f0),
+        (" 6 May 12:07:26.0023 5", 0x40e4_0969_eb6c_df26),
+        (" 6 May 12:07:26.05432 45", 0x40e4_096b_ec47_4cfd),
+        (" 6 May 12:07:26.05432 50", 0x40e4_096b_ec47_5334),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "ABS", vec![t(" :2.12345678901234567:60")]), Value);
+}
+
 /// dc-5q9br (Touchstone, Excel 16.0.20625.20142, 2026-12-06): after "h:m.f" a further colon field
 /// makes the text hours:minutes, the fraction's digits counting as whole seconds and as the
 /// fraction and the last field ignored; a mixed fraction takes one trailing percent sign.

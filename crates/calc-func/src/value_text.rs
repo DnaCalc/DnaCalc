@@ -733,6 +733,17 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         [fields @ .., Token::Sep(':' | '.' | '/' | '-')] => fields,
         fields => fields,
     };
+    // With a further colon the fraction supplies whole minutes.
+    // The following number supplies both seconds and the digits at
+    // the fraction's scale (" :2.5:04" is 2:05:04.4, Excel 20625).
+    if let [Token::Number(h, hl), Token::Fraction(_, places, minutes), Token::Sep(':'), Token::Number(s, sl)] = fields {
+        if !time_field(*h, *hl) || !time_field(*s, *sl) {
+            return Err(Unread::Rejected);
+        }
+        check_time_fields(*h, *minutes, *s as f64)?;
+        let seconds = *s as f64 + milliseconds(*s, *places).ok_or(Unread::Rejected)?;
+        return Ok((((*h * 60) as f64 + minutes) * 60.0 + seconds) / 86_400.0);
+    }
     let (fields, seconds) = match fields {
         [fields @ .., Token::Fraction(_, _, seconds)] => (fields, Some(*seconds)),
         _ => (fields, None),
@@ -754,14 +765,14 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         }
         _ => return Err(Unread::Rejected),
     };
-    check_time_fields(hours, minutes, seconds)?;
+    check_time_fields(hours, minutes as f64, seconds)?;
     Ok(((hours * 3600 + minutes * 60) as f64 + seconds) / 86_400.0)
 }
 
 /// One time field may exceed its ordinary range. An AM/PM marker
 /// already uses that allowance (Excel 20625, dc-3k5n).
-fn check_time_fields(hours: i64, minutes: i64, seconds: f64) -> Result<(), Unread> {
-    if [hours >= 24, minutes >= 60, seconds >= 60.0].into_iter().filter(|&over| over).count() > 1 {
+fn check_time_fields(hours: i64, minutes: f64, seconds: f64) -> Result<(), Unread> {
+    if [hours >= 24, minutes >= 60.0, seconds >= 60.0].into_iter().filter(|&over| over).count() > 1 {
         return Err(Unread::Rejected);
     }
     Ok(())
@@ -878,7 +889,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 [_, (hours, _), (minutes, _)] => (*hours, *minutes, number),
                 _ => return Err(Unread::Rejected),
             };
-            check_time_fields(hours, minutes, seconds as f64)?;
+            check_time_fields(hours, minutes as f64, seconds as f64)?;
             let year = shifted_year(fields[0], now)?;
             let date = serial_1900(year, month, day)?;
             let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
@@ -927,7 +938,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
         slots.push(-10_000);
     }
     slots.resize(3, 0);
-    check_time_fields(slots[0], slots[1], slots[2] as f64)?;
+    check_time_fields(slots[0], slots[1] as f64, slots[2] as f64)?;
     let date = serial_1900(year, month, day)?;
     let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
     Ok(seconds as f64 / 86_400.0)
@@ -973,15 +984,15 @@ fn shifted_fraction(
         _ => return Err(Unread::Rejected),
     };
     let seconds = whole_seconds(digits);
-    check_time_fields(hours, minutes, seconds)?;
+    check_time_fields(hours, minutes as f64, seconds)?;
     let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
     let date = serial_1900(year, month, day)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
-    let mut whole = (hours * 3_600 + minutes * 60) as f64 + seconds;
-    if let Some(number) = follow {
-        whole += number as f64 / 10f64.powi(digits.len() as i32);
-    }
+    // A following field uses the same millisecond rounding and
+    // nine-place prefix as a time fraction (Excel 20625, dc-3k5n).
+    let fraction = milliseconds(follow.unwrap_or(0), digits.len().min(9)).ok_or(Unread::Rejected)?;
+    let whole = (hours * 3_600 + minutes * 60) as f64 + (seconds + fraction);
     Ok(date as f64 + whole / 86_400.0)
 }
 
@@ -1151,46 +1162,56 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
         // seconds, 0.343 more), an hour and minutes hours, minutes and the marker's seconds
         // ("5:00 a.343"), and an hour, the marker and a number hours, the marker's minutes and
         // seconds ("5 a:30"); the hour is not limited to 12 ("13 a.5").
-        let value = if word.starts_with('p') { (1i64 << 32) - 21 } else { (1i64 << 32) - 22 };
+        let value = meridiem(word)?;
         let plain_hour = at == from + 1;
         let hour_minutes = colon && at == from + 3 && !extended;
-        if !fractioned && (plain_hour || hour_minutes) {
-            // The fields before the seconds, and the seconds with their fraction, summed as a
-            // time's are: the marker's seconds and the fraction first (Excel: "5 a.N" for 53
-            // fractions N, 42 of them alike under either order, 53 under this one).
-            let fields_and_seconds = match &tokens[at + 2..] {
-                [Token::Fraction(f, len, _)] => {
-                    // The marker itself is the out-of-range field. In
-                    // "59 pm.5" it is seconds and 59 is minutes.
-                    let (h, m) = if plain_hour { (0, hour) } else { (hour, minute) };
-                    check_time_fields(h, m, value as f64).ok()?;
-                    Some((h * 3600 + m * 60, value as f64 + milliseconds(*f, *len)?))
+        at += 2;
+        if !fractioned && (plain_hour || hour_minutes)
+            && let Some(Token::Fraction(f, len, whole)) = tokens.get(at)
+        {
+            // As with numeric minutes, a further colon field makes
+            // the fraction supply whole seconds. The marker occupies
+            // the one field allowed outside the ordinary range.
+            at += 1;
+            if let [Token::Sep(':'), Token::Number(n, width), ..] = &tokens[at..] {
+                if !plain_hour || !time_field(*n, *width) {
+                    return None;
                 }
-                [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
-                    check_time_fields(hour, value, *s as f64).ok()?;
-                    Some((hour * 3600 + value * 60, *s as f64))
+                minute = value;
+                second = *whole;
+                at += 2;
+            } else {
+                if plain_hour {
+                    minute = hour;
+                    hour = 0;
                 }
-                _ => None,
-            };
-            if let Some((fields, seconds)) = fields_and_seconds {
-                let seconds = fields as f64 + seconds;
-                return Some((seconds / 86_400.0, tokens.len() - from));
+                second = value as f64;
+            }
+            check_time_fields(hour, minute as f64, second).ok()?;
+            separated_fraction = milliseconds(*f, *len)?;
+            fractioned = true;
+        } else if plain_hour && let [Token::Sep(':'), Token::Number(s, len)] = &tokens[at..] {
+            if !time_field(*s, *len) {
+                return None;
+            }
+            minute = value;
+            second = *s as f64;
+            check_time_fields(hour, minute as f64, second).ok()?;
+            at += 2;
+        } else {
+            // With a marker no field may overflow (dc-5q9br: "1:60 pm",
+            // "1:30:60 pm" and "60:00.0 am" are #VALUE!).
+            if extended || hour > 12 || minute >= 60 || second >= 60.0 {
+                return None;
+            }
+            if hour == 12 {
+                hour = 0;
+            }
+            if word.starts_with('p') {
+                hour += 12;
             }
         }
-        // With a marker no field may overflow (dc-5q9br: "1:60 pm", "1:30:60 pm" and
-        // "60:00.0 am" are #VALUE!).
-        if extended || hour > 12 || minute >= 60 || second >= 60.0 {
-            return None;
-        }
-        let pm = word.starts_with('p');
-        if hour == 12 {
-            hour = 0;
-        }
-        if pm {
-            hour += 12;
-        }
         marked = true;
-        at += 2;
     }
     if !colon && !marked {
         return None;
