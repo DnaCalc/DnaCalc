@@ -739,23 +739,30 @@ fn css_color(value: Option<&str>, automatic: &'static str) -> String {
 fn custom(session: Session, id: FieldId) -> AnyView {
     match id {
         "number.sample" => {
-            let sample = session.following::<query::FormatSampleFor>();
-            let text = move || {
+            // The dialog has a fixed target. A watch per keystroke can exhaust the
+            // workbook's watch limit before the worker has answered the first one.
+            let request = Memo::new(move |_| {
                 let code = dialog::read(session, |state| {
                     state.changed("number.code").then(|| state.text("number.code").to_owned()).filter(|code| !code.is_empty())
                 })
-                .flatten();
-                let opened = dialog::read(session, |state| state.text("meta.sample").to_owned()).unwrap_or_default();
-                let Some((code, target)) = code.zip(dialog::target(session)) else {
-                    sample.at(None);
-                    return opened;
-                };
-                match sample.at(Some(query::FormatSampleFor { at: target.active, number_format: code })) {
-                    Live::Ready(answer) => answer.body.text,
-                    Live::Refused(_) => String::new(),
-                    _ => opened,
+                .flatten()?;
+                Some(query::FormatSampleFor { at: dialog::target(session)?.active, number_format: code })
+            });
+            let sample = RwSignal::new(None);
+            Effect::new(move |_| {
+                sample.set(None);
+                if let Some(query) = request.get() {
+                    session.ask_once(query.clone(), move |answer| {
+                        // Ignore a late reply after another edit or closing the dialog.
+                        if request.try_get_untracked().flatten().as_ref() == Some(&query) {
+                            sample.try_set(Some(answer.map(|answer| answer.body.text).unwrap_or_default()));
+                        }
+                    });
                 }
-            };
+            });
+            let text = move || sample.get().unwrap_or_else(|| {
+                dialog::read(session, |state| state.text("meta.sample").to_owned()).unwrap_or_default()
+            });
             view! { <output class="dna-dialog-sample" data-dnacalc="format-sample">{text}</output> }.into_any()
         }
         "font.preview" => {

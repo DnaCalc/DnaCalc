@@ -957,7 +957,7 @@
 /* Zoom and guides are screen aids. Printed dimensions belong to Page Setup. */
 @media screen {
     .dna-print-paper { zoom: var(--preview-zoom, 100%); }
-    .dna-show-margins .dna-print-guides { display: block; position: absolute; inset: 0; pointer-events: none; }
+    .dna-show-margins .dna-print-guides { display: block; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
     .dna-print-guides > div { position: absolute; inset: 0; }
     .dna-guide-sides { border-inline: 1px dashed var(--dna-accent-ink); }
     .dna-guide-body { border-block: 1px dashed var(--dna-accent-ink); }

@@ -324,9 +324,8 @@ pub(crate) fn prepare(
         && format.merge != Some(true)
         && let [area] = areas.as_slice()
         && area.cell_count() == 1
-        && let Some(calc_doc_model::CellInput::Number(n)) = host.model().cell(area.first())
+        && let Some(value) = current_number(host, area.first())
     {
-        let value = calc_host::value::CalcValue::number(n.get());
         edits.extend(widen_for_number(host, area.first(), &value, code));
     }
     if let Some(merge) = format.merge {
@@ -338,6 +337,14 @@ pub(crate) fn prepare(
         edits.extend(session.prepare_workbook_command(command).map_err(crate::batch::refusal)?);
     }
     Ok((edits, touched))
+}
+
+/// Size the new format against the current result. Never recalculate for formatting
+/// or let a stale or file-cached result change the saved column width.
+fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::CalcValue> {
+    let request = calc_host::ProjectionRequest { cells: vec![at] };
+    let projected = calc_host::project_values(host, &request).ok()?.next()?;
+    crate::survey::current_value(&projected).filter(|value| value.as_number().is_some()).cloned()
 }
 
 /// Estimate the space a freshly applied number format needs in default-font characters.
@@ -359,9 +366,21 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     };
     // A scientific exponent includes an E and a sign, both potentially wider than a digit.
     let exponent = text.contains("E+") || text.contains("E-");
-    let width = (text.chars().count() + usize::from(exponent)) as f64;
-    let default = axis.size().or_else(|| host.sheet_geometry(sheet).and_then(|g| g.default_column_width)).unwrap_or(8.43);
-    if width <= default || width > 255. {
+    // Decimal and grouping marks together take about one digit in the Normal
+    // font. Count them separately from digits so currency can fit without an edit.
+    // Round up an unpaired mark: a half digit can otherwise round down to
+    // fewer whole pixels than the browser needs for the last decimal.
+    let width = text.chars().map(|ch| if matches!(ch, '.' | ',') { 0.5 } else { 1. }).sum::<f64>().ceil()
+        + f64::from(exponent);
+    let digit = host.default_digit_px();
+    let geometry = host.loaded().sheet(sheet).map(|sheet| sheet.geometry());
+    let pixels = metrics::sheet_metrics(Some(metrics::SheetBands {
+        default_column_width: axis.size().or_else(|| geometry.and_then(|g| g.default_column_width)),
+        base_column_width: geometry.and_then(|g| g.base_column_width),
+        default_digit_px: Some(digit),
+        ..Default::default()
+    })).col_width;
+    if width * digit + 5. <= pixels || width > 255. {
         return Vec::new();
     }
     // A refusal to fit (for example a protected drawing) must not prevent the entry.

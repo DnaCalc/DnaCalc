@@ -1301,8 +1301,6 @@ pub fn mount(session: Session) -> impl IntoView {
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
                 class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
                 {header(&doc,index,false,&date,&time)}
-                {body}
-                {header(&doc,index,true,&date,&time)}
                 // Margins are measured from the paper edges, independently
                 // of sheet scale, centering and the size of the printed area.
                 <div class="dna-print-guides" aria-hidden="true">
@@ -1310,6 +1308,8 @@ pub fn mount(session: Session) -> impl IntoView {
                     <div class="dna-guide-body" style:top=px(top) style:bottom=px(bottom)></div>
                     <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
                 </div>
+                {body}
+                {header(&doc,index,true,&date,&time)}
             </article> }
         }).collect_view();
         let preset = current_scaling(&doc.settings);
