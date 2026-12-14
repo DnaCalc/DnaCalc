@@ -2167,6 +2167,42 @@ fn eomonth_checks_start_date_range_before_months() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn), ISFORMULA((A5:A6,B1:B2)) and FORMULATEXT
+/// return two rows from the first area.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn formula_information_spills_the_first_area_of_a_union() {
+    use calc_func::value::{GridArea, ReferenceLike};
+
+    let env = host();
+    let sheet = Sheet::new();
+    let mut facts = Host {
+        sheet: sheet.id,
+        formulas: vec![
+            (sheet.key(5, 1), "=A1+1".to_owned()),
+            (sheet.key(6, 1), r#"="x"&A2"#.to_owned()),
+        ],
+    };
+    let areas = vec![
+        GridArea::new(sheet.key(5, 1), sheet.key(6, 1)).unwrap(),
+        GridArea::new(sheet.key(1, 2), sheet.key(2, 2)).unwrap(),
+    ];
+    let union = CalcValue::reference(ReferenceLike::from_areas(areas).unwrap());
+    for name in ["ISFORMULA", "FORMULATEXT"] {
+        let value = call_in(&env, None, Some(&mut facts), name, vec![union.clone()]).unwrap();
+        let array = value.as_array().expect("two rows of formula information");
+        assert_eq!((array.shape().rows, array.shape().cols), (2, 1));
+        for (row, formula) in ["=A1+1", r#"="x"&A2"#].into_iter().enumerate() {
+            let cell = array.get(row, 0).unwrap();
+            if name == "ISFORMULA" {
+                assert_eq!(cell.as_logical(), Some(true));
+            } else {
+                assert_eq!(cell.as_text().unwrap().to_string_lossy(), formula);
+            }
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn host_facts() {

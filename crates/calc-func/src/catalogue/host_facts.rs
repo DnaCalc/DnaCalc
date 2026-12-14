@@ -400,11 +400,10 @@ fn shown_length_admitted(text: &str) -> bool {
 
 fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let at = first_cell(site, a, 0, sv)?;
-    // A range of one area gives one answer per cell (Excel 16.0.20527, 2026-11-16, Touchstone sheet
-    // cases: `=FORMULATEXT(B2:D4)` spills #N/A for the constants and the formula of C3); a legacy
-    // formula then reads its first cell.
+    // Excel 20625 (dc-mlhgn): FORMULATEXT((A5:A6,B1:B2)) spills
+    // the formulas of A5 and A6. As in ISFORMULA, take the first area.
     if let CoreRef::Reference(reference) = a[0].core_ref()
-        && let [area] = reference.areas()
+        && let Some(area) = reference.areas().first()
         && area.cell_count() > 1
     {
         // A larger range (whole columns) is refused rather than read cell by cell.
