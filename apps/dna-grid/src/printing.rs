@@ -242,6 +242,59 @@ pub fn set_print_numbering(session: Session, first: &str, scale: bool, align: bo
     change_setup(session, "Change page numbering and header and footer options", patch, |_| unchanged)
 }
 
+const HEADER_FIELDS: [(&str, &str); 6] = [
+    ("oddHeader", "Header"), ("oddFooter", "Footer"),
+    ("firstHeader", "First page header"), ("firstFooter", "First page footer"),
+    ("evenHeader", "Even page header"), ("evenFooter", "Even page footer"),
+];
+
+fn header_text(settings: &calc_skin::print::PageSettings, key: &str) -> String {
+    // Match the textarea's newline normalization without rewriting untouched fields.
+    settings.headers.get(key).map(|s| s.replace("\r\n", "\n").replace('\r', "\n")).unwrap_or_default()
+}
+
+/// Submit the normal, first and even header/footer pairs as a single Page Setup edit.
+pub fn set_print_headers(session: Session, fields: [&str; 6], first: bool, even: bool) -> Result<(), String> {
+    let preview = session.local::<Preview>();
+    let (_, doc, _) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
+    let settings = &doc.settings;
+    let mut patch = PageSettings::default();
+    let mut next = settings.clone();
+    for (name, enabled, slot) in [
+        ("differentFirst", first, &mut patch.different_first_page),
+        ("differentOddEven", even, &mut patch.different_odd_even),
+    ] {
+        if enabled != settings.flag("headerFooter", name, false) {
+            *slot = Some(enabled);
+            next.sections.entry("headerFooter".into()).or_default().insert(name.into(), enabled.to_string());
+        }
+    }
+    let slots = [
+        &mut patch.header, &mut patch.footer, &mut patch.first_header, &mut patch.first_footer,
+        &mut patch.even_header, &mut patch.even_footer,
+    ];
+    for (((key, label), value), slot) in HEADER_FIELDS.into_iter().zip(fields).zip(slots) {
+        if value == header_text(settings, key) {
+            continue;
+        }
+        if value.encode_utf16().count() > 255 {
+            return Err(format!("{label} must be 255 characters or fewer, including field codes."));
+        }
+        header_runs(value, &header_context(&doc, 0, "", ""))?;
+        *slot = Some(value.to_owned());
+        next.headers.insert(key.into(), value.to_owned());
+    }
+    // A flag change can expose an imported field that was previously inactive.
+    for index in 0..doc.plan.page_count().min(3) {
+        let context = header_context(&doc, index, "", "");
+        for footer in [false, true] {
+            header_runs(page_header(&next, index, context.page, footer), &context)?;
+        }
+    }
+    let unchanged = patch == PageSettings::default();
+    change_setup(session, "Change print headers and footers", patch, |_| unchanged)
+}
+
 fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
     let normal = PageMargins::NORMAL;
     let inches = |name, default| settings.number("pageMargins", name, default);
@@ -423,6 +476,17 @@ pub fn cancel(session: Session) -> bool {
         .is_some()
 }
 
+fn header_context<'a>(doc: &'a WorksheetPrint, index: usize, date: &'a str, time: &'a str) -> HeaderContext<'a> {
+    HeaderContext {
+        page: doc.plan.page_number(index),
+        pages: doc.plan.page_count(),
+        sheet: &doc.sheet,
+        book: &doc.book,
+        date,
+        time,
+    }
+}
+
 fn runs(
     doc: &WorksheetPrint,
     index: usize,
@@ -430,18 +494,8 @@ fn runs(
     date: &str,
     time: &str,
 ) -> Result<[Vec<HeaderRun>; 3], String> {
-    let number = doc.plan.page_number(index);
-    header_runs(
-        page_header(&doc.settings, index, number, footer),
-        &HeaderContext {
-            page: number,
-            pages: doc.plan.page_count(),
-            sheet: &doc.sheet,
-            book: &doc.book,
-            date,
-            time,
-        },
-    )
+    let context = header_context(doc, index, date, time);
+    header_runs(page_header(&doc.settings, index, context.page, footer), &context)
 }
 
 // A page-wide CSS filter turns even plain text into a bitmap in Firefox
@@ -833,6 +887,43 @@ fn numbering_form(session: Session, settings: &calc_skin::print::PageSettings) -
     }
 }
 
+fn header_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let inputs = [(); 6].map(|_| NodeRef::<leptos::html::Textarea>::new());
+    let first = NodeRef::<leptos::html::Input>::new();
+    let even = NodeRef::<leptos::html::Input>::new();
+    let error = RwSignal::new(String::new());
+    let fields = HEADER_FIELDS.into_iter().zip(inputs).map(|((key, label), input)| {
+        view! {
+            <label>{label}<textarea node_ref=input data-dnacalc=format!("print-{key}") rows="2"
+                prop:value=header_text(settings, key) disabled=disabled /></label>
+        }
+    }).collect_view();
+    view! {
+        <details class="dna-print-options dna-print-headers">
+            <summary data-dnacalc="print-edit-headers">"Edit headers and footers"</summary>
+            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
+                event.prevent_default();
+                if let (Some(first), Some(even)) = (first.get_untracked(), even.get_untracked()) {
+                    let text = inputs.map(|input| input.get_untracked().expect("mounted header field").value());
+                    if let Err(reason) = set_print_headers(session, text.each_ref().map(String::as_str), first.checked(), even.checked()) {
+                        error.set(reason);
+                    }
+                }
+            }>
+                <label><input node_ref=first data-dnacalc="print-different-first" type="checkbox" disabled=disabled
+                    checked=settings.flag("headerFooter", "differentFirst", false) />"Different first page"</label>
+                <label><input node_ref=even data-dnacalc="print-different-even" type="checkbox" disabled=disabled
+                    checked=settings.flag("headerFooter", "differentOddEven", false) />"Different odd and even pages"</label>
+                <span>"Use &L for left, &C for center, &R for right, &P for page, &N for total pages and && for an ampersand."</span>
+                {fields}
+                <button type="submit" data-dnacalc="print-apply-headers" disabled=disabled>"Apply headers and footers"</button>
+                <span data-dnacalc="print-headers-error" role="alert">{move || error.get()}</span>
+            </form>
+        </details>
+    }
+}
+
 fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
     let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
     let error = RwSignal::new(String::new());
@@ -1009,6 +1100,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {scaling_forms(session, &doc.settings)}
                     {margin_form(session, current_margins(&doc.settings))}
                     {numbering_form(session, &doc.settings)}
+                    {header_form(session, &doc.settings)}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}

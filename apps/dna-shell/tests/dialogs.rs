@@ -3610,3 +3610,121 @@ fn classic_merge_add_selection_ctrl_end_on_an_empty_sheet_respects_escape() {
         sheet: page.sheet, areas: vec![previous, origin],
     });
 }
+
+/// Native-only: uses Classic commands and delays delivery on the shell packet carrier.
+#[test]
+fn classic_merge_add_selection_data_edges_use_the_free_corner_and_active_anchor() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 3, 5, "Edge");
+    enter(&page, 2, 7, "=6*7");
+    let start = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    let edge = select(&page, (3, 5), (4, 6));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (2, 7), (3, 8));
+    key_tip(&page, &["h", "m", "c"]);
+    let previous = select(&page, (2, 1), (2, 1));
+    let before = session.stamp().unwrap().model;
+    for key in ["Shift+F8", "ArrowRight", "Ctrl+Shift+ArrowRight"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    // C3 is opposite B2. Its next occupied cell E3 expands the selection to F4.
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, Area(start.0, edge.1)],
+    });
+    assert_eq!(session.active(), Some(start.0));
+    for key in ["End", "ArrowRight"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, right],
+    });
+    assert_eq!(session.active(), Some(right.0));
+    assert_eq!(session.entry(), "=6*7");
+    assert!(session.key(&key("ArrowLeft", false, true), Focus::Stage));
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.active(), Some(right.0));
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, before);
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, [start, edge]);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&right));
+}
+
+/// Native-only: uses Classic preview and the workbook save and reopen route.
+#[test]
+fn page_setup_preview_edits_first_even_and_normal_headers_and_footers_in_one_step() {
+    use dna_grid::printing::{cancel, set_print_headers};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for (id, value) in [
+        ("sheet.area", "A1:B6"), ("breaks.rows", "3,5"), ("header.center", "Original"),
+        ("first-header.left", "Cover"), ("even-footer.right", "Back"),
+    ] {
+        set(&page, id, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let print = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let original = print();
+    let fields = ["&LWest && East", "&R&P / &N", "&LCover", "&CStart", "&CEven", "&RBack"];
+    assert!(set_print_headers(session, fields, true, true).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    for invalid in ["&G", "&P+1", "&\"unfinished", &"📄".repeat(128)] {
+        let mut bad = fields;
+        bad[5] = invalid;
+        assert!(set_print_headers(session, bad, true, true).is_err());
+        assert_eq!(session.stamp().unwrap().model, before);
+    }
+    set_print_headers(session, fields, true, true).unwrap();
+    page.settle();
+    let check = |doc: &calc_skin::WorksheetPrint| {
+        assert_eq!(doc.plan, original.plan);
+        assert_eq!(doc.plan.page_count(), 3);
+        for (index, pair) in [2, 4, 0].into_iter().enumerate() {
+            for footer in [false, true] {
+                assert_eq!(
+                    calc_skin::print::page_header(&doc.settings, index, doc.plan.page_number(index), footer),
+                    fields[pair + usize::from(footer)]
+                );
+            }
+        }
+    };
+    check(&print());
+    let changed = session.stamp().unwrap().model;
+    set_print_headers(session, fields, true, true).unwrap();
+    assert_eq!(session.stamp().unwrap().model, changed);
+    let mut cleared = fields;
+    cleared[1] = "";
+    set_print_headers(session, cleared, false, false).unwrap();
+    page.settle();
+    let doc = print();
+    assert_eq!(doc.settings.headers["firstHeader"], "&LCover");
+    assert_eq!(doc.settings.headers["evenFooter"], "&RBack");
+    for i in 0..3 {
+        assert_eq!(calc_skin::print::page_header(&doc.settings, i, 1, false), fields[0]);
+        assert_eq!(calc_skin::print::page_header(&doc.settings, i, 1, true), "");
+    }
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(&print());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(print().settings, original.settings);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(&print());
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Headers.xlsx".into(), bytes);
+    page.settle();
+    check(&print());
+}
