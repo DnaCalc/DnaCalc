@@ -871,6 +871,33 @@ fn numbervalue_prefix_percent_with_explicit_separators() {
     }
 }
 
+/// Excel 20625 (dc-3k5n). With captured dot-decimal separators,
+/// NUMBERVALUE reads numeric times after removing groups and before
+/// applying trailing percents. A date still needs the host profile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_time_with_captured_separators() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let target = catalogue().resolve_surface(Notation::Call, "NUMBERVALUE").unwrap();
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for group in [",", "\u{a0}"] {
+        let read = |args| {
+            let mut services = EvalServices::new(&NumericMode::Fast)
+                .with_environment(&env)
+                .with_number_separators(".", group);
+            invoke(target, &mut Given(args), &mut services, &mut FunctionCallScratch::new())
+        };
+        exact(read(vec![t("7:03")]), f64::from_bits(0x3fd2_cccc_cccc_cccd));
+        exact(read(vec![t("05:47.007"), t("2"), t("5")]), f64::from_bits(0x3f41_d3ed_527e_5215));
+        exact(read(vec![t("11:22:33.45%")]), f64::from_bits(0x3f73_6a3b_66ae_a29f));
+        error(read(vec![t("7:8::0")]), Value);
+        refused(read(vec![t("1/3")]));
+        refused(read(vec![t("1/3 7:03")]));
+    }
+}
+
 /// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
 /// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
 /// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
@@ -1208,6 +1235,47 @@ fn value_datevalue_timevalue() {
     let mut services = EvalServices::new(&mode).with_environment(&partial)
         .with_number_separators(".", "\u{a0}");
     refused(invoke(dollar, &mut Given(vec![n(1.0), n(2.0)]), &mut services, &mut FunctionCallScratch::new()));
+}
+
+/// Excel 20625 (dc-3k5n). The leading time field has the same width
+/// rule as minutes and seconds, even when it supplies minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_rejects_padding_into_an_extended_field() {
+    let env = host();
+    for input in ["000:", "001:17", "012:02.5", "0099:17", "00100:17", "001 pm"] {
+        for name in ["VALUE", "TIMEVALUE", "ABS", "YEAR"] {
+            error(c(&env, name, vec![t(input)]), Value);
+        }
+    }
+    error(c(&env, "ABS", vec![t("16 Jan 2001 001:17")]), Value);
+    for (input, bits) in [
+        ("01:17", 0x3fab_60b6_0b60_b60b),
+        ("99:17", 0x4010_8c16_c16c_16c1),
+        ("0100:17", 0x4010_b6c1_6c16_c16c),
+        ("16 Jan 2001 0100:17", 0x40e2_05e5_b60b_60b6),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 20625 (dc-3k5n). A marker in the middle of a time
+/// occupies the one field allowed to exceed its ordinary range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_checks_fields_beside_a_numeric_marker() {
+    let env = host();
+    for (input, bits) in [
+        ("59 pm.5", 0x40e8_45c9_ee81_b4e8),
+        ("23 pm:14", 0x4146_c16c_8f93_8827),
+        ("23:59 am.231", 0x40e8_45e8_990d_9248),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["60 pm.5", "24 pm:14", "1 pm:60", "1 pm:123", "1:60 am.231", "24:59 am.231"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
 }
 
 /// Touchstone Excel 16.0.20527 confirmed the Batch 1 time text and nearby controls.
