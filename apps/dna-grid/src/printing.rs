@@ -5,9 +5,10 @@ use calc_skin::print::{
     HeaderContext, HeaderRun, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
-    Coverage, HorizontalAlignment as H, ModelChange, PageScaling, PageSettings, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    Coverage, HorizontalAlignment as H, ModelChange, PageOrientation, PageScaling, PageSettings, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
+use dna_kit::dialogs::page_setup::PAPERS;
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -147,31 +148,71 @@ fn current_scaling(settings: &calc_skin::print::PageSettings) -> Option<&'static
     })
 }
 
+const ORIENTATIONS: [(&str, &str, PageOrientation); 2] = [
+    ("portrait", "Portrait Orientation", PageOrientation::Portrait),
+    ("landscape", "Landscape Orientation", PageOrientation::Landscape),
+];
+
+fn current_orientation(settings: &calc_skin::print::PageSettings) -> &'static str {
+    if settings.get("pageSetup", "orientation") == Some("landscape") { "landscape" } else { "portrait" }
+}
+
+fn current_paper(settings: &calc_skin::print::PageSettings) -> Option<u16> {
+    if settings.get("pageSetup", "paperWidth").is_some() && settings.get("pageSetup", "paperHeight").is_some() {
+        return None;
+    }
+    settings.get("pageSetup", "paperSize").unwrap_or("1").parse().ok()
+}
+
 /// Change the sheet scaling from an open preview and request its new pages.
 pub fn set_scaling(session: Session, id: &str) -> Result<(), String> {
-    let preview = session.local::<Preview>();
-    let (stamp, scope, sheet, current) = preview.document.with_untracked(|current| {
-        let (stamp, doc, scope) = current.as_ref()?;
-        let key = doc.plan.pages.first()?.body.0;
-        Some((*stamp, *scope, Sheet(key.0, key.1), current_scaling(&doc.settings)))
-    }).ok_or("Open a print preview before changing the sheet scaling.")?;
     let Some(&(_, label, scaling)) = SCALING.iter().find(|&&(key, _, _)| key == id) else {
         return Err("Choose a print scaling option.".into());
     };
+    let patch = PageSettings { scaling: Some(scaling), ..Default::default() };
+    change_setup(session, label, patch, |settings| current_scaling(settings) == Some(id))
+}
+
+pub fn set_orientation(session: Session, id: &str) -> Result<(), String> {
+    let Some(&(_, label, orientation)) = ORIENTATIONS.iter().find(|&&(key, _, _)| key == id) else {
+        return Err("Choose a page orientation.".into());
+    };
+    let patch = PageSettings { orientation: Some(orientation), ..Default::default() };
+    change_setup(session, label, patch, |settings| current_orientation(settings) == id)
+}
+
+pub fn set_paper(session: Session, id: &str) -> Result<(), String> {
+    let code = id.parse::<u16>().ok();
+    let Some(&(paper, label)) = PAPERS.iter().find(|&&(key, _)| Some(key) == code) else {
+        return Err("Choose a paper size.".into());
+    };
+    let patch = PageSettings { paper_size: Some(paper), ..Default::default() };
+    change_setup(session, label, patch, |settings| current_paper(settings) == code)
+}
+
+fn change_setup(
+    session: Session,
+    label: &str,
+    patch: PageSettings,
+    unchanged: impl FnOnce(&calc_skin::print::PageSettings) -> bool,
+) -> Result<(), String> {
+    let preview = session.local::<Preview>();
+    let (stamp, scope, sheet, same) = preview.document.with_untracked(|current| {
+        let (stamp, doc, scope) = current.as_ref()?;
+        let key = doc.plan.pages.first()?.body.0;
+        Some((*stamp, *scope, Sheet(key.0, key.1), unchanged(&doc.settings)))
+    }).ok_or("Open a print preview before changing Page Setup.")?;
     if session.stamp() != Some(stamp) || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle) {
-        return Err("Refresh the preview before changing the sheet scaling.".into());
+        return Err("Refresh the preview before changing Page Setup.".into());
     }
     let target = dna_kit::dialog::Target::selection(session)?;
     if target.sheet != sheet {
         return Err("Refresh the preview after switching worksheets.".into());
     }
-    if current == Some(id) {
+    if same {
         return Ok(());
     }
-    let batch = target.batch(label, ModelChange::PageSetup {
-        sheet: target.sheet,
-        settings: Box::new(PageSettings { scaling: Some(scaling), ..Default::default() }),
-    });
+    let batch = target.batch(label, ModelChange::PageSetup { sheet, settings: Box::new(patch) });
     // The old print button and page limits no longer describe the requested pages.
     cancel(session);
     let ticket = preview.generation.get_untracked();
@@ -490,6 +531,36 @@ fn page_label(position: usize, number: u32, body: Option<calc_skin::grid::Area>)
     }
 }
 
+fn setup_choice(
+    session: Session,
+    name: &'static str,
+    label: &'static str,
+    current: Option<String>,
+    custom: &'static str,
+    choices: impl Iterator<Item = (String, &'static str)>,
+    change: fn(Session, &str) -> Result<(), String>,
+) -> impl IntoView {
+    let options = choices.map(|(id, text)| {
+        let selected = current.as_ref() == Some(&id);
+        view! { <option value=id selected=selected>{text}</option> }
+    }).collect_view();
+    let unknown = current.is_none();
+    view! {
+        <select data-dnacalc=name aria-label=label
+            disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
+            on:change=move |event| {
+                let select = event_target::<web_sys::HtmlSelectElement>(&event);
+                if let Err(reason) = change(session, &select.value()) {
+                    select.set_value(current.as_deref().unwrap_or(""));
+                    session.refuse(Refusal::Invalid { reason });
+                }
+            }>
+            {unknown.then(|| view! { <option value="" disabled selected>{custom}</option> })}
+            {options}
+        </select>
+    }
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -615,21 +686,15 @@ pub fn mount(session: Session) -> impl IntoView {
                         }
                     })}
                     <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
-                    <select data-dnacalc="print-scaling" aria-label="Change sheet scaling"
-                        disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
-                        on:change=move |event| {
-                            let select = event_target::<web_sys::HtmlSelectElement>(&event);
-                            let id = select.value();
-                            if let Err(reason) = set_scaling(session, &id) {
-                                select.set_value(preset.unwrap_or(""));
-                                session.refuse(Refusal::Invalid { reason });
-                            }
-                        }>
-                        <option value="" disabled selected=preset.is_none()>"Custom Scaling"</option>
-                        {SCALING.into_iter().map(|(id, label, _)| view! {
-                            <option value=id selected=preset==Some(id)>{label}</option>
-                        }).collect_view()}
-                    </select>
+                    {setup_choice(session, "print-orientation", "Page orientation",
+                        Some(current_orientation(&doc.settings).into()), "",
+                        ORIENTATIONS.into_iter().map(|(id, label, _)| (id.into(), label)), set_orientation)}
+                    {setup_choice(session, "print-paper", "Paper size",
+                        current_paper(&doc.settings).map(|id| id.to_string()), "Custom Size",
+                        PAPERS.iter().map(|&(id, label)| (id.to_string(), label)), set_paper)}
+                    {setup_choice(session, "print-scaling", "Change sheet scaling",
+                        preset.map(String::from), "Custom Scaling",
+                        SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
                     <select data-dnacalc="print-jump" aria-label="Go to preview page"
                         disabled=move || pages.get().is_none()
                         on:change=move |event| {

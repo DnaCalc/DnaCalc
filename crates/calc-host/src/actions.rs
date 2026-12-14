@@ -2564,6 +2564,8 @@ pub(crate) fn prepare_sort_rows_moving(
     // A complete visible outline needs no block move or metadata rewrite
     // when the stable permutation fixes every detail and summary row. Do
     // not exclude these rows from ordering: that could hide a group move.
+    // The permutation below visits each row of a vertical merge, including
+    // covered rows that might themselves be the outline summary.
     let mut outlined = BTreeSet::new();
     for group in host
         .model()
@@ -2578,11 +2580,10 @@ pub(crate) fn prepare_sort_rows_moving(
         }
         if start < first
             || end > data.last().row()
-            || block_height != 1
             || group.collapsed
             || fixed_rows.range(start..=end).next().is_some()
         {
-            return Err(unavailable("partial, hidden or vertically merged outline groups"));
+            return Err(unavailable("partial or hidden outline groups"));
         }
         outlined.extend(start..=end);
     }

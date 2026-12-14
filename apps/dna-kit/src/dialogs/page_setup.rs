@@ -146,7 +146,7 @@ pub static FAMILY: Family = Family {
 };
 
 /// The papers the Paper size box lists, by the workbook file's code.
-const PAPERS: &[(u16, &str)] = &[
+pub const PAPERS: &[(u16, &str)] = &[
     (1, "Letter"),
     (2, "Letter Small"),
     (3, "Tabloid"),
@@ -439,13 +439,21 @@ fn fill(state: &mut State, settings: &PageSettings) {
     state.set_text("page.percent", percent.to_string());
     state.set_text("page.wide", wide.map(|pages| pages.to_string()).unwrap_or_default());
     state.set_text("page.tall", tall.map(|pages| pages.to_string()).unwrap_or_default());
-    let paper = settings.paper_size.unwrap_or(1);
     let mut papers: Vec<Choice> = PAPERS.iter().map(|(code, name)| Choice::new(code.to_string(), *name)).collect();
-    if !PAPERS.iter().any(|(code, _)| *code == paper) {
-        papers.push(Choice::new(paper.to_string(), format!("Paper {paper}")));
-    }
+    let selected = match settings.paper_size {
+        Some(paper) => {
+            if !PAPERS.iter().any(|(code, _)| *code == paper) {
+                papers.push(Choice::new(paper.to_string(), format!("Paper {paper}")));
+            }
+            paper.to_string()
+        }
+        None => {
+            papers.push(Choice::new("custom", "Custom Size"));
+            "custom".into()
+        }
+    };
     state.set_choices("page.paper", papers);
-    state.set_choice("page.paper", paper.to_string());
+    state.set_choice("page.paper", selected);
     state.set_text("page.first", match settings.first_page_number {
         Some(FirstPageNumber::Number(number)) => number.to_string(),
         _ => "Auto".into(),

@@ -59,7 +59,12 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         } else {
             PageScaling::AdjustTo(get("pageSetup", "scale").and_then(|text| text.parse().ok()).unwrap_or(100))
         }),
-        paper_size: Some(get("pageSetup", "paperSize").and_then(|text| text.parse().ok()).unwrap_or(1)),
+        // Pagination uses explicit dimensions in preference to a paper code.
+        paper_size: if get("pageSetup", "paperWidth").is_some() && get("pageSetup", "paperHeight").is_some() {
+            None
+        } else {
+            Some(get("pageSetup", "paperSize").and_then(|text| text.parse().ok()).unwrap_or(1))
+        },
         first_page_number: Some(if flag(get("pageSetup", "useFirstPageNumber"), false) {
             FirstPageNumber::Number(get("pageSetup", "firstPageNumber").and_then(|text| text.parse().ok()).unwrap_or(1))
         } else {
@@ -253,6 +258,12 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
             PageOrder::DownThenOver => "downThenOver".into(),
             PageOrder::OverThenDown => "overThenDown".into(),
         });
+    }
+    // Only an explicit choice of standard paper replaces imported dimensions.
+    if setup.paper_size.is_some() {
+        for name in ["paperWidth", "paperHeight"] {
+            attributes.push(("pageSetup".into(), name.into(), None));
+        }
     }
     let headers = [
         ("oddHeader", &setup.header), ("oddFooter", &setup.footer),

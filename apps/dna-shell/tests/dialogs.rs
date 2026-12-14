@@ -2333,3 +2333,157 @@ fn page_setup_uses_the_opening_selection_and_preserves_untouched_fractional_marg
     page.settle();
     assert_eq!(preview().plan, printed);
 }
+
+/// Native-only: uses the Classic shell to edit the same range before and after a merge.
+#[test]
+fn classic_merge_format_cells_none_removes_preexisting_inside_borders() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let area = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "b", "a"]);
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("thin".into())));
+    dialog::press(session, "border.diagonal-up");
+    dialog::accept(session).unwrap();
+    page.settle();
+    key_tip(&page, &["h", "m", "m"]);
+    let check = |line| {
+        let edges = format_of(&page, area).common.borders;
+        let edge = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        assert_eq!([edges.left, edges.right, edges.top, edges.bottom], [edge; 4]);
+        assert_eq!([edges.inside_horizontal, edges.inside_vertical], [edge; 2]);
+        assert_eq!(edges.diagonal_up, edge);
+        assert_eq!(edges.diagonal_down, Some(EdgeStroke::NONE));
+        assert_eq!(page.shown(area.0), "42");
+    };
+    check(BorderLine::Thin);
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    dialog::press(session, "border.preset-none");
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(geometry(&page).merges, [area]);
+    check(BorderLine::None);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(BorderLine::Thin);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(BorderLine::None);
+    key_tip(&page, &["h", "m", "u"]);
+    assert!(geometry(&page).merges.is_empty());
+    check(BorderLine::None);
+}
+
+/// Native-only: uses the Classic shell to open and save a sheet with custom paper dimensions.
+#[test]
+fn page_setup_replaces_custom_dimensions_only_on_an_explicit_paper_change() {
+    use calc_host::{PageSetupChange, SkinIntent, WorkbookCommand};
+    use dna_kit::dialogs::page_setup::OPEN;
+    let page = Page::open();
+    let session = page.session;
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let change = PageSetupChange {
+            attributes: [("paperSize", "1"), ("paperWidth", "6in"), ("paperHeight", "9in")]
+                .map(|(key, value)| ("pageSetup".into(), key.into(), Some(value.into()))).into(),
+            print_area: Some("A1:F12".into()),
+            ..Default::default()
+        };
+        let applied = book.dispatch(SkinIntent::Command(WorkbookCommand::PageSetup {
+            sheet: page.sheet.id(), revision: book.host().revision().get(), change,
+        }));
+        assert!(applied.accepted(), "{applied:?}");
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Custom.xlsx".into(), bytes);
+    page.settle();
+    let paper = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        (doc.plan.paper_width, doc.plan.paper_height)
+    };
+    assert_eq!(paper(), (576., 864.));
+    let opened = open(&page, OPEN);
+    assert_eq!(opened.choice("page.paper"), Some("custom"));
+    set(&page, "page.orientation", Value::Choice(Some("landscape".into())));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(paper(), (864., 576.));
+    open(&page, OPEN);
+    set(&page, "page.paper", Value::Choice(Some("1".into())));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(paper(), (1056., 816.));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(paper(), (864., 576.));
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(paper(), (1056., 816.));
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Letter.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(paper(), (1056., 816.));
+}
+
+/// Native-only: uses Classic preview and the Page Setup dialog against the workbook session.
+#[test]
+fn page_setup_preview_paper_and_orientation_refresh_the_sheet_and_undo_separately() {
+    use dna_grid::printing::{cancel, set_orientation, set_paper};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:L30".into()));
+    set(&page, "page.percent", Value::Text("90".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let plan = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+    };
+    let original = plan();
+    assert_eq!((original.paper_width, original.paper_height), (816., 1056.));
+    assert_eq!(original.pages.len(), 2);
+    assert!(set_orientation(session, "landscape").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    assert!(set_paper(session, "999").is_err());
+    assert!(set_orientation(session, "sideways").is_err());
+    set_paper(session, "1").unwrap();
+    set_orientation(session, "portrait").unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_orientation(session, "landscape").unwrap();
+    page.settle();
+    let wide = plan();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!((wide.paper_width, wide.paper_height), (1056., 816.));
+    assert_eq!(wide.pages.len(), 1);
+    set_paper(session, "5").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 2);
+    let legal = plan();
+    assert_eq!((legal.paper_width, legal.paper_height), (1344., 816.));
+    assert_eq!(legal.scale, 0.9);
+    assert!(cancel(session));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.choice("page.orientation"), Some("landscape"));
+    assert_eq!(opened.choice("page.paper"), Some("5"));
+    assert_eq!(opened.text("sheet.area"), "$A$1:$L$30");
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan(), wide);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan(), original);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), wide);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), legal);
+}

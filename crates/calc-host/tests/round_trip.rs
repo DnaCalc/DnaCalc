@@ -14790,6 +14790,69 @@ fn dc_971p_64__sort_moves_vertical_merge_tiles_as_whole_blocks() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_vertical_tiles_around_stationary_detail_and_summary_rows() {
+    use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    let area = |a: &str, b: &str| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+    let mut merges = Vec::new();
+    for (row, key) in [(1, "4"), (3, "2"), (5, "3"), (7, "1")] {
+        assert!(enter(&mut book, at(sheet, &format!("A{row}")), key).accepted());
+        assert!(enter(&mut book, at(sheet, &format!("B{row}")), &format!("=A{row}*10")).accepted());
+        for col in ["A", "B"] {
+            merges.push(area(&format!("{col}{row}"), &format!("{col}{}", row + 1)));
+        }
+    }
+    assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas: merges, across: false })).accepted());
+    assert!(book.dispatch(SkinIntent::Command(W::Outline {
+        sheet, rows: true, revision: book.host().revision().get(),
+        change: OutlineChange::Group { first: 3, last: 5 },
+    })).accepted());
+    let sort = |book: &mut HostSession, descending| book.dispatch(SkinIntent::Command(W::SortRows {
+        area: area("A1", "B8"), keys: vec![SortKey { column: 1, descending }],
+        header: false, revision: book.host().revision().get(),
+    }));
+    let check = |host: &calc_host::HostState, sorted| {
+        let sheet = host.sheets()[0].id();
+        let layout = host.model().definitions().visible_axis_layouts();
+        let groups = layout.outline_groups(sheet, Axis::Rows);
+        assert_eq!(groups.len(), 1);
+        assert_eq!((groups[0].first, groups[0].last, groups[0].summary), (3, 5, 6));
+        let tiles = host.merged_areas(sheet);
+        assert_eq!(tiles.len(), 8);
+        let keys = if sorted { [1., 2., 3., 4.] } else { [4., 2., 3., 1.] };
+        for (row, key) in [1, 3, 5, 7].into_iter().zip(keys) {
+            for col in ["A", "B"] {
+                let top = at(sheet, &format!("{col}{row}"));
+                let bottom = at(sheet, &format!("{col}{}", row + 1));
+                assert!(tiles.contains(&GridArea::new(top, bottom).unwrap()));
+                assert_eq!(host.model().cell(bottom), None);
+            }
+            assert_eq!(host.model().cell(at(sheet, &format!("A{row}"))), Some(&number(key)));
+            assert_eq!(calculated(host, at(sheet, &format!("B{row}"))), Some(CalcValue::number(key * 10.)));
+        }
+    };
+    let before = book.host().revision();
+    let moving = sort(&mut book, true);
+    assert!(!moving.accepted());
+    assert!(moving.error.unwrap().to_string().contains("outline"));
+    assert_eq!(book.host().revision(), before);
+    check(book.host(), false);
+    let sorted = sort(&mut book, false);
+    assert!(sorted.accepted(), "{sorted:?}");
+    check(book.host(), true);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    check(book.host(), false);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    check(book.host(), true);
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut reopened = open(&bytes);
+    settle(&mut reopened);
+    check(&reopened, true);
+}
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_them() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
