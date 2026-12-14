@@ -13154,6 +13154,122 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Merge Across shares each complete edge with the next column of merges",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E3]", true)),
+            Action::Click("[data-cell=D2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D2]", "42")),
+            Action::Click("[data-cell=D3]"),
+            Action::Keys("grid", "East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D3]", "East")),
+            Action::Drag("[data-cell=D2]", "[data-cell=E3]"),
+            Action::Wait(Check::Attr("[data-cell=E3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-across']"),
+            Action::Wait(Check::Absent("[data-cell=E3]")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-across']"),
+            Action::Wait(Check::Absent("[data-cell=C3]")),
+            Action::Keys("grid", "\u{e03a}hbt"),
+            Action::Wait(Check::Js("one thick stroke per row", r#"['2','3'].every(row => {
+                const cell = col => getComputedStyle(document.querySelector('[data-cell='+col+row+']'));
+                return cell('B').borderRightWidth === '3px' && cell('D').borderLeftWidth !== '3px';
+            })"#)),
+            Action::Drag("[data-cell=D2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.print-selection']"),
+            Action::Wait(Check::Count("[data-print-page] td", 2)),
+        ],
+        checks: &[
+            Check::Text("[data-print-page] tr:first-child td", "42"),
+            Check::Text("[data-print-page] tr:last-child td", "East"),
+            Check::Js("both shared edges print on the right selection alone",
+                "[...document.querySelectorAll('[data-print-page] td')].every(td => getComputedStyle(td).borderLeftWidth === '3px')"),
+        ],
+    },
+    Case {
+        name: "Classic sorts through collapsed spill rows up to the visible summary",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "1")),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "=21*{1;2}"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "42")),
+            Action::Click("[data-cell=A5]"),
+            Action::Keys("grid", "=SUM(A3:A4)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "63")),
+            Action::Click("[aria-rowindex='3'] th[scope='row']"),
+            Action::ShiftClick("[aria-rowindex='4'] th[scope='row']"),
+            Action::Keys("grid", "\u{e03a}agg"),
+            Action::Wait(Check::Rendered("[aria-rowindex='5'] [data-dnacalc=outline-toggle]", true)),
+            Action::Click("[aria-rowindex='5'] [data-dnacalc=outline-toggle]"),
+            Action::Wait(Check::Absent("[data-cell=A4]")),
+            Action::Into("name-box", "A1:B4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}ass"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=A1]", "1")),
+            Action::Wait(Check::Text("[data-cell=A2]", "5")),
+            Action::Wait(Check::Absent("[data-cell=A3]")),
+            Action::Click("[aria-rowindex='5'] [data-dnacalc=outline-toggle]"),
+            Action::Wait(Check::Text("[data-cell=A4]", "42")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A3]", "21"),
+            Check::Text("[data-cell=A5]", "63"),
+            Check::Attr("[aria-rowindex='5'] [data-dnacalc=outline-toggle]", "aria-label", "Hide detail"),
+        ],
+    },
+    Case {
+        name: "Classic centers the print selection horizontally and vertically on paper",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "West\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "West")),
+            Action::Click("[data-cell=B3]"),
+            Action::Keys("grid", "East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "East")),
+            Action::Drag("[data-cell=A1]", "[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.print-selection']"),
+            Action::Wait(Check::Count("[data-print-page] td", 6)),
+            Action::Click("print-center-horizontal"),
+            Action::Wait(Check::Js("horizontal centering alone", r#"(() => {
+                const body = document.querySelector('[data-print-page] .dna-print-body');
+                return body && body.offsetLeft === 344 && body.offsetTop === 72;
+            })()"#)),
+            Action::Click("print-center-vertical"),
+            Action::Wait(Check::Js("both axes centered on the sheet", r#"(() => {
+                const paper = document.querySelector('[data-print-page]');
+                if (!paper) return false;
+                const table = paper.querySelector('table').getBoundingClientRect();
+                const page = paper.getBoundingClientRect();
+                return Math.abs(table.left + table.right - page.left - page.right) < 2
+                    && Math.abs(table.top + table.bottom - page.top - page.bottom) < 2;
+            })()"#)),
+            Action::Wait(Check::Value("print-scope", "selection")),
+            Action::CapturePrintPdf("classic-print-center.b64"),
+            Action::Click("print-setup"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+        ],
+        checks: &[
+            Check::Js("Page Setup reflects the centering choices without a saved print area", r#"(() => {
+                const f = __dnaProbe().dialog.fields;
+                return f['margins.horizontally'] === true && f['margins.vertically'] === true && !f['sheet.area'];
+            })()"#),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -16158,6 +16274,9 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_CENTER: 1,
+    SORT_DETAIL: 1,
+    MERGE_FACING: 1,
     PRINT_HEADINGS: 1,
     SORT_HIDDEN_GROUP: 1,
     MERGE_SHARED: 1,
@@ -18802,6 +18921,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-headings",
         start: PRINT_HEADINGS,
+        end: MERGE_FACING,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-facing",
+        start: MERGE_FACING,
+        end: SORT_DETAIL,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-detail",
+        start: SORT_DETAIL,
+        end: PRINT_CENTER,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-center",
+        start: PRINT_CENTER,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

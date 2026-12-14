@@ -2616,3 +2616,103 @@ fn classic_merge_does_not_apply_partial_shared_borders_from_either_side() {
         assert_eq!(format_of(&page, right).common.borders.left, Some(EdgeStroke::NONE));
     }
 }
+
+/// Native-only: uses Classic Merge Across, Format Cells and workbook history.
+#[test]
+fn classic_merge_across_shares_matching_edges_row_by_row() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 4, "=6*7");
+    enter(&page, 3, 4, "East");
+    let right = select(&page, (2, 4), (3, 5));
+    key_tip(&page, &["h", "m", "a"]);
+    let left = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "a"]);
+    let check = |line| {
+        let edge = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        let west = format_of(&page, left).common.borders;
+        let east = format_of(&page, right).common.borders;
+        assert_eq!([west.right, east.left], [edge; 2]);
+        assert_eq!([west.inside_horizontal, east.inside_horizontal, east.right], [Some(EdgeStroke::NONE); 3]);
+        assert_eq!(geometry(&page).merges.len(), 4);
+        assert_eq!(page.shown(right.0), "42");
+        assert_eq!(page.shown(page.at(3, 4)), "East");
+    };
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    check(BorderLine::Thin);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(BorderLine::None);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(BorderLine::Thin);
+    select(&page, (2, 4), (3, 5));
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    dialog::press(session, "border.preset-none");
+    dialog::accept(session).unwrap();
+    page.settle();
+    check(BorderLine::None);
+    assert_eq!(format_of(&page, left).common.borders.top.unwrap().line, BorderLine::Thin);
+}
+
+/// Native-only: uses the Classic preview commands, workbook history and XLSX.
+#[test]
+fn page_setup_preview_centers_each_scaled_page_between_its_margins() {
+    use dna_grid::printing::{cancel, center_horizontally, center_vertically};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for (field, value) in [
+        ("sheet.area", "A1:B3"), ("breaks.rows", "3"), ("page.percent", "75"),
+        ("margins.left", "1"), ("margins.top", "1.25"),
+        ("margins.right", "0.5"), ("margins.bottom", "0.75"),
+    ] {
+        set(&page, field, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let check = |horizontal, vertical| {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan;
+        assert_eq!(plan.pages.len(), 2);
+        assert_eq!(plan.scale, 0.75);
+        assert_eq!(plan.margins[..4], [96., 48., 120., 72.]);
+        assert!(plan.pages[0].height > plan.pages[1].height);
+        for body in plan.pages {
+            let left = body.offset_x - 96.;
+            let top = body.offset_y - 120.;
+            let right = plan.paper_width - 48. - body.offset_x - body.width * plan.scale;
+            let bottom = plan.paper_height - 72. - body.offset_y - body.height * plan.scale;
+            assert_eq!(left, if horizontal { right } else { 0. });
+            assert_eq!(top, if vertical { bottom } else { 0. });
+        }
+    };
+    check(false, false);
+    assert!(center_horizontally(session, true).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    center_vertically(session, false).unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    center_horizontally(session, true).unwrap();
+    page.settle();
+    check(true, false);
+    center_vertically(session, true).unwrap();
+    page.settle();
+    check(true, true);
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(true, false);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(false, false);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(true, true);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Centered.xlsx".into(), bytes);
+    page.settle();
+    check(true, true);
+}

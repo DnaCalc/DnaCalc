@@ -2575,17 +2575,20 @@ pub(crate) fn prepare_sort_rows_moving(
     {
         let start = group.first.min(group.summary);
         let end = group.last.max(group.summary);
-        if start > data.last().row() || end < first {
+        let from = start.max(first);
+        let to = end.min(data.last().row());
+        if from > to {
             continue;
         }
-        if start < first || end > data.last().row() {
+        // The sort cannot move rows outside the data or hidden rows
+        // inside it. A collapsed group's visible summary is safe only
+        // when it lies outside the sort.
+        let hidden = fixed_rows.range(from..=to).count();
+        if hidden == (to - from + 1) as usize {
+            continue;
+        }
+        if from != start || to != end {
             return Err(unavailable("partial outline groups"));
-        }
-        // A whole hidden group, including its summary, is already fixed
-        // by the visibility mask. Collapsing detail alone is insufficient.
-        let hidden = fixed_rows.range(start..=end).count();
-        if hidden == (end - start + 1) as usize {
-            continue;
         }
         if group.collapsed || hidden != 0 {
             return Err(unavailable("partly hidden or collapsed outline groups"));
