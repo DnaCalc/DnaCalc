@@ -4454,6 +4454,29 @@ fn mirr_degree_two_stores_the_x87_square_root() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-d3bsm. With both rates zero,
+/// the second flow gives the ratio and the trailing zeros set the root degree.
+/// Rounding 1/periods through x87 puts the stored exponent one binary64
+/// step above direct division at 2731 periods and one below at 4623.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_stores_the_x87_reciprocal_of_the_period_count() {
+    for (periods, exponent, expected) in [
+        (2731, 34, 0x3f81_bfe3_d25b_cb00),
+        (2731, -147, 0xbfa2_c025_98a6_caf0),
+        (4623, 189, 0x3f9d_6eca_b84b_7340),
+        (4623, -183, 0xbf9b_b6ee_12f6_e380),
+    ] {
+        let mut flows = vec![0.0; periods + 1];
+        flows[0] = -1.0;
+        flows[1] = 2.0_f64.powi(exponent);
+        exact(
+            call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-uod2w. With a base of ±2^-52
 /// the twentieth divisor is normal (2^-988), but the terminal power is
 /// subnormal (2^-1040). One more flow reads that power as a divisor.
