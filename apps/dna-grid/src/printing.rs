@@ -2,14 +2,14 @@
 use super::{alignment, border_css_with, merged, rgb_css, worksheet_metrics};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::print::{
-    HeaderContext, HeaderRun, PrintRegion, header_runs, page_header,
+    HeaderContext, HeaderRun, MAX_PRINT_PAGES, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageOrder, PageOrientation, PageScaling, PageSettings,
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
-use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, print_error_id, print_error_mode, print_percentage};
+use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, fit_pages, print_error_id, print_error_mode, print_percentage};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -147,17 +147,22 @@ fn adjusted_percent(settings: &calc_skin::print::PageSettings) -> Option<f64> {
         .then(|| settings.number("pageSetup", "scale", 100.))
 }
 
-fn current_scaling(settings: &calc_skin::print::PageSettings) -> Option<&'static str> {
-    let fit = settings.flag("pageSetUpPr", "fitToPage", false);
-    SCALING.iter().find_map(|&(id, _, scaling)| {
-        let matches = match scaling {
-            PageScaling::AdjustTo(percent) => adjusted_percent(settings) == Some(f64::from(percent)),
-            PageScaling::FitTo { wide, tall } => fit
-                && settings.number("pageSetup", "fitToWidth", 1.) == f64::from(wide.unwrap_or(0))
-                && settings.number("pageSetup", "fitToHeight", 1.) == f64::from(tall.unwrap_or(0)),
-        };
-        matches.then_some(id)
+fn fit_targets(settings: &calc_skin::print::PageSettings) -> Option<[f64; 2]> {
+    settings.flag("pageSetUpPr", "fitToPage", false).then(|| {
+        ["fitToWidth", "fitToHeight"].map(|name| settings.number("pageSetup", name, 1.))
     })
+}
+
+fn scaling_matches(settings: &calc_skin::print::PageSettings, scaling: PageScaling) -> bool {
+    match scaling {
+        PageScaling::AdjustTo(percent) => adjusted_percent(settings) == Some(f64::from(percent)),
+        PageScaling::FitTo { wide, tall } => fit_targets(settings)
+            == Some([wide, tall].map(|pages| f64::from(pages.unwrap_or(0)))),
+    }
+}
+
+fn current_scaling(settings: &calc_skin::print::PageSettings) -> Option<&'static str> {
+    SCALING.iter().find_map(|&(id, _, scaling)| scaling_matches(settings, scaling).then_some(id))
 }
 
 const ORIENTATIONS: [(&str, &str, PageOrientation); 2] = [
@@ -181,16 +186,25 @@ pub fn set_scaling(session: Session, id: &str) -> Result<(), String> {
     let Some(&(_, label, scaling)) = SCALING.iter().find(|&&(key, _, _)| key == id) else {
         return Err("Choose a print scaling option.".into());
     };
+    change_scaling(session, label, scaling)
+}
+
+fn change_scaling(session: Session, label: &str, scaling: PageScaling) -> Result<(), String> {
     let patch = PageSettings { scaling: Some(scaling), ..Default::default() };
-    change_setup(session, label, patch, |settings| current_scaling(settings) == Some(id))
+    change_setup(session, label, patch, |settings| scaling_matches(settings, scaling))
 }
 
 pub fn set_print_percentage(session: Session, text: &str) -> Result<(), String> {
-    let percent = print_percentage(text)?;
-    let patch = PageSettings { scaling: Some(PageScaling::AdjustTo(percent)), ..Default::default() };
-    change_setup(session, "Adjust print scaling", patch, |settings| {
-        adjusted_percent(settings) == Some(f64::from(percent))
-    })
+    change_scaling(session, "Adjust print scaling", PageScaling::AdjustTo(print_percentage(text)?))
+}
+
+pub fn set_print_fit(session: Session, width: &str, height: &str) -> Result<(), String> {
+    let (wide, tall) = (fit_pages(width)?, fit_pages(height)?);
+    // Reject a target the preview cannot plan before committing a worksheet edit.
+    if [wide, tall].into_iter().flatten().any(|n| usize::from(n) > MAX_PRINT_PAGES) {
+        return Err(format!("Print preview supports fit targets up to {MAX_PRINT_PAGES} pages."));
+    }
+    change_scaling(session, "Fit to pages", PageScaling::FitTo { wide, tall })
 }
 
 pub fn set_orientation(session: Session, id: &str) -> Result<(), String> {
@@ -687,11 +701,15 @@ fn setup_checkbox(
     }
 }
 
-fn percentage_form(session: Session, adjusted: Option<f64>) -> impl IntoView {
+fn scaling_forms(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
     // A fitted page has no authored percentage. Show its effective scale
     // in the preview summary only, so submitting 100 can leave fit mode.
-    let percent = adjusted.map(|p| p.to_string()).unwrap_or_default();
+    let percent = adjusted_percent(settings).map(|p| p.to_string()).unwrap_or_default();
+    let [width, height] = fit_targets(settings).unwrap_or_default()
+        .map(|n| if n == 0. { String::new() } else { n.to_string() });
     let input = NodeRef::<leptos::html::Input>::new();
+    let wide = NodeRef::<leptos::html::Input>::new();
+    let tall = NodeRef::<leptos::html::Input>::new();
     let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
     view! {
         <form on:submit=move |event| {
@@ -705,6 +723,20 @@ fn percentage_form(session: Session, adjusted: Option<f64>) -> impl IntoView {
             <label>"Adjust to " <input node_ref=input data-dnacalc="print-percent" type="number" min="10" max="400"
                 required disabled=disabled value=percent placeholder="Fit" />"% "</label>
             <button type="submit" data-dnacalc="print-apply-percent" disabled=disabled>"Apply"</button>
+        </form>
+        <form on:submit=move |event| {
+            event.prevent_default();
+            if let (Some(w), Some(h)) = (wide.get_untracked(), tall.get_untracked())
+                && let Err(reason) = set_print_fit(session, &w.value(), &h.value())
+            {
+                session.refuse(Refusal::Invalid { reason });
+            }
+        }>
+            <label>"Fit to " <input node_ref=wide data-dnacalc="print-wide" type="number" min="1" max=MAX_PRINT_PAGES
+                disabled=disabled value=width placeholder="Auto" />" pages wide "</label>
+            <label>"by " <input node_ref=tall data-dnacalc="print-tall" type="number" min="1" max=MAX_PRINT_PAGES
+                disabled=disabled value=height placeholder="Auto" />" tall "</label>
+            <button type="submit" data-dnacalc="print-apply-fit" disabled=disabled>"Fit"</button>
         </form>
     }
 }
@@ -844,7 +876,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {setup_choice(session, "print-scaling", "Change sheet scaling",
                         preset.map(String::from), "Custom Scaling",
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
-                    {percentage_form(session, adjusted_percent(&doc.settings))}
+                    {scaling_forms(session, &doc.settings)}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}

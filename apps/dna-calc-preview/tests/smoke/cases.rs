@@ -639,6 +639,9 @@ macro_rules! stationary_tiles_case {
 
 macro_rules! stationary_spill_case {
     ($name:literal $(, $hide:expr)* $(,)?) => {
+        stationary_spill_case!(@run $name, [], "16", "4", [$($hide,)*])
+    };
+    (@run $name:literal, [$($setup:expr,)*], $before:literal, $after:literal, [$($hide:expr,)*]) => {
         Case {
             name: $name,
             actions: &[
@@ -651,10 +654,11 @@ macro_rules! stationary_spill_case {
                 Action::Wait(Check::Text("[data-cell=A3]", "3")),
                 Action::Keys("grid", "1\u{e007}"),
                 Action::Wait(Check::Text("[data-cell=A4]", "1")),
+                $($setup,)*
                 Action::Click("[data-cell=B2]"),
                 Action::Into("formula-bar", "=A1*{1,2;3,4}"),
                 Action::Keys("formula-bar", "\u{e007}"),
-                Action::Wait(Check::Text("[data-cell=C3]", "16")),
+                Action::Wait(Check::Text("[data-cell=C3]", $before)),
                 $($hide,)*
                 Action::Drag("[data-cell=A1]", "[data-cell=C4]"),
                 Action::Wait(Check::Attr("[data-cell=C4]", "aria-selected", "true")),
@@ -662,17 +666,17 @@ macro_rules! stationary_spill_case {
                 Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
                 Action::Click("dialog-ok"),
                 Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
-                Action::Wait(Check::Text("[data-cell=C3]", "16")),
+                Action::Wait(Check::Text("[data-cell=C3]", $before)),
                 Action::Click("[data-command='edit.apply-review']"),
                 Action::Wait(Check::Text("[data-cell=A1]", "1")),
                 Action::Wait(Check::Text("[data-cell=A4]", "4")),
-                Action::Wait(Check::Text("[data-cell=C3]", "4")),
+                Action::Wait(Check::Text("[data-cell=C3]", $after)),
                 Action::Click("[data-command='edit.undo']"),
             ],
             checks: &[
                 Check::Text("[data-cell=A1]", "4"),
                 Check::Text("[data-cell=A4]", "1"),
-                Check::Text("[data-cell=C3]", "16"),
+                Check::Text("[data-cell=C3]", $before),
             ],
         }
     };
@@ -13757,6 +13761,84 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Shift+Home preserves a vertical extension to a second merge",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F5]", true)),
+            Action::Drag("[data-cell=A2]", "[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-cells']"),
+            Action::Wait(Check::Absent("[data-cell=B3]")),
+            Action::Drag("[data-cell=E4]", "[data-cell=F5]"),
+            Action::Wait(Check::Attr("[data-cell=F5]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-center']"),
+            Action::Wait(Check::Absent("[data-cell=F5]")),
+            Action::Keys("grid", "\u{e008}\u{e013}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=F3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e008}\u{e011}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A5]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e008}\u{e003}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "false")),
+            Action::Click("[data-command='classic.merge-center']"),
+        ],
+        checks: &[
+            Check::Rendered("[data-cell=F5]", true),
+            Check::Absent("[data-cell=B3]"),
+            Check::Value("name-box", "E4"),
+        ],
+    },
+    stationary_spill_case!(@run "Classic Sort leaves a hidden spill anchor and visible blocker together", [
+        Action::Click("[data-cell=C3]"),
+        Action::Keys("grid", "7\u{e007}"),
+        Action::Wait(Check::Text("[data-cell=C3]", "7")),
+    ], "7", "7", [
+        Action::Wait(Check::Text("[data-cell=B2]", "#SPILL!")),
+        Action::Click("[data-cell=A2]"),
+        Action::Keys("grid", "\u{e009}9\u{e000}"),
+        Action::Wait(Check::Absent("[data-cell=B2]")),
+    ]),
+    Case {
+        name: "Classic fits a selection to a custom width and height in print preview",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "West\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "West")),
+            Action::Into("name-box", "X30"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=X30]", "aria-selected", "true")),
+            Action::Keys("grid", "East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=X30]", "East")),
+            Action::Into("name-box", "A1:X30"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.print-selection']"),
+            Action::Wait(Check::Count("[data-print-page]", 3)),
+            Action::Choose("print-zoom", "50"),
+            Action::Into("print-from", "3"),
+            Action::Into("print-tall", "1"),
+            Action::Keys("print-tall", "\u{e007}"),
+            Action::Wait(Check::Value("print-scaling", "rows")),
+            Action::Wait(Check::Value("print-wide", "")),
+            Action::Wait(Check::Value("print-from", "")),
+            Action::Into("print-wide", "2"),
+            Action::Click("print-apply-fit"),
+            Action::Wait(Check::Count("[data-print-page]:not([hidden])", 2)),
+            Action::Wait(Check::Text("[data-print-page='2'] tr:last-child td:last-child", "East")),
+            Action::CapturePrintPdf("classic-print-fit.b64"),
+        ],
+        checks: &[
+            Check::Value("print-wide", "2"),
+            Check::Value("print-tall", "1"),
+            Check::Value("print-percent", ""),
+            Check::Value("print-scaling", ""),
+            Check::Value("print-scope", "selection"),
+            Check::Value("print-zoom", "50"),
+            Check::Text("[data-print-page='1'] td:first-child", "West"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -16761,6 +16843,9 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_FIT: 1,
+    SORT_HIDDEN_BLOCKED: 1,
+    MERGE_HOME_ROWS: 1,
     PRINT_PERCENT: 1,
     SORT_HIDDEN_COVERED: 1,
     MERGE_HOME: 1,
@@ -19549,6 +19634,27 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-percent",
         start: PRINT_PERCENT,
+        end: MERGE_HOME_ROWS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-home-rows",
+        start: MERGE_HOME_ROWS,
+        end: SORT_HIDDEN_BLOCKED,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-hidden-blocked",
+        start: SORT_HIDDEN_BLOCKED,
+        end: PRINT_FIT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-fit",
+        start: PRINT_FIT,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

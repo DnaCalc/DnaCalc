@@ -15554,15 +15554,25 @@ fn dc_971p_64__sort_keeps_a_blocked_spill_only_when_its_whole_footprint_is_fixed
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
     use calc_host::{SortKey, WorkbookCommand as W};
-    for (blocker, formula) in [("C2", "=A1*{1,2}"), ("C3", "=A1*{1,2;3,4}")] {
+    for (blocker, formula, hidden) in [
+        ("C2", "=A1*{1,2}", None),
+        ("C3", "=A1*{1,2;3,4}", None),
+        ("C3", "=A1*{1,2;3,4}", Some(2)),
+        ("C3", "=A1*{1,2;3,4}", Some(3)),
+    ] {
         let mut book = session(&calc_host::blank_package());
         let sheet = book.host().sheets()[0].id();
         for (addr, text) in [("A1", "4"), ("A2", "2"), ("A3", "3"), ("A4", "1"), (blocker, "7"), ("B2", formula)] {
             assert!(enter(&mut book, at(sheet, addr), text).accepted());
         }
-        let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+        if let Some(first) = hidden {
+            assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+                sheet, rows: true, first, count: 1, size_bits: None, hidden: Some(true),
+            })).accepted());
+        }
+        let sort = |book: &mut HostSession, last, column| book.dispatch(SkinIntent::Command(W::SortRows {
             area: GridArea::new(at(sheet, "A1"), at(sheet, last)).unwrap(),
-            keys: vec![SortKey { column: 1, descending: false }],
+            keys: vec![SortKey { column, descending: false }],
             header: false,
             revision: book.host().revision().get(),
         }));
@@ -15570,17 +15580,31 @@ fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
             let key = |addr| at(sheet, addr);
             assert_eq!(host.blocked_spill_area(key("B2")), Some(GridArea::new(key("B2"), key(blocker)).unwrap()));
             assert_eq!(host.model().cell(key(blocker)), Some(&number(7.)));
+            if let Some(hidden) = hidden {
+                let geometry = host.sheet_geometry(sheet).unwrap();
+                for row in [2, 3] {
+                    assert_eq!(geometry.rows.get(&row).is_some_and(|format| format.hidden), row == hidden);
+                }
+            }
             for (addr, value) in [("A1", first), ("A2", 2.), ("A3", 3.), ("A4", 5. - first)] {
                 assert_eq!(host.model().cell(key(addr)), Some(&number(value)));
             }
         };
         let before = book.host().revision();
         for last in ["B4", "C3"] {
-            assert!(!sort(&mut book, last).accepted(), "partial or displaced spill at {last}");
+            assert!(!sort(&mut book, last, 1).accepted(), "partial or displaced spill at {last}");
             assert_eq!(book.host().revision(), before);
             check(book.host(), sheet, 4.);
         }
-        let sorted = sort(&mut book, "C4");
+        if hidden.is_some() {
+            for column in [2, 3] {
+                let refused = sort(&mut book, "C4", column);
+                assert!(!refused.accepted(), "partly hidden spill key");
+                assert!(refused.error.unwrap().to_string().contains("partly hidden array"));
+                assert_eq!(book.host().revision(), before);
+            }
+        }
+        let sorted = sort(&mut book, "C4", 1);
         assert!(sorted.accepted(), "{blocker}: {sorted:?}");
         check(book.host(), sheet, 1.);
         assert!(book.dispatch(SkinIntent::Undo).accepted());

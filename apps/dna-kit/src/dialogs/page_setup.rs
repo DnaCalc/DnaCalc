@@ -531,6 +531,16 @@ pub fn print_percentage(text: &str) -> Result<u16, String> {
         .ok_or_else(|| "Adjust to a whole number from 10 to 400.".into())
 }
 
+/// A blank width or height leaves that axis unconstrained.
+pub fn fit_pages(text: &str) -> Result<Option<u16>, String> {
+    match text.trim() {
+        "" => Ok(None),
+        text => text.parse::<u16>().ok().filter(|pages| (1..=32_767).contains(pages))
+            .map(Some)
+            .ok_or_else(|| "Fit to a whole number of pages from 1 to 32767, or leave the box empty.".into()),
+    }
+}
+
 /// The change the dialog's fields make: every setting that no longer holds what it opened with.
 pub fn settings(state: &State) -> Result<PageSettings, String> {
     let mut change = PageSettings::default();
@@ -544,18 +554,10 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
     }
     if ["page.scaling", "page.percent", "page.wide", "page.tall"].iter().any(|id| state.changed(id)) {
         change.scaling = Some(if state.choice("page.scaling") == Some("fit") {
-            let pages = |id: &str| -> Result<Option<u16>, String> {
-                match state.text(id).trim() {
-                    "" => Ok(None),
-                    text => text
-                        .parse::<u16>()
-                        .ok()
-                        .filter(|pages| (1..=32_767).contains(pages))
-                        .map(Some)
-                        .ok_or_else(|| "Fit to a whole number of pages from 1 to 32767, or leave the box empty.".into()),
-                }
-            };
-            PageScaling::FitTo { wide: pages("page.wide")?, tall: pages("page.tall")? }
+            PageScaling::FitTo {
+                wide: fit_pages(state.text("page.wide"))?,
+                tall: fit_pages(state.text("page.tall"))?,
+            }
         } else {
             PageScaling::AdjustTo(print_percentage(state.text("page.percent"))?)
         });
