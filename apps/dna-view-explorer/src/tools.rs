@@ -19,11 +19,15 @@ pub(crate) fn Files(
     port: Port,
     draft: Callback<(), Trial>,
     open: Callback<Trial>,
+    catalogue: RwSignal<calc_skin::ProviderCatalog>,
+    module_changed: RwSignal<bool>,
 ) -> impl IntoView {
     let message = RwSignal::new(String::new());
     let authored = move || authored_trial(draft.run(()));
     let saved = RwSignal::new(authored());
     let replacement = RwSignal::new(None::<(Trial, String)>);
+    let pending_native = RwSignal::new(None::<NativeWorkbookOperation>);
+    let can_enable_macros = RwSignal::new(false);
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let file_request = RwSignal::new(0_u64);
     let recent = RwSignal::new(None::<Vec<String>>);
@@ -55,28 +59,61 @@ pub(crate) fn Files(
             );
         });
     });
-    let native_workbook = move |operation| {
+    let run_native = move |operation| {
         let request = next_request();
         let exported = match &operation {
             NativeWorkbookOperation::SaveAs(trial) => Some(authored_trial((**trial).clone())),
             _ => None,
         };
-        port.with_value(|port| {
-            port.operate(
+        port.with_value(|link| {
+            link.operate(
                 FormulaOperation::NativeWorkbook(operation),
                 Box::new(move |answer| {
                     if file_request.try_get_untracked() != Some(request) {
                         return;
                     }
                     match answer {
-                        Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Opened { name, trial, recent: files })) => {
+                        Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Opened {
+                            name,
+                            trial,
+                            recent: files,
+                            notes,
+                            can_enable_macros: enable,
+                        })) => {
                             recent.set(Some(files));
-                            request_replacement(*trial, format!("Opened {name}"));
+                            can_enable_macros.set(enable);
+                            module_changed.set(false);
+                            let mut label = if name.is_empty() {
+                                "New scratchpad".into()
+                            } else {
+                                format!("Opened {name}")
+                            };
+                            for note in notes {
+                                label.push_str(". ");
+                                label.push_str(&note);
+                            }
+                            accept(*trial, label);
+                            port.with_value(|port| {
+                                port.ask(
+                                    FormulaQuery::Providers,
+                                    Box::new(move |answer| {
+                                        if let Ok(FormulaAnswer::Providers(info)) = answer {
+                                            let _ = catalogue.try_set(info);
+                                        }
+                                    }),
+                                )
+                            });
+                        }
+                        Ok(FormulaAnswer::Providers(info)) => {
+                            catalogue.set(info);
+                            can_enable_macros.set(false);
+                            message.set("Macros enabled".into());
                         }
                         Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Saved { path, recent: files })) => {
                             recent.set(Some(files));
                             if let Some(trial) = exported {
                                 saved.set(trial);
+                                module_changed.set(false);
                             }
                             message.set(format!("Saved {path}"));
                         }
@@ -89,7 +126,7 @@ pub(crate) fn Files(
         });
     };
     Effect::new(move |_| {
-        let pending = replacement.with(Option::is_some);
+        let pending = replacement.with(Option::is_some) || pending_native.with(Option::is_some);
         if let Some(dialog) = dialog.get() {
             if pending && !dialog.open() {
                 let _ = dialog.show_modal();
@@ -98,6 +135,26 @@ pub(crate) fn Files(
             }
         }
     });
+    // A native open changes the host's project. Confirm replacement before the
+    // request so Keep editing cannot leave the old draft with the new file's code.
+    let native_workbook = move |operation| {
+        if matches!(
+            operation,
+            NativeWorkbookOperation::Choose
+                | NativeWorkbookOperation::OpenRecent { .. }
+                | NativeWorkbookOperation::New
+        ) && (authored() != saved.get_untracked()
+            || module_changed.get_untracked())
+        {
+            pending_native.set(Some(operation));
+        } else {
+            run_native(operation);
+        }
+    };
+    let keep = move || {
+        pending_native.set(None);
+        replacement.set(None);
+    };
     let export = move |_| {
         let request = next_request();
         let trial = draft.run(());
@@ -166,7 +223,9 @@ pub(crate) fn Files(
         input.set_value("");
     };
     let replace = move |_| {
-        if let Some((trial, label)) = replacement.try_update(Option::take).flatten() {
+        if let Some(operation) = pending_native.try_update(Option::take).flatten() {
+            run_native(operation);
+        } else if let Some((trial, label)) = replacement.try_update(Option::take).flatten() {
             accept(trial, label);
         }
     };
@@ -184,8 +243,12 @@ pub(crate) fn Files(
                     }>"Save session as"</button>
                 </Show>
                 <button type="button" data-skin0="new-draft" on:click=move |_| {
-                    next_request();
-                    request_replacement(Trial::default(), "New scratchpad".into());
+                    if recent.with_untracked(Option::is_some) {
+                        native_workbook(NativeWorkbookOperation::New);
+                    } else {
+                        next_request();
+                        request_replacement(Trial::default(), "New scratchpad".into());
+                    }
                 }>"New scratchpad"</button>
             </div>
             <Show when=move || recent.with(Option::is_none)>
@@ -206,14 +269,19 @@ pub(crate) fn Files(
                     </ul>
                 </details>
             </Show>
+            <Show when=move || can_enable_macros.get()>
+                <p>"Only enable macros if you trust this file. Workbook code can run immediately."</p>
+                <button type="button" data-skin0="enable-macros"
+                    on:click=move |_| native_workbook(NativeWorkbookOperation::EnableMacros)>"Enable macros"</button>
+            </Show>
             <p aria-live="polite" data-skin0="workbook-status">{move || message.get()}</p>
             <dialog node_ref=dialog data-skin0="draft-replacement" aria-labelledby="dna-fe-replacement-heading"
-                on:cancel=move |_: web_sys::Event| replacement.set(None)>
+                on:cancel=move |_: web_sys::Event| keep()>
                 <h2 id="dna-fe-replacement-heading">"Replace the scratchpad?"</h2>
                 <p>"Replacing it discards your unsaved edits."</p>
                 <div class="dna-fe-actions">
                     <button type="button" data-skin0="keep-draft" autofocus
-                        on:click=move |_| replacement.set(None)>"Keep editing"</button>
+                        on:click=move |_| keep()>"Keep editing"</button>
                     <button type="button" data-skin0="replace-draft" on:click=replace>"Replace scratchpad"</button>
                 </div>
             </dialog>

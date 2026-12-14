@@ -151,6 +151,75 @@ fn workbook_file_exports_formulas_and_named_cells_and_imports_the_authored_value
         }
     );
 }
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn desktop_workbench_keeps_vba_with_an_empty_formula_or_scratch_cells() {
+    for scratch in [
+        None,
+        Some(ScratchSheet {
+            sheet: "My sheet".into(),
+            cells: vec!["40".into()],
+            ..Default::default()
+        }),
+    ] {
+        let mut host = FormulaHost::default();
+        let session = &mut host.session;
+        let mut draft = trial("");
+        if scratch.is_some() {
+            draft.formula = "=Module1.Add2(A1,2)".into();
+        }
+        draft.scratch = scratch;
+        let listed = vec![crate::AddinRef {
+            kind: "xlam".into(),
+            path: "Example.xlam".into(),
+            hash: "sha256:example".into(),
+        }];
+        session.set_addins(listed.clone());
+        session
+            .load_vba_module("Module1", calc_vba::EXAMPLE_MODULE, 1000)
+            .unwrap();
+        let bytes = session
+            .save_workbench(draft.clone(), |_| panic!("no handler"))
+            .unwrap();
+        assert!(crate::workbench_file::import(bytes.clone()).is_err());
+        session.set_addins(Vec::new());
+        let (opened, _) = session
+            .open_workbench(bytes, "Draft.xlsm", crate::FileOrigin::Local)
+            .unwrap();
+        assert_eq!(opened.formula, draft.formula);
+        assert_eq!(opened.number_format, draft.number_format);
+        assert_eq!(session.addins(), listed);
+        assert!(session.user_function_names().is_empty());
+        let first = session.project().unwrap().vba.clone();
+        let bytes = session
+            .save_workbench(opened.clone(), |_| panic!("disabled"))
+            .unwrap();
+        session
+            .open_workbench(bytes, "Copy.xlsm", crate::FileOrigin::Local)
+            .unwrap();
+        assert_eq!(session.project().unwrap().vba, first);
+        session.enable_macros().unwrap();
+        if let Some(scratch) = &opened.scratch {
+            assert_eq!(scratch.sheet, "My sheet");
+            assert_eq!(scratch.cells[0], "40");
+            let FormulaAnswer::Evaluated(shown) =
+                host.handle(FormulaQuery::Evaluate(opened)).unwrap()
+            else {
+                panic!("missing result")
+            };
+            let TrialValue::Scalar(cell) = shown.value else {
+                panic!("expected a scalar")
+            };
+            assert_eq!(
+                cell.raw,
+                RawValue::Number {
+                    bits: 42.0_f64.to_bits()
+                }
+            );
+        }
+    }
+}
+
 /// dc-yf9sc M3: save and open keep the 1904 and legacy toggles.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

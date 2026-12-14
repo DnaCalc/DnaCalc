@@ -52,6 +52,11 @@ pub trait Files {
         dna_onecalc::FileOrigin::Unknown
     }
 
+    /// A runtime error stopped Workbook_BeforeSave. Only an explicit acknowledgement continues.
+    fn continue_save(&mut self, _message: &str) -> bool {
+        false
+    }
+
     /// Asks where to save `bytes` (suggesting `suggested`), writes them there and returns the
     /// path; `None` when the person cancels.
     fn choose_save(&mut self, suggested: &str, bytes: &[u8]) -> Result<Option<String>, String>;
@@ -160,7 +165,7 @@ pub trait Libraries {
     fn load_xlam(
         &mut self,
         path: &Path,
-        project: &calc_vba::OfficeProject,
+        project: &[u8],
         install: bool,
     ) -> Result<Vec<String>, String>;
 
@@ -481,10 +486,11 @@ impl<F: Files, L: Libraries> Host<F, L> {
         if self.loaded_paths().contains(&path) {
             return refused(format!("{} is already loaded", path.display()));
         }
-        let hash = match file_hash(&path) {
-            Ok(hash) => hash,
-            Err(message) => return refused(message),
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) => return refused(format!("{}: {error}", path.display())),
         };
+        let hash = format!("sha256:{}", calc_verdict::sha256_hex(&bytes));
         if let Some(expected) = expected_hash.filter(|expected| !expected.is_empty())
             && expected != hash
         {
@@ -494,9 +500,8 @@ impl<F: Files, L: Libraries> Host<F, L> {
             ));
         }
         if is_xlam {
-            let loaded = std::fs::read(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))
-                .and_then(|bytes| dna_onecalc::file::read_vba_addin(&bytes))
+            // Parse the exact bytes covered by the person's trust decision.
+            let loaded = dna_onecalc::file::read_vba_addin(bytes)
                 .and_then(|project| self.libs.load_xlam(&path, &project, install));
             match loaded {
                 Ok(notes) => self.xlam_notes.push((path.clone(), notes)),
@@ -596,7 +601,11 @@ impl<F: Files, L: Libraries> Host<F, L> {
             .as_ref()
             .filter(|path| !ask && same_extension(path, &self.port.save_name()))
             .cloned();
-        match self.port.save(in_place.is_none()) {
+        match self
+            .port
+            .save_with_confirmation(in_place.is_none(), |message| {
+                self.files.continue_save(message)
+            }) {
             Reply::File { name, bytes } => {
                 if let Some(path) = in_place {
                     match self.files.write_in_place(&path, &bytes) {
@@ -624,22 +633,23 @@ impl<F: Files, L: Libraries> Host<F, L> {
         }
     }
 
-    fn scratch_workbook_query(&mut self, query: FormulaQuery) -> Result<FormulaAnswer, Refusal> {
-        match self.port.send(Request::SkinFormula(query)) {
-            Reply::SkinFormula(answer) => answer,
-            _ => Err(Refusal::Transport("Unexpected scratch workbook reply".into())),
-        }
-    }
-
     fn open_scratch_workbook(
         &mut self,
         name: String,
         bytes: Vec<u8>,
     ) -> Result<NativeWorkbookAnswer, Refusal> {
-        let FormulaAnswer::Opened(trial) = self.scratch_workbook_query(FormulaQuery::OpenWorkbook(bytes))?
-        else {
-            return Err(Refusal::Transport("Unexpected scratch workbook open reply".into()));
-        };
+        let (trial, notes) =
+            self.port
+                .session_mut()
+                .open_workbench(bytes, &name, self.files.opened_origin())?;
+        self.libs.unload_vba();
+        self.publish()
+            .map_err(|reason| Refusal::Invalid { reason })?;
+        let can_enable_macros = self
+            .port
+            .session()
+            .project()
+            .is_some_and(|p| p.macros == dna_onecalc::MacroState::Disabled);
         if let Some(path) = self.files.opened_path() {
             self.files.remember(&path.to_string_lossy());
         }
@@ -647,6 +657,8 @@ impl<F: Files, L: Libraries> Host<F, L> {
             name,
             trial: Box::new(trial),
             recent: self.files.recent(),
+            notes,
+            can_enable_macros,
         })
     }
 
@@ -657,6 +669,20 @@ impl<F: Files, L: Libraries> Host<F, L> {
         let invalid = |reason| Refusal::Invalid { reason };
         let answer = match operation {
             NativeWorkbookOperation::Recent => NativeWorkbookAnswer::Recent(Some(self.files.recent())),
+            NativeWorkbookOperation::New => {
+                self.handle(Request::New);
+                NativeWorkbookAnswer::Opened {
+                    name: String::new(),
+                    trial: Default::default(),
+                    recent: self.files.recent(),
+                    notes: Vec::new(),
+                    can_enable_macros: false,
+                }
+            }
+            NativeWorkbookOperation::EnableMacros => {
+                self.port.session_mut().enable_macros().map_err(invalid)?;
+                return Ok(self.provider_catalog());
+            }
             NativeWorkbookOperation::Choose => match self.files.choose_open().map_err(invalid)? {
                 Some((name, bytes)) => self.open_scratch_workbook(name, bytes)?,
                 None => NativeWorkbookAnswer::Cancelled,
@@ -669,12 +695,16 @@ impl<F: Files, L: Libraries> Host<F, L> {
                 self.open_scratch_workbook(name, bytes)?
             }
             NativeWorkbookOperation::SaveAs(trial) => {
-                let FormulaAnswer::File(bytes) =
-                    self.scratch_workbook_query(FormulaQuery::ExportWorkbook(*trial))?
-                else {
-                    return Err(Refusal::Transport("Unexpected scratch workbook save reply".into()));
-                };
-                match self.files.choose_save("onecalc-session.xlsx", &bytes).map_err(invalid)? {
+                self.list_loaded();
+                let bytes = self
+                    .port
+                    .session_mut()
+                    .save_workbench(*trial, |message| self.files.continue_save(message))?;
+                match self
+                    .files
+                    .choose_save(&self.port.save_name(), &bytes)
+                    .map_err(invalid)?
+                {
                     Some(path) => {
                         self.files.remember(&path);
                         NativeWorkbookAnswer::Saved { path, recent: self.files.recent() }
@@ -933,13 +963,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
             // A VBA module lives beside the add-ins, so that loading one leaves the add-ins'
             // functions callable and loading an add-in leaves the module's.
             // In an .xlsm session the module is the file project's: the session edits it.
-            request @ Request::LoadVba { .. }
-                if self
-                    .port
-                    .session()
-                    .project()
-                    .is_some_and(|project| !project.modules().is_empty()) =>
-            {
+            request @ Request::LoadVba { .. } if self.port.session().project().is_some() => {
                 self.port.send(request)
             }
             Request::LoadVba { name, source } => {
@@ -950,7 +974,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
                 if let Err(message) = self.publish() {
                     return Reply::Refused { message };
                 }
-                self.port.session_mut().set_vba_loaded(true);
+                self.port.session_mut().record_vba_module(name, source);
                 let names = self
                     .port
                     .session()
@@ -963,7 +987,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
             Request::UnloadVba => {
                 self.libs.unload_vba();
                 let _ = self.publish();
-                self.port.session_mut().set_vba_loaded(false);
+                self.port.session_mut().unload_vba_module();
                 Reply::Accepted
             }
             Request::Evaluate(authored) => {
@@ -1037,6 +1061,8 @@ mod tests {
     struct Scripted {
         open: Option<(String, Vec<u8>)>,
         save_to: Option<String>,
+        continue_save: bool,
+        errors: Vec<String>,
         addin: Option<PathBuf>,
         written: Vec<(String, Vec<u8>)>,
         origin: dna_onecalc::FileOrigin,
@@ -1070,10 +1096,22 @@ mod tests {
             self.stored.push(level);
         }
 
+        fn continue_save(&mut self, message: &str) -> bool {
+            self.errors.push(message.into());
+            self.continue_save
+        }
+
         fn choose_save(&mut self, suggested: &str, bytes: &[u8]) -> Result<Option<String>, String> {
             Ok(self.save_to.take().map(|path| {
                 self.written.push((path.clone(), bytes.to_vec()));
-                assert_eq!(suggested, "onecalc-session.xlsx");
+                assert_eq!(
+                    suggested,
+                    if path.ends_with(".xlsm") {
+                        "onecalc-session.xlsm"
+                    } else {
+                        "onecalc-session.xlsx"
+                    }
+                );
                 path
             }))
         }
@@ -1469,13 +1507,13 @@ mod tests {
         fn load_xlam(
             &mut self,
             path: &Path,
-            project: &calc_vba::OfficeProject,
+            project: &[u8],
             install: bool,
         ) -> Result<Vec<String>, String> {
-            self.xlams
-                .push((path.to_owned(), project.modules().len(), install));
+            let count = calc_vba::read_office_project(project)?.modules().len();
+            self.xlams.push((path.to_owned(), count, install));
             self.generation += 1;
-            Ok(vec![format!("{} module(s)", project.modules().len())])
+            Ok(vec![format!("{count} module(s)")])
         }
 
         fn unload_xlam(&mut self, path: &Path) -> Result<(), String> {
@@ -1761,6 +1799,173 @@ mod tests {
         assert_eq!(host.files.recent, ["C:\\work\\seven.xlsx"]);
     }
 
+    /// Native-only: the real portable add-in host behind the desktop picker and
+    /// the workbench requests sent over the WebView2 bridge.
+    #[cfg(unix)]
+    #[test]
+    fn native_workbench_saves_and_reopens_typed_vba_beside_an_addin() {
+        use dna_onecalc::skin::{RawValue, TestInput, Trial};
+        let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
+        let mut host = Host::new(
+            session,
+            Scripted::default(),
+            crate::addins::Addins::new(set),
+        );
+        let provider = |operation| Request::SkinOperation(FormulaOperation::Provider(operation));
+        let workbook =
+            |operation| Request::SkinOperation(FormulaOperation::NativeWorkbook(operation));
+        let load = |name: &str, source: &str| {
+            provider(ProviderOperation::LoadVba {
+                name: name.into(),
+                source: source.into(),
+            })
+        };
+        let addin = file_named(
+            "Panel.xlam",
+            include_bytes!("../../../crates/calc-xll-reference/fixture/vba/DnaExamples.xlam"),
+        );
+        host.files.addin = Some(addin);
+        assert!(matches!(
+            host.handle(provider(ProviderOperation::ChooseNative)),
+            Reply::SkinFormula(Ok(FormulaAnswer::ProviderCandidate(Some(_))))
+        ));
+        let answer = host.handle(provider(ProviderOperation::LoadNative));
+        assert!(
+            matches!(answer, Reply::SkinFormula(Ok(FormulaAnswer::Providers(_)))),
+            "{answer:?}"
+        );
+        for (name, body) in [
+            (
+                "Maths",
+                "Public Function Total(ByVal x As Double) As Double\nTotal = x + 1\nEnd Function",
+            ),
+            (
+                "Other",
+                "Public Function OffsetBy() As Long\nOffsetBy = 2\nEnd Function",
+            ),
+            (
+                "Maths",
+                "Public Function Total(ByVal x As Double) As Double\nTotal = x + 3\nEnd Function",
+            ),
+        ] {
+            let answer = host.handle(load(name, body));
+            assert!(
+                matches!(answer, Reply::SkinFormula(Ok(FormulaAnswer::Providers(_)))),
+                "{answer:?}"
+            );
+        }
+        assert!(matches!(
+            host.handle(load("Maths", "Function (")),
+            Reply::SkinFormula(Err(_))
+        ));
+        let duplicate = "Public Function SimpleHalf(x)\nSimpleHalf = x\nEnd Function";
+        assert!(matches!(
+            host.handle(load("MATHS", duplicate)),
+            Reply::SkinFormula(Err(_))
+        ));
+        let trial = Trial {
+            formula: "=Total(baseValue)+OffsetBy()+SimpleHalf(4)".into(),
+            inputs: vec![TestInput {
+                name: "baseValue".into(),
+                constant: "35".into(),
+            }],
+            date_1904: true,
+            ..Default::default()
+        };
+        let calculate = |host: &mut Host<Scripted, crate::addins::Addins>, trial: Trial| {
+            let reply = host.handle(Request::SkinFormula(FormulaQuery::Evaluate(trial)));
+            let Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(shown))) = reply else {
+                panic!("{reply:?}")
+            };
+            let TrialValue::Scalar(cell) = shown.value else {
+                panic!("expected a scalar")
+            };
+            assert_eq!(
+                cell.raw,
+                RawValue::Number {
+                    bits: 42.0_f64.to_bits()
+                }
+            );
+        };
+        calculate(&mut host, trial.clone());
+        let save = || workbook(NativeWorkbookOperation::SaveAs(Box::new(trial.clone())));
+        host.files.save_to = Some("onecalc-session.xlsm".into());
+        let reply = host.handle(save());
+        assert!(
+            matches!(
+                reply,
+                Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(
+                    NativeWorkbookAnswer::Saved { .. }
+                )))
+            ),
+            "{reply:?}"
+        );
+        let (name, bytes) = host.files.written.pop().unwrap();
+        let blob = dna_onecalc::file::read_vba_addin(bytes.clone()).unwrap();
+        let vba = calc_vba::read_office_project(&blob).unwrap();
+        assert_eq!(vba.modules().len(), 5);
+        assert!(
+            vba.modules()
+                .iter()
+                .any(|m| m.name == "Maths" && m.source.contains("x + 3"))
+        );
+        assert!(!vba.modules().iter().any(|m| m.name == "DnaSimple"));
+        host.files.origin = dna_onecalc::FileOrigin::Local;
+        host.files.open = Some((name.clone(), bytes.clone()));
+        let reply = host.handle(workbook(NativeWorkbookOperation::Choose));
+        let Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Opened {
+            trial: reopened,
+            can_enable_macros: true,
+            ..
+        }))) = reply
+        else {
+            panic!("{reply:?}")
+        };
+        assert_eq!(reopened.inputs, trial.inputs);
+        assert!(reopened.date_1904);
+        assert!(
+            !host
+                .session()
+                .user_function_names()
+                .contains(&"TOTAL".into())
+        );
+        assert!(
+            host.session()
+                .user_function_names()
+                .contains(&"SIMPLEHALF".into())
+        );
+        host.files.save_to = Some(name.clone());
+        host.handle(save());
+        assert_eq!(
+            dna_onecalc::file::read_vba_addin(host.files.written.pop().unwrap().1).unwrap(),
+            blob
+        );
+        let reply = host.handle(workbook(NativeWorkbookOperation::EnableMacros));
+        assert!(
+            matches!(reply, Reply::SkinFormula(Ok(FormulaAnswer::Providers(_)))),
+            "{reply:?}"
+        );
+        calculate(&mut host, *reopened);
+        host.files.origin = dna_onecalc::FileOrigin::Zone(3);
+        host.files.open = Some((name, bytes));
+        assert!(matches!(
+            host.handle(workbook(NativeWorkbookOperation::Choose)),
+            Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(
+                NativeWorkbookAnswer::Opened {
+                    can_enable_macros: false,
+                    ..
+                }
+            )))
+        ));
+        assert!(matches!(
+            host.handle(workbook(NativeWorkbookOperation::EnableMacros)),
+            Reply::SkinFormula(Err(_))
+        ));
+        host.handle(workbook(NativeWorkbookOperation::New));
+        assert!(host.session().project().is_none());
+        assert_eq!(host.port.save_name(), "onecalc-session.xlsx");
+    }
+
     /// Native-only: uses the desktop request handler and a scripted native file chooser.
     #[test]
     fn skin_zero_opens_saves_and_reopens_a_scratch_workbook_with_native_files() {
@@ -1807,7 +2012,7 @@ mod tests {
         };
         host.files.open = Some(("picked.xlsx".into(), bytes));
         host.files.path = Some(picked.into());
-        let NativeWorkbookAnswer::Opened { name, trial: opened, recent } =
+        let NativeWorkbookAnswer::Opened { name, trial: opened, recent, .. } =
             workbook(&mut host, NativeWorkbookOperation::Choose)
         else {
             panic!("the picker opens the scratch workbook");
@@ -1940,7 +2145,7 @@ mod tests {
     }
 
     /// Native-only: cancelling a dialog changes nothing; a file outside the constraints is the
-    /// typed refusal with the offer; a VBA module refuses the save naming its bead.
+    /// typed refusal with the offer. A typed module promotes the session to XLSM.
     #[test]
     fn cancel_refusal_and_vba_leave_the_session_as_it_was() {
         let mut host = host();
@@ -1958,10 +2163,30 @@ mod tests {
             name: "Module1".into(),
             source: "Public Function Add2(a, b)\n Add2 = a + b\nEnd Function\n".to_owned(),
         });
-        match host.handle(Request::SaveNative) {
-            Reply::Refused { message } => assert!(message.contains("dc-0f1k.4"), "{message}"),
-            other => panic!("{other:?}"),
-        }
+        host.path = Some("old.xlsx".into());
+        host.files.in_place = true;
+        assert_eq!(host.handle(Request::SaveNative), Reply::Cancelled);
+        assert!(host.files.in_place_written.is_empty());
+        host.files.save_to = Some("new.xlsm".into());
+        assert_eq!(
+            host.handle(Request::SaveNative),
+            Reply::Saved {
+                path: "new.xlsm".into()
+            }
+        );
+        let saved = &host.files.written[0].1;
+        assert!(saved_module_source(saved, "Module1").contains("Add2 = a + b"));
+        assert_eq!(
+            dna_onecalc::file::open(saved).unwrap().0.formula(),
+            "=SUM(A1:A3)"
+        );
+        assert_eq!(
+            host.handle(Request::SaveNative),
+            Reply::Saved {
+                path: "new.xlsm".into()
+            }
+        );
+        assert_eq!(host.files.in_place_written.len(), 1);
     }
 
     /// Native-only: the wire text a page posts is answered with the same id, in JSON.
@@ -2346,6 +2571,21 @@ mod tests {
             calc_verdict::sha256_hex(&host.files.in_place_written[0].1),
             saved_hash
         );
+        assert_eq!(host.files.errors.len(), 1);
+        host.files.continue_save = true;
+        assert_eq!(
+            host.handle(Request::SaveNative),
+            Reply::Saved { path: path.into() }
+        );
+        assert_eq!(host.files.errors.len(), 2);
+        assert!(host.files.errors[1].contains("Authored BeforeSave error"));
+        assert_eq!(host.files.in_place_written.len(), 2);
+        install(&mut host, "Cancel = True\r\n    Err.Raise 5");
+        assert!(
+            matches!(host.handle(Request::SaveNative), Reply::Refused { message } if message.contains("set Cancel"))
+        );
+        assert_eq!(host.files.errors.len(), 3);
+        assert_eq!(host.files.in_place_written.len(), 2);
     }
 
     /// Native-only: native opens and page byte opens use their actual origin evidence.

@@ -63,8 +63,15 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(merge::commands(view, session));
+    commands.extend(page_setup::area_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands
+}
+
+/// An absolute A1 reference within the selection's worksheet.
+fn absolute_area(area: calc_skin::grid::Area) -> String {
+    let cell = |at: calc_skin::grid::Key| format!("${}${}", calc_skin::address::column_letters(at.3), at.2);
+    if area.0 == area.1 { cell(area.0) } else { format!("{}:{}", cell(area.0), cell(area.1)) }
 }

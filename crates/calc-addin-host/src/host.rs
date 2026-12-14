@@ -282,9 +282,26 @@ impl AddinHost {
         max_steps: u64,
     ) -> Result<(), String> {
         let functions = calc_vba::load_module_with_profile(name, source, max_steps, self.profile)?;
-        match self.vba.iter_mut().find(|(held, _)| held == name) {
-            Some(held) => held.1 = functions,
-            None => self.vba.push((name.to_owned(), functions)),
+        // A failed publication must leave the same code callable as the session
+        // will write on save. VBA module names are case insensitive.
+        let previous = self
+            .vba
+            .iter()
+            .position(|(held, _)| held.eq_ignore_ascii_case(name));
+        let next = (name.to_owned(), functions);
+        let replaced = if let Some(index) = previous {
+            Some((index, std::mem::replace(&mut self.vba[index], next)))
+        } else {
+            self.vba.push(next);
+            None
+        };
+        if let Err(why) = self.callables() {
+            if let Some((index, original)) = replaced {
+                self.vba[index] = original;
+            } else {
+                self.vba.pop();
+            }
+            return Err(why);
         }
         Ok(())
     }
@@ -292,7 +309,8 @@ impl AddinHost {
     /// Removes a VBA module; `false` when none of that name was loaded.
     pub fn unload_vba_module(&mut self, name: &str) -> bool {
         let before = self.vba.len();
-        self.vba.retain(|(held, _)| held != name);
+        self.vba
+            .retain(|(held, _)| !held.eq_ignore_ascii_case(name));
         self.vba.len() != before
     }
 

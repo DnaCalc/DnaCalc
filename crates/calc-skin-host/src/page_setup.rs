@@ -40,6 +40,12 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         None => Some(1),
     };
     let header = |name: &str| setup.headers.get(name).map(|text| text.to_string_lossy()).unwrap_or_default();
+    let breaks = |rows| {
+        let mut lines: Vec<_> = calc_host::print_members::manual_breaks(&setup, rows)
+            .into_iter().map(|b| b.id + 1).collect();
+        lines.dedup();
+        Some(lines)
+    };
     Ok(PageSettings {
         orientation: Some(if get("pageSetup", "orientation") == Some("landscape") {
             PageOrientation::Landscape
@@ -69,13 +75,19 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         center_vertically: Some(flag(get("printOptions", "verticalCentered"), false)),
         header: Some(header("oddHeader")),
         footer: Some(header("oddFooter")),
+        first_header: Some(header("firstHeader")),
+        first_footer: Some(header("firstFooter")),
+        even_header: Some(header("evenHeader")),
+        even_footer: Some(header("evenFooter")),
+        row_breaks: breaks(true),
+        column_breaks: breaks(false),
         different_odd_even: Some(flag(get("headerFooter", "differentOddEven"), false)),
         different_first_page: Some(flag(get("headerFooter", "differentFirst"), false)),
         scale_with_document: Some(flag(get("headerFooter", "scaleWithDoc"), true)),
         align_with_margins: Some(flag(get("headerFooter", "alignWithMargins"), true)),
         print_area: Some(shown(host, id, AREA)),
         print_titles: Some(shown(host, id, TITLES)),
-        gridlines: Some(flag(get("printOptions", "gridLines"), false)),
+        gridlines: Some(flag(get("printOptions", "gridLines"), false) && flag(get("printOptions", "gridLinesSet"), true)),
         black_and_white: Some(flag(get("pageSetup", "blackAndWhite"), false)),
         draft_quality: Some(flag(get("pageSetup", "draft"), false)),
         headings: Some(flag(get("printOptions", "headings"), false)),
@@ -163,6 +175,7 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
         ("headerFooter", "scaleWithDoc", setup.scale_with_document),
         ("headerFooter", "alignWithMargins", setup.align_with_margins),
         ("printOptions", "gridLines", setup.gridlines),
+        ("printOptions", "gridLinesSet", setup.gridlines.map(|_| true)),
         ("pageSetup", "blackAndWhite", setup.black_and_white),
         ("pageSetup", "draft", setup.draft_quality),
         ("printOptions", "headings", setup.headings),
@@ -192,15 +205,44 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
             PageOrder::OverThenDown => "overThenDown".into(),
         });
     }
-    let headers = [("oddHeader", &setup.header), ("oddFooter", &setup.footer)]
+    let headers = [
+        ("oddHeader", &setup.header), ("oddFooter", &setup.footer),
+        ("firstHeader", &setup.first_header), ("firstFooter", &setup.first_footer),
+        ("evenHeader", &setup.even_header), ("evenFooter", &setup.even_footer),
+    ]
         .into_iter()
         .filter_map(|(name, text)| text.as_ref().map(|text| (name.to_owned(), text.clone())))
         .collect();
+    // Keep imported spans and pivot flags on retained breaks. Only new lines
+    // need a new record, using the same builder as HPageBreaks/VPageBreaks.Add.
+    let breaks = |rows, lines: &Option<Vec<u32>>| -> Result<_, Refusal> {
+        let Some(lines) = lines else { return Ok(None) };
+        let mut current = host.model().definitions().page_setup(id);
+        let mut wanted = lines.iter().copied().collect::<std::collections::BTreeSet<_>>();
+        if wanted.len() > 1026 {
+            return Err(invalid("Use at most 1026 manual page breaks per axis."));
+        }
+        let stored = if rows { &mut current.row_breaks } else { &mut current.column_breaks };
+        stored.retain(|b| !b.manual || wanted.contains(&(b.id + 1)));
+        for retained in stored.iter().filter(|b| b.manual) {
+            wanted.remove(&(retained.id + 1));
+        }
+        for line in wanted {
+            let updated = calc_host::print_members::with_break(&current, rows, line)
+                .map_err(|_| invalid("Manual breaks must be inside the worksheet after the first row or column."))?;
+            if rows {
+                current.row_breaks = updated;
+            } else {
+                current.column_breaks = updated;
+            }
+        }
+        Ok(Some(if rows { current.row_breaks } else { current.column_breaks }))
+    };
     let change = PageSetupChange {
         attributes,
         headers,
-        row_breaks: None,
-        column_breaks: None,
+        row_breaks: breaks(true, &setup.row_breaks)?,
+        column_breaks: breaks(false, &setup.column_breaks)?,
         print_area: setup.print_area.clone(),
         print_titles: setup.print_titles.clone(),
     };

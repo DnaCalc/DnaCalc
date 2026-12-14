@@ -361,6 +361,7 @@ impl FormulaView for Explorer {
             format.track();
             other_result.update(RequestState::edited);
         });
+        let scratch = RwSignal::new(None);
         let snapshot = move || Trial {
             formula: formula.get_untracked(),
             culture: culture.get_untracked(),
@@ -369,7 +370,7 @@ impl FormulaView for Explorer {
             now: clock(),
             inputs: inputs.get_untracked(),
             caller: caller.get_untracked(),
-            scratch: None,
+            scratch: scratch.get_untracked(),
             date_1904: date_1904.get_untracked(),
             legacy: legacy.get_untracked(),
         };
@@ -574,6 +575,7 @@ impl FormulaView for Explorer {
             }
         });
         let open = Callback::new(move |trial: Trial| {
+            scratch.set(trial.scratch);
             formula.set(trial.formula);
             assist.start_edit(formula.get_untracked());
             culture.set(trial.culture);

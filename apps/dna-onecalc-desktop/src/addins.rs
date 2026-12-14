@@ -73,13 +73,13 @@ impl Libraries for Addins {
     fn load_xlam(
         &mut self,
         path: &Path,
-        project: &calc_vba::OfficeProject,
+        project: &[u8],
         install: bool,
     ) -> Result<Vec<String>, String> {
         let load = self
             .set
             .borrow_mut()
-            .load_vba_addin(path, project, install)?;
+            .load_vba_addin_part(path, project, install)?;
         Ok(load.notes)
     }
 

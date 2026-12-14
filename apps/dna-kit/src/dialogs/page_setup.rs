@@ -4,7 +4,7 @@
 //! `ModelChange::PageSetup`: one workbook edit and one Undo.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::{Live, Session};
+use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     FirstPageNumber, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings, PrintComments,
     PrintErrors, query,
@@ -12,6 +12,28 @@ use calc_skin::{
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.page-setup";
+
+pub const SET_AREA: &str = "classic.set-print-area";
+pub const CLEAR_AREA: &str = "classic.clear-print-area";
+
+pub(super) fn area_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+    [(SET_AREA, "Set Print Area"), (CLEAR_AREA, "Clear Print Area")]
+        .into_iter()
+        .map(|(command, label)| {
+            ViewCommand::new(view, command, label, &[], move |_| {
+                let target = Target::selection(session)?;
+                let area = if command == SET_AREA {
+                    target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
+                } else {
+                    String::new()
+                };
+                let settings = PageSettings { print_area: Some(area), ..Default::default() };
+                session.submit(target.batch(label, ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) }));
+                Ok(())
+            }).when("mode:ready && writable")
+        })
+        .collect()
+}
 
 pub static FAMILY: Family = Family {
     id: "page-setup",
@@ -25,7 +47,15 @@ pub static FAMILY: Family = Family {
     poll,
     end,
     enabled,
-    shown: Family::always,
+    shown: |state, id| {
+        if id.starts_with("first-") {
+            state.flag("hf.first") == Some(true)
+        } else if id.starts_with("even-") {
+            state.flag("hf.odd-even") == Some(true)
+        } else {
+            true
+        }
+    },
     changed: Family::unlinked,
     press: Family::unlinked,
     act: Family::no_act,
@@ -82,7 +112,11 @@ const MARGINS: [(FieldId, &str); 6] = [
 ];
 
 const HEADER: [FieldId; 3] = ["header.left", "header.center", "header.right"];
+const FIRST_HEADER: [FieldId; 3] = ["first-header.left", "first-header.center", "first-header.right"];
+const EVEN_HEADER: [FieldId; 3] = ["even-header.left", "even-header.center", "even-header.right"];
 const FOOTER: [FieldId; 3] = ["footer.left", "footer.center", "footer.right"];
+const FIRST_FOOTER: [FieldId; 3] = ["first-footer.left", "first-footer.center", "first-footer.right"];
+const EVEN_FOOTER: [FieldId; 3] = ["even-footer.left", "even-footer.center", "even-footer.right"];
 
 fn spec(_: &Target) -> Spec {
     let text = |id, label| Field::new(id, label, Kind::Edit { max_length: 255 });
@@ -131,9 +165,21 @@ fn spec(_: &Target) -> Spec {
                     text("header.left", "&Left section:").in_group("Header"),
                     text("header.center", "&Center section:").in_group("Header"),
                     text("header.right", "&Right section:").in_group("Header"),
+                    text("first-header.left", "First page left:").in_group("Header"),
+                    text("first-header.center", "First page center:").in_group("Header"),
+                    text("first-header.right", "First page right:").in_group("Header"),
+                    text("even-header.left", "Even page left:").in_group("Header"),
+                    text("even-header.center", "Even page center:").in_group("Header"),
+                    text("even-header.right", "Even page right:").in_group("Header"),
                     text("footer.left", "L&eft section:").in_group("Footer"),
                     text("footer.center", "Ce&nter section:").in_group("Footer"),
                     text("footer.right", "Ri&ght section:").in_group("Footer"),
+                    text("first-footer.left", "First page left:").in_group("Footer"),
+                    text("first-footer.center", "First page center:").in_group("Footer"),
+                    text("first-footer.right", "First page right:").in_group("Footer"),
+                    text("even-footer.left", "Even page left:").in_group("Footer"),
+                    text("even-footer.center", "Even page center:").in_group("Footer"),
+                    text("even-footer.right", "Even page right:").in_group("Footer"),
                     Field::new("hf.odd-even", "&Different odd and even pages", Kind::Check),
                     Field::new("hf.first", "Different first &page", Kind::Check),
                     Field::new("hf.scale", "Sca&le with document", Kind::Check),
@@ -147,6 +193,8 @@ fn spec(_: &Target) -> Spec {
                     text("sheet.area", "Print &area:"),
                     text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
                     text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
+                    Field::new("breaks.rows", "Before row numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
+                    Field::new("breaks.columns", "Before column numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
                     Field::new("sheet.gridlines", "&Gridlines", Kind::Check).in_group("Print"),
                     Field::new("sheet.black-white", "&Black and white", Kind::Check).in_group("Print"),
                     Field::new("sheet.draft", "Draft &quality", Kind::Check).in_group("Print"),
@@ -217,6 +265,22 @@ pub fn sections(code: &str) -> [String; 3] {
     while let Some(letter) = letters.next() {
         if letter == '&' {
             match letters.peek().map(|next| next.to_ascii_uppercase()) {
+                Some('&') => {
+                    parts[at].push_str("&&");
+                    letters.next();
+                    continue;
+                }
+                Some('"') => {
+                    parts[at].push_str("&\"");
+                    letters.next();
+                    for c in letters.by_ref() {
+                        parts[at].push(c);
+                        if c == '"' {
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 Some('L') => at = 0,
                 Some('C') => at = 1,
                 Some('R') => at = 2,
@@ -287,7 +351,11 @@ fn fill(state: &mut State, settings: &PageSettings) {
     }
     state.set("margins.horizontally", Value::Flag(Some(settings.center_horizontally.unwrap_or(false))));
     state.set("margins.vertically", Value::Flag(Some(settings.center_vertically.unwrap_or(false))));
-    for (fields, code) in [(HEADER, &settings.header), (FOOTER, &settings.footer)] {
+    for (fields, code) in [
+        (HEADER, &settings.header), (FOOTER, &settings.footer),
+        (FIRST_HEADER, &settings.first_header), (FIRST_FOOTER, &settings.first_footer),
+        (EVEN_HEADER, &settings.even_header), (EVEN_FOOTER, &settings.even_footer),
+    ] {
         let parts = sections(code.as_deref().unwrap_or_default());
         for (id, text) in fields.into_iter().zip(parts) {
             state.set_text(id, text);
@@ -304,6 +372,10 @@ fn fill(state: &mut State, settings: &PageSettings) {
         titles.split(',').filter(|range| !range.is_empty()).partition(|range| range.chars().any(|c| c.is_ascii_digit()));
     state.set_text("sheet.rows", rows.join(","));
     state.set_text("sheet.columns", columns.join(","));
+    for (id, lines) in [("breaks.rows", &settings.row_breaks), ("breaks.columns", &settings.column_breaks)] {
+        let numbers = lines.iter().flatten().map(u32::to_string).collect::<Vec<_>>();
+        state.set_text(id, numbers.join(", "));
+    }
     state.set_flag("sheet.gridlines", settings.gridlines.unwrap_or(false));
     state.set_flag("sheet.black-white", settings.black_and_white.unwrap_or(false));
     state.set_flag("sheet.draft", settings.draft_quality.unwrap_or(false));
@@ -396,7 +468,11 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
     }
     change.center_horizontally = flag("margins.horizontally");
     change.center_vertically = flag("margins.vertically");
-    for (fields, slot) in [(HEADER, &mut change.header), (FOOTER, &mut change.footer)] {
+    for (fields, slot) in [
+        (HEADER, &mut change.header), (FOOTER, &mut change.footer),
+        (FIRST_HEADER, &mut change.first_header), (FIRST_FOOTER, &mut change.first_footer),
+        (EVEN_HEADER, &mut change.even_header), (EVEN_FOOTER, &mut change.even_footer),
+    ] {
         if fields.iter().any(|id| state.changed(id)) {
             *slot = Some(code([state.text(fields[0]), state.text(fields[1]), state.text(fields[2])]));
         }
@@ -414,6 +490,23 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
             .filter(|range| !range.is_empty())
             .collect();
         change.print_titles = Some(titles.join(","));
+    }
+    for (id, limit, slot) in [
+        ("breaks.rows", 1_048_576, &mut change.row_breaks),
+        ("breaks.columns", 16_384, &mut change.column_breaks),
+    ] {
+        if state.changed(id) {
+            let mut lines = Vec::new();
+            for entry in state.text(id).split([',', ';', ' ']).filter(|s| !s.is_empty()) {
+                let Some(line) = entry.parse::<u32>().ok().filter(|n| (2..=limit).contains(n)) else {
+                    return Err(format!("Enter page break numbers from 2 to {limit}, separated by commas."));
+                };
+                lines.push(line);
+            }
+            lines.sort_unstable();
+            lines.dedup();
+            *slot = Some(lines);
+        }
     }
     change.gridlines = flag("sheet.gridlines");
     change.black_and_white = flag("sheet.black-white");
@@ -482,6 +575,12 @@ mod tests {
             center_vertically: Some(false),
             header: Some(String::new()),
             footer: Some(String::new()),
+            first_header: Some(String::new()),
+            first_footer: Some(String::new()),
+            even_header: Some(String::new()),
+            even_footer: Some(String::new()),
+            row_breaks: Some(Vec::new()),
+            column_breaks: Some(Vec::new()),
             different_odd_even: Some(false),
             different_first_page: Some(false),
             scale_with_document: Some(true),
@@ -503,6 +602,42 @@ mod tests {
         fill(&mut state, settings);
         state.settle();
         state
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn page_variants_preserve_literal_sections_and_break_fields_only_change_their_axis() {
+        let mut state = opened(&PageSettings {
+            first_header: Some(r#"&L&&Right&C&"A&L,Bold"Title"#.into()),
+            even_footer: Some("&RPage &P".into()),
+            row_breaks: Some(vec![5, 15]),
+            column_breaks: Some(vec![4]),
+            ..defaults()
+        });
+        assert!(!(FAMILY.shown)(&state, "first-header.left"));
+        assert!(!(FAMILY.shown)(&state, "even-footer.right"));
+        assert_eq!(settings(&state), Ok(PageSettings::default()));
+        state.set_flag("hf.first", true);
+        state.set_flag("hf.odd-even", true);
+        assert!((FAMILY.shown)(&state, "first-header.left"));
+        assert!((FAMILY.shown)(&state, "even-footer.right"));
+        assert_eq!(state.text("first-header.left"), "&&Right");
+        assert_eq!(state.text("first-header.center"), r#"&"A&L,Bold"Title"#);
+        assert_eq!(state.text("even-footer.right"), "Page &P");
+        state.set_text("first-header.right", "End");
+        assert_eq!(state.text("breaks.rows"), "5, 15");
+        state.set_text("breaks.rows", "15, 5, 15; 10");
+        let patch = settings(&state).unwrap();
+        assert_eq!(patch.first_header.as_deref(), Some(r#"&L&&Right&C&"A&L,Bold"Title&REnd"#));
+        assert_eq!(patch.even_footer, None);
+        assert_eq!(patch.row_breaks, Some(vec![5, 10, 15]));
+        assert_eq!(patch.column_breaks, None);
+        state.set_text("breaks.rows", "");
+        assert_eq!(settings(&state).unwrap().row_breaks, Some(vec![]));
+        for invalid in ["1", "3, 16385", "x"] {
+            state.set_text("breaks.columns", invalid);
+            assert!(settings(&state).is_err());
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -243,12 +243,20 @@ grid cell and of each calculation); the x5 permission and RTD case files.
   what its workbook events reported. The person's load installs it (`Workbook_Open`, then
   `Workbook_AddinInstall`, as Excel's Add-ins dialog); a load from a reopened session's list only
   opens it (`Workbook_Open`). Unload removes its functions.
-- **Open an .xlsm session.** A session file with a VBA project opens like any session; its project
-  compiles and runs `Workbook_Open`, and the VBA panel's status lists its functions. A module typed
-  into the VBA panel goes into that project (a changed project). Save writes the session as an
-  .xlsm under the file's own name: the project part unchanged, or the changed one after an edit.
-  Where the project does not compile (in the browsers, without the registry's type libraries), the
-  session still keeps the part and saves it back unchanged.
+- **Save a new desktop session with VBA.** Loading a standard module keeps its source after
+  successful registration. Saving uses CalcVBA to build a project with those modules, ThisWorkbook
+  and a document module per sheet. The native picker offers `.xlsm`. A named-input trial uses
+  Trial and Inputs. A scratch worksheet keeps its single sheet. The session lists installed add-ins
+  in its custom XML. Their code stays in the add-in files.
+- **Open an .xlsm session.** CalcDoc holds the project part and its document code names. The
+  desktop applies the macro policy to the file's origin. Under the default policy, a local file
+  opens with macros disabled. Enabling them compiles the project and runs `Workbook_Open`.
+  Even if compilation fails, saving preserves the original project bytes. Editing a module in
+  an enabled project replaces the project bytes only after a successful compile.
+- **Before saving** an enabled project, Explorer runs `Workbook_BeforeSave` once. Cancel stops
+  the save. After an unhandled VBA runtime error the desktop asks whether to end the macro and
+  continue. Continuing respects the handler's Cancel value. A host failure, exhausted budget
+  or missing confirmation stops the save.
 - **What add-in code sees** is listed in docs/plan/VBA_UDFS.md: cell writes raise Excel's trappable
   error 1004, `ThisWorkbook.Name` is the file's name, `ActiveSheet` is the session's one sheet
   (`Name`, `Range("A1")`) and `Selection` is the cell the formula is entered in, and `Range.Value`

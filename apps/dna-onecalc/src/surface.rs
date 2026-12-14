@@ -700,7 +700,12 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
             request,
             Box::new(move |reply| match reply {
                 Reply::File { name, bytes } => {
-                    match dna_formula_ui::web::download_bytes(&name, XLSX_TYPE, &bytes) {
+                    let mime = if name.ends_with(".xlsm") {
+                        "application/vnd.ms-excel.sheet.macroEnabled.12"
+                    } else {
+                        XLSX_TYPE
+                    };
+                    match dna_formula_ui::web::download_bytes(&name, mime, &bytes) {
                         Ok(()) => {
                             baseline.set(Some(saved));
                             file_status.set(format!(
@@ -1883,7 +1888,7 @@ fn surface(link: Rc<dyn Link>, title_document: Option<web_sys::Document>) -> imp
                             {move || vba_portability.get()}
                         </p>
                         <p class="oc-prov">
-                            "Load the example, enter 40 in A1, then try =Module1.Add2(A1,2). Module state lasts until reload or unload. Each call stops at its execution budget. References can supply values, arrays or read-only Excel Range arguments; a write to a cell raises VBA error 1004, as in Excel, and calculation commands remain unsupported. In an .xlsm session the module goes into the file's VBA project and is saved with it; a module typed into a session without a project cannot be saved (dc-0f1k.4)."
+                            "Load the example, enter 40 in A1, then try =Module1.Add2(A1,2). Module state lasts until reload or unload. Each call stops at its execution budget. References can supply values, arrays or read-only Excel Range arguments; a write to a cell raises VBA error 1004, as in Excel, and calculation commands remain unsupported. Saving with a loaded module creates an .xlsm session. In an existing .xlsm session, the module updates the file’s VBA project."
                         </p>
                     </details>
                     <div class="oc-panel oc-catalogue" data-onecalc="catalogue-panel">

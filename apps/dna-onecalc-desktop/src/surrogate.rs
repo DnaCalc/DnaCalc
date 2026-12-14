@@ -79,6 +79,9 @@ pub fn unknown_outcome() -> Reply {
 pub enum Service {
     ChooseOpen,
     OpenedOrigin,
+    ContinueSave {
+        message: String,
+    },
     ChooseSave {
         suggested: String,
         #[serde(with = "bytes_as_base64")]
@@ -130,6 +133,7 @@ pub enum Served {
     /// A path: the file opened, saved or chosen.
     Path(String),
     Written(bool),
+    ContinueSave(bool),
     Recent(Vec<String>),
     Close(Choice),
     Done,
@@ -176,6 +180,7 @@ pub fn serve<F: Files + ?Sized>(files: &mut F, service: Service) -> Served {
             Ok(None) => Served::Nothing,
             Err(message) => failed(message),
         },
+        Service::ContinueSave { message } => Served::ContinueSave(files.continue_save(&message)),
         Service::OpenedOrigin => Served::Origin(files.opened_origin()),
         Service::ChooseSave { suggested, bytes } => match files.choose_save(&suggested, &bytes) {
             Ok(Some(path)) => Served::Path(path),
@@ -315,6 +320,15 @@ impl Files for RemoteFiles {
             // An origin not known is the least trusted one.
             _ => dna_onecalc::FileOrigin::Unknown,
         }
+    }
+
+    fn continue_save(&mut self, message: &str) -> bool {
+        matches!(
+            self.ask(Service::ContinueSave {
+                message: message.into()
+            }),
+            Ok(Served::ContinueSave(true))
+        )
     }
 
     fn choose_save(&mut self, suggested: &str, bytes: &[u8]) -> Result<Option<String>, String> {
@@ -808,6 +822,7 @@ mod tests {
         opens: Vec<(String, Vec<u8>)>,
         saved: Vec<(String, Vec<u8>)>,
         asked_close: Vec<String>,
+        save_error: Option<String>,
         close: Option<CloseChoice>,
     }
 
@@ -824,6 +839,10 @@ mod tests {
         }
         fn choose_addin(&mut self) -> Result<Option<PathBuf>, String> {
             Ok(None)
+        }
+        fn continue_save(&mut self, message: &str) -> bool {
+            self.save_error = Some(message.into());
+            true
         }
         fn confirm_close(&mut self, name: &str) -> CloseChoice {
             self.asked_close.push(name.to_owned());
@@ -884,7 +903,7 @@ mod tests {
         fn load_xlam(
             &mut self,
             _path: &Path,
-            _project: &calc_vba::OfficeProject,
+            _project: &[u8],
             _install: bool,
         ) -> Result<Vec<String>, String> {
             Err("no VBA add-ins here".to_owned())
@@ -1131,6 +1150,36 @@ mod tests {
         window.close = Some(CloseChoice::Cancel);
         assert!(!s.remote.close_requested(&mut window, LIMIT_OK, &mut || true));
         assert_eq!(window.asked_close, vec!["Book.xlsx".to_owned()]);
+        drop(s.remote);
+        assert!(s.thread.join().unwrap().is_ok());
+    }
+
+    /// Native-only: the worker waits for the window's acknowledgement before saving.
+    #[test]
+    fn before_save_confirmation_crosses_the_surrogate_wire() {
+        let mut session = dna_onecalc::Session::new("Sheet1").unwrap();
+        session.load_vba_module("Module1", calc_vba::EXAMPLE_MODULE, 1000).unwrap();
+        let bytes = dna_onecalc::file::save(&mut session).unwrap();
+        let mut s = start(1);
+        let mut window = Window::default();
+        window.opens.push(("Authored.xlsm".into(), bytes));
+        let mut call = |request| s.remote.call(&request, &mut window, LIMIT_OK, &mut || true);
+        assert!(matches!(call(Request::OpenNative), Reply::Opened(_)));
+        assert!(matches!(call(Request::EnableMacros), Reply::Opened(_)));
+        let install = call(Request::LoadVba {
+            name: "ThisWorkbook".into(),
+            source: concat!(
+                "Private Sub Workbook_BeforeSave(ByVal SaveAsUI As Boolean, Cancel As Boolean)\r\n",
+                "    Err.Raise 5, , \"Confirmation probe\"\r\nEnd Sub\r\n"
+            ).into(),
+        });
+        assert!(matches!(install, Reply::Functions { .. }), "{install:?}");
+        let reply = call(Request::SaveAsNative);
+        assert!(matches!(reply, Reply::Saved { .. }), "{reply:?}");
+        assert!(window.save_error.unwrap().contains("Confirmation probe"));
+        assert_eq!(window.saved.len(), 1);
+        assert_eq!(window.saved[0].0, "Authored.xlsm");
+        assert!(dna_onecalc::file::open(&window.saved[0].1).unwrap().1.is_some());
         drop(s.remote);
         assert!(s.thread.join().unwrap().is_ok());
     }

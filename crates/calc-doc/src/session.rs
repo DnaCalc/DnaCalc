@@ -599,16 +599,10 @@ pub fn write_session(session: &SessionFile) -> Result<Vec<u8>, SessionRefusal> {
         session.sheet.encode_utf16().collect(),
     ))
     .map_err(|error| write_refused(format!("the sheet name: {error:?}")))?;
-    let loaded = open_bytes(crate::blank::blank_package_with(
-        &session.sheet,
-        session.date_1904,
-        session.vba.as_ref().map(|vba| crate::blank::Project {
-            part: &vba.project,
-            workbook_code_name: vba.workbook_code_name.as_deref(),
-            sheet_code_name: vba.sheet_code_name.as_deref(),
-            ribbon: Default::default(),
-        }),
-    ))?;
+    let loaded = open_bytes(match &session.vba {
+        Some(vba) => vba.blank_package(&session.sheet, &[], session.date_1904),
+        None => crate::blank::blank_package_named_in(&session.sheet, session.date_1904),
+    })?;
     let model = loaded.model();
     let sheet = model.sheets()[0].id();
     let cell = |row: u32, column: u32| {

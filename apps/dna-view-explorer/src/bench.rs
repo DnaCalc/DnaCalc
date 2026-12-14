@@ -399,16 +399,17 @@ pub(crate) fn view(parts: Parts) -> AnyView {
         </details>
     };
     // Mounted while closed, so the add-in list is known: Auto never runs a registered function.
+    let module_changed = RwSignal::new(false);
     let more = {
         {
             view! {
                 <section class="fx-more" id="fx-more" aria-label="Add-ins and tools" data-skin0="more-panel"
                     hidden=move || !more_open.get()>
-                    <providers::Providers port catalogue=provider_catalogue changed=Callback::new(move |()| bench.paused.set(false)) draft
+                    <providers::Providers port catalogue=provider_catalogue module_changed changed=Callback::new(move |()| bench.paused.set(false)) draft
                         insert=Callback::new(move |name: String| assist.insert_function(&name))/>
                     <section class="dna-fe-section" aria-labelledby="fx-tools-heading">
                         <h2 id="fx-tools-heading">"Tools"</h2>
-                        <tools::Files port draft open/>
+                        <tools::Files port draft open catalogue=provider_catalogue module_changed/>
                         <tools::Suite port draft open provider_requirements/>
                         {compare_view}
                     </section>

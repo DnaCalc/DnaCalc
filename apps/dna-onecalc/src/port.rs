@@ -475,7 +475,12 @@ impl LocalPort {
     /// The name and format the current session will use for a new file.
     pub fn save_name(&self) -> String {
         let Some(project) = self.session.project() else {
-            return "onecalc-session.xlsx".to_owned();
+            let extension = if self.session.has_vba_module() {
+                "xlsm"
+            } else {
+                "xlsx"
+            };
+            return format!("onecalc-session.{extension}");
         };
         let stem = project
             .file_name
@@ -491,7 +496,15 @@ impl LocalPort {
 
     /// Runs BeforeSave with the caller's `SaveAsUI` and prepares a file when it proceeds.
     pub fn save(&mut self, save_as_ui: bool) -> Reply {
-        match self.session.raise_before_save(save_as_ui) {
+        self.save_with_confirmation(save_as_ui, |_| false)
+    }
+
+    pub fn save_with_confirmation(
+        &mut self,
+        save_as_ui: bool,
+        confirm: impl FnOnce(&str) -> bool,
+    ) -> Reply {
+        match self.session.confirm_before_save(save_as_ui, confirm) {
             Ok(true) => refused("Workbook_BeforeSave set Cancel: the session was not saved"),
             Err(message) => refused(message),
             Ok(false) => match crate::file::save(&mut self.session) {
@@ -678,7 +691,7 @@ impl SessionPort for LocalPort {
             // With a VBA project (an .xlsm session) the module is the project's: its code changes
             // and the project part saved next is the changed one.
             Request::LoadVba { name, source }
-                if session.project().is_some_and(|p| !p.modules().is_empty()) =>
+                if session.project().is_some() =>
             {
                 match session.edit_project_module(&name, &source) {
                     Ok(report) => Reply::Functions {

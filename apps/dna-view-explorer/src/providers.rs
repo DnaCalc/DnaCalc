@@ -99,6 +99,7 @@ fn stage_call(call: BoundaryCall) -> impl IntoView {
 pub(crate) fn Providers(
     port: Port,
     catalogue: RwSignal<ProviderCatalog>,
+    module_changed: RwSignal<bool>,
     changed: Callback<()>,
     /// The trial as the workbench has it now, for the stage.
     draft: Callback<(), Trial>,
@@ -167,6 +168,7 @@ pub(crate) fn Providers(
         )
     });
     let operate = move |operation| {
+        let changes_module = matches!(operation, ProviderOperation::LoadVba { .. } | ProviderOperation::UnloadVba);
         locked.set(true);
         notice.set(String::new());
         port.with_value(|port| {
@@ -179,6 +181,9 @@ pub(crate) fn Providers(
                             let _ = trust.try_set(candidate);
                         }
                         Ok(FormulaAnswer::Providers(info)) => {
+                            if changes_module {
+                                let _ = module_changed.try_set(true);
+                            }
                             let _ = catalogue.try_set(info);
                             let _ = trust.try_set(None);
                             changed.run(());
@@ -236,6 +241,9 @@ pub(crate) fn Providers(
             </Show>
             <details data-skin0="vba">
                 <summary>"VBA module"</summary>
+                <Show when=move || catalogue.with(|info| info.native)>
+                    <p>"Save session as writes an .xlsm workbook with your loaded VBA modules."</p>
+                </Show>
                 <label>"Module name" <input prop:value=module on:input=move |event| module.set(event_target_value(&event))/></label>
                 <label>"Module source" <textarea rows="4" data-skin0="vba-source" prop:value=source on:input=move |event| source.set(event_target_value(&event))></textarea></label>
                 <div class="dna-fe-actions">

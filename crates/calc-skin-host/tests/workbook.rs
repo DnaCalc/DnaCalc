@@ -3856,6 +3856,12 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         center_vertically: Some(false),
         header: Some(String::new()),
         footer: Some(String::new()),
+        first_header: Some(String::new()),
+        first_footer: Some(String::new()),
+        even_header: Some(String::new()),
+        even_footer: Some(String::new()),
+        row_breaks: Some(Vec::new()),
+        column_breaks: Some(Vec::new()),
         different_odd_even: Some(false),
         different_first_page: Some(false),
         scale_with_document: Some(true),
@@ -3879,6 +3885,12 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         center_horizontally: Some(true),
         header: Some("&LBudget&RPage &P of &N".into()),
         footer: Some("&C&D".into()),
+        first_header: Some("&CCover".into()),
+        first_footer: Some("&CFront".into()),
+        even_header: Some("&LEven".into()),
+        even_footer: Some("&R&P".into()),
+        row_breaks: Some(vec![5, 9]),
+        column_breaks: Some(vec![3]),
         different_first_page: Some(true),
         print_area: Some("A1:C10".into()),
         print_titles: Some("$1:$2,$A:$A".into()),
@@ -3930,6 +3942,8 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         (3, PageSettings { scaling: Some(PageScaling::AdjustTo(401)), ..Default::default() }),
         (4, PageSettings { margins: Some(PageMargins { top: -1.0, ..PageMargins::NORMAL }), ..Default::default() }),
         (5, PageSettings { print_titles: Some("B2:C3".into()), ..Default::default() }),
+        (6, PageSettings { row_breaks: Some(vec![1]), ..Default::default() }),
+        (7, PageSettings { column_breaks: Some(vec![16_385]), ..Default::default() }),
     ] {
         assert!(operator.commit(revised(id, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(refused) })).is_err());
     }
@@ -4613,6 +4627,7 @@ fn page_break_preview_geometry_carries_the_pagination_breaks() {
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
     assert_eq!(geometry().page_breaks, None);
+    assert!(geometry().page_bodies.is_empty());
     let set = |mode| operator.run(Operation::SetSheetView { workbook: stamp().workbook, sheet, mode }).unwrap();
     set(SheetViewMode::PageBreakPreview);
     let breaks = geometry().page_breaks.expect("breaks in Page Break Preview");
@@ -4630,8 +4645,11 @@ fn page_break_preview_geometry_carries_the_pagination_breaks() {
     assert!(breaks.rows.len() >= 1, "{breaks:?}");
     assert!((40..=60).contains(&breaks.rows[0].0), "{breaks:?}");
     assert!(breaks.rows.iter().all(|&(_, manual)| !manual) && breaks.columns.is_empty(), "{breaks:?}");
+    let bodies: Vec<_> = preview.plan.pages.iter().map(|p| p.body).collect();
+    assert_eq!(geometry().page_bodies, bodies);
     set(SheetViewMode::PageLayout);
     assert_eq!(geometry().page_breaks, None);
+    assert_eq!(geometry().page_bodies, bodies);
 }
 
 /// A-068: the outline level buttons show every level up to the one chosen and collapse the rest.
