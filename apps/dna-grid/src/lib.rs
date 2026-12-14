@@ -74,6 +74,15 @@ struct AdditionalRange {
     cursor: Key,
 }
 
+impl AdditionalRange {
+    // Landing on a covered corner selects the merge. A subsequent turn
+    // must start at its active cell, just as in single-range navigation.
+    fn land(&mut self, at: Key, merges: &[Area]) {
+        self.anchor = merge_at(merges, at).map_or(at, |area| area.0);
+        self.cursor = self.anchor;
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct AddSelection(RwSignal<Option<AdditionalRange>>);
 
@@ -541,8 +550,7 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
             let selected = selection_rectangle(session, range.anchor, range.cursor);
             range.cursor = shift_corner(selected, range.anchor, direction, layout, merges);
         } else {
-            range.cursor = next_cell(range.cursor, direction, layout, merges);
-            range.anchor = merge_at(merges, range.cursor).map_or(range.cursor, |area| area.0);
+            range.land(next_cell(range.cursor, direction, layout, merges), merges);
         }
     });
 }
@@ -582,9 +590,10 @@ fn add_selection_query<Q: query::Query>(
             Err(reason) => return session.refuse(reason),
         };
         move_added_range(session, active, |range| {
-            range.cursor = to;
-            if !extend {
-                range.anchor = merge_at(&geometry.merges, to).map_or(to, |area| area.0);
+            if extend {
+                range.cursor = to;
+            } else {
+                range.land(to, &geometry.merges);
             }
         });
     });
@@ -637,7 +646,7 @@ fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: 
             range.cursor.2 = geometry.frozen_rows + 1;
         }
         if !extend {
-            range.anchor = merge_at(&geometry.merges, range.cursor).map_or(range.cursor, |area| area.0);
+            range.land(range.cursor, &geometry.merges);
         }
     });
     Ok(())
