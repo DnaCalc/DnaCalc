@@ -1,0 +1,114 @@
+{
+  "format": "dnacalc-study-bank/1",
+  "lane": "fb1",
+  "bead": "dc-mlhgn",
+  "method": "Touchstone WRAPCOLS with shape=array and echoed inputs. Each scalar anchor was separately checked with one call per request. Arguments below are the echoed Value2 bits.",
+  "rows": [
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00001",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0000.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062000000000000"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:16.727926+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    },
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00002",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0001.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062000000000004"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:16.968475+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    },
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00003",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0001.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062049ba5e353f7"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:17.157160+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    }
+  ],
+  "sha256": {
+    "wrap2.reply": "796357e0395b932e125506d408875c8f6d8aeed5357a0f75e9dd909b7c6e218b",
+    "wrap2selection.reply": "171fda92646a4db371a260462fb491160192f2a84b0702c8f0ae28c12c88ba43"
+  }
+}
