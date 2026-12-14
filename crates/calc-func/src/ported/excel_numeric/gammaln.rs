@@ -274,14 +274,7 @@ const SEED_D: [u64; 7] = [
 ];
 
 fn stored_horner<F: super::Fpu>(x: f64, coefficients: &[u64]) -> f64 {
-    use super::soft87::{CW_PC64_RN as CW, ext_from_f64 as ext};
-
-    let mut value = f64::from_bits(coefficients[coefficients.len() - 1]);
-    for &bits in coefficients[..coefficients.len() - 1].iter().rev() {
-        let product = F::store(&F::mul(&ext(x), &ext(value), CW), CW);
-        value = F::store(&F::add(&ext(f64::from_bits(bits)), &ext(product), CW), CW);
-    }
-    value
+    super::stored_horner::<F>(x, coefficients.iter().copied().map(f64::from_bits))
 }
 
 /// The internal seed, including at 1.5; the worksheet's exact half-integer branch is separate.

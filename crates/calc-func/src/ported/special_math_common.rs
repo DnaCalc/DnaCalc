@@ -470,7 +470,10 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
                 excel_x87_mul, excel_x87_sub, gammaln_excel,
             };
             const NEG_LN2: f64 = f64::from_bits(0xbfe6_2e42_fefa_39ef); // -ln(2)
-            let z = excel_x87_mul(a, excel_log(x));
+            // Near x = 1, a * LN(x) can be subnormal even when a is normal.
+            // Flush it before EXPM1 or it shifts the small upper tail. Measured
+            // through BETA.DIST with z on either side of 1 (dc-ua443).
+            let z = flush_subnormal(excel_x87_mul(a, excel_log(x)));
             let go200 = if x <= 0.5 {
                 z >= NEG_LN2
             } else {
@@ -1641,7 +1644,6 @@ fn bratio_bgrat_checked(
     x: f64,
     y: f64,
     w: f64,
-    eps: f64,
 ) -> Result<(f64, i32), WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
 
@@ -1720,7 +1722,7 @@ fn bratio_bgrat_checked(
         return Ok((if w < TWO_TO_MINUS_970 && (b == 1.0 || w.is_subnormal()) { 0.0 } else { w }, 1));
     }
     Ok(crate::ported::excel_numeric::excel_beta_bgrat(
-        a, b, bm1, nu, lnx, z, r, q, w, eps,
+        a, b, nu, lnx, z, r, q, w,
     ))
 }
 
@@ -1900,13 +1902,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 let n = 20;
                 w1 = bratio_bup(b0, a0, y0, x0, n, eps);
                 b0 += n as f64;
-                // Excel stops bgrat at machine epsilon eps0 = 2^-52 rather than 1e-15 (cb27, dc-j9k.70).
-                let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
+                let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1)?;
                 w1 = nw1;
                 w = add(0.5, sub(0.5, w1));
             }
             "bgrat_150" => {
-                let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
+                let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1)?;
                 w1 = nw1;
                 w = add(0.5, sub(0.5, w1));
             }
@@ -1997,7 +1998,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                     w = add(w, bratio_bup(a0, b0, x0, y0, nn, eps));
                     a0 += nn as f64;
                 }
-                let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w, eps0)?;
+                let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w)?;
                 // In this arm a bgrat whose correction flushed (or whose prefactor stored as 0)
                 // with a total below 2^-970 answers 0, not the seed (Excel 16.0.20625: the 8
                 // BETA.DIST rows of dc-iuwct.63 at a = 2000 .. 45000, b = 1.5 .. 3.5, seeds
@@ -3179,6 +3180,11 @@ mod tests {
             ("P4D_lam_a_gt_b", 0x3fe3f5540a434fe1, 0x4064600000000000, 0x404c800000000000, 0x3f1b7bb082ec5554),
             ("H1_beta_bfrac", 0x3fefb3680c58d3d7, 0x40b6700000000000, 0x4045000000000000, 0x3fa3a657daedbab5),
             ("H5_beta_bgrat", 0x3fea964d7f0ed3d8, 0x4037800000000000, 0x3fe0000000000000, 0x3f6b4177551fdeaf),
+            // dc-ua443, Touchstone 16.0.20625.20206. Stored shape polynomial,
+            // last inverse-nu term, and a subnormal gamma exponent respectively.
+            ("bgrat_shape", 0x3fe692cdc259299f, 0x404b5dd673809d95, 0x3fb1760b5780f1cf, 0x3dbc6f0fdad75249),
+            ("bgrat_order", 0x3fe75c25a2499b5c, 0x40306b19b9509b6d, 0x3fa88ffe4c72153a, 0x3f0f6eee583a2b7c),
+            ("bgrat_gamma", 0x3fee7078b0a726a6, 0x3fe0000000000000, 0x014e848000000000, 0x0170b75f9bdce82b),
             // H5 seeded bup_160 + bgrat row where stored u*summ before +w matches Excel exactly
             ("H5_bup160_store_prod", 0x3fe953012ed428e2, 0x407e500000000000, 0x3ff8000000000000, 0x35ebd21ec4a15046),
         ];
@@ -3498,10 +3504,8 @@ mod tests {
     }
 
     /// Excel 16.0.20625.20108 (Carbon cb27 Suite 3, frozen SHA-256 fccba5bb, dc-j9k.70):
-    /// Passing `eps0 = bratio_spmpar1()` (`2^-52 = f64::EPSILON`) rather than `eps = 1e-15`
-    /// to all three `bratio_bgrat_checked` call sites (`bup_140`, `bgrat_150`, `bup_160`)
-    /// resolves 10/10 unseen `T.INV`/`T.INV.2T`/`TINV`/`CONFIDENCE.T` controls (`B3c`) and
-    /// 12/12 exact unseen `F.INV`/`F.INV.RT`/`FINV` controls (`B3b`) to 0 ULP via `calc_func::invoke`.
+    /// Controls for all three bgrat call sites, originally used to distinguish
+    /// stopping tolerances. The fixed-order expansion must also preserve these bits.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn cb27_bgrat_eps0_matches_excel_across_beta_f_t_callers() {

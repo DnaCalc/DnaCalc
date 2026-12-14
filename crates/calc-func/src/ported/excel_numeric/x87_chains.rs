@@ -1393,28 +1393,24 @@ mod tests {
             beta_bgrat::<SoftTwin>(
                 22_500.0,
                 0.5,
-                -0.5,
                 22_499.75,
                 -0.028397635994418193,
                 638.9397104654108,
                 2.5e-277,
                 2.0e-279,
                 0.0,
-                1e-15,
             )
             .0
             .to_bits(),
             excel_beta_bgrat(
                 22_500.0,
                 0.5,
-                -0.5,
                 22_499.75,
                 -0.028397635994418193,
                 638.9397104654108,
                 2.5e-277,
                 2.0e-279,
                 0.0,
-                1e-15,
             )
             .0
             .to_bits()
@@ -1423,28 +1419,24 @@ mod tests {
             beta_bgrat::<SoftTwin>(
                 31.755268574212185,
                 0.7241509281178736,
-                -0.2758490718821264,
                 31.617344038271122,
                 -0.27725352052599787,
                 8.766020513123754,
                 1.35e-4,
                 1.30e-4,
                 f64::from_bits(0x3f95_db40_4fa9_9ac3),
-                f64::EPSILON,
             )
             .0
             .to_bits(),
             excel_beta_bgrat(
                 31.755268574212185,
                 0.7241509281178736,
-                -0.2758490718821264,
                 31.617344038271122,
                 -0.27725352052599787,
                 8.766020513123754,
                 1.35e-4,
                 1.30e-4,
                 f64::from_bits(0x3f95_db40_4fa9_9ac3),
-                f64::EPSILON,
             )
             .0
             .to_bits()
@@ -1861,37 +1853,33 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `q * exp(g)` above `2^-970` and the recurrence seed `w` below `2^-970`. Otherwise, for
 /// `b < 1`, Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
 /// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`: Excel scales the standalone `j_0 = 0`
-/// correction `s_no`, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
+/// correction, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
 /// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). The unit shape
 /// drops its power term below `2^-970` and applies that cutoff to `w` alone.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
     b: f64,
-    bm1: f64,
     nu: f64,
     lnx: f64,
     z: f64,
     r: f64,
     q: f64,
     w: f64,
-    eps: f64,
 ) -> (f64, i32) {
-    beta_bgrat::<Native>(a, b, bm1, nu, lnx, z, r, q, w, eps)
+    beta_bgrat::<Native>(a, b, nu, lnx, z, r, q, w)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn beta_bgrat<F: Fpu>(
     a: f64,
     b: f64,
-    _bm1: f64,
     nu: f64,
     lnx: f64,
     z: f64,
     r: f64,
     q: f64,
     w: f64,
-    eps: f64,
 ) -> (f64, i32) {
     // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
@@ -1903,13 +1891,8 @@ fn beta_bgrat<F: Fpu>(
     }
     let one = ext_one();
     let two = load(2.0);
-    let quarter = load(0.25);
-    let zero = load(0.0);
     let la = load(a);
     let lb = load(b);
-    let lnu = load(nu);
-    let llnx = load(lnx);
-    let lz = load(z);
     let lr = load(r);
     let lq = load(q);
     let lw = load(w);
@@ -1950,69 +1933,12 @@ fn beta_bgrat<F: Fpu>(
         return (below_two_to_minus_970(total, w, b), 1);
     }
 
-    let v = F::div(&quarter, &F::mul(&lnu, &lnu, CW), CW);
-    let t2 = F::mul(&F::mul(&quarter, &llnx, CW), &llnx, CW);
-    let mut j = F::div(&lq, &lr, CW);
-    let mut summ = j;
-    // The standalone corrections starting from j_0 = 0 (dc-iuwct.63 / dc-iuwct.66 / dc-7me49).
-    let mut j_no = zero;
-    let mut s_no = zero;
-    let mut t = one;
-    let mut cn = one;
-    let mut n2 = zero;
-    let mut c = [zero; 31];
-    let mut d = [zero; 31];
-    let leps = load(eps);
-
-    for k in 1..=30usize {
-        let bp2n = F::add(&lb, &n2, CW);
-        // `b + 2n + 1` is a stored double (lane fxd1, dc-ua443: 11,227 -> 11,242 of the 11,861 tie rows;
-        // at n = 0 it is the stored `b + 1` of the power).
-        let bp2n_p1 = load(F::store(&F::add(&bp2n, &one, CW), CW));
-        let fac = F::mul(&bp2n, &bp2n_p1, CW);
-        let rhs = F::mul(&F::add(&lz, &bp2n_p1, CW), &t, CW);
-        j = F::mul(&F::add(&F::mul(&fac, &j, CW), &rhs, CW), &v, CW);
-        j_no = F::mul(&F::add(&F::mul(&fac, &j_no, CW), &rhs, CW), &v, CW);
-        n2 = F::add(&n2, &two, CW);
-        t = F::mul(&t, &t2, CW);
-        // Excel stages the series arrays `c[k]` and `d[k]` as binary64 doubles, forming
-        // `(b - 1) * cn` as `st(st(b * cn) - cn)` with stored inner Cauchy sums (dc-ua443).
-        let divisor = F::mul(&n2, &F::add(&n2, &one, CW), CW);
-        cn = load(F::store(&F::div(&cn, &divisor, CW), CW));
-        c[k] = cn;
-        let mut s = zero;
-        let lk = load(k as f64);
-        if k != 1 {
-            let mut coef = F::sub(&lb, &lk, CW);
-            for i in 1..k {
-                let prod = F::mul(&F::mul(&coef, &c[i], CW), &d[k - i], CW);
-                s = load(F::store(&F::add(&s, &prod, CW), CW));
-                coef = F::add(&coef, &lb, CW);
-            }
-        }
-        let b_cn = load(F::store(&F::mul(&lb, &cn, CW), CW));
-        let lead_dk = load(F::store(&F::sub(&b_cn, &cn, CW), CW));
-        d[k] = load(F::store(&F::add(&lead_dk, &F::div(&s, &lk, CW), CW), CW));
-        let dj = F::mul(&d[k], &j, CW);
-        let dj_no = F::mul(&d[k], &j_no, CW);
-        summ = F::add(&summ, &dj, CW);
-        s_no = F::add(&s_no, &dj_no, CW);
-        if (summ.0[9] & 0x80 != 0) || summ.0[..8].iter().all(|&byte| byte == 0) {
-            return (w, 1);
-        }
-        // Excel 16.0.20625.20142: the sum stops on its standalone `j_0 = 0` corrections,
-        // `|d_k j_no| <= eps * |s_no|`, without the leading `j` and without `w / u`
-        // (Touchstone Probe 3, frozen SHA-256 163902752a504020, dc-7me49).
-        let abs_dj = ext_abs(&dj_no, CW);
-        let bound = F::mul(&leps, &ext_abs(&s_no, CW), CW);
-        let gap = F::sub(&bound, &abs_dj, CW);
-        if (gap.0[9] & 0x80 == 0) || gap.0[..8].iter().all(|&byte| byte == 0) {
-            break;
-        }
+    if q <= 0.0 {
+        return (w, 1);
     }
-
     if b == 1.0 {
-        let prod = F::store(&F::mul(&u, &summ, CW), CW);
+        // All correction coefficients vanish for the unit shape.
+        let prod = F::store(&F::mul(&u, &F::div(&lq, &lr, CW), CW), CW);
         let total = F::store(&F::add(&lw, &load(prod), CW), CW);
         if total >= TWO_TO_MINUS_970 {
             return (total, 0);
@@ -2020,7 +1946,7 @@ fn beta_bgrat<F: Fpu>(
         return (below_two_to_minus_970(total, w, b), 1);
     }
 
-    let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z, &s_no);
+    let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z);
     let corr_stored = F::store(&correction, CW);
     let flushed = corr_stored.abs() < f64::MIN_POSITIVE;
     let prod = F::store(&F::add(&lq, &load(corr_stored), CW), CW);
@@ -2039,38 +1965,90 @@ fn beta_bgrat<F: Fpu>(
     (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
 }
 
-/// Scale the correction with `exp(-z - LN(nu) - ln B(a, b)) * (-ln x)^(b + 1)` and
-/// `s_no * nu^2 / z`. The binary64 stores in the prefactor give the repeated crossings of
-/// `DBL_MIN` over adjacent `b` on Excel 16.0.20625.20142 (dc-ua443).
+/// Coefficients of (sinh(t)/t)^(b-1), by increasing even power 2k of t.
+/// Each row is a polynomial in b, lowest degree first. Compute the entries
+/// over the rationals before rounding each to binary64. With c_i = 1/(2i+1)!,
+/// logarithmic differentiation gives D_0 = 1 and
+/// D_k = sum_{i=1..k} (i*b/k - 1) c_i D_{k-i}.
+#[rustfmt::skip]
+const BGRAT_D: &[&[f64]] = &[
+    &[-1.0/6.0, 1.0/6.0],
+    &[7.0/360.0, -1.0/30.0, 1.0/72.0],
+    &[-31.0/15120.0, 41.0/9072.0, -7.0/2160.0, 1.0/1296.0],
+    &[
+        127.0/604800.0, -13.0/24300.0, 1357.0/2721600.0,
+        -1.0/4860.0, 1.0/31104.0,
+    ],
+    &[
+        -73.0/3421440.0, 21481.0/359251200.0, -71.0/1088640.0,
+        577.0/16329600.0, -1.0/103680.0, 1.0/933120.0,
+    ],
+    &[
+        1414477.0/653837184000.0, -10727.0/1651104000.0, 3569201.0/452656512000.0,
+        -1237.0/244944000.0, 2147.0/1175731200.0, -1.0/2799360.0,
+        1.0/33592320.0,
+    ],
+    &[
+        -8191.0/37362124800.0, 628913.0/905313024000.0, -4601501.0/5043886848000.0,
+        1781471.0/2715939072000.0, -9973.0/35271936000.0, 521.0/7054387200.0,
+        -11.0/1007769600.0, 1.0/1410877440.0,
+    ],
+    &[
+        16931177.0/762187345920000.0, -22066379.0/300111267456000.0, 43513387.0/423686495232000.0,
+        -284203.0/3530720793600.0, 4262257.0/108637562880000.0, -31.0/2519424000.0,
+        23.0/9405849600.0, -1.0/3527193600.0, 1.0/67722117120.0,
+    ],
+    &[
+        -5749691557.0/2554547108585472000.0, 52253575489.0/6762036463902720000.0, -17167359017.0/1512560787978240000.0,
+        693025267.0/72797043271680000.0, -43120613.0/8473729904640000.0, 10650833.0/5866428395520000.0,
+        -41.0/94058496000.0, 521.0/7618738176000.0, -13.0/2031663513600.0,
+        1.0/3656994324480.0,
+    ],
+];
+
+/// Write t = -LN(x). Expand the standalone j_0 = 0 recurrence with z = nu*t.
+/// The coefficient of (1/nu)^j is the j-th derivative of
+/// sum_{k=1..9} D_k(b) t^(b + 2k - 1) / 4^k with only 2k > j retained.
+/// Factoring out t^(b+1) for even j and t^b for odd j leaves polynomials in t^2.
 ///
-/// The normalization `exp(-z - LN(nu) - ln B)` is Excel's compensated exponential
-/// ([`excel_exp_compensated`]): the stored differences `-z - LN(nu)` and then `- ln B`, the EXP
-/// of the last, times the stored EXP of what each store dropped, each product stored. It
-/// multiplies the stored product of the power and the scaled sum. Read from Excel 16.0.20625
-/// through Touchstone (lane fxd1, 2026-12-12): of 11,861 random direct-arm rows whose
-/// `q + st(correction)` lies within 3.5 units of the correction from a rounding midpoint of the
-/// tail (x 0.715 .. 0.985, a 16 .. 4000, b 0.02 .. 0.98), the extended `exp(-z) / exp(LN(nu) +
-/// ln B)` matched 10,838 and the compensated form with the power in the register 11,142; the
-/// other orders of the two subtractions 10,954 to 11,011, stored `1 + dropped` factors or no
-/// stored products fewer. Storing `power * s_no * nu^2 / z` first (the same single store in
-/// every order of its five factors; no second store in the chain helps) and the series' stored
-/// `b + 2n + 1` take the Python model of those rows from 11,117 to 11,242 (lane fxd1 run 8,
-/// docs/research/bgrat-flush-residual-2026-12-06).
-fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> Ext80 {
+/// The series orders are fixed across inputs. On 9,539 fresh Excel midpoint probes
+/// near a = 15 (dc-ua443), the nine even powers and sixteen inverse powers give
+/// every bit. Including the next even power alone changes 20 answers. Storing
+/// 1/nu before Horner multiplication also matters, as does storing both operations
+/// in each of the shape, t^2 and inverse-nu polynomials.
+fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64) -> Ext80 {
+    use super::stored_horner;
+
     let ln2 = ext_ln2();
-    let lnu = load(nu);
-    let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
+    let lb = load(b);
+    let b1 = F::store(&F::add(&lb, &ext_one(), CW), CW);
     let ln_base = load(log_with::<F>(-lnx, &ln2));
-    let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
+    let power = |e| load(exp_with::<F>(F::store(&F::mul(&load(e), &ln_base, CW), CW), CW));
+    let powers = [power(b1), power(b)];
+    let t2 = F::store(&F::mul(&load(lnx), &load(lnx), CW), CW);
+    let inverse = F::store(&F::div(&ext_one(), &load(nu), CW), CW);
+
+    let mut d = [0.0; BGRAT_D.len()];
+    let mut scale = 1.0;
+    for (dk, row) in d.iter_mut().zip(BGRAT_D) {
+        scale *= 0.25;
+        *dk = stored_horner::<F>(b, row.iter().copied()) * scale;
+    }
+    let mut coefficients = [0.0; 16];
+    for (j, coefficient) in coefficients.iter_mut().enumerate() {
+        let polynomial = stored_horner::<F>(t2, d[j / 2..].iter().copied());
+        *coefficient = F::store(&F::mul(&powers[j % 2], &load(polynomial), CW), CW);
+        // Advance to the next derivative, dropping one term after each odd j.
+        for (i, dk) in d.iter_mut().enumerate().skip((j + 1) / 2) {
+            let exponent = F::store(&F::add(&lb, &load((2 * i + 1 - j) as f64), CW), CW);
+            *dk = F::store(&F::mul(&load(*dk), &load(exponent), CW), CW);
+        }
+    }
+    let sum = stored_horner::<F>(inverse, coefficients.into_iter());
     let ln_nu = log_with::<F>(nu, &ln2);
     let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-    // The power is a stored double (Excel's POWER of the same arguments).
-    let numerator = exp_with::<F>(log_power, CW);
     let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
-    let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
-    // The power times the scaled sum is a stored double before the normalization multiplies it.
-    let powered_sum = F::store(&F::mul(&load(numerator), &scaled_sum, CW), CW);
-    F::mul(&load(normalization), &load(powered_sum), CW)
+    F::mul(&load(normalization), &load(sum), CW)
 }
 
 /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970

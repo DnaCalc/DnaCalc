@@ -529,6 +529,17 @@ fn tan_with<F: Fpu>(x: f64) -> f64 {
     F::store(&v, CW)
 }
 
+/// Coefficients in ascending degree. Store both the product and the sum
+/// at each step, including when the x87 rounds the product twice.
+fn stored_horner<F: Fpu>(x: f64, mut coefficients: impl DoubleEndedIterator<Item = f64>) -> f64 {
+    let mut value = coefficients.next_back().expect("nonempty polynomial");
+    for coefficient in coefficients.rev() {
+        let product = F::store(&F::mul(&load(x), &load(value), CW), CW);
+        value = F::store(&F::add(&load(coefficient), &load(product), CW), CW);
+    }
+    value
+}
+
 /// Excel `GAMMALN` / `GAMMALN.PRECISE` positive-argument kernel (W109 G3-02).
 /// Distinct from the shared internal `lgamma`; only the published GAMMALN
 /// surfaces route here.
