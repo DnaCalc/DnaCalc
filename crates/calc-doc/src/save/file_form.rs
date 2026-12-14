@@ -72,18 +72,35 @@ struct Shape {
     group_cells: bool,
     /// It is an array constant.
     constant_array: bool,
-    /// The source is known to have just one row or just one column.
-    vector: bool,
+    vector: VectorShape,
     /// A function can return an array of values without lifting an argument.
     array_result: bool,
 }
 
-/// A lookup along one axis of a rectangle can return an entire row or
-/// column. Only use the vector shortcut for a known one-dimensional area.
-fn vector_address(text: &str) -> bool {
+/// A one-cell key array can select either axis in XLOOKUP.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum VectorShape {
+    #[default]
+    UnknownOrMatrix,
+    Single,
+    Multiple,
+}
+
+impl VectorShape {
+    fn from_axes(more_rows: bool, more_columns: bool) -> Self {
+        match (more_rows, more_columns) {
+            (false, false) => Self::Single,
+            (true, true) => Self::UnknownOrMatrix,
+            _ => Self::Multiple,
+        }
+    }
+}
+
+fn vector_address(text: &str) -> VectorShape {
     let address = text.rsplit('!').next().unwrap_or(text).trim().trim_start_matches('=');
     crate::load::address::area(&address.replace('$', ""))
-        .is_some_and(|(top, left, bottom, right)| top == bottom || left == right)
+        .map(|(top, left, bottom, right)| VectorShape::from_axes(top != bottom, left != right))
+        .unwrap_or_default()
 }
 
 struct Walk<'n, 'd> {
@@ -227,7 +244,7 @@ impl Walk<'_, '_> {
         let formula = (self.name_formula)(sheet, text);
         Shape {
             multi: formula.is_none_or(|formula| !is_constant(formula)),
-            vector: formula.is_some_and(vector_address),
+            vector: formula.map(vector_address).unwrap_or_default(),
             ..Shape::default()
         }
     }
@@ -254,7 +271,7 @@ impl Walk<'_, '_> {
                         .iter()
                         .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
                 };
-                let vector = !separators(TokenKind::Semicolon) || !separators(TokenKind::Comma);
+                let vector = VectorShape::from_axes(separators(TokenKind::Semicolon), separators(TokenKind::Comma));
                 Ok(Shape { multi: true, constant_array: true, vector, ..Shape::default() })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
@@ -308,7 +325,11 @@ impl Walk<'_, '_> {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                let vector = node.kind() == SyntaxKind::RangeExpr && vector_address(&node.text());
+                let vector = if node.kind() == SyntaxKind::RangeExpr {
+                    vector_address(&node.text())
+                } else {
+                    VectorShape::default()
+                };
                 Ok(Shape { multi: true, vector, ..Shape::default() })
             }
             SyntaxKind::GroupingExpr => {
@@ -560,16 +581,17 @@ impl Walk<'_, '_> {
         // from a value array, even under T. A range uses reference
         // selection instead. Keep two positive integer selectors scalar.
         if literal_index && count == 2
-            && (shapes[0].array_result || (shapes[0].constant_array && !shapes[0].vector))
+            && (shapes[0].array_result || (shapes[0].constant_array && shapes[0].vector == VectorShape::UnknownOrMatrix))
         {
             multi = true;
             self.dynamic = true;
         }
-        // Excel 20625 (dc-mlhgn): even with a vector of keys, the
-        // return range can be a matrix from LET, OFFSET or SEQUENCE.
+        // Excel 20625 (dc-mlhgn): XLOOKUP(1,{1},{1;2}) spills both
+        // values. Only multiple keys constrain a return vector to one
+        // value. A computed key array may have just one element.
         let lookup_vector = rule == FileShapeRule::LookupRange
-            && shapes.get(1).is_some_and(|shape| shape.multi)
-            && shapes.get(2).is_some_and(|shape| shape.vector);
+            && shapes.get(1).is_some_and(|shape| shape.vector == VectorShape::Multiple)
+            && shapes.get(2).is_some_and(|shape| shape.vector != VectorShape::UnknownOrMatrix);
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {

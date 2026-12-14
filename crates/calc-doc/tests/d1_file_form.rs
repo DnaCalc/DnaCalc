@@ -301,6 +301,24 @@ fn lookups_keep_the_shape_of_a_let_result() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). One lookup key can
+/// select either a whole row or a whole column of return values.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xlookup_with_one_key_can_spill_a_vector() {
+    for (entered, dynamic) in [
+        ("XLOOKUP(1,{1},{1;2})", true),
+        ("XLOOKUP(A1,A1:A1,A5:B5)", true),
+        ("ISFORMULA(XLOOKUP(1,LET(key,{1},key),A5:A6))", true),
+        ("XLOOKUP(1,SEQUENCE(1,1),{1,2})", true),
+        ("XLOOKUP(A1,OFFSET(A1,0,0,1,1),A5:A7)", true),
+        ("XLOOKUP(1,{1;2;3},{7;8;9})", false),
+        ("XLOOKUP(1,{1,2,3},A5:C5)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
 /// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
 /// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as

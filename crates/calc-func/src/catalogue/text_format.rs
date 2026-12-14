@@ -698,17 +698,17 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if text.len_utf16_code_units() > MAX_READER_TEXT {
         return fail(WorksheetErrorCode::Value);
     }
-    // A separator is its text's first character. A slot that is present but left empty
+    // A separator is its text's first UTF-16 unit. A slot that is present but left empty
     // (NUMBERVALUE(x,,",")) is empty text, #VALUE! as "" is (Excel 16.0.20625.20206, lane fxo4
     // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!).
-    let separator = |index: usize| -> Step<Option<char>> {
+    let separator = |index: usize| -> Step<Option<u16>> {
         if index >= a.len() {
             return Ok(None);
         }
         let first = if a[index].is_missing() {
             None
         } else {
-            text_arg(site, a, index)?.to_string_lossy().chars().next()
+            text_arg(site, a, index)?.utf16_code_units().first().copied()
         };
         match first {
             Some(c) => Ok(Some(c)),
@@ -722,7 +722,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         (given_decimal, given_group) => {
             let (locale_decimal, locale_group) =
                 site.number_separators().ok_or_else(|| site.not_modelled(None))?;
-            let locale_decimal = locale_decimal.chars().next();
+            let locale_decimal = locale_decimal.encode_utf16().next();
             let decimal = given_decimal.or(locale_decimal);
             // The default group is the locale's thousands separator as International reports
             // it, a space where Application's is a no-break space; a decimal that is that
@@ -732,9 +732,9 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             // the group "."; ("12.34", U+00A0) and ("12.34", TAB) are 12.34).
             let group = given_group.or_else(|| {
                 let group = locale_group
-                    .chars()
+                    .encode_utf16()
                     .next()
-                    .map(|c| if c == '\u{a0}' { ' ' } else { c });
+                    .map(|c| if c == 0xa0 { 0x20 } else { c });
                 if group.is_some() && group == decimal {
                     locale_decimal
                 } else {
@@ -748,6 +748,17 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if decimal.is_some() && decimal == group {
         return fail(WorksheetErrorCode::Value);
     }
+    // Excel 20625 (dc-3k5n) checks equality even for two high surrogates.
+    // Replacing or removing just the high unit in the amount leaves
+    // a low surrogate. Neither reader accepts it, even without a locale.
+    for unit in [decimal, group].into_iter().flatten() {
+        if (0xd800..=0xdbff).contains(&unit) && text.utf16_code_units().contains(&unit) {
+            return fail(WorksheetErrorCode::Value);
+        }
+    }
+    let scalar = |unit: u16| char::from_u32(u32::from(unit));
+    let decimal = decimal.and_then(scalar);
+    let group = group.and_then(scalar);
     // Excel 20527 en-ZA (dc-7ofm locale answers): text the separators cannot read falls back to
     // the host's VALUE grammar (R12 is 12, (12) is -12).
     // The host reads the text with the group separator removed before the first decimal
