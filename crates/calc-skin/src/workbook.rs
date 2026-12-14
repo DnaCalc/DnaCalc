@@ -356,6 +356,9 @@ pub enum WorkbookQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
     pub plan: crate::print::PrintPlan,
+    /// The saved worksheet print area, independent of temporary print scope and page limits.
+    #[serde(default)]
+    pub print_area: String,
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,

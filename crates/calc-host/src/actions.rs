@@ -2603,7 +2603,10 @@ pub(crate) fn prepare_sort_rows_moving(
         if from != start || to != end {
             let back = visible.next_back().unwrap_or(front);
             let same_record = (front - first) / block_height == (back - first) / block_height;
-            let summary_only = from == to && from == group.summary;
+            // A collapsed group may also contribute hidden detail at
+            // the boundary. Its summary must be the only visible row
+            // and the permutation must leave it in place.
+            let summary_only = front == back && front == group.summary;
             if !same_record || (group.collapsed && !summary_only) {
                 return Err(unavailable("partial outline groups"));
             }

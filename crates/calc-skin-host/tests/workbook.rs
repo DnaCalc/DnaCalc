@@ -6066,6 +6066,9 @@ fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area()
     // outside both the selection and the stored area. Breaks and titles stay.
     let ignore = query::PrintIgnoringAreaOf { sheet };
     let full = ask(&operator, ignore.clone());
+    for doc in [&preview, &whole, &full] {
+        assert_eq!(Some(&doc.print_area), saved.print_area.as_ref());
+    }
     assert_eq!(full.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
         Area(at(1, 1), at(4, 5)), Area(at(5, 1), at(9, 5)),
     ]);
@@ -6115,6 +6118,7 @@ fn add_print_area_bridges_rectangles_and_refuses_incomplete_or_stale_edits() {
     assert_eq!(result.print_area.as_deref(), Some("$B$2:$D$4,$G$2:$G$4,$H$2:$H$4"));
     assert_eq!(result.print_titles, saved.print_titles);
     let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(Some(&preview.print_area), result.print_area.as_ref());
     assert_eq!(preview.plan.pages.len(), 3);
     assert_eq!(preview.plan.pages[0].body, Area(at(2, 2), at(4, 4)));
     operator.run(Operation::Undo).unwrap();

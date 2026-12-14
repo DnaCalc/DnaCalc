@@ -21,7 +21,7 @@ pub mod zoom;
 
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
-use calc_skin::ViewId;
+use calc_skin::{ViewId, address::parse_address, grid::{Area, Key}};
 
 /// Every family, in the order their commands register.
 pub const FAMILIES: &[&Family] = &[
@@ -70,8 +70,19 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands
 }
 
+/// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.
+pub fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
+    let text = text.trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let (first, last) = text.split_once(':').unwrap_or((text, text));
+    let (r1, c1) = parse_address(first)?;
+    let (r2, c2) = parse_address(last)?;
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    Some(Area(key(r1.min(r2), c1.min(c2)), key(r1.max(r2), c1.max(c2))))
+}
+
 /// An absolute A1 reference within the selection's worksheet.
-fn absolute_area(area: calc_skin::grid::Area) -> String {
+pub fn absolute_area(area: Area) -> String {
     let cell = |at: calc_skin::grid::Key| format!("${}${}", calc_skin::address::column_letters(at.3), at.2);
     if area.0 == area.1 { cell(area.0) } else { format!("{}:{}", cell(area.0), cell(area.1)) }
 }

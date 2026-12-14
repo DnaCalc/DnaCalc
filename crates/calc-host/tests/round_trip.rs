@@ -15061,70 +15061,84 @@ fn dc_971p_64__sort_ends_in_hidden_detail_before_the_outline_summary() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_a_boundary_summary_with_all_detail_outside_the_range() {
+    for collapsed in [false, true] {
+        check_sort_boundary_summary(collapsed, "A3");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_keeps_a_boundary_summary_beside_collapsed_detail() {
+    check_sort_boundary_summary(true, "A2");
+}
+
+fn check_sort_boundary_summary(collapsed: bool, first: &str) {
     use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
     for merged in [true, false] {
-        for collapsed in [false, true] {
-            let mut book = session(&calc_host::blank_package());
-            let sheet = book.host().sheets()[0].id();
-            let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
-            for (addr, text) in [("A1", "1"), ("A2", "2"), ("A3", "=SUM(A1:A2)"), ("A5", "4")] {
-                assert!(enter(&mut book, at(sheet, addr), text).accepted());
-            }
-            if merged {
-                assert!(enter(&mut book, at(sheet, "A4"), "8").accepted());
-                assert!(book.dispatch(SkinIntent::Command(W::MergeCells {
-                    areas: vec![area("A3", "B5")], across: true,
-                })).accepted());
-            } else {
-                assert!(enter(&mut book, at(sheet, "A4"), "=4*{2,3}").accepted());
-            }
-            let outline = |book: &mut HostSession, change| book.dispatch(SkinIntent::Command(W::Outline {
-                sheet, rows: true, revision: book.host().revision().get(), change,
-            }));
-            assert!(outline(&mut book, OutlineChange::Group { first: 1, last: 2 }).accepted());
-            if collapsed {
-                assert!(outline(&mut book, OutlineChange::ShowLevel(1)).accepted());
-            }
-            let sort = |book: &mut HostSession, descending| book.dispatch(SkinIntent::Command(W::SortRows {
-                area: area("A3", "B5"), keys: vec![SortKey { column: 1, descending }],
-                header: false, revision: book.host().revision().get(),
-            }));
-            let check = |host: &calc_host::HostState, sorted| {
-                let sheet = host.sheets()[0].id();
-                let groups = host.model().definitions().visible_axis_layouts().outline_groups(sheet, Axis::Rows);
-                assert_eq!(groups.len(), 1);
-                let group = &groups[0];
-                assert_eq!((group.first, group.last, group.summary, group.collapsed), (1, 2, 3, collapsed));
-                assert_eq!(calculated(host, at(sheet, "A3")), Some(CalcValue::number(3.)));
-                let (four, eight, twelve) = if sorted { ("A4", "A5", "B5") } else { ("A5", "A4", "B4") };
-                assert_eq!(host.model().cell(at(sheet, four)), Some(&number(4.)));
-                if merged {
-                    assert_eq!(host.model().cell(at(sheet, eight)), Some(&number(8.)));
-                    assert_eq!(host.merged_areas(sheet).len(), 3);
-                } else {
-                    assert_eq!(calculated(host, at(sheet, eight)), Some(CalcValue::number(8.)));
-                    assert_eq!(calculated(host, at(sheet, twelve)), Some(CalcValue::number(12.)));
-                }
-            };
-            let before = book.host().revision();
-            let moving = sort(&mut book, true);
-            assert!(!moving.accepted());
-            assert!(moving.error.unwrap().to_string().contains("outline"));
-            assert_eq!(book.host().revision(), before);
-            check(book.host(), false);
-            let sorted = sort(&mut book, false);
-            assert!(sorted.accepted(), "{sorted:?}");
-            check(book.host(), true);
-            assert!(book.dispatch(SkinIntent::Undo).accepted());
-            check(book.host(), false);
-            assert!(book.dispatch(SkinIntent::Redo).accepted());
-            check(book.host(), true);
-            let mut bytes = Vec::new();
-            book.save(&SavePolicy::default(), &mut bytes).unwrap();
-            let mut reopened = open(&bytes);
-            settle(&mut reopened);
-            check(&reopened, true);
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        for (addr, text) in [("A1", "1"), ("A2", "2"), ("A3", "=SUM(A1:A2)"), ("A5", "4")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
         }
+        if merged {
+            assert!(enter(&mut book, at(sheet, "A4"), "8").accepted());
+            assert!(book.dispatch(SkinIntent::Command(W::MergeCells {
+                areas: vec![area(first, "B5")], across: true,
+            })).accepted());
+        } else {
+            assert!(enter(&mut book, at(sheet, "A4"), "=4*{2,3}").accepted());
+        }
+        let outline = |book: &mut HostSession, change| book.dispatch(SkinIntent::Command(W::Outline {
+            sheet, rows: true, revision: book.host().revision().get(), change,
+        }));
+        assert!(outline(&mut book, OutlineChange::Group { first: 1, last: 2 }).accepted());
+        if collapsed {
+            assert!(outline(&mut book, OutlineChange::ShowLevel(1)).accepted());
+        }
+        let sort = |book: &mut HostSession, descending| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area(first, "B5"), keys: vec![SortKey { column: 1, descending }],
+            header: false, revision: book.host().revision().get(),
+        }));
+        let check = |host: &calc_host::HostState, sorted| {
+            let sheet = host.sheets()[0].id();
+            let groups = host.model().definitions().visible_axis_layouts().outline_groups(sheet, Axis::Rows);
+            assert_eq!(groups.len(), 1);
+            let group = &groups[0];
+            assert_eq!((group.first, group.last, group.summary, group.collapsed), (1, 2, 3, collapsed));
+            for row in [1, 2] {
+                assert_eq!(host.sheet_geometry(sheet).unwrap().rows.get(&row).is_some_and(|r| r.hidden), collapsed);
+                assert_eq!(host.model().cell(at(sheet, &format!("A{row}"))), Some(&number(f64::from(row))));
+            }
+            assert_eq!(calculated(host, at(sheet, "A3")), Some(CalcValue::number(3.)));
+            let (four, eight, twelve) = if sorted { ("A4", "A5", "B5") } else { ("A5", "A4", "B4") };
+            assert_eq!(host.model().cell(at(sheet, four)), Some(&number(4.)));
+            if merged {
+                assert_eq!(host.model().cell(at(sheet, eight)), Some(&number(8.)));
+                assert_eq!(host.merged_areas(sheet).len(), if first == "A2" { 4 } else { 3 });
+            } else {
+                assert_eq!(calculated(host, at(sheet, eight)), Some(CalcValue::number(8.)));
+                assert_eq!(calculated(host, at(sheet, twelve)), Some(CalcValue::number(12.)));
+            }
+        };
+        let before = book.host().revision();
+        let moving = sort(&mut book, true);
+        assert!(!moving.accepted());
+        assert!(moving.error.unwrap().to_string().contains("outline"));
+        assert_eq!(book.host().revision(), before);
+        check(book.host(), false);
+        let sorted = sort(&mut book, false);
+        assert!(sorted.accepted(), "{sorted:?}");
+        check(book.host(), true);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), false);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), true);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, true);
     }
 }
 
