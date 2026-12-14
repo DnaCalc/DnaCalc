@@ -1308,6 +1308,13 @@ fn date_text_rounds_the_combined_serial_before_extracting_time() {
 fn spaced_date_fields_in_number_arguments() {
     let env = host();
     for (input, bits) in [
+        (" -1 Jan", 0x40e6_78e0_0000_0000),
+        (" /1Jan", 0x40e6_78e0_0000_0000),
+        (" , 1-Jan", 0x40e6_78e0_0000_0000),
+        (" :0", 0x401b_c71c_71c7_1c72),
+        (" :12:34", 0x3fda_1a8c_536f_e1a9),
+        (" :12:34.05", 0x3fe0_c1e5_73ac_901e),
+        (" :12 pm", 0x4146_c16c_4612_f685),
         (" 16, Jan", 0x40e6_7ac0_0000_0000),
         (" ०५, Feb १:००", 0x40e2_0701_c71c_71c7),
         (" 16 Jan 1:00/", 0x40e2_0481_c71c_71c7),
@@ -1320,6 +1327,31 @@ fn spaced_date_fields_in_number_arguments() {
         error(c(&env, "ABS", vec![t(input)]), Value);
     }
     error(c(&env, "VALUE", vec![t(" 16, Jan")]), Value);
+    for input in [" , 1 Jan", " :1:2:3", " :25:60", " :001", " :25 pm"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" :12:34")]), Value);
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A slash or dash can
+/// separate a complete time from a date. A colon starts another field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_time_punctuation() {
+    let env = host();
+    for (input, bits) in [
+        ("9:05/2001/01/16", 0x40e2_056c_1c71_c71c),
+        ("9:05-16-Jan-2001", 0x40e2_056c_1c71_c71c),
+        ("9: 2001-01-16", 0x40e6_7af8_7777_7777),
+        ("9:00: 2001-01-16", 0x40e6_7acc_bdb9_7531),
+        ("9:01:December", 0x40e8_45d4_a55b_66c7),
+        ("9:01:Jan.001", 0x40e8_45d4_a666_6c9c),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["9::", "9:05:/", "9:, 2001/01/16", "9:05:, 2001/01/16", "9:Jan 01/02", "9:Jan:Feb"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
 }
 
 /// Excel 20625 en-ZA, dc-3k5n. A comma followed by a space ends a
@@ -1532,6 +1564,14 @@ fn the_host_reads_date_text_under_its_other_group_separators() {
         c(env, "NUMBERVALUE", args.iter().map(|a| t(a)).collect())
     };
     let comma = host_with(",");
+    // Excel 20625 (dc-3k5n) starts a comma group only after a significant digit.
+    for text in ["0,001", "(0,123)", "R00,001", "0,123 1/2", "0,001,100"] {
+        for function in ["VALUE", "ABS"] {
+            error(c(&comma, function, vec![t(text)]), Value);
+        }
+    }
+    exact(c(&comma, "VALUE", vec![t("01,000")]), 1000.0);
+    exact(c(&comma, "VALUE", vec![t("1,123 1/2")]), 1123.5);
     for (args, bits) in [
         (&["1/3"][..], 0x40e6_7920_0000_0000),
         (&["12:30"], 0x3fe0_aaaa_aaaa_aaab),

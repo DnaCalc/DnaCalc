@@ -885,104 +885,83 @@ pub(crate) fn complex_circular_parts(real: f64) -> (f64, f64) {
     }
 }
 
-/// A coefficient's reader for text the decimal grammar refuses: Excel reads these as VALUE does
-/// (`2/4` the date of the calculation's year, `12:30`, `50%`, `R5`; dc-j9k.693/692/643).
+/// Numeric argument coercion for a coefficient outside the decimal grammar.
 pub(crate) type CoefficientReader<'a> = &'a mut dyn FnMut(&str) -> Option<f64>;
 
 pub(crate) fn parse_real_number(text: &str) -> Option<f64> {
     parse_real_number_with(text, &mut |_| None)
 }
 
+/// The leading sign belongs to the complex expression. Keep any space
+/// after it: numeric coercion reads " 1%" but rejects " 1/2" (dc-3k5n).
 fn parse_real_number_with(text: &str, reader: CoefficientReader<'_>) -> Option<f64> {
-    let trimmed = text.trim_matches(' ');
-    if trimmed.is_empty() {
+    let (negative, rest) = match text.strip_prefix(['+', '-']) {
+        Some(rest) => (text.starts_with('-'), rest),
+        None => (false, text),
+    };
+    if rest.trim_matches(' ').is_empty() {
         return None;
     }
-    let negative = trimmed.starts_with('-');
-    let unsigned = trimmed
-        .strip_prefix(['+', '-'])
-        .unwrap_or(trimmed)
-        .trim_matches(' ');
-    let Some(parsed) = parse_ascii_decimal_15(unsigned) else {
-        // The sign is the complex grammar's: the reader sees the text after it, with no space between
-        // (Excel 20625: `-12:30` is -0.52, `- 1/2` and `(1/2)` are #NUM!).
-        let rest = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
-        if rest.starts_with([' ', '+', '-']) || find_real_imag_split(rest).is_some() {
-            // A sign inside the text splits it for the complex grammar (`5-Apr`, `2026-05-04`, `5+4`).
-            return None;
-        }
-        return reader(rest).map(|value| if negative { 0.0 - value } else { value });
-    };
-    // Complex coefficient strings have their own grammar. Only decimal lexeme
-    // conversion is shared with numeric argument coercion; decorations are not.
-    // parse_ascii_decimal_15 rejects scale positions outside -308..=308 (so nonzero < 1e-309 is
-    // already None -> #NUM!); subnormal values from 1e-309 up to DBL_MIN flush to 0.
-    Some(if parsed < f64::MIN_POSITIVE {
-        0.0
-    } else if negative {
-        -parsed
-    } else {
-        parsed
-    })
+    let value = decimal_coefficient(rest).or_else(|| reader(rest))?;
+    Some(if negative { 0.0 - value } else { value })
 }
-pub(crate) fn find_real_imag_split(body: &str) -> Option<usize> {
-    let bytes = body.as_bytes();
-    let mut out = None;
-    for i in 1..bytes.len() {
-        let ch = bytes[i] as char;
-        let prev = bytes[i - 1] as char;
-        if (ch == '+' || ch == '-') && prev != 'e' && prev != 'E' {
-            out = Some(i);
-        }
-    }
-    out
-}
-fn parse_imag_coeff_with(text: &str, reader: CoefficientReader<'_>) -> Option<f64> {
+
+/// The imaginary part can carry a second sign (dc-bykyx). It is part
+/// of the number being coerced, so "1+-2i" reads but "1+-1/2i" fails.
+fn decimal_coefficient(text: &str) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
-    if trimmed.is_empty() || trimmed == "+" {
-        Some(1.0)
-    } else if trimmed == "-" {
-        Some(-1.0)
-    } else {
-        parse_real_number_with(trimmed, reader)
+    let unsigned = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed).trim_start_matches(' ');
+    let value = flush_subnormal(parse_ascii_decimal_15(unsigned)?);
+    Some(if trimmed.starts_with('-') { 0.0 - value } else { value })
+}
+
+/// Excel 20625 (dc-3k5n) scans only the first coefficient for the
+/// separating sign. An E there must introduce an exponent digit or
+/// sign, even in a month name: "Feb 1" fails but "1+Feb 1i" reads.
+/// After the separator the entire remaining text is one coefficient,
+/// including any date separators in "1+2020-01-16i".
+fn first_coefficient_end(body: &str) -> Option<usize> {
+    let bytes = body.as_bytes();
+    let mut at = usize::from(body.starts_with(['+', '-']));
+    while at < bytes.len() {
+        match bytes[at] {
+            b'+' | b'-' => break,
+            b'e' | b'E' => match bytes.get(at + 1)? {
+                b'+' | b'-' => at += 1,
+                b'0'..=b'9' => {}
+                _ => return None,
+            },
+            _ => {}
+        }
+        at += 1;
+    }
+    Some(at)
+}
+
+fn parse_imag_coeff_with(text: &str, reader: CoefficientReader<'_>) -> Option<f64> {
+    match text.trim_matches(' ') {
+        "" | "+" => Some(1.0),
+        "-" => Some(-1.0),
+        _ => parse_real_number_with(text, reader),
     }
 }
+
 pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
     parse_complex_text_with(raw, &mut |_| None)
 }
 
 pub(crate) fn parse_complex_text_with(raw: &str, reader: CoefficientReader<'_>) -> Option<ParsedComplex> {
     let text = raw.trim_matches(' ');
-    if text.is_empty() {
-        return None;
-    }
-    if let Some(last) = text.chars().last() {
-        if last == 'i' || last == 'j' {
-            let body = &text[..text.len() - last.len_utf8()];
-            if let Some(split) = find_real_imag_split(body) {
-                // Excel 16.0.20625 (dc-bykyx): a second sign may precede the imaginary coefficient
-                // (`1+-2i` is 1-2i, `1--2i` is 1+2i). The coefficient must then be a number, and the
-                // real part must exist (`+-2i` and `1+-i` are #NUM!).
-                let head = body[..split].trim_end_matches(' ');
-                if let Some(outer) = head.strip_suffix(['+', '-']) {
-                    let exponent_sign = outer.ends_with(['e', 'E']);
-                    if !exponent_sign && !outer.trim_matches(' ').is_empty() {
-                        let coefficient = parse_real_number_with(&body[split..], reader)?;
-                        // Excel answers +0.0 for `1--0i`: negating a zero coefficient must not leave -0.0.
-                        let imaginary = if head.ends_with('-') { 0.0 - coefficient } else { coefficient };
-                        return Some(ParsedComplex::new(parse_real_number_with(outer, reader)?, imaginary, Some(last)));
-                    }
-                }
-                return Some(ParsedComplex::new(
-                    parse_real_number_with(&body[..split], reader)?,
-                    parse_imag_coeff_with(&body[split..], reader)?,
-                    Some(last),
-                ));
-            }
-            return Some(ParsedComplex::new(0.0, parse_imag_coeff_with(body, reader)?, Some(last)));
-        }
-    }
-    parse_real_number_with(text, reader).map(|re| ParsedComplex::new(re, 0.0, None))
+    let suffix = text.chars().last().filter(|c| matches!(c, 'i' | 'j'));
+    let body = if suffix.is_some() { &text[..text.len() - 1] } else { text };
+    let (first, rest) = body.split_at(first_coefficient_end(body)?);
+    let (re, im) = match (suffix, rest.is_empty()) {
+        (None, false) => return None,
+        (None, true) => (parse_real_number_with(first, reader)?, 0.0),
+        (Some(_), true) => (0.0, parse_imag_coeff_with(first, reader)?),
+        (Some(_), false) => (parse_real_number_with(first, reader)?, parse_imag_coeff_with(rest, reader)?),
+    };
+    Some(ParsedComplex::new(re, im, suffix))
 }
 
 pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, WorksheetErrorCode> {

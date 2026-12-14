@@ -3326,6 +3326,20 @@ fn complex_coefficients_read_as_value_reads_them() {
         assert_eq!(got.map(f64::to_bits), Some(f64::to_bits(expected)), "{text:?}: {got:?}");
     }
     exact(real("12:30"), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    // Excel 20625 (dc-3k5n). Only the first coefficient is scanned
+    // for the exponent and the sign separating the two coefficients.
+    exact(real("- 1 Jan"), -46023.0);
+    exact(real("+ 12%"), 0.12);
+    exact(real("2020-01-16i"), 2020.0);
+    let imaginary = |text: &str| call_in(&env, None, None, "IMAGINARY", vec![t(text)]);
+    exact(imaginary("2020-01-16i"), -46038.0);
+    exact(imaginary("1+2020-01-16i"), 43846.0);
+    exact(imaginary("1+Feb 1i"), 46054.0);
+    exact(imaginary("1+ 1 Jani"), 46023.0);
+    exact(imaginary("1--12%i"), 0.12);
+    for input in ["Feb 1", "9:01:December", "- 1/2", "1+-1/2i", "1+ 12:34i"] {
+        error(real(input), calc_func::value::WorksheetErrorCode::Num);
+    }
     let text_of = |name: &str, arg: &str| match call_in(&env, None, None, name, vec![t(arg)]).unwrap().core() {
         calc_func::value::CoreValue::Text(x) => String::from_utf16(x.utf16_code_units()).unwrap(),
         other => format!("{other:?}"),
