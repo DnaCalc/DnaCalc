@@ -73,6 +73,8 @@ pub enum Commit {
     Nothing,
     /// One workbook edit, committed at once and undone in one step.
     Edit(Batch),
+    /// Hold the entire Format Cells edit until the merge warning is accepted.
+    ConfirmMerge(Batch),
     /// One workbook edit that the review seam shows before it is applied.
     Review(Batch),
     Run(Operation, Option<String>),
@@ -151,6 +153,7 @@ struct Host {
     state: RwSignal<Option<State>>,
     ready: RwSignal<bool>,
     submitted: RwSignal<bool>,
+    confirmation: RwSignal<Option<Batch>>,
     /// Why the dialog cannot show the selection.
     failure: RwSignal<Option<String>>,
     /// The tab each dialog showed when it last closed: Excel reopens a dialog on it.
@@ -367,6 +370,9 @@ pub fn key(session: Session, input: &KeyInput, focus: Focus) -> KeyAction {
 /// OK: commits the dialog's one change, or says why it cannot.
 pub fn accept(session: Session) -> Result<(), String> {
     let (host, family, target) = ready_dialog(session)?;
+    if let Some(batch) = host.confirmation.get_untracked() {
+        return complete_dialog(session, host, family, target, Commit::Edit(batch));
+    }
     let state = host.state.get_untracked().ok_or("No dialog is open.")?;
     let commit = match (family.commit)(&state, &target) {
         Ok(commit) => commit,
@@ -451,6 +457,10 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
                 }
             });
         },
+        Commit::ConfirmMerge(batch) => {
+            open_with_target(session, &crate::dialogs::merge::CELLS_WARNING, || Ok(target))?;
+            host.confirmation.set(Some(batch));
+        }
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::GoTo(address) => session.go_to(address),
@@ -504,6 +514,7 @@ pub fn close(session: Session) -> bool {
     host.state.set(None);
     host.ready.set(false);
     host.submitted.set(false);
+    host.confirmation.set(None);
     host.failure.set(None);
     session.local::<DialogDraft>().0.set_value(None);
     session.dismiss_key_tips();

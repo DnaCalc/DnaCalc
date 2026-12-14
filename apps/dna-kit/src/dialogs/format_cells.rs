@@ -418,6 +418,7 @@ fn fill(state: &mut State, target: &Target, facts: &CellFormatFacts) {
     state.set("align.wrap", Value::Flag(common.wrap));
     state.set("align.shrink", Value::Flag(common.shrink));
     state.set("align.merge", Value::Flag(common.merge));
+    state.set_flag("meta.merge-discards", facts.merge_discards);
     state.set("align.direction", table_value(&DIRECTION, Some(common.direction.unwrap_or(TextDirection::Context))));
     state.set("align.stacked", Value::Flag(Some(common.orientation == Some(TextOrientation::Stacked))));
     state.set_text("align.degrees", match common.orientation {
@@ -720,10 +721,12 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     if format.is_empty() {
         return Ok(Commit::Nothing);
     }
-    Ok(Commit::Edit(target.batch("Format Cells", ModelChange::FormatCells {
+    let warn = format.merge == Some(true) && state.flag("meta.merge-discards") == Some(true);
+    let batch = target.batch("Format Cells", ModelChange::FormatCells {
         areas: target.areas.clone(),
         format: Box::new(format),
-    })))
+    });
+    Ok(if warn { Commit::ConfirmMerge(batch) } else { Commit::Edit(batch) })
 }
 
 fn css_color(value: Option<&str>, automatic: &'static str) -> String {
