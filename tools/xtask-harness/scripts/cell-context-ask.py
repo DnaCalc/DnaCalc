@@ -118,6 +118,70 @@ def clock(client):
     return reply.get('env_id'), row['bits'] if row.get('type') == 'number' else None
 
 
+def column_page(probe, count):
+    """WRAPROWS of at most 64 cells has no padding. One cell reads as a scalar."""
+    page = probe.get('spill')
+    if page is None and count == 1:
+        values = [form(probe['value'])]
+    else:
+        rows, cols = (count + 63) // 64, min(count, 64)
+        if (not page or page['type'] != 'array' or page['cols'] != cols or page['rows'] != rows
+                or len(page['values']) != rows or any(len(r) != cols for r in page['values'])):
+            return None
+        values = [form(v) for row in page['values'] for v in row]
+        if any(v != 'error:NA' for v in values[count:]):
+            return None
+    if any(v.startswith('unread:') for v in values):
+        return None
+    return [[v] for v in values[:count]]
+
+
+def read_column(client, set_, case, env_id, priority):
+    """Read an oversized deterministic column in 64 by 64 pages (dc-mlhgn).
+
+    The generator opts in only layouts with J1:J2 and the WRAPROWS destinations
+    clear of both the spill and its inputs. Keep the formula at its original
+    address. Every request checks the actual dimensions before accepting cells.
+    """
+    count = case['page_column']
+    sheet, anchor = case['at'].split('!')
+    layout = to_case(set_, case)['value']
+    source, = layout['sheets']
+    if (source['name'] != sheet or anchor not in ('A1', 'XFD1') or anchor in source['cells']
+            or not 64 < count <= 1048576):
+        raise ValueError(f"{case['id']}: invalid column read layout")
+    source['cells'][anchor] = formula(case['formula'])
+    column = anchor[:-1]
+    cells, trace = [], []
+    # Two dimension probes and up to eight disjoint pages per sheet case.
+    for start in range(0, count, 8 * 4096):
+        probes = [{'at': f'{sheet}!J1', 'formula': f'=ROWS({anchor}#)'},
+                  {'at': f'{sheet}!J2', 'formula': f'=COLUMNS({anchor}#)'}]
+        for i in range(start, min(count, start + 8 * 4096), 4096):
+            last = min(count, i + 4096)
+            probes.append({'at': f'{sheet}!L{len(probes) * 65}',
+                           'formula': f'=WRAPROWS({column}{i + 1}:{column}{last},64)'})
+        request = sheet_case([source], probes, layout['names'])
+        reply = client.ask('_CASE', [[request]], priority=priority)
+        row, = reply['rows']
+        answers = row.get('probes', [])
+        if (reply['env_id'] != env_id or row['type'] != 'sheet_case' or len(answers) != len(probes)
+                or any(p.get('type') == 'refused' for p in answers)):
+            return None
+        trace.append({'timestamp': reply['timestamp'], 'id': reply['id'], 'first_row': start + 1})
+        for probe, size in zip(answers[:2], (count, 1)):
+            if form(probe['value']) != '0x' + struct.pack('>d', size).hex():
+                return None
+        for probe in answers[2:]:
+            page = column_page(probe, min(4096, count - len(cells)))
+            if page is None:
+                return None
+            cells.extend(page)
+    if len(cells) != count:
+        return None
+    return {'value': cells[0][0], 'spill': cells}, trace
+
+
 def ask_family(client, path, out, per_request, priority='bulk'):
     set_ = json.load(open(path))
     order = sorted(range(len(set_['cases'])), key=lambda i: (set_['cases'][i].get('layout', ''), i))
@@ -133,8 +197,6 @@ def ask_family(client, path, out, per_request, priority='bulk'):
         envs.update(pending.env_ids)
         for i, row in zip(chunk, reply['rows']):
             answers[i] = answer_of(row)
-    seconds = time.monotonic() - started
-    env_after, clock_after = clock(client)
     if len(envs) != 1:
         raise SystemExit('%s: answered by several environments %s' % (path, sorted(envs)))
     env_id = envs.pop()
@@ -143,9 +205,16 @@ def ask_family(client, path, out, per_request, priority='bulk'):
         answer, error = answers[i]
         copy = dict(case)
         copy['answer'] = answer
+        if 'page_column' in case and answer['value'] == 'unread:spill-larger-than-the-bound':
+            observed = read_column(client, set_, case, env_id, priority)
+            if observed is not None:
+                copy['answer'], trace = observed
+                copy['supplemental_capture'] = {'original': answer, 'method': 'ROWS, COLUMNS and WRAPROWS', 'trace': trace}
         if error is not None:
             copy['entry_error'] = error
         cases.append(copy)
+    seconds = time.monotonic() - started
+    env_after, clock_after = clock(client)
     settings = culture_settings(env_id, sock.envs)
     if env_before == env_id == env_after and clock_before and clock_after:
         settings.update({'calculation_clock': clock_before, 'calculation_clock_after': clock_after})
