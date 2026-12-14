@@ -1218,7 +1218,9 @@ impl Run<'_, '_> {
                 }
                 if let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(at)
                     && matches!(outer.0.id(), calc_catalogue::lookup::ROWS | calc_catalogue::lookup::COLUMNS)
-                    && instance.plan.form == FormulaForm::Dynamic
+                    // A plain stored formula also has this extent when
+                    // there is only one cell to intersect.
+                    && (instance.plan.form == FormulaForm::Dynamic || area.first() == area.last())
                 {
                     // Pass the shape to the regular extent kernel. There
                     // is no intermediate array to display to the observer.
@@ -3974,6 +3976,21 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let result = evaluate(EvalFrame::new(&instance, &mut scratch), &mut context);
             assert_eq!(result.unwrap(), CalcValue::error(WorksheetErrorCode::Spill), "{formula}");
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). The host can store these non-spilling
+    /// formulas in legacy form even when they were entered with Formula2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn plain_formula_keeps_the_extent_of_a_nonformula_cell() {
+        for formula in [
+            "=ROWS(FORMULATEXT(B1))",
+            "=COLUMNS(FORMULATEXT(INDEX(B1:B3,1)))",
+            "=ROWS(FORMULATEXT(OFFSET(B1,0,0)))",
+        ] {
+            let result = evaluated(formula, CalcValue::number(10.0));
+            assert_eq!(result.unwrap(), CalcValue::number(1.0), "{formula}");
         }
     }
 
