@@ -1313,6 +1313,45 @@ fn key_tip(page: &Page, keys: &[&str]) {
     }
 }
 
+/// Native-only: exercises Format Cells, the consent dialog and Undo through the shell service.
+#[test]
+fn format_cells_confirms_a_destructive_merge_before_applying_any_format() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 3, "=6*7");
+    let area = select(&page, (2, 2), (2, 3));
+    let before = session.stamp().unwrap().model;
+    let ask = || {
+        assert!(page.press("Ctrl+1", Focus::Stage));
+        dialog::poll(session);
+        dialog::show(session, "alignment");
+        set(&page, "align.merge", Value::Flag(Some(true)));
+        set(&page, "align.horizontal", Value::Choice(Some("right".into())));
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(dialog::open(session), Some("merge-warning"));
+        assert_eq!(session.stamp().unwrap().model, before);
+        assert_eq!(page.shown(area.1), "42");
+        assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::General));
+    };
+    ask();
+    assert!(dialog::close(session));
+    page.settle();
+    assert!(geometry(&page).merges.is_empty());
+    ask();
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(geometry(&page).merges, vec![area]);
+    assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::Right));
+    assert_eq!(page.shown(area.1), "");
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(page.shown(area.1), "42");
+    assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::General));
+}
+
 /// Native-only: drives Home > Merge & Center through the Classic key tips and the workbook
 /// service (dc-971p.73), with the warning Excel gives before it discards values, Undo and a saved XLSX.
 #[test]

@@ -11227,6 +11227,32 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Format Cells asks before merging away a formula under a blank anchor",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C2]", true)),
+            Action::Click("[data-cell=C2]"),
+            Action::Into("formula-bar", "=6*7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='merge-warning'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Text("[data-cell=C2]", "42")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-cell=C2]")),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Text("[data-cell=C2]", "42")),
+            Action::Click("[data-cell=C2]"),
+        ],
+        checks: &[Check::Value("formula-bar", "=6*7")],
+    },
+    Case {
         name: "Classic Merge & Center draws B2:D3 as one cell, and Unmerge Cells draws its six cells again",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=D3]", true)),
@@ -14304,7 +14330,7 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
-    MERGE_DRAW: 1,
+    MERGE_DRAW: 2,
     NUMBER_WIDTH: 1,
     PRINT_PREVIEW: 1,
     CELL_ALIGNMENT: 1,
@@ -16493,7 +16519,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-merge-draw",
         start: MERGE_DRAW,
         end: STALE_DRAW,
-        core: 1,
+        core: 2,
         setup: &[],
     },
     CaseGroup {
