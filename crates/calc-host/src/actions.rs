@@ -2581,18 +2581,14 @@ pub(crate) fn prepare_sort_rows_moving(
         if from > to {
             continue;
         }
-        // The sort cannot move rows outside the data or hidden rows
-        // inside it.
-        let hidden = fixed_rows.range(from..=to).count();
-        if hidden == (to - from + 1) as usize {
-            continue;
-        }
+        // Hidden rows already stay in place. A partial expanded group
+        // can also include one visible record, provided the permutation
+        // below fixes it. Count all rows of a vertical merge as one record.
+        let mut visible = (from..=to).filter(|row| !fixed_rows.contains(row));
+        let Some(front) = visible.next() else { continue };
         if from != start || to != end {
-            // A partial group may touch just one record at the edge.
-            // Count a vertical merge as one record even when several of
-            // its rows are detail. Only a summary can stand alone when
-            // the group is collapsed.
-            let same_record = (from - first) / block_height == (to - first) / block_height;
+            let back = visible.next_back().unwrap_or(front);
+            let same_record = (front - first) / block_height == (back - first) / block_height;
             let summary_only = from == to && from == group.summary;
             if !same_record || (group.collapsed && !summary_only) {
                 return Err(unavailable("partial outline groups"));

@@ -3728,3 +3728,111 @@ fn page_setup_preview_edits_first_even_and_normal_headers_and_footers_in_one_ste
     page.settle();
     check(&print());
 }
+
+/// Native-only: uses Classic Add to Selection, merge commands and history.
+#[test]
+fn classic_merge_added_range_turns_from_the_anchor_after_entering_a_covered_corner() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    for (from, into, turn, target) in [
+        ((3, 5), "ArrowLeft", "ArrowUp", page.at(1, 2)),
+        ((4, 4), "ArrowUp", "ArrowLeft", page.at(2, 1)),
+    ] {
+        let previous = select(&page, from, from);
+        let before = session.stamp().unwrap().model;
+        assert!(page.press("Shift+F8", Focus::Stage));
+        assert!(page.press(into, Focus::Stage));
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.entry(), "=6*7");
+        assert!(page.press(turn, Focus::Stage));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![previous, Area(target, target)],
+        });
+        assert_eq!(session.active(), Some(target));
+        let back = if turn == "ArrowUp" { "ArrowDown" } else { "ArrowRight" };
+        assert!(page.press(back, Focus::Stage));
+        assert_eq!(session.active(), Some(merged.0));
+        assert!(page.press("Escape", Focus::Stage));
+        assert_eq!(session.stamp().unwrap().model, before);
+    }
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges, [merged]);
+}
+
+/// Native-only: uses Classic preview, workbook history and XLSX reopen.
+#[test]
+fn page_setup_preview_changes_both_manual_break_axes_and_preserves_them_under_fit() {
+    use dna_grid::printing::{cancel, set_print_breaks, set_scaling};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:D6".into()));
+    set(&page, "sheet.rows", Value::Text("$1:$1".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    assert!(set_print_breaks(session, "4", "3").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    let too_many = (2..=1028).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+    for (rows, cols) in [("1", "3"), ("4", "16385"), ("1048577", ""), ("4", "C"), (&too_many, "")] {
+        assert!(set_print_breaks(session, rows, cols).is_err());
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_print_breaks(session, "4, 4", "3").unwrap();
+    page.settle();
+    let changed = session.stamp().unwrap().model;
+    assert_eq!(changed.0, before.0 + 1);
+    let four = preview();
+    assert_eq!(four.plan.breaks.rows, [(4, true)]);
+    assert_eq!(four.plan.breaks.columns, [(3, true)]);
+    assert_eq!(four.plan.page_count(), 4);
+    assert_eq!(four.plan.pages[3].body, Area(page.at(4, 3), page.at(6, 4)));
+    assert_eq!(four.plan.pages[3].regions[0].area, Area(page.at(1, 3), page.at(1, 4)));
+    set_print_breaks(session, "4", "3; 3").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, changed);
+    set_scaling(session, "sheet").unwrap();
+    page.settle();
+    set_print_breaks(session, "5, 3", "3").unwrap();
+    page.settle();
+    let fitted = preview();
+    assert_eq!(fitted.plan.page_count(), 1);
+    assert_eq!(fitted.settings.row_breaks.iter().map(|b| b.id).collect::<Vec<_>>(), [2, 4]);
+    assert_eq!(fitted.settings.column_breaks, four.settings.column_breaks);
+    set_scaling(session, "none").unwrap();
+    page.settle();
+    let six = preview();
+    assert_eq!(six.plan.page_count(), 6);
+    assert_eq!(six.plan.breaks.rows, [(3, true), (5, true)]);
+    set_print_breaks(session, "", "").unwrap();
+    page.settle();
+    assert_eq!(preview().plan.page_count(), 1);
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().plan, six.plan);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(preview().plan.page_count(), 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Breaks.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(preview().plan, six.plan);
+    let reopened = open(&page, dna_kit::dialogs::page_setup::PRINT_TITLES);
+    assert_eq!(reopened.text("breaks.rows"), "3, 5");
+    assert_eq!(reopened.text("breaks.columns"), "3");
+    assert_eq!(reopened.text("sheet.rows"), "$1:$1");
+}

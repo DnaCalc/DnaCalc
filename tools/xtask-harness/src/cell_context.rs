@@ -948,6 +948,14 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
+/// Agreement on a rejected Formula2 assignment is useful evidence of entry
+/// rules, but supplies no worksheet result to count as a match (dc-mlhgn).
+fn refused_answer(answer: &Value) -> bool {
+    answer["value"]
+        .as_str()
+        .is_some_and(|v| v == "entry:refused" || v.starts_with("fault:"))
+}
+
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
@@ -1028,12 +1036,10 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             let ours = evaluate(excel, *locale, *clock)
                 .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
             let theirs = &excel["answer"];
-            if ours == *theirs {
+            let refused = refused_answer(&ours) || refused_answer(theirs);
+            if !refused && ours == *theirs {
                 entry[1] += 1;
             } else {
-                let refused = ours["value"]
-                    .as_str()
-                    .is_some_and(|v| v.starts_with("fault:"));
                 entry[if refused { 3 } else { 2 }] += 1;
                 differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
             }
@@ -1084,6 +1090,23 @@ mod tests {
             address("'My Sheet'!C3"),
             Some(("My Sheet".to_owned(), (3, 3)))
         );
+    }
+
+    #[test]
+    fn refused_entry_is_distinct_from_a_calculated_worksheet_error() {
+        let answer = |formula: &str| {
+            let case = json!({
+                "sheets": [{"name": "S", "cells": {}}],
+                "at": "S!C4", "formula": formula
+            });
+            evaluate(&case, None, None).unwrap()
+        };
+        let refused = answer("=ROW(7)");
+        assert_eq!(refused["value"], "entry:refused");
+        assert!(refused_answer(&refused));
+        let error = answer("=FORMULATEXT(B3)");
+        assert_eq!(error["value"], "error:NA");
+        assert!(!refused_answer(&error));
     }
 
     #[test]

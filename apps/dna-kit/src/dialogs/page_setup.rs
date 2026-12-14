@@ -554,6 +554,24 @@ pub fn fit_pages(text: &str) -> Result<Option<u16>, String> {
     }
 }
 
+/// Page Setup and preview both list the one-based row or column after each break.
+pub fn manual_break_lines(text: &str, rows: bool) -> Result<Vec<u32>, String> {
+    let limit = if rows { 1_048_576 } else { 16_384 };
+    let mut lines = Vec::new();
+    for entry in text.split([',', ';', ' ']).filter(|s| !s.is_empty()) {
+        let Some(line) = entry.parse::<u32>().ok().filter(|n| (2..=limit).contains(n)) else {
+            return Err(format!("Enter page break numbers from 2 to {limit}, separated by commas."));
+        };
+        lines.push(line);
+    }
+    lines.sort_unstable();
+    lines.dedup();
+    if lines.len() > 1026 {
+        return Err("Use at most 1026 manual page breaks per axis.".into());
+    }
+    Ok(lines)
+}
+
 /// Parse inches in the order used by the print plan.
 pub fn print_margins([left, right, top, bottom, header, footer]: [&str; 6]) -> Result<PageMargins, String> {
     let parse = |text: &str| {
@@ -626,21 +644,12 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
             .collect();
         change.print_titles = Some(titles.join(","));
     }
-    for (id, limit, slot) in [
-        ("breaks.rows", 1_048_576, &mut change.row_breaks),
-        ("breaks.columns", 16_384, &mut change.column_breaks),
+    for (id, rows, slot) in [
+        ("breaks.rows", true, &mut change.row_breaks),
+        ("breaks.columns", false, &mut change.column_breaks),
     ] {
         if state.changed(id) {
-            let mut lines = Vec::new();
-            for entry in state.text(id).split([',', ';', ' ']).filter(|s| !s.is_empty()) {
-                let Some(line) = entry.parse::<u32>().ok().filter(|n| (2..=limit).contains(n)) else {
-                    return Err(format!("Enter page break numbers from 2 to {limit}, separated by commas."));
-                };
-                lines.push(line);
-            }
-            lines.sort_unstable();
-            lines.dedup();
-            *slot = Some(lines);
+            *slot = Some(manual_break_lines(state.text(id), rows)?);
         }
     }
     change.gridlines = flag("sheet.gridlines");

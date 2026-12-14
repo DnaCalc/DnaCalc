@@ -569,6 +569,34 @@ mod arrays {
         assert_eq!(book.dynamic("={1,2}%"), numbers(&[&[0.01, 0.02]]));
     }
 
+    /// Touchstone 16.0.20625, dc-mlhgn. A single range stays whole.
+    /// Computed arrays and arrays of references each supply one argument
+    /// per position, including the errors returned by OFFSET.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn getpivotdata_lifts_the_data_field_and_pivot_table() {
+        let mut book = data();
+        assert_eq!(
+            book.dynamic(r#"=GETPIVOTDATA({"Sales",#NUM!},{#DIV/0!;1})"#),
+            rows(&[&[e(W::Div0), e(W::Num)], &[e(W::Ref), e(W::Num)]])
+        );
+        assert_eq!(book.dynamic("=GETPIVOTDATA(1/0,A1:A2)"), e(W::Div0));
+        assert_eq!(
+            book.dynamic("=GETPIVOTDATA(OFFSET(A1,{-1;0},0),1/0)"),
+            rows(&[&[e(W::Ref)], &[e(W::Div0)]])
+        );
+        assert_eq!(
+            book.dynamic("=GETPIVOTDATA(1/0,OFFSET(A1,{0;1},0))"),
+            rows(&[&[e(W::Div0)], &[e(W::Div0)]])
+        );
+        // A field name takes a value. Reference elements there give
+        // #VALUE!, while an out-of-sheet OFFSET keeps its own #REF!.
+        assert_eq!(
+            book.dynamic(r#"=GETPIVOTDATA("Sum",A2,OFFSET(A1,{-1;0},0),1)"#),
+            rows(&[&[e(W::Ref)], &[e(W::Value)]])
+        );
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn functions_of_single_values_lift() {
