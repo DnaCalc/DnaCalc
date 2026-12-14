@@ -527,6 +527,7 @@ fn spill_blocked_over_itself(
         return Ok(false);
     }
     let (rows, cols) = (area.row_count(), area.column_count());
+    let host = ReaderHost { shared: reader };
     for r in 0..rows {
         for c in 0..cols {
             let (Some(row), Some(column)) = (at.row().checked_add(r), at.column().checked_add(c))
@@ -539,6 +540,11 @@ fn spill_blocked_over_itself(
             let Ok(cell) = CellKey::new(at.sheet(), row, column) else {
                 return Ok(true);
             };
+            // A blocker can itself read the anchor. Asking for its
+            // value first would make placement circular (dc-mlhgn).
+            if host.formula_blocks_spill(cell) {
+                return Ok(true);
+            }
             let value = reader.value_of(&ReferenceLike::cell(cell))?;
             if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
                 return Ok(true);

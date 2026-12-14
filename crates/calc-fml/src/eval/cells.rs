@@ -326,6 +326,32 @@ pub(super) struct ReaderHost<'a, 'r> {
 }
 
 impl ReaderHost<'_, '_> {
+    fn record_formula_kind(&self, cell: CellKey) {
+        self.fact(
+            crate::FactSubject::Cell(cell),
+            crate::ReadPurpose::FormulaKind,
+            crate::ObservableFacets::FormulaKind,
+            crate::FactInvalidation::OnChange,
+        );
+    }
+
+    /// An authored formula blocks a spill independently of its result.
+    /// Otherwise the caller reads the cell, so only a blocker needs a
+    /// separate formula-kind dependency.
+    pub(super) fn formula_blocks_spill(&self, cell: CellKey) -> bool {
+        let formula = self
+            .shared
+            .host
+            .borrow_mut()
+            .as_deref_mut()
+            .and_then(|host| host.is_formula(cell));
+        if formula != Some(true) {
+            return false;
+        }
+        self.record_formula_kind(cell);
+        true
+    }
+
     fn fact(
         &self,
         subject: crate::FactSubject,
@@ -413,12 +439,7 @@ impl HostFacts for ReaderHost<'_, '_> {
     }
 
     fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
-        self.fact(
-            crate::FactSubject::Cell(cell),
-            crate::ReadPurpose::FormulaKind,
-            crate::ObservableFacets::FormulaKind,
-            crate::FactInvalidation::OnChange,
-        );
+        self.record_formula_kind(cell);
         self.shared
             .host
             .borrow_mut()

@@ -835,6 +835,42 @@ fn dc_mlhgn__whole_columns_are_built_and_placed() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). A formula occupying a spill
+/// cell blocks B2 even when that formula itself needs B2's value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_formula_reading_the_anchor_blocks_its_spill() {
+    for formula in ["=INDEX(B1:B4,0)", "=OFFSET(B1,0,0,4)", "=B1:B4"] {
+        for blocker in [3, 5] {
+            let mut session = HostSession::open(
+                Arc::new(MemorySource::new(calc_host::blank_package())),
+                &OpenPolicy::default(),
+                HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+            )
+            .unwrap();
+            let sheet = session.host().sheets()[0].id();
+            let at = |row| CellKey::new(sheet, row, 2).unwrap();
+            for (row, text) in [(1, "12"), (blocker, "=IFERROR(B2,-11)"), (2, formula)] {
+                let entered = session.dispatch(SkinIntent::EnterCell { at: at(row), text: text.to_owned() });
+                assert!(entered.accepted(), "{formula}");
+            }
+            let check = |session: &HostSession| {
+                let page = project(session.host(), &ProjectionRequest { cells: vec![at(2)] }).unwrap();
+                let result = page.cells()[0].value();
+                assert!(
+                    matches!(result, ProjectedValue::Calculated { value, calculation }
+                        if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
+                            && !calculation.held_by_circular_rule()),
+                    "{formula} with B{blocker}: {result:?}"
+                );
+            };
+            check(&session);
+            assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+            check(&session);
+        }
+    }
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). In a range that includes
 /// the new spill's anchor the anchor is numeric zero. Children are
 /// empty, and a source preceding the anchor keeps its value.
