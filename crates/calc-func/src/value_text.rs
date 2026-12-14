@@ -647,6 +647,33 @@ pub(crate) fn spaced_date(
         .or_else(|| body.strip_prefix(['-', '/']))
         .unwrap_or(body)
         .trim_start_matches(' ');
+    // Excel 20625 (dc-3k5n). With the month first, a space and a
+    // number complete the date. " Jan 16:12" shifts the remaining
+    // fields just as " 16 Jan:12" does. " Jan 16 12:00" is invalid.
+    if !comma
+        && let Some((word, rest)) = body.split_once(' ')
+        && month_named(&word.to_ascii_lowercase()).is_some()
+    {
+        let rest = rest.trim_start_matches(' ');
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let tail = &rest[digits..];
+        let time = tail.trim_start_matches(' ');
+        let marker = time.split([' ', ':', '.', '-', '/']).next()?;
+        if digits == 0
+            || !(time.starts_with(':') || (tail.starts_with(' ') && meridiem(marker).is_some()))
+        {
+            return None;
+        }
+        let context = ReadContext {
+            profile: environment.profile.as_ref()?,
+            date_system: environment.date_system,
+            now: environment.now,
+        };
+        let prefix = &body[..body.len() - tail.len()];
+        return spaced_time(time, text.ends_with(' '), environment.date_system, |_| {
+            date_of(&tokens(prefix)?, &context)
+        });
+    }
     let digits = body.bytes().take_while(u8::is_ascii_digit).count();
     if !(1..=2).contains(&digits) {
         return None;
@@ -682,6 +709,19 @@ pub(crate) fn spaced_date(
     {
         return None;
     }
+    spaced_time(tail, text.ends_with(' '), environment.date_system, |field| {
+        serial_1900(shifted_year(field, environment.now)?, month, day)
+    })
+}
+
+/// With the day first the clock can supply a year. A month followed
+/// by a number already fixes the date before the clock begins.
+fn spaced_time(
+    tail: &str,
+    trailing_blank: bool,
+    system: DateSystem,
+    date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
+) -> Option<Result<f64, Unread>> {
     // As in tokens(), absorb spaces on either side of colons and
     // fractional points before deciding whether a field follows.
     let joined = tail.split(':').map(|s| s.trim_matches(' ')).collect::<Vec<_>>().join(":");
@@ -690,7 +730,7 @@ pub(crate) fn spaced_date(
     if tail.contains("::") {
         return Some(Err(Unread::Rejected));
     }
-    let tail = if text.ends_with(' ') {
+    let tail = if trailing_blank {
         tail.strip_suffix(',').unwrap_or(tail).trim_end_matches(' ')
     } else {
         tail
@@ -712,13 +752,16 @@ pub(crate) fn spaced_date(
             return Some(Err(Unread::Rejected));
         }
     }
-    if tail != ":" && !time.contains(':') && !time.split(' ').any(|word| meridiem(word).is_some()) {
+    if tail != ":"
+        && !time.contains(':')
+        && !time.split([' ', '-', '/']).any(|word| meridiem(word).is_some())
+    {
         return None;
     }
-    if environment.date_system != DateSystem::System1900 {
+    if system != DateSystem::System1900 {
         return Some(Err(Unread::NotModelled));
     }
-    Some(shifted_spaced_date(time, day, month, environment.now))
+    Some(shifted_spaced_date(time, date))
 }
 
 fn meridiem(part: &str) -> Option<i64> {
@@ -802,7 +845,10 @@ fn check_time_fields(hours: i64, minutes: f64, seconds: f64) -> Result<(), Unrea
 /// 3 Jan 2012 less 10000 minutes, " 3 jan 12:00:30" 3 Jan 2012 0:30 less 10000 seconds). Without a
 /// year the date is in this year. With a marker in the minutes the hours must be below 24
 /// (" 16 Apr 1:23 pm" reads, " 16 Apr 1:24 pm" is #VALUE!).
-fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Result<f64, Unread> {
+fn shifted_spaced_date(
+    tail: &str,
+    date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
+) -> Result<f64, Unread> {
     // After the month a hyphen or a slash before a digit or a space separates as a space does
     // (" 3 jan 12:00-5" reads as " 3 jan 12:00 5"), spaces count once (" 3 jan  12:00.5"), and an
     // empty fraction is none (" 3 jan 12:00." reads as " 3 jan 12:00").
@@ -829,6 +875,35 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
             })
             .collect()
     };
+    let mut parts = parts.as_slice();
+    let fields = parts.iter().flat_map(|p| p.split([':', '.'])).filter(|s| !s.is_empty()).count();
+    // The leading blank, day and month occupy the first three fields.
+    if 3 + fields > DATE_FIELDS {
+        return Err(Unread::Rejected);
+    }
+    // Excel 20625 (dc-3k5n). A marker before the colon fills the
+    // hour slot. "pm:14" leaves seconds empty, "pm:14.4" supplies
+    // four whole seconds, as in the other shifted fractions.
+    if let Some((first, after)) = parts.split_first()
+        && let Some((marker, rest)) = first.split_once(':')
+        && let Some(hours) = meridiem(marker)
+    {
+        let mut following = after.iter().map(|field| extra_time_field(field));
+        let next = following.next().transpose()?;
+        for field in following {
+            field?;
+        }
+        let (minutes, seconds) = match rest.split_once('.') {
+            Some((minutes, digits)) if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) => {
+                let fraction = milliseconds(next.unwrap_or(0), digits.len()).ok_or(Unread::Rejected)?;
+                (minutes, whole_seconds(digits) + fraction)
+            }
+            _ => (rest, next.unwrap_or(-10_000) as f64),
+        };
+        let minutes = extra_time_field(minutes)?;
+        check_time_fields(hours, minutes as f64, seconds)?;
+        return Ok(shifted_serial(date((0, 0))?, hours, minutes, seconds));
+    }
     // A time part holding anything but digits, colons, dots, hyphens and slashes is #VALUE!
     // (" 3 jan 12:00pm", " 3 jan 12:00;5", " 3 jan 12:00,5", " 3 jan 12:00 5x").
     if parts.iter().any(|part| {
@@ -842,12 +917,6 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     // " 3 jan 12:00:30 5" 3 Jan 2012 0:30:05); after a fraction it is that many of the fraction's
     // last digit's units (" 3 jan 12:00.5 7" is 5.7 seconds past midnight, " 3 jan 12:00.25 5"
     // 25.05). Further fields still have to be valid time fields.
-    let mut parts = parts.as_slice();
-    let fields = parts.iter().flat_map(|p| p.split([':', '.'])).filter(|s| !s.is_empty()).count();
-    // The leading blank, day and month occupy the first three fields.
-    if 3 + fields > DATE_FIELDS {
-        return Err(Unread::Rejected);
-    }
     let mut after_marker = None;
     if let Some(at) = parts.iter().position(|p| meridiem(p).is_some()) {
         if let Some((first, rest)) = parts[at + 1..].split_first() {
@@ -875,7 +944,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
             }
         };
         if time.contains('.') {
-            return shifted_fraction(time, follow, day, month, now);
+            return shifted_fraction(time, follow, date);
         }
         if let Some(number) = follow {
             if !time.contains(':') {
@@ -891,10 +960,8 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 _ => return Err(Unread::Rejected),
             };
             check_time_fields(hours, minutes as f64, seconds as f64)?;
-            let year = shifted_year(fields[0], now)?;
-            let date = serial_1900(year, month, day)?;
-            let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
-            return Ok(total as f64 / 86_400.0);
+            let date = date(fields[0])?;
+            return Ok(shifted_serial(date, hours, minutes, seconds as f64));
         }
     }
     let (fields, marked) = match parts {
@@ -925,10 +992,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     if fields.len() > 3 || fields.iter().skip(1).any(|&(n, len)| !time_field(n, len)) {
         return Err(Unread::Rejected);
     }
-    let year = match fields.first() {
-        None => clock_year(now)?,
-        Some(&field) => shifted_year(field, now)?,
-    };
+    let date = date(fields.first().copied().unwrap_or((0, 0)))?;
     let mut slots: Vec<i64> = fields.iter().skip(1).map(|&(value, _)| value).collect();
     slots.extend(marked);
     if let Some(value) = after_marker {
@@ -940,9 +1004,15 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     }
     slots.resize(3, 0);
     check_time_fields(slots[0], slots[1] as f64, slots[2] as f64)?;
-    let date = serial_1900(year, month, day)?;
-    let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
-    Ok(seconds as f64 / 86_400.0)
+    Ok(shifted_serial(date, slots[0], slots[1], slots[2] as f64))
+}
+
+// As for a fractional clock, Excel stores the time before adding
+// the day. " Sep 1900:" subtracts 10000 hours from a small serial,
+// exposing the rounding of that division (Excel 20625, dc-3k5n).
+fn shifted_serial(date: i64, hours: i64, minutes: i64, seconds: f64) -> f64 {
+    let time = ((hours * 3_600 + minutes * 60) as f64 + seconds) / 86_400.0;
+    crate::ported::excel_numeric::excel_x87_add(date as f64, time)
 }
 
 fn extra_time_field(text: &str) -> Result<i64, Unread> {
@@ -967,9 +1037,7 @@ fn extra_time_field(text: &str) -> Result<i64, Unread> {
 fn shifted_fraction(
     time: &str,
     follow: Option<i64>,
-    day: i64,
-    month: i64,
-    now: Option<f64>,
+    date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
 ) -> Result<f64, Unread> {
     let (clock, digits) = time.split_once('.').ok_or(Unread::NotModelled)?;
     let (digits, after_colon) = match digits.split_once(':') {
@@ -1007,8 +1075,7 @@ fn shifted_fraction(
         let whole = (hours * 3_600 + minutes * 60) as f64 + (seconds + fraction);
         whole / 86_400.0
     };
-    let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
-    let date = serial_1900(year, month, day)?;
+    let date = date((value(fields[0]), fields[0].len()))?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
     Ok(crate::ported::excel_numeric::excel_x87_add(date as f64, time))
