@@ -144,8 +144,8 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
 /// what those binary64 stores dropped is accumulated as the exact sum of the terms less the stored
 /// difference (`exact_sum`, matching [`excel_exp_running_over`], dc-og4eb and dc-7me49), and the
 /// exponential is the public EXP of the last stored difference times the stored EXP of what was
-/// dropped. BINOM.DIST's normalizer, NEGBINOM.DIST's mass and beta density above 1 (`BETAINV` cb3
-/// $[662]).
+/// dropped. BINOM.DIST's normalizer, NEGBINOM.DIST's mass and beta density on both sides of
+/// shape 1 (`BETAINV` cb3 $[662], dc-defbz).
 ///
 /// The correction is EXP's chain, not the stored `1 + dropped` (dc-je54t, Excel 16.0.20625 through
 /// Touchstone, lane cbn1 with a Gemini 4 Carbon round): the two differ only where `1 + dropped` in
@@ -693,25 +693,6 @@ fn stirling_step<F: Fpu>(n: f64) -> f64 {
     F::store(&F::sub(&load(log1p_times::<F>(&half, u)), &one, CW), CW)
 }
 
-/// Whether `x` and `np` are in the deviance's series range: `|x - np| < 0.2 (x + np)` in the
-/// registers, so that the double 0.2, a little above a fifth, keeps `x/np = 3/2` inside. Of the
-/// 125 misses of 2,431 interior masses at `n` to 12 and `p = m/N`, 97 sat on that edge.
-pub(crate) fn excel_deviance_in_series(x: f64, np: f64) -> bool {
-    in_series::<Native>(x, np)
-}
-
-fn in_series<F: Fpu>(x: f64, np: f64) -> bool {
-    let (fx, fnp) = (load(x), load(np));
-    let d = F::sub(&fx, &fnp, CW);
-    let d = if d.0[9] & 0x80 != 0 {
-        ext_chs(&d, CW)
-    } else {
-        d
-    };
-    let gap = F::sub(&F::mul(&load(0.2), &F::add(&fx, &fnp, CW), CW), &d, CW);
-    gap.0[9] & 0x80 == 0 && gap.0[..8].iter().any(|&byte| byte != 0)
-}
-
 /// The upper tail's continued fraction as Moshier's Cephes writes igamc, in the 64-bit registers,
 /// the answer stored once: `Q(a, x) = r` times this, with `r = x^a exp(-x) / Gamma(a)`.
 pub(crate) fn excel_gamma_fraction(a: f64, x: f64) -> f64 {
@@ -753,7 +734,9 @@ fn gamma_fraction<F: Fpu>(a: f64, x: f64) -> f64 {
     }
 }
 
-/// The deviance `x ln(x/np) + np - x` inside its series range. With `d = x - np` and `x + np` stored
+/// The deviance `x ln(x/np) + np - x` inside its series range. Returns `None` for an
+/// overflowing denominator or a quotient outside [-0.2, 0.2].
+/// With `d = x - np` and `x + np` stored
 /// and `V` their stored quotient, `S` is the stored sum of `V` and the tail `v^3/3 + v^5/5 + ...` of
 /// `atanh v`, so that `ln(x/np) = 2 S`. The answer is the stored sum of the stored
 /// `(np - x) + st(2 x S) - st(2 x V)`, then `d`, then the stored `d V`.
@@ -767,16 +750,26 @@ fn gamma_fraction<F: Fpu>(a: f64, x: f64) -> f64 {
 /// `v`, `v^2`, each term and the tail are each stored (the term recurrence of `atanh_tail`), BINOM.DIST's bank 70,231 to 70,271 of 70,349.
 /// The sum of the stored parts then stays in the registers up to the last addition, 70,320:
 /// a store before `d` is 70,271 again, and each product left in the registers loses thousands.
-pub(crate) fn excel_deviance_series(x: f64, np: f64) -> f64 {
+pub(crate) fn excel_deviance_series(x: f64, np: f64) -> Option<f64> {
     deviance_series::<Native>(x, np)
 }
 
-fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
+fn deviance_series<F: Fpu>(x: f64, np: f64) -> Option<f64> {
     let (fx, fnp) = (load(x), load(np));
+    let sum = F::store(&F::add(&fx, &fnp, CW), CW);
+    if !sum.is_finite() {
+        return None;
+    }
     let d = F::store(&F::sub(&fx, &fnp, CW), CW);
-    let v = F::div(&load(d), &load(F::store(&F::add(&fx, &fnp, CW), CW)), CW);
-    let tail = atanh_tail::<F>(&v);
-    let quotient = load(F::store(&v, CW));
+    let v = F::store(&F::div(&load(d), &load(sum), CW), CW);
+    // dc-wt455: test the same stored argument that enters the atanh series.
+    // At count/mean near 2/3 or 3/2, |v| can round to 0.2 from above.
+    // Cross-multiplying by the sum changes which side of the tie is taken.
+    if !(-0.2..=0.2).contains(&v) {
+        return None;
+    }
+    let quotient = load(v);
+    let tail = atanh_tail::<F>(&quotient);
     let sum = load(F::store(&F::add(&quotient, &tail, CW), CW));
     let twice_x = load(2.0 * x);
     let gap = load(F::store(&F::sub(&fnp, &fx, CW), CW));
@@ -788,7 +781,7 @@ fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
     );
     let near = F::add(&near, &load(d), CW);
     let product = F::store(&F::mul(&load(d), &quotient, CW), CW);
-    F::store(&F::add(&near, &load(product), CW), CW)
+    Some(F::store(&F::add(&near, &load(product), CW), CW))
 }
 
 /// `constant * log2 x` by `FYL2X`, with the logarithm's special values.
@@ -1243,7 +1236,7 @@ mod tests {
             exp_with::<Soft>(1.25, CW)
         );
         let exact = 4.0 * (4.0_f64 / 3.0).ln() + 3.0 - 4.0;
-        assert!((deviance_series::<Soft>(4.0, 3.0) - exact).abs() < 1e-15);
+        assert!((deviance_series::<Soft>(4.0, 3.0).unwrap() - exact).abs() < 1e-15);
         assert_eq!(
             beta_fraction::<SoftTwin>(333.0, 668.0, 0.02, 0.98, 1.0).to_bits(),
             excel_beta_fraction(333.0, 668.0, 0.02, 0.98, 1.0).to_bits()

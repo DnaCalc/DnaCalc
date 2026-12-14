@@ -35,10 +35,10 @@
 //!   `1 + u` (`excel_log1p_times`), all 11,901 rows of the bank.
 
 use crate::ported::excel_numeric::{
-    excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times,
-    excel_sqrt_staged, excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul,
-    excel_x87_sub, gammaln_excel,
+    excel_deviance_series, excel_exp, excel_exp_compensated, excel_exp_running,
+    excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times, excel_sqrt_staged,
+    excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
+    gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -86,12 +86,12 @@ pub(crate) fn stirling_error(n: f64) -> f64 {
     excel_stirling_recurrence(n, steps)
 }
 
-/// Loader's deviance `x ln(x/np) + np - x`. Measured on POISSON.DIST: the series range is
-/// `|x - np| < 0.2 (x + np)`, that is `x/np` inside `(2/3, 3/2)`, where Loader has 0.1. Outside it
+/// Loader's deviance `x ln(x/np) + np - x`. Excel uses the series when the stored
+/// `(x - np)/(x + np)` has magnitude at most 0.2 (dc-wt455). Outside it
 /// the quotient, its logarithm, the product and `np - x` are each stored and then summed.
 pub(crate) fn deviance(x: f64, np: f64) -> f64 {
-    if excel_deviance_in_series(x, np) {
-        return excel_deviance_series(x, np);
+    if let Some(value) = excel_deviance_series(x, np) {
+        return value;
     }
     excel_x87_add(
         excel_x87_mul(x, excel_log(excel_x87_div(x, np))),
@@ -99,27 +99,26 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
     )
 }
 
-/// Checked Loader deviance matching Excel 16.0 b20625 (dc-j9k.571, dc-j9k.572):
-/// inside the series range (`|x - np| < 0.2*(x + np)` in x87), `x + np` overflowing binary64
-/// turns the guarded division `d / (x + np)` into `#DIV/0!`; outside it, non-finite deviance
-/// returns `#NUM!`.
+/// Checked Loader deviance for the beta density. An overflowing denominator
+/// can give #DIV/0! even when the direct logarithm would be finite
+/// (Excel 16.0.20625, dc-j9k.571, dc-j9k.572).
 pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
-    // Excel 16.0.20625.20174 (pt9a, dc-hq2ec: 400 random BETA.DIST densities with both shapes in
-    // 1e306..DBL_MAX): a stored `x + np` that overflows takes the series, whatever the extended test
-    // says: #NUM! when `2x` overflows, #DIV/0! otherwise.
-    if excel_deviance_in_series(x, np) || !excel_x87_add(x, np).is_finite() {
+    if let Some(value) = excel_deviance_series(x, np) {
+        return if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(NUM)
+        };
+    }
+    // dc-hq2ec: check the stored denominator before taking the direct logarithm.
+    if !excel_x87_add(x, np).is_finite() {
         // Excel 16.0.20625 (fuzz dc-j9k.776, bisected to the ULP at x = 2^1023): the series' `2x`
         // overflowing is #NUM!, and it comes before the sum's #DIV/0!. At x = 0x7fdfffffffffffff,
         // where `2x` is finite, the sum's #DIV/0! stands.
         if !(2.0 * x).is_finite() {
             return Err(NUM);
         }
-        let sum = excel_x87_add(x, np);
-        if !sum.is_finite() {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        let value = excel_deviance_series(x, np);
-        return if value.is_finite() { Ok(value) } else { Err(NUM) };
+        return Err(WorksheetErrorCode::Div0);
     }
     // dc-fwg2f: with both beta shapes just above 1 the stored expected
     // count n*p can be subnormal even for a normal p. The division reads
@@ -222,21 +221,10 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
                 excel_log1p_times(excel_x87_sub(b, 1.0), -x),
             )
         };
-        let two_sum = |u: f64, v: f64| -> (f64, f64) {
-            let s = excel_x87_add(u, v);
-            let b_part = excel_x87_sub(s, u);
-            let e = excel_x87_add(
-                excel_x87_sub(u, excel_x87_sub(s, b_part)),
-                excel_x87_sub(v, b_part),
-            );
-            (s, e)
-        };
-        let (s1, d1) = two_sum(t1, log_y_term);
-        let (s2, d2) = two_sum(s1, -ln_beta);
-        return Ok(excel_x87_mul(
-            crate::ported::excel_numeric::excel_exp(s2),
-            excel_x87_add(1.0, excel_x87_add(d1, d2)),
-        ));
+        // dc-defbz. Store the sum of the log terms, then subtract ln_beta.
+        // Apply EXP to the combined rounding error. At 2^-53 + 2^-64
+        // the x87 addition of 1 rounds twice to 1, while EXP gives 1 + 2^-52.
+        return Ok(excel_exp_running(t1, &[-log_y_term, ln_beta]));
     }
     let k = excel_x87_sub(a, 1.0);
     let sum = excel_x87_add(a, b);

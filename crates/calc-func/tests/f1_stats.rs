@@ -10,6 +10,148 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-wt455. The stored deviance
+/// argument reaches -0.2 on the middle of three adjacent coordinates.
+/// The last density has |v| one ulp above 0.2 even though multiplying
+/// the stored sum by 0.2 gives exactly the magnitude of the difference.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_deviance_uses_the_stored_series_argument() {
+    let density = |x, alpha, beta| call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]);
+    let a = 5.0_f64.next_up();
+    let beta = 5.0_f64.next_down();
+    let x = 0.75_f64.next_up();
+    exact(density(x, a, beta), f64::from_bits(0x3fe8_eac0_0000_0002));
+    exact(
+        density(x.next_up(), a, beta),
+        f64::from_bits(0x3fe8_eabf_ffff_fff9),
+    );
+    exact(
+        density(x.next_up().next_up(), a, beta),
+        f64::from_bits(0x3fe8_eabf_ffff_fff2),
+    );
+    exact(
+        density(0.46875_f64.next_down(), 6.0_f64.next_down(), 12.0),
+        f64::from_bits(0x3ff9_93a9_9083_bab8),
+    );
+}
+
+/// dc-wt455. Here twice the count overflows. Only the series needs
+/// that product, so two adjacent coordinates expose the branch itself.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_deviance_series_boundary_exposes_the_overflow() {
+    let a = f64::from_bits(0x7fe0_0000_0000_0003);
+    let beta = f64::from_bits(0x7fa0_0000_0000_0000);
+    let x = f64::from_bits(0x3fe4_1414_1414_1414);
+    let density = |x| call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]);
+    exact(density(x.next_down()), 0.0);
+    error(density(x), Num);
+}
+
+/// dc-wt455. At +0.2 the density changes the continued fraction and
+/// which of two adjacent coordinates gives the smaller inverse residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_deviance_boundary_reaches_both_inverses() {
+    let x = f64::from_bits(0x3fce_50d7_8ea0_a0dc);
+    let a = f64::from_bits(0x405a_e3b7_be6d_8d12);
+    let beta = f64::from_bits(0x4068_4c43_33b3_549c);
+    let p = f64::from_bits(0x3ebd_4cee_1ed8_e693);
+    exact(
+        call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]),
+        f64::from_bits(0x3f37_b4af_f897_f173),
+    );
+    exact(call("BETA.DIST", vec![n(x), n(a), n(beta), b(true)]), p);
+    exact(call("BETADIST", vec![n(x), n(a), n(beta)]), p);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(beta)]), x);
+    }
+}
+
+/// dc-wt455. A fractional gamma shape exercises the same series
+/// boundary with just one deviance in the Poisson mass.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_density_deviance_uses_the_stored_series_argument() {
+    for name in ["GAMMA.DIST", "GAMMADIST"] {
+        let x = f64::from_bits(0x402d_d673_c45a_6fe2);
+        let a = f64::from_bits(0x4036_60d6_d343_d3ea);
+        exact(
+            call(name, vec![n(x), n(a), n(1.0), b(false)]),
+            f64::from_bits(0x3f99_b043_580e_ea81),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-defbz. A positive correction
+/// of 2^-53 + 2^-64 distinguishes EXP from adding one. The next density
+/// has a negative correction, with both shapes below one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_exponentiates_the_dropped_terms_below_one() {
+    let density = |x, a, beta| call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]);
+    let x = f64::from_bits(0x3fea_dc1b_f2c9_0d3a);
+    let a = 1.00048828125;
+    let beta = 0.0625;
+    exact(
+        density(x.next_down(), a, beta),
+        f64::from_bits(0x3fd6_3625_c9b3_758c),
+    );
+    exact(density(x, a, beta), f64::from_bits(0x3fd6_3625_c9b3_7591));
+    exact(
+        density(x.next_up(), a, beta),
+        f64::from_bits(0x3fd6_3625_c9b3_7594),
+    );
+    exact(
+        density(
+            f64::from_bits(0x3fee_8681_aea0_df62),
+            0.9990234375,
+            f64::from_bits(0x3fd2_edb3_2292_d62f),
+        ),
+        f64::from_bits(0x4004_a85c_682e_bb08),
+    );
+    // Above 0.99 the first log term uses the reflected coordinate.
+    exact(
+        density(
+            f64::from_bits(0x3fef_fbe1_4013_3af1),
+            0.625,
+            f64::from_bits(0x3fe0_f660_7878_9aca),
+        ),
+        f64::from_bits(0x402b_8606_faba_7def),
+    );
+}
+
+/// dc-defbz. The density correction reaches the cumulative recurrence
+/// and changes which inverse coordinate is returned.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_correction_reaches_cumulative_and_inverse() {
+    let x = f64::from_bits(0x3fea_dc1b_f2c9_0d3a);
+    let a = 1.00048828125;
+    let beta = 0.0625;
+    let cumulative = f64::from_bits(0x3fbb_a36d_a1a4_0233);
+    exact(
+        call("BETA.DIST", vec![n(x), n(a), n(beta), b(true)]),
+        cumulative,
+    );
+    exact(call("BETADIST", vec![n(x), n(a), n(beta)]), cumulative);
+    // Reducing a shape above one also reaches the small-shape density.
+    let y = f64::from_bits(0x3fc7_4c8c_0c59_0bb8);
+    let c = f64::from_bits(0x400b_4bf7_fcd3_737f);
+    let d = 3.998046875;
+    let reduced = f64::from_bits(0x3fa8_dacc_72fc_6904);
+    exact(call("BETA.DIST", vec![n(y), n(c), n(d), b(true)]), reduced);
+    exact(call("BETADIST", vec![n(y), n(c), n(d)]), reduced);
+    let p = f64::from_bits(0x3fb5_fbf1_0442_418b);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(
+            call(name, vec![n(p), n(a), n(beta)]),
+            f64::from_bits(0x3fe8_65c7_8fc0_11e9),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-e702z. With b = 1/32 the
 /// exponential correction returns its argument, exposing the stored
 /// logarithm. The last pair distinguishes the ordinary atanh series.
