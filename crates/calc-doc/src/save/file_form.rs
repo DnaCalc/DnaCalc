@@ -72,6 +72,8 @@ struct Shape {
     group_cells: bool,
     /// It is an array constant.
     constant_array: bool,
+    /// A function can return an array of values without lifting an argument.
+    array_result: bool,
 }
 
 struct Walk<'n, 'd> {
@@ -573,6 +575,16 @@ impl Walk<'_, '_> {
                         .parse::<f64>()
                         .is_ok_and(|n| n != 0.0)
             });
+        // Excel 20625 (dc-mlhgn): INDEX(matrix, 1) returns a whole row
+        // from a value array, even under T. A range uses reference
+        // selection instead. Keep two nonzero selectors scalar.
+        if literal_index && count == 2
+            && (shapes[0].array_result
+                || (shapes[0].constant_array && self.rectangular_return(arguments[0])))
+        {
+            multi = true;
+            self.dynamic = true;
+        }
         let lookup_vector = rule == FileShapeRule::LookupRange
             && shapes.get(1).is_some_and(|shape| shape.multi)
             && !arguments
@@ -625,7 +637,8 @@ impl Walk<'_, '_> {
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
-        Ok(Shape { multi, group_cells, constant_array: false })
+        let array_result = base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
+        Ok(Shape { multi, group_cells, constant_array: false, array_result })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets

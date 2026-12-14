@@ -531,7 +531,7 @@ fn whole_seconds(digits: &str) -> f64 {
 enum Token {
     /// A run of date or time digits: its value and its length.
     Number(i64, usize),
-    /// A fractional point and its digits: prefix, prefix length and whole seconds.
+    /// A fractional point and its digits: nine-digit prefix, full width and whole seconds.
     Fraction(i64, usize, f64),
     /// A run of ASCII letters, lower-cased.
     Word(String),
@@ -565,7 +565,8 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
             let mut len = 0;
             for c in text[at..].chars().take_while(|&c| c.is_ascii_digit() || ethiopic_unit(c)) {
                 at += c.len_utf8();
-                if len == 9 {
+                len += 1;
+                if len > 9 {
                     // After a point keep the first nine digits for millisecond
                     // rounding (dc-sw4x8). Other fields reject longer runs.
                     if !fraction {
@@ -574,7 +575,6 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
                     continue;
                 }
                 value = value * 10 + (c as i64 - '0' as i64);
-                len += 1;
             }
             out.push(if fraction {
                 Token::Fraction(value, len, whole_seconds(&text[start..at]))
@@ -679,8 +679,10 @@ pub(crate) fn spaced_date(
     {
         return None;
     }
-    // As in tokens(), spaces adjoining a colon belong to it.
+    // As in tokens(), absorb spaces on either side of colons and
+    // fractional points before deciding whether a field follows.
     let joined = tail.split(':').map(|s| s.trim_matches(' ')).collect::<Vec<_>>().join(":");
+    let joined = joined.split('.').map(|s| s.trim_matches(' ')).collect::<Vec<_>>().join(".");
     let tail = joined.as_str();
     if tail.contains("::") {
         return Some(Err(Unread::Rejected));
@@ -693,14 +695,15 @@ pub(crate) fn spaced_date(
     let mut time = tail;
     if let Some(short) = tail.strip_suffix(['-', '/', ':', '.']) {
         time = short.trim_end_matches(' ');
-        // A second terminator, a second point, or a point/colon
-        // after a separate numeric field is invalid.
+        // A point can close the seconds field if that field has no
+        // point yet, even if an earlier field already has one.
         let follows = time.rsplit_once(' ').is_some_and(|(first, last)| {
             (first.contains(':') || first.split_whitespace().any(|s| meridiem(s).is_some()))
                 && !last.is_empty() && last.bytes().all(|c| c.is_ascii_digit())
         });
         if time.ends_with(['-', '/', ':', '.'])
-            || (tail.ends_with('.') && time.contains('.'))
+            || (tail.ends_with('.') && time.split(':').next_back().is_some_and(|s| s.contains('.')))
+            || (tail.ends_with(':') && time.matches('.').count() > 1)
             || (follows && tail.ends_with(['.', ':']))
         {
             return Some(Err(Unread::Rejected));
@@ -740,9 +743,7 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         if !time_field(*h, *hl) || !time_field(*s, *sl) {
             return Err(Unread::Rejected);
         }
-        check_time_fields(*h, *minutes, *s as f64)?;
-        let seconds = *s as f64 + milliseconds(*s, *places).ok_or(Unread::Rejected)?;
-        return Ok((((*h * 60) as f64 + minutes) * 60.0 + seconds) / 86_400.0);
+        return shifted_colon_time(*h, *minutes, *s, *places);
     }
     let (fields, seconds) = match fields {
         [fields @ .., Token::Fraction(_, _, seconds)] => (fields, Some(*seconds)),
@@ -767,6 +768,15 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
     };
     check_time_fields(hours, minutes as f64, seconds)?;
     Ok(((hours * 3600 + minutes * 60) as f64 + seconds) / 86_400.0)
+}
+
+/// Excel 20625 (dc-3k5n). In a shifted clock with a colon after the
+/// point, the digits between them are whole minutes. The seconds field
+/// also supplies the fraction, at the scale of the last decimal point.
+fn shifted_colon_time(hours: i64, minutes: f64, seconds: i64, places: usize) -> Result<f64, Unread> {
+    check_time_fields(hours, minutes, seconds as f64)?;
+    let seconds = seconds as f64 + milliseconds(seconds, places).ok_or(Unread::Rejected)?;
+    Ok((((hours * 60) as f64 + minutes) * 60.0 + seconds) / 86_400.0)
 }
 
 /// One time field may exceed its ordinary range. An AM/PM marker
@@ -800,11 +810,9 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
             if matches!(c, '-' | '/') && next.is_some_and(|n| n == ' ' || n.is_ascii_digit()) { ' ' } else { c }
         })
         .collect();
-    let bare = |part: &str| part.bytes().all(|b| b.is_ascii_digit() || b == b':');
     let parts: Vec<&str> = spaced
         .split(' ')
         .filter(|part| !part.is_empty())
-        .map(|part| part.strip_suffix('.').filter(|time| !time.is_empty() && bare(time)).unwrap_or(part))
         .collect();
     let numbers = |part: &str| -> Option<Vec<(i64, usize)>> {
         part.split(':')
@@ -825,7 +833,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     }) {
         return Err(Unread::Rejected);
     }
-    // The time, joined across spaces next to its dot, and a number after it (dc-3bdic, Excel
+    // The time and a number after it (dc-3bdic, Excel
     // 16.0.20625 through Touchstone, lane fxo3, 2026-12-12): the number takes the next place and
     // ends the time, so no place holds -10000 (" 3 jan 12:00 5" is 3 Jan 2012 0:05,
     // " 3 jan 12:00:30 5" 3 Jan 2012 0:30:05); after a fraction it is that many of the fraction's
@@ -853,17 +861,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     if marked && (parts.len() > 2 || parts.iter().any(|part| part.contains('.'))) {
         return Err(Unread::Rejected);
     }
-    if !marked && let Some((first, rest)) = parts.split_first() {
-        let mut time = String::from(*first);
-        let mut used = 0;
-        for part in rest {
-            if !(part.starts_with('.') || time.ends_with('.')) {
-                break;
-            }
-            time.push_str(part);
-            used += 1;
-        }
-        let after = &rest[used..];
+    if !marked && let Some((&time, after)) = parts.split_first() {
         let follow = match after.split_first() {
             None => None,
             Some((number, others)) => {
@@ -874,13 +872,13 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
             }
         };
         if time.contains('.') {
-            return shifted_fraction(&time, follow, day, month, now);
+            return shifted_fraction(time, follow, day, month, now);
         }
         if let Some(number) = follow {
             if !time.contains(':') {
                 return Err(Unread::Rejected);
             }
-            let fields = numbers(&time).ok_or(Unread::Rejected)?;
+            let fields = numbers(time).ok_or(Unread::Rejected)?;
             if fields.iter().skip(1).any(|&(n, len)| !time_field(n, len)) {
                 return Err(Unread::Rejected);
             }
@@ -958,7 +956,8 @@ fn extra_time_field(text: &str) -> Result<i64, Unread> {
 /// " 3 jan 12:00:30.25" 3 Jan 2012 0:30:25 and " 3 jan 12:00.123" 123 seconds past midnight,
 /// without a field holding -10000 and without a range check on the serial. A `follow` number adds
 /// that many units of the fraction's last digit. An empty first field is this year
-/// (" 3 jan :00.5"); another empty field, a fourth field, a second dot, a first field of three or
+/// (" 3 jan :00.5"). A colon after the point shifts the digits into minutes
+/// (see [`shifted_colon_time`]). Another empty field, a first field of three or
 /// more than four digits, an invalid time field, or an AM/PM marker after the fraction
 /// are #VALUE!, and so are two fields beyond their range (hours from 24, minutes or seconds from
 /// 60), as for a time ([`time_at`]).
@@ -970,6 +969,10 @@ fn shifted_fraction(
     now: Option<f64>,
 ) -> Result<f64, Unread> {
     let (clock, digits) = time.split_once('.').ok_or(Unread::NotModelled)?;
+    let (digits, after_colon) = match digits.split_once(':') {
+        Some((minutes, seconds)) => (minutes, Some(seconds)),
+        None => (digits, None),
+    };
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !clock.contains(':') {
         return Err(Unread::Rejected);
     }
@@ -978,22 +981,34 @@ fn shifted_fraction(
         return Err(Unread::Rejected);
     }
     let value = |f: &str| f.parse::<i64>().unwrap_or(0);
-    let (hours, minutes) = match fields.as_slice() {
-        [_, minutes] => (0, extra_time_field(minutes)?),
-        [_, hours, minutes] => (extra_time_field(hours)?, extra_time_field(minutes)?),
-        _ => return Err(Unread::Rejected),
+    let time = if let Some(last) = after_colon {
+        // " 16 Jan 01:02.30:4" is 16 Jan 2001 at 02:30:04.04.
+        // A second point changes the scale only. Further fields have
+        // already been checked and do not supply the fraction here.
+        let [_, hours] = fields.as_slice() else { return Err(Unread::Rejected) };
+        let (seconds, places) = match last.split_once('.') {
+            Some((s, f)) if !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()) => (s, f.len()),
+            Some(_) => return Err(Unread::Rejected),
+            None => (last, digits.len()),
+        };
+        shifted_colon_time(extra_time_field(hours)?, whole_seconds(digits), extra_time_field(seconds)?, places)?
+    } else {
+        let (hours, minutes) = match fields.as_slice() {
+            [_, minutes] => (0, extra_time_field(minutes)?),
+            [_, hours, minutes] => (extra_time_field(hours)?, extra_time_field(minutes)?),
+            _ => return Err(Unread::Rejected),
+        };
+        let seconds = whole_seconds(digits);
+        check_time_fields(hours, minutes as f64, seconds)?;
+        let fraction = milliseconds(follow.unwrap_or(0), digits.len()).ok_or(Unread::Rejected)?;
+        let whole = (hours * 3_600 + minutes * 60) as f64 + (seconds + fraction);
+        whole / 86_400.0
     };
-    let seconds = whole_seconds(digits);
-    check_time_fields(hours, minutes as f64, seconds)?;
     let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
     let date = serial_1900(year, month, day)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
-    // A following field uses the same millisecond rounding and
-    // nine-place prefix as a time fraction (Excel 20625, dc-3k5n).
-    let fraction = milliseconds(follow.unwrap_or(0), digits.len().min(9)).ok_or(Unread::Rejected)?;
-    let whole = (hours * 3_600 + minutes * 60) as f64 + (seconds + fraction);
-    Ok(date as f64 + whole / 86_400.0)
+    Ok(crate::ported::excel_numeric::excel_x87_add(date as f64, time))
 }
 
 /// The year a [`shifted_spaced_date`]'s first field names: two digits or one in 1930..=2029, four
@@ -1066,8 +1081,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
     at += 1;
     let mut minute = 0i64;
     let mut second = 0f64;
-    let mut separated_fraction = 0.0;
-    let mut fractioned = false;
+    let mut fraction = None;
     let mut colon = false;
     let mut extended = false;
     let mut named_field = matches!(tokens[from], Token::Word(_));
@@ -1100,9 +1114,8 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
                     extended |= len > 2;
                     second = s as f64;
                     at += 1;
-                    if let Some(Token::Fraction(f, len, _)) = tokens.get(at) {
-                        separated_fraction = milliseconds(*f, *len)?;
-                        fractioned = true;
+                    if let Some(Token::Fraction(f, len, whole)) = tokens.get(at) {
+                        fraction = Some((*f, *len, *whole));
                         at += 1;
                     }
                 }
@@ -1127,8 +1140,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
                         at += 1;
                     }
                 }
-                separated_fraction = milliseconds(*f, *len)?;
-                fractioned = true;
+                fraction = Some((*f, *len, *whole));
             }
         }
     }
@@ -1166,7 +1178,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
         let plain_hour = at == from + 1;
         let hour_minutes = colon && at == from + 3 && !extended;
         at += 2;
-        if !fractioned && (plain_hour || hour_minutes)
+        if fraction.is_none() && (plain_hour || hour_minutes)
             && let Some(Token::Fraction(f, len, whole)) = tokens.get(at)
         {
             // As with numeric minutes, a further colon field makes
@@ -1188,8 +1200,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
                 second = value as f64;
             }
             check_time_fields(hour, minute as f64, second).ok()?;
-            separated_fraction = milliseconds(*f, *len)?;
-            fractioned = true;
+            fraction = Some((*f, *len, *whole));
         } else if plain_hour && let [Token::Sep(':'), Token::Number(s, len), ..] = &tokens[at..] {
             if !time_field(*s, *len) {
                 return None;
@@ -1200,9 +1211,8 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             at += 2;
             // The marker supplies minutes. Seconds can still have
             // their own fraction before the date (dc-3k5n).
-            if let Some(Token::Fraction(f, len, _)) = tokens.get(at) {
-                separated_fraction = milliseconds(*f, *len)?;
-                fractioned = true;
+            if let Some(Token::Fraction(f, len, whole)) = tokens.get(at) {
+                fraction = Some((*f, *len, *whole));
                 at += 1;
             }
         } else {
@@ -1223,14 +1233,31 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
     if !colon && !marked {
         return None;
     }
+    // After a date, a point on a later field (including AM/PM)
+    // sets the scale of the first fraction's full value. Thus
+    // "2-Jan-2012 1:2.30:4.1" has 30 + 30/10 seconds (dc-3k5n).
+    let mut second_point = false;
+    let separated_fraction = match (fraction, tokens.get(at)) {
+        (Some((_, _, whole)), Some(Token::Fraction(_, places, _)))
+            if from > 0 && !matches!(tokens[at - 1], Token::Fraction(..)) =>
+        {
+            second_point = true;
+            at += 1;
+            scaled_milliseconds(whole, *places)?
+        }
+        (Some((digits, places, _)), _) => milliseconds(digits, places)?,
+        (None, _) => 0.0,
+    };
     // Excel 16.0.20625: one of `.`, `-`, `/` and `:` at the end, with blanks either side, closes
     // a time without a fraction ("12:30.", "1:2:3 .", "12:30 pm.", "12 am ." (dc-5q9br); "0 a  -",
     // "12:30-", "12:30 pm/", "12 am :", "12:30 - " (dc-12ieb, Touchstone 2026-12-12)); two of
     // them, another character ("12 am _", "12 am +") or a digit after ("12:30-1") are #VALUE!,
-    // and after a fraction so is the dot.
+    // and a point cannot follow a fraction in the same field.
     let rest = &tokens[at..];
-    if matches!(rest, [Token::Sep('-' | '/' | ':')])
-        || (!fractioned && matches!(rest, [Token::Sep('.')] | [Token::Sep(' '), Token::Sep('.')]))
+    let can_end_with_point = !matches!(tokens[at - 1], Token::Fraction(..));
+    if matches!(rest, [Token::Sep('-' | '/')])
+        || (!second_point && matches!(rest, [Token::Sep(':')]))
+        || (can_end_with_point && matches!(rest, [Token::Sep('.')] | [Token::Sep(' '), Token::Sep('.')]))
     {
         at = tokens.len();
     } else if from > 0 && !rest.is_empty() {
@@ -1282,11 +1309,15 @@ fn extra_fields(mut tokens: &[Token]) -> bool {
 
 /// A seconds fraction's digits rounded half up to milliseconds, in seconds.
 fn milliseconds(digits: i64, len: usize) -> Option<f64> {
-    // Excel 20625 stores the field as a signed short after rounding
-    // excess places and before padding missing ones. Visible with
-    // Ethiopic units: .፩ gives 492.1 seconds, .፩0 is out of range.
-    let divisor = 10_i64.pow(len.saturating_sub(3) as u32);
-    let field = ((digits + divisor / 2) / divisor) as i16;
+    scaled_milliseconds(digits as f64, len.min(9))
+}
+
+fn scaled_milliseconds(digits: f64, len: usize) -> Option<f64> {
+    // Excel 20625 rounds excess places, saturates to an unsigned
+    // word, then reads the low signed short before padding. A second
+    // point exposes the stores at 2^15, 2^16 and 2^32 (dc-3k5n).
+    let divisor = 10_f64.powi(len.saturating_sub(3) as i32);
+    let field = (digits / divisor).round() as u32 as i16;
     (field >= 0).then(|| f64::from(field) / 10_i64.pow(len.min(3) as u32) as f64)
 }
 

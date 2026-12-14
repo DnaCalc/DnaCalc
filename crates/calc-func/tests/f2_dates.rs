@@ -1967,6 +1967,69 @@ fn time_text_numeric_marker_before_a_date_or_another_field() {
     }
 }
 
+/// Excel 20625 (dc-3k5n). After a date, the last point gives
+/// the scale of the seconds read after the first point.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_before_time_with_two_fractional_points() {
+    let env = host();
+    for (input, bits) in [
+        ("1:2.3:4.", 0x3fa6_1062_4dd2_f1aa),
+        ("2-Jan-2012 1:2.3:4.25", 0x40e3_f9c1_60ff_9724),
+        ("2-Jan-2012 1:2.30:4.1", 0x40e3_f9c1_63d7_0a3d),
+        ("3 Apr 2012 1:02.30 pm.1", 0x40e4_0550_0629_b7f1),
+        ("3 Apr 2012 1:02:03.30 am.1", 0x40e4_0541_6147_ae14),
+        ("2-Jan-2012 1:02.32767:07.1", 0x40e3_f9ce_ba30_170f),
+        ("2-Jan-2012 1:02.65536:07.1", 0x40e3_f9d9_a67e_ac2f),
+        ("2-Jan-2012 1:02.1234567890:07.1", 0x40ea_f3e0_c56c_646e),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["1:2.3:4.25", "2-Jan-2012 1:02.32768:07.1", "2-Jan-2012 1:2.3:4.2:", "2-Jan-2012 1:2.3:4.2 pm"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the year into
+/// the first time field. A colon after the point puts the digits
+/// between them in minutes and the final field in seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fraction_before_seconds() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Jan 01:02.30:4", 0x40e2_0563_55b7_6505),
+        (" 16 Jan:01.1:4", 0x40e6_7ac1_5b70_7d01),
+        (" 9 Sep 01 : 02 . 30 : 4", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01 : 02. 30 : 4", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01 : 02. 30", 0x40e2_22e0_0e38_e38e),
+        (" 9 Sep 01:02.0005:105", 0x40e2_22e2_d111_556b),
+        (" 9 Sep 01:02.30:4 5", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01:02.30:4.5", 0x40e2_22e3_55c0_21fb),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "YEAR", vec![t(" 16 Jan 01:02.30:4")]), 2001.0);
+    for tail in ["01:02.30:0001", "01:02.30:10000", "01:02:30.3:4", "01:02.30:4:5", "01:02.30:4 pm"] {
+        error(c(&env, "ABS", vec![t(&format!(" 9 Sep {tail}"))]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n) stores the time fraction before adding the
+/// day through x87, including when a leading space shifted the fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fraction_rounds_at_the_serial_midpoint() {
+    let env = host();
+    for (input, bits) in [
+        (" 2 Dec 1905:6:6.40 23", 0x40a0_e682_5f29_ea6e),
+        (" 2 Dec 2066:0:2.12 23", 0x40ed_c500_0c89_909e),
+        (" 2 Dec 1905:6.21:27", 0x40a0_e687_a0d6_1592),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
 /// Excel 20625 (dc-3k5n) rounds a following field to milliseconds
 /// using the width of the fraction in a shifted time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

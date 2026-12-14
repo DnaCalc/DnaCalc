@@ -240,6 +240,28 @@ fn dc_1yqlq__array_constants_at_toolpak_arguments_are_dynamic() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). With only a row selector,
+/// INDEX of an expanded rectangle spills a row, including through T
+/// and ISFORMULA. Infer dynamic evaluation from the observed spills.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_of_an_array_can_return_a_row_with_a_literal_selector() {
+    for (entered, dynamic) in [
+        ("INDEX(EXPAND(A5,2,2,B1),1)", true),
+        ("INDEX(EXPAND(2,2,2,10),2)", true),
+        ("T(INDEX(EXPAND(A5,2,2,B1),1))", true),
+        ("ISFORMULA(INDEX(EXPAND(A5,2,2,B1),1))", true),
+        ("INDEX(SEQUENCE(2,3),2)", true),
+        ("INDEX({1,2;3,4},1)", true),
+        ("INDEX({1,2},1)", false),
+        ("INDEX({1;2},1)", false),
+        ("INDEX(EXPAND(A5,2,2,B1),1,1)", false),
+        ("INDEX(A1:A3,1)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
 /// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
 /// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as
