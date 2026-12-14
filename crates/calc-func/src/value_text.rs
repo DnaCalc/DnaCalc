@@ -1401,7 +1401,10 @@ fn date_time(text: &str, context: &ReadContext<'_>) -> Result<f64, Unread> {
         }
     };
     Ok(match time {
-        Some(fraction) if date.is_some() => serial + fraction,
+        // Excel 20625 (dc-3k5n) adds the stored day fraction at x87
+        // precision, then stores the serial. The first rounding can put
+        // the sum exactly halfway between two binary64 serials.
+        Some(fraction) if date.is_some() => crate::ported::excel_numeric::excel_x87_add(serial, fraction),
         Some(fraction) => fraction,
         None => serial,
     })

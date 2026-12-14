@@ -1261,6 +1261,24 @@ fn time_text_borrows_the_number_after_trailing_punctuation() {
     }
 }
 
+/// Excel 16.0.20625 en-ZA, dc-3k5n. Both directions of rounding at a
+/// midpoint when a fractional day is added to the date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_text_rounds_the_combined_serial_before_extracting_time() {
+    let env = host();
+    for (input, serial, time) in [
+        ("2001-01-16 7:42:53.225", 0x40e2_056a_4950_2ce8, 0x3fd4_92a0_59d0_0000),
+        ("2001-01-16 1:25:8.343", 0x40e2_0561_e458_ba7c, 0x3fae_458b_a7c0_0000),
+    ] {
+        for name in ["VALUE", "ABS"] {
+            exact(c(&env, name, vec![t(input)]), f64::from_bits(serial));
+        }
+        exact(c(&env, "TIMEVALUE", vec![t(input)]), f64::from_bits(time));
+        exact(c(&env, "DATEVALUE", vec![t(input)]), 36907.0);
+    }
+}
+
 /// dc-iuwct.44 (Excel 16.0.20527 en-ZA, 52/53 + 17/17 + 10/10 frozen predictions):
 /// year-less date text resolves against the calculation clock's year (same clock source as
 /// TODAY/NOW) in VALUE, DATEVALUE, NUMBERVALUE, date functions, and arithmetic coercion,
