@@ -553,6 +553,51 @@ fn beta_inverse_trials_distinguish_an_error_from_a_rounded_endpoint() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-vrs6u. In the first two rows
+/// the stored squared correction equals the bound, then exceeds it even
+/// though squaring the quotient would give equality. The adjacent second
+/// shapes below keep the starting point and take one step, respectively.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_compares_the_quotient_of_the_stored_squares() {
+    for (p, alpha, beta, expected) in [
+        (0x3e12_d210_6cd5_d3dd, 0x403c_8608_31cb_0424, 0x4f43_0a5d_d1ec_7cad, 0x30c8_1264_7cfe_9e75),
+        (0x3e36_3d4e_f331_f919, 0x4027_7d79_6a38_adc0, 0x4bc5_deaf_d615_cc9f, 0x341a_515e_964c_3663),
+        (0x3e35_b95b_1813_3975, 0x402b_cd0c_3209_9e03, 0x4bd4_c3db_fac9_148f, 0x3415_aada_6ab0_1c2e),
+        (0x3e35_b95b_1813_3975, 0x402b_cd0c_3209_9e03, 0x4bd4_c3db_fac9_1490, 0x3415_1b46_e968_0c20),
+        // The power of p and the outer power of ten each affect the decision.
+        (0x3e04_4ec3_4ad8_cd86, 0x4027_a645_e150_bc63, 0x50e6_1f56_28c1_735b, 0x2ef5_caa1_6fb4_7b25),
+        (0x3ee7_e839_1a13_9fb2, 0x4000_9dc7_abf0_f386, 0x4448_2316_965a_4b28, 0x3b20_b216_0265_451e),
+        // The shape square and the division by it can each round twice.
+        (0x3f63_8e9c_5cd9_42c2, 0x3ff8_cb87_0a37_e0bb, 0x4352_4ec1_f4e7_3570, 0x3c37_3165_fa61_9b70),
+        (0x3f51_2b8d_6e3f_dd82, 0x4001_0bc7_6298_55ea, 0x4340_148b_4a95_b9d8, 0x3c5e_bf17_a3c5_49ec),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// dc-vrs6u. The first residual squares to a subnormal, the second to
+/// a normal value. Only the former needs the difference of logarithms.
+/// The last two squares vanish, but the two steps straddle the bound.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_logarithms_when_the_squared_residual_underflows() {
+    for (p, alpha, beta, expected) in [
+        (0x196c_0525_e8db_b9ea, 0x403e_58cc_a48c_e70e, 0x5df1_8899_7b63_1fbf, 0x2118_d58e_c42c_afe7),
+        (0x1972_8c6f_f521_b9f9, 0x403e_9646_7d81_5369, 0x5df3_3ed4_d893_6186, 0x2118_365d_fd95_5812),
+        (0x1428_0c28_cafc_9dc6, 0x4038_122c_b590_fbb5, 0x5d83_f3ea_d043_48a9, 0x2112_e14d_d356_c14f),
+        (0x1147_b014_1be5_b4d5, 0x4036_93b5_9bda_46d7, 0x5d53_1bd9_86ea_9bab, 0x2112_79cf_c586_ba64),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-hkoks. The damped step rounds
 /// back to the current x. In the first case the previous word has the
 /// smaller residual. The second keeps x and the third reflects the root.
