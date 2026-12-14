@@ -218,6 +218,8 @@ pub enum EvalStep {
 
 #[derive(Debug, Default)]
 struct BlockCursor {
+    // Only the root block of a placed dynamic formula publishes a spill.
+    placed_result: bool,
     at: usize,
     base: Option<usize>,
     // Keep every retained call on the heap: nested LAMBDA/IF frames also create
@@ -504,6 +506,10 @@ pub fn evaluate(
     }
 }
 
+fn spill_past_edge(at: CellKey, area: GridArea) -> bool {
+    CellKey::new(at.sheet(), at.row() + area.row_count() - 1, at.column() + area.column_count() - 1).is_err()
+}
+
 /// Whether a dynamic-array formula at `at` whose result is `reference`, a range of one area that
 /// holds `at` itself, cannot spill: a cell of its spill area other than `at` is not blank. Excel
 /// checks the spill area before it reads the range (Excel 16.0.20527 serial recaptures,
@@ -653,6 +659,7 @@ fn evaluate_slice(
     };
     let at = instance.anchor.cell();
     let mut remaining = quantum;
+    cursor.placed_result = placed && !reference_result && instance.plan.form == FormulaForm::Dynamic;
     let value = match run.block_slice(0, cursor, &mut remaining) {
         Ok(Some(value)) => Ok(value),
         Err(fault) => Err(fault),
@@ -1189,6 +1196,37 @@ impl Run<'_, '_> {
                 *remaining -= 1;
             }
             at += 1;
+            // Excel 20625 (dc-mlhgn). Formula information has the
+            // dimensions of the first reference area. Only a final
+            // placed result can run past the edge. ROWS and COLUMNS
+            // need just the extent, even if a single cell would give
+            // FORMULATEXT #N/A. A failed reference has no such shape.
+            if let Instruction::Call { target, argc: 1, retain: false, synthetic, .. } = instruction
+                && matches!(
+                    target.0.id(),
+                    calc_catalogue::information::ISFORMULA | calc_catalogue::ported::host_facts::FORMULATEXT
+                )
+                && let Some(reference) = self.stack.last().and_then(CalcValue::as_reference)
+                && let Some(&area) = reference.areas().first()
+                && reference.areas().iter().all(|other| other.sheet() == area.sheet())
+            {
+                if cursor.placed_result && at == block.len() && spill_past_edge(instance.anchor.cell(), area) {
+                    self.show_call(*target, *synthetic);
+                    *self.stack.last_mut().unwrap() = CalcValue::error(WorksheetErrorCode::Spill);
+                    self.show_nodes(index, at - 1);
+                    continue;
+                }
+                if let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(at)
+                    && matches!(outer.0.id(), calc_catalogue::lookup::ROWS | calc_catalogue::lookup::COLUMNS)
+                    && instance.plan.form == FormulaForm::Dynamic
+                {
+                    // Pass the shape to the regular extent kernel. There
+                    // is no intermediate array to display to the observer.
+                    self.show_call(*target, *synthetic);
+                    *self.stack.last_mut().unwrap() = CalcValue::reference(ReferenceLike::area(area));
+                    continue;
+                }
+            }
             let resume = ResumePoint {
                 depth: self.stack.len(),
                 user_calls: self
@@ -3904,6 +3942,62 @@ mod tests {
                 crate::ReadRequest::DEPENDENCY,
             ),
         )
+    }
+
+    /// Excel 20625 (dc-mlhgn). Placement at the bottom right is
+    /// impossible even when the answer is too large to read per cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn placed_formula_information_checks_the_first_area_before_reading_cells() {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let anchor = FormulaAnchor::new(CellKey::new(ids.issue().unwrap(), 1_048_576, 16_384).unwrap());
+        for formula in ["=ISFORMULA(A:E)", "=FORMULATEXT(1:300)", "=ISFORMULA((A5:B6,B1))"] {
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Dynamic,
+            )
+            .unwrap();
+            let instance = instantiate(&plan, anchor);
+            let mut reader = Everywhere(CalcValue::empty(), 0);
+            let mut context = FormulaEvaluationContext::new(
+                &NumericMode::Fast,
+                &mut reader,
+                None,
+                None,
+                crate::ReadRequest::DEPENDENCY,
+            )
+            .placed_in_cell();
+            let mut scratch = EvalScratch::new();
+            let result = evaluate(EvalFrame::new(&instance, &mut scratch), &mut context);
+            assert_eq!(result.unwrap(), CalcValue::error(WorksheetErrorCode::Spill), "{formula}");
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). Even a missing formula has a one-cell
+    /// extent, but an invalid reference still gives the original error.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formula_information_dimensions_use_the_first_reference_area() {
+        for (formula, expected) in [
+            ("=ROWS(FORMULATEXT(B1))", 1.0),
+            ("=COLUMNS(FORMULATEXT((B1,A5:B6)))", 1.0),
+            ("=ROWS(ISFORMULA(A:E))", 1_048_576.0),
+            ("=COLUMNS(FORMULATEXT((A:E,B1)))", 5.0),
+        ] {
+            let result = evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), FormulaForm::Dynamic);
+            assert_eq!(result.unwrap(), CalcValue::number(expected), "{formula}");
+        }
+        let result = evaluated_in_form(
+            &NumericMode::Fast,
+            "=ROWS(FORMULATEXT(INDEX(B1:B5,99)))",
+            CalcValue::empty(),
+            FormulaForm::Dynamic,
+        );
+        assert_eq!(result.unwrap(), CalcValue::error(WorksheetErrorCode::Ref));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
