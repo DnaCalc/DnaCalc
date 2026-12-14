@@ -121,6 +121,12 @@ pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
         let value = excel_deviance_series(x, np);
         return if value.is_finite() { Ok(value) } else { Err(NUM) };
     }
+    // dc-fwg2f: with both beta shapes just above 1 the stored expected
+    // count n*p can be subnormal even for a normal p. The division reads
+    // it as zero, leaving no finite logarithm for the deviance.
+    if np.is_subnormal() {
+        return Err(NUM);
+    }
     // Excel 16.0.20625 (fuzz sweep BETA.DIST densities, pt9a dc-hq2ec): a stored ratio below DBL_MIN
     // is #NUM!, as POISSON.DIST's is (dc-6hlvj). Only huge counts reach it (np > x / DBL_MIN).
     let ratio = excel_x87_div(x, np);

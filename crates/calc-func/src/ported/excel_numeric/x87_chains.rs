@@ -319,10 +319,10 @@ fn stirling_recurrence<F: Fpu>(n: f64, steps: f64) -> f64 {
 }
 
 /// `ln(1 + u)` as Excel's internal logarithm forms it, times `c`, the product stored. For
-/// `|u| < 3/8` the logarithm is `2 S`: `2 + u` is stored, `v = u / (2 + u)` runs the series of
+/// `|u| / 2 <= EPSILON` the logarithm is the stored quadratic `u * (1 - u/2)`.
+/// Above that up to `|u| < 3/8` the logarithm is `2 S`: `2 + u` is stored, `v = u / (2 + u)` runs the series of
 /// `atanh v`, and `S` is the stored sum of the stored `v` and the tail, as in
-/// [`excel_deviance_series`]. At the smallest normal inputs the exact half
-/// survives until doubling. From `3/8` it is the public LN of the stored `1 + u`.
+/// [`excel_deviance_series`]. From `3/8` it is the public LN of the stored `1 + u`.
 ///
 /// `n ln(1 - p)` in BINOM.DIST's zero-success mass: 11,901 of 11,901 bank rows, where LN of the
 /// stored `1 - p` misses below `p = 3/8`, as the mass does for all `p` above. The bound was
@@ -342,37 +342,18 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
     let logarithm = if u.is_subnormal() {
         // A subnormal argument reads as zero (dc-ymjf.2.38).
         load(0.0)
-    } else if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
-        // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
-        // Doubling the exact half recovers u before the product is stored.
-        // Touchstone Excel 20625 distinguishes this in GAMMA.INV and BETA.DIST.
-        load(u)
+    } else if u.abs() <= 2.0 * f64::EPSILON {
+        // dc-e702z, dc-j9k.222: when the relative correction |u/2| is at most
+        // one ulp of unity, the next term u^2/3 is below PC64 precision.
+        // Store the factor before multiplying. Its two different spacings
+        // around 1 explain the asymmetric ties in BETA.DIST and PMT.
+        let half = F::mul(&load(u), &load(0.5), CW);
+        let factor = F::store(&F::sub(&ext_one(), &half, CW), CW);
+        load(F::store(&F::mul(&load(u), &load(factor), CW), CW))
     } else if u.abs() < 0.375 {
-        // Next to 2^-52 (T) the sum `2 + u` is a tie or near-tie in binary64 and Excel divides by
-        // the unstored extended sum. Measured on Excel 16.0.20625 (lx5, dc-j9k.222), PMT, PPMT and
-        // IPMT rows against each form, every row of the grid right (the stored sum is right
-        // everywhere else, 360 of 360 random small rates, and keeps the whole bank):
-        // - 0.5005 T < u <= T and -1.0005 T < u < -0.5005 T (0.5005 = 0.5 (1 + 2^-11)): the quotient
-        //   is stored rounding toward zero;
-        // - T < u < 1.0005 T: the quotient is stored to nearest;
-        // - at +-0.5 T, +1.5 T and +-2 T and beyond: the stored sum (the edges 1.0005 are bracketed
-        //   between 1.0004 and 1.001 on the positive side and 1.0004 and 1.001 on the negative side).
-        let t = f64::from_bits(0x3cb0_0000_0000_0000); // 2^-52
-        let edge = t * (1.0 + 1.0 / 2048.0);
-        let q_ext = F::add(&load(2.0), &load(u), CW);
-        let toward_zero = (u > 0.5 * edge && u <= t) || (u < -0.5 * edge && u > -edge);
-        let extended = u > t && u < edge;
-        let (v, stored_v) = if toward_zero {
-            let v = F::div(&load(u), &q_ext, CW);
-            (v, F::store(&v, CW_RZ))
-        } else if extended {
-            let v = F::div(&load(u), &q_ext, CW);
-            (v, F::store(&v, CW))
-        } else {
-            let q = F::store(&q_ext, CW);
-            let v = F::div(&load(u), &load(q), CW);
-            (v, F::store(&v, CW))
-        };
+        let q = F::store(&F::add(&load(2.0), &load(u), CW), CW);
+        let v = F::div(&load(u), &load(q), CW);
+        let stored_v = F::store(&v, CW);
         let sum = F::store(
             &F::add(&load(stored_v), &atanh_tail::<F>(&v), CW),
             CW,

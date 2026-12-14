@@ -10,6 +10,67 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-e702z. With b = 1/32 the
+/// exponential correction returns its argument, exposing the stored
+/// logarithm. The last pair distinguishes the ordinary atanh series.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_unit_shape_stores_the_small_logarithm_factor() {
+    for (x, expected) in [
+        (0x3caf_ffff_ffff_fffe, 0x3c5f_ffff_ffff_fffe),
+        (0x3cb8_00ff_ffff_ffff, 0x3c68_0100_0000_0000),
+        (0x3cb8_0100_0000_0000, 0x3c68_0100_0000_0002),
+        (0x3cc4_0080_0000_0000, 0x3c74_0080_0000_0001),
+        (0x3cc4_0080_0000_0001, 0x3c74_0080_0000_0003),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(1.0), n(1.0 / 32.0)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-e702z. The small log changes which inverse iterate has the
+/// smallest CDF residual, both below and above a second shape of one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_reads_the_small_logarithm() {
+    for (p, beta, expected) in [
+        (0x3c9f_ffff_ffff_ffe0, 0.5, 0x3caf_ffff_ffff_ffe0),
+        (0x3cb7_ffff_ffff_fff0, 1.5, 0x3caf_ffff_ffff_ffec),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(1.0), n(beta)];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-fwg2f. The two coordinates
+/// are normal. Their stored products with 3/8 straddle DBL_MIN.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_reads_the_stored_expected_count() {
+    let density = |x| call("BETA.DIST", vec![n(x), n(1.125), n(1.25), b(false)]);
+    let first = f64::from_bits(0x0025_5555_5555_5555);
+    error(density(first.next_down()), Num);
+    exact(density(first), f64::from_bits(0x37fe_cc77_f423_a696));
+}
+
+/// dc-fwg2f. At these adjacent probabilities the starting coordinates
+/// straddle the density boundary above. Even a tiny Newton correction
+/// needs a valid density before the starting coordinate can be returned.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_checks_the_starting_expected_count() {
+    let p = f64::from_bits(0x0e10_e338_d2dd_67ed);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p| call(name, vec![n(p), n(1.125), n(1.25)]);
+        error(inverse(p.next_down()), Num);
+        exact(inverse(p), f64::from_bits(0x0025_5555_5555_5b63));
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-cme2k. The first pair checks
 /// the small arcsine tail and its complement. The next midpoint rounds
 /// the other way. The last case distinguishes a direct 1 - tail.

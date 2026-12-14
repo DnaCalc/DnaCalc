@@ -228,13 +228,20 @@ fn payment_kernels_keep_the_low_bit_of_the_smallest_normal_rates() {
     }
 }
 
-/// Excel 16.0.20625 (lx5, dc-j9k.222): at a rate next to 2^-52 the annuity logarithm divides by the
-/// unstored `2 + rate` (the sum is a tie in binary64), so PMT, PPMT and IPMT read back the
-/// logarithm with its `-rate^2/2` term. 600 of 600 PMT, PPMT and IPMT random rows at 0x3cb0...,
-/// where the stored `2 + rate` held 69, 69 and 441.
+/// Excel 16.0.20625, dc-j9k.222 and dc-e702z. The stored factor
+/// 1 - rate/2 in the logarithm has different spacing on either side
+/// of one. A period of 1/16 keeps the exponential correction linear.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn annuity_logarithm_at_the_two_to_minus_52_tie_matches_excel() {
+    for (rate, expected) in [
+        (0xbcaf_ffff_ffff_fffe, 0xc030_0000_0000_0000),
+        (0x3cb7_ff00_0000_0000, 0xc030_0000_0000_0001),
+        (0x3cb8_0100_0000_0001, 0xc030_0000_0000_0001),
+    ] {
+        let args = vec![n(f64::from_bits(rate)), n(0.0625), n(1.0), n(0.0), n(0.0)];
+        exact(call("PMT", args), f64::from_bits(expected));
+    }
     let rate = 0x3cb0000000000000_u64;
     let pmt: [(u64, u64, u64, u64, u64); 6] = [
         (0x4026800000000000, 0x4024000000000000, 0x4024000000000000, 0xbff0000000000000, 0xbffc71c71c71c71c),
