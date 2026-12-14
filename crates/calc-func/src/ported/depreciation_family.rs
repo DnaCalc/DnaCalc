@@ -353,11 +353,12 @@ fn repeated_periods(
     available_nonnegative: bool,
     switches: impl Fn(f64) -> bool,
 ) -> Option<(u64, f64, f64)> {
+    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let up = exact_steps_up(position);
     let down = exact_steps_down_to_two(remaining_life);
     let position_at = |k: u64| if up == UNBOUNDED { position } else { position + k as f64 };
     let life_at = |k: u64| if down == UNBOUNDED { remaining_life } else { remaining_life - k as f64 };
-    let periods = leading(up.min(down), |k| limit - position_at(k) > 1.0);
+    let periods = leading(up.min(down), |k| sub(limit, position_at(k)) > 1.0);
     let periods = if available_nonnegative {
         leading(periods, |k| !switches(life_at(k)))
     } else if periods > 0 && switches(life_at(0)) {
@@ -371,7 +372,7 @@ fn repeated_periods(
         0 => Some((0, position, remaining_life)),
         n => Some((
             n,
-            if up == UNBOUNDED { position } else { position_at(n - 1) + 1.0 },
+            if up == UNBOUNDED { position } else { add(position_at(n - 1), 1.0) },
             if down == UNBOUNDED { remaining_life } else { life_at(n - 1) - 1.0 },
         )),
     }
@@ -432,7 +433,8 @@ fn declining_interval_depreciation(
             // subtracting the unused tail from one; end-year loses observed
             // cancellation, including tiny negative intervals. The final year uses the same
             // annual amount, without rescaling it by the remaining year length.
-            let final_fraction = 1.0 - ((year + 1.0) - end_period).max(0.0);
+            let unused = crate::ported::excel_numeric::excel_x87_sub(year + 1.0, end_period);
+            let final_fraction = 1.0 - unused.max(0.0);
             // Both products pass through an extended-precision store. Their
             // separate rounding is visible when adjacent endpoints cancel.
             let final_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
@@ -506,15 +508,19 @@ fn switched_interval_depreciation(
     };
     let rate = publish_depreciation(div(factor, life))?;
     let initial_declining = publish_depreciation(mul(cost, rate))?;
-    let initial_straight = publish_depreciation(div(cost - salvage, life))?;
-    if cost >= salvage && switch_exceeds(initial_straight, initial_declining.min(cost - salvage)) {
-        return Ok(publish_depreciation(mul(initial_straight, end_period - start_period))?);
+    // Excel 20625 stores the available amount and period differences through
+    // x87 before dividing or scaling. This matters even on an immediate switch
+    // over a huge life when the subtrahend is near half a binary64 unit.
+    let initial_available = sub(cost, salvage);
+    let initial_straight = publish_depreciation(div(initial_available, life))?;
+    if cost >= salvage && switch_exceeds(initial_straight, initial_declining.min(initial_available)) {
+        return Ok(publish_depreciation(mul(initial_straight, sub(end_period, start_period)))?);
     }
     let fraction = start_period - start_period.floor();
-    let initial_amount = initial_declining.min(cost - salvage).max(0.0);
+    let initial_amount = initial_declining.min(initial_available).max(0.0);
     let initial_part = publish_depreciation(mul(initial_amount, fraction))?;
     let mut book = sub(cost, initial_part);
-    let mut remaining_life = life - fraction;
+    let mut remaining_life = sub(life, fraction);
     let mut straight_line = None;
     // Periods walked one at a time in both passes (dc-y4ahp).
     let mut walked: u64 = 0;
@@ -529,7 +535,7 @@ fn switched_interval_depreciation(
                 break;
             }
             let declining = publish_depreciation(mul(book, rate))?;
-            let available = book - salvage;
+            let available = sub(book, salvage);
             let denominator = if declining > available {
                 remaining_life.max(1.0)
             } else {
@@ -550,7 +556,7 @@ fn switched_interval_depreciation(
             } else {
                 declining.min(available)
             };
-            let remaining = limit - position;
+            let remaining = sub(limit, position);
             let take = if straight_line.is_some() {
                 remaining
             } else {
@@ -574,7 +580,7 @@ fn switched_interval_depreciation(
             if requested && remaining <= 1.0 {
                 break;
             }
-            position += 1.0;
+            position = add(position, 1.0);
             if straight_line.is_some() {
                 break;
             }
@@ -699,7 +705,8 @@ fn ddb_period_depreciation(
     if !declining.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    publish_depreciation(declining.min(book - salvage).max(0.0))
+    let available = crate::ported::excel_numeric::excel_x87_sub(book, salvage);
+    publish_depreciation(declining.min(available).max(0.0))
 }
 
 pub fn vdb_kernel(
