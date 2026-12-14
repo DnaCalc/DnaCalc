@@ -4,7 +4,7 @@
 # Counts are over argument positions, modes and origins.
 # Entries: 549
 # Positions: 19180
-# elementwise: 15575
+# elementwise: 15593
 # elementwise-when-lifted: 2048
 # first-reference: 88039
 # intersect: 12179
@@ -14,7 +14,7 @@
 # special-form: 9198
 # unavailable: 4644
 # unmeasured: 14222
-# whole: 194213
+# whole: 194195
 id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/array	dynamic/range	dynamic/reference-array	legacy-root/array	legacy-root/range	legacy-root/reference-array	legacy-aggregate/array	legacy-aggregate/range	legacy-aggregate/reference-array	legacy-array/array	legacy-array/range	legacy-array/reference-array	legacy-array-aggregate/array	legacy-array-aggregate/range	legacy-array-aggregate/reference-array	legacy-unknown/array	legacy-unknown/range	legacy-unknown/reference-array
 6815745	NORM.DIST	Call	Unspecified	1	1	x	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 6815745	NORM.DIST	Call	Unspecified	2	2	mean	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -637,7 +637,7 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 13369346	INFO	Call	Unspecified	1	1	type_text	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369347	SHEET	Call	Unspecified	1	1	value	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 13369348	SHEETS	Call	Unspecified	1	1	reference	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13369349	FORMULATEXT	Call	Unspecified	1	1	reference	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13369349	FORMULATEXT	Call	Unspecified	1	1	reference	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 13369350	ADDRESS	Call	Unspecified	1	1	row_num	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369350	ADDRESS	Call	Unspecified	2	2	column_num	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369350	ADDRESS	Call	Unspecified	3	3	abs_num	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -2267,7 +2267,7 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 655369	ISEVEN	Call	Unspecified	1	1	number	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 655370	ISODD	Call	Unspecified	1	1	number	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 655371	ISREF	Call	Unspecified	1	1	value	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-655372	ISFORMULA	Call	Unspecified	1	1	reference	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+655372	ISFORMULA	Call	Unspecified	1	1	reference	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 655373	TYPE	Call	Unspecified	1	1	value	None	whole	whole	whole	whole	intersect	first-reference	whole	intersect	first-reference	whole	whole	first-reference	whole	intersect	first-reference	whole	intersect	first-reference
 655374	N	Call	Unspecified	1	1	value	None	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference
 655375	NA	Call	Unspecified				None																		
@@ -3614,7 +3614,7 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 589834	COLUMN	Call	Unspecified	1	1	reference	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 589835	ROWS	Call	Unspecified	1	1	array	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 589836	COLUMNS	Call	Unspecified	1	1	array	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-589837	AREAS	Call	Unspecified	1	1	reference	None	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference	whole	whole	per-reference
+589837	AREAS	Call	Unspecified	1	1	reference	None	elementwise	whole	per-reference	elementwise	whole	per-reference	elementwise	whole	per-reference	elementwise	whole	per-reference	elementwise	whole	per-reference	elementwise	whole	per-reference
 524289	IFERROR	Call	Unspecified	1	1	value	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	elementwise	elementwise	intersect	elementwise	intersect	intersect	first-reference	unmeasured	unmeasured	unmeasured
 524289	IFERROR	Call	Unspecified	2	2	value_if_error	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	elementwise	elementwise	intersect	elementwise	intersect	intersect	first-reference	unmeasured	unmeasured	unmeasured
 524290	IFNA	Call	Unspecified	1	1	value	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	elementwise	elementwise	intersect	elementwise	intersect	intersect	first-reference	unmeasured	unmeasured	unmeasured
