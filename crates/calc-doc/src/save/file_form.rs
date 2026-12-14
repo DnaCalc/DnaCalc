@@ -72,8 +72,18 @@ struct Shape {
     group_cells: bool,
     /// It is an array constant.
     constant_array: bool,
+    /// The source is known to have just one row or just one column.
+    vector: bool,
     /// A function can return an array of values without lifting an argument.
     array_result: bool,
+}
+
+/// A lookup along one axis of a rectangle can return an entire row or
+/// column. Only use the vector shortcut for a known one-dimensional area.
+fn vector_address(text: &str) -> bool {
+    let address = text.rsplit('!').next().unwrap_or(text).trim().trim_start_matches('=');
+    crate::load::address::area(&address.replace('$', ""))
+        .is_some_and(|(top, left, bottom, right)| top == bottom || left == right)
 }
 
 struct Walk<'n, 'd> {
@@ -208,18 +218,17 @@ impl Walk<'_, '_> {
         self.edits.push((span.start, span.end(), written));
     }
 
-    fn name_is_multi(&self, text: &str) -> bool {
-        if text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") {
-            return false;
+    fn name_shape(&self, sheet: Option<&str>, text: &str) -> Shape {
+        if sheet.is_none()
+            && (text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") || is_cell(text))
+        {
+            return Shape::default();
         }
-        if is_cell(text) {
-            return false;
-        }
-        match (self.name_formula)(None, text) {
-            Some(formula) => !is_constant(formula),
-            // A name the workbook does not define, a whole column (`A`), or a structured
-            // reference: possibly more than one value.
-            None => true,
+        let formula = (self.name_formula)(sheet, text);
+        Shape {
+            multi: formula.is_none_or(|formula| !is_constant(formula)),
+            vector: formula.is_some_and(vector_address),
+            ..Shape::default()
         }
     }
 
@@ -238,7 +247,15 @@ impl Walk<'_, '_> {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                Ok(Shape { multi: true, constant_array: true, ..Shape::default() })
+                // Keep the literal's dimensions through parentheses and LET
+                // bindings, including a second name bound to the first (dc-mlhgn).
+                let separators = |kind| {
+                    node.children()
+                        .iter()
+                        .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
+                };
+                let vector = !separators(TokenKind::Semicolon) || !separators(TokenKind::Comma);
+                Ok(Shape { multi: true, constant_array: true, vector, ..Shape::default() })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
                 let tokens = node.tokens();
@@ -268,7 +285,7 @@ impl Walk<'_, '_> {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);
                     return multi(false);
                 }
-                multi(self.name_is_multi(token.text()))
+                Ok(self.name_shape(None, token.text()))
             }
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
@@ -277,10 +294,7 @@ impl Walk<'_, '_> {
                         && !is_cell(name.text())
                     {
                         // A sheet-qualified identifier is a name, never a bare function value.
-                        return multi(
-                            (self.name_formula)(Some(&sheet), name.text())
-                                .is_none_or(|formula| !is_constant(formula)),
-                        );
+                        return Ok(self.name_shape(Some(&sheet), name.text()));
                     }
                 }
                 let mut shape = Shape::default();
@@ -288,13 +302,14 @@ impl Walk<'_, '_> {
                     shape = self.walk(child, depth + 1)?;
                 }
                 // A qualified name or cell keeps its own shape.
-                multi(shape.multi)
+                Ok(Shape { multi: shape.multi, vector: shape.vector, ..Shape::default() })
             }
             SyntaxKind::RangeExpr | SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr => {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                multi(true)
+                let vector = node.kind() == SyntaxKind::RangeExpr && vector_address(&node.text());
+                Ok(Shape { multi: true, vector, ..Shape::default() })
             }
             SyntaxKind::GroupingExpr => {
                 let mut shape = Shape::default();
@@ -445,43 +460,6 @@ impl Walk<'_, '_> {
         }
     }
 
-    /// A lookup along one axis of a rectangle returns a whole row or
-    /// column. A pair of matching vectors still returns a single cell.
-    /// Excel 20625 worksheet spills, dc-mlhgn.
-    fn rectangular_return(&self, mut node: &SyntaxNode) -> bool {
-        while node.kind() == SyntaxKind::GroupingExpr {
-            let Some(inner) = node.child_nodes().next() else {
-                return false;
-            };
-            node = inner;
-        }
-        let rectangle = |text: &str| {
-            let address = text
-                .rsplit('!')
-                .next()
-                .unwrap_or(text)
-                .trim()
-                .trim_start_matches('=');
-            crate::load::address::area(&address.replace('$', ""))
-                .is_some_and(|(top, left, bottom, right)| top < bottom && left < right)
-        };
-        match node.kind() {
-            SyntaxKind::RangeExpr | SyntaxKind::QualifiedReferenceExpr => rectangle(&node.text()),
-            SyntaxKind::IdentifierExpr => {
-                (self.name_formula)(None, node.text().trim()).is_some_and(rectangle)
-            }
-            SyntaxKind::ArrayLiteralExpr => {
-                let separators = |kind| {
-                    node.children()
-                        .iter()
-                        .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
-                };
-                separators(TokenKind::Semicolon) && separators(TokenKind::Comma)
-            }
-            _ => false,
-        }
-    }
-
     fn call(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
         let Some(name) = first_token(node) else {
             return Ok(Shape { multi: true, ..Shape::default() });
@@ -582,17 +560,16 @@ impl Walk<'_, '_> {
         // from a value array, even under T. A range uses reference
         // selection instead. Keep two positive integer selectors scalar.
         if literal_index && count == 2
-            && (shapes[0].array_result
-                || (shapes[0].constant_array && self.rectangular_return(arguments[0])))
+            && (shapes[0].array_result || (shapes[0].constant_array && !shapes[0].vector))
         {
             multi = true;
             self.dynamic = true;
         }
+        // Excel 20625 (dc-mlhgn): even with a vector of keys, the
+        // return range can be a matrix from LET, OFFSET or SEQUENCE.
         let lookup_vector = rule == FileShapeRule::LookupRange
             && shapes.get(1).is_some_and(|shape| shape.multi)
-            && !arguments
-                .get(2)
-                .is_some_and(|result| self.rectangular_return(result));
+            && shapes.get(2).is_some_and(|shape| shape.vector);
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
@@ -641,7 +618,7 @@ impl Walk<'_, '_> {
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
         let array_result = base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
-        Ok(Shape { multi, group_cells, constant_array: false, array_result })
+        Ok(Shape { multi, group_cells, array_result, ..Shape::default() })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets

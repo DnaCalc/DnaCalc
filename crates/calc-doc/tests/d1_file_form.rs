@@ -279,6 +279,28 @@ fn index_fractional_selectors_can_spill() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). LET can pass a matrix on
+/// through a second binding. Both lookups can then spill an entire row.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lookups_keep_the_shape_of_a_let_result() {
+    for (entered, dynamic) in [
+        ("INDEX(LET(mat,{1,2;3,4},mat),1)", true),
+        ("T(INDEX(LET(mat,{1,2;3,4},LET(other,mat,other)),2))", true),
+        ("INDEX(LET(mat,{1;2},mat),1)", false),
+        ("INDEX(LET(mat,{1,2},mat),1)", false),
+        ("XLOOKUP(1,{1;2},LET(mat,A5:B6,mat))", true),
+        ("XLOOKUP(2,{1;2},LET(mat,{1,2;3,4},(mat)))", true),
+        ("XLOOKUP(1,{1;2},LET(mat,SEQUENCE(2,2),mat))", true),
+        ("XLOOKUP(1,{1;2},LET(mat,{1;2},mat))", false),
+        ("XLOOKUP(1,{1;2},LET(mat,A5:A6,mat))", false),
+        ("XLOOKUP(1,{1;2},OFFSET(A5,0,0,2,2))", true),
+        ("ISFORMULA(XLOOKUP(2,{1;2},EXPAND(A5,2,2,10)))", true),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
 /// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
 /// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as
