@@ -600,17 +600,17 @@ fn add_selection_query<Q: query::Query>(
     Ok(())
 }
 
+fn added_corner(session: Session, active: Key) -> Key {
+    let cursor = session.local::<AddSelection>().0.with_untracked(|pending| {
+        pending.as_ref().filter(|range| range.anchor == active).map_or(active, |range| range.cursor)
+    });
+    selection_rectangle(session, active, cursor).opposite(active)
+}
+
 fn add_selection_edge(session: Session, active: Key, direction: Direction, extend: bool) -> Result<(), String> {
     // Match single-area navigation. Shift starts at the free corner of
     // the expanded rectangle. Ctrl+Arrow alone starts at the active cell.
-    let at = if extend {
-        let cursor = session.local::<AddSelection>().0.with_untracked(|pending| {
-            pending.as_ref().filter(|range| range.anchor == active).map_or(active, |range| range.cursor)
-        });
-        selection_rectangle(session, active, cursor).opposite(active)
-    } else {
-        active
-    };
+    let at = if extend { added_corner(session, active) } else { active };
     add_selection_query(session, active, extend, query::DataEdgeFrom { at, direction }, std::convert::identity)
 }
 

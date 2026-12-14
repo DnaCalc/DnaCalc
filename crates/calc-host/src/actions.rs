@@ -2469,8 +2469,8 @@ pub(crate) fn prepare_sort_rows_moving(
         area.last(),
     )
     .unwrap();
-    // The header never receives a copied row. A header array can extend past
-    // the selected columns, but no array may straddle the top of the data.
+    // The header never receives a copied row. Check intersecting array
+    // owners below, once we know which data rows cannot be written.
     crate::copy::check_destination_bounds(host, data).map_err(|e| e.to_string())?;
     let block_height = check_sorted_merges(host, data, keys)?;
     for table in host
@@ -2542,7 +2542,8 @@ pub(crate) fn prepare_sort_rows_moving(
             }
         }
     }
-    if let Some(geometry) = host.sheet_geometry(area.sheet()) {
+    let geometry = host.sheet_geometry(area.sheet());
+    if let Some(geometry) = &geometry {
         fixed_rows.extend(
             geometry
                 .rows
@@ -2550,12 +2551,17 @@ pub(crate) fn prepare_sort_rows_moving(
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
     }
-    // A wide array can extend beyond the columns being sorted only if
-    // every row of the owner is excluded from both the source and target.
-    // fixed_rows contains only data rows, so this never skips an array
-    // spanning the header or extending below the selection.
+    // Exclude only wholly hidden owners. Outside the data rectangle use
+    // worksheet visibility directly: adding those rows to fixed_rows would
+    // put positions outside the sort into the permutation and metadata map.
     let fully_hidden = |extent: GridArea| {
-        fixed_rows.range(extent.first().row()..=extent.last().row()).count() == extent.row_count() as usize
+        (extent.first().row()..=extent.last().row()).all(|row| {
+            if (first..=data.last().row()).contains(&row) {
+                fixed_rows.contains(&row)
+            } else {
+                geometry.as_ref().and_then(|g| g.rows.get(&row)).is_some_and(|format| format.hidden)
+            }
+        })
     };
     crate::copy::check_array_destination(host, data, fully_hidden).map_err(|e| e.to_string())?;
     if block_height > 1 && !fixed_rows.is_empty() {
@@ -2636,15 +2642,15 @@ pub(crate) fn prepare_sort_rows_moving(
         if blocked && (!data.contains(extent.first()) || !data.contains(extent.last())) {
             return Err(unavailable("partly selected array formulas"));
         }
-        let hidden = fixed_rows.range(rows.clone()).count();
-        if hidden == extent.row_count() as usize {
+        if fully_hidden(extent) {
             return Ok(());
         }
+        let partly_hidden = fixed_rows.range(rows.clone()).next().is_some();
         // A visible, live array anchor can supply keys like any other
         // visible row. Hidden members stay fixed and the permutation must
         // leave every visible member in place too. Keep the key refusal
         // for hidden anchors and for an obstructed spill's intended range.
-        if hidden != 0 && (blocked || fixed_rows.contains(&extent.first().row()))
+        if partly_hidden && (blocked || fixed_rows.contains(&extent.first().row()))
             && keys.iter().any(|key| {
                 (extent.first().column()..=extent.last().column()).contains(&key.column)
             })

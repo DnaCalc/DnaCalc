@@ -26,12 +26,43 @@ fn selected_print_area(target: &Target) -> String {
     target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
 }
 
+/// The deck and print preview submit the same worksheet edits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PrintAreaEdit {
+    Set,
+    Add,
+    Clear,
+}
+
+impl PrintAreaEdit {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Set => "Set Print Area",
+            Self::Add => "Add to Print Area",
+            Self::Clear => "Clear Print Area",
+        }
+    }
+
+    pub fn batch(self, target: &Target) -> calc_skin::Batch {
+        let sheet = target.sheet;
+        let change = match self {
+            Self::Add => ModelChange::AddPrintArea { sheet, areas: target.areas.clone() },
+            Self::Set | Self::Clear => {
+                let area = if self == Self::Set { selected_print_area(target) } else { String::new() };
+                let settings = PageSettings { print_area: Some(area), ..Default::default() };
+                ModelChange::PageSetup { sheet, settings: Box::new(settings) }
+            }
+        };
+        target.batch(self.label(), change)
+    }
+}
+
 pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     [
         (PRINT_TITLES, "Print Titles"),
-        (SET_AREA, "Set Print Area"),
-        (ADD_AREA, "Add to Print Area"),
-        (CLEAR_AREA, "Clear Print Area"),
+        (SET_AREA, PrintAreaEdit::Set.label()),
+        (ADD_AREA, PrintAreaEdit::Add.label()),
+        (CLEAR_AREA, PrintAreaEdit::Clear.label()),
         (INSERT_BREAK, "Insert Page Break"),
         (REMOVE_BREAK, "Remove Page Break"),
         (RESET_BREAKS, "Reset All Page Breaks"),
@@ -49,19 +80,14 @@ pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<V
                 let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
                 session.submit(target.batch(label, change));
             };
-            if command == ADD_AREA {
-                session.submit(target.batch(label, ModelChange::AddPrintArea {
-                    sheet: target.sheet, areas: target.areas.clone(),
-                }));
-                return Ok(());
-            }
-            if matches!(command, SET_AREA | CLEAR_AREA) {
-                let area = if command == SET_AREA {
-                    selected_print_area(&target)
-                } else {
-                    String::new()
-                };
-                submit(&target, PageSettings { print_area: Some(area), ..Default::default() });
+            let edit = match command {
+                SET_AREA => Some(PrintAreaEdit::Set),
+                ADD_AREA => Some(PrintAreaEdit::Add),
+                CLEAR_AREA => Some(PrintAreaEdit::Clear),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                session.submit(edit.batch(&target));
                 return Ok(());
             }
             if command != RESET_BREAKS && target.areas.len() != 1 {

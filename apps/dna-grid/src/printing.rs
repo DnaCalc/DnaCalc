@@ -10,7 +10,7 @@ use calc_skin::{
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::{
-    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, join_title_bands, manual_break_lines,
+    PAPERS, PRINT_ERRORS, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
     print_error_id, print_error_mode, print_margins, print_percentage, title_bands,
 };
 use dna_kit::{Session, ViewCommand};
@@ -28,12 +28,22 @@ enum Scope {
     Selection,
 }
 
+impl Scope {
+    fn area_edits(self) -> &'static [(&'static str, PrintAreaEdit)] {
+        match self {
+            Self::Selection => &[("print-set-area", PrintAreaEdit::Set), ("print-add-area", PrintAreaEdit::Add)],
+            Self::Sheet | Self::IgnoreArea => &[("print-clear-area", PrintAreaEdit::Clear)],
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Preview {
     generation: RwSignal<u64>,
     // Screen preferences survive repagination. Page limits belong to one plan.
     zoom: RwSignal<String>,
     show_margins: RwSignal<bool>,
+    selection: RwSignal<Vec<calc_skin::grid::Area>>,
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
 }
 
@@ -89,7 +99,7 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
         if preview.generation.get_untracked() != ticket
             || (current != Some(stamp) && current != sending)
             || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
-            || requested.is_some_and(|areas| super::selected_areas(session) != areas)
+            || requested.as_ref().is_some_and(|areas| &super::selected_areas(session) != areas)
         {
             return;
         }
@@ -116,6 +126,7 @@ fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
                         }
                     }
                 }
+                preview.selection.set(requested.unwrap_or_default());
                 preview
                     .document
                     .set(Some((stamp, Arc::new(document), scope)));
@@ -508,12 +519,33 @@ fn change_setup(
     patch: PageSettings,
     unchanged: impl FnOnce(&calc_skin::print::PageSettings) -> bool,
 ) -> Result<(), String> {
+    edit_preview(session, |target, scope, settings| {
+        let sheet = target.sheet;
+        Ok((!unchanged(settings)).then(|| {
+            let batch = target.batch(label, ModelChange::PageSetup { sheet, settings: Box::new(patch) });
+            (batch, scope)
+        }))
+    })
+}
+
+/// Save the exact selection shown in preview, then show the resulting worksheet pages.
+pub fn edit_print_area(session: Session, edit: PrintAreaEdit) -> Result<(), String> {
+    edit_preview(session, |target, scope, _| {
+        if !scope.area_edits().iter().any(|&(_, allowed)| allowed == edit) {
+            return Err("Choose Print Selection to set or add an area, or Print Active Sheet to clear it.".into());
+        }
+        Ok(Some((edit.batch(target), Scope::Sheet)))
+    })
+}
+
+fn edit_preview(
+    session: Session,
+    change: impl FnOnce(&dna_kit::dialog::Target, Scope, &calc_skin::print::PageSettings) -> Result<Option<(calc_skin::Batch, Scope)>, String>,
+) -> Result<(), String> {
     let preview = session.local::<Preview>();
-    let (stamp, scope, sheet, same) = preview.document.with_untracked(|current| {
-        let (stamp, doc, scope) = current.as_ref()?;
-        let key = doc.plan.pages.first()?.body.0;
-        Some((*stamp, *scope, Sheet(key.0, key.1), unchanged(&doc.settings)))
-    }).ok_or("Open a print preview before changing Page Setup.")?;
+    let (stamp, doc, scope) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
+    let key = doc.plan.pages.first().ok_or("There is nothing to print.")?.body.0;
+    let sheet = Sheet(key.0, key.1);
     if session.stamp() != Some(stamp) || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle) {
         return Err("Refresh the preview before changing Page Setup.".into());
     }
@@ -521,10 +553,10 @@ fn change_setup(
     if target.sheet != sheet {
         return Err("Refresh the preview after switching worksheets.".into());
     }
-    if same {
-        return Ok(());
+    if scope == Scope::Selection && target.areas != preview.selection.get_untracked() {
+        return Err("Refresh the preview after changing the selection.".into());
     }
-    let batch = target.batch(label, ModelChange::PageSetup { sheet, settings: Box::new(patch) });
+    let Some((batch, next)) = change(&target, scope, &doc.settings)? else { return Ok(()) };
     // The old print button and page limits no longer describe the requested pages.
     cancel(session);
     let ticket = preview.generation.get_untracked();
@@ -535,7 +567,7 @@ fn change_setup(
             && session.stamp().is_some_and(|current| current == stamp || current == accepted)
             && session.active().map(|k| Sheet(k.0, k.1)) == Some(target.sheet)
             && (scope != Scope::Selection || super::selected_areas(session) == target.areas)
-            && let Err(reason) = open_at(session, scope, accepted)
+            && let Err(reason) = open_at(session, next, accepted)
         {
             session.refuse(Refusal::Invalid { reason });
         }
@@ -1225,6 +1257,17 @@ pub fn mount(session: Session) -> impl IntoView {
                             </button>
                         }
                     })}
+                    {scope.area_edits().iter().map(move |&(id, edit)| {
+                        view! {
+                            <button data-dnacalc=id
+                                disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
+                                on:click=move |_| {
+                                    if let Err(reason) = edit_print_area(session, edit) {
+                                        session.refuse(Refusal::Invalid { reason });
+                                    }
+                                }>{edit.label()}</button>
+                        }
+                    }).collect_view()}
                     <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
                     {setup_choice(session, "print-orientation", "Page orientation",
                         Some(current_orientation(&doc.settings).into()), "",
