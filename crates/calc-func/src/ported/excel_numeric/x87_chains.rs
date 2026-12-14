@@ -1531,14 +1531,15 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 /// given `ln_beta = ln B(a, b)` as Excel forms it. Read from BETA.DIST on Excel 16.0.20527
 /// (dc-6332.8, `docs/research/beta-family-2026-11-12.md`; dc-j9k.44.1; dc-7me49):
 ///
-/// - The prefactor is EXP of the stored `a LN(x) - ln_beta`, with `a LN(x)` stored first and what
-///   the stored difference dropped put back as the last factor `1 + dropped`.
+/// - Store `p = a LN(x)`, then `hi = p - ln_beta`. The rounding error of the subtraction is
+///   `dropped`. When the store absorbs all of `ln_beta`, the last factor `EXP(dropped)`
+///   can overflow even though `EXP(hi)` is zero (dc-j9k.813, dc-ljsto).
 /// - The sum starts from the stored `1/a` and takes the terms `t_n / (a + n)` in order, with
-///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops after a term
+///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`. Each operation is stored. Stop after a term
 ///   `n >= 2` whose `|t_n|` is below the stored `10 * 2^-52 * sum` after the addition
-///   (dc-71ndz, dc-skt2p), or once adding `v` leaves the stored `sum` unchanged (30/30 frozen Touchstone
-///   16.0.20625.20142 separators against both `2^-53 / a` and `2^-53 |sum|` on the term, dc-7me49).
-/// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
+///   (dc-71ndz, dc-skt2p). We also stop when an addition leaves the stored sum unchanged (dc-7me49).
+///   A stationary sum does not guarantee that Excel finishes if the bound underflows (dc-4pn60).
+/// - The answer is `(EXP(hi) * sum) * EXP(dropped)`, each product stored.
 /// - Excel flushes a subnormal `scaled = EXP(hi) * sum` before applying the dropped factor.
 ///   This also holds when the recurrence seed is normal (dc-j9k.44.1, dc-a5vur).
 pub(crate) fn excel_beta_power_series(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {

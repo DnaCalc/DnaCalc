@@ -354,6 +354,37 @@ fn beta_power_series_tests_the_updated_sum_strictly() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-ljsto. In each pair EXP of
+/// the dropped part of the exponent overflows at the larger shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_overflow_of_the_log_beta_correction() {
+    for (x, alpha_bits, beta) in [
+        // The store absorbs all of ln B. Cancelling the small shape's
+        // two contributions before rounding gives two zeros for 1.6
+        // and two #NUM! errors for 1.8.
+        (1.0 / 16.0, 0x67ed_d358_7f2d_b115, 1.6),
+        (1.0 / 16.0, 0x637c_7b12_98d8_99c0, 1.8),
+        // PC64 puts alpha * LN(x) at a midpoint. The store rounds to
+        // -2^63 or -2^64, where subtracting ln B still changes the word.
+        // Direct binary64 multiplication loses ln B at both shapes.
+        (f64::from_bits(0x3f32_dd60_0000_0000), 0x43af_6635_7f32_50b9, 19.0),
+        (f64::from_bits(0x3f1d_a200_0000_0000), 0x43bc_2b73_d81b_b02f, 38.0),
+    ] {
+        for name in ["BETADIST", "BETA.DIST"] {
+            let cdf = |bits| {
+                let mut args = vec![n(x), n(f64::from_bits(bits)), n(beta)];
+                if name == "BETA.DIST" {
+                    args.push(b(true));
+                }
+                call(name, args)
+            };
+            exact(cdf(alpha_bits), 0.0);
+            error(cdf(alpha_bits + 1), Num);
+        }
+    }
+}
+
 /// dc-skt2p. At this initial iterate the extra term moved the CDF by
 /// three ulps and sent Newton away from an exact match.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
