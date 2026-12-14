@@ -611,6 +611,8 @@ enum Task<'t> {
         block: usize,
         instruction: Instruction,
     },
+    /// Keep a direct FORMULATEXT source's reference extent for INDEX.
+    IndexSource { block: usize },
     /// Append to block `block` the check of the formula's final `+` or `-`, written `operator`.
     FinalSumCheck { block: usize, operator: &'t Token },
     /// Append to block `block` the store of the value on top of the stack into the next local,
@@ -758,6 +760,16 @@ impl<'c> Lowering<'c> {
                 }
                 Task::Emit { block, instruction } => {
                     self.blocks[block].push(instruction);
+                    Ok(())
+                }
+                Task::IndexSource { block } => {
+                    if let Some(Instruction::Call { target, argc: 1, retain, .. }) =
+                        self.blocks[block].last_mut()
+                        && target.0.id() == calc_catalogue::ported::host_facts::FORMULATEXT
+                    {
+                        *retain = true;
+                        self.blocks[block].push(Instruction::FormulaTextSource);
+                    }
                     Ok(())
                 }
                 Task::FinalSumCheck { block, operator } => {
@@ -1383,6 +1395,9 @@ impl<'c> Lowering<'c> {
                         tasks.push(Task::Emit { block, instruction });
                     }
                     continue;
+                }
+                if index == 0 && target.0.id() == calc_catalogue::lookup::INDEX {
+                    tasks.push(Task::IndexSource { block });
                 }
                 if self.form == FormulaForm::Legacy
                     && target

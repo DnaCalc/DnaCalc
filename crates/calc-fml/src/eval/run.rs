@@ -1396,6 +1396,27 @@ impl Run<'_, '_> {
                         self.stack.push(value);
                         Ok(())
                     }
+                    Instruction::FormulaTextSource => {
+                        // Excel 20625 (dc-mlhgn): even #N/A for a missing
+                        // formula is an element. A failed reference instead
+                        // supplies its error to INDEX before selection.
+                        let value = self.stack.pop().expect("FORMULATEXT result");
+                        let operand = self.stack.pop().expect("FORMULATEXT operand");
+                        let source = if let Some(reference) = operand.as_reference()
+                            && reference.areas()[0].cell_count() == 1
+                            && value.as_array().is_none()
+                        {
+                            CalcValue::array(
+                                CalcArray::from_rows(vec![vec![value]])
+                                    .expect("one cell")
+                                    .boxed(),
+                            )
+                        } else {
+                            value
+                        };
+                        self.stack.push(source);
+                        Ok(())
+                    }
                     Instruction::Spill => self.spill(),
                     Instruction::Local(slot) => {
                         let value = self.locals[self.base + *slot as usize].clone();

@@ -1665,7 +1665,7 @@ fn looked_up(
 ///
 /// A reference gives a reference to the cell, row, column or area selected, so INDEX's result
 /// stays a reference; an array gives the element, or the array of the row or column selected; a
-/// single value is a 1-by-1 array whose every selection the bounds admit gives the value itself.
+/// single value gives either the element or a boxed one-cell row or column.
 fn index(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -1792,7 +1792,14 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
             )))
         }
         Grid::Array(array) => select(array, row, column),
-        // The bounds admit only the value itself.
+        // Excel 20625 (dc-mlhgn): a zero selector keeps even a scalar
+        // source as a whole row or column. SUM ignores text in it and N
+        // gives #VALUE!, while TYPE still reports the element's type.
+        Grid::One(value) if row == 0 || column == 0 => CalcValue::array(
+            CalcArray::from_rows(vec![vec![value.clone()]])
+                .expect("one cell")
+                .boxed(),
+        ),
         Grid::One(value) => value.clone(),
     })
 }
@@ -1814,6 +1821,11 @@ fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
             }
             _ => value.clone(),
         };
+    }
+    // Taking the whole of an already boxed scalar keeps its exposure,
+    // including across nested INDEX calls (dc-mlhgn).
+    if array.is_boxed() && array.cell_count() == 1 {
+        return CalcValue::array(array.clone());
     }
     let rows: Vec<usize> = match row {
         0 => (0..shape.rows).collect(),

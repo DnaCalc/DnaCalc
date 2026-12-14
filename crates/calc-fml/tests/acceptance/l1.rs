@@ -641,6 +641,29 @@ mod arrays {
         }
     }
 
+    /// Excel 20625 (dc-mlhgn). Selecting the whole of a scalar with
+    /// INDEX gives an aggregate one cell, while TYPE sees the value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn index_whole_scalar_and_element_selections() {
+        let mut book = data();
+        for (formula, expected) in [
+            (r#"=SUM(INDEX("123",0))"#, n(0.0)),
+            (r#"=SUM(INDEX("123",1,1))"#, n(123.0)),
+            ("=COUNT(INDEX(TRUE,1,0))", n(0.0)),
+            ("=AVERAGE(INDEX(FALSE,0,0))", e(W::Div0)),
+            ("=N(INDEX(123,0))", e(W::Value)),
+            ("=N(INDEX(INDEX(123,0),0))", e(W::Value)),
+            ("=N(INDEX(123,1,1))", n(123.0)),
+            (r#"=TYPE(INDEX("xyz",0,0))"#, n(2.0)),
+            (r#"=TYPE(INDEX({"123"},0))"#, n(64.0)),
+            ("=ROWS(INDEX(NA(),0,0))", e(W::NA)),
+            ("=N(INDEX(1/0,2,1))", e(W::Div0)),
+        ] {
+            assert_eq!(book.dynamic(formula), expected, "{formula}");
+        }
+    }
+
     /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
     /// An array selector returns values, even with one selector or a zero
     /// selecting an entire row. A reference consumer keeps element errors.

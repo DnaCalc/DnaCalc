@@ -773,6 +773,33 @@ fn dc_amhpx__weeknum_reads_the_week_start_its_formula_left() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn). B1 holds no formula. Its #N/A is the
+/// element of a valid INDEX source, while a failed reference has no shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__index_of_formula_text_keeps_one_cell() {
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let at = CellKey::new(session.host().sheets()[0].id(), 10, 8).unwrap();
+    for (formula, value) in [
+        ("=ROWS(INDEX(FORMULATEXT(B1),0))", "1"),
+        ("=COLUMNS(INDEX(FORMULATEXT(OFFSET(B1,0,0)),0,0))", "1"),
+        ("=N(INDEX(FORMULATEXT(B1),0,0))", "Value"),
+        ("=TYPE(INDEX(FORMULATEXT(B1),0,0))", "16"),
+        ("=ROWS(INDEX(FORMULATEXT(B1),1,1))", "NA"),
+        ("=SUM(INDEX(FORMULATEXT(B1),2,1))", "Ref"),
+        ("=ROWS(INDEX(FORMULATEXT(INDEX(B1:B2,3)),0))", "Ref"),
+        ("=ROWS(INDEX(IF(TRUE,FORMULATEXT(B1)),0))", "NA"),
+    ] {
+        let entered = session.dispatch(SkinIntent::EnterCell {
+            at,
+            text: formula.to_owned(),
+        });
+        assert!(entered.accepted(), "{formula}");
+        assert_eq!(shown(&session, at), value, "{formula}");
+    }
+}
+
 /// ROW, ISFORMULA and FORMULATEXT of whole columns build their arrays, so a spill that passes the
 /// sheet's edge is #SPILL! by the placement check and a consumer reads the whole array (Excel
 /// 16.0.20527, Touchstone sheet cases, 2026-11-16/17, cell-context family reference-info, H10).
