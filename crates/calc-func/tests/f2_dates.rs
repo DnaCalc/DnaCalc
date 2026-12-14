@@ -1546,6 +1546,57 @@ fn spaced_month_before_number() {
     exact(c(&no_clock, "ABS", vec![t(" Jan 2001:00")]), f64::from_bits(0x40e2_02a1_c71c_71c7));
 }
 
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). Two numeric date
+/// fields require a nonzero first number, including in other scripts.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_number_date_rejects_zero_before_expanding_the_year() {
+    let env = host();
+    for input in ["00-05", "1:02 00/03", "00-04 13:15", "००/05", "٠٠-05"] {
+        for function in ["ABS", "YEAR", "VALUE", "DATEVALUE", "TIMEVALUE"] {
+            error(c(&env, function, vec![t(input)]), Value);
+        }
+    }
+    error(c(&env, "ABS", vec![t(" /00 5:00")]), Value);
+    for (input, serial) in [("00-05-01", 36647.0), ("00-2-29", 36585.0), ("Jan-00", 36526.0)] {
+        exact(c(&env, "DATEVALUE", vec![t(input)]), serial);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). After a blank and
+/// a date separator, a space closes the numeric date before the
+/// shifted clock. Its last date field can look like the hour.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_numeric_date_before_clock() {
+    let env = host();
+    for (input, bits) in [
+        (" -16/01 1:02", 0x40e4_af64_71c7_1c72),
+        (" /16/01 01:02:03.4", 0x40e4_b042_bc1c_d2de),
+        (" /1900/02 29:05", 0x404a_a1c7_1c71_c71c),
+        (" -2001/01 12:", 0x40e1_d0ca_aaaa_aaab),
+        (" -1 16 :1", 0x40e6_79e3_1c71_c71c),
+        (" -16 1 PM", 0x41a5_56bc_f1b1_c71c),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" -2 29:12", " -16 1 1:02", " 16/01 1:02", " /2001/02 29:05"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" /2001/01 16:00")]), Value);
+    // Only the two-field date has room for a fourth trailing number.
+    for (input, bits) in [
+        (" /2001-1 16:10:20 3 4 5", 0x40e2_056d_c765_4321),
+        (" /1 16:10:20 3 4 5 6", 0x40e6_7acd_c765_4321),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "ABS", vec![t(" /2001-1 16:10:20 3 4 5 6")]), Value);
+    let no_clock = CalcEnvironment { now: None, ..env };
+    exact(c(&no_clock, "YEAR", vec![t(" /2001/01 16:00")]), 2001.0);
+    refused(c(&no_clock, "ABS", vec![t(" -1 16 :1")]));
+}
+
 /// Excel 20625 (dc-3k5n). After the leading blank and named date
 /// the first colon field is a year, followed by hours and minutes.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

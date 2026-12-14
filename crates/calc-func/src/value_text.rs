@@ -641,6 +641,11 @@ pub(crate) fn spaced_date(
     if let Some(clock) = body.strip_prefix(':') {
         return Some(shifted_clock(clock.trim_start_matches(' ')));
     }
+    if let Some(numeric) = body.strip_prefix(['-', '/'])
+        && let Some(result) = spaced_numeric_date(numeric.trim_start_matches(' '), text.ends_with(' '), environment)
+    {
+        return Some(result);
+    }
     let comma = body.starts_with(", ");
     let body = body
         .strip_prefix(", ")
@@ -670,7 +675,7 @@ pub(crate) fn spaced_date(
             now: environment.now,
         };
         let prefix = &body[..body.len() - tail.len()];
-        return spaced_time(time, text.ends_with(' '), environment.date_system, |_| {
+        return spaced_time(time, text.ends_with(' '), environment.date_system, 2, |_| {
             date_of(&tokens(prefix)?, &context)
         });
     }
@@ -709,9 +714,39 @@ pub(crate) fn spaced_date(
     {
         return None;
     }
-    spaced_time(tail, text.ends_with(' '), environment.date_system, |field| {
+    spaced_time(tail, text.ends_with(' '), environment.date_system, 2, |field| {
         serial_1900(shifted_year(field, environment.now)?, month, day)
     })
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). After a blank and a slash or dash,
+/// a space separates the last numeric date field. In " /2001/01 16:00"
+/// the 16 is the day. In " -1 16:00" the two fields alone name the
+/// date. In both, the colon starts the same clock as in " Jan 16:00".
+fn spaced_numeric_date(
+    body: &str,
+    trailing_blank: bool,
+    environment: &crate::locale::CalcEnvironment,
+) -> Option<Result<f64, Unread>> {
+    let profile = environment.profile.as_ref().filter(|p| measured_host_reader(p))?;
+    let at = body.find(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '/' | '-'))?;
+    let (prefix, time) = body.split_at(at);
+    if !time.starts_with(':')
+        && !(prefix.ends_with(' ') && meridiem(time.split([' ', ':', '.', '-', '/']).next()?).is_some())
+    {
+        return None;
+    }
+    let mut date = tokens(prefix.trim_end_matches(' ')).ok()?;
+    let fields = match date.as_slice() {
+        [Token::Number(..), Token::Sep(' '), Token::Number(..)] => 2,
+        [Token::Number(..), Token::Sep('/' | '-'), Token::Number(..), Token::Sep(' '), Token::Number(..)] => 3,
+        _ => return None,
+    };
+    // Only the final separator changes for the ordinary calendar reader.
+    let last_separator = date.len() - 2;
+    date[last_separator] = Token::Sep('/');
+    let context = ReadContext { profile, date_system: environment.date_system, now: environment.now };
+    spaced_time(time, trailing_blank, environment.date_system, fields, |_| date_of(&date, &context))
 }
 
 /// With the day first the clock can supply a year. A month followed
@@ -720,6 +755,7 @@ fn spaced_time(
     tail: &str,
     trailing_blank: bool,
     system: DateSystem,
+    date_fields: usize,
     date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
 ) -> Option<Result<f64, Unread>> {
     // As in tokens(), absorb spaces on either side of colons and
@@ -761,7 +797,7 @@ fn spaced_time(
     if system != DateSystem::System1900 {
         return Some(Err(Unread::NotModelled));
     }
-    Some(shifted_spaced_date(time, date))
+    Some(shifted_spaced_date(time, date_fields, date))
 }
 
 fn meridiem(part: &str) -> Option<i64> {
@@ -847,6 +883,7 @@ fn check_time_fields(hours: i64, minutes: f64, seconds: f64) -> Result<(), Unrea
 /// (" 16 Apr 1:23 pm" reads, " 16 Apr 1:24 pm" is #VALUE!).
 fn shifted_spaced_date(
     tail: &str,
+    date_fields: usize,
     date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
 ) -> Result<f64, Unread> {
     // After the month a hyphen or a slash before a digit or a space separates as a space does
@@ -877,8 +914,9 @@ fn shifted_spaced_date(
     };
     let mut parts = parts.as_slice();
     let fields = parts.iter().flat_map(|p| p.split([':', '.'])).filter(|s| !s.is_empty()).count();
-    // The leading blank, day and month occupy the first three fields.
-    if 3 + fields > DATE_FIELDS {
+    // Count the leading blank and the date. A three-number date
+    // leaves one fewer field for the clock than a day and month.
+    if 1 + date_fields + fields > DATE_FIELDS {
         return Err(Unread::Rejected);
     }
     // Excel 20625 (dc-3k5n). A marker before the colon fills the
@@ -1537,10 +1575,10 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                         serial_1900(year?, a.0, b.0)
                     } else if short(a) && short(b) && valid_day(test_year, b.0, a.0) {
                         serial_1900(year?, b.0, a.0)
-                    } else if short(b) && (1..=12).contains(&b.0) && a.1 > 1 {
-                        // A one-digit year is no year: only "0/5" reaches here with one digit (any
-                        // other one-digit first number is a month), and Excel 16.0.20625 reads it
-                        // #VALUE! (VALUE, and #NUM! in IMPOWER; lane cbn1, IMPOWER fuzz cluster of 744).
+                    } else if short(b) && (1..=12).contains(&b.0) && a.0 != 0 {
+                        // Excel 20625 en-ZA (dc-3k5n) rejects a zero first field
+                        // before expanding a two-digit year in a numeric pair.
+                        // Both "0/5" and "00/5" fail, while "00/5/1" is in 2000.
                         serial_1900(year_field(a.0, a.1)?, b.0, 1)
                     } else {
                         Err(Unread::Rejected)
