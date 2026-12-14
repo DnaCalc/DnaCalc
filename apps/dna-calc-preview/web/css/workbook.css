@@ -945,8 +945,8 @@
     max-height: 50vh;
     overflow-y: auto;
 }
-.dna-print-margin-editor summary { cursor: pointer; }
-.dna-print-margin-editor form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .5rem; }
+.dna-print-options summary { cursor: pointer; }
+.dna-print-options form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .5rem; }
 .dna-print-margin-editor input { width: 5rem; }
 .dna-sheet.dna-print-pages { overflow: auto; color: black; background: var(--dna-paper-2); }
 .dna-print-guides { display: none; }

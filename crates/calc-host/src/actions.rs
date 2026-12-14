@@ -2623,7 +2623,7 @@ pub(crate) fn prepare_sort_rows_moving(
     // A visible owner that cannot be copied can still stay put if the
     // calculated permutation fixes every row.
     let mut stationary = BTreeSet::new();
-    let mut require_stationary = |extent: GridArea| {
+    let mut require_stationary = |extent: GridArea, blocked: bool| {
         let rows = extent.first().row()..=extent.last().row();
         if !data.contains(extent.first()) || !data.contains(extent.last()) {
             return Err(unavailable("partly selected array formulas"));
@@ -2632,13 +2632,15 @@ pub(crate) fn prepare_sort_rows_moving(
         if hidden == extent.row_count() as usize {
             return Ok(());
         }
-        // Hidden rows already map to themselves. When the array supplies
-        // no sort key, the visible rows can participate in ordering as
-        // long as none moves. For a blocked spill this protects both
-        // the anchor and every possible blocker in its intended range.
-        if hidden != 0 && keys.iter().any(|key| {
-            (extent.first().column()..=extent.last().column()).contains(&key.column)
-        }) {
+        // A visible, live array anchor can supply keys like any other
+        // visible row. Hidden members stay fixed and the permutation must
+        // leave every visible member in place too. Keep the key refusal
+        // for hidden anchors and for an obstructed spill's intended range.
+        if hidden != 0 && (blocked || fixed_rows.contains(&extent.first().row()))
+            && keys.iter().any(|key| {
+                (extent.first().column()..=extent.last().column()).contains(&key.column)
+            })
+        {
             return Err(unavailable("partly hidden array formulas"));
         }
         stationary.extend(rows);
@@ -2646,7 +2648,7 @@ pub(crate) fn prepare_sort_rows_moving(
     };
     for array in host.model().definitions().arrays_meeting(data) {
         if array.area().row_count() > 1 {
-            require_stationary(array.area())?;
+            require_stationary(array.area(), false)?;
         }
         // Even a single-row blocked spill needs its entire intended range
         // (including the blocker) to stay put. Reject stale engine bounds.
@@ -2654,13 +2656,13 @@ pub(crate) fn prepare_sort_rows_moving(
             if host.blocked_spill_area(array.anchor()) != Some(extent) {
                 return Err(unavailable("blocked array formulas without current results"));
             }
-            require_stationary(extent)?;
+            require_stationary(extent, true)?;
         }
     }
     for spill in host.engine.spills() {
         let extent = spill.area();
         if extent.row_count() > 1 && extent.intersection(data).is_some() {
-            require_stationary(extent)?;
+            require_stationary(extent, false)?;
         }
     }
     if host
