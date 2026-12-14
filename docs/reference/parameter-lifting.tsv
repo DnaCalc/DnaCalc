@@ -4,17 +4,17 @@
 # Counts are over argument positions, modes and origins.
 # Entries: 549
 # Positions: 19180
-# elementwise: 15563
+# elementwise: 15575
 # elementwise-when-lifted: 2048
 # first-reference: 88039
 # intersect: 12179
-# per-reference: 3124
+# per-reference: 3126
 # refused-when-lifted: 256
 # rejected: 1740
 # special-form: 9198
 # unavailable: 4644
-# unmeasured: 14224
-# whole: 194225
+# unmeasured: 14222
+# whole: 194213
 id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/array	dynamic/range	dynamic/reference-array	legacy-root/array	legacy-root/range	legacy-root/reference-array	legacy-aggregate/array	legacy-aggregate/range	legacy-aggregate/reference-array	legacy-array/array	legacy-array/range	legacy-array/reference-array	legacy-array-aggregate/array	legacy-array-aggregate/range	legacy-array-aggregate/reference-array	legacy-unknown/array	legacy-unknown/range	legacy-unknown/reference-array
 6815745	NORM.DIST	Call	Unspecified	1	1	x	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 6815745	NORM.DIST	Call	Unspecified	2	2	mean	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -643,8 +643,8 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 13369350	ADDRESS	Call	Unspecified	3	3	abs_num	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369350	ADDRESS	Call	Unspecified	4	4	a1	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369350	ADDRESS	Call	Unspecified	5	5	sheet_text	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
-13369351	GETPIVOTDATA	Call	Unspecified	1	1	data_field	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13369351	GETPIVOTDATA	Call	Unspecified	2	2	pivot_table	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13369351	GETPIVOTDATA	Call	Unspecified	1	1	data_field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13369351	GETPIVOTDATA	Call	Unspecified	2	2	pivot_table	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 13369351	GETPIVOTDATA	Call	Unspecified	3	3	field1	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369351	GETPIVOTDATA	Call	Unspecified	4	4	item1	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 13369351	GETPIVOTDATA	Call	Unspecified	5	5	field1	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
