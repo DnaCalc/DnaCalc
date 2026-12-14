@@ -1768,28 +1768,30 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         return Ok((0.0, 1.0));
     }
     let eps = eps0.max(1.0e-15);
-    // Excel 20527's half/half integral is the arcsine graph, with the
-    // complementary coordinate at and above 0.9. Public controls also show that
-    // this arm forms its own 1-x rather than retaining a wrapper's y.
-    if a == 0.5 && b == 0.5 {
-        use crate::ported::excel_numeric::{
-            excel_sqrt_staged, excel_x87_div, excel_x87_mul, excel_x87_sub,
-        };
-        let coordinate = if x < 0.9 { x } else { excel_x87_sub(1.0, x) };
-        let angle = crate::ported::asin::asin_kernel(excel_sqrt_staged(coordinate)).unwrap_or(f64::NAN);
-        let small = excel_x87_div(excel_x87_mul(2.0, angle), std::f64::consts::PI);
-        return Ok(if x < 0.9 {
-            (small, 0.5 + (0.5 - small))
-        } else {
-            (0.5 + (0.5 - small), small)
-        });
-    }
-    // At the remote end of each unit-shape arm Excel forms the small tail
-    // with the corrected exponential, then reflects around the stored half.
     use crate::ported::excel_numeric::{
         excel_exp, excel_expm1_spilled, excel_log, excel_log1p_times, excel_x87_add as add,
         excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
     };
+    // Excel 20527's half/half integral is the arcsine graph, with the
+    // complementary coordinate at and above 0.9. Public controls also show that
+    // this arm forms its own 1-x rather than retaining a wrapper's y.
+    if a == 0.5 && b == 0.5 {
+        use crate::ported::excel_numeric::excel_sqrt_staged;
+        let coordinate = if x < 0.9 { x } else { sub(1.0, x) };
+        let angle = crate::ported::asin::asin_kernel(excel_sqrt_staged(coordinate)).unwrap_or(f64::NAN);
+        let small = div(mul(2.0, angle), std::f64::consts::PI);
+        // dc-cme2k: subtracting a small arcsine tail from 0.5 can hit a
+        // binary64 midpoint in PC64. Store that difference before adding
+        // the other half, as in the unit-shape arms below.
+        let complement = add(0.5, sub(0.5, small));
+        return Ok(if x < 0.9 {
+            (small, complement)
+        } else {
+            (complement, small)
+        });
+    }
+    // At the remote end of each unit-shape arm Excel forms the small tail
+    // with the corrected exponential, then reflects around the stored half.
     if b == 1.0 {
         // Both sides consume the same stored a * LN(x). At x > 0.9 the
         // corrected exponential is published through the opposite tail.

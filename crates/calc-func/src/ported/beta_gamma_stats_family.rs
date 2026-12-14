@@ -395,15 +395,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             let next = excel_x87_sub(x, last_adjustment);
             if last_adjustment.abs() < step_limit && next > 0.0 && next < 1.0 {
                 if next == x {
-                    // A full correction that rounds back to x ends the search
-                    // at the best iterate (Excel 16.0.20625.20142, dc-j9k.74).
-                    // Excel also keeps the best iterate after a stalled
-                    // damped correction for a unit second shape (dc-mtage).
-                    return if factor == 1.0 || b == 1.0 || x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
-                        Ok(Some(best_x))
-                    } else {
-                        Err(WorksheetErrorCode::Num)
-                    };
+                    // dc-hkoks: even a damped step ends the search when it
+                    // rounds back to x. The CDF can jump by more than p in
+                    // one ulp of x. The residual test belongs to the step
+                    // and trial limits above.
+                    return Ok(Some(best_x));
                 }
                 x = next;
                 iters += 1;

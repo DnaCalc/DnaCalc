@@ -10,6 +10,39 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-cme2k. The first pair checks
+/// the small arcsine tail and its complement. The next midpoint rounds
+/// the other way. The last case distinguishes a direct 1 - tail.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_arcsine_complement_stores_each_half() {
+    for (x, expected) in [
+        (0x3e17_ee82_8000_0000, 0x3ef8_ea2d_a71e_5ffe),
+        (0x3fef_ffff_ff40_8bec, 0x3fef_ffce_2ba4_b1c3),
+        (0x3fef_ffff_ffe9_7b02, 0x3fef_ffee_e909_495f),
+        (0x3fef_ffff_fff7_8922, 0x3fef_fff5_85cc_ab20),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(0.5), n(0.5)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-cme2k. Both F tails call the half-shape integral with the smaller
+/// coordinate first, so they read its second output on reciprocal inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_arcsine_complement_reaches_both_f_tails() {
+    let large = f64::from_bits(0x41c5_64ec_b193_dbee);
+    let small = f64::from_bits(0x3e17_ee82_808f_2e6b);
+    let expected = f64::from_bits(0x3fef_ffce_2ba4_b1c3);
+    exact(call("F.DIST", vec![n(large), n(1.0), n(1.0), b(true)]), expected);
+    for name in ["F.DIST.RT", "FDIST"] {
+        exact(call(name, vec![n(small), n(1.0), n(1.0)]), expected);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-zhkj7. The first three x values
 /// straddle a product tie at the recurrence split. The fourth separates
 /// the quotient store. The last row puts the shift by 20 on a PC64 tie.
@@ -169,6 +202,29 @@ fn beta_inverse_trials_distinguish_an_error_from_a_rounded_endpoint() {
             call(name, vec![n(0.6214510800483708), n(1.2772934962614314e-104), n(8372.215410016592)]),
             0.5,
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hkoks. The damped step rounds
+/// back to the current x. In the first case the previous word has the
+/// smaller residual. The second keeps x and the third reflects the root.
+/// The last two cover a tiny second shape and the continued fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_damped_step_keeps_the_best_iterate() {
+    let a = 0x4355_7307_c6f1_9e98;
+    let b = 0x4026_c594_08c3_2a35;
+    for (p, alpha, beta, expected) in [
+        (0x3f3f_899d_d885_817f, a, b, 0x3fef_ffff_ffff_fff6),
+        (0x3ef0_3176_cc44_373b, 0x4372_f413_3111_6a5e, 0x4032_8579_42c2_550e, 0x3fef_ffff_ffff_fffb),
+        (0x3fef_fe07_6622_77a8, b, a, 0x3cd4_0000_0000_0000),
+        (0x025a_2dc9_da18_25aa, 0x3fd9_f4a9_8ebd_2a04, 0x0204_5aff_5c57_08ed, 0x3fef_ffff_ffff_fffd),
+        (0x37da_6ed2_0c38_01eb, 0x4356_3b91_600e_c166, 0x409a_d259_d72f_20de, 0x3fef_ffff_ffff_fcbe),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
     }
 }
 
