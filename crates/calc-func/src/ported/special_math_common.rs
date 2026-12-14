@@ -4233,6 +4233,13 @@ mod tests {
             ("BETADIST", &[N(0x3fe61190734dcc54), N(0x409d933b64c2d2d3), N(0x3ff4f14d9e5bd30f)], 0x00b3d9e944c66c31),
             ("BETADIST", &[N(0x3fe114db58426e82), N(0x4091b120da0433ff), N(0x4006d6f721659020)], 0x00d71a1616ca695a),
             ("BETADIST", &[N(0x3fc2025320cd64ba), N(0x4076b0191f0c78ce), N(0x401701c5febfc45f)], 0x01d09416102f4bee),
+            // dc-g23bu, Touchstone Excel 16.0.20625.20206. At an exact midpoint, subtracting
+            // ln B after adding LN(sum) raises the answer by one ulp.
+            ("BETADIST", &[N(0x3fe377f43a99de8b), N(0x40961c8bf6c25853), N(0x3ff3b4fef9abac79)], 0x00aa01d6836b1b2d),
+            // Exact residuals 2^-44 - 2^-55 and -(2^-44 + 2^-55). Adding them directly
+            // in binary64 loses one ulp on each result. PC64 recovers a tie in both cases.
+            ("BETA.DIST", &[N(0x3fe57416f4cb9247), N(0x409b8b7c18b7a4b6), N(0x3ff2f48fdffc0364), T], 0x007d7dc6df3622f1),
+            ("BETADIST", &[N(0x3fe3f802b8ce84f8), N(0x40976d0492547dd3), N(0x3ff2f73d2c9abf9a)], 0x004c7712ebd9aeac),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);

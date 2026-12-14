@@ -1586,10 +1586,10 @@ fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
 /// (dc-a5vur, Excel 16.0.20625.20206, 313 of 16,377 midpoint probes).
 /// `log(bpser)` is the direct power series' prefactor
 /// in logs: `hi = a LN(x) - ln B` stored, then `(hi + LN(sum)) + dropped`, each addition stored,
-/// with `dropped` the exact error of `hi` (fxd1 2026-12-12, dc-a5vur: 610 of 612 saved Touchstone
-/// rows on this path, including all 155 rows where `hi` or `a LN(x) + LN(sum)` is an exact rounding
-/// tie; 285 of 369 fresh rows for the exactly rounded sum, 368 without `dropped`; the other two are
-/// the `log(bup)` sum's). Both are shifted into the normal range by `-LN(2^-970)`
+/// with `dropped` recovered as `a LN(x) - (hi + ln B)` in PC64. Near -705 a binary64 half
+/// ulp is 2^-44. An exact error of magnitude 2^-44 ± 2^-55 can round to that same half ulp
+/// when adding back ln B. The last addition then rounds a tie to even (dc-g23bu).
+/// Both logarithms are shifted into the normal range by `-LN(2^-970)`
 /// (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14` produces the measured
 /// uniform offset), exponentiated, summed, and scaled back by `2^-970`.
 pub(crate) fn excel_beta_bup160_rescaled(a0: f64, b0: f64, x0: f64, w: f64, lnb_bps: f64) -> f64 {
