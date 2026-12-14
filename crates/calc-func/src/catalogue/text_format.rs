@@ -25,6 +25,11 @@ use calc_catalogue::ported::text_format::{CODE, ENTRIES as DECLARATIONS};
 pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
     match a[index].core_ref() {
         CoreRef::Text(text) => {
+            // DATEVALUE and TIMEVALUE share VALUE's limit, including
+            // spaces around the date or between fields (Excel 20625).
+            if text.len_utf16_code_units() > MAX_READER_TEXT {
+                return fail(WorksheetErrorCode::Value);
+            }
             // Empty text and ASCII words without digits are not number, date, or time
             // strings, even without a locale profile. A blank cell is distinct.
             if text.utf16_code_units().iter().all(|&unit| {
@@ -80,10 +85,7 @@ fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             site.number(site.number_argument(0, &a[0])?)
         }
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
-        CoreRef::Text(text) => {
-            if text.len_utf16_code_units() > MAX_READER_TEXT {
-                return fail(WorksheetErrorCode::Value);
-            }
+        CoreRef::Text(_) => {
             if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0]) {
                 return site.number(site.argument(0, decimal.nearest())?);
             }

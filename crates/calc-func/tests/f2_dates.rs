@@ -51,6 +51,29 @@ fn c(
     call_in(env, None, None, spelling, args)
 }
 
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). The 255-unit limit applies
+/// before trimming, including when a locale is needed to read the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_text_width_before_locale_coercion() {
+    let env = host();
+    for (function, left, right, expected) in [
+        ("ABS", "12", "%", 0.12),
+        ("ABS", "R", "42", 42.0),
+        ("YEAR", "16", "January 2001", 2001.0),
+        ("DATEVALUE", "2001-01-16", "", 36907.0),
+        ("TIMEVALUE", "2001-01-16", "12:00", 0.5),
+        ("ABS", " 16", "Jan 1:00", f64::from_bits(0x40e2_0481_c71c_71c7)),
+    ] {
+        let padded = |width: usize| {
+            let spaces = " ".repeat(width - left.len() - right.len());
+            t(&format!("{left}{spaces}{right}"))
+        };
+        exact(c(&env, function, vec![padded(255)]), expected);
+        error(c(&env, function, vec![padded(256)]), Value);
+    }
+}
+
 /// Excel 20625 en-ZA (dc-3k5n, Touchstone). Typographic spaces and
 /// the paragraph separator neither trim nor separate numeric fields.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

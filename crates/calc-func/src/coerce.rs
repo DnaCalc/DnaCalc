@@ -8,7 +8,7 @@
 //!
 //! Text reads as a number only in the plain decimal form: optional spaces, an optional sign,
 //! digits with at most one '.', an optional exponent and optional spaces. Digits beyond the
-//! first 15 significant digits are cut, using the same decimal converter as VALUE. Plain text
+//! first 15 significant digits are cut, using the same decimal converter as VALUE. Argument text
 //! beyond 255 UTF-16 units is #VALUE! before trimming. Plain decimal text whose scale is outside
 //! -308..308 ([`Decimal::nearest`]) is #VALUE!, not refused, and so is text with no digit at all. Text of printable ASCII holding
 //! a word outside the list that [`number_words`] measured in Excel 16.0 (build 20430) under the
@@ -287,6 +287,11 @@ pub(crate) fn long_plain_decimal(value: &CalcValue) -> Option<Decimal> {
 
 fn text_as_decimal_within(text: &ExcelText, bounded: bool) -> Result<Decimal, Stop> {
     let units = text.utf16_code_units();
+    // Excel 20625 (dc-3k5n) checks the original width before trying
+    // either plain decimal or locale forms such as dates and percentages.
+    if bounded && units.len() > crate::value_text::MAX_READER_TEXT {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     if !holds_digit(text) || number_words::cannot_be_number(units) {
         return Err(Stop::Error(WorksheetErrorCode::Value));
     }
@@ -305,9 +310,6 @@ fn text_as_decimal_within(text: &ExcelText, bounded: bool) -> Result<Decimal, St
     }
     if !decimal_form(decimal.as_bytes()) {
         return Err(Stop::NotModelled);
-    }
-    if bounded && units.len() > crate::value_text::MAX_READER_TEXT {
-        return Err(Stop::Error(WorksheetErrorCode::Value));
     }
     Ok(Decimal(decimal))
 }
