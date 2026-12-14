@@ -155,6 +155,23 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). Of the non-ASCII numeric characters
+/// tested between two ASCII digits, these 17 decimal sets and the nine
+/// Ethiopic units below read as digits. Fullwidth digits do not.
+fn decimal_digit(c: char) -> Option<char> {
+    const ZEROS: [u32; 17] = [
+        0x0660, 0x06f0, 0x0966, 0x09e6, 0x0a66, 0x0ae6, 0x0b66, 0x0be6, 0x0c66,
+        0x0ce6, 0x0d66, 0x0e50, 0x0ed0, 0x0f20, 0x1040, 0x17e0, 0x1810,
+    ];
+    let code = u32::from(c);
+    let zero = ZEROS.into_iter().find(|&z| (z..z + 10).contains(&code))?;
+    char::from_digit(code - zero, 10)
+}
+
+fn ethiopic_unit(c: char) -> bool {
+    ('፩'..='፱').contains(&c)
+}
+
 /// Reads `text` (UTF-16 code units).
 pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, Unread> {
     let mut text = String::with_capacity(units.len());
@@ -172,6 +189,7 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
         );
     let mut beyond = false;
     let mut has_measured_space = false;
+    let mut has_ethiopic = false;
     for decoded in char::decode_utf16(units.iter().copied()) {
         match decoded {
             Ok(c) if c.is_ascii() => text.push(c),
@@ -180,24 +198,13 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
                 text.push(c);
                 has_measured_space = true;
             }
-            // Fn4 qt031..qt096 accepts these four digit scripts in the measured profiles.
-            // Fn7 live SQRT/DATEVALUE controls also confirm mixed-script numbers, exponent
-            // digits and dates. Excel 20625 (dc-3k5n) reads times and fractions the same way.
-            Ok(
-                c @ ('\u{0660}'..='\u{0669}'
-                | '\u{06f0}'..='\u{06f9}'
-                | '\u{0966}'..='\u{096f}'
-                | '\u{0e50}'..='\u{0e59}'),
-            ) if measured_digits => {
-                let zero = match c {
-                    '\u{0660}'..='\u{0669}' => 0x0660,
-                    '\u{06f0}'..='\u{06f9}' => 0x06f0,
-                    '\u{0966}'..='\u{096f}' => 0x0966,
-                    _ => 0x0e50,
-                };
-                text.push(char::from_u32(u32::from('0') + u32::from(c) - zero).unwrap());
+            Ok(c) if measured_digits && ethiopic_unit(c) => {
+                has_ethiopic = true;
+                text.push(c);
             }
-            Ok('\u{ff10}'..='\u{ff19}') if measured_digits => return Err(Unread::Rejected),
+            Ok(c) if measured_digits && c.is_numeric() => {
+                text.push(decimal_digit(c).ok_or(Unread::Rejected)?);
+            }
             // Excel 16.0.20625 (lane fxo4, Touchstone 2026-12-12): these spaces are in no number,
             // date or time form ("12" & c & "34" and c & "12" are #VALUE!).
             Ok('\u{0085}' | '\u{1680}' | '\u{2028}' | '\u{205f}') if measured_digits => beyond = true,
@@ -218,7 +225,28 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
     if text.is_empty() {
         return Err(Unread::Rejected);
     }
-    if let Some(n) = number(text, context.profile)? {
+    // Ethiopic units have their digit values in the mantissa only. Keep
+    // them intact in an exponent or fraction field (both reject them)
+    // and for the date reader, which uses a different offset.
+    let normalized;
+    let numeric = if has_ethiopic {
+        let end = text
+            .split_once('/')
+            .and_then(|(left, _)| left.rfind(' '))
+            .or_else(|| text.find(['e', 'E']))
+            .unwrap_or(text.len());
+        normalized = text[..end].chars().map(|c| {
+            if ethiopic_unit(c) {
+                char::from_digit(c as u32 - 0x1368, 10).unwrap()
+            } else {
+                c
+            }
+        }).chain(text[end..].chars()).collect::<String>();
+        &normalized
+    } else {
+        text
+    };
+    if let Some(n) = number(numeric, context.profile)? {
         if has_measured_space {
             return Err(Unread::NotModelled);
         }
@@ -483,7 +511,7 @@ fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a 
 
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
-    /// A run of ASCII digits: its value and its length.
+    /// A run of date or time digits: its value and its length.
     Number(i64, usize),
     /// A run of ASCII letters, lower-cased.
     Word(String),
@@ -497,22 +525,25 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
     let mut at = 0;
     while at < bytes.len() {
         let b = bytes[at];
-        if b.is_ascii_digit() {
-            let start = at;
-            while at < bytes.len() && bytes[at].is_ascii_digit() {
-                at += 1;
-            }
-            let mut run = &text[start..at];
-            if run.len() > 9 {
-                // After a point the digits are a fraction rounded to milliseconds, so the ninth
-                // and later ones cannot change it (Excel 16.0.20625, dc-sw4x8: " 3 jan
-                // 12:00.1234567890" and ".123456789012345" are 0:12:00.123).
-                if out.last() != Some(&Token::Sep('.')) {
-                    return Err(Unread::Rejected);
+        if b.is_ascii_digit() || text[at..].starts_with(ethiopic_unit) {
+            // Excel 20625 subtracts ASCII zero even from an Ethiopic
+            // unit here. Thus ፩:00 gives U+1369 - U+0030 = 4921 hours.
+            let mut value = 0i64;
+            let mut len = 0;
+            for c in text[at..].chars().take_while(|&c| c.is_ascii_digit() || ethiopic_unit(c)) {
+                at += c.len_utf8();
+                if len == 9 {
+                    // After a point keep the first nine digits for millisecond
+                    // rounding (dc-sw4x8). Other fields reject longer runs.
+                    if out.last() != Some(&Token::Sep('.')) {
+                        return Err(Unread::Rejected);
+                    }
+                    continue;
                 }
-                run = &run[..9];
+                value = value * 10 + (c as i64 - '0' as i64);
+                len += 1;
             }
-            out.push(Token::Number(run.parse().expect("digits"), run.len()));
+            out.push(Token::Number(value, len));
         } else if b.is_ascii_alphabetic() {
             let start = at;
             while at < bytes.len() && bytes[at].is_ascii_alphabetic() {
@@ -899,14 +930,14 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                         if let Some(Token::Number(f, len)) = tokens.get(at + 1) {
                             // Excel rounds every seconds fraction to milliseconds (dc-5q9br:
                             // "1:2:3.123456" is 3723.123 s, "0:0:0.0004999" is 0).
-                            separated_fraction = milliseconds(*f, *len);
+                            separated_fraction = milliseconds(*f, *len)?;
                             fractioned = true;
                             at += 2;
                         } else if from == 0
                             && let [Token::Sep(' '), Token::Number(f, len), ..] = &tokens[at + 1..]
                         {
                             // Excel rounds the digits after the space to milliseconds.
-                            separated_fraction = milliseconds(*f, *len);
+                            separated_fraction = milliseconds(*f, *len)?;
                             fractioned = true;
                             consumed_date_field = true;
                             at += 3;
@@ -914,7 +945,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                     } else if let [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] = &tokens[at..] {
                         // "1:2:3 .5" is 3723.5 s (dc-5q9br), after a date too (dc-sw4x8: " 3 jan
                         // 12:00:30 .5" is 12:00:30.5).
-                        separated_fraction = milliseconds(*f, *len);
+                        separated_fraction = milliseconds(*f, *len)?;
                         fractioned = true;
                         at += 3;
                     }
@@ -967,7 +998,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                             at += 1;
                         }
                     }
-                    separated_fraction = milliseconds(f, len);
+                    separated_fraction = milliseconds(f, len)?;
                     fractioned = true;
                 }
             }
@@ -1017,7 +1048,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
                 [Token::Sep('.'), Token::Number(f, len)]
                 | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => Some((
                     if plain_hour { hour * 60 } else { hour * 3600 + minute * 60 },
-                    value as f64 + milliseconds(*f, *len),
+                    value as f64 + milliseconds(*f, *len)?,
                 )),
                 [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
                     Some((hour * 3600 + value * 60, *s as f64))
@@ -1084,9 +1115,13 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
 }
 
 /// A seconds fraction's digits rounded half up to milliseconds, in seconds.
-fn milliseconds(digits: i64, len: usize) -> f64 {
-    let divisor = 10_i64.pow(len as u32);
-    ((digits * 1000 + divisor / 2) / divisor) as f64 / 1000.0
+fn milliseconds(digits: i64, len: usize) -> Option<f64> {
+    // Excel 20625 stores the field as a signed short after rounding
+    // excess places and before padding missing ones. Visible with
+    // Ethiopic units: .፩ gives 492.1 seconds, .፩0 is out of range.
+    let divisor = 10_i64.pow(len.saturating_sub(3) as u32);
+    let field = ((digits + divisor / 2) / divisor) as i16;
+    (field >= 0).then(|| f64::from(field) / 10_i64.pow(len.min(3) as u32) as f64)
 }
 
 fn time_field(value: i64, digits: usize) -> bool {
@@ -1100,13 +1135,15 @@ fn year_field(year: i64, len: usize) -> Result<i64, Unread> {
     if len > 4 {
         Err(Unread::Rejected)
     } else {
-        Ok(full_year(year, len))
+        // The date fields, unlike whole hours, are stored in 16 bits.
+        // ፪001 is 4922001, which stores as 6801 (dc-3k5n).
+        Ok(full_year(i64::from(year as i16), len))
     }
 }
 
 /// A two-digit year as Excel reads it: below 30 in the 2000s, else in the 1900s.
 fn full_year(year: i64, len: usize) -> i64 {
-    if len <= 2 {
+    if len <= 2 && (0..100).contains(&year) {
         if year < 30 { 2000 + year } else { 1900 + year }
     } else {
         year

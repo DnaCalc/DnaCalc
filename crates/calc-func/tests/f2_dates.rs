@@ -893,6 +893,52 @@ fn coercion_of_script_digits_in_times_and_fractions() {
     error(c(&e, "VALUE", vec![t("۲ ۳/۰")]), Value);
 }
 
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. Test the same digits in number,
+/// date and time fields, including a mixture of scripts within a number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_decimal_scripts() {
+    let e = host();
+    for zero in "০੦૦୦௦౦೦൦໐༠၀០᠐".chars() {
+        let local = |s: &str| {
+            s.chars()
+                .map(|c| match c.to_digit(10) {
+                    Some(d) => char::from_u32(zero as u32 + d).unwrap(),
+                    None => c,
+                })
+                .collect::<String>()
+        };
+        exact(c(&e, "VALUE", vec![t(&local("9876543210"))]), 9876543210.0);
+        exact(c(&e, "ABS", vec![t(&local("+2.01E3"))]), 2010.0);
+        let date = local("16-Jan-2001 14:30");
+        exact(c(&e, "DATEVALUE", vec![t(&date)]), 36907.0);
+        exact(c(&e, "YEAR", vec![t(&date)]), 2001.0);
+        exact(c(&e, "MONTH", vec![t(&date)]), 1.0);
+        exact(c(&e, "TIMEVALUE", vec![t(&date)]), f64::from_bits(0x3fe3_5555_5555_0000));
+    }
+    exact(c(&e, "VALUE", vec![t("੦௧២၃")]), 123.0);
+    exact(c(&e, "VALUE", vec![t("೧ ೧/೨")]), 1.5);
+    for text in ["1²", "1½", "߁߂:߃߄", "𝟙𝟚:𝟛𝟜", "1᪁", "፲"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 20625 reads Ethiopic units as digits in the mantissa. In a date
+/// or time field the code point is offset from ASCII zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_ethiopic_units() {
+    let e = host();
+    exact(c(&e, "VALUE", vec![t("፩፪.፭%")]), 0.125);
+    exact(c(&e, "VALUE", vec![t("፩E2")]), 100.0);
+    exact(c(&e, "VALUE", vec![t("፩:00")]), f64::from_bits(0x4069_a155_5555_5555));
+    exact(c(&e, "VALUE", vec![t("፪001-01-16")]), 1790071.0);
+    exact(c(&e, "VALUE", vec![t("0:0:0.፩")]), f64::from_bits(0x3f77_5445_7af4_b2b5));
+    for text in ["1E፪", "1 ፪/7", "1 2/፯", "፩፪:፫፬", "0:0:0.፩0"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+    }
+}
+
 /// Touchstone Excel 20625. The two fraction fields reach 32767. A space
 /// starts a group of digits when the whole part is nonzero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
