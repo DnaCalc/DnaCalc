@@ -256,9 +256,13 @@ impl Clipboard {
             return Err("Finish Format Painter or press Esc before pasting.".into());
         }
         let internal = self.cut_for(workbook).is_some() || self.copy_for(workbook).is_ok();
-        let ours = internal && self.0.with_untracked(|state| match &state.system {
-            Some(SystemText { text: Some(written), .. }) => crate::system_clipboard::same_text(written, text),
-            Some(SystemText { text: None, .. }) => true,
+        let ours = self.0.with_untracked(|state| match &state.system {
+            // The browser can still return our cut text after the move consumed
+            // the cut. Treat it as an internal paste so it cannot reinsert the
+            // old display value as if another program had copied it.
+            Some(SystemText { id, text: Some(written) }) =>
+                (internal || *id == state.last_cut) && crate::system_clipboard::same_text(written, text),
+            Some(SystemText { text: None, .. }) => internal,
             None => text.is_empty(),
         });
         if ours || text.is_empty() {

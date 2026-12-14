@@ -2070,7 +2070,8 @@ fn InlineCellEditor(
 fn reclaim_keys(session: Session, assist: FormulaAssist) {
     let field = assist.field;
     request_animation_frame(move || {
-        let Some(input) = field.get_untracked() else { return };
+        // A quick Enter or another redraw may already have disposed this editor.
+        let Some(input) = field.try_get_untracked().flatten() else { return };
         if !session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell) {
             return;
         }

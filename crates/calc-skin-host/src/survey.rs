@@ -125,7 +125,7 @@ pub(crate) fn census(
     Ok(census)
 }
 
-pub(crate) fn current_error(projected: &ProjectedValue) -> Option<WorksheetErrorCode> {
+pub(crate) fn current_value(projected: &ProjectedValue) -> Option<&calc_host::value::CalcValue> {
     let value = match projected {
         ProjectedValue::Literal(value) => value,
         ProjectedValue::Calculated { value, calculation }
@@ -135,11 +135,14 @@ pub(crate) fn current_error(projected: &ProjectedValue) -> Option<WorksheetError
         }
         _ => return None,
     };
-    let result = match value.core_ref() {
-        CoreRef::Array(array) => array.get(0, 0)?.core_ref(),
-        value => value,
-    };
-    match result {
+    match value.core_ref() {
+        CoreRef::Array(array) => array.get(0, 0),
+        _ => Some(value),
+    }
+}
+
+pub(crate) fn current_error(projected: &ProjectedValue) -> Option<WorksheetErrorCode> {
+    match current_value(projected)?.core_ref() {
         CoreRef::Error(code) => Some(code),
         _ => None,
     }

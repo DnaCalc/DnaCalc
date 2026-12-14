@@ -1974,6 +1974,11 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Click("dialog-ok"),
     Action::Wait(Check::Absent("[data-dialog='format-cells']")),
     Action::Wait(Check::Text("[data-cell=B1]", "2024-01-31")),
+    Action::Wait(Check::Js("currency fits a standard column and the formatted date gets more room",
+        r#"(() => {
+            const width = cell => document.querySelector('[data-cell=' + cell + ']').getBoundingClientRect().width;
+            return width('A1') === width('C1') && width('B1') > width('A1');
+        })()"#)),
     Action::Click("[data-cell=A2]"),
     Action::Into("formula-bar", "=0.25"),
     Action::Keys("formula-bar", "\u{e007}"),
@@ -6559,12 +6564,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("formula-bar")),
             Action::Wait(Check::Absent("[data-cell=C2] [data-dna-editor] textarea")),
             Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C2]", "9")),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Js("the grid draft and formula-bar draft are the two commits", "__dnaProbe().stamp.model === 2")),
+            // Commit before the next animation frame can return focus to the old editor.
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "8\u{e007}4\u{e007}"),
         ],
         checks: &[
+            Check::Text("[data-cell=A1]", "8"),
+            Check::Text("[data-cell=A2]", "4"),
             Check::Text("[data-cell=B2]", "42"),
             Check::Text("[data-cell=C2]", "9"),
-            Check::Value("name-box", "C3"),
-            Check::Js("the grid draft and formula-bar draft are the two commits", "__dnaProbe().stamp.model === 2"),
+            Check::Value("name-box", "A3"),
+            Check::Js("each quick entry commits once", "__dnaProbe().stamp.model === 4"),
         ],
     },
     Case {
@@ -11427,6 +11440,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-print-page='5'] .dna-print-heading:last-child", "Even 5")),
             Action::Wait(Check::Text("[data-print-page='6'] .dna-print-heading:first-child", "Normal 6")),
             Action::Wait(Check::Text("[data-print-page='7'] .dna-print-heading:last-child", "Even 7")),
+            Action::Wait(Check::Count("[data-print-page] .dna-print-guides", 4)),
             Action::CapturePrintPdf("classic-breaks.b64"),
             Action::Click("[data-dnacalc='classic-print-preview'] button:first-child"),
             Action::Wait(Check::Absent("classic-print-preview")),
@@ -17061,6 +17075,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         "0.00;(0.00);\"n/a\"",
     ),
     number_format_case!("a custom negative section", "Custom", "-1.25", "loss 1.25",
+        Action::Into("[data-field='number.code']", "0.00;\"a longer negative number description \"0.00;0"),
+        Action::Wait(Check::Text("format-sample", "a longer negative number description 1.25")),
         Action::Into("[data-field='number.code']", "0.00;\"loss \"0.00;0");
         "0.00;\"loss \"0.00;0",
     ),

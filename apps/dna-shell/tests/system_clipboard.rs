@@ -132,6 +132,14 @@ fn a_copied_column_holds_its_used_rows_and_cut_cells_move_on_paste() {
     paste(&page, "2\r\n");
     assert_eq!(page.shown(page.at(6, 5)), "2");
     assert_eq!(page.shown(page.at(4, 2)), "", "cut cells move");
+    select(&page, (7, 5), (7, 5));
+    paste(&page, "2\n");
+    assert_eq!(page.shown(page.at(7, 5)), "", "a consumed cut must not paste its old text");
+    assert_eq!(page.session.last_refusal(), Some(calc_skin::Refusal::Invalid {
+        reason: "Copy worksheet cells before pasting.".into(),
+    }));
+    paste(&page, "7\n");
+    assert_eq!(page.shown(page.at(7, 5)), "7", "a different clipboard entry is still accepted");
 }
 
 /// Native-only: links the workbook service and drives the page core through its packets.

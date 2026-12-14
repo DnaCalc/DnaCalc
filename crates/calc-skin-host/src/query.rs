@@ -1755,19 +1755,7 @@ fn print_preview(
         PrintScope::IgnoreArea => false,
     };
     let plan = print_plan(host, id, scope)?;
-    let mut geometry = geometry_with_plan(host, id, Some(&plan));
-    // Match the plan's default column span for clipping. Without defaultColWidth,
-    // sheet_metrics needs a stored width. The displayed 8.43 omits padding.
-    let size = host.loaded().sheet(id).map(|sheet| sheet.geometry());
-    if size.and_then(|g| g.default_column_width).is_none() {
-        let digit = geometry.default_digit_px;
-        let defaults = metrics::sheet_metrics(Some(metrics::SheetBands {
-            base_column_width: size.and_then(|g| g.base_column_width),
-            default_digit_px: Some(digit),
-            ..Default::default()
-        }));
-        geometry.default_column_width = defaults.col_width / digit;
-    }
+    let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
     regions.check_controls_and_sparklines(host, sheet, meter)?;
@@ -1890,6 +1878,16 @@ fn geometry_with_plan(
     let page_bodies = plan.filter(|_| matches!(mode,
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout)))
         .into_iter().flat_map(|plan| plan.pages.iter().map(|page| page.body)).collect();
+    // Grid, AutoFit and print all take stored widths, including the cell padding.
+    // The Column Width dialog displays 8.43 for the standard 64 px column.
+    let digit = host.default_digit_px();
+    let default_column_width = size.and_then(|g| g.default_column_width).unwrap_or_else(|| {
+        metrics::sheet_metrics(Some(metrics::SheetBands {
+            base_column_width: size.and_then(|g| g.base_column_width),
+            default_digit_px: Some(digit),
+            ..Default::default()
+        })).col_width / digit
+    });
     WorksheetGeometry {
         rows: size
             .into_iter()
@@ -1904,8 +1902,8 @@ fn geometry_with_plan(
         default_row_height: size
             .and_then(|g| g.default_row_height)
             .unwrap_or_else(|| host.default_font_row_points()),
-        default_column_width: size.and_then(|g| g.default_column_width).unwrap_or(8.43),
-        default_digit_px: host.default_digit_px(),
+        default_column_width,
+        default_digit_px: digit,
         merges: host.merged_areas(id).into_iter().map(Area::of).collect(),
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),

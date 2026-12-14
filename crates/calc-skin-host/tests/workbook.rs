@@ -15,10 +15,18 @@ const BUDGET: Budget = Budget {
 };
 
 fn workbook() -> (SkinHost, Sheet) {
+    workbook_with_options(HostOptions::default())
+}
+
+fn localized_workbook() -> (SkinHost, Sheet) {
+    workbook_with_options(HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() })
+}
+
+fn workbook_with_options(options: HostOptions) -> (SkinHost, Sheet) {
     let session = HostSession::open(
         Arc::new(MemorySource::new(blank_package())),
         &OpenPolicy::default(),
-        HostOptions::default(),
+        options,
     )
     .unwrap();
     let sheet = Sheet::of(session.host().sheets()[0].id());
@@ -3256,16 +3264,64 @@ fn format_cells(id: u64, stamp: Stamp, areas: Vec<Area>, format: CellFormatting)
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn format_cells_sizes_calculated_numbers_together_with_the_format() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let key = |col| Key(sheet.0, sheet.1, 1, col);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let widths = || ask(&operator, query::Geometry { sheet }).columns;
+    let format = |id, col, code: &str| {
+        operator.commit(format_cells(id, stamp(), vec![Area(key(col), key(col))], CellFormatting {
+            number_format: Some(code.into()),
+            ..Default::default()
+        })).unwrap();
+        while host.advance() {}
+    };
+    operator.commit(batch(1, vec![
+        enter(key(1), "=1234.5"), enter(key(2), "=45322"), enter(key(3), "=\"123456789012\""),
+    ])).unwrap();
+    while host.advance() {}
+    let original = widths();
+    format(2, 1, "$#,##0.00");
+    assert_eq!(widths(), original, "currency fits the standard column");
+    assert_eq!(worksheet_metrics(&ask(&operator, query::Geometry { sheet })).width(1), 64.);
+    format(3, 2, "yyyy-mm-dd");
+    let dated = widths();
+    assert!(dated.iter().any(|&(first, last, size, hidden)| {
+        first == 2 && last == 2 && !hidden && size.is_some_and(|width| width >= 10.)
+    }), "{dated:?}");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(widths(), original);
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(widths(), dated);
+    while host.advance() {}
+    format(4, 3, "0.0000000000");
+    assert_eq!(widths(), dated, "text results do not resize a column");
+    operator.commit(revised(5, stamp(), ModelChange::SetAxisSize {
+        sheet, rows: false, bands: vec![(1, 1)], size: 3.,
+    })).unwrap();
+    while host.advance() {}
+    let narrow = widths();
+    format(6, 1, "$#,##0.0000000000");
+    assert_eq!(widths(), narrow, "preserve an explicit column width");
+
+    operator.commit(batch(7, vec![enter(key(4), "45351.5625")])).unwrap();
+    let geometry = ask(&operator, query::Geometry { sheet });
+    assert!(worksheet_metrics(&geometry).width(4) >= 72., "reserve the final fractional pixel");
+    let before_manual = widths();
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+    });
+    operator.commit(batch(8, vec![enter(key(2), "=1")])).unwrap();
+    format(9, 2, "0.000000000000000");
+    assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properties() {
     // The Sample is the grid's text, which is formatted only under a locale.
-    let session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
-        &OpenPolicy::default(),
-        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
-    )
-    .unwrap();
-    let sheet = Sheet::of(session.host().sheets()[0].id());
-    let host = SkinHost::new(session);
+    let (host, sheet) = localized_workbook();
     let operator = port(&host);
     let key = |row, column| Key(sheet.0, sheet.1, row, column);
     operator.commit(batch(1, vec![enter(key(2, 2), "1234.5"), enter(key(3, 2), "=B2*2")])).unwrap();
@@ -5675,15 +5731,7 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     fn noon() -> Option<f64> {
         Some(46_000.5)
     }
-    // The program's Classic formats under en-US regional settings.
-    let session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
-        &OpenPolicy::default(),
-        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
-    )
-    .unwrap();
-    let sheet = Sheet::of(session.host().sheets()[0].id());
-    let host = SkinHost::new(session);
+    let (host, sheet) = localized_workbook();
     host.set_wall_clock(noon);
     let operator = port(&host);
     let key = |row| Key(sheet.0, sheet.1, row, 1);
