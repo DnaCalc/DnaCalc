@@ -2795,10 +2795,9 @@ mod tests {
 
     /// Excel 16.0.20625.20142 (dc-7me49, Touchstone Probe 8 frozen SHA-256 `35ab6ab539e88472`,
     /// 32/32 out-of-sample across `y > 0.99` and `0.71 <= y < 0.99`, and 710/710 Newton trajectory
-    /// evaluations): when `x > 0.99` and `a < 1 || b < 1`, `beta_density_at_checked(x, y, a, b)`
-    /// reflects both log terms to the exact complement `y` (`excel_log1p_times(a - 1, -y)` and
-    /// `(b - 1) * excel_log(y)`), keeping `bup_140` exact on tiny shapes and resolving all 7
-    /// negative-damping / negative-midpoint `BETA.INV` witness-bank rows (`du = -160..+135 -> 0`).
+    /// evaluations): the recurrence above 0.99 evaluates the density at
+    /// the supplied complement with exchanged shapes. This keeps the tiny
+    /// coordinate through the Newton search (dc-7me49, dc-v6m2c).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_7me49_beta_density_complement_above_099_and_tiny_shape_betainv() {
