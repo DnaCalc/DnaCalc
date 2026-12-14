@@ -1844,6 +1844,60 @@ fn time_text_minutes_seconds_fraction_milliseconds_and_two_overflows() {
     }
 }
 
+/// Excel 20625 (dc-3k5n) checks the width of the field after the
+/// fraction even though its value makes no contribution to the time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_checks_the_field_after_a_fraction() {
+    let env = host();
+    for input in ["1:02.0:001", "1:02.0:0000", "1:02.0:10000"] {
+        for name in ["VALUE", "ABS", "YEAR", "DATEVALUE", "TIMEVALUE", "NUMBERVALUE"] {
+            error(c(&env, name, vec![t(input)]), Value);
+        }
+    }
+    exact(c(&env, "VALUE", vec![t("1:02.0:100")]), f64::from_bits(0x3fa6_0b60_b60b_60b6));
+}
+
+/// Excel 20625 (dc-3k5n) allows spaces on either side of the
+/// fractional point, including after a date and before another colon.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_spaces_around_the_fractional_point() {
+    let env = host();
+    for (input, bits) in [
+        ("3:12 . 7:4", 0x3fc1_13fc_a99a_d04a),
+        ("3:12:07 . 014", 0x3fc1_13ba_0efb_753f),
+        ("3:12. 12345678912345678:4", 0x4240_a272_acf9_2da0),
+        ("2001/01/16 3:12. 150:4", 0x40e2_0564_5280_cbe4),
+        ("2001/01/16 3:12:07. 12345678912345678", 0x40e2_0564_44f1_290c),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "VALUE", vec![t("3:12 . 7:001")]), Value);
+}
+
+/// Excel 20625 (dc-3k5n). A fraction can also supply whole seconds.
+/// The digit-by-digit reading differs from converting the integer once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_reads_all_whole_seconds_digits() {
+    let env = host();
+    for (input, bits) in [
+        ("1:02.4294967296", 0x3f47_ad41_361b_4cf4),
+        ("1:02.4294967296:4", 0x40e8_45ca_018e_c640),
+        ("1:02.1234567891:0", 0x40cb_e882_fabc_ad4b),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for (input, bits) in [
+        (" :03:12.12345678901234567", 0x4240_a272_acb8_e0b9),
+        (" 3 Jan 12:03:12.50969429867812036", 0x4261_2b46_bb02_506e),
+        (" 3 Jan 12:03:12.496843221247965504587", 0x4334_6e0c_ac71_0e66),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
 /// dc-5q9br (Touchstone, Excel 16.0.20625.20142, 2026-12-06): after "h:m.f" a further colon field
 /// makes the text hours:minutes, the fraction's digits counting as whole seconds and as the
 /// fraction and the last field ignored; a mixed fraction takes one trailing percent sign.

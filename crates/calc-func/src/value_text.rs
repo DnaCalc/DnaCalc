@@ -519,10 +519,20 @@ fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a 
 
 // --- dates and times ----------------------------------------------------------------------------
 
+// Excel 20625 (dc-3k5n) reads the digits after a point twice in
+// "1:02.123:4". They supply 123 whole seconds as well as 123 ms.
+// Only the millisecond reading stops at nine digits. Whole seconds
+// accumulate in binary64, rounding after each multiply and addition.
+fn whole_seconds(digits: &str) -> f64 {
+    digits.chars().fold(0.0, |value, c| value * 10.0 + (c as u32 - '0' as u32) as f64)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Token {
     /// A run of date or time digits: its value and its length.
     Number(i64, usize),
+    /// A fractional point and its digits: prefix, prefix length and whole seconds.
+    Fraction(i64, usize, f64),
     /// A run of ASCII letters, lower-cased.
     Word(String),
     /// A separator: `/`, `-`, `:`, `.`, `,` or a run of spaces (as `' '`).
@@ -538,6 +548,19 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
         if b.is_ascii_digit() || text[at..].starts_with(ethiopic_unit) {
             // Excel 20625 subtracts ASCII zero even from an Ethiopic
             // unit here. Thus ፩:00 gives U+1369 - U+0030 = 4921 hours.
+            let start = at;
+            // Blanks on either side of a fractional point are absorbed
+            // (Excel 20625, dc-3k5n). A bare trailing point stays a separator.
+            if out.ends_with(&[Token::Sep('.'), Token::Sep(' ')]) {
+                out.pop();
+            }
+            let fraction = out.last() == Some(&Token::Sep('.'));
+            if fraction {
+                out.pop();
+                if out.last() == Some(&Token::Sep(' ')) {
+                    out.pop();
+                }
+            }
             let mut value = 0i64;
             let mut len = 0;
             for c in text[at..].chars().take_while(|&c| c.is_ascii_digit() || ethiopic_unit(c)) {
@@ -545,7 +568,7 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
                 if len == 9 {
                     // After a point keep the first nine digits for millisecond
                     // rounding (dc-sw4x8). Other fields reject longer runs.
-                    if out.last() != Some(&Token::Sep('.')) {
+                    if !fraction {
                         return Err(Unread::Rejected);
                     }
                     continue;
@@ -553,7 +576,11 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
                 value = value * 10 + (c as i64 - '0' as i64);
                 len += 1;
             }
-            out.push(Token::Number(value, len));
+            out.push(if fraction {
+                Token::Fraction(value, len, whole_seconds(&text[start..at]))
+            } else {
+                Token::Number(value, len)
+            });
         } else if b.is_ascii_alphabetic() {
             let start = at;
             while at < bytes.len() && bytes[at].is_ascii_alphabetic() {
@@ -573,7 +600,7 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
         }
     }
     // Excel 16.0.20625 (dc-j9k.693): spaces beside `/`, `-` or `:` are absorbed (`5 /4`, `5 - jan`,
-    // `5 : 30`); beside `.` or `,` they are not.
+    // `5 : 30`); a comma keeps its spaces.
     let joins = |t: Option<&Token>| matches!(t, Some(Token::Sep('/' | '-' | ':')));
     let kept: Vec<Token> = out
         .iter()
@@ -707,34 +734,34 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         fields => fields,
     };
     let (fields, seconds) = match fields {
-        [fields @ .., Token::Sep('.'), Token::Number(seconds, _)] => (fields, Some(*seconds)),
+        [fields @ .., Token::Fraction(_, _, seconds)] => (fields, Some(*seconds)),
         _ => (fields, None),
     };
     let (hours, minutes, seconds) = match fields {
         [Token::Number(n, len)] if time_field(*n, *len) => match seconds {
             Some(s) => (0, *n, s),
-            None => (*n, -10_000, 0),
+            None => (*n, -10_000, 0.0),
         },
         [Token::Number(h, hl), Token::Sep(':'), Token::Number(m, ml)]
             if time_field(*h, *hl) && time_field(*m, *ml) =>
         {
-            (*h, *m, seconds.unwrap_or(-10_000))
+            (*h, *m, seconds.unwrap_or(-10_000.0))
         }
         [Token::Number(h, len), Token::Sep(' '), Token::Word(marker)]
             if seconds.is_none() && time_field(*h, *len) =>
         {
-            (*h, meridiem(marker).ok_or(Unread::Rejected)?, -10_000)
+            (*h, meridiem(marker).ok_or(Unread::Rejected)?, -10_000.0)
         }
         _ => return Err(Unread::Rejected),
     };
     check_time_fields(hours, minutes, seconds)?;
-    Ok((hours * 3600 + minutes * 60 + seconds) as f64 / 86_400.0)
+    Ok(((hours * 3600 + minutes * 60) as f64 + seconds) / 86_400.0)
 }
 
 /// One time field may exceed its ordinary range. An AM/PM marker
 /// already uses that allowance (Excel 20625, dc-3k5n).
-fn check_time_fields(hours: i64, minutes: i64, seconds: i64) -> Result<(), Unread> {
-    if [hours >= 24, minutes >= 60, seconds >= 60].into_iter().filter(|&over| over).count() > 1 {
+fn check_time_fields(hours: i64, minutes: i64, seconds: f64) -> Result<(), Unread> {
+    if [hours >= 24, minutes >= 60, seconds >= 60.0].into_iter().filter(|&over| over).count() > 1 {
         return Err(Unread::Rejected);
     }
     Ok(())
@@ -851,7 +878,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 [_, (hours, _), (minutes, _)] => (*hours, *minutes, number),
                 _ => return Err(Unread::Rejected),
             };
-            check_time_fields(hours, minutes, seconds)?;
+            check_time_fields(hours, minutes, seconds as f64)?;
             let year = shifted_year(fields[0], now)?;
             let date = serial_1900(year, month, day)?;
             let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
@@ -900,7 +927,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
         slots.push(-10_000);
     }
     slots.resize(3, 0);
-    check_time_fields(slots[0], slots[1], slots[2])?;
+    check_time_fields(slots[0], slots[1], slots[2] as f64)?;
     let date = serial_1900(year, month, day)?;
     let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
     Ok(seconds as f64 / 86_400.0)
@@ -939,22 +966,19 @@ fn shifted_fraction(
     if !fields[0].bytes().all(|b| b.is_ascii_digit()) {
         return Err(Unread::Rejected);
     }
-    if digits.len() > 18 {
-        return Err(Unread::NotModelled);
-    }
     let value = |f: &str| f.parse::<i64>().unwrap_or(0);
     let (hours, minutes) = match fields.as_slice() {
         [_, minutes] => (0, extra_time_field(minutes)?),
         [_, hours, minutes] => (extra_time_field(hours)?, extra_time_field(minutes)?),
         _ => return Err(Unread::Rejected),
     };
-    let seconds = value(digits);
+    let seconds = whole_seconds(digits);
     check_time_fields(hours, minutes, seconds)?;
     let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
     let date = serial_1900(year, month, day)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
-    let mut whole = (hours * 3_600 + minutes * 60 + seconds) as f64;
+    let mut whole = (hours * 3_600 + minutes * 60) as f64 + seconds;
     if let Some(number) = follow {
         whole += number as f64 / 10f64.powi(digits.len() as i32);
     }
@@ -1065,68 +1089,35 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
                     extended |= len > 2;
                     second = s as f64;
                     at += 1;
-                    if tokens.get(at) == Some(&Token::Sep('.')) {
-                        if let Some(Token::Number(f, len)) = tokens.get(at + 1) {
-                            // Excel rounds every seconds fraction to milliseconds (dc-5q9br:
-                            // "1:2:3.123456" is 3723.123 s, "0:0:0.0004999" is 0).
-                            separated_fraction = milliseconds(*f, *len)?;
-                            fractioned = true;
-                            at += 2;
-                        } else if from == 0
-                            && let [Token::Sep(' '), Token::Number(f, len), ..] = &tokens[at + 1..]
-                        {
-                            // Excel rounds the digits after the space to milliseconds.
-                            separated_fraction = milliseconds(*f, *len)?;
-                            fractioned = true;
-                            at += 3;
-                        }
-                    } else if let [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] = &tokens[at..] {
-                        // "1:2:3 .5" is 3723.5 s (dc-5q9br), after a date too (dc-sw4x8: " 3 jan
-                        // 12:00:30 .5" is 12:00:30.5).
+                    if let Some(Token::Fraction(f, len, _)) = tokens.get(at) {
                         separated_fraction = milliseconds(*f, *len)?;
                         fractioned = true;
-                        at += 3;
+                        at += 1;
                     }
                 }
-            } else {
-                // Excel 16.0.20625 (dc-5q9br): two colon fields with a decimal fraction are
-                // minutes:seconds.fraction ("12:30.5" is 750.5 s, "12:30 .5" and "12:30. 5" too
-                // when the time starts the text).
-                let fraction = match &tokens[at.min(tokens.len())..] {
-                    [Token::Sep('.'), Token::Number(f, len), ..] => Some((*f, *len, 2)),
-                    [Token::Sep('.'), Token::Sep(' '), Token::Number(f, len), ..] if from == 0 => {
-                        Some((*f, *len, 3))
+            } else if let Some(Token::Fraction(f, len, whole)) = tokens.get(at) {
+                at += 1;
+                if let [Token::Sep(':'), Token::Number(n, width), ..] = &tokens[at..] {
+                    // With another colon field the digits supply both whole
+                    // and fractional seconds ("1:2.30:4" is 1:02:30.3). The
+                    // final field must fit even though its value is ignored.
+                    if !time_field(*n, *width) {
+                        return None;
                     }
-                    // After a date too, with a blank after the point as well (Excel 16.0.20625,
-                    // dc-sw4x8: " 3 jan 12:00 .5" and " 3 jan 12:00 . 5" are 0:12:00.5).
-                    [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len), ..] => Some((*f, *len, 3)),
-                    [Token::Sep(' '), Token::Sep('.'), Token::Sep(' '), Token::Number(f, len), ..] if from > 0 => {
-                        Some((*f, *len, 4))
+                    second = *whole;
+                    at += 2;
+                } else {
+                    // Two fields with a fraction are minutes and seconds
+                    // ("12:30.5" is 750.5 s, dc-5q9br).
+                    second = minute as f64;
+                    minute = hour;
+                    hour = 0;
+                    if tokens[at..] == [Token::Sep(':')] {
+                        at += 1;
                     }
-                    _ => None,
-                };
-                if let Some((f, len, taken)) = fraction {
-                    if taken == 2
-                        && let [Token::Sep(':'), Token::Number(..), ..] = &tokens[at + 2..]
-                    {
-                        // A further colon field makes it hours:minutes again, the fraction's
-                        // digits counting as whole seconds and as the fraction, the last field
-                        // ignored ("1:2.30:4" is 1:02:30.3, "1:30.5:60" 1:30:05.5).
-                        second = f as f64;
-                        at += 4;
-                    } else {
-                        second = minute as f64;
-                        minute = hour;
-                        hour = 0;
-                        at += taken;
-                        // A final colon closes it ("1:2.3:" is 62.3 s).
-                        if tokens[at..] == [Token::Sep(':')] {
-                            at += 1;
-                        }
-                    }
-                    separated_fraction = milliseconds(f, len)?;
-                    fractioned = true;
                 }
+                separated_fraction = milliseconds(*f, *len)?;
+                fractioned = true;
             }
         }
     }
@@ -1168,16 +1159,15 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             // time's are: the marker's seconds and the fraction first (Excel: "5 a.N" for 53
             // fractions N, 42 of them alike under either order, 53 under this one).
             let fields_and_seconds = match &tokens[at + 2..] {
-                [Token::Sep('.'), Token::Number(f, len)]
-                | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => {
+                [Token::Fraction(f, len, _)] => {
                     // The marker itself is the out-of-range field. In
                     // "59 pm.5" it is seconds and 59 is minutes.
                     let (h, m) = if plain_hour { (0, hour) } else { (hour, minute) };
-                    check_time_fields(h, m, value).ok()?;
+                    check_time_fields(h, m, value as f64).ok()?;
                     Some((h * 3600 + m * 60, value as f64 + milliseconds(*f, *len)?))
                 }
                 [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
-                    check_time_fields(hour, value, *s).ok()?;
+                    check_time_fields(hour, value, *s as f64).ok()?;
                     Some((hour * 3600 + value * 60, *s as f64))
                 }
                 _ => None,
@@ -1329,6 +1319,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
     let mut fields = tokens.iter().peekable();
     while let Some(token) = fields.next() {
         match token {
+            Token::Fraction(..) => return Err(Unread::Rejected),
             Token::Sep(c) => {
                 // In a date a comma must be followed by a space. A space
                 // before it is optional ("2 Feb , 2001", but not "2 Feb,2001").
