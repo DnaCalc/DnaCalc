@@ -3474,3 +3474,139 @@ fn page_setup_preview_applies_six_margins_together_and_checks_the_paper_size() {
     page.settle();
     assert_eq!(plan(), adjusted);
 }
+
+/// Native-only: uses Classic Add to Selection and the workbook command table.
+#[test]
+fn classic_merge_add_selection_ctrl_end_targets_the_last_used_merge() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 5, 5, "=6*7");
+    let left = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (5, 5), (6, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    let previous = select(&page, (2, 1), (2, 1));
+    let before = session.stamp().unwrap().model;
+    for key in ["Shift+F8", "ArrowRight", "Ctrl+Shift+End"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, Area(left.0, right.1)],
+    });
+    assert_eq!(session.active(), Some(left.0));
+    assert!(page.press("Ctrl+End", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, right],
+    });
+    assert_eq!(session.active(), Some(right.0));
+    assert_eq!(session.entry(), "=6*7");
+    assert!(page.press("Escape", Focus::Stage));
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, before);
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, [left]);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&right));
+}
+
+/// Native-only: uses Classic preview, history and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_renumbers_without_changing_breaks_or_header_sections() {
+    use dna_grid::printing::{cancel, set_print_numbering};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for flag in ["hf.first", "hf.odd-even"] {
+        set(&page, flag, Value::Flag(Some(true)));
+    }
+    for (id, value) in [
+        ("first-header.left", "Cover &P"), ("even-header.center", "Even &P"),
+        ("header.right", "Report &P"), ("footer.center", "&P of &N"),
+        ("sheet.area", "A1:B6"), ("breaks.rows", "3,5"), ("page.percent", "75"),
+    ] {
+        set(&page, id, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let print = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let original = print();
+    assert_eq!(original.plan.page_count(), 3);
+    assert_eq!(original.plan.scale, 0.75);
+    assert!(set_print_numbering(session, "8", false, false).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    for invalid in ["-1", "1.5", "2147483648", "one"] {
+        assert!(set_print_numbering(session, invalid, false, false).is_err());
+        assert_eq!(session.stamp().unwrap().model, before);
+    }
+    set_print_numbering(session, " auto ", true, true).unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_print_numbering(session, " 8 ", false, false).unwrap();
+    page.settle();
+    let changed = print();
+    let check = |doc: &calc_skin::WorksheetPrint| {
+        assert_eq!(doc.plan.breaks, original.plan.breaks);
+        assert_eq!(doc.plan.page_count(), 3);
+        assert_eq!(doc.settings.headers, original.settings.headers);
+        for name in ["alignWithMargins", "scaleWithDoc"] {
+            assert!(!doc.settings.flag("headerFooter", name, true));
+        }
+        for (i, header) in ["&LCover &P", "&CEven &P", "&RReport &P"].into_iter().enumerate() {
+            let number = doc.plan.page_number(i);
+            assert_eq!(number, 8 + i as u32);
+            assert_eq!(calc_skin::print::page_header(&doc.settings, i, number, false), header);
+        }
+    };
+    check(&changed);
+    let stamp = session.stamp().unwrap().model;
+    set_print_numbering(session, "08", false, false).unwrap();
+    assert_eq!(session.stamp().unwrap().model, stamp);
+    set_print_numbering(session, "", true, false).unwrap();
+    page.settle();
+    let auto = print();
+    assert_eq!(auto.plan, original.plan);
+    assert!(auto.settings.flag("headerFooter", "scaleWithDoc", false));
+    assert!(!auto.settings.flag("headerFooter", "alignWithMargins", true));
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(&print());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(print().settings, original.settings);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(&print());
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Numbering.xlsx".into(), bytes);
+    page.settle();
+    check(&print());
+}
+
+/// Native-only: delays delivery of the Last Cell reply on the shell packet carrier.
+#[test]
+fn classic_merge_add_selection_ctrl_end_on_an_empty_sheet_respects_escape() {
+    let page = Page::open();
+    let session = page.session;
+    let origin = select(&page, (1, 1), (2, 2));
+    key_tip(&page, &["h", "m", "m"]);
+    let previous = select(&page, (5, 7), (5, 7));
+    assert!(page.press("Shift+F8", Focus::Stage));
+    assert!(session.key(&key("End", false, true), Focus::Stage));
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.active(), Some(previous.0));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous],
+    });
+    for key in ["Shift+F8", "End", "Home"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(session.active(), Some(origin.0));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, origin],
+    });
+}

@@ -525,6 +525,19 @@ fn enabled(state: &State, id: FieldId) -> bool {
     }
 }
 
+/// Page numbers in the worksheet file are unsigned. Check before submitting
+/// the edit so a rejected number stays in the dialog or preview.
+pub fn first_page_number(text: &str) -> Result<FirstPageNumber, String> {
+    let text = text.trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("auto") {
+        Ok(FirstPageNumber::Auto)
+    } else {
+        text.parse::<i32>().ok().filter(|n| *n >= 0)
+            .map(FirstPageNumber::Number)
+            .ok_or_else(|| "Enter Auto or a nonnegative whole number for the first page.".into())
+    }
+}
+
 /// Validate the Adjust to box in Page Setup and print preview.
 pub fn print_percentage(text: &str) -> Result<u16, String> {
     text.trim().parse::<u16>().ok().filter(|n| (10..=400).contains(n))
@@ -579,12 +592,7 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         change.paper_size = state.choice("page.paper").and_then(|code| code.parse().ok());
     }
     if state.changed("page.first") {
-        let text = state.text("page.first").trim();
-        change.first_page_number = Some(if text.is_empty() || text.eq_ignore_ascii_case("auto") {
-            FirstPageNumber::Auto
-        } else {
-            FirstPageNumber::Number(text.parse().map_err(|_| "First page number is Auto or a whole number.")?)
-        });
+        change.first_page_number = Some(first_page_number(state.text("page.first"))?);
     }
     if MARGINS.iter().any(|(id, _)| state.changed(id)) {
         change.margins = Some(print_margins([
@@ -866,7 +874,10 @@ mod tests {
             sheet: Sheet(0, 1),
             settings: Box::new(expected),
         })]);
-        for (id, entry) in [("page.wide", "0"), ("page.wide", "many"), ("page.first", "one"), ("margins.left", "-1"), ("margins.left", "")] {
+        for (id, entry) in [
+            ("page.wide", "0"), ("page.wide", "many"), ("page.first", "one"),
+            ("page.first", "-1"), ("margins.left", "-1"), ("margins.left", ""),
+        ] {
             let mut state = opened(&defaults());
             state.set_choice("page.scaling", "fit");
             state.set_text(id, entry);
