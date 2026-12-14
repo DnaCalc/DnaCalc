@@ -3007,6 +3007,18 @@ pub(crate) fn sort_formula_references_supported(
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
     while let Some((node, mut reference_operator)) = nodes.pop() {
+        // In A1:INDEX(A1:B1,1,Rates!A$1) only the first INDEX argument
+        // supplies the reference. Its row, column and area numbers consume
+        // values. Still check each selector for nested reference operators,
+        // relative qualifiers and spill references in its own right.
+        if reference_operator && node.kind() == SyntaxKind::CallExpr
+            && let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children()
+            && name.text().eq_ignore_ascii_case("INDEX")
+            && args.kind() == SyntaxKind::ArgumentList
+        {
+            nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, i == 0)));
+            continue;
+        }
         match node.kind() {
             SyntaxKind::SheetSpan3DReferenceExpr => return false,
             // The authored file form of A1# is a call. Its argument still names

@@ -1724,7 +1724,10 @@ fn print_plan(
             .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)),
         PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0)),
     }
-    .map_err(|reason| Refusal::Excel { reason })
+    .map_err(|reason| match reason.strip_suffix(" (dc-971p.57)") {
+        Some(what) => unavailable("dc-971p.57", what),
+        None => Refusal::Excel { reason },
+    })
 }
 
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
@@ -1740,8 +1743,11 @@ fn print_preview(
         return Err(invalid("Wait for calculation to finish before printing."));
     }
     let settings = calc_host::print_plan::page_settings(host, id);
-    if settings.get("pageSetup", "cellComments").is_some_and(|mode| mode != "none") {
-        return Err(unavailable("dc-971p.57", "Comment printing"));
+    let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
+    if comments != "none" && (comments != "atEnd"
+        || host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()))
+    {
+        return Err(unavailable("dc-971p.57", "Printing displayed comments or unread review fields"));
     }
     // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
     // picture and grouped chart. Do not fetch or render images for those pages.
@@ -1767,6 +1773,24 @@ fn print_preview(
     };
     let budget = meter.limit;
     let plan = print_plan(host, id, scope)?;
+    let mut notes = Vec::new();
+    if comments == "atEnd" {
+        if plan.note_pages.is_empty() {
+            return Err(unavailable("dc-971p.57", "Comment printing without legacy notes in the printed areas"));
+        }
+        let mut texts = BTreeMap::new();
+        for note in host.model().definitions().review_notes(id) {
+            meter.work(0, 1, 0)?;
+            if !note.compatibility {
+                texts.insert(Key::of(note.at), &note.text);
+            }
+        }
+        for at in plan.note_pages.iter().flatten() {
+            let text = texts.get(at).ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
+            meter.charge_payload(text.len() as u64)?;
+            notes.push(text.to_string());
+        }
+    }
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let mut pictures = Vec::new();
@@ -1809,6 +1833,7 @@ fn print_preview(
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     Ok(WorksheetPrint {
+        notes,
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures,
         geometry,

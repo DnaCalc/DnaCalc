@@ -677,6 +677,7 @@ pub fn paginate(
         margins,
         scale,
         pages,
+        note_pages: Vec::new(),
         breaks: PlanBreaks {
             rows: row_breaks.into_iter().collect(),
             columns: column_breaks.into_iter().collect(),

@@ -356,6 +356,9 @@ pub enum WorkbookQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
     pub plan: crate::print::PrintPlan,
+    /// Text of legacy notes in the printed areas, in the plan's page order.
+    #[serde(default)]
+    pub notes: Vec<String>,
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,

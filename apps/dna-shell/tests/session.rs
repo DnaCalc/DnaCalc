@@ -2359,6 +2359,42 @@ fn classic_sheet_keys_skip_hidden_worksheets_and_keep_the_view() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: exercises sheet keys and the merge toggle through the Classic shell.
+#[test]
+fn classic_merge_selects_the_whole_starting_cell_on_sheet_switch() {
+    use calc_skin::{SourceRef, grid::Area};
+    let page = Page::open();
+    let session = page.session;
+    let anchor = page.at(1, 1);
+    let merged = Area(anchor, page.at(2, 3));
+    session.go_to("A1:C2".into());
+    page.settle();
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let other = session.summary().unwrap().sheets[0].sheet;
+    assert_ne!(other, page.sheet);
+    session.select_cell(Key(other.0, other.1, 1, 1));
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert_eq!(session.active(), Some(anchor));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![merged] });
+    assert_eq!(session.stamp().unwrap().model, revision);
+    let geometry = session.watch(query::Geometry { sheet: page.sheet });
+    page.settle();
+    let merges = || {
+        let Live::Ready(answer) = session.read(geometry) else { panic!("missing geometry") };
+        answer.body.merges
+    };
+    assert_eq!(merges(), [merged]);
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(merges().is_empty());
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!(merges(), [merged]);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {

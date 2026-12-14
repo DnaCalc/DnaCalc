@@ -947,6 +947,16 @@
 }
 .dna-print-monochrome { --dna-ink: black; --dna-line: #ddd; }
 .dna-print-body { position: absolute; transform-origin: top left; }
+.dna-print-note {
+    display: grid;
+    grid-template-columns: minmax(33px, max-content) auto;
+    column-gap: 3px;
+    white-space: pre;
+    font: 11pt/20px "Aptos Narrow", Calibri, sans-serif;
+    color: black;
+}
+.dna-print-note + .dna-print-note { margin-top: 20px; }
+.dna-print-note > span:nth-child(odd) { text-align: right; font-weight: bold; }
 .dna-print-region { position: absolute; }
 .dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }
 .dna-print-heading > span:nth-child(2) { text-align: center; }

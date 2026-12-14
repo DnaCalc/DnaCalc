@@ -83,6 +83,9 @@ pub struct PrintPlan {
     pub margins: [f64; 6],
     pub scale: f64,
     pub pages: Vec<PrintPage>,
+    /// Legacy note anchors on the trailing pages. These have no grid regions or breaks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_pages: Vec<Vec<crate::grid::Key>>,
     /// Cuts within each print area. Gaps between separate ranges are not breaks.
     pub breaks: PlanBreaks,
 }
@@ -96,6 +99,15 @@ pub struct PlanBreaks {
     pub columns: Vec<(u32, bool)>,
 }
 impl PrintPlan {
+    pub fn page_count(&self) -> usize {
+        self.pages.len() + self.note_pages.len()
+    }
+
+    /// The displayed number of a worksheet or trailing notes page.
+    pub fn page_number(&self, index: usize) -> u32 {
+        self.pages.first().map_or(1, |page| page.number).saturating_add(index as u32)
+    }
+
     /// The breaks between pages, combined across the sheet's print areas.
     pub fn breaks(&self) -> PlanBreaks {
         self.breaks.clone()
@@ -107,7 +119,7 @@ impl PrintPlan {
         let breaks = self.breaks();
         let first_row = self.pages.iter().map(|p| p.body.0.2).min().unwrap_or(1);
         let first_column = self.pages.iter().map(|p| p.body.0.3).min().unwrap_or(1);
-        let mut out = format!("{tag}\tpages\t{}\n", self.pages.len());
+        let mut out = format!("{tag}\tpages\t{}\n", self.page_count());
         for (i, (row, manual)) in breaks.rows.iter().enumerate() {
             out += &format!(
                 "{tag}\tH\t{}\t{}\t{}\n",

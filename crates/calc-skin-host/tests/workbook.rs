@@ -3789,11 +3789,28 @@ fn classic_replace_accepts_escaped_wildcard_characters_in_find_text() {
     assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
 }
 
+fn add_review_note(host: &SkinHost, at: Key, text: &str, threaded: bool) {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+
+    let receipt = host.with_session(SelectionCause::Open, |session| {
+        session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+            at: at.cell().unwrap(),
+            revision: session.host().revision().get(),
+            action: ReviewAction::Create {
+                parent: None,
+                threaded,
+                author: "Scratch author".into(),
+                text: text.into(),
+                timestamp: "2026-11-29T00:00:00Z".into(),
+            },
+        }))
+    });
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
-    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
-
     let (host, sheet) = workbook();
     let key = |row, column| Key(sheet.0, sheet.1, row, column);
     for (at, text, threaded) in [
@@ -3801,20 +3818,7 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
         (key(3, 5), "north BUDGET", false),
         (key(2, 2), "North budget", true),
     ] {
-        let receipt = host.with_session(SelectionCause::Open, |session| {
-            session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
-                at: at.cell().unwrap(),
-                revision: session.host().revision().get(),
-                action: ReviewAction::Create {
-                    parent: None,
-                    threaded,
-                    author: "Scratch author".into(),
-                    text: text.into(),
-                    timestamp: "2026-11-29T00:00:00Z".into(),
-                },
-            }))
-        });
-        assert!(receipt.accepted(), "{receipt:?}");
+        add_review_note(&host, at, text, threaded);
     }
     let operator = port(&host);
     operator.commit(batch(1, vec![enter(key(1, 1), "North budget")])).unwrap();
@@ -5759,6 +5763,87 @@ fn classic_print_selection_includes_cropped_pictures_and_refuses_unrenderable_me
             Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
     }
     assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before.model);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
+    let (host, sheet) = workbook();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    add_review_note(&host, at(3, 2), "COMMENT Q8 B3", false);
+    add_review_note(&host, at(1, 1), "First line\nSecond line", false);
+    let operator = port(&host);
+    operator.commit(batch(1, vec![enter(at(1, 1), "Title"), enter(at(5, 2), "=6*7")])).unwrap();
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let request = query::PrintPreviewOf { sheet };
+    let normal = ask(&operator, request.clone());
+    let settings = PageSettings {
+        comments: Some(PrintComments::AtEndOfSheet),
+        first_page_number: Some(FirstPageNumber::Number(4)),
+        print_titles: Some("$1:$1".into()),
+        row_breaks: Some(vec![4]),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let before = stamp();
+    let preview = ask(&operator, request.clone());
+    assert_eq!(preview.plan.pages.len(), 2);
+    assert_eq!(preview.plan.page_count(), 3);
+    assert_eq!(preview.plan, ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) }));
+    assert_eq!(preview.plan.page_number(2), 6);
+    assert_eq!(preview.plan.note_pages, [vec![at(1, 1), at(3, 2)]]);
+    assert_eq!(preview.notes, ["First line\nSecond line", "COMMENT Q8 B3"]);
+    assert_eq!(preview.plan.breaks.rows, [(4, true)]);
+    assert!(matches!(operator.ask(request.request(), Budget { nodes: 1, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    let selected = ask(&operator, query::PrintSelectionOf { sheet, areas: vec![Area(at(3, 2), at(5, 2))] });
+    assert_eq!(selected.notes, ["COMMENT Q8 B3"]);
+    assert_eq!(selected.plan.note_pages, [vec![at(3, 2)]]);
+    assert!(preview.cells.cells.iter().any(|cell| cell.at == at(5, 2) && cell.text == "42"));
+    assert_eq!(stamp().model, before.model);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        assert_eq!(calc_host::print_plan::page_count(session.host(), sheet.id()), Ok(3));
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, id) = object_fixture(&bytes);
+    let restored = ask(&port(&reopened), query::PrintPreviewOf { sheet: id });
+    assert_eq!(restored.notes, preview.notes);
+    assert_eq!(restored.plan, preview.plan);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request).plan, normal.plan);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_scope() {
+    let (host, sheet) = workbook();
+    let at = |r| Key(sheet.0, sheet.1, r, 1);
+    let long = "Line\n".repeat(30);
+    add_review_note(&host, at(1), &long, false);
+    add_review_note(&host, at(2), &long, false);
+    add_review_note(&host, at(3), &"W".repeat(100), false);
+    add_review_note(&host, at(4), "Thread", true);
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let setup = |id, comments| operator.commit(revised(id, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(PageSettings { comments: Some(comments), ..Default::default() }),
+    })).unwrap();
+    let selected = |start, end| query::PrintSelectionOf { sheet, areas: vec![Area(at(start), at(end))] };
+    setup(1, PrintComments::AtEndOfSheet);
+    let preview = ask(&operator, selected(1, 2));
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.note_pages, [vec![at(1)], vec![at(2)]]);
+    assert_eq!(preview.notes, [long.clone(), long]);
+    let before = stamp();
+    for row in [3, 4] {
+        assert!(matches!(operator.ask(selected(row, row).request(), BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    }
+    assert_eq!(stamp().model, before.model);
+    setup(2, PrintComments::AsDisplayed);
+    assert!(matches!(operator.ask(selected(1, 2).request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -2,7 +2,7 @@
 use super::{alignment, border_css_with, merged, rgb_css, worksheet_metrics};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::print::{
-    HeaderContext, HeaderRun, PrintPage, PrintRegion, header_runs, page_header,
+    HeaderContext, HeaderRun, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
@@ -79,9 +79,14 @@ fn open(session: Session, scope: Scope) -> Result<(), String> {
                         reason: "There is nothing to print.".into(),
                     });
                 }
-                for (i, page) in document.plan.pages.iter().enumerate() {
+                if document.plan.note_pages.iter().map(Vec::len).sum::<usize>() != document.notes.len() {
+                    return session.refuse(Refusal::Invalid {
+                        reason: "The print preview is missing worksheet notes. Refresh it before printing.".into(),
+                    });
+                }
+                for i in 0..document.plan.page_count() {
                     for footer in [false, true] {
-                        if let Err(what) = runs(&document, page, i, footer, "", "") {
+                        if let Err(what) = runs(&document, i, footer, "", "") {
                             return session.refuse(Refusal::NotModelled {
                                 owner: "dc-971p.57".into(),
                                 what,
@@ -123,17 +128,17 @@ pub fn cancel(session: Session) -> bool {
 
 fn runs(
     doc: &WorksheetPrint,
-    page: &PrintPage,
     index: usize,
     footer: bool,
     date: &str,
     time: &str,
 ) -> Result<[Vec<HeaderRun>; 3], String> {
+    let number = doc.plan.page_number(index);
     header_runs(
-        page_header(&doc.settings, index, page.number, footer),
+        page_header(&doc.settings, index, number, footer),
         &HeaderContext {
-            page: page.number,
-            pages: doc.plan.pages.len(),
+            page: number,
+            pages: doc.plan.page_count(),
             sheet: &doc.sheet,
             book: &doc.book,
             date,
@@ -165,7 +170,6 @@ fn header_color(color: String, monochrome: bool) -> String {
 
 fn header(
     doc: &WorksheetPrint,
-    page: &PrintPage,
     index: usize,
     footer: bool,
     date: &str,
@@ -183,7 +187,7 @@ fn header(
         [67.2; 2]
     };
     let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
-    let sections = runs(doc,page,index,footer,date,time).expect("validated before publishing preview")
+    let sections = runs(doc,index,footer,date,time).expect("validated before publishing preview")
         .into_iter().map(|section| {
             let text = section.into_iter().map(|run| view! {
                 <span style:font-family=run.font style:font-size=format!("{}pt",run.points*scale)
@@ -425,23 +429,37 @@ pub fn mount(session: Session) -> impl IntoView {
             .to_locale_time_string("default")
             .as_string()
             .unwrap_or_default();
-        let count = plan.pages.len();
+        let count = plan.page_count();
         let from = RwSignal::new(String::new());
         let to = RwSignal::new(String::new());
         let pages = Memo::new(move |_| page_range(&from.get(), &to.get(), count));
         let pending = RwSignal::new(0usize);
         let failed = RwSignal::new(false);
         let ready = Memo::new(move |_| pages.get().is_some() && pending.get() == 0 && !failed.get());
-        let sheets = plan.pages.iter().enumerate().map(|(index,page)| {
-            let regions = page.regions.iter().map(|r|region(&doc,r,&cells,pending,failed)).collect_view();
-            view! { <article class="dna-print-paper" data-print-page=page.number
+        let mut texts = doc.notes.iter();
+        let sheets = (0..count).map(|index| {
+            let body = if let Some(page) = plan.pages.get(index) {
+                let regions = page.regions.iter().map(|r|region(&doc,r,&cells,pending,failed)).collect_view();
+                view! { <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
+                    style:transform=format!("scale({})",plan.scale)>{regions}</div> }.into_any()
+            } else {
+                let notes = plan.note_pages[index - plan.pages.len()].iter().map(|at| {
+                    let text = texts.next().expect("checked note count").clone();
+                    view! { <div class="dna-print-note">
+                        <span>"Cell:"</span><span>{address::address(at.2, at.3)}</span>
+                        <span>"Note:"</span><span>{text}</span>
+                    </div> }
+                }).collect_view();
+                view! { <div class="dna-print-body" style:left=px(plan.margins[0])
+                    style:top=px(plan.margins[2])>{notes}</div> }.into_any()
+            };
+            view! { <article class="dna-print-paper" data-print-page=plan.page_number(index)
                 hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
                 class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
-                {header(&doc,page,index,false,&date,&time)}
-                <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
-                    style:transform=format!("scale({})",plan.scale)>{regions}</div>
-                {header(&doc,page,index,true,&date,&time)}
+                {header(&doc,index,false,&date,&time)}
+                {body}
+                {header(&doc,index,true,&date,&time)}
             </article> }
         }).collect_view();
         let close = NodeRef::<leptos::html::Button>::new();
@@ -476,7 +494,7 @@ pub fn mount(session: Session) -> impl IntoView {
                             </button>
                         }
                     })}
-                    <span>{format!("{} · {} pages · {:.0}%",doc.sheet,plan.pages.len(),plan.scale*100.)}</span>
+                    <span>{format!("{} · {} pages · {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
                     <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
                         placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>
                     <label>"to " <input data-dnacalc="print-to" inputmode="numeric" size="3"
