@@ -460,6 +460,44 @@ fn beta_inverse_upper_start_tests_the_stored_shape_sum() {
     }
 }
 
+/// dc-krfl1, Excel 16.0.20625.20206. At the median two adjacent
+/// shapes give a stored 9*b of one. The normal estimate then vanishes.
+/// With a = 2048 the density at the midpoint is zero, exposing the seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_zero_cube_keeps_the_midpoint_for_a_positive_numerator() {
+    let ninth = 0x3fbc_71c7_1c71_c71c;
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |shape| call(name, vec![n(0.5), n(2048.0), n(f64::from_bits(shape))]);
+        let near_one = f64::from_bits(0x3fef_fffe_c610_d2fb);
+        exact(eval(ninth - 1), near_one);
+        exact(eval(ninth), 0.5);
+        exact(eval(ninth + 1), 0.5);
+        exact(eval(ninth + 2), near_one);
+    }
+}
+
+/// dc-krfl1. For chi = 0 the first three numerators are -2^-51,
+/// zero and 2^-51. The fourth numerator is one ulp above a positive
+/// chi, but their quotient rounds through an x87 midpoint to one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_compares_the_stored_operands_before_division() {
+    let f = f64::from_bits;
+    let p = f(0x3fb0_3a1d_18e5_b95a);
+    let shape = f(0x3f9b_d6f5_e9ba_50a8);
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |p, a, b| call(name, vec![n(p), n(f(a)), n(b)]);
+        exact(eval(p, 0x3fdf_2148_50b2_2d79, shape), f(0x3fe6_2061_0567_0fba));
+        exact(eval(p, 0x3fdf_2148_50b2_2d7b, shape), f(0x3fe6_2061_0567_0fbb));
+        exact(eval(p, 0x3fdf_2148_50b2_2d7d, shape), f(0x3fe6_2061_0567_0fbc));
+        exact(
+            eval(f(0x3fa7_ee81_c6e3_5f3b), 0x3ff3_c6cf_59c8_cd63, f(0x3fe0_e23e_9b0a_4808)),
+            f(0x3fc2_949e_6a45_1bd5),
+        );
+    }
+}
+
 /// dc-tvlcf, Excel 16.0.20625.20206. A subnormal scaled offset becomes
 /// zero before adding the lower bound. Cancellation in that addition can
 /// still produce the smallest subnormal of either sign.

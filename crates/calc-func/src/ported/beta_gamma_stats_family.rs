@@ -224,7 +224,7 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         excel_x87_mul(z, excel_sqrt_staged(correction)),
     );
     let log_beta = || crate::ported::special_math_common::excel_ln_beta(a, b);
-    if base <= 0.0 {
+    if base < 0.0 {
         if !(base * base * base).is_finite() {
             return Some(BetaStart::Interior(0.5));
         }
@@ -248,10 +248,17 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     }
     // Excel stores EXP(3 * LN(base)) here. Multiplying the three factors
     // gives a different seed even when the mathematical cube is finite.
-    let chi = excel_x87_mul(2.0 * b, excel_exp(excel_x87_mul(3.0, excel_log(base))));
+    let chi = if base == 0.0 {
+        0.0
+    } else {
+        excel_x87_mul(2.0 * b, excel_exp(excel_x87_mul(3.0, excel_log(base))))
+    };
     let numerator = excel_x87_sub(excel_x87_add(4.0 * a, 2.0 * b), 2.0);
-    let ratio = excel_x87_div(numerator, chi);
-    if ratio <= 1.0 {
+    // dc-krfl1: compare the stored operands before dividing. Even when
+    // numerator is one word above chi, the PC64 quotient can store as 1.
+    // Exact cancellation in base gives chi = 0, so a nonpositive
+    // numerator still takes the lower power proposal, including 0/0.
+    if numerator <= chi {
         let x = if b == 1.0 {
             excel_exp(excel_x87_div(excel_log(p), a))
         } else {
@@ -273,6 +280,11 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             BetaStart::LowerPower(x)
         });
     }
+    if chi == 0.0 {
+        // With no divisor for the upper proposal, start at the midpoint.
+        return Some(BetaStart::Interior(0.5));
+    }
+    let ratio = excel_x87_div(numerator, chi);
     if ratio.is_nan() {
         return Some(BetaStart::Interior(0.5));
     }
