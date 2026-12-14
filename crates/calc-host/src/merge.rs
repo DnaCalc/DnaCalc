@@ -159,7 +159,7 @@ impl HostState {
             return Err("Choose a different position for the whole range".into());
         }
         let snapshot = crate::CopySnapshot::capture(self, from).map_err(|e| e.to_string())?;
-        self.prepare_range_transfer(&snapshot, to, cut, false)
+        self.prepare_range_transfer(&snapshot, to, cut, false, crate::PasteMode::All)
     }
 
     /// Paste complete worksheet cells, including the rectangles from the copy revision.
@@ -170,9 +170,15 @@ impl HostState {
         to: GridArea,
         cut: bool,
         transpose: bool,
+        mode: crate::PasteMode,
     ) -> Result<crate::PastePlan, String> {
         let source = crate::PasteSource::Snapshot { snapshot, cut };
-        let mut plan = crate::prepare_paste_oriented(self, source, to, crate::PasteMode::All, transpose)?;
+        let mut plan = crate::prepare_paste_oriented(self, source, to, mode, transpose)?;
+        // No Borders and All Merging Conditional Formats change how
+        // styles are copied, but still transfer the entire cell.
+        if mode.base() != crate::PasteMode::All {
+            return Ok(plan);
+        }
         let to = plan.target();
         let shape = snapshot.shape();
         let from = shape.compact();

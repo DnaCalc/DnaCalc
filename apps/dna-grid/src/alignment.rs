@@ -54,6 +54,7 @@ pub(super) fn fitted(
     text: String,
     number: Option<bool>,
     fill: bool,
+    shrink: bool,
     stale: bool,
     strike: Option<&'static str>,
 ) -> AnyView {
@@ -66,6 +67,21 @@ pub(super) fn fitted(
         let width = container.get_bounding_client_rect().width();
         let unit = span.get_bounding_client_rect().width();
         if width <= 0. || unit <= 0. {
+            return;
+        }
+        // Match the render plan's display-only shrink. Font hinting can
+        // change the advance at the new size, so measure the result again.
+        // An unshowable date still needs a mask at the normal size.
+        if shrink && unit > width && !(number.is_some() && text == "#####") {
+            let mut percent = 100. * width / unit;
+            for _ in 0..4 {
+                let _ = web_sys::HtmlElement::style(&span).set_property("font-size", &format!("{percent}%"));
+                let measured = span.get_bounding_client_rect().width();
+                if measured <= width {
+                    break;
+                }
+                percent *= width / measured * 0.995;
+            }
             return;
         }
         if let Some(general) = number.filter(|_| unit > width || text == "#####") {

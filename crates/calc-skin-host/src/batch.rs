@@ -988,16 +988,12 @@ pub(crate) fn prepare(
                         continue;
                     };
                     let excel = |reason| Refusal::Excel { reason };
-                    let source = match contents {
-                        PasteContents::Link => PasteSource::Link(&copied.snapshot),
-                        _ => PasteSource::Snapshot {
-                            snapshot: &copied.snapshot,
-                            cut: false,
-                        },
-                    };
-                    let plan = if mode == PasteMode::All && !options.skip_blanks && options.arithmetic.is_none() {
-                        host.prepare_range_transfer(&copied.snapshot, to, false, transpose)
+                    let plan = if *contents == PasteContents::Link {
+                        prepare_paste_oriented(host, PasteSource::Link(&copied.snapshot), to, mode, transpose)
+                    } else if options == PasteCellOptions::default() {
+                        host.prepare_range_transfer(&copied.snapshot, to, false, transpose, mode)
                     } else {
+                        let source = PasteSource::Snapshot { snapshot: &copied.snapshot, cut: false };
                         prepare_paste_oriented(host, source, to, mode, transpose)
                     }
                     .map_err(excel)?

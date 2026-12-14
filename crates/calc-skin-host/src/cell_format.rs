@@ -74,10 +74,15 @@ fn read_indent(alignment: &calc_doc_model::Alignment) -> Option<u16> {
 }
 
 pub(crate) fn grid_alignment(alignment: &calc_doc_model::Alignment) -> CellAlignment {
+    use HorizontalAlignment as H;
+    let horizontal = read_horizontal(alignment).unwrap_or(H::General);
     CellAlignment {
-        horizontal: read_horizontal(alignment).unwrap_or(HorizontalAlignment::General),
+        horizontal,
         vertical: read_vertical(alignment).unwrap_or(VerticalAlignment::Bottom),
         indent: read_indent(alignment).unwrap_or_default(),
+        shrink: alignment.shrink_to_fit && !alignment.wrap_text
+            && alignment.text_rotation.as_deref().unwrap_or("0") == "0"
+            && matches!(horizontal, H::General | H::Left | H::Center | H::Right),
     }
 }
 
@@ -326,7 +331,7 @@ pub(crate) fn prepare(
         && area.cell_count() == 1
         && let Some(value) = current_number(host, area.first())
     {
-        edits.extend(widen_for_number(host, area.first(), &value, code));
+        edits.extend(widen_for_number(host, area.first(), &value, code, format.shrink));
     }
     if let Some(merge) = format.merge {
         let command = if merge {
@@ -350,12 +355,12 @@ fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::Cal
 /// Estimate the space a freshly applied number format needs in default-font characters.
 /// The grid checks actual glyph widths at paint time. Never resize a user-sized column,
 /// expose a hidden one, or change the width of one part of a merged cell.
-fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str) -> Vec<CellEdit> {
+fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str, shrink: Option<bool>) -> Vec<CellEdit> {
     let (sheet, column) = (at.sheet(), at.column());
     let axis = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Columns, column);
     if axis.custom() || axis.hidden() || host.sheet_contents_protected(sheet)
         || host.merged_areas(sheet).iter().any(|area| area.contains(at))
-        || host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit)
+        || shrink.unwrap_or_else(|| host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit))
     {
         return Vec::new();
     }
@@ -417,7 +422,7 @@ pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit
         CellInput::Number(n) => (n.get(), applied.or_else(|| host.number_format(*at)).unwrap_or("General")),
         _ => return Vec::new(),
     };
-    widen_for_number(host, *at, &calc_host::value::CalcValue::number(n), code)
+    widen_for_number(host, *at, &calc_host::value::CalcValue::number(n), code, None)
 }
 
 fn color(host: &HostState, color: Option<&StyleColor>) -> Option<FormatColor> {

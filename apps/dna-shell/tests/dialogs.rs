@@ -1755,6 +1755,42 @@ fn classic_merge_clipboard_pastes_complete_tiles_with_their_formulas() {
     assert_eq!(rects, [(2, 2, 3, 4), (5, 2, 6, 4), (7, 2, 8, 4)]);
 }
 
+/// Native-only: exercises Home Paste through Classic's workbook clipboard.
+#[test]
+fn classic_merge_paste_no_borders_keeps_the_merged_formula_and_rejects_a_split_drop() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 1, "7");
+    enter(&page, 5, 1, "3");
+    enter(&page, 2, 2, "=A2*6");
+    let source = select(&page, (2, 2), (3, 4));
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    select(&page, (5, 2), (5, 2));
+    session.command("classic.paste-no-borders").unwrap();
+    page.settle();
+    let copy = Area(page.at(5, 2), page.at(6, 4));
+    assert_eq!(geometry(&page).merges, [source, copy]);
+    assert_eq!(page.shown(copy.0), "18");
+    assert_eq!(format_of(&page, copy).common.horizontal, Some(HorizontalAlignment::Center));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [source]);
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [source, copy]);
+    select(&page, (2, 2), (3, 4));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    select(&page, (4, 2), (4, 2));
+    let before = session.stamp().unwrap().model;
+    session.command("classic.paste-no-borders").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert_eq!(geometry(&page).merges, [source, copy]);
+    assert_eq!(page.shown(copy.0), "18");
+}
+
 /// Native-only: runs the Classic range drag commands and opens the saved XLSX.
 #[test]
 fn classic_merge_border_transfers_keep_the_rectangles_and_cells_in_one_edit() {

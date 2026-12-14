@@ -14927,6 +14927,89 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic pastes whole merged cells with No Borders",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-center']"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::KeyChord("\u{e009}", "c"),
+            Action::Wait(Check::Count("[data-dnacalc='copy-outline']", 1)),
+            Action::Click("[data-cell=B5]"),
+            Action::Keys("grid", "\u{e03a}hvb"),
+            Action::Wait(Check::Text("[data-cell=B5]", "42")),
+            Action::Wait(Check::Absent("[data-cell=D6]")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Rendered("[data-cell=D6]", true)),
+            Action::KeyChord("\u{e009}", "y"),
+            Action::Wait(Check::Absent("[data-cell=D6]")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B5]", "42"),
+            Check::Absent("[data-cell=D3]"),
+            Check::Value("formula-bar", "=6*7"),
+        ],
+    },
+    Case {
+        name: "Classic shrinks formatted ink in the grid and the selected print area",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "Outside\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "Outside")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "=1234.5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "1234.5")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='number.category']", "Custom"),
+            Action::Into("[data-field='number.code']", "$#,##0.0000000000"),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.shrink']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Wait(Check::Text("[data-cell=A1]", "$1,234.5000000000")),
+            Action::Wait(Check::Js("smaller ink fits the original column",
+                r#"(() => {
+                    const cell = document.querySelector('[data-cell=A1]'), run = cell.querySelector('.dna-fit-text span');
+                    return cell.offsetWidth === document.querySelector('[data-cell=B1]').offsetWidth &&
+                        parseFloat(getComputedStyle(run).fontSize) < parseFloat(getComputedStyle(cell).fontSize) &&
+                        run.getBoundingClientRect().width <= run.parentElement.getBoundingClientRect().width;
+                })()"#)),
+            Action::Wait(Check::Value("formula-bar", "=1234.5")),
+            Action::Drag("[data-cell=A1]", "[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "p"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+            Action::Wait(Check::TextContains("[data-print-page]", "Outside")),
+            Action::Click("print-edit-area"),
+            Action::Into("print-area", "B2:C3,"),
+            Action::Click("print-apply-area"),
+            Action::Wait(Check::TextContains("print-area-error", "Enter ranges")),
+            Action::Click("print-use-selection"),
+            Action::Wait(Check::Value("print-area", "$A$1:$B$2")),
+            Action::Wait(Check::Text("print-area-error", "")),
+            Action::Wait(Check::Js("the selection is a draft", "__dnaProbe().stamp.model === 3")),
+            Action::Click("print-apply-area"),
+            Action::Wait(Check::Count("[data-print-page] td", 4)),
+            Action::Wait(Check::Text("[data-print-page] td", "$1,234.5000000000")),
+            Action::Wait(Check::Js("the printed amount fits",
+                r#"(() => {
+                    const run = document.querySelector('[data-print-page] .dna-fit-text span');
+                    return run && run.getBoundingClientRect().width <= run.parentElement.getBoundingClientRect().width;
+                })()"#)),
+            Action::CapturePrintPdf("classic-shrink-print.b64"),
+        ],
+        checks: &[
+            Check::Js("only the chosen area printed", "__dnaProbe().stamp.model === 4 && !document.querySelector('[data-print-page]').textContent.includes('Outside')"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -17933,6 +18016,8 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    SHRINK_PRINT: 1,
+    MERGE_NO_BORDERS: 1,
     PRINT_SELECTED_BREAKS: 1,
     MERGE_CLIPBOARD_SORT: 1,
     PRINT_SELECTED_TITLES: 1,
@@ -20953,6 +21038,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-selected-breaks",
         start: PRINT_SELECTED_BREAKS,
+        end: MERGE_NO_BORDERS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-no-borders",
+        start: MERGE_NO_BORDERS,
+        end: SHRINK_PRINT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-shrink-print",
+        start: SHRINK_PRINT,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

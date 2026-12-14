@@ -11,7 +11,7 @@ use calc_skin::{
 };
 use dna_kit::dialogs::page_setup::{
     PAPERS, PRINT_ERRORS, PageBreakEdit, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
-    print_error_id, print_error_mode, print_margins, print_percentage, selected_title_band, title_bands,
+    print_error_id, print_error_mode, print_margins, print_percentage, selected_print_area, selected_title_band, title_bands,
 };
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -823,9 +823,12 @@ fn region(
                 }
                 c.text.clone()
             }).unwrap_or_default();
-            let entry = if let Some(c) = cell && !text.is_empty() && (matches!(c.shown.value,RawValue::Number{..}) || horizontal==H::Fill) {
+            let shrink = align.shrink && piece.is_none();
+            let entry = if let Some(c) = cell && !text.is_empty()
+                && (matches!(c.shown.value,RawValue::Number{..}) || horizontal==H::Fill || shrink)
+            {
                 let general = matches!(c.shown.value,RawValue::Number{..}).then_some(c.general_number);
-                alignment::fitted(text,general,horizontal==H::Fill,false,None)
+                alignment::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
@@ -1070,6 +1073,9 @@ fn area_form(session: Session, saved: String) -> impl IntoView {
     let error = RwSignal::new(String::new());
     let input = NodeRef::<leptos::html::Input>::new();
     let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let selection = untrack(|| dna_kit::dialog::Target::selection(session)).ok()
+        .map(|target| selected_print_area(&target)).filter(|area| !area.is_empty());
+    let unavailable = selection.is_none();
     view! {
         <details class="dna-print-options">
             <summary data-dnacalc="print-edit-area">"Edit print area"</summary>
@@ -1082,6 +1088,13 @@ fn area_form(session: Session, saved: String) -> impl IntoView {
                 }
             }>
                 <label>"Print area "<input node_ref=input data-dnacalc="print-area" disabled=disabled value=saved /></label>
+                <button type="button" data-dnacalc="print-use-selection" disabled=move || unavailable || disabled()
+                    on:click=move |_| {
+                        if let (Some(input), Some(area)) = (input.get_untracked(), &selection) {
+                            input.set_value(area);
+                            error.set(String::new());
+                        }
+                    }>"Use selected cells"</button>
                 <span>"Separate ranges with commas. Leave blank to clear the print area."</span>
                 <button type="submit" data-dnacalc="print-apply-area" disabled=disabled>"Apply print area"</button>
                 <span data-dnacalc="print-area-error" role="alert">{move || error.get()}</span>

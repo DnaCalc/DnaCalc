@@ -2792,9 +2792,10 @@ fn worksheet(
                         // Keep the strike on the text when the cell's underline is double.
                         let stale_text = double && stale_value;
                         let number = matches!(value, Some(RawValue::Number { .. }));
-                        let entry = if (horizontal == H::Fill || number) && !text.is_empty() && across == 0. {
+                        let shrink = align.shrink && piece.is_none() && !displays_formula;
+                        let entry = if (horizontal == H::Fill || number || shrink) && !text.is_empty() && across == 0. {
                             let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
-                            alignment::fitted(text, general, horizontal == H::Fill, stale_text, separate_strike)
+                            alignment::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
                         } else if across > 0. {
                             view! {
                                 <span class="dna-across-text" class:dna-stale-text=stale_text

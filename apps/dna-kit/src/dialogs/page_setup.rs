@@ -22,7 +22,7 @@ pub const INSERT_BREAK: &str = "classic.insert-page-break";
 pub const REMOVE_BREAK: &str = "classic.remove-page-break";
 pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
 
-fn selected_print_area(target: &Target) -> String {
+pub fn selected_print_area(target: &Target) -> String {
     target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
 }
 

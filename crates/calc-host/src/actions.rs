@@ -2867,23 +2867,25 @@ pub(crate) fn prepare_sort_rows_moving(
             }
             encode(&fixed_rows.iter().map(|row| row - first + 1).collect())
         }).or_else(|| {
-            // Alternating hidden rows can exhaust all three position lists.
-            // One digit per row keeps such masks compact. MID extracts the
-            // flag for each SEQUENCE position, so only hidden text receives
-            // a distinct key. Keep each literal within Excel's text limit.
+            // If neither positions nor run boundaries fit, pack three
+            // consecutive flags into each octal digit. MID selects the
+            // digit, then division by 1, 2 or 4 brings the flag to bit 0.
+            // Keep each text literal within Excel's 255-character limit.
             let remaining = 8192 - length;
-            if hidden_labels.is_empty() || count as usize > remaining {
+            let digits = count.div_ceil(3) as usize;
+            if hidden_labels.is_empty() || digits > remaining {
                 return None;
             }
-            let mut mask = String::new();
-            for row in 1..=count {
-                if row > 1 && (row - 1) % 255 == 0 {
-                    mask.push_str("\"&\"");
-                }
-                mask.push(if hidden_labels.contains(&row) { '1' } else { '0' });
+            let mut mask = vec![b'0'; digits];
+            for row in hidden_labels {
+                let index = (row - 1) as usize;
+                mask[index / 3] |= 1 << (index % 3);
             }
+            let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("octal digits"))
+                .collect::<Vec<_>>().join("\"&\"");
             let rows = format!("{sequence}({count})");
-            let key = format!(",MID(\"{mask}\",{rows},1)*{rows},1");
+            let digit = format!("MID(\"{mask}\",INT(({rows}-1)/3)+1,1)");
+            let key = format!(",MOD(INT({digit}/2^MOD({rows}-1,3)),2)*{rows},1");
             (key.len() <= remaining).then_some(key)
         });
         if let Some(key) = key {

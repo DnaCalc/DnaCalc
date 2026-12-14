@@ -3264,6 +3264,37 @@ fn format_cells(id: u64, stamp: Stamp, areas: Vec<Area>, format: CellFormatting)
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn format_cells_shrink_and_number_format_use_the_new_alignment_in_one_edit() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    let area = Area(at, at);
+    let geometry = || ask(&operator, query::Geometry { sheet }).columns;
+    let format = |id, shrink, code: &str| {
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(format_cells(id, stamp, vec![area], CellFormatting {
+            number_format: Some(code.into()), shrink: Some(shrink), ..Default::default()
+        })).unwrap();
+        while host.advance() {}
+    };
+    operator.commit(batch(1, vec![enter(at, "=1234.5")])).unwrap();
+    while host.advance() {}
+    let shrink = || ask(&operator, query::Cells { interest: Interest::Area(area) }).cells[0].alignment.shrink;
+    let original = geometry();
+    assert!(!shrink());
+    format(2, true, "$#,##0.0000000000");
+    assert_eq!(geometry(), original, "shrink the ink and keep the standard width");
+    assert!(shrink());
+    format(3, false, "$#,##0.00000000000");
+    assert!(!shrink());
+    assert_ne!(geometry(), original, "switching off shrink allows the new format to grow");
+    operator.run(Operation::Undo).unwrap();
+    assert!(shrink());
+    assert_eq!(geometry(), original);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     let (host, sheet) = localized_workbook();
     let operator = port(&host);

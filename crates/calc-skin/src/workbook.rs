@@ -584,6 +584,9 @@ pub struct CellAlignment {
     pub horizontal: crate::HorizontalAlignment,
     pub vertical: crate::VerticalAlignment,
     pub indent: u16,
+    /// Shrink single-line ink to fit the cell without changing its stored font.
+    #[serde(default)]
+    pub shrink: bool,
 }
 
 impl Default for CellAlignment {
@@ -592,6 +595,7 @@ impl Default for CellAlignment {
             horizontal: crate::HorizontalAlignment::General,
             vertical: crate::VerticalAlignment::Bottom,
             indent: 0,
+            shrink: false,
         }
     }
 }
