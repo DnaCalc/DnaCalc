@@ -498,6 +498,26 @@ fn beta_inverse_compares_the_stored_operands_before_division() {
     }
 }
 
+/// dc-0i11d, Touchstone Excel 16.0.20625.20206. Scaling by 2^1020
+/// exposes the bits of a subnormal root. Increasing the second shape
+/// by one ulp overflows the density before the bounds are applied.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_scaled_root_at_density_overflow() {
+    let upper = 2.0_f64.powi(1020);
+    for name in ["BETAINV", "BETA.INV"] {
+        for (p, alpha, last, expected) in [
+            (0.0085, 0.18, 0x7e16_ae8c_86b2_f42f, 0x3f19_1148_fd9f_e000),
+            (0.0125, 0.27, 0x7ef3_00f7_43d4_e883, 0x3f2b_a5e3_53f7_d000),
+        ] {
+            let scaled = |beta| call(name, vec![n(p), n(alpha), n(beta), n(0.0), n(upper)]);
+            let beta = f64::from_bits(last);
+            exact(scaled(beta), f64::from_bits(expected));
+            error(scaled(beta.next_up()), Num);
+        }
+    }
+}
+
 /// dc-tvlcf, Excel 16.0.20625.20206. A subnormal scaled offset becomes
 /// zero before adding the lower bound. Cancellation in that addition can
 /// still produce the smallest subnormal of either sign.
