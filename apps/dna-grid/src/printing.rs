@@ -9,7 +9,9 @@ use calc_skin::{
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
-use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, fit_pages, print_error_id, print_error_mode, print_margins, print_percentage};
+use dna_kit::dialogs::page_setup::{
+    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, print_error_id, print_error_mode, print_margins, print_percentage,
+};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -205,6 +207,39 @@ pub fn set_print_fit(session: Session, width: &str, height: &str) -> Result<(), 
         return Err(format!("Print preview supports fit targets up to {MAX_PRINT_PAGES} pages."));
     }
     change_scaling(session, "Fit to pages", PageScaling::FitTo { wide, tall })
+}
+
+fn current_first_page(settings: &calc_skin::print::PageSettings) -> &str {
+    if settings.flag("pageSetup", "useFirstPageNumber", false) {
+        settings.get("pageSetup", "firstPageNumber").unwrap_or("1")
+    } else {
+        "Auto"
+    }
+}
+
+/// Apply just the changed header and footer options. Leave the six section
+/// strings and the choice of different first and even pages intact.
+pub fn set_print_numbering(session: Session, first: &str, scale: bool, align: bool) -> Result<(), String> {
+    let preview = session.local::<Preview>();
+    let (number, scaled, aligned) = preview.document.with_untracked(|current| {
+        let (_, doc, _) = current.as_ref()?;
+        Some((
+            current_first_page(&doc.settings).to_owned(),
+            doc.settings.flag("headerFooter", "scaleWithDoc", true),
+            doc.settings.flag("headerFooter", "alignWithMargins", true),
+        ))
+    }).ok_or("Open a print preview before changing Page Setup.")?;
+    let mut patch = PageSettings::default();
+    if first != number {
+        let parsed = first_page_number(first)?;
+        if first_page_number(&number) != Ok(parsed) {
+            patch.first_page_number = Some(parsed);
+        }
+    }
+    patch.scale_with_document = (scale != scaled).then_some(scale);
+    patch.align_with_margins = (align != aligned).then_some(align);
+    let unchanged = patch == PageSettings::default();
+    change_setup(session, "Change page numbering and header and footer options", patch, |_| unchanged)
 }
 
 fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
@@ -766,6 +801,38 @@ fn scaling_forms(session: Session, settings: &calc_skin::print::PageSettings) ->
     }
 }
 
+fn numbering_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
+    let first = NodeRef::<leptos::html::Input>::new();
+    let scale = NodeRef::<leptos::html::Input>::new();
+    let align = NodeRef::<leptos::html::Input>::new();
+    let error = RwSignal::new(String::new());
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    view! {
+        <details class="dna-print-options">
+            <summary data-dnacalc="print-edit-numbering">"Page numbers and headers/footers"</summary>
+            <form on:submit=move |event| {
+                event.prevent_default();
+                error.set(String::new());
+                if let (Some(first), Some(scale), Some(align)) =
+                    (first.get_untracked(), scale.get_untracked(), align.get_untracked())
+                    && let Err(reason) = set_print_numbering(session, &first.value(), scale.checked(), align.checked())
+                {
+                    error.set(reason);
+                }
+            }>
+                <label>"First page number " <input node_ref=first data-dnacalc="print-first-page"
+                    value=current_first_page(settings).to_owned() size="10" placeholder="Auto" disabled=disabled /></label>
+                <label><input node_ref=scale data-dnacalc="print-scale-headers" type="checkbox" disabled=disabled
+                    checked=settings.flag("headerFooter", "scaleWithDoc", true) />"Scale with document"</label>
+                <label><input node_ref=align data-dnacalc="print-align-headers" type="checkbox" disabled=disabled
+                    checked=settings.flag("headerFooter", "alignWithMargins", true) />"Align with page margins"</label>
+                <button type="submit" data-dnacalc="print-apply-numbering" disabled=disabled>"Apply"</button>
+            </form>
+            <span data-dnacalc="print-numbering-error" role="alert">{move || error.get()}</span>
+        </details>
+    }
+}
+
 fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
     let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
     let error = RwSignal::new(String::new());
@@ -779,7 +846,7 @@ fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
             }
         }).collect_view();
     view! {
-        <details class="dna-print-margin-editor">
+        <details class="dna-print-options dna-print-margin-editor">
             <summary data-dnacalc="print-edit-margins">"Custom margins (inches)"</summary>
             <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
                 event.prevent_default();
@@ -941,6 +1008,7 @@ pub fn mount(session: Session) -> impl IntoView {
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
                     {scaling_forms(session, &doc.settings)}
                     {margin_form(session, current_margins(&doc.settings))}
+                    {numbering_form(session, &doc.settings)}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}

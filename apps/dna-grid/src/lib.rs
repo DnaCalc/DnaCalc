@@ -547,11 +547,7 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
     });
 }
 
-fn add_selection_home(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
-    if !matches!(destination, SheetBoundary::RowStart | SheetBoundary::SheetStart) {
-        refuse_selection(session, "Used range boundaries in Add to Selection mode");
-        return Ok(());
-    }
+fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
     let active = session.active().ok_or("No cell is selected.")?;
     let geometry = match session.worksheet_geometry() {
         Live::Ready(answer) => answer.body,
@@ -561,6 +557,36 @@ fn add_selection_home(session: Session, destination: SheetBoundary, extend: bool
         }
         _ => return Err("The worksheet is still loading.".into()),
     };
+    if destination == SheetBoundary::UsedEnd {
+        let stamp = session.stamp().ok_or("The worksheet is still loading.")?;
+        let view = session.view();
+        let selection = session.selection();
+        let request = query::SpecialCellsOf {
+            areas: vec![Area(active, active)], active, kind: calc_skin::SpecialCells::LastCell,
+        };
+        session.ask_once(request, move |answer| {
+            if !session.adding_selection() || session.view() != view || session.mode() != InputMode::Ready
+                || session.stamp() != Some(stamp) || session.selection() != selection
+            {
+                return;
+            }
+            let last = match answer {
+                Ok(found) if found.stamp == stamp && found.coverage == calc_skin::Coverage::Complete => found.body.active,
+                Ok(_) => return,
+                // On an empty sheet Go To Special finds nothing. Ctrl+End
+                // still has a destination, the same A1 as sheet_boundary.
+                Err(Refusal::Excel { reason }) if reason == "No cells were found." => Key(active.0, active.1, 1, 1),
+                Err(reason) => return session.refuse(reason),
+            };
+            move_added_range(session, active, |range| {
+                range.cursor = last;
+                if !extend {
+                    range.anchor = merge_at(&geometry.merges, last).map_or(last, |area| area.0);
+                }
+            });
+        });
+        return Ok(());
+    }
     move_added_range(session, active, |range| {
         // Keep the free corner's row when extending, just as Shift+Arrow
         // does. Home alone starts a new rectangle on the cursor's row.
@@ -910,7 +936,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 (destination, _) => destination,
             };
             if session.adding_selection() {
-                return add_selection_home(session, destination, extend);
+                return add_selection_boundary(session, destination, extend);
             }
             session.navigate(if extend || session.extending_selection() {
                 Target::ExtendToBoundary(destination)
