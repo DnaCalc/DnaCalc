@@ -493,7 +493,10 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Opti
 
     let z0_ext = st(F::sqrt(&f_ext, CW));
     let z0_f64 = F::store(&z0_ext, CW);
-    let z = st(F::mul(&half, &F::div(&z0_ext, &e1_c, CW), CW));
+    // dc-vloot: store the scale before multiplying by the root. Dividing
+    // z0 by E1 directly can move the second moment across a midpoint.
+    let scale = st(F::div(&half, &e1_c, CW));
+    let z = st(F::mul(&scale, &z0_ext, CW));
     let z2 = st(F::add(&f_ext, &f_ext, CW));
 
     let zero = load(0.0);
@@ -542,73 +545,49 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Opti
     let mut znm1 = z;
     let mut zn = z2;
     let leps = load(eps);
+    // The recurrence stores each operation. Divide the geometric sum
+    // before multiplying by 2*r, and scale each moment before multiplying
+    // by its coefficient, as for j1 above. The second and third orders
+    // separate these associations in Excel 16.0.20625 (dc-vloot).
+    let mul = |x: &Ext80, y: &Ext80| st(F::mul(x, y, CW));
+    let add = |x: &Ext80, y: &Ext80| st(F::add(x, y, CW));
+    let div = |x: &Ext80, y: &Ext80| st(F::div(x, y, CW));
     let mut n = 2usize;
     while n <= NUM {
-        hn = st(F::mul(&h2, &hn, CW));
-        a0[n] = st(F::div(
-            &F::mul(
-                &F::mul(&two, &r0, CW),
-                &F::add(&one, &F::mul(&h, &hn, CW), CW),
-                CW,
-            ),
-            &load(n as f64 + 2.0),
-            CW,
-        ));
+        hn = mul(&h2, &hn);
+        let even = add(&one, &mul(&h, &hn));
+        a0[n] = mul(&mul(&two, &r0), &div(&even, &load(n as f64 + 2.0)));
         let np1 = n + 1;
-        s = st(F::add(&s, &hn, CW));
-        a0[np1] = st(F::div(
-            &F::mul(&F::mul(&two, &r1, CW), &s, CW),
-            &load(n as f64 + 3.0),
-            CW,
-        ));
+        s = add(&s, &hn);
+        a0[np1] = mul(&mul(&two, &r1), &div(&s, &load(n as f64 + 3.0)));
         for i in n..=np1 {
-            let r = F::mul(&load(-0.5), &load(i as f64 + 1.0), CW);
-            b0[1] = st(F::mul(&r, &a0[1], CW));
+            let r = load(-0.5 * (i as f64 + 1.0));
+            b0[1] = mul(&r, &a0[1]);
             for m in 2..=i {
                 let mut bsum = zero;
                 for jj in 1..m {
-                    let term = F::mul(
-                        &F::mul(
-                            &F::sub(&F::mul(&load(jj as f64), &r, CW), &load((m - jj) as f64), CW),
-                            &a0[jj],
-                            CW,
-                        ),
-                        &b0[m - jj],
-                        CW,
-                    );
-                    bsum = st(F::add(&bsum, &term, CW));
+                    let weight = F::sub(&mul(&load(jj as f64), &r), &load((m - jj) as f64), CW);
+                    let term = mul(&mul(&weight, &a0[jj]), &b0[m - jj]);
+                    bsum = add(&bsum, &term);
                 }
-                b0[m] = st(F::add(
-                    &F::mul(&r, &a0[m], CW),
-                    &F::div(&bsum, &load(m as f64), CW),
-                    CW,
-                ));
+                b0[m] = add(&mul(&r, &a0[m]), &div(&bsum, &load(m as f64)));
             }
-            c[i] = st(F::div(&b0[i], &load(i as f64 + 1.0), CW));
+            c[i] = div(&b0[i], &load(i as f64 + 1.0));
             let mut dsum = zero;
             for jj in 1..i {
-                dsum = st(F::add(&dsum, &F::mul(&d[i - jj], &c[jj], CW), CW));
+                dsum = add(&dsum, &mul(&d[i - jj], &c[jj]));
             }
-            d[i] = ext_chs(&st(F::add(&dsum, &c[i], CW)), CW);
+            d[i] = ext_chs(&add(&dsum, &c[i]), CW);
         }
-        j0 = st(F::add(
-            &F::mul(&e1_c, &znm1, CW),
-            &F::mul(&load(n as f64 - 1.0), &j0, CW),
-            CW,
-        ));
-        j1 = st(F::add(
-            &F::mul(&e1_c, &zn, CW),
-            &F::mul(&load(n as f64), &j1, CW),
-            CW,
-        ));
-        znm1 = st(F::mul(&z2, &znm1, CW));
-        zn = st(F::mul(&z2, &zn, CW));
-        w = st(F::mul(&w0, &w, CW));
-        let t0 = st(F::mul(&F::mul(&d[n], &w, CW), &j0, CW));
-        w = st(F::mul(&w0, &w, CW));
-        let t1 = st(F::mul(&F::mul(&d[np1], &w, CW), &j1, CW));
-        let correction = st(F::add(&t0, &t1, CW));
-        summ = st(F::add(&summ, &correction, CW));
+        j0 = add(&mul(&e1_c, &znm1), &mul(&load(n as f64 - 1.0), &j0));
+        j1 = add(&mul(&e1_c, &zn), &mul(&load(n as f64), &j1));
+        znm1 = mul(&z2, &znm1);
+        zn = mul(&z2, &zn);
+        w = mul(&w0, &w);
+        let t0 = mul(&d[n], &mul(&w, &j0));
+        w = mul(&w0, &w);
+        let t1 = mul(&d[np1], &mul(&w, &j1));
+        summ = add(&summ, &add(&t0, &t1));
         let sum_abs = F::add(&ext_abs(&t0, CW), &ext_abs(&t1, CW), CW);
         let bound = F::mul(&leps, &summ, CW);
         let gap = F::sub(&bound, &sum_abs, CW);
