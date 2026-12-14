@@ -10,7 +10,7 @@ use calc_skin::{
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::{
-    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, print_error_id, print_error_mode, print_margins, print_percentage,
+    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, manual_break_lines, print_error_id, print_error_mode, print_margins, print_percentage,
 };
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -293,6 +293,36 @@ pub fn set_print_headers(session: Session, fields: [&str; 6], first: bool, even:
     }
     let unchanged = patch == PageSettings::default();
     change_setup(session, "Change print headers and footers", patch, |_| unchanged)
+}
+
+// Read the saved lines, including breaks outside this preview's scope
+// and those currently ignored by Fit to. The plan also has automatic cuts.
+fn stored_breaks(lines: &[calc_skin::print::PageBreak], limit: u32) -> Result<Vec<u32>, &'static str> {
+    let mut numbers = Vec::new();
+    for line in lines.iter().filter(|b| b.manual) {
+        if !(1..limit).contains(&line.id) {
+            return Err("The worksheet contains a manual page break outside the editable range.");
+        }
+        numbers.push(line.id + 1);
+    }
+    numbers.sort_unstable();
+    numbers.dedup();
+    Ok(numbers)
+}
+
+/// Replace the worksheet's manual breaks in one Page Setup edit.
+pub fn set_print_breaks(session: Session, rows: &str, columns: &str) -> Result<(), String> {
+    let rows = manual_break_lines(rows, true)?;
+    let columns = manual_break_lines(columns, false)?;
+    let preview = session.local::<Preview>();
+    let (_, doc, _) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
+    let patch = PageSettings {
+        row_breaks: (rows != stored_breaks(&doc.settings.row_breaks, super::LAST_ROW)?).then_some(rows),
+        column_breaks: (columns != stored_breaks(&doc.settings.column_breaks, super::LAST_COLUMN)?).then_some(columns),
+        ..Default::default()
+    };
+    let unchanged = patch.row_breaks.is_none() && patch.column_breaks.is_none();
+    change_setup(session, "Change manual page breaks", patch, |_| unchanged)
 }
 
 fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
@@ -924,6 +954,42 @@ fn header_form(session: Session, settings: &calc_skin::print::PageSettings) -> i
     }
 }
 
+fn break_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let error = RwSignal::new(String::new());
+    let rows = NodeRef::<leptos::html::Input>::new();
+    let columns = NodeRef::<leptos::html::Input>::new();
+    let text = |lines: &[_], limit| {
+        stored_breaks(lines, limit).map(|numbers| numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
+    };
+    let row_text = text(&settings.row_breaks, super::LAST_ROW);
+    let col_text = text(&settings.column_breaks, super::LAST_COLUMN);
+    let invalid = row_text.as_ref().err().or(col_text.as_ref().err()).copied();
+    let disabled = move || invalid.is_some() || disabled();
+    view! {
+        <details class="dna-print-options">
+            <summary data-dnacalc="print-edit-breaks">"Manual page breaks"</summary>
+            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
+                event.prevent_default();
+                if let (Some(rows), Some(columns)) = (rows.get_untracked(), columns.get_untracked())
+                    && let Err(reason) = set_print_breaks(session, &rows.value(), &columns.value())
+                {
+                    error.set(reason);
+                }
+            }>
+                <label>"Before rows "<input node_ref=rows data-dnacalc="print-break-rows" disabled=disabled
+                    value=row_text.unwrap_or_default() /></label>
+                <label>"Before columns "<input node_ref=columns data-dnacalc="print-break-columns" disabled=disabled
+                    value=col_text.unwrap_or_default() /></label>
+                <span>"Enter worksheet numbers separated by commas. Clear a box to remove those breaks."</span>
+                {fit_targets(settings).is_some().then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
+                <button type="submit" data-dnacalc="print-apply-breaks" disabled=disabled>"Apply page breaks"</button>
+                <span data-dnacalc="print-breaks-error" role="alert">{move || invalid.map(String::from).unwrap_or_else(|| error.get())}</span>
+            </form>
+        </details>
+    }
+}
+
 fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
     let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
     let error = RwSignal::new(String::new());
@@ -1066,11 +1132,16 @@ pub fn mount(session: Session) -> impl IntoView {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
-                    <button data-dnacalc="print-setup" disabled=move || session.context().read_only
-                        on:click=move |_| {
-                            cancel(session);
-                            let _ = session.command(dna_kit::dialogs::page_setup::OPEN);
-                        }>"Page Setup…"</button>
+                    {[
+                        ("print-setup", "Page Setup…", dna_kit::dialogs::page_setup::OPEN),
+                        ("print-titles", "Print Titles…", dna_kit::dialogs::page_setup::PRINT_TITLES),
+                    ].into_iter().map(move |(id, label, command)| view! {
+                        <button data-dnacalc=id disabled=move || session.context().read_only
+                            on:click=move |_| {
+                                cancel(session);
+                                let _ = session.command(command);
+                            }>{label}</button>
+                    }).collect_view()}
                     <select data-dnacalc="print-scope" aria-label="What to print"
                         on:change=move |event| {
                             change_scope(if event_target_value(&event) == "selection" { Scope::Selection } else { Scope::Sheet });
@@ -1101,6 +1172,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {margin_form(session, current_margins(&doc.settings))}
                     {numbering_form(session, &doc.settings)}
                     {header_form(session, &doc.settings)}
+                    {break_form(session, &doc.settings)}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
@@ -1173,6 +1245,18 @@ pub fn mount(session: Session) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::{header_color, page_label, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn preview_lists_manual_breaks_once_per_line_and_rejects_out_of_range_ids() {
+        use calc_skin::print::PageBreak;
+        let line = |id, min, manual| PageBreak { id, min, max: 8, manual, pivot: false };
+        let lines = [line(4, 0, true), line(2, 0, true), line(3, 0, false), line(2, 4, true)];
+        assert_eq!(super::stored_breaks(&lines, 5).unwrap(), [3, 5]);
+        for id in [0, 5, u32::MAX] {
+            assert!(super::stored_breaks(&[line(id, 0, true)], 5).is_err());
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

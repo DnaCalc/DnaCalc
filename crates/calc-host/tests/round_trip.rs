@@ -15131,6 +15131,18 @@ fn dc_971p_64__sort_keeps_a_boundary_summary_with_all_detail_outside_the_range()
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_a_single_boundary_detail_with_its_group() {
+    check_sort_at_boundary_detail(None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_keeps_one_visible_boundary_detail_beside_hidden_detail() {
+    for row in [3, 4] {
+        check_sort_at_boundary_detail(Some(row));
+    }
+}
+
+fn check_sort_at_boundary_detail(hidden: Option<u32>) {
     use calc_host::{ArrayFormula, ArrayKind, Axis, OutlineChange, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
@@ -15159,6 +15171,11 @@ fn dc_971p_64__sort_keeps_a_single_boundary_detail_with_its_group() {
             sheet, rows: true, revision: book.host().revision().get(),
             change: OutlineChange::Group { first: 3, last: 4 },
         })).accepted());
+        if let Some(first) = hidden {
+            assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+                sheet, rows: true, first, count: 1, size_bits: None, hidden: Some(true),
+            })).accepted());
+        }
         let sort = |book: &mut HostSession, first, last, descending| book.dispatch(SkinIntent::Command(W::SortRows {
             area: area(first, last), keys: vec![SortKey { column: 1, descending }],
             header: false, revision: book.host().revision().get(),
@@ -15169,6 +15186,9 @@ fn dc_971p_64__sort_keeps_a_single_boundary_detail_with_its_group() {
             assert_eq!(groups.len(), 1);
             let group = &groups[0];
             assert_eq!((group.first, group.last, group.summary, group.collapsed), (3, 4, 5, false));
+            for row in [3, 4] {
+                assert_eq!(host.sheet_geometry(sheet).unwrap().rows.get(&row).is_some_and(|r| r.hidden), Some(row) == hidden);
+            }
             assert_eq!(host.model().cell(at(sheet, "A3")), Some(&number(10.)));
             assert_eq!(host.model().cell(at(sheet, "A4")), Some(&number(12.)));
             assert_eq!(calculated(host, at(sheet, "A5")), Some(CalcValue::number(22.)));
@@ -15183,14 +15203,19 @@ fn dc_971p_64__sort_keeps_a_single_boundary_detail_with_its_group() {
             }
         };
         let before = book.host().revision();
-        for (first, last, descending) in [("A2", "B3", false), ("A1", "B4", false), ("A1", "B3", true)] {
+        let last = if hidden.is_some() { "B4" } else { "B3" };
+        let mut refusals = vec![("A2", last, false), ("A1", last, true)];
+        if hidden.is_none() {
+            refusals.push(("A1", "B4", false));
+        }
+        for (first, last, descending) in refusals {
             let refused = sort(&mut book, first, last, descending);
             assert!(!refused.accepted(), "{kind} {first}:{last} {descending}");
             assert!(refused.error.unwrap().to_string().contains("outline"));
             assert_eq!(book.host().revision(), before);
         }
         check(book.host(), false);
-        let sorted = sort(&mut book, "A1", "B3", false);
+        let sorted = sort(&mut book, "A1", last, false);
         assert!(sorted.accepted(), "{kind} {sorted:?}");
         check(book.host(), true);
         assert!(book.dispatch(SkinIntent::Undo).accepted());
