@@ -864,7 +864,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready")
     };
-    let boundary = |id, label, chord, destination| {
+    let boundary = |id, label, chord, destination, extend: bool| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             tab_run.set_value(None);
             let end = session.consume_end_mode();
@@ -876,7 +876,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 (SheetBoundary::RowStart, true) => SheetBoundary::UsedEnd,
                 (destination, _) => destination,
             };
-            session.navigate(Target::Boundary(destination));
+            session.navigate(if extend || session.extending_selection() {
+                Target::ExtendToBoundary(destination)
+            } else {
+                Target::Boundary(destination)
+            });
             Ok(())
         })
         .when("mode:ready")
@@ -1262,29 +1266,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
-        boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart),
-        boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart),
-        boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd),
-        ViewCommand::new(view, "grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", &["Ctrl+Shift+Home"], move |_| {
-            tab_run.set_value(None);
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
-            session.navigate(Target::ExtendToBoundary(SheetBoundary::SheetStart));
-            Ok(())
-        })
-        .when("mode:ready"),
-        ViewCommand::new(view, "grid.extend-to-used-end", "Extend the selection to the last used cell", &["Ctrl+Shift+End"], move |_| {
-            tab_run.set_value(None);
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
-            session.navigate(Target::ExtendToBoundary(SheetBoundary::UsedEnd));
-            Ok(())
-        })
-        .when("mode:ready"),
+        boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart, false),
+        boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart, false),
+        boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd, false),
+        boundary("grid.extend-to-row-start", "Extend the selection to the start of the row", "Shift+Home", SheetBoundary::RowStart, true),
+        boundary("grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", "Ctrl+Shift+Home", SheetBoundary::SheetStart, true),
+        boundary("grid.extend-to-used-end", "Extend the selection to the last used cell", "Ctrl+Shift+End", SheetBoundary::UsedEnd, true),
         ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<ViewportScroll>().reveal_active.set(Some(active));

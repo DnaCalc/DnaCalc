@@ -2551,13 +2551,13 @@ pub(crate) fn prepare_sort_rows_moving(
         );
     }
     if block_height > 1 && !fixed_rows.is_empty() {
-        // A hidden tile stays put, just like a hidden single row. A change of
-        // visibility inside a tile would split it during the row permutation.
-        for row in first + 1..=data.last().row() {
-            if (row - first) % block_height != 0
-                && fixed_rows.contains(&row) != fixed_rows.contains(&(row - 1))
+        // A hidden anchor supplies no sort key. Skip the entire block
+        // only if all of its covered rows are also hidden.
+        for anchor in (first..=data.last().row()).step_by(block_height as usize) {
+            if fixed_rows.contains(&anchor)
+                && (anchor + 1..anchor + block_height).any(|row| !fixed_rows.contains(&row))
             {
-                return Err(unavailable("merged blocks with only some rows hidden or filtered"));
+                return Err(unavailable("merged blocks with hidden anchors and visible covered rows"));
             }
         }
     }
@@ -2883,10 +2883,11 @@ pub(crate) fn prepare_sort_rows_moving(
     // The sort key of a vertical merge is its anchor. Restrict the stable order to
     // the anchor rows, then move every row of each block by the same displacement.
     // All merge rectangles remain in place because the tiles are identical.
-    let targets = (first..=data.last().row()).filter(|row| !fixed_rows.contains(row));
-    let sources = order_rows.into_iter()
-        .filter(|&row| participates(row))
-        .flat_map(|row| row..row + block_height);
+    // Expand both sides from visible anchors. Omitting individual
+    // hidden covered rows on either side would shift all later pairs.
+    let block = |row| row..row + block_height;
+    let targets = (first..=data.last().row()).filter(|&row| participates(row)).flat_map(block);
+    let sources = order_rows.into_iter().filter(|&row| participates(row)).flat_map(block);
     for row in &fixed_rows {
         rows.insert(*row, *row);
     }
@@ -2894,6 +2895,9 @@ pub(crate) fn prepare_sort_rows_moving(
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
+        }
+        if block_height > 1 && (fixed_rows.contains(&source_row) || fixed_rows.contains(&target_row)) {
+            return Err(unavailable("moving merged blocks with hidden or filtered rows"));
         }
         if outlined.contains(&source_row) || outlined.contains(&target_row) {
             return Err(unavailable("moving outline groups or their summary rows"));

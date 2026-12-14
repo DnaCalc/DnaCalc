@@ -525,6 +525,12 @@ fn enabled(state: &State, id: FieldId) -> bool {
     }
 }
 
+/// Validate the Adjust to box in Page Setup and print preview.
+pub fn print_percentage(text: &str) -> Result<u16, String> {
+    text.trim().parse::<u16>().ok().filter(|n| (10..=400).contains(n))
+        .ok_or_else(|| "Adjust to a whole number from 10 to 400.".into())
+}
+
 /// The change the dialog's fields make: every setting that no longer holds what it opened with.
 pub fn settings(state: &State) -> Result<PageSettings, String> {
     let mut change = PageSettings::default();
@@ -551,8 +557,7 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
             };
             PageScaling::FitTo { wide: pages("page.wide")?, tall: pages("page.tall")? }
         } else {
-            let percent = state.number("page.percent").and_then(|n| u16::try_from(n).ok()).filter(|n| (10..=400).contains(n));
-            PageScaling::AdjustTo(percent.ok_or("Adjust to a whole number from 10 to 400.")?)
+            PageScaling::AdjustTo(print_percentage(state.text("page.percent"))?)
         });
     }
     if state.changed("page.paper") {

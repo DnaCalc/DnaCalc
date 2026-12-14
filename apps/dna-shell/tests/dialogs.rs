@@ -3157,3 +3157,91 @@ fn page_setup_preview_adds_and_removes_note_pages_for_the_selection() {
     let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
     assert_eq!(doc.notes, ["Approved", "Deferred"]);
 }
+
+/// Native-only: uses the Classic command table, Merge & Center and workbook history.
+#[test]
+fn classic_merge_shift_home_includes_whole_merges_at_both_ends_of_the_row() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 1, "West");
+    enter(&page, 3, 5, "=6*7");
+    let left = select(&page, (2, 1), (3, 2));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (3, 5), (4, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    let before = session.stamp().unwrap().model;
+    for keys in [&["Shift+Home"][..], &["F8", "Home", "Escape"]] {
+        for chord in keys {
+            assert!(page.press(chord, Focus::Stage), "{chord}");
+        }
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![Area(left.0, right.1)],
+        });
+        assert_eq!(session.active(), Some(right.0));
+        assert_eq!(session.entry(), "=6*7");
+        assert!(page.press("Shift+Backspace", Focus::Stage));
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, [left]);
+    assert_eq!(page.shown(left.0), "West");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&right));
+}
+
+/// Native-only: uses Classic preview, manual breaks, history and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_adjusts_the_print_percentage_independently_of_fit_mode() {
+    use dna_grid::printing::{cancel, set_print_percentage, set_scaling};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:F12".into()));
+    set(&page, "breaks.rows", Value::Text("7".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let plan = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+    };
+    assert!(set_print_percentage(session, "75").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    set_scaling(session, "sheet").unwrap();
+    page.settle();
+    assert_eq!(plan().pages.len(), 1);
+    let fitted = session.stamp().unwrap().model;
+    for invalid in ["", "9", "401", "75.5", "80%"] {
+        assert!(set_print_percentage(session, invalid).is_err());
+    }
+    assert_eq!(session.stamp().unwrap().model, fitted);
+    set_print_percentage(session, "100").unwrap();
+    page.settle();
+    assert_eq!(plan().scale, 1.);
+    assert_eq!(plan().breaks.rows, [(7, true)]);
+    set_print_percentage(session, "75").unwrap();
+    page.settle();
+    let adjusted = plan();
+    assert_eq!(adjusted.scale, 0.75);
+    assert_eq!(adjusted.pages.len(), 2);
+    assert_eq!(adjusted.breaks.rows, [(7, true)]);
+    let revision = session.stamp().unwrap().model;
+    set_print_percentage(session, " 75 ").unwrap();
+    assert_eq!(session.stamp().unwrap().model, revision);
+    assert!(cancel(session));
+    let state = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(state.choice("page.scaling"), Some("adjust"));
+    assert_eq!(state.text("page.percent"), "75");
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan().scale, 1.);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), adjusted);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Scale.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(plan(), adjusted);
+}

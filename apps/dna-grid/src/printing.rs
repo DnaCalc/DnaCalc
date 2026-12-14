@@ -9,7 +9,7 @@ use calc_skin::{
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
-use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, print_error_id, print_error_mode};
+use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, print_error_id, print_error_mode, print_percentage};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -142,11 +142,16 @@ const SCALING: [(&str, &str, PageScaling); 4] = [
 
 // Compare the saved mode, not the computed scale. A small fitted sheet
 // can print at 100% and still ignore manual page breaks.
+fn adjusted_percent(settings: &calc_skin::print::PageSettings) -> Option<f64> {
+    (!settings.flag("pageSetUpPr", "fitToPage", false))
+        .then(|| settings.number("pageSetup", "scale", 100.))
+}
+
 fn current_scaling(settings: &calc_skin::print::PageSettings) -> Option<&'static str> {
     let fit = settings.flag("pageSetUpPr", "fitToPage", false);
     SCALING.iter().find_map(|&(id, _, scaling)| {
         let matches = match scaling {
-            PageScaling::AdjustTo(percent) => !fit && settings.number("pageSetup", "scale", 100.) == f64::from(percent),
+            PageScaling::AdjustTo(percent) => adjusted_percent(settings) == Some(f64::from(percent)),
             PageScaling::FitTo { wide, tall } => fit
                 && settings.number("pageSetup", "fitToWidth", 1.) == f64::from(wide.unwrap_or(0))
                 && settings.number("pageSetup", "fitToHeight", 1.) == f64::from(tall.unwrap_or(0)),
@@ -178,6 +183,14 @@ pub fn set_scaling(session: Session, id: &str) -> Result<(), String> {
     };
     let patch = PageSettings { scaling: Some(scaling), ..Default::default() };
     change_setup(session, label, patch, |settings| current_scaling(settings) == Some(id))
+}
+
+pub fn set_print_percentage(session: Session, text: &str) -> Result<(), String> {
+    let percent = print_percentage(text)?;
+    let patch = PageSettings { scaling: Some(PageScaling::AdjustTo(percent)), ..Default::default() };
+    change_setup(session, "Adjust print scaling", patch, |settings| {
+        adjusted_percent(settings) == Some(f64::from(percent))
+    })
 }
 
 pub fn set_orientation(session: Session, id: &str) -> Result<(), String> {
@@ -674,6 +687,28 @@ fn setup_checkbox(
     }
 }
 
+fn percentage_form(session: Session, adjusted: Option<f64>) -> impl IntoView {
+    // A fitted page has no authored percentage. Show its effective scale
+    // in the preview summary only, so submitting 100 can leave fit mode.
+    let percent = adjusted.map(|p| p.to_string()).unwrap_or_default();
+    let input = NodeRef::<leptos::html::Input>::new();
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    view! {
+        <form on:submit=move |event| {
+            event.prevent_default();
+            if let Some(input) = input.get_untracked()
+                && let Err(reason) = set_print_percentage(session, &input.value())
+            {
+                session.refuse(Refusal::Invalid { reason });
+            }
+        }>
+            <label>"Adjust to " <input node_ref=input data-dnacalc="print-percent" type="number" min="10" max="400"
+                required disabled=disabled value=percent placeholder="Fit" />"% "</label>
+            <button type="submit" data-dnacalc="print-apply-percent" disabled=disabled>"Apply"</button>
+        </form>
+    }
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -809,6 +844,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {setup_choice(session, "print-scaling", "Change sheet scaling",
                         preset.map(String::from), "Custom Scaling",
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
+                    {percentage_form(session, adjusted_percent(&doc.settings))}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
