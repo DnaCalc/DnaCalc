@@ -172,8 +172,8 @@ enum BetaStart {
 
 fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     use crate::ported::excel_numeric::{
-        excel_exp, excel_log, excel_log1p_times, excel_sqrt_staged, excel_x87_add, excel_x87_div,
-        excel_x87_mul, excel_x87_sub,
+        excel_exp, excel_log, excel_log1p_times, excel_pow_chain, excel_sqrt_staged, excel_x87_add,
+        excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
     let z = -crate::ported::normal_log_family::norm_s_inv_kernel(p).ok()?;
     if a > 1.0 && b > 1.0 {
@@ -224,8 +224,16 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         excel_x87_mul(z, excel_sqrt_staged(correction)),
     );
     let log_beta = || crate::ported::special_math_common::excel_ln_beta(a, b);
+    // dc-980ck: Excel stores EXP(3 * LN(|base|)) before choosing the
+    // starting approximation. For a negative base this can overflow
+    // even when multiplying three factors would give a finite cube.
+    let cube_magnitude = if base == 0.0 {
+        0.0
+    } else {
+        excel_pow_chain(base.abs(), 3.0)
+    };
     if base < 0.0 {
-        if !(base * base * base).is_finite() {
+        if !cube_magnitude.is_finite() {
             return Some(BetaStart::Interior(0.5));
         }
         let t = excel_x87_div(
@@ -246,13 +254,7 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             (x > 0.0 && x < 1.0).then_some(BetaStart::Interior(x))
         };
     }
-    // Excel stores EXP(3 * LN(base)) here. Multiplying the three factors
-    // gives a different seed even when the mathematical cube is finite.
-    let chi = if base == 0.0 {
-        0.0
-    } else {
-        excel_x87_mul(2.0 * b, excel_exp(excel_x87_mul(3.0, excel_log(base))))
-    };
+    let chi = excel_x87_mul(2.0 * b, cube_magnitude);
     let numerator = excel_x87_sub(excel_x87_add(4.0 * a, 2.0 * b), 2.0);
     // dc-krfl1: compare the stored operands before dividing. Even when
     // numerator is one word above chi, the PC64 quotient can store as 1.

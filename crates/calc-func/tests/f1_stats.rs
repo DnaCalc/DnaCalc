@@ -460,6 +460,29 @@ fn beta_inverse_upper_start_tests_the_stored_shape_sum() {
     }
 }
 
+/// dc-980ck, Excel 16.0.20625.20206. The two neighboring shapes
+/// give finite cubes by multiplication. Only the first overflows
+/// EXP(3 * LN(abs(base))). A zero density exposes the starting point.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_negative_cube_overflow_uses_the_stored_logarithm() {
+    let a = (1_u64 << 48) as f64;
+    let b = f64::from_bits(0x2a66_938d_04a8_6211);
+    for name in ["BETAINV", "BETA.INV"] {
+        let direct = |b| call(name, vec![n(0.375), n(a), n(b)]);
+        exact(direct(b), 0.5);
+        exact(direct(b.next_up()), f64::from_bits(0x3fef_fffd_e721_0be9));
+
+        let reflected = |b| call(name, vec![n(0.625), n(b), n(a), n(-0.5), n(0.5)]);
+        exact(reflected(b), 0.0);
+        exact(reflected(b.next_up()), f64::from_bits(0xbfdf_fffb_ce42_17d2));
+
+        let scaled = |b| call(name, vec![n(0.471), n(4000.0), n(b), n(-2.0), n(6.0)]);
+        exact(scaled(b), 2.0);
+        error(scaled(b.next_up()), Num);
+    }
+}
+
 /// dc-krfl1, Excel 16.0.20625.20206. At the median two adjacent
 /// shapes give a stored 9*b of one. The normal estimate then vanishes.
 /// With a = 2048 the density at the midpoint is zero, exposing the seed.
