@@ -835,6 +835,56 @@ fn dc_mlhgn__whole_columns_are_built_and_placed() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). In a range that includes
+/// the new spill's anchor the anchor is numeric zero. Children are
+/// empty, and a source preceding the anchor keeps its value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_dynamic_range_can_include_its_anchor() {
+    for (formula, expected) in [
+        ("=OFFSET(B1:B3,0,0)", &["10", "0", "0"][..]),
+        ("=INDEX(B1:B3,0,0)", &["10", "0", "0"]),
+        ("=XLOOKUP(1,{1},B1:B3)", &["10", "0", "0"]),
+        ("=B1:B3+1", &["11", "1", "1"]),
+        ("=ISBLANK(B1:B3)", &["false", "false", "true"]),
+        ("=B1:B3&\"!\"", &["\"10!\"", "\"0!\"", "\"!\""]),
+        ("=B2+SEQUENCE(2)", &["1", "2"]),
+        ("=SUM(B1:B4)+SEQUENCE(2)", &["11", "12"]),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row| CellKey::new(sheet, row, 2).unwrap();
+        for (row, text) in [(1, "10"), (2, formula)] {
+            let entered = session.dispatch(SkinIntent::EnterCell {
+                at: at(row),
+                text: text.to_owned(),
+            });
+            assert!(entered.accepted(), "{formula}");
+        }
+        let check = |session: &HostSession| {
+            assert_eq!(
+                session.host().spill_area(at(2)).map(|a| a.last()),
+                Some(at(1 + expected.len() as u32)),
+                "{formula}"
+            );
+            for (index, value) in expected.iter().enumerate() {
+                assert_eq!(shown(session, at(2 + index as u32)), *value, "{formula}");
+            }
+        };
+        check(&session);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        check(&session);
+    }
+}
+
 /// A formula reads the cells its own spill occupies as blank, when it is entered and each time it
 /// is calculated again with its spill in place, and its spill does not feed back (Excel P05,
 /// 16.0.20527 through Touchstone sheet cases: cell-context family spill-placement own-*, and

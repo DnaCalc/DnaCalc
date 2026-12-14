@@ -160,6 +160,11 @@ pub fn resolved(set: &Value, case: &Value) -> Value {
 /// The witness form of a projected cell value.
 fn projected_form(value: &ProjectedValue) -> String {
     match value {
+        // A circular hold can display the very zero Excel returned. As in the
+        // workbook judge, it supplies no calculated answer (dc-mlhgn).
+        ProjectedValue::Calculated { calculation, .. } if calculation.held_by_circular_rule() => {
+            "fault:CircularRule".to_owned()
+        }
         ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => {
             witness_form(value)
         }
@@ -1107,6 +1112,24 @@ mod tests {
         let error = answer("=FORMULATEXT(B3)");
         assert_eq!(error["value"], "error:NA");
         assert!(!refused_answer(&error));
+    }
+
+    #[test]
+    fn a_held_zero_cannot_match_a_calculated_spill_element() {
+        let answer = |formula: &str| {
+            let case = json!({
+                "sheets": [{"name": "S", "cells": {}}],
+                "at": "S!B2", "formula": formula
+            });
+            evaluate(&case, None, None).unwrap()
+        };
+        let held = answer("=N(B2:B5)");
+        assert_eq!(held["value"], "fault:CircularRule");
+        assert!(refused_answer(&held));
+        let spill = answer("=B2:B5");
+        assert_eq!(spill["value"], "0x0000000000000000");
+        assert_eq!(spill["spill"].as_array().unwrap().len(), 4);
+        assert!(!refused_answer(&spill));
     }
 
     #[test]

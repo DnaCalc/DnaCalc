@@ -1380,6 +1380,7 @@ pub(crate) struct WorkbookReader<'a> {
     /// ([`Calculation::reads_external_links`], dc-ylr).
     external: Cell<bool>,
     denial: Cell<Option<calc_fml::ReadDenial>>,
+    pub(crate) spill_anchor_read: Option<&'a Cell<bool>>,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
 }
 
@@ -1394,6 +1395,7 @@ impl<'a> WorkbookReader<'a> {
             batch: Vec::new(),
             external: Cell::new(false),
             denial: Cell::new(None),
+            spill_anchor_read: None,
             iterative: None,
         }
     }
@@ -1608,6 +1610,10 @@ impl<'a> WorkbookReader<'a> {
                         ControlFlow::Continue(()) => sink(CellRun::Missing(1)),
                         stop => stop,
                     },
+                    Err(Unread::Waits(node)) if self.read_spill_anchor(node, at) => {
+                        batch.push(CalcValue::number(0.0));
+                        ControlFlow::Continue(())
+                    }
                     Err(unread) => match flush(batch, sink) {
                         ControlFlow::Continue(()) => {
                             self.unread(at, unread);
@@ -1649,15 +1655,23 @@ impl<'a> WorkbookReader<'a> {
         }
     }
 
-    /// [`WorkbookReader::formula_value`] of the formula cell `at`, whose node is `node`.
-    fn node_value(&mut self, node: NodeId, at: CellKey) -> Option<&'a CalcValue> {
-        match self.node_lookup(node, at) {
-            Ok(value) => value,
-            Err(unread) => {
-                self.unread(at, unread);
-                None
-            }
+    /// Excel 20625 (dc-mlhgn, Touchstone). A spill can read its own anchor as
+    /// numeric zero, distinct from its blank children. Only try this on entry
+    /// or for a known spill. Placement must confirm a multi-cell result.
+    fn read_spill_anchor(&self, node: NodeId, at: CellKey) -> bool {
+        let Some(read) = self.spill_anchor_read else {
+            return false;
+        };
+        let state = self.view.state;
+        if self.view.caller == Some(node)
+            && (state.entered.contains(&node)
+                || state.spills.get(at).is_some()
+                || state.blocked_spill_area(at).is_some())
+        {
+            read.set(true);
+            return true;
         }
+        false
     }
 
     /// The effect of reading a cell [`WorkbookReader::formula_lookup`] gives no value for.
@@ -1985,9 +1999,16 @@ impl<'a> WorkbookReader<'a> {
         }
 
         if let Some(node) = self.view.state.node_at(at) {
-            return Some(match self.node_value(node, at) {
-                Some(value) => Single::Formula(value),
-                None => Single::Missing,
+            return Some(match self.node_lookup(node, at) {
+                Ok(Some(value)) => Single::Formula(value),
+                Ok(None) => Single::Missing,
+                Err(Unread::Waits(node)) if self.read_spill_anchor(node, at) => {
+                    Single::Literal(CalcValue::number(0.0))
+                }
+                Err(unread) => {
+                    self.unread(at, unread);
+                    Single::Missing
+                }
             });
         }
         let input = self.view.inputs.cell(at)?;

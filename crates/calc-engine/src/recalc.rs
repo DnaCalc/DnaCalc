@@ -625,6 +625,8 @@ pub(crate) struct EvalLocal {
     boundary_used: Cell<bool>,
     read_batch: Vec<CalcValue>,
     kept_read: Cell<bool>,
+    /// A provisional read of this formula's own anchor, valid only for a spill.
+    spill_anchor_read: Cell<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -6824,6 +6826,7 @@ fn evaluate_with(
         local.boundary_read.set(None);
         local.boundary_used.set(false);
         local.kept_read.set(false);
+        local.spill_anchor_read.set(false);
         local.current_node.set(Some(node));
     } else {
         debug_assert_eq!(local.current_node.get(), Some(node));
@@ -7326,6 +7329,9 @@ fn evaluate_unstamped(
     let mut cells = WorkbookReader::new(view, &uncomputed)
         .with_batch(batch)
         .with_iterative_reads(iteration_watch);
+    if role == ArrayRole::Spill && shared.kept.is_some() && !instance.plan().has_user_calls() {
+        cells.spill_anchor_read = Some(&local.spill_anchor_read);
+    }
     let catalog = SnapshotCatalog::traced(inputs, &name_reads);
     let silent = observer.is_silent();
     let observer = RefCell::new(observer);
@@ -7707,6 +7713,14 @@ fn place_value(
             }));
         }
     };
+    // A dynamic formula can also return a scalar. In that case the self-read
+    // remains a circular dependency, even if it came from a multi-cell range.
+    if local.spill_anchor_read.get() && matches!(outcome, SpillOutcome::Scalar(_)) {
+        return Ok(Attempt::Waits {
+            on: node,
+            cell: formula,
+        });
+    }
     if let Some(extent) = outcome.extent() {
         for beside in spill::beside_anchor(extent) {
             let prerequisite = Prerequisite::Area(beside);
