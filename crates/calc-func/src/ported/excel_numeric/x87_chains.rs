@@ -140,12 +140,11 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
     value
 }
 
-/// `exp(start - terms...)` with one correction: the difference is stored after every subtraction,
-/// what those binary64 stores dropped is accumulated as the exact sum of the terms less the stored
-/// difference (`exact_sum`, matching [`excel_exp_running_over`], dc-og4eb and dc-7me49), and the
-/// exponential is the public EXP of the last stored difference times the stored EXP of what was
-/// dropped. BINOM.DIST's normalizer, NEGBINOM.DIST's mass and beta density on both sides of
-/// shape 1 (`BETAINV` cb3 $[662], dc-defbz).
+/// `exp(start - terms...)` with one correction. Store each difference and
+/// accumulate the rounding errors in a second stored sum. Multiply EXP of
+/// the final difference by EXP of that sum. Used by BINOM.DIST's normalizer,
+/// NEGBINOM.DIST's mass and the beta density on both sides of shape 1
+/// (`BETAINV` cb3 $[662], dc-defbz).
 ///
 /// The correction is EXP's chain, not the stored `1 + dropped` (dc-je54t, Excel 16.0.20625 through
 /// Touchstone, lane cbn1 with a Gemini 4 Carbon round): the two differ only where `1 + dropped` in
@@ -174,13 +173,16 @@ pub(crate) fn excel_exp_running_with_exp_correction(start: f64, terms: &[f64]) -
 
 fn exp_running_argument<F: Fpu>(start: f64, terms: &[f64]) -> (f64, f64) {
     let mut stored = start;
-    for term in terms {
-        stored = F::store(&F::sub(&load(stored), &load(*term), CW), CW);
+    let mut dropped = 0.0;
+    for &term in terms {
+        let (next, error) = compensated_subtract::<F>(stored, term);
+        stored = next;
+        // dc-aoab3. In the beta density a large deviance can absorb all
+        // five log terms. Adding half LN(n) and later subtracting it can
+        // still round the intervening half LN(k). Summing the errors
+        // exactly can then move the correction across EXP's overflow edge.
+        dropped = F::store(&F::add(&load(dropped), &load(error), CW), CW);
     }
-    let mut components = vec![start];
-    components.extend(terms.iter().map(|t| -t));
-    components.push(-stored);
-    let dropped = F::store(&load(exact_sum(&components)), CW);
     (stored, dropped)
 }
 
@@ -199,11 +201,8 @@ pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
 }
 
 fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
-    // What the stores dropped is the exact sum of the terms less the stored one. Read from Excel
-    // 16.0.20625 (dc-og4eb): where the exponent passes 256 in magnitude, rounding the running sum
-    // to 64 bits at each step fits 1,262 of 2,000 rows at four large
-    // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
-    // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
+    // Keep the subtraction errors separate from the main sum. Carrying
+    // the entire exponent in PC64 loses low bits in the far tail (dc-og4eb).
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
     let factor = exp_with::<F>(dropped, CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);

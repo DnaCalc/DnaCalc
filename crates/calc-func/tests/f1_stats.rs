@@ -11437,6 +11437,23 @@ fn dc_j9k_571_572_beta_dist_deviance_div0_and_num_overflow() {
     error(beta(1e-7, 5.73e307, 5.73e307, false), Num);
 }
 
+/// dc-aoab3, Touchstone Excel 16.0.20625.20206. The deviance absorbs every
+/// log term. One step in the second shape takes EXP of the accumulated
+/// correction from finite to overflowing, changing zero to #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_stores_the_running_log_correction() {
+    let x = 2.0_f64.powi(-110);
+    for (alpha, last_finite) in [
+        (1.03125, 0x7fdc_5bf8_91b4_f255_u64), // Summing the lost terms exactly overflows here.
+        (1.03515625, 0x7fde_145c_aff1_3aa3), // Adding LN(n) first delays overflow.
+    ] {
+        let density = |bits| call("BETA.DIST", vec![n(x), n(alpha), n(f64::from_bits(bits)), b(false)]);
+        exact(density(last_finite), 0.0);
+        error(density(last_finite + 1), Num);
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
 /// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
 /// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
