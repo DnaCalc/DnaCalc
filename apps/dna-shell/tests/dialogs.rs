@@ -1657,3 +1657,31 @@ fn classic_merge_key_tips_merge_center_across_and_unmerge_with_a_warning() {
     assert_eq!(merges.len(), 1);
     assert_eq!((merges[0].0.2, merges[0].0.3, merges[0].1.2, merges[0].1.3), (5, 2, 6, 3));
 }
+
+/// Native-only: uses Classic Go To, merge commands and the workbook service.
+#[test]
+fn classic_merge_go_to_a_covered_address_selects_the_anchor_and_the_whole_rectangle() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, vec![merged]);
+    session.go_to("A1".into());
+    page.settle();
+    session.go_to("C3".into());
+    page.settle();
+    assert_eq!(session.active(), Some(merged.0));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![merged] });
+    assert_eq!(session.entry(), "North");
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    session.command("edit.undo").unwrap();
+    page.settle();
+    session.go_to("A1:C2".into());
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(1, 1)));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![Area(page.at(1, 1), merged.1)],
+    });
+}

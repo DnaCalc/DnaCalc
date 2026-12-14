@@ -881,7 +881,7 @@ impl Connection {
         cause: SelectionCause,
     ) -> Result<(), Refusal> {
         let objects = target.object_names();
-        let (areas, active) = if let Some((owner, names)) = objects {
+        let (mut areas, active) = if let Some((owner, names)) = objects {
             let sheet = query::checked_sheet(state.session().host(), owner)?;
             if !state.has_objects(owner, names)
                 || matches!(target, SourceRef::Objects { .. }) && names.len() < 2
@@ -907,12 +907,24 @@ impl Connection {
         if areas.iter().any(|area| area.sheet() != first.sheet()) {
             return Err(invalid("Selection areas must share one worksheet"));
         }
-        let active = active
+        let mut active = active
             .map(cell)
             .transpose()?
             .unwrap_or_else(|| first.first());
         if !areas.iter().any(|area| area.contains(active)) {
             return Err(invalid("The active cell is outside selection"));
+        }
+        // A navigation destination (including Go To and the Name Box) can be
+        // inside a merge. Resolve it before publishing the new active cell.
+        // Client echoes already carry the selection made by the gesture.
+        if matches!(target, SourceRef::Cells { .. }) && !matches!(cause, SelectionCause::ClientEcho { .. }) {
+            let merges = state.session().host().merged_areas(active.sheet());
+            if let Some(merged) = merges.iter().find(|area| area.contains(active)) {
+                active = merged.first();
+            }
+            for area in &mut areas {
+                *area = calc_skin::grid::expand_for_merges(*area, merges.iter().copied());
+            }
         }
         // A page's own gesture is a runtime command like any other face's (HOST_LAYERS 4.10, 5.5).
         state

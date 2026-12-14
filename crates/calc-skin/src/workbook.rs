@@ -343,6 +343,10 @@ pub enum WorkbookQuery {
     PrintPreview {
         sheet: Sheet,
     },
+    PrintSelection {
+        sheet: Sheet,
+        areas: Vec<Area>,
+    },
 }
 
 /// A single revision of the paginated worksheet, including repeated title bands.

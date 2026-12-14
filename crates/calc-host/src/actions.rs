@@ -2668,16 +2668,6 @@ pub(crate) fn prepare_sort_rows_moving(
     {
         return Err(unavailable("a sheet with conditional formatting"));
     }
-    for row in first..=area.last().row() {
-        for col in area.first().column()..=area.last().column() {
-            let at = CellKey::new(area.sheet(), row, col).unwrap();
-            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at) {
-                if !sort_formula_references_supported(host, formula, at, false) {
-                    return Err(unavailable("qualified or unsupported formula references"));
-                }
-            }
-        }
-    }
     let cells = (first..=data.last().row())
         .flat_map(|row| {
             keys.iter()
@@ -2811,6 +2801,16 @@ pub(crate) fn prepare_sort_rows_moving(
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
+        }
+        // A stationary formula is never copied. Its qualified references stay
+        // bound at their original address, including in an array or merge.
+        for col in data.first().column()..=data.last().column() {
+            let at = CellKey::new(data.sheet(), source_row, col).unwrap();
+            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
+                && !sort_formula_references_supported(host, formula, at, false)
+            {
+                return Err(unavailable("qualified or unsupported formula references"));
+            }
         }
         let band = |row| {
             GridArea::new(

@@ -284,6 +284,10 @@ query!(
     /// The print plan with the grid's display values and settings at the same revision.
     PrintPreviewOf { sheet: Sheet } => crate::WorksheetPrint, |q: &PrintPreviewOf| WorkbookQuery::PrintPreview { sheet: q.sheet });
 query!(
+    /// A preview for these cell areas, leaving the worksheet's saved print area unchanged.
+    PrintSelectionOf { sheet: Sheet, areas: Vec<Area> } => crate::WorksheetPrint,
+    |q: &PrintSelectionOf| WorkbookQuery::PrintSelection { sheet: q.sheet, areas: q.areas.clone() });
+query!(
     /// The one history: what Ctrl+Z and Ctrl+Y will do next, newest first.
     History => HistoryList, |_: &History| WorkbookQuery::History);
 query!(

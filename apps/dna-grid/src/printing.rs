@@ -14,63 +14,87 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const OPEN: &str = "classic.print-preview";
+pub const SELECTION: &str = "classic.print-selection";
 
 #[derive(Clone, Copy, Default)]
 struct Preview {
     generation: RwSignal<u64>,
-    document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>)>>,
+    document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, bool)>>,
 }
 
-pub fn command(view: &ViewId, session: Session) -> ViewCommand {
+pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+    [
+        ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
+            open(session, false)
+        })
+        .when("mode:ready"),
+        ViewCommand::new(view, SELECTION, "Print Selection…", &[], move |_| {
+            open(session, true)
+        })
+        .when("mode:ready"),
+    ]
+}
+
+fn open(session: Session, selection: bool) -> Result<(), String> {
     let preview = session.local::<Preview>();
-    ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
-        let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
-        let sheet = Sheet(book, generation);
-        let stamp = session.stamp().ok_or("Open a workbook to print.")?;
-        let ticket = preview.generation.get_untracked().wrapping_add(1);
-        preview.generation.set(ticket);
-        let budget = calc_skin::Budget {
-            cells: 65_536,
-            bytes: 16 * 1024 * 1024,
-            millis: 5000,
-            ..dna_kit::PAGE_BUDGET
-        };
-        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, move |result| {
-            if preview.generation.get_untracked() != ticket
-                || session.stamp() != Some(stamp)
-                || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
-            {
-                return;
-            }
-            match result {
-                Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete => {
-                    let document = answer.body;
-                    if document.plan.pages.is_empty() {
-                        return session.refuse(Refusal::Invalid {
-                            reason: "There is nothing to print.".into(),
-                        });
-                    }
-                    for (i, page) in document.plan.pages.iter().enumerate() {
-                        for footer in [false, true] {
-                            if let Err(what) = runs(&document, page, i, footer, "", "") {
-                                return session.refuse(Refusal::NotModelled {
-                                    owner: "dc-971p.57".into(),
-                                    what,
-                                });
-                            }
+    let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
+    let sheet = Sheet(book, generation);
+    let stamp = session.stamp().ok_or("Open a workbook to print.")?;
+    let ticket = preview.generation.get_untracked().wrapping_add(1);
+    preview.generation.set(ticket);
+    let budget = calc_skin::Budget {
+        cells: 65_536,
+        bytes: 16 * 1024 * 1024,
+        millis: 5000,
+        ..dna_kit::PAGE_BUDGET
+    };
+    let selected = selection.then(|| super::selected_areas(session));
+    if selected.as_ref().is_some_and(Vec::is_empty) {
+        return Err("Select worksheet cells to print.".into());
+    }
+    let requested = selected.clone();
+    let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
+        if preview.generation.get_untracked() != ticket
+            || session.stamp() != Some(stamp)
+            || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
+            || requested.is_some_and(|areas| super::selected_areas(session) != areas)
+        {
+            return;
+        }
+        match result {
+            Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete => {
+                let document = answer.body;
+                if document.plan.pages.is_empty() {
+                    return session.refuse(Refusal::Invalid {
+                        reason: "There is nothing to print.".into(),
+                    });
+                }
+                for (i, page) in document.plan.pages.iter().enumerate() {
+                    for footer in [false, true] {
+                        if let Err(what) = runs(&document, page, i, footer, "", "") {
+                            return session.refuse(Refusal::NotModelled {
+                                owner: "dc-971p.57".into(),
+                                what,
+                            });
                         }
                     }
-                    preview.document.set(Some((stamp, Arc::new(document))));
                 }
-                Ok(_) => session.refuse(Refusal::Invalid {
-                    reason: "The print preview is incomplete. Refresh it before printing.".into(),
-                }),
-                Err(reason) => session.refuse(reason),
+                preview
+                    .document
+                    .set(Some((stamp, Arc::new(document), selection)));
             }
-        });
-        Ok(())
-    })
-    .when("mode:ready")
+            Ok(_) => session.refuse(Refusal::Invalid {
+                reason: "The print preview is incomplete. Refresh it before printing.".into(),
+            }),
+            Err(reason) => session.refuse(reason),
+        }
+    };
+    if let Some(areas) = selected {
+        session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, budget, complete);
+    } else {
+        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, complete);
+    }
+    Ok(())
 }
 
 pub fn cancel(session: Session) -> bool {
@@ -268,7 +292,7 @@ fn paper_rule(width: f64, height: f64) -> Option<()> {
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
-        let (stamp, doc) = preview.document.get()?;
+        let (stamp, doc, selection) = preview.document.get()?;
         if session.stamp() != Some(stamp) {
             return None;
         }
@@ -322,6 +346,7 @@ pub fn mount(session: Session) -> impl IntoView {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
+                    {selection.then_some("Print Selection")}
                     <span>{format!("{} · {} pages · {:.0}%",doc.sheet,plan.pages.len(),plan.scale*100.)}</span>
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}

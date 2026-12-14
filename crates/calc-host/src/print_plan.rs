@@ -129,15 +129,29 @@ pub fn print_plan(
     geometry: &Geometry,
     extent: (u32, u32),
 ) -> Result<PrintPlan, String> {
-    let settings = page_settings(host, sheet);
     let area = crate::print_name(host, sheet, "_xlnm.Print_Area").unwrap_or_default();
+    let areas = print_areas(host, sheet, &area, geometry, extent)?;
+    plan_for_areas(host, sheet, geometry, &areas)
+}
+
+/// Print Selection substitutes the chosen rectangles for Print_Area only.
+/// Titles, breaks, scaling and page numbering still come from this sheet.
+pub fn plan_for_areas(
+    host: &HostState,
+    sheet: SheetId,
+    geometry: &Geometry,
+    areas: &[GridArea],
+) -> Result<PrintPlan, String> {
+    if areas.iter().any(|a| a.sheet() != sheet) {
+        return Err("Choose print ranges on one worksheet".into());
+    }
+    let settings = page_settings(host, sheet);
     let titles = crate::print_name(host, sheet, "_xlnm.Print_Titles").unwrap_or_default();
     let (rows, cols) = print_titles(host, sheet, &titles)?;
-    let areas = print_areas(host, sheet, &area, geometry, extent)?;
     paginate(
         &settings,
         geometry,
-        &areas.into_iter().map(Area::of).collect::<Vec<_>>(),
+        &areas.iter().copied().map(Area::of).collect::<Vec<_>>(),
         rows,
         cols,
     )

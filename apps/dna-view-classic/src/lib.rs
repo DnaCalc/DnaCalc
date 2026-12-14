@@ -22,7 +22,7 @@ impl View for Classic {
         let view = self.spec().id;
         session.set_key_tips(view.clone(), excel_key_tips::EXCEL_KEY_TIPS);
         let mut commands = dna_grid::commands(&view, session);
-        commands.push(dna_grid::printing::command(&view, session));
+        commands.extend(dna_grid::printing::commands(&view, session));
         commands.extend(dna_kit::paste_special::commands(&view, session));
         commands.extend(dna_kit::dialogs::commands(&view, session));
         commands.push(
@@ -50,6 +50,7 @@ impl View for Classic {
             DeckButton { command: dna_kit::dialogs::page_setup::RESET_BREAKS, label: "Reset All Page Breaks" },
             DeckButton { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
             DeckButton { command: dna_grid::printing::OPEN, label: "Print…" },
+            DeckButton { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
         ]
     }
 

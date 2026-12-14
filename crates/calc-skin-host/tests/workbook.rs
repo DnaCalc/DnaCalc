@@ -5727,3 +5727,58 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     operator.run(Operation::Undo).unwrap();
     assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Outside"),
+        enter(at(1, 2), "Region"),
+        enter(at(3, 2), "West"),
+        enter(at(6, 3), "=6*7"),
+        enter(at(9, 5), "East"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let settings = PageSettings {
+        print_area: Some("A1:A2".into()),
+        print_titles: Some("$1:$1".into()),
+        row_breaks: Some(vec![5]),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let saved = ask(&operator, request.clone());
+    let before = stamp();
+    let areas = vec![Area(at(3, 2), at(6, 3)), Area(at(9, 5), at(10, 6))];
+    let source = SourceRef::Cells { sheet, areas: areas.clone() };
+    let plan = ask(&operator, query::PrintPlanOf { source });
+    assert_eq!(plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
+        Area(at(3, 2), at(4, 3)), Area(at(5, 2), at(6, 3)), areas[1],
+    ]);
+    assert_eq!(plan.pages[1].regions[0].area, Area(at(1, 2), at(1, 3)));
+    let selection = query::PrintSelectionOf { sheet, areas };
+    let preview = ask(&operator, selection.clone());
+    assert_eq!(preview.plan, plan);
+    let text = |at| preview.cells.cells.iter().find(|c| c.at == at).map(|c| c.text.as_str());
+    assert_eq!(text(at(1, 1)), None);
+    assert_eq!(text(at(1, 2)), Some("Region"));
+    assert_eq!(text(at(3, 2)), Some("West"));
+    assert_eq!(text(at(6, 3)), Some("42"));
+    assert_eq!(text(at(9, 5)), Some("East"));
+    let tiny = Budget { cells: 3, ..BUDGET };
+    assert!(matches!(operator.ask(selection.request(), tiny), Err(Refusal::OverBudget { .. })));
+    for areas in [vec![], vec![Area(Key(99, 0, 1, 1), Key(99, 0, 1, 2))]] {
+        assert!(operator.ask(query::PrintSelectionOf { sheet, areas }.request(), BUDGET).is_err());
+    }
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, request), saved);
+    let whole = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(whole.plan.pages.len(), 1);
+    assert_eq!(whole.plan.pages[0].body, Area(at(1, 1), at(2, 1)));
+}

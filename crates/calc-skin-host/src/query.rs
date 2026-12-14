@@ -494,7 +494,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::Geometry { .. } => authored || presentation,
         WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::PrintPlan { .. } => authored,
-        WorkbookQuery::PrintPreview { .. } => authored || presentation || recalculated || rtd_changed,
+        WorkbookQuery::PrintPreview { .. } | WorkbookQuery::PrintSelection { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::ViewPart => presentation || recalculated,
         WorkbookQuery::Notes { .. } => presentation,
         WorkbookQuery::Resolve { .. } => authored || selection_changed,
@@ -1652,7 +1652,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 writable,
             })?
         }
-        WorkbookQuery::PrintPreview { sheet } => {
+        WorkbookQuery::PrintPreview { sheet } | WorkbookQuery::PrintSelection { sheet, .. } => {
             let id = checked_sheet(host, *sheet)?;
             let objects = crate::objects::worksheet_objects(host, *sheet, &mut meter)?;
             if objects.unread_charts + objects.unread_drawings > 0 || !objects.charts.is_empty()
@@ -1660,24 +1660,19 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             {
                 return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
             }
-            query::PrintPreviewOf::encode(&print_preview(state, host, id, budget)?)?
+            let selected = match query {
+                WorkbookQuery::PrintSelection { areas, .. } => Some(areas.as_slice()),
+                _ => None,
+            };
+            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, budget)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
-            let areas = source_areas(state, source)?;
-            let sheet = areas
-                .first()
-                .map(|area| area.sheet())
-                .ok_or_else(|| invalid("Nothing to print"))?;
-            if !matches!(source, SourceRef::Sheet(_)) {
-                return Err(unavailable(
-                    "dc-s2xup",
-                    "Print plan for a selection or workbook",
-                ));
-            }
-            let geometry = calc_host::print_plan::print_geometry(host, sheet);
-            let plan = calc_host::print_plan::print_plan(host, sheet, &geometry, (0, 0))
-                .map_err(|reason| Refusal::Excel { reason })?;
-            query::PrintPlanOf::encode(&plan)?
+            let (sheet, selected) = match source {
+                SourceRef::Sheet(sheet) => (*sheet, None),
+                SourceRef::Cells { sheet, areas } => (*sheet, Some(areas.as_slice())),
+                _ => return Err(unavailable("dc-971p.57", "Print plan outside a worksheet or cell selection")),
+            };
+            query::PrintPlanOf::encode(&print_plan(host, checked_sheet(host, sheet)?, selected)?)?
         }
     };
     let bytes = serde_json::to_vec(&body)
@@ -1705,9 +1700,34 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
     Ok(answer)
 }
 
+fn print_plan(
+    host: &HostState,
+    id: calc_host::value::SheetId,
+    selected: Option<&[Area]>,
+) -> Result<calc_skin::print::PrintPlan, Refusal> {
+    let layout = calc_host::print_plan::print_geometry(host, id);
+    match selected {
+        Some(areas) => {
+            if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
+                return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
+            }
+            let ranges = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+            calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)
+        }
+        None => calc_host::print_plan::print_plan(host, id, &layout, (0, 0)),
+    }
+    .map_err(|reason| Refusal::Excel { reason })
+}
+
 /// Apply the same admission policy as the worker's print preview. Held values
 /// need a visible warning. Never silently print an incomplete or stale projection.
-fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId, budget: Budget) -> Result<WorksheetPrint, Refusal> {
+fn print_preview(
+    state: &State,
+    host: &HostState,
+    id: calc_host::value::SheetId,
+    selected: Option<&[Area]>,
+    budget: Budget,
+) -> Result<WorksheetPrint, Refusal> {
     if state.session().has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
@@ -1717,9 +1737,7 @@ fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId,
     {
         return Err(unavailable("dc-971p.57", "Draft or comment printing"));
     }
-    let layout = calc_host::print_plan::print_geometry(host, id);
-    let plan = calc_host::print_plan::print_plan(host, id, &layout, (0, 0))
-        .map_err(|reason| Refusal::Excel { reason })?;
+    let plan = print_plan(host, id, selected)?;
     let areas = plan.pages.iter().flat_map(|page| &page.regions)
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
     let page = project_areas(host, &areas, budget)?;
