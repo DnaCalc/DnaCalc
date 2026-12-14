@@ -473,6 +473,14 @@ fn pointer_cell(
     event: &leptos::ev::PointerEvent,
     sheet: Sheet,
 ) -> Option<Key> {
+    pointer_hit(viewport, event, sheet).map(|(key, _)| key)
+}
+
+fn pointer_hit(
+    viewport: &leptos::web_sys::Element,
+    event: &leptos::ev::PointerEvent,
+    sheet: Sheet,
+) -> Option<(Key, leptos::web_sys::Element)> {
     let (x, y) = (event.client_x() as f32, event.client_y() as f32);
     let covering_cell = |element: leptos::web_sys::Element| {
         let cell = element.closest("td[data-cell]").ok()??;
@@ -491,7 +499,7 @@ fn pointer_cell(
     })?;
     let row = cell.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
     let column = cell.get_attribute("aria-colindex")?.parse().ok()?;
-    Some(Key(sheet.0, sheet.1, row, column))
+    Some((Key(sheet.0, sheet.1, row, column), cell))
 }
 
 fn data_edge_command(direction: Direction, extend: bool) -> &'static str {

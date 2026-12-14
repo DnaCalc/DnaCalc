@@ -1712,6 +1712,100 @@ fn classic_merge_key_tips_merge_center_across_and_unmerge_with_a_warning() {
     assert_eq!((merges[0].0.2, merges[0].0.3, merges[0].1.2, merges[0].1.3), (5, 2, 6, 3));
 }
 
+/// Native-only: runs the Classic range drag commands and opens the saved XLSX.
+#[test]
+fn classic_merge_border_transfers_keep_the_rectangles_and_cells_in_one_edit() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    enter(&page, 1, 1, "=B2");
+    let source = select(&page, (2, 2), (4, 4));
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    let transfer = |command: &'static str, to| {
+        session.run(&dna_kit::Invocation {
+            command: dna_kit::commands::CommandId::new(command),
+            args: serde_json::json!(to),
+        }).unwrap();
+        page.settle();
+    };
+    let copy = Area(page.at(6, 2), page.at(8, 4));
+    let moved = Area(page.at(2, 6), page.at(4, 8));
+    let base = session.stamp().unwrap().model.0;
+    transfer("grid.copy-range", copy);
+    assert_eq!(geometry(&page).merges, [source, copy]);
+    assert_eq!(page.shown(copy.0), "42");
+    assert_eq!(session.active(), Some(copy.0));
+    select(&page, (2, 2), (4, 4));
+    transfer("grid.move-range", moved);
+    assert_eq!(geometry(&page).merges, [moved, copy]);
+    assert_eq!(page.shown(moved.0), "42");
+    assert_eq!(page.shown(source.0), "");
+    assert_eq!(page.shown(page.at(1, 1)), "42");
+    assert_eq!(session.stamp().unwrap().model.0, base + 2);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [source, copy]);
+    assert_eq!(page.shown(source.0), "42");
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, [moved, copy]);
+    select(&page, (2, 6), (4, 8));
+    transfer("grid.move-range", Area(page.at(5, 3), page.at(7, 5)));
+    assert_eq!(session.stamp().unwrap().model.0, base + 4);
+    assert_eq!(geometry(&page).merges, [moved, copy]);
+    assert_eq!(page.shown(moved.0), "42");
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Transferred.xlsx".into(), bytes);
+    page.settle();
+    let calc_skin::grid::Key(sheet, generation, _, _) = session.active().unwrap();
+    let merges = geometry_on(&page, calc_skin::grid::Sheet(sheet, generation)).merges;
+    let rects: Vec<_> = merges.iter().map(|Area(a, b)| (a.2, a.3, b.2, b.3)).collect();
+    assert_eq!(rects, [(2, 6, 4, 8), (6, 2, 8, 4)]);
+}
+
+/// Native-only: uses the Classic worksheet switch and the host's cut history.
+#[test]
+fn classic_merge_border_move_carries_multiple_rectangles_across_sheets() {
+    use calc_skin::grid::Key;
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 3, 2, "South");
+    let source = select(&page, (2, 2), (3, 4));
+    session.command("classic.merge-across").unwrap();
+    page.settle();
+    let original = geometry(&page).merges;
+    assert_eq!(original.len(), 2);
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let other = session.summary().unwrap().sheets[0].sheet;
+    assert_ne!(other, page.sheet);
+    let at = |r, c| Key(other.0, other.1, r, c);
+    session.select_cell(at(1, 1));
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    let target = Area(at(4, 3), at(5, 5));
+    session.run(&dna_kit::Invocation {
+        command: dna_kit::commands::CommandId::new("grid.move-range"),
+        args: serde_json::json!({ "from": source, "to": target }),
+    }).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(geometry_on(&page, other).merges, [Area(at(4, 3), at(4, 5)), Area(at(5, 3), at(5, 5))]);
+    assert_eq!(page.shown(target.0), "North");
+    assert_eq!(page.shown(at(5, 3)), "South");
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, original);
+    assert!(geometry_on(&page, other).merges.is_empty());
+    assert_eq!(page.shown(source.0), "North");
+}
+
 /// Native-only: reopens an XLSX through the Classic workbook service.
 #[test]
 fn classic_merge_can_toggle_the_initial_selection_after_reopen() {

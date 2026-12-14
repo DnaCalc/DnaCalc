@@ -11,7 +11,7 @@ use calc_skin::{
 };
 use dna_kit::dialogs::page_setup::{
     PAPERS, PRINT_ERRORS, PrintAreaEdit, first_page_number, fit_pages, join_title_bands, manual_break_lines,
-    print_error_id, print_error_mode, print_margins, print_percentage, title_bands,
+    print_error_id, print_error_mode, print_margins, print_percentage, selected_title_band, title_bands,
 };
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -1120,6 +1120,22 @@ fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
     let fitted = matches!(bands, SheetBands::Breaks(settings) if fit_targets(settings).is_some());
     let invalid = row_text.as_ref().err().or(col_text.as_ref().err()).copied();
     let disabled = move || invalid.is_some() || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let selection_buttons = matches!(bands, SheetBands::Titles(_)).then(|| {
+        let target = untrack(|| dna_kit::dialog::Target::selection(session)).ok();
+        [(true, "rows", rows), (false, "columns", columns)].into_iter().map(|(axis, name, input)| {
+            let band = target.as_ref().and_then(|target| selected_title_band(target, axis));
+            let unavailable = band.is_none();
+            view! {
+                <button type="button" data-dnacalc=format!("print-use-{name}") disabled=move || unavailable || disabled()
+                    on:click=move |_| {
+                        if let (Some(field), Some(text)) = (input.get_untracked(), &band) {
+                            field.set_value(text);
+                            error.set(String::new());
+                        }
+                    }>{format!("Use selected {name}")}</button>
+            }
+        }).collect_view()
+    });
     view! {
         <details class="dna-print-options">
             <summary data-dnacalc=format!("print-edit-{name}s")>{label}</summary>
@@ -1135,6 +1151,7 @@ fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
                     value=row_text.unwrap_or_default() /></label>
                 <label>{col_label}<input node_ref=columns data-dnacalc=format!("print-{name}-columns") disabled=disabled
                     value=col_text.unwrap_or_default() /></label>
+                {selection_buttons}
                 <span>{help}</span>
                 {fitted.then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
                 <button type="submit" data-dnacalc=format!("print-apply-{name}s") disabled=disabled>{button}</button>

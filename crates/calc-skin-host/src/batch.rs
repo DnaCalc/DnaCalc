@@ -510,15 +510,18 @@ fn plan_range_transfer(
     let excel = |reason| Refusal::Excel { reason };
     calc_host::check_destination(host, destination, mode)
         .map_err(|error| excel(error.to_string()))?;
-    let snapshot = calc_host::CopySnapshot::capture(host, moving)
-        .map_err(|error| excel(error.to_string()))?;
-    let source = if contents == Some(PasteContents::Link) {
-        PasteSource::Link(&snapshot)
+    let paste = if contents.is_none() {
+        host.prepare_range_drag(moving, destination, cut)
     } else {
-        PasteSource::Snapshot { snapshot: &snapshot, cut }
-    };
-    let paste = calc_host::prepare_paste(host, source, destination, mode)
-        .map_err(excel)?.with_target_selection();
+        let snapshot = calc_host::CopySnapshot::capture(host, moving)
+            .map_err(|error| excel(error.to_string()))?;
+        let source = if contents == Some(PasteContents::Link) {
+            PasteSource::Link(&snapshot)
+        } else {
+            PasteSource::Snapshot { snapshot: &snapshot, cut }
+        };
+        calc_host::prepare_paste(host, source, destination, mode)
+    }.map_err(excel)?.with_target_selection();
     let overwritten = if cut { destination.subtract(moving) } else { vec![destination] };
     let occupied = overwritten.into_iter().filter(|_| mode != PasteMode::Formats)
         .map(|area| host.model().cells(area).into_iter().flatten().count())

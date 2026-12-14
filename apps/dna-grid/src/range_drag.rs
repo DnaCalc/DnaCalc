@@ -112,12 +112,19 @@ pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool
         return false;
     };
     let at = drawn.0;
+    let grabbed = if drawn.0 == drawn.1 {
+        at
+    } else {
+        let Some(cell) = event.target().and_then(|e| e.dyn_into::<Element>().ok())
+            .and_then(|e| e.closest("td[data-cell]").ok().flatten()) else { return false };
+        drag_cell(at, &cell, event)
+    };
     session.local::<RangeDrag>().0.set(Some(Drag {
         pointer: event.pointer_id(),
         button: event.button(),
         stamp,
         source,
-        grabbed: at,
+        grabbed,
         active: session.active().unwrap_or(source.0),
         sheet: Sheet(at.0, at.1),
         switched_sheet: false,
@@ -136,8 +143,41 @@ fn viewport(event: &PointerEvent) -> Option<Element> {
     event.target()?.dyn_into::<Element>().ok()?.closest("[data-dnacalc=grid]").ok()?
 }
 
+// Retain the pointer's offset within a merged cell. The row and column
+// headings share the drawn bands, including custom sizes, zoom and frozen
+// panes. Only visit the visible bands spanned by this piece of the merge.
+fn drag_cell(mut at: Key, cell: &Element, event: &PointerEvent) -> Key {
+    let span = |name| cell.get_attribute(name).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+    let rows = span("rowspan");
+    if rows > 1 && let Some(mut row) = cell.parent_element() {
+        for _ in 1..rows {
+            let Some(next) = row.next_element_sibling() else { break };
+            row = next;
+            let Some(heading) = row.first_element_child() else { break };
+            if heading.get_bounding_client_rect().top() > f64::from(event.client_y()) { break; }
+            let Some(index) = row.get_attribute("aria-rowindex").and_then(|n| n.parse().ok()) else { break };
+            at.2 = index;
+        }
+    }
+    let columns = span("colspan");
+    if columns > 1 && let Some(table) = cell.closest("table").ok().flatten()
+        && let Ok(Some(mut heading)) = table.query_selector(&format!("th[data-sheet-column={}]", address::column_letters(at.3)))
+    {
+        for _ in 1..columns {
+            let Some(next) = heading.next_element_sibling() else { break };
+            heading = next;
+            if heading.get_bounding_client_rect().left() > f64::from(event.client_x()) { break; }
+            let Some(letters) = heading.get_attribute("data-sheet-column") else { break };
+            let Some((_, column)) = address::parse_address(&format!("{letters}1")) else { break };
+            at.3 = column;
+        }
+    }
+    at
+}
+
 fn destination(drag: Drag, viewport: &Element, event: &PointerEvent) -> Option<Area> {
-    let at = super::pointer_cell(viewport, event, drag.sheet)?;
+    let (first_shown, cell) = super::pointer_hit(viewport, event, drag.sheet)?;
+    let at = drag_cell(first_shown, &cell, event);
     let rows = i64::from(at.2) - i64::from(drag.grabbed.2);
     let columns = i64::from(at.3) - i64::from(drag.grabbed.3);
     let Area(first, last) = drag.source;

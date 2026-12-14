@@ -383,17 +383,22 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
 
 // A title is one contiguous band. Use the selection that opened the
 // dialog and leave both saved fields alone until the user picks a band.
-fn selected_titles(state: &mut State, target: &Target) {
+/// Page Setup and preview can repeat a single continuous selection
+/// along either axis. Never turn gaps into extra titles.
+pub fn selected_title_band(target: &Target, rows: bool) -> Option<String> {
     use calc_skin::address::column_letters;
-    for (id, rows, limit) in [("sheet.use-rows", true, 1_048_576), ("sheet.use-columns", false, 16_384)] {
-        let bands = super::axis_size::bands(target, rows);
-        let text = match bands.as_slice() {
-            [(1, last)] if *last == limit => String::new(),
-            [(first, last)] if rows => format!("${first}:${last}"),
-            [(first, last)] => format!("${}:${}", column_letters(*first), column_letters(*last)),
-            _ => String::new(),
-        };
-        state.set_text(id, text);
+    let limit = if rows { 1_048_576 } else { 16_384 };
+    match super::axis_size::bands(target, rows).as_slice() {
+        [(1, last)] if *last == limit => None,
+        [(first, last)] if rows => Some(format!("${first}:${last}")),
+        [(first, last)] => Some(format!("${}:${}", column_letters(*first), column_letters(*last))),
+        _ => None,
+    }
+}
+
+fn selected_titles(state: &mut State, target: &Target) {
+    for (id, rows) in [("sheet.use-rows", true), ("sheet.use-columns", false)] {
+        state.set_text(id, selected_title_band(target, rows).unwrap_or_default());
     }
 }
 

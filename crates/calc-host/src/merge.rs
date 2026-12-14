@@ -142,3 +142,79 @@ pub(crate) fn prepare_unmerge(
     }
     Ok(vec![finish(sheet, merges)])
 }
+
+impl HostState {
+    /// Drag a worksheet selection as a whole. Capture the merge rectangles
+    /// and cells at the same revision and commit both in the paste history item.
+    pub fn prepare_range_drag(
+        &self,
+        from: GridArea,
+        to: GridArea,
+        cut: bool,
+    ) -> Result<crate::PastePlan, String> {
+        if from == to
+            || from.row_count() != to.row_count()
+            || from.column_count() != to.column_count()
+        {
+            return Err("Choose a different position for the whole range".into());
+        }
+        let snapshot = crate::CopySnapshot::capture(self, from).map_err(|e| e.to_string())?;
+        let source = crate::PasteSource::Snapshot {
+            snapshot: &snapshot,
+            cut,
+        };
+        let mut plan = crate::prepare_paste(self, source, to, crate::PasteMode::All)?;
+        let same_sheet = from.sheet() == to.sheet();
+        let mut original = self.merged_areas(from.sheet());
+        let mut moved = Vec::new();
+        for &rect in &original {
+            if !meets(from, rect) {
+                continue;
+            }
+            if !from.contains(rect.first()) || !from.contains(rect.last()) {
+                return Err("Select the entire merged cell before dragging it".into());
+            }
+            let shift = |cell: calc_value::CellKey| {
+                let row = to.first().row() + (cell.row() - from.first().row());
+                let col = to.first().column() + (cell.column() - from.first().column());
+                calc_value::CellKey::new(to.sheet(), row, col).expect("inside destination")
+            };
+            let target = GridArea::new(shift(rect.first()), shift(rect.last())).expect("one sheet");
+            if self
+                .model()
+                .definitions()
+                .tables()
+                .iter()
+                .any(|t| t.area.intersection(target).is_some())
+            {
+                return Err("Cannot merge cells of a table".into());
+            }
+            moved.push(target);
+        }
+        // A move may overlap its old location. Remove those rectangles
+        // before checking whether the drop would split a different merge.
+        if cut && !moved.is_empty() {
+            original.retain(|rect| !meets(from, *rect));
+        }
+        let mut destination = if same_sheet {
+            original
+        } else {
+            if cut && !moved.is_empty() {
+                plan.edits_mut().push(finish(from.sheet(), original));
+            }
+            self.merged_areas(to.sheet())
+        };
+        let before = destination.len();
+        for &rect in &destination {
+            if meets(to, rect) && (!to.contains(rect.first()) || !to.contains(rect.last())) {
+                return Err("The destination covers only part of a merged cell".into());
+            }
+        }
+        destination.retain(|rect| !meets(to, *rect));
+        if !moved.is_empty() || destination.len() != before {
+            destination.extend(moved);
+            plan.edits_mut().push(finish(to.sheet(), destination));
+        }
+        Ok(plan)
+    }
+}

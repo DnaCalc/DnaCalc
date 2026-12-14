@@ -2595,19 +2595,23 @@ pub(crate) fn prepare_sort_rows_moving(
         if from > to {
             continue;
         }
-        // Hidden rows already stay in place. A partial expanded group
-        // can also include one visible record, provided the permutation
-        // below fixes it. Count all rows of a vertical merge as one record.
+        // Hidden rows already stay in place. Count all rows of a
+        // vertical merge as one record when only detail is selected.
         let mut visible = (from..=to).filter(|row| !fixed_rows.contains(row));
         let Some(front) = visible.next() else { continue };
         if from != start || to != end {
             let back = visible.next_back().unwrap_or(front);
             let same_record = (front - first) / block_height == (back - first) / block_height;
-            // A collapsed group may also contribute hidden detail at
-            // the boundary. Its summary must be the only visible row
-            // and the permutation must leave it in place.
-            let summary_only = front == back && front == group.summary;
-            if !same_record || (group.collapsed && !summary_only) {
+            // When the summary is visible, the permutation below can
+            // protect it and every selected detail just as for a complete
+            // expanded group. A collapsed group exposes only its summary.
+            let summary_visible = front == group.summary || back == group.summary;
+            let supported = if group.collapsed {
+                summary_visible && front == back
+            } else {
+                summary_visible || same_record
+            };
+            if !supported {
                 return Err(unavailable("partial outline groups"));
             }
             boundary_record = true;

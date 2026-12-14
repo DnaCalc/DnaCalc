@@ -15072,6 +15072,12 @@ fn dc_971p_64__sort_keeps_a_boundary_summary_beside_collapsed_detail() {
     check_sort_boundary_summary(true, "A2");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_keeps_visible_boundary_detail_and_summary_together() {
+    check_sort_boundary_summary(false, "A2");
+}
+
 fn check_sort_boundary_summary(collapsed: bool, first: &str) {
     use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
     for merged in [true, false] {
