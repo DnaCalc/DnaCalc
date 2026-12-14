@@ -391,11 +391,11 @@ fn rlog1<F: Fpu>(e: f64) -> f64 {
     F::store(&rlog1_ext::<F>(e), CW)
 }
 
-/// `e - ln(1 + e)` as Excel's asymptotic gamma/beta expansion (`gratio_temme` and `beta_basym`)
+/// `e - ln(1 + e)` as Excel's asymptotic beta expansion
 /// evaluates it for `|e| < 3/8`: `d2 = st(e + 2)`, `r = st(e / d2)`, `r2 = st(r * r)`,
 /// `sum = r^2/3 + r^4/5 + ...` (each term and partial sum stored to binary64), and
 /// `st(r * st(e - st(2 * sum)))`.
-fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
+fn basym_rlog1<F: Fpu>(e: f64) -> Option<f64> {
     if e.abs() < 0.375 {
         let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
         let le = load(e);
@@ -416,12 +416,20 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
             p = st(F::mul(&p, &r2, CW));
             k += 2.0;
         }
+        // dc-fd5ey, dc-8t0nh: a nonzero offset needs a normal stored
+        // EPSILON * (2 * sum). Near underflow only r^2/3 contributes,
+        // so this measures EPSILON * e^2/6. The last half-ulp rounds
+        // up to DBL_MIN. Use the same PC64 quotient as the expansion.
+        let bound = F::store(&F::mul(&load(2.0 * f64::EPSILON), &sum, CW), CW);
+        if e != 0.0 && !bound.is_normal() {
+            return None;
+        }
         let inner = st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW));
-        return F::store(&F::mul(&r, &inner, CW), CW);
+        return Some(F::store(&F::mul(&r, &inner, CW), CW));
     }
     let u1 = F::store(&F::add(&ext_one(), &load(e), CW), CW);
     let lg = log_with::<F>(u1, &ext_ln2());
-    F::store(&F::sub(&load(e), &load(lg), CW), CW)
+    Some(F::store(&F::sub(&load(e), &load(lg), CW), CW))
 }
 
 /// Excel's large-shape near-median incomplete-beta asymptotic expansion (TOMS 708 `basym`,
@@ -429,11 +437,11 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
 /// Evaluates `f = st(st(a * basym_rlog1(-lambda/a)) + st(b * basym_rlog1(lambda/b)))`, seeds
 /// `j0 = st(st(0.5 / E0) * st(EXP(st(z0 * z0)) * ERFC(z0)))`, flushes `raw = st(t * st(u * summ))` below `DBL_MIN`,
 /// and returns `st(E0 * raw)`.
-pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> Option<f64> {
     beta_basym::<Native>(a, b, lambda_, eps)
 }
 
-pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Option<f64> {
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::special_dist_family::erfc_kernel;
 
@@ -453,8 +461,8 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
     let e2 = F::store(&F::div(&llam, &lb, CW), CW);
-    let rl1 = load(basym_rlog1::<F>(e1));
-    let rl2 = load(basym_rlog1::<F>(e2));
+    let rl1 = load(basym_rlog1::<F>(e1)?);
+    let rl2 = load(basym_rlog1::<F>(e2)?);
     let f_ext = st(F::add(
         &st(F::mul(&la, &rl1, CW)),
         &st(F::mul(&lb, &rl2, CW)),
@@ -463,7 +471,7 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let f_f64 = F::store(&f_ext, CW);
     let t_f64 = exp_with::<F>(-f_f64, CW);
     if t_f64 == 0.0 {
-        return 0.0;
+        return Some(0.0);
     }
     let t = load(t_f64);
 
@@ -624,9 +632,9 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let raw = F::store(&F::mul(&t, &u_summ, CW), CW);
     // A stored product that rounds to 0.0 is below DBL_MIN too: keep the result monotone (nr3).
     if raw.abs() < f64::MIN_POSITIVE {
-        return 0.0;
+        return Some(0.0);
     }
-    F::store(&F::mul(&e0, &load(raw), CW), CW)
+    Some(F::store(&F::mul(&e0, &load(raw), CW), CW))
 }
 
 /// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh by its term recurrence: with `w` the stored

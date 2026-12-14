@@ -1925,8 +1925,8 @@ mod tests {
             (5.0e9, 4_999_999_999.5, 0.25),
         ];
         for &(a, b, lam) in samples {
-            let soft = x87_chains::beta_basym::<SoftTwin>(a, b, lam, eps).to_bits();
-            let native = x87_chains::beta_basym::<Native>(a, b, lam, eps).to_bits();
+            let soft = x87_chains::beta_basym::<SoftTwin>(a, b, lam, eps).unwrap().to_bits();
+            let native = x87_chains::beta_basym::<Native>(a, b, lam, eps).unwrap().to_bits();
             assert_eq!(
                 soft, native,
                 "a={a} b={b} lam={lam}: soft={soft:#018x} native={native:#018x}"
@@ -1945,7 +1945,7 @@ mod tests {
             2.7211100831613326e6,
             2.7211111442786246e6,
         ] {
-            let v = x87_chains::beta_basym::<Native>(1.0e10, 1.0e10, lam, eps);
+            let v = x87_chains::beta_basym::<Native>(1.0e10, 1.0e10, lam, eps).unwrap();
             assert_eq!(v.to_bits(), 0, "lam={lam}: {:#x}", v.to_bits());
         }
     }

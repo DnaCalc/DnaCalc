@@ -1950,13 +1950,6 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     } else if b0 < 40.0 {
         branch = "bup_160";
     } else if min_ab > 10_000.0 && lambda_ <= mul(0.03, min_ab) {
-        // Excel 16.0.20625 (fc5, dc-fd5ey): the asymptotic expansion answers #NUM! once the offset is
-        // so small beside the larger shape that lambda / shape falls below 2.4520410029253013e-146
-        // (bisected at lambda 10, 100, 1000 and shapes 1e5, 1e6: the edge depends on that ratio alone);
-        // an offset of exactly 0 still answers.
-        if lambda_ != 0.0 && lambda_ / a0.max(b0) < 2.4520410029253013e-146 {
-            return Err(WorksheetErrorCode::Num);
-        }
         branch = "basym";
     } else {
         branch = "bfrac";
@@ -1967,7 +1960,8 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bpser(a0, b0, x0);
         }
         "basym" => {
-            w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps);
+            w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps)
+                .ok_or(WorksheetErrorCode::Num)?;
         }
         "bfrac" => {
             w = bratio_bfrac_checked(a0, b0, x0, y0)?;
@@ -2530,11 +2524,7 @@ mod tests {
         ];
         for (x, a, b, excel) in rows {
             let v = beta_dist_kernel(x, a, b, true, 0.0, 1.0).unwrap();
-            // Exact before dc-6332.4's gamma-family bgrat pieces (which gained 75 bank rows and
-            // lost 35, these three among them): now 3, 5 and 3 units off, against 31, 33 and 13
-            // low at 15 * eps.
-            let off = (v.to_bits() as i64 - excel as i64).abs();
-            assert!(off <= 5, "BETA.DIST({x}, {a}, {b}, TRUE) is {off} units off");
+            assert_eq!(v.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, TRUE)");
         }
     }
 
@@ -2611,10 +2601,8 @@ mod tests {
                 "{label}: got {actual:#018x}, expected {expected:#018x}"
             );
         }
-        // nobasym_bfrac (min(a, b) > 100, lam <= 0.03 * min routed to bfrac): Excel 16.0.20527
-        // returns 0x3fd8b59226eee2a7; under Eq. (2.8) Modified-Lentz bfrac (cb18 / dc-j9k.89),
-        // the unmasked +2 ULP upstream beta_density_at prefactor residual (dc-j9k.55) is visible
-        // (0x3fd8b59226eee2a9, vs >30 ULP when routed to basym).
+        // The smaller shape is below 10,000. The continued fraction gives the
+        // exact word on both Excel 16.0.20527 and 16.0.20625.20206.
         let nobasym_actual = beta_dist_kernel(
             f64::from_bits(0x3fe8b39c264e61b9),
             f64::from_bits(0x408c13d0cc36028e),
@@ -2625,10 +2613,7 @@ mod tests {
         )
         .unwrap()
         .to_bits();
-        assert!(
-            nobasym_actual.abs_diff(0x3fd8b59226eee2a7) <= 2,
-            "nobasym_bfrac: got {nobasym_actual:#018x}, expected 0x3fd8b59226eee2a7"
-        );
+        assert_eq!(nobasym_actual, 0x3fd8_b592_26ee_e2a7);
         // bgrat_nonhalf_gt099 (z = 0.7569 < 1.1): Excel 16.0.20527 returns 0x3fd860408858b4c4;
         // exact gratio go200 arithmetic (Carbon cb23 / dc-j9k.5) resolves the prior +1 ULP
         // residual in gratio(0.82, 0.7569) to bit-exact 0 ULP.
@@ -3112,10 +3097,7 @@ mod tests {
                 beta_dist_kernel(f64::from_bits(x_nz), a, b, true, 0.0, 1.0).unwrap(),
             )
             .to_bits();
-            assert!(
-                got_nz != 0 && got_nz.abs_diff(ex_nz) < 0x1000,
-                "{label} nonzero-side ({x_nz:#018x}): got {got_nz:#018x}, expected ~{ex_nz:#018x}"
-            );
+            assert_eq!(got_nz, ex_nz, "{label} nonzero-side ({x_nz:#018x})");
         }
 
         // Deeper subnormal density (0.1 * DBL_MIN) with normal first term (~25 * DBL_MIN) flushes to 0.
@@ -3143,10 +3125,7 @@ mod tests {
                 .unwrap(),
         )
         .to_bits();
-        assert!(
-            got_b25_nz != 0 && got_b25_nz.abs_diff(0x009ac488062b5001) < 0x1000,
-            "b=2.5 first>DBL_MIN: got {got_b25_nz:#018x}, expected ~0x009ac488062b5001"
-        );
+        assert_eq!(got_b25_nz, 0x009a_c488_062b_5001, "b=2.5 first>DBL_MIN");
 
         // Original dc-j9k.45.1 F.DIST.RT controls (f-tail-zero-controls[21-23, 69-71]) stay 0.
         for &(x_bits, d1, d2) in &[

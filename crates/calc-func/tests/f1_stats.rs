@@ -11195,16 +11195,51 @@ fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
 fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     let b = f64::from_bits;
     let cdf = |x: u64, a: f64, bb: u64| call("BETADIST", vec![n(b(x)), n(a), n(b(bb))]);
-    // The answer just inside the edge is Excel's 0x3f48d1b2e5386d65; the expansion is one ULP off there
-    // (a separate, older difference), so only the edge itself is pinned bit for bit.
-    let inside = number(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335)).to_bits();
-    assert!(inside.abs_diff(0x3f48_d1b2_e538_6d65) <= 1, "{inside:#018x}");
+    exact(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335), b(0x3f48_d1b2_e538_6d65));
     error(cdf(0x221e_4ffb_c6fe_1f52, 1e5, 0x5ec9_83f8_ff6b_e336), Num);
     // Live rows of the same family (shapes 1e5 and 1e160, 1e5 and 1e140): an offset of 0 answers, others are #NUM!.
     exact(call("BETADIST", vec![n(1e-155), n(1e5), n(1e160)]), b(0x3fe0_0371_e616_c2ac));
     error(call("BETADIST", vec![n(1.01e-155), n(1e5), n(1e160)]), Num);
     error(call("BETADIST", vec![n(0.99e-155), n(1e5), n(1e160)]), Num);
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-8t0nh. The middle quotient
+/// rounds up to the even word in PC64 followed by a binary64 store.
+/// Direct binary64 division gives the same word as the failing neighbor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_stores_the_relative_offset_before_testing_the_series() {
+    let x = 0x222f_b862_d00a_6b00;
+    let shape = 0x5ebe_eb0f_577a_62e8;
+    for (xb, bb, succeeds) in [(x + 1, shape - 1, true), (x, shape, true), (x - 1, shape + 1, false)] {
+        let mut args = vec![n(f64::from_bits(xb)), n(124928.0), n(f64::from_bits(bb))];
+        let legacy = call("BETADIST", args.clone());
+        args.push(b(true));
+        for result in [legacy, call("BETA.DIST", args)] {
+            if succeeds {
+                exact(result, f64::from_bits(0x3fee_9c52_bf6e_deaa));
+            } else {
+                error(result, Num);
+            }
+        }
+    }
+}
+
+/// dc-8t0nh. At the inverse's initial estimate the CDF reaches the
+/// same rounding boundary. The reflected search uses that CDF too.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_checks_the_asymptotic_series_at_the_start() {
+    let p = f64::from_bits(0x3f5c_7645_9d87_e476);
+    let a = f64::from_bits(0x4125_f54c_f713_e17a);
+    let shape = 0x5edf_97b1_9f35_e86f;
+    let b = f64::from_bits(shape);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(b)]), f64::from_bits(0x2236_2a33_bad4_9976));
+        error(call(name, vec![n(p), n(a), n(f64::from_bits(shape + 1))]), Num);
+        exact(call(name, vec![n(1.0 - p), n(b), n(a)]), 1.0);
+    }
 }
 
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309
