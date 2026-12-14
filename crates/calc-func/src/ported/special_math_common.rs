@@ -1298,21 +1298,11 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
 }
 
 /// bpser: power series expansion for Ix(a, b) when b <= 1 or b*x <= 0.7.
-/// Direct `bpser`/`bpser_sym` exits pass `flush_subnormal_scaled = true` (dc-j9k.44.1);
-/// `bup_160` passes `false` so a subnormal series term still contributes to a normal
-/// recurrence sum (the ~100-ULP `bup_160` fallback when `scaled` underflows is tracked
-/// under `dc-j9k.55`).
-fn bratio_bpser(a: f64, b: f64, x: f64, flush_subnormal_scaled: bool) -> f64 {
+fn bratio_bpser(a: f64, b: f64, x: f64) -> f64 {
     if x == 0.0 {
         return 0.0;
     }
-    crate::ported::excel_numeric::excel_beta_power_series(
-        a,
-        b,
-        x,
-        excel_ln_beta(a, b),
-        flush_subnormal_scaled,
-    )
+    crate::ported::excel_numeric::excel_beta_power_series(a, b, x, excel_ln_beta(a, b))
 }
 
 /// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer.
@@ -1899,11 +1889,11 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         // `0.5 - w1` lies 2^-67 below a binary64 midpoint, dc-rb5rt; full beta banks unchanged).
         match branch {
             "bpser" => {
-                w = bratio_bpser(a0, b0, x0, true);
+                w = bratio_bpser(a0, b0, x0);
                 w1 = add(0.5, sub(0.5, w));
             }
             "bpser_sym" => {
-                w1 = bratio_bpser(b0, a0, y0, true);
+                w1 = bratio_bpser(b0, a0, y0);
                 w = add(0.5, sub(0.5, w1));
             }
             "bup_140" => {
@@ -1966,7 +1956,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
 
     match branch {
         "bpser" => {
-            w = bratio_bpser(a0, b0, x0, true);
+            w = bratio_bpser(a0, b0, x0);
         }
         "basym" => {
             w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps);
@@ -1984,7 +1974,10 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
                 const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                if w > 0.0 && w < TWO_TO_MINUS_970 && bratio_bpser(a0, b0, x0, true) == 0.0 {
+                // A subnormal series term flushes before addition even when w is
+                // normal. Below 2^-970 the log-domain sum recovers it (dc-a5vur).
+                let series = bratio_bpser(a0, b0, x0);
+                if w > 0.0 && w < TWO_TO_MINUS_970 && series == 0.0 {
                     w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
                         a0,
                         b0,
@@ -1993,10 +1986,8 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                         excel_ln_beta(a0, b0),
                     );
                 } else {
-                    w = add(w, bratio_bpser(a0, b0, x0, false));
+                    w = add(w, series);
                 }
-                // The series term can be subnormal and still contribute to a
-                // normal recurrence. Excel flushes only the final stored sum.
                 if w.is_subnormal() {
                     w = 0.0;
                 }
@@ -4234,6 +4225,9 @@ mod tests {
             // Rows next to the bup exponent's rounding midpoint (seed 1212705).
             ("BETADIST", &[N(0x3fe63c2d7a65936b), N(0x409e619e6d4b82fb), N(0x400b88ed40aa0c47)], 0x0168227315f8ab17),
             ("BETADIST", &[N(0x3fde0ff838dd54ae), N(0x408d2f85ccb65d6e), N(0x4001b3d8d4a637a2)], 0x00f86eb3b139f48c),
+            // A subnormal bpser would round the recurrence up one bit above 2^-970.
+            ("BETA.DIST", &[N(0x3fd9a419bfc733f6), N(0x40880f25453ae077), N(0x401da47759d04199), T], 0x0352664bdd534047),
+            ("BETADIST", &[N(0x3fe5732c5425e643), N(0x409b9db27c8a563a), N(0x401edc67626cddc0)], 0x03532b4c4de57e52),
             // Excel 16.0.20625.20206, dc-a5vur. LN of the stored bup differs from a sum of logs
             // for both the single-term recurrence and longer sums.
             ("BETADIST", &[N(0x3fe61190734dcc54), N(0x409d933b64c2d2d3), N(0x3ff4f14d9e5bd30f)], 0x00b3d9e944c66c31),

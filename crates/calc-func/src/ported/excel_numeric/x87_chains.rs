@@ -1369,7 +1369,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac17),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits(),
             0
@@ -1380,7 +1379,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac18),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits(),
             excel_beta_power_series(
@@ -1388,7 +1386,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac18),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits()
         );
@@ -1537,8 +1534,8 @@ mod tests {
             let probe_x = if b < 1.0 { 1.0 - x } else { x };
             let lnb = crate::ported::special_math_common::excel_ln_beta(a, b);
             assert_eq!(
-                beta_power_series::<SoftTwin>(a, b, probe_x, lnb, true).to_bits(),
-                excel_beta_power_series(a, b, probe_x, lnb, true).to_bits(),
+                beta_power_series::<SoftTwin>(a, b, probe_x, lnb).to_bits(),
+                excel_beta_power_series(a, b, probe_x, lnb).to_bits(),
             );
         }
     }
@@ -1590,26 +1587,13 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 ///   the stored `sum` unchanged (30/30 frozen Touchstone 16.0.20625.20142 separators against both
 ///   `2^-53 / a` and `2^-53 |sum|` on the term, dc-7me49).
 /// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
-/// - When `flush_subnormal_scaled` is true (direct `bpser`/`bpser_sym` exits), Excel flushes a
-///   subnormal `scaled = EXP(hi) * sum` to `0.0` before applying `1 + dropped` (verified to 1 ULP
-///   across `b <= 1` and `b > 1` on Excel 16.0.20527, dc-j9k.44.1).
-pub(crate) fn excel_beta_power_series(
-    a: f64,
-    b: f64,
-    x: f64,
-    ln_beta: f64,
-    flush_subnormal_scaled: bool,
-) -> f64 {
-    beta_power_series::<Native>(a, b, x, ln_beta, flush_subnormal_scaled)
+/// - Excel flushes a subnormal `scaled = EXP(hi) * sum` before applying the dropped factor.
+///   This also holds when the recurrence seed is normal (dc-j9k.44.1, dc-a5vur).
+pub(crate) fn excel_beta_power_series(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
+    beta_power_series::<Native>(a, b, x, ln_beta)
 }
 
-fn beta_power_series<F: Fpu>(
-    a: f64,
-    b: f64,
-    x: f64,
-    ln_beta: f64,
-    flush_subnormal_scaled: bool,
-) -> f64 {
+fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
     let st = |e: &Ext80| F::store(e, CW);
     let p = st(&F::mul(&load(a), &load(log_with::<F>(x, &ext_ln2())), CW));
     let hi = st(&F::sub(&load(p), &load(ln_beta), CW));
@@ -1634,7 +1618,7 @@ fn beta_power_series<F: Fpu>(
     let factor = exp_with::<F>(dropped, CW);
     let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));
-    if flush_subnormal_scaled && scaled.is_subnormal() {
+    if scaled.is_subnormal() {
         return 0.0;
     }
     st(&F::mul(&load(scaled), &load(factor), CW))
