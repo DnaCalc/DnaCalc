@@ -3,8 +3,10 @@
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
-use calc_skin::address::{column_letters, quoted_sheet};
-use calc_skin::grid::{Area, Key};
+use calc_skin::address::quoted_sheet;
+use calc_skin::grid::Area;
+#[cfg(test)]
+use calc_skin::grid::Key;
 use calc_skin::{ModelChange, NameChange, NameScope};
 
 pub const OPEN: &str = "classic.define-name";
@@ -71,12 +73,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
 
 fn refers_to(sheet: &str, areas: &[Area]) -> String {
     let sheet = quoted_sheet(sheet);
-    let cell = |at: Key| format!("${}${}", column_letters(at.3), at.2);
-    let areas = areas.iter().map(|&Area(first, last)| if first == last {
-        format!("{sheet}!{}", cell(first))
-    } else {
-        format!("{sheet}!{}:{}", cell(first), cell(last))
-    });
+    let areas = areas.iter().map(|&area| format!("{sheet}!{}", super::absolute_area(area)));
     format!("={}", areas.collect::<Vec<_>>().join(","))
 }
 

@@ -60,7 +60,7 @@ mod tests {
             rows: Vec::new(), columns: Vec::new(), default_row_height: 15., default_column_width: 8.43,
             default_digit_px: 7., merges: Vec::new(), frozen_rows: 0, frozen_columns: 0, zoom: 100,
             show_grid_lines: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
-            page_breaks: None, show_formulas: false, auto_filter_areas: Vec::new(), table_bounds: Vec::new(),
+            page_breaks: None, page_bodies: Vec::new(), show_formulas: false, auto_filter_areas: Vec::new(), table_bounds: Vec::new(),
             row_groups: rows, column_groups: columns,
         };
         let strips = |g: &WorksheetGeometry| {

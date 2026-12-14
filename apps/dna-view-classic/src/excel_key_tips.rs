@@ -183,6 +183,9 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("H F D F", "Find", dna_kit::dialogs::find_replace::FIND),
     command("H F D R", "Replace", dna_kit::dialogs::find_replace::REPLACE),
     group("P S", "Page Setup"),
+    group("P R", "Print Area"),
+    command("P R S", "Set Print Area", dna_kit::dialogs::page_setup::SET_AREA),
+    command("P R C", "Clear Print Area", dna_kit::dialogs::page_setup::CLEAR_AREA),
     command("F P", "Print", dna_grid::printing::OPEN),
     command("P S P", "Page Setup", dna_kit::dialogs::page_setup::OPEN),
     // Excel 2003 menu accelerators are accepted alongside the Deck's displayed paths.

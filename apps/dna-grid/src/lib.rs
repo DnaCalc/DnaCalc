@@ -2468,6 +2468,7 @@ fn worksheet(
                     Some(calc_skin::SheetViewMode::PageBreakPreview) => "page-break-preview",
                     _ => "normal",
                 };
+                let page_bodies = geometry.as_ref().map_or(&[][..], |g| g.page_bodies.as_slice());
                 let page_breaks = geometry.as_ref().and_then(|g| g.page_breaks.clone()).unwrap_or_default();
                 // The row headings fit the largest row number this window shows (dc-971p.43.3).
                 let last_shown_row = row_bands.iter().map(|&(_, bottom)| bottom).max().unwrap_or(last.2);
@@ -2633,11 +2634,22 @@ fn worksheet(
                             !painted
                         });
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
-                        let break_top = page_breaks.rows.iter().find(|b| b.0 == row).map(|b| b.1);
-                        let break_left = page_breaks.columns.iter().find(|b| b.0 == column).map(|b| b.1);
+                        // Use the print plan's body on the editable sheet. A repeated title
+                        // appears only at its source address here and on each page in preview.
+                        let page = page_bodies.iter().find(|&&area| merged::overlaps(area, drawn));
+                        let outside = !page_bodies.is_empty() && page.is_none();
+                        let (page_top, page_bottom, page_left, page_right) = page
+                            .map(|&area| merged::edges(area, drawn)).unwrap_or_default();
+                        let break_top = page_breaks.rows.iter().find(|b| page_top && b.0 == row).map(|b| b.1);
+                        let break_left = page_breaks.columns.iter().find(|b| page_left && b.0 == column).map(|b| b.1);
                         // Tachys supports at most 26 attributes per element (more panics the page at render, dc-56ph3),
                         // so the static classes of the cell are one class attribute.
                         let cell_classes = [
+                            outside.then_some("dna-outside-print "),
+                            page_top.then_some("dna-page-top "),
+                            page_bottom.then_some("dna-page-bottom "),
+                            page_left.then_some("dna-page-left "),
+                            page_right.then_some("dna-page-right "),
                             break_top.is_some().then_some("dna-page-break-top "),
                             (break_top == Some(true)).then_some("dna-page-break-top-manual "),
                             break_left.is_some().then_some("dna-page-break-left "),

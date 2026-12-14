@@ -3,7 +3,7 @@
 
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::Session;
-use calc_skin::address::{column_letters, parse_address};
+use calc_skin::address::parse_address;
 use calc_skin::grid::{Area, Key};
 use calc_skin::ModelChange;
 
@@ -61,8 +61,7 @@ fn one_area(session: Session) -> Result<Target, String> {
 
 /// The range as Excel shows it in the dialog: `=$A$1:$B$3`.
 fn absolute(area: Area) -> String {
-    let cell = |at: Key| format!("${}${}", column_letters(at.3), at.2);
-    if area.0 == area.1 { format!("={}", cell(area.0)) } else { format!("={}:{}", cell(area.0), cell(area.1)) }
+    format!("={}", super::absolute_area(area))
 }
 
 /// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.

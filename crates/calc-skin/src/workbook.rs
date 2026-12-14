@@ -432,6 +432,10 @@ pub struct WorksheetGeometry {
     /// In Page Break Preview, the print pagination's page breaks; `None` in every other mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page_breaks: Option<PageBreaks>,
+    /// Printed worksheet rectangles in print order, excluding repeated titles.
+    /// Empty in Normal view or when the sheet has no available pagination.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub page_bodies: Vec<Area>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub show_formulas: bool,
     #[serde(default)]

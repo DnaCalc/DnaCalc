@@ -43,6 +43,8 @@ impl View for Classic {
             DeckButton { command: merge::ACROSS, label: "Merge Across" },
             DeckButton { command: merge::CELLS, label: "Merge Cells" },
             DeckButton { command: merge::UNMERGE, label: "Unmerge Cells" },
+            DeckButton { command: dna_kit::dialogs::page_setup::SET_AREA, label: "Set Print Area" },
+            DeckButton { command: dna_kit::dialogs::page_setup::CLEAR_AREA, label: "Clear Print Area" },
             DeckButton { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
             DeckButton { command: dna_grid::printing::OPEN, label: "Print…" },
         ]

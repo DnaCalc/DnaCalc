@@ -504,6 +504,19 @@
 .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-inline-editor) { z-index: 8; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
+/* Keep the worksheet editable at the print plan's boundaries. Insets leave
+   the row heights, column widths and pointer targets unchanged. */
+.dna-sheet td.dna-outside-print {
+  background-color: color-mix(in srgb, var(--dna-ink-2) 22%, var(--dna-sheet-cell-fill, var(--dna-paper)));
+}
+.dna-sheet [data-view-mode="page-layout"] td:is(.dna-page-top, .dna-page-bottom, .dna-page-left, .dna-page-right) {
+  box-shadow: inset 0 2px var(--dna-page-top, transparent), inset 0 -2px var(--dna-page-bottom, transparent),
+              inset 2px 0 var(--dna-page-left, transparent), inset -2px 0 var(--dna-page-right, transparent);
+}
+.dna-page-top { --dna-page-top: var(--dna-ink-2); }
+.dna-page-bottom { --dna-page-bottom: var(--dna-ink-2); }
+.dna-page-left { --dna-page-left: var(--dna-ink-2); }
+.dna-page-right { --dna-page-right: var(--dna-ink-2); }
 /* Page Break Preview: a page's first row and column carry Excel's blue break line, dashed when automatic. */
 .dna-sheet td.dna-page-break-top { box-shadow: inset 0 2px 0 0 #2b579a; }
 .dna-sheet td.dna-page-break-left { box-shadow: inset 2px 0 0 0 #2b579a; }

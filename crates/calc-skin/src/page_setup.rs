@@ -77,6 +77,20 @@ impl PageMargins {
 #[serde(default)]
 pub struct PageSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_header: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub first_footer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub even_header: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub even_footer: Option<String>,
+    /// One-based row and column numbers where a new page starts. None leaves
+    /// the axis unchanged. An empty list clears only its manual breaks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_breaks: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column_breaks: Option<Vec<u32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub orientation: Option<PageOrientation>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scaling: Option<PageScaling>,

@@ -706,6 +706,95 @@ fn replace_all_wildcards_rewrites_the_excel_match_spans_in_one_edit() {
     assert_eq!(values(), original);
 }
 
+/// Native-only: drives Classic's Print Area key tips and session history on a multiple selection.
+#[test]
+fn page_setup_sets_and_clears_the_selected_print_areas_as_single_edits() {
+    let page = Page::open();
+    let session = page.session;
+    let first = select(&page, (2, 2), (5, 3));
+    let second = Area(page.at(7, 5), page.at(8, 6));
+    let mut selection = session.selection().unwrap();
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![first, second] };
+    session.select(selection);
+    page.settle();
+    let area = || {
+        let request = query::PageSetupOf { sheet: page.sheet };
+        let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+        query::PageSetupOf::decode(answer).unwrap().body.print_area
+    };
+    let before = session.stamp().unwrap().model;
+    key_tip(&page, &["p", "r", "s"]);
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(area().as_deref(), Some("$B$2:$C$5,$E$7:$F$8"));
+    key_tip(&page, &["p", "r", "c"]);
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 2);
+    assert_eq!(area().as_deref(), Some(""));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(area().as_deref(), Some("$B$2:$C$5,$E$7:$F$8"));
+}
+
+/// Native-only: uses the shell carrier to compare the live grid with the host's print document.
+#[test]
+fn page_setup_manual_breaks_and_page_specific_headings_share_the_preview_plan() {
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for flag in ["hf.first", "hf.odd-even"] {
+        set(&page, flag, Value::Flag(Some(true)));
+    }
+    for (id, value) in [
+        ("page.first", "4"),
+        ("header.center", "Normal &P"),
+        ("first-header.left", "Cover"),
+        ("even-footer.right", "Even &P"),
+        ("sheet.area", "B2:E10"),
+        ("breaks.rows", "6"),
+        ("breaks.columns", "4"),
+    ] {
+        set(&page, id, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let print = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let preview = print();
+    let pages = &preview.plan.pages;
+    assert_eq!(pages.len(), 4);
+    assert_eq!(pages[0].number, 4);
+    assert_eq!(pages[0].body, Area(page.at(2, 2), page.at(5, 3)));
+    assert_eq!(pages[3].body, Area(page.at(6, 4), page.at(10, 5)));
+    let heading = |index: usize, footer| calc_skin::print::page_header(
+        &preview.settings, index, pages[index].number, footer,
+    );
+    assert_eq!(heading(0, false), "&LCover");
+    assert_eq!(heading(1, true), "&REven &P");
+    assert_eq!(heading(2, false), "&CNormal &P");
+    session.command("grid.view-page-break-preview").unwrap();
+    page.settle();
+    let breaks = geometry(&page).page_breaks.unwrap();
+    assert_eq!(breaks.rows, vec![(6, true)]);
+    assert_eq!(breaks.columns, vec![(4, true)]);
+    session.command("grid.view-page-layout").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).page_bodies, pages.iter().map(|p| p.body).collect::<Vec<_>>());
+    let again = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(again.text("even-footer.right"), "Even &P");
+    assert_eq!(again.text("breaks.columns"), "4");
+    set(&page, "breaks.rows", Value::Text(String::new()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(print().plan.pages.len(), 2);
+    assert_eq!(geometry(&page).page_bodies.len(), 2);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(print().plan, preview.plan);
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_edit() {

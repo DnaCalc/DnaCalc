@@ -1740,9 +1740,9 @@ fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId,
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     Ok(WorksheetPrint {
+        geometry: geometry_with_plan(host, id, Some(&plan)),
         plan,
         settings,
-        geometry: geometry(host, id),
         cells: display_window(state, host, areas, &page, budget),
         sheet: sheet.name().text().to_string_lossy(),
         book: host.model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
@@ -1752,6 +1752,22 @@ fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId,
 }
 
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
+    let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
+        Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
+    let plan = if paged {
+        let print = calc_host::print_plan::print_geometry(host, id);
+        calc_host::print_plan::print_plan(host, id, &print, (0, 0)).ok()
+    } else {
+        None
+    };
+    geometry_with_plan(host, id, plan.as_ref())
+}
+
+fn geometry_with_plan(
+    host: &HostState,
+    id: calc_host::value::SheetId,
+    plan: Option<&calc_skin::print::PrintPlan>,
+) -> WorksheetGeometry {
     let geometry = host.sheet_geometry(id);
     let size = geometry.as_ref();
     let view = host.sheet_view(id);
@@ -1765,15 +1781,14 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         last.2 = last.2.saturating_sub(table.totals_rows);
         (whole, (first.2 <= last.2).then_some(Area(first, last)))
     }).collect();
-    let page_breaks = (view.as_ref().and_then(|v| v.mode) == Some(calc_host::SheetViewMode::PageBreakPreview))
-        .then(|| {
-            // The one pagination route; a sheet it refuses (an unsupported setting) shows no breaks.
-            let print = calc_host::print_plan::print_geometry(host, id);
-            let plan = calc_host::print_plan::print_plan(host, id, &print, (0, 0)).ok()?;
-            let breaks = plan.breaks();
-            Some(calc_skin::PageBreaks { rows: breaks.rows, columns: breaks.columns })
-        })
-        .flatten();
+    let mode = view.as_ref().and_then(|v| v.mode);
+    let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {
+        let breaks = plan.breaks();
+        calc_skin::PageBreaks { rows: breaks.rows, columns: breaks.columns }
+    });
+    let page_bodies = plan.filter(|_| matches!(mode,
+        Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout)))
+        .into_iter().flat_map(|plan| plan.pages.iter().map(|page| page.body)).collect();
     WorksheetGeometry {
         rows: size
             .into_iter()
@@ -1803,6 +1818,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
             calc_host::SheetViewMode::PageBreakPreview => calc_skin::SheetViewMode::PageBreakPreview,
         }),
         page_breaks,
+        page_bodies,
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
         auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
             tables.filter_map(|table| table.filter.as_ref())
