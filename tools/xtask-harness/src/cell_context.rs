@@ -952,12 +952,15 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
     if verb == "predict" {
-        // The en-ZA profile of this repository's Excel host (dc-7ofm); a prediction is not a verdict.
-        let locale = calc_host::FormatProfile::for_culture("en-ZA")
+        // The en-ZA profile of this repository's Excel host (dc-7ofm), or the profile and clock a
+        // set records (capture_provenance, as an answered set does); a prediction is not a verdict.
+        let host = calc_host::FormatProfile::for_culture("en-ZA")
             .and_then(|p| p.with_separators(".", " "));
         for (path, set) in read_sets(&ws.root.join(CASES), family.as_deref())? {
+            let locale = recorded_locale(&set).or(host);
+            let clock = recorded_clock(&set);
             for case in set["cases"].as_array().into_iter().flatten() {
-                let answer = evaluate(&resolved(&set, case), locale, None).unwrap_or_else(
+                let answer = evaluate(&resolved(&set, case), locale, clock).unwrap_or_else(
                     |e| json!({"value": format!("fault:Layout:{e}"), "spill": null}),
                 );
                 println!(

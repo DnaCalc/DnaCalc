@@ -29,10 +29,9 @@
 //! 16.0.20430, 2026-10-25, dc-6au: `=BYCOL(1,#REF!)`, `=MAP(1,1,#REF!)`, `=MAKEARRAY(1,1,#REF!)`,
 //! `=REDUCE(1,1,#REF!)` and `=BYCOL(1,#DIV/0!)` are #VALUE!, where OxFunc gave the error), and a
 //! LAMBDA that does not take the number of arguments the helper passes is #VALUE!. An error among
-//! the other arguments is the result (`=BYCOL(#REF!,LAMBDA(x,x))` is #REF!). MAP gives #CALC!
-//! when a call returns an array; SCAN, BYROW and BYCOL admit
-//! a one-cell result array but reject larger ones with #CALC!. MAKEARRAY gives #VALUE! for an
-//! array result. REDUCE's accumulator may be an array. MAKEARRAY's dimensions are
+//! the other arguments is the result (`=BYCOL(#REF!,LAMBDA(x,x))` is #REF!). MAP, SCAN, BYROW,
+//! BYCOL and MAKEARRAY admit a one-cell result array and give #CALC! for larger ones.
+//! REDUCE's accumulator may be an array. MAKEARRAY's dimensions are
 //! positive integers, anything else #VALUE!.
 
 use super::kit::{fail, grid, scalar_error};
@@ -165,16 +164,20 @@ fn item(cell: &CalcValue) -> CalcValue {
 }
 
 /// A call's value as one cell of the helper's result, or `None` when it is an array.
-fn cell(value: CalcValue, singleton: bool) -> Option<CalcValue> {
+fn cell(value: CalcValue) -> Option<CalcValue> {
+    let value = match value.core_ref() {
+        CoreRef::Array(array)
+            if value.callable_value().is_none()
+                && array.shape() == (ArrayShape { rows: 1, cols: 1 }) =>
+        {
+            array.get(0, 0).expect("one cell").clone()
+        }
+        _ => value,
+    };
     if value.callable_value().is_some() {
         return Some(value);
     }
     match value.core_ref() {
-        CoreRef::Array(array)
-            if singleton && array.shape() == (ArrayShape { rows: 1, cols: 1 }) =>
-        {
-            cell(array.get(0, 0).expect("one cell").clone(), false)
-        }
         CoreRef::Array(_) | CoreRef::Reference(_) => None,
         CoreRef::Missing => Some(CalcValue::empty()),
         _ => Some(value),
@@ -247,7 +250,7 @@ fn reduce_task(
     let (accumulator, at, cells) = if a[0].is_missing() && count > 0 {
         if scan {
             let first = read_one_cell(site.id(), list[0].clone(), sv).map_err(crate::kernel::Exit::Fault)?;
-            let shown = cell(first.clone(), true).into_iter().collect();
+            let shown = cell(first.clone()).into_iter().collect();
             (first, 1, shown)
         } else {
             (list[0].clone(), 1, Vec::new())
@@ -537,42 +540,19 @@ impl KernelTask for HelperTask {
                 Ok(None) => return Ok(None),
                 Err(CallAbandoned) => return Err(refused()),
             };
-            let (keep, error) = match &mut self.input {
-                HelperInput::Reduce {
-                    accumulator, scan, ..
-                } => {
-                    *accumulator = value.clone();
-                    // Preserve the accumulator itself; publication below admits only
-                    // a one-cell result array (fn5 helper011), not larger arrays.
-                    (*scan, W::Calc)
-                }
-                HelperInput::MakeArray => (true, W::Value),
-                _ => (true, W::Calc),
+            let keep = if let HelperInput::Reduce {
+                accumulator, scan, ..
+            } = &mut self.input
+            {
+                *accumulator = value.clone();
+                *scan
+            } else {
+                true
             };
             if keep {
-                let singleton = matches!(
-                    &self.input,
-                    HelperInput::By { .. } | HelperInput::ByArea { .. } | HelperInput::Reduce { scan: true, .. }
-                );
-                // A one-cell reference is published as the cell's value.
                 let value = read_one_cell(self.id, value, sv)?;
-                // An array holding references (a row of an array of references INDEX gives,
-                // dc-b1l) is #CALC! (Excel 16.0.20527, Touchstone, 2026-11-16:
-                // `=MAKEARRAY(2,1,LAMBDA(r,c,INDEX(OFFSET(A1,{0;1;2},0),r)))` is #CALC!, and over a
-                // 2 x 2 array of references too).
-                let error = match value.as_array() {
-                    Some(array)
-                        if value.callable_value().is_none()
-                            && array
-                                .iter_row_major()
-                                .any(|v| matches!(v.core_ref(), CoreRef::Reference(_))) =>
-                    {
-                        W::Calc
-                    }
-                    _ => error,
-                };
-                let Some(value) = cell(value, singleton) else {
-                    return Ok(Some(CalcValue::error(error)));
+                let Some(value) = cell(value) else {
+                    return Ok(Some(CalcValue::error(W::Calc)));
                 };
                 self.cells.push(value);
             }

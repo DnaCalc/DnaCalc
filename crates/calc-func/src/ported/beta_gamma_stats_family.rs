@@ -36,7 +36,12 @@ pub(crate) fn beta_absorbed_shape_error(alpha: f64, beta: f64, z: f64) -> bool {
     let large = alpha.max(beta);
     let small = alpha.min(beta);
     let coordinate = if alpha > beta { z } else { 1.0 - z };
-    if !large.is_finite() || large + small != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
+    // The shape sum is the x87 one, rounded to 64 bits and then stored: a second shape just above
+    // half an ulp of the first loses its low bits to the first rounding and ties to even back to
+    // the first shape (Excel 16.0.20625.20174, lane fxd1, fuzz seed 1212871: BETA.DIST(z, 5.07e30,
+    // 2^49 + 0.125) is #NUM!, 1.5 * 2^49 answers).
+    let sum = crate::ported::excel_numeric::excel_x87_add(large, small);
+    if !large.is_finite() || sum != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
         return false;
     }
     // Below 40 the failure is the arms' own: the bup shift sum's overflowing coefficients and the
@@ -341,8 +346,16 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         if !correction.is_finite() || correction.abs() <= tolerance {
             return Ok(Some(best_x));
         }
-        if last_correction != 0.0 && correction * last_correction <= 0.0 {
+        // Test the residual against the previous Newton correction before dividing
+        // this residual by the density. Their stored product can flush to zero even
+        // when successive corrections have the same sign. This also tightens the
+        // step limit on a flat CDF (dc-n4jwx, Excel 16.0.20625.20206).
+        if last_correction != 0.0 && flush_subnormal(excel_x87_mul(df, last_correction)) <= 0.0 {
             step_limit = last_adjustment.abs().max(1e-300);
+            // AS 109 tests both the full correction and the bound on the next step.
+            if step_limit <= tolerance {
+                return Ok(Some(best_x));
+            }
         }
         last_correction = correction;
         let mut factor = 1.0;
@@ -390,6 +403,10 @@ pub(crate) fn beta_inv_kernel(
     upper: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
+    // Computed probabilities enter the worksheet inverse from 2^-1026 (dc-0nrwp).
+    if crate::catalogue::excel_hi16_zero(probability) {
+        return Err(WorksheetErrorCode::Num);
+    }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
     let z = beta_inv_unit_root(probability, alpha, beta)?;
     Ok(flush_subnormal(excel_x87_add(
@@ -543,6 +560,11 @@ pub fn gamma_dist_kernel(
     }
     if x < 0.0 {
         return Err(WorksheetErrorCode::Num);
+    }
+    // A positive subnormal x, even below 2^-1026, is zero to the density's division alpha / x
+    // (NUM.SUBNORMAL.DIVISOR; Excel 16.0.20625.20174, dc-0nrwp: shapes 0.5 to 30, scales 2 and 1e-10).
+    if !cumulative && x.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
     if cumulative {
         // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at DBL_MIN -> DBL_MIN - 1ulp):
@@ -798,10 +820,24 @@ pub(super) fn gamma_halley_unit(
                 return Ok(best_x);
             }
             // Excel 20527 (dc-j9k.307): on exhaustion a pending Halley step no larger than one
-            // relative epsilon of x still publishes the best x (CHIINV at 5e9 shape, p = 0.1).
+            // relative epsilon of x still publishes the best x (CHIINV at 5e9 shape, p = 0.1). The
+            // step is the loop's own, the stored difference of the stored next iterate and x
+            // (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: CHIINV(0.0824, 1e10 + 5) publishes
+            // where df / pdf is 1.03 eps x but the stored step is one ulp of x).
             if let Ok(pdf) = gamma_dist_kernel(x, a, 1.0, false) {
-                if pdf != 0.0 && (excel_x87_div(df, pdf)).abs() <= f64::EPSILON * x {
-                    return Ok(best_x);
+                if pdf != 0.0 {
+                    let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
+                    let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
+                    let denom = excel_x87_sub(2.0 * pdf, curvature);
+                    let corr = if denom == 0.0 || !denom.is_finite() {
+                        excel_x87_div(df, pdf)
+                    } else {
+                        excel_x87_div(2.0 * df, denom)
+                    };
+                    let next = excel_x87_sub(x, corr);
+                    if corr.is_finite() && excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
+                        return Ok(best_x);
+                    }
                 }
             }
             return Err(WorksheetErrorCode::Num);
@@ -834,6 +870,12 @@ pub(super) fn gamma_halley_unit(
         // damping (AS 109) stopped 82 of 1,500 rows at 0.3 <= alpha <= 1 short of Excel's answer by
         // 1..25 ulp; with no limit 8,000 of 8,000 fresh rows match (448 differed before).
         let next = excel_x87_sub(x, corr);
+        // A step that lands exactly on zero goes on to the next step's division by x, #DIV/0!
+        // (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: GAMMAINV(1 - 2^-53, 6.98e-251, 360), whose
+        // first step from the seed 1 is exactly 1); below zero stays #NUM!.
+        if next == 0.0 {
+            return Err(WorksheetErrorCode::Div0);
+        }
         if !(next > 0.0 && next.is_finite()) {
             return Err(WorksheetErrorCode::Num);
         }
@@ -2371,6 +2413,10 @@ mod tests {
         assert_eq!(eval("BETAINV", &[f(0.5), f(20.0), n(CUT_OK)]), Ok(HALF));
         assert_eq!(eval("BETAINV", &[f(0.5), f(20.0), n(CUT_NUM)]), Err(WorksheetErrorCode::Num));
         assert_eq!(eval("BETA.INV", &[f(0.5), n(CUT_OK), f(20.0)]), Err(WorksheetErrorCode::Num));
+        for name in ["BETA.INV", "BETAINV"] {
+            assert_eq!(eval(name, &[n(CUT_NUM), f(10.0), f(0.2)]), Err(WorksheetErrorCode::Num));
+            assert_eq!(eval(name, &[n(CUT_OK), f(10.0), f(0.2)]), Ok(0x398d_95c4_a924_1911));
+        }
 
         // GAMMA.INV / GAMMAINV accept subnormals below 2^-1026
         assert_eq!(eval("GAMMA.INV", &[f(0.5), n(DBL_MIN), f(1.0)]), Ok(ZERO));
@@ -2489,7 +2535,12 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_inverse_iteration_limit_and_stalled_step_match_excel() {
         // Excel 16.0.20625 through Touchstone (dc-j9k.676, dc-j9k.678): None is #NUM!.
-        let rows: [(f64, f64, f64, Option<u64>); 13] = [
+        let rows: [(f64, f64, f64, Option<u64>); 16] = [
+            // dc-n4jwx. The sign product rounds to zero or flushes as a subnormal.
+            (3.7e-255, 2.25, 1.35, Some(0x28706d5cc886aadd)),
+            (7.249828853847344e-229, 4.468952406976675, 49.74621756609805, Some(0x350fd1f6cf6176e5)),
+            // A damped step brings the bound below the stopping threshold.
+            (8.49543197218081e-229, 1.7051659437529711, 42.44165373708477, Some(0x23d8d7a048e2c9f0)),
             (1e-228, 30.9, 1e-10, Some(0x3e7a6d3a25bbfa11)),
             (1e-229, 30.9, 1e-10, None),
             (1e-250, 5.0, 1e-10, Some(0x360021bec6dfb1e6)),

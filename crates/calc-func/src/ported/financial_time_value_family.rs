@@ -177,7 +177,11 @@ pub fn fv(
     let term = if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
         periods
     } else {
-        let end_term = excel_underflow_to_zero(excel_x87_div(factor - 1.0, periodic_rate));
+        // `factor - 1` is the x87 difference stored, as in PV and RATE (Excel 16.0.20625.20174, lane
+        // fzb1's deep seed 1: FV(8.61529376749018,-10,-134455382.78177655) and
+        // FV(0.3161732432004736,-34.34287067813153,2393.112215743751,-523.1957772265014) were one
+        // unit off with the binary64 difference).
+        let end_term = excel_underflow_to_zero(excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate));
         excel_x87_mul(end_term, timing.factor(periodic_rate))
     };
     // R31 public unit calls isolate both products from their growth and annuity
@@ -634,6 +638,11 @@ fn rate_secant(
             (value_before, _) = balance(before)?;
             continue;
         }
+        // Excel 16.0.20625 (dc-resyx, 17 of 17 guesses): an overflowing quotient at the budget's
+        // last step publishes the rate the search reached; one step earlier it is #NUM!.
+        if !quotient.is_finite() && iter == 199 {
+            return Ok(current);
+        }
         let next = excel_x87_sub(current, quotient);
         if !next.is_finite() {
             if tracing {
@@ -754,6 +763,63 @@ fn discounted_cashflows(
     })
 }
 
+/// MIRR's two streams in one pass over the flows: the reinvested sum of every flow that is not
+/// negative, divided by the running power of `reinvest_base`, and the finance sum of the negative
+/// ones, divided by the running power of `finance_base`, both powers advancing at every flow. At a
+/// flow an unusable divisor (zero, or overflowed) is #DIV/0! and a term that overflows, or the
+/// addition that overflows the sum, #NUM!;
+/// a power that overflows as it advances is #NUM!. The pass goes on after an error and the last
+/// one is the answer (fuzz seed 20261231: a reinvested term overflowing at flow 1 and then the
+/// finance power unusable at flow 4 is #DIV/0!; a reinvested power unusable at flows 2 and 4 and
+/// then the finance sum overflowing at flows 5 and 6 is #NUM!).
+fn mirr_pass(
+    cashflows: &[f64],
+    reinvest_base: f64,
+    finance_base: f64,
+) -> Result<(DiscountedCashflows, DiscountedCashflows), FinancialError> {
+    let mut streams: [(f64, f64, f64, f64); 2] =
+        [(reinvest_base, 1.0, 1.0, 0.0), (finance_base, 1.0, 1.0, 0.0)];
+    let mut error = None;
+    for &cashflow in cashflows {
+        let (_, power, last, total) = &mut streams[usize::from(cashflow < 0.0)];
+        *last = *power;
+        let divisor = financial_daz(*power);
+        if !divisor.is_finite() || divisor == 0.0 {
+            error = Some(FinancialError::Div0);
+        } else {
+            let term = financial_daz(excel_x87_div(cashflow, divisor));
+            if term.is_finite() {
+                // Only the addition that overflows the sum is an error; adding to an overflowed
+                // sum is not.
+                let finite = total.is_finite();
+                *total = excel_x87_add(*total, term);
+                if finite && !total.is_finite() {
+                    error = Some(FinancialError::Num);
+                }
+            } else {
+                error = Some(FinancialError::Num);
+            }
+        }
+        for (base, power, _, _) in &mut streams {
+            let advanced = excel_x87_mul(*power, *base);
+            if power.is_finite() && !advanced.is_finite() {
+                error = Some(FinancialError::Num);
+            }
+            *power = advanced;
+        }
+    }
+    if let Some(error) = error {
+        return Err(error);
+    }
+    let [reinvest, finance] = streams.map(|(_, power, last, total)| DiscountedCashflows {
+        total,
+        terminal_power: power,
+        last_power: last,
+        overflow_at: None,
+    });
+    Ok((reinvest, finance))
+}
+
 fn discounted_npv(
     base: f64,
     cashflows: impl Iterator<Item = f64>,
@@ -867,7 +933,10 @@ fn period_components(
     log_growth: f64,
     quotient: f64,
 ) -> (f64, f64) {
-    let t = -excel_x87_mul(remaining, log_growth);
+    // A product in the subnormal range is stored as +0 (dc-65vwp, Excel 16.0.20625: at a rate
+    // of about DBL_MIN with per just above 1, IPMT(-DBL_MIN, 1 + 2^-52, 1, 2) is 0 and with fv 1
+    // -DBL_MIN, the interest of an undiscounted balance).
+    let t = -excel_underflow_to_zero(excel_x87_mul(remaining, log_growth));
     let em = crate::ported::excel_numeric::excel_expm1_spilled(t);
     let u = crate::ported::excel_numeric::excel_exp(t);
     // Retain h before adding fv. Forming (h+fv)*em-fv*u instead loses
@@ -990,7 +1059,8 @@ pub fn ipmt(
         }
     } else {
         let remaining = periods - period_index + 1.0;
-        let log_discount = -(remaining * alnrel(periodic_rate));
+        // A product in the subnormal range is stored as +0 (dc-65vwp).
+        let log_discount = -excel_underflow_to_zero(remaining * alnrel(periodic_rate));
         let discount = exp_portable(log_discount); // v^m
         let discount_m1 = excel_expm1(log_discount); // v^m - 1
         let balance =
@@ -1208,72 +1278,27 @@ pub fn mirr(
     if cashflows.len() < 2 {
         return Err(FinancialError::Div0);
     }
-    // Both streams discount each flow to time zero by a stored running power of their base:
+    // Both streams discount each flow to time zero by a stored running power of their base,
     // the reinvested stream every flow that is not negative (a zero flow's power is read there:
-    // MIRR({-1;5;0},0.1,1e200) is #DIV/0!, MIRR({-1;5;0},1e200,0.1) #NUM!), the finance stream the
-    // negative ones. Neither stream's time-zero sum is divided by its base on its own, so no
-    // overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},1e10,-0.99) is
-    // 1.0000000000000048e59). Excel 16.0.20625 (lane fxc1, 2026-12-11) orders the errors of the
-    // two streams by one list, read from 9,576 fuzz rows (seeds 20261215/16) and 325 designed
-    // rows (each stream's power first overflowing at power 2..5 or never, 13 sign patterns),
-    // every combination of events with a single answer:
-    // 0. a zero reinvestment base: #DIV/0!;
-    // 1. the reinvested power overflowing only at its last multiply ((1+rr)^n, (1+rr)^(n-1)
-    //    finite): #NUM!;
-    // 2. a finance term or sum that overflows, or the finance power overflowing only at its last
-    //    multiply: #NUM!;
-    // 3. an unusable finance divisor (a zero or overflowed power at a negative flow): #DIV/0!;
-    // 4. an unusable reinvested divisor: #DIV/0!;
-    // 5. a reinvested term or sum that overflows, or either power overflowed earlier: #NUM!.
+    // MIRR({-1;5;0},0.1,1e200) is #DIV/0!), the finance stream the negative ones, in one pass over
+    // the flows ([`mirr_pass`]). An error does not stop the pass and the last one stands (Excel
+    // 16.0.20625 through Touchstone, lane fxc1, 2026-12-12: 70,493 of 70,493 fuzz rows of seeds
+    // 20261215, 20261216 and 20261231 by error class, the frontier rows of the second seed
+    // computed with the x87 stores here). Neither stream's time-zero sum is divided by its base
+    // on its own, so no overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},
+    // 1e10,-0.99) is 1.0000000000000048e59).
     let reinvest_base = excel_x87_add(1.0, reinvest_rate);
     let finance_base = excel_x87_add(1.0, finance_rate);
-    // A reinvestment rate of -1 is #DIV/0! before anything else, a finance overflow included
-    // (the full bank's fix1-batch6-MIRR-0282 and -0455).
+    let (reinvest, finance_discount) = mirr_pass(cashflows, reinvest_base, finance_base)?;
+    // With no error in the pass, a reinvestment rate of -1 is #DIV/0! at the division by its base.
     if reinvest_base == 0.0 {
         return Err(FinancialError::Div0);
     }
-    let reinvest = discounted_cashflows(
-        reinvest_base,
-        cashflows.iter().map(|value| if *value >= 0.0 { Some(*value) } else { None }),
-    );
-    let finance_discount = discounted_cashflows(
-        finance_base,
-        cashflows.iter().map(|value| if *value < 0.0 { Some(*value) } else { None }),
-    );
-    let last_only = |stream: &DiscountedCashflows| {
-        stream.last_power.is_finite() && !stream.terminal_power.is_finite()
-    };
-    if reinvest.as_ref().is_ok_and(last_only) {
-        return Err(FinancialError::Num);
-    }
-    if finance_discount
-        .as_ref()
-        .is_ok_and(|finance| finance.overflow_at.is_some() || last_only(finance))
-    {
-        return Err(FinancialError::Num);
-    }
-    // A finance rate of exactly -1 makes every later finance divisor zero; that #DIV/0! and a
-    // reinvested overflow (its last overflowing term or first overflowing sum) are decided by
-    // position, the later one winning (Excel 16.0.20625.20108, dc-j9k.727 and lt2 dc-6hlvj).
-    if finance_rate == -1.0
-        && let Some(zero_at) = cashflows.iter().rposition(|value| *value < 0.0).filter(|&at| at > 0)
-        && let Ok(Some(overflow_at)) = reinvest.as_ref().map(|stream| stream.overflow_at)
-    {
-        return Err(if zero_at > overflow_at { FinancialError::Div0 } else { FinancialError::Num });
-    }
-    let finance_discount = finance_discount?;
-    let reinvest = reinvest?;
     // The one measured scaled-compounding row (finance rate just below -1, reinvestment just
     // above, 16 flows) keeps a finite result past a sum that overflows at time zero.
     let scaled_positive = finance_rate == (-1.0_f64).next_down()
         && reinvest_rate == (-1.0_f64).next_up()
         && cashflows.len() == 16;
-    if reinvest.overflow_at.is_some()
-        || !reinvest.terminal_power.is_finite()
-        || !finance_discount.terminal_power.is_finite()
-    {
-        return Err(FinancialError::Num);
-    }
     let positive_time_zero = reinvest.total;
     let growth = reinvest.terminal_power;
     let positive_npv = financial_daz(excel_x87_div(positive_time_zero, reinvest_base));
@@ -1454,7 +1479,12 @@ pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, Financial
     // is an x87 double-rounded add (targeted live discriminators 4/4).
     let base = excel_x87_add(1.0, effect_rate);
     let reciprocal = 1.0 / periods;
-    let powered = if periods <= 2.0 {
+    // Two periods take the x87 square root stored to binary64 (Excel 16.0.20625 through Touchstone,
+    // dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD model, and
+    // NOMINAL(DBL_MAX, 2)).
+    let powered = if periods == 2.0 {
+        crate::ported::excel_numeric::excel_sqrt_staged(base)
+    } else if periods <= 2.0 {
         excel_pow_x87_direct(base, reciprocal)
     } else {
         excel_pow_chain(base, reciprocal)
@@ -2663,6 +2693,64 @@ mod tests {
         assert_close(beyond_schedule, 25.0, 1e-9);
     }
 
+    /// Lane fzb1's deep fuzz, FV seed 1 (Excel 16.0.20625.20174 through Touchstone): with
+    /// `factor - 1` in binary64 both were one unit off. The second has a fractional period count,
+    /// so its power runs FYL2X; Excel's bits are the AMD machine's.
+    /// dc-n7ifw (lane fxc2, Excel 16.0.20625 through Touchstone): rows where the square root and the
+    /// x87 power differ, and the deep fuzz's NOMINAL(DBL_MAX, 2).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn nominal_two_periods_is_the_stored_x87_square_root() {
+        for (effect, excel) in [
+            (1.306381475102731e+302, 0x5f5bef01788b7f6d),
+            (3.0116995575827655e+290, 0x5e263c902d8095c2),
+            (3.053474173007362e+245, 0x597abfc3cd073435),
+            (5.595938018161141e+249, 0x59ec4a53f8e99d1e),
+            (4.570407306055923e+107, 0x4b2c3baae93457ef),
+            (2.8426078906345394e+259, 0x5aeec443b4fe883d),
+            (1.7976931348623157e+308, 0x6000000000000000),
+        ] {
+            let excel: u64 = excel;
+            assert_eq!(nominal(effect, 2.0).unwrap().to_bits(), excel, "NOMINAL({effect}, 2)");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn fv_growth_less_one_is_the_stored_x87_difference() {
+        let got = fv(8.61529376749018, -10.0, -134455382.78177655, 0.0, PaymentTiming::EndOfPeriod).unwrap();
+        assert_eq!(got.to_bits(), 0xc16d_c468_1d9c_cc44);
+        if crate::ported::excel_numeric::x87_cpu::AMD_RYZEN_7_4800H.compares_on_active_backend() {
+            let got = fv(0.3161732432004736, -34.34287067813153, 2393.112215743751, -523.1957772265014, PaymentTiming::EndOfPeriod)
+                .unwrap();
+            assert_eq!(got.to_bits(), 0x40bd_906d_6fb1_1d9f);
+        }
+    }
+
+    /// dc-j9k.597 (lane fxc1's fuzz seeds 20261233/34, Excel 16.0.20625.20174 on the AMD Ryzen 7
+    /// 4800H): the root's stored ln lies within an extended ulp of a binary64 midpoint, so FYL2X's
+    /// last extended bits decide the result (Intel hardware gives 0x406540a733942603 and
+    /// 0x49feb57d52ae7670). Compared only where the build answers as AMD.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn mirr_root_rows_that_follow_the_x87_vendor() {
+        if !crate::ported::excel_numeric::x87_cpu::AMD_RYZEN_7_4800H.compares_on_active_backend() {
+            return;
+        }
+        let rows: [(&[f64], f64, f64, u64); 2] = [
+            (&[-360.0, 10.0, 4503599627370496.0, 0.01, 1e10, 1e-12, 4503599627370496.0], -20.0, -1e-7, 0x4065_40a7_3394_2609),
+            (
+                &[3.6835259651619074e-06, -100412223.41543704, 8.480758106650616e-07, 3.522703566973518e-07, 0.0034636565691073215],
+                119848297.38098086,
+                6.125858251990847e+49,
+                0x49fe_b57d_52ae_76eb,
+            ),
+        ];
+        for (flows, finance, reinvest, excel) in rows {
+            assert_eq!(mirr(flows, finance, reinvest).unwrap().to_bits(), excel, "MIRR({flows:?}, {finance}, {reinvest})");
+        }
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn mirr_matches_manual_compounding_identity() {
@@ -2832,6 +2920,34 @@ mod tests {
             assert_close(principal_value + interest[idx], payment, 1e-9);
         }
         assert_close(principal[1], -302.1148036253773, 1e-9);
+    }
+
+    // dc-65vwp (Excel 16.0.20625.20174, the deep visit's confirmed rows): at a rate of about
+    // DBL_MIN the periods-times-log-growth product is subnormal and stored as +0, so the balance is
+    // undiscounted and the interest is the future value times the rate.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ipmt_at_a_rate_near_dbl_min_flushes_the_discount_product() {
+        let (end, start) = (PaymentTiming::EndOfPeriod, PaymentTiming::BeginningOfPeriod);
+        let r = -f64::MIN_POSITIVE;
+        let per = 1.0000000000000002;
+        let bits = |x: Result<f64, FinancialError>| x.unwrap().to_bits();
+        // -0, which a worksheet cell publishes as Excel's 0.
+        assert_eq!(ipmt(r, per, 1.0, 2.0, 0.0, end), Ok(0.0));
+        assert_eq!(bits(ipmt(r, per, 1.0, 2.0, 1.0, end)), 0x8010_0000_0000_0000);
+        assert_eq!(bits(ipmt(r, per, 1.0, 1e-7, -1.0, end)), 0x0010_0000_0000_0000);
+        assert_eq!(bits(ipmt(r, per, 1.0, -1.0, -1.0, start)), 0x0010_0000_0000_0000);
+        assert_eq!(
+            bits(ipmt(
+                f64::MIN_POSITIVE,
+                549755813888.0001,
+                549755813888.0,
+                -1000.0000000000001,
+                -30.0,
+                end
+            )),
+            (-6.675221575521604e-307_f64).to_bits()
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

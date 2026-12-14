@@ -477,6 +477,12 @@ pub fn yieldmat_kernel(
     let dim = dd(issue, maturity, basis_)?;
     let a = dd(issue, settlement, basis_)?;
     let dsm = excel_x87_sub(dim, a);
+    // No days from settlement to maturity (basis 4, the 30th to the 31st of a month) is 0, whatever
+    // the rate and price (Excel 16.0.20625.20206, lane fxo4 2026-12-12: 2024-01-30, 2023-03-30,
+    // 2024-05-30, 2024-12-30 and 9999-12-30 to the next day, dc-w8azt).
+    if dsm == 0.0 {
+        return Ok(0.0);
+    }
     let dbr = excel_x87_mul(excel_x87_div(dim, b), rate_);
     let accr = excel_x87_mul(excel_x87_div(a, b), rate_);
     let p_norm = excel_x87_div(price, 100.0);
@@ -921,8 +927,14 @@ pub fn duration_kernel(
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let coupon_pv = excel_x87_div(coup, disc);
-        num = excel_x87_add(num, diff * coupon_pv);
+        // A quotient or product in the subnormal range is stored as +0 (dc-t24sr, Excel 16.0.20625,
+        // Touchstone 2026-12-12: DURATION and MDURATION with coupon 1e-300 over 995 annual periods
+        // at yield 0.9776, 3 of 792 rows 13 to 15 ulp off while every term below DBL_MIN was kept).
+        let coupon_pv = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(coup, disc));
+        num = excel_x87_add(
+            num,
+            crate::ported::real_policy::excel_underflow_to_zero(diff * coupon_pv),
+        );
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = (off + p.n as f64) - 1.0;
@@ -1408,6 +1420,17 @@ mod tests {
     fn num(n: f64) -> CalcValue {
         CalcValue::number(n)
     }
+    // dc-t24sr (Excel 16.0.20625.20174, Touchstone 2026-12-12): coupon 1e-300 over 995 annual
+    // periods; each coupon's present value below DBL_MIN is stored as +0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn duration_drops_coupon_values_below_dbl_min() {
+        let d = duration_kernel(44013.0, 407594.0, 1e-300, 0.9776353652198776, 1.0, Some(2.0));
+        assert_eq!(d.unwrap().to_bits(), 0x408f_1b7b_291b_e175);
+        let m = mduration_kernel(44013.0, 407594.0, 1e-300, 0.9776353652198776, 1.0, Some(2.0));
+        assert_eq!(m.unwrap().to_bits(), 0x407f_7589_cf2e_b21f);
+    }
+
     struct Dummy;
     fn close(a: f64, b: f64, t: f64) {
         assert!((a - b).abs() <= t, "a={a}, b={b}");
@@ -1761,6 +1784,23 @@ mod tests {
         let md = mduration_kernel(s, m, 0.06, 0.0675, 2.0, Some(0.0)).unwrap();
         close(md, d / (1.0 + 0.0675 / 2.0), 1e-12);
     }
+    /// Excel 16.0.20625.20206 (lane fxo4 2026-12-12, dc-w8azt): no days from settlement to maturity is 0.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn yieldmat_with_no_days_to_maturity_is_zero() {
+        // Basis 4 from the 30th to the 31st.
+        for (settlement, maturity, issue, rate, price) in [
+            (2958464.0, 2958465.0, 60.0, 0.0525, 100.0),
+            (2958464.0, 2958465.0, 2958463.0, 1e-7, 1.0),
+            (45321.0, 45322.0, 43845.0, 0.05, 99.0),
+            (45656.0, 45657.0, 45627.0, 0.05, 99.0),
+        ] {
+            assert_eq!(yieldmat_kernel(settlement, maturity, issue, rate, price, Some(4.0)).ok(), Some(0.0));
+        }
+        // Basis 0 counts a day there.
+        assert!(yieldmat_kernel(45321.0, 45322.0, 43845.0, 0.05, 99.0, Some(0.0)).unwrap() > 3.0);
+    }
+
     /// W109 YIELDMAT identification pins — live Excel 16.0 build 20131 bits.
     /// Rows: the two former catalog witnesses (basis 1 and 0, previously 1 and
     /// 2 ULP off), and a constructed double-rounding-window row that separates

@@ -41,19 +41,66 @@ struct Paging {
     asked: RwSignal<Option<(WorkbookId, Sheet)>>,
 }
 
+/// The window the grid last drew, with its workbook: a cell still inside it keeps it.
+#[derive(Clone, Copy, Default)]
+struct Drawn(StoredValue<Option<(WorkbookId, Area)>>);
+
+fn holds(area: Area, at: Key) -> bool {
+    at.cell().is_some_and(|cell| area.area().is_some_and(|area| area.contains(cell)))
+}
+
+/// The window the grid shows for the active cell `at`: the page the last paging key or the
+/// restored scroll chose, else the window already drawn while it holds `at`, else the page of `at`;
+/// each filled out to the grid's size. Paging, scroll reports and Freeze Panes read the same one.
 pub(super) fn projected(session: Session, at: Key) -> Area {
+    let workbook = session.stamp().map(|stamp| stamp.workbook);
     let viewport = session.local::<Paging>().current.get();
-    viewport
-        .filter(|page| {
-            session
-                .stamp()
-                .is_some_and(|stamp| stamp.workbook == page.workbook)
-                && (page.stationary == Some(at)
-                    || at.cell().is_some_and(|cell| {
-                        page.area.area().is_some_and(|area| area.contains(cell))
-                    }))
-        })
-        .map_or_else(|| super::page_of(at), |page| page.area)
+    let paged = viewport
+        .filter(|page| workbook == Some(page.workbook) && (page.stationary == Some(at) || holds(page.area, at)))
+        .map(|page| page.area);
+    let drawn = || {
+        session.local::<Drawn>().0.get_value()
+            .filter(|(shown, area)| workbook == Some(*shown) && holds(*area, at))
+            .map(|(_, area)| area)
+    };
+    fill_viewport(session, paged.or_else(drawn).unwrap_or_else(|| super::page_of(at)))
+}
+
+/// [`projected`], recorded as the window drawn.
+pub(super) fn draw(session: Session, at: Key) -> Area {
+    let area = projected(session, at);
+    if let Some(stamp) = session.stamp() {
+        session.local::<Drawn>().0.set_value(Some((stamp.workbook, area)));
+    }
+    area
+}
+
+/// Extends `area` from its first cell over the grid's client size, as Excel's window shows every
+/// row and column that fits (Windows, 2026-12-11: a 1280 px window stopped at column R and left its
+/// last row blank), within the cells one page request may ask for.
+fn fill_viewport(session: Session, area: Area) -> Area {
+    let Area(first, last) = area;
+    let (width, height) = session.local::<super::GridViewport>().0.get();
+    let Live::Ready(answer) = session.worksheet_geometry() else {
+        return area;
+    };
+    let geometry = answer.body;
+    let measures = super::worksheet_metrics(&geometry).scaled(super::worksheet_display_zoom(geometry.zoom));
+    let scale = super::column_display_scale(geometry.show_formulas);
+    let rows = measures.row_at(measures.row_start(first.2) + f64::from(height.max(0)), super::LAST_ROW);
+    let columns = measures.col_at(measures.col_start(first.3) + f64::from(width.max(0)) / scale, super::LAST_COLUMN);
+    let (mut last_row, mut last_column) = (last.2.max(rows), last.3.max(columns));
+    let budget = dna_kit::PAGE_BUDGET.cells;
+    let span = |first: u32, last: u32| u64::from(last - first + 1);
+    if span(first.2, last_row) * span(first.3, last_column) > budget {
+        let fit = (budget / span(first.3, last_column)).max(1) as u32;
+        last_row = last.2.max(first.2 + fit - 1).min(last_row);
+    }
+    if span(first.2, last_row) * span(first.3, last_column) > budget {
+        let fit = (budget / span(first.2, last_row)).max(1) as u32;
+        last_column = last.3.max(first.3 + fit - 1).min(last_column);
+    }
+    Area(first, Key(last.0, last.1, last_row, last_column))
 }
 
 pub(super) fn restore(session: Session, area: Area) {
@@ -61,7 +108,7 @@ pub(super) fn restore(session: Session, area: Area) {
     if let Some(page) = viewport
         .pending
         .get_untracked()
-        .filter(|page| page.area == area)
+        .filter(|page| fill_viewport(session, page.area) == area)
     {
         request_animation_frame(move || {
             if viewport.pending.try_get_untracked().flatten() != Some(page)
@@ -265,9 +312,10 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
         .0
         .get_untracked()
         .ok_or("Open the worksheet grid first.")?;
-    let Area(first, last) = projected(session, at);
+    let drawn = projected(session, at);
+    let Area(first, last) = drawn;
     let model = session.local::<Paging>();
-    let matches = |page: &Page| page.workbook == workbook && page.area == Area(first, last);
+    let matches = |page: &Page| page.workbook == workbook && fill_viewport(session, page.area) == drawn;
     let pending = model.pending.get_untracked().filter(matches);
     let (left, top) = pending.map_or_else(
         || {
@@ -364,7 +412,7 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
         scroll,
         stationary: locked.then_some(at),
     };
-    if area != Area(first, last) {
+    if fill_viewport(session, area) != drawn {
         model.pending.set(Some(page));
     } else {
         model.pending.set(None);

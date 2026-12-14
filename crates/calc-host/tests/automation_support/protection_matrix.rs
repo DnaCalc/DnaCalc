@@ -11,7 +11,7 @@ const MATRIX: &str =
 
 /// Differences from Excel not fixed yet: (edit, column, bead). Each is a typed refusal: the object model does not have
 /// the member yet (Worksheet.EnableSelection, EnableAutoFilter and EnableOutlining; Range.AddComment, NoteText,
-/// ClearFormats, FillDown, AutoFit, FormulaHidden, Validation, SpecialCells other than the last cell; Worksheet.Hyperlinks
+/// ClearFormats, FillDown, FormulaHidden, Validation, SpecialCells other than the last cell; Worksheet.Hyperlinks
 /// and Tab), so the edit or the fixture it needs is refused under every protection.
 const KNOWN: &[(&str, &str, &str)] = &[
     ("*", "EnableAutoFilter, cells locked", "dc-oxh8w"),
@@ -22,13 +22,11 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("ClearFormats", "*", "dc-oxh8w"),
     ("ClearHyperlinks@link", "*", "dc-oxh8w"),
     ("ClearNotes@comment", "*", "dc-oxh8w"),
-    ("Columns.AutoFit", "*", "dc-oxh8w"),
     ("FillDown A2:A4", "*", "dc-oxh8w"),
     ("FormulaHidden", "*", "dc-oxh8w"),
     ("Hyperlinks.Add", "*", "dc-oxh8w"),
     ("Hyperlinks.Delete@link", "*", "dc-oxh8w"),
     ("NoteText", "*", "dc-oxh8w"),
-    ("Rows.AutoFit", "*", "dc-oxh8w"),
     ("SpecialCells(xlCellTypeConstants)", "*", "dc-oxh8w"),
     ("SpecialCells(xlCellTypeVisible)", "*", "dc-oxh8w"),
     ("Tab.Color", "*", "dc-oxh8w"),
@@ -226,8 +224,21 @@ fn edit(bank: &Bank, name: &str) -> Option<Reply> {
             "UnMerge" => bank.call_at("A8:B9", "UnMerge", vec![]),
             "RowHeight" => bank.put(&bank.rows("3"), "RowHeight", v(30.0)),
             "ColumnWidth" => bank.put(&bank.columns("B"), "ColumnWidth", v(20.0)),
-            "Rows.AutoFit" => bank.call(&bank.rows("3"), "AutoFit", vec![]),
-            "Columns.AutoFit" => bank.call(&bank.columns("B"), "AutoFit", vec![]),
+            "Rows.AutoFit" | "Columns.AutoFit" => {
+                let target = if name == "Rows.AutoFit" {
+                    bank.rows("3")
+                } else {
+                    bank.columns("B")
+                };
+                // Only protection is scored here. The page measures real samples in serve.
+                calc_host::automation::with_autofit_measurement(
+                    &|_, axis, _, _| match axis {
+                        calc_host::Axis::Rows => Ok(vec![(3, 15.0_f64.to_bits())]),
+                        calc_host::Axis::Columns => Ok(vec![(2, 8.0_f64.to_bits())]),
+                    },
+                    || bank.call(&target, "AutoFit", vec![]),
+                )
+            }
             "Rows.Hidden = True" => bank.put(&bank.rows("3"), "Hidden", AutoValue::Bool(true)),
             "Rows.Hidden = False" => bank.put(&bank.rows("8"), "Hidden", AutoValue::Bool(false)),
             "Columns.Hidden = True" => {

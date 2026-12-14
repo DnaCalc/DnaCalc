@@ -88,6 +88,18 @@ pub fn evaluate_traced(
     context: &WitnessInvocation,
 ) -> (String, RouteTrace, String) {
     super::sweep::record_active_case("dna", function, args, &[]);
+    // A WEEKNUM that reads the week start is asked in a request of such calls alone
+    // (oracle::request_groups), where no earlier WEEKNUM left one (dc-snm7w).
+    let fresh_week;
+    let context = if crate::witness::reads_week_start(function, args) && context.week_start.is_none() {
+        fresh_week = WitnessInvocation {
+            week_start: Some("none".to_owned()),
+            ..context.clone()
+        };
+        &fresh_week
+    } else {
+        context
+    };
     let (prediction, trace) = with_trace(|| {
         crate::witness::calculate_with_context(function, args, None, Some(context), true)
     });

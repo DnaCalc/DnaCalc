@@ -76,9 +76,10 @@ records it). `sign.ps1` signs `Install.ps1` too, so it runs under the RemoteSign
 step is a small signed `Setup.exe` (Rust, native-only) that does what `Install.ps1` does; not before.
 winget installs the runtime itself (section 4).
 
-**Upgrade.** A newer MSI removes the older version and installs; a downgrade is refused with a
-message. ProductCodes are derived from product and version, so one version is one product: never
-ship changed files under a released version. Settings are untouched.
+**Upgrade.** Another build's MSI removes the installed build and installs, with no elevation; an
+earlier release is refused with a message. The MSI version is `0.MINOR.PATCH.BUILD` (BUILD: the
+commit count) and ProductCodes are derived from product and that version, so one build is one
+product (dc-75bbr). Settings are untouched.
 
 **Uninstall.** Settings > Apps, or `msiexec /x`. Program files, shortcuts and HKCU registry values
 go; the data folders stay, as the READMEs say. Recommendation: keep that, and name the folders in

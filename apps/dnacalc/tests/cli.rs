@@ -343,6 +343,95 @@ fn dialog_workbook(file: &str, source: &str) -> String {
     path
 }
 
+/// Native-only: runs a Linux serve process with a disposable settings directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn served_vba_addins_share_the_linux_settings_store() {
+    use std::{
+        io::{BufRead, BufReader},
+        process::{Command, Stdio},
+        sync::mpsc,
+        time::Duration,
+    };
+
+    let directory = PathBuf::from(temp("served-vba-settings"));
+    let assets = directory.join("assets");
+    let settings = directory.join("config");
+    std::fs::create_dir_all(&assets).unwrap();
+    std::fs::write(assets.join("index.html"), "<!doctype html><title>Settings witness</title>").unwrap();
+    let book = dialog_workbook(
+        "read-served-settings.xlsm",
+        r#"
+Public Function ReadSettings() As String
+    ReadSettings = GetSetting("DnaCalc Settings Witness", "Session", "Value", "missing")
+End Function
+"#,
+    );
+    let addin = calc_doc::source_vba_package(&[calc_doc::SourceModule {
+        name: "SettingsWitness",
+        kind: calc_doc::SourceModuleKind::Standard,
+        source: r#"
+Public Sub Auto_Open()
+    Dim oldValue As String
+    oldValue = GetSetting("DnaCalc Settings Witness", "Session", "Value", "")
+    SaveSetting "DnaCalc Settings Witness", "Session", "Value", oldValue & "served;"
+End Sub
+"#,
+    }])
+    .unwrap();
+    let path = directory.join("SettingsWitness.xlam");
+    std::fs::write(&path, vba_addin_fixture::as_addin(addin)).unwrap();
+
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_dnacalc"));
+        command.env("HOME", &directory).env("XDG_CONFIG_HOME", &settings);
+        command
+    };
+    let start_serve = |level| {
+        let mut child = command()
+            .args(["serve", "--assets"])
+            .arg(&assets)
+            .arg("--addin")
+            .arg(&path)
+            .args(["--macro-level", level])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = child.stdout.take().unwrap();
+        let (ready, wait) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let started = BufReader::new(output)
+                .lines()
+                .map_while(Result::ok)
+                .any(|line| line.starts_with("Open http://127.0.0.1:"));
+            let _ = ready.send(started);
+        });
+        let ready = wait.recv_timeout(Duration::from_secs(10));
+        let _ = child.kill();
+        child.wait().unwrap();
+        reader.join().unwrap();
+        assert_eq!(ready, Ok(true), "the {level} serve process did not start");
+    };
+    let read = || {
+        let output = command()
+            .args(["run", &book, "--macro", "ReadSettings", "--macro-level", "unguarded", "--json"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        report["result"]["value"].as_str().unwrap().to_owned()
+    };
+
+    start_serve("guarded");
+    assert_eq!(read(), "missing");
+    start_serve("unguarded");
+    assert_eq!(read(), "served;");
+    start_serve("guarded");
+    start_serve("unguarded");
+    assert_eq!(read(), "served;served;");
+    std::fs::remove_dir_all(&directory).unwrap();
+}
+
 #[test]
 fn office_custom_functions_run_recalculate_and_diff() {
     let book = dialog_workbook(
@@ -755,7 +844,7 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     std::fs::write(&addin_path, vba_addin_fixture::workbook()).unwrap();
     std::fs::write(&book_path, calc_doc::blank_package()).unwrap();
 
-    let args = ["run", &book_path, "--open", "A1", "B1", "B3", "C1", "--addin", &addin_path,
+    let args = ["run", &book_path, "--open", "A1", "B1", "B3", "C1", "E4", "--addin", &addin_path,
         "--enter", "A1", "=AddinOpenState()", "--key", "^+h", "--calculate", "--json"];
     let (off, code, _) = dnacalc(&args);
     assert_eq!(code, 2, "{off}");
@@ -768,6 +857,109 @@ fn guarded_vba_addin_opens_behind_the_active_workbook_and_supplies_functions() {
     assert_eq!(report["cells"][1]["value"]["value"], 42.0);
     assert_eq!(report["cells"][2]["value"]["value"], 45.0);
     assert_eq!(report["cells"][3]["value"]["value"], 109.0);
+    assert_eq!(report["cells"][4]["value"]["value"], 3.0);
+}
+
+#[cfg(not(windows))]
+#[test]
+fn mounted_vba_addin_supplies_workbook_qualified_functions() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+    use calc_host::{CalcMode, CellEdit, HostOptions, HostSession, MemorySource, OpenPolicy, SavePolicy, SkinIntent};
+    use std::sync::Arc;
+
+    let addin = temp("MountedAddin.xlam");
+    let book = temp("MountedAddinConsumer.xlsx");
+    let config = temp("addin-mounts.toml");
+    let dir = Path::new(&book).parent().unwrap();
+    std::fs::write(
+        &config,
+        format!("[[mount]]\nwindows = 'D:\\Models'\nhost = '{}'\nmode = 'read'\n", dir.display()),
+    ).unwrap();
+    let source = calc_doc::source_vba_package(&[SourceModule {
+        name: "LinkFunctions",
+        kind: SourceModuleKind::Standard,
+        source: "Public Function AddFunc(ByVal n As Double) As Double\n AddFunc = 4000 + n\nEnd Function\n",
+    }]).unwrap();
+    std::fs::write(&addin, vba_addin_fixture::as_addin(source)).unwrap();
+
+    let input = include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/consumer.xlsx");
+    let mut consumer = HostSession::open(
+        Arc::new(MemorySource::new(input.to_vec())), &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Manual), ..Default::default() },
+    ).unwrap();
+    let edit = CellEdit::RetargetExternalBook {
+        number: 2,
+        target: r"D:\Models\MountedAddin.xlam".into(),
+    };
+    assert!(consumer.dispatch(SkinIntent::Edit { edits: vec![edit] }).accepted());
+    let mut output = Vec::new();
+    consumer.save(&SavePolicy::default(), &mut output).unwrap();
+    std::fs::write(&book, output).unwrap();
+
+    for level in ["guarded", "unguarded"] {
+        let (report, code, text) = dnacalc(&[
+            "run", &book, "--open", "B6", "B10", "--macro-level", level, "--mounts", &config,
+            "--addin", &addin, "--enter", "B10", "=AddFunc(2)", "--calculate", "--json",
+        ]);
+        assert_eq!(code, 0, "{level}: {text}");
+        assert_eq!(report["cells"][0]["provenance"], "calculated", "{report}");
+        assert_eq!(report["cells"][0]["value"], report["cells"][1]["value"], "{report}");
+        assert_eq!(report["cells"][0]["value"]["value"], 4002.0, "{report}");
+    }
+}
+
+#[test]
+fn run_open_dispatches_a_due_vba_addin_callback() {
+    use calc_doc::{SourceModule, SourceModuleKind};
+
+    let bytes = calc_doc::source_vba_package(&[
+        SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: r#"
+Private Sub Workbook_Open()
+    Dim prefix As String
+    prefix = "'" & ThisWorkbook.Name & "'!"
+    Application.OnTime Now - (2 / 86400), prefix & "MarkDue"
+    Application.OnTime Now + (1 / 24), prefix & "MarkFuture"
+End Sub
+"#,
+        },
+        SourceModule {
+            name: "TimerCommands",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub MarkDue()
+    With ActiveWorkbook.Worksheets(1).Range("A1")
+        .Value2 = .Value2 + 1
+    End With
+End Sub
+
+Public Sub MarkFuture()
+    ActiveWorkbook.Worksheets(1).Range("A2").Value2 = "future timer ran"
+End Sub
+"#,
+        },
+    ])
+    .unwrap();
+    let addin = temp("TimerCommands.xlam");
+    let book = temp("TimerConsumer.xlsx");
+    std::fs::write(&addin, vba_addin_fixture::as_addin(bytes)).unwrap();
+    std::fs::write(&book, calc_doc::blank_package()).unwrap();
+
+    for level in ["guarded", "unguarded"] {
+        let (report, code, text) = dnacalc(&[
+            "run", &book, "--open", "A1", "A2", "A3", "--addin", &addin, "--macro-level", level,
+            "--enter", "A3", "=A1+1", "--calculate", "--json",
+        ]);
+        assert_eq!(code, 0, "{level}: {text}");
+        assert_eq!(report["addins"][0]["notes"], serde_json::json!([]));
+        assert_eq!(report["event_failures"], serde_json::json!([]));
+        assert_eq!(report["cells"][0]["value"]["value"], 1.0, "{report}");
+        assert_eq!(report["cells"][1]["provenance"], "empty", "{report}");
+        assert_eq!(report["cells"][2]["value"]["value"], 2.0, "{report}");
+        assert_eq!(report["cells"][2]["provenance"], "calculated", "{report}");
+    }
 }
 
 #[test]

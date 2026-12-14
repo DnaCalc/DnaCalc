@@ -8,7 +8,7 @@ use std::{
     rc::{Rc, Weak},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering},
     },
 };
 use windows::{
@@ -84,6 +84,7 @@ pub(crate) struct Wrapper {
     apartment: Arc<Apartment>,
     support: TearOff,
     container: TearOff,
+    connection: TearOff,
 }
 #[repr(C)]
 struct TearOff {
@@ -137,10 +138,15 @@ pub(crate) fn wrap(state: &Rc<State>, target: &ObjectRef) -> Result<IDispatch, A
             vtable: CONTAINER.0.as_ptr(),
             owner: ptr::null_mut(),
         },
+        connection: TearOff {
+            vtable: CONNECTION.0.as_ptr(),
+            owner: ptr::null_mut(),
+        },
     });
     let pointer = &mut *wrapper as *mut Wrapper;
     wrapper.support.owner = pointer;
     wrapper.container.owner = pointer;
+    wrapper.connection.owner = pointer;
     state
         .wrappers
         .borrow_mut()
@@ -182,6 +188,8 @@ pub(crate) unsafe fn query_raw(this: *mut Wrapper, iid: &GUID, out: *mut *mut c_
         && !state.source_interfaces(&wrapper.target).is_empty()
     {
         (&wrapper.container as *const TearOff).cast_mut().cast()
+    } else if *iid == IExternalConnection::IID {
+        (&wrapper.connection as *const TearOff).cast_mut().cast()
     } else {
         return E_NOINTERFACE;
     };
@@ -354,6 +362,50 @@ unsafe extern "system" fn find_point(
         }
     })
 }
+/// Strong references that other processes hold on this process's objects, as COM's stub manager
+/// reports them through `IExternalConnection` on each object, plus the class factory's
+/// `LockServer` locks (dc-4ov5z). A COM-started DNA Calc that nobody made visible ends when this
+/// falls to zero, as Excel does when `UserControl` is False.
+pub(crate) static EXTERNAL_CONNECTIONS: AtomicUsize = AtomicUsize::new(0);
+/// How many such connections have been made since the process started.
+pub(crate) static CONNECTIONS_MADE: AtomicUsize = AtomicUsize::new(0);
+
+pub(crate) fn external_connection_added() -> usize {
+    CONNECTIONS_MADE.fetch_add(1, Ordering::SeqCst);
+    EXTERNAL_CONNECTIONS.fetch_add(1, Ordering::SeqCst) + 1
+}
+pub(crate) fn external_connection_released() -> usize {
+    EXTERNAL_CONNECTIONS
+        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| Some(count.saturating_sub(1)))
+        .map_or(0, |count| count.saturating_sub(1))
+}
+const EXTCONN_STRONG: u32 = 1;
+unsafe extern "system" fn add_connection(_: *mut TearOff, kind: u32, _: u32) -> u32 {
+    if kind & EXTCONN_STRONG != 0 {
+        external_connection_added() as u32
+    } else {
+        EXTERNAL_CONNECTIONS.load(Ordering::SeqCst) as u32
+    }
+}
+unsafe extern "system" fn release_connection(
+    _: *mut TearOff,
+    kind: u32,
+    _: u32,
+    _: windows::core::BOOL,
+) -> u32 {
+    if kind & EXTCONN_STRONG != 0 {
+        external_connection_released() as u32
+    } else {
+        EXTERNAL_CONNECTIONS.load(Ordering::SeqCst) as u32
+    }
+}
+static CONNECTION: RawVtable<5> = RawVtable([
+    tear_query as *const () as _,
+    tear_add as *const () as _,
+    tear_release as *const () as _,
+    add_connection as *const () as _,
+    release_connection as *const () as _,
+]);
 static SUPPORT: RawVtable<4> = RawVtable([
     tear_query as *const () as _,
     tear_add as *const () as _,

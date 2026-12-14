@@ -684,15 +684,19 @@ pub fn convert_kernel(
     // Frozen W109 G4-05 graph, selected before and exact on the disjoint
     // 10,418-row publication check. Every arithmetic site is an x87 PC64 op
     // followed by a binary64 store; prefix scaling is a separate final site.
-    let product = excel_x87_mul(number, from.factor_to_base);
+    // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
+    // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
+    // before the division (lane fzb1, designed set 11 convert/pairs-energy, 4 rows confirmed alone).
+    let flush = |value: f64| if value.is_subnormal() { 0.0 } else { value };
+    let product = flush(excel_x87_mul(number, from.factor_to_base));
     // A product past binary64 is no overflow in Excel 20625 (CONVERT(5e307, "ell", "yd") is
     // 6.25e307, CONVERT(5e307, "in^2", "in^2") is 5e307): the division comes first then, which
     // gave the same bits as the extended-precision chain in all 9 such calls probed.
-    let core = if product.is_infinite() {
-        excel_x87_mul(excel_x87_div(number, to.factor_to_base), from.factor_to_base)
+    let core = flush(if product.is_infinite() {
+        excel_x87_mul(flush(excel_x87_div(number, to.factor_to_base)), from.factor_to_base)
     } else {
         excel_x87_div(product, to.factor_to_base)
-    };
+    });
     let binary = from.binary_exponent - to.binary_exponent;
     let prefix_exponent = from.prefix_exponent - to.prefix_exponent;
     // Excel 16.0.20625 (dc-fbf74): with a binary prefix on the source unit the decimal prefix factor is
@@ -985,6 +989,17 @@ mod tests {
             assert_eq!(actual.to_bits(), bits, "{from}->{to}");
         }
         assert_eq!(convert_kernel(1.0, "ft", "J"), Err(WorksheetErrorCode::NA));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn convert_flushes_a_subnormal_product_before_the_division() {
+        // Excel 16.0.20625 (lane fzb1, designed set 11 batch convert/pairs-energy, build
+        // e910dff31, each confirmed alone): 1e-300 times the electron-volt factor is subnormal and
+        // Excel answers 0, also for the same unit on both sides (dc-hlpbw).
+        for (from, to) in [("eV", "eV"), ("eV", "ev"), ("ev", "eV"), ("ev", "ev")] {
+            assert_eq!(convert_kernel(1e-300, from, to).map(f64::to_bits), Ok(0), "{from}->{to}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

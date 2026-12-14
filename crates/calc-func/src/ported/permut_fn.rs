@@ -16,8 +16,13 @@ pub fn permut_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
     let mut acc = 1.0f64;
+    // Every factor is at least 1, so an infinite product stays infinite: stop there (dc-067ka:
+    // PERMUT(1444003735.07, 1030961454.54) ran 1.03e9 products, 157 s, to reach #NUM!).
     for f in (n - k + 1)..=n {
         acc = excel_x87_mul(acc, f as f64);
+        if !acc.is_finite() {
+            break;
+        }
     }
     if acc.is_finite() {
         Ok(acc)
@@ -29,6 +34,18 @@ pub fn permut_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // dc-067ka: the product overflows within a few hundred factors and the loop stops there
+    // (it ran 1.03e9 x87 products, 157 s in a debug build, for this call).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn permut_past_the_overflow_answers_at_once() {
+        assert_eq!(
+            permut_kernel(1444003735.073389, 1030961454.5404798),
+            Err(WorksheetErrorCode::Num)
+        );
+        assert_eq!(permut_kernel(3785239.08, 3166444.76), Err(WorksheetErrorCode::Num));
+    }
 
     fn assert_bits(actual: f64, expected: f64) {
         assert_eq!(

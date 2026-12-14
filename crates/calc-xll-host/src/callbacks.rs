@@ -1605,6 +1605,9 @@ mod tests {
         let mut ids = calc_value::IdAllocator::<calc_value::SheetId>::new();
         let sheet = ids.issue().unwrap();
         host.set_sheet(sheet, "[Book1]Sheet1".into(), true);
+        // The workbook bound first (DNA Calc's start workbook) hands the callbacks on to the one
+        // bound last (Classic's): the later handler replaces the earlier one.
+        host.set_xl_set_handler(Rc::new(|_, _| panic!("the replaced handler was called"))).unwrap();
         let calls = Rc::new(std::cell::RefCell::new(Vec::new()));
         let observed = calls.clone();
         host.set_xl_set_handler(Rc::new(move |destination, source| {

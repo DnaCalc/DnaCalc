@@ -2,6 +2,7 @@ use crate::decimal::{Direction, ExactDecimal};
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
+use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 const EPSILON: f64 = 1.0e-12;
 pub(crate) const AMORDEGRC_RATE_LIMIT: f64 = 0.5_f64.next_down();
@@ -169,14 +170,6 @@ fn normalize_amordegrc_period(value: f64) -> Result<i64, AmorDepreciationEvalErr
     Ok(value.floor() as i64)
 }
 
-fn round_half_away_from_zero(value: f64) -> f64 {
-    if value.abs() >= 1e15 {
-        return decimal_charge(value);
-    }
-    let rounded = (value.abs() + 0.5).floor().copysign(value);
-    if rounded == -0.0 { 0.0 } else { rounded }
-}
-
 fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
     if !rate.is_finite() || rate <= 0.0 || rate >= AMORDEGRC_RATE_LIMIT {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
@@ -195,7 +188,7 @@ fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
     }
 }
 
-/// The published charge uses ROUND's 15-digit input reading before rounding to whole units.
+/// The first charge uses ROUND's 15-digit input reading and a nearest binary64 store.
 fn decimal_charge(value: f64) -> f64 {
     if value == 0.0 {
         return 0.0;
@@ -203,6 +196,11 @@ fn decimal_charge(value: f64) -> f64 {
     let reading = ExactDecimal::fifteen_x87(value, false).expect("a finite depreciation charge");
     let whole = reading.round_at(0, Direction::Nearest).unwrap_or(reading);
     whole.text().parse().expect("a decimal depreciation charge")
+}
+
+/// Later periods publish through the ordinary ROUND path (dc-4pc7y).
+fn periodic_charge(value: f64) -> f64 {
+    crate::catalogue::rounding::round_in_kernel(value, 0.0).expect("a finite depreciation charge")
 }
 
 /// The overflow fallback uses an annual schedule. The duration's coefficient
@@ -218,12 +216,9 @@ fn annual_depreciation_rate(rate: f64) -> f64 {
     rate * coefficient
 }
 
-/// Round up the reciprocal of the rate with a one-bit reduction to its numerator.
-/// Compare against the neighbouring integer before rounding the quotient to binary64.
+/// Excel ceilings the reciprocal after the x87 quotient is stored (dc-4pc7y).
 fn annual_depreciation_duration(rate: f64) -> i64 {
-    let whole = (1.0 / rate).trunc();
-    let residual = rate.mul_add(whole, -1.0_f64.next_down());
-    whole as i64 + i64::from(residual < 0.0)
+    excel_x87_div(1.0, rate).ceil() as i64
 }
 
 fn amordegrc_high_rate(
@@ -246,16 +241,16 @@ fn amordegrc_high_rate(
         return 0.0;
     }
     if !equal_dates {
-        let half = decimal_charge(balance * 0.5);
+        let half = periodic_charge(balance * 0.5);
         return if period == 2 && balance - half < salvage { 0.0 } else { half };
     }
     for _ in 1..period {
-        balance -= balance * adjusted_rate;
+        balance -= excel_x87_mul(balance, adjusted_rate);
         if balance < salvage || balance <= 0.0 {
             return 0.0;
         }
     }
-    decimal_charge(balance * adjusted_rate)
+    periodic_charge(excel_x87_mul(balance, adjusted_rate))
 }
 
 pub fn amorlinc_kernel(
@@ -314,13 +309,6 @@ pub fn amorlinc_kernel(
     Ok(0.0)
 }
 
-/// `a * b * c` with `a * b` held exactly and one final rounding: the x87 extended product Excel stores once.
-fn mul3(a: f64, b: f64, c: f64) -> f64 {
-    let hi = a * b;
-    let lo = a.mul_add(b, -hi);
-    hi.mul_add(c, lo * c)
-}
-
 pub fn amordegrc_kernel(
     cost: f64,
     date_purchased: f64,
@@ -349,7 +337,7 @@ pub fn amordegrc_kernel(
     let equal_dates = purchase == first;
     let high_rate = rate >= 1.0 / 3.0;
     let adjusted_rate = rate * if high_rate { 1.5 } else { coefficient };
-    let prorated_charge = cost * adjusted_rate * initial_fraction;
+    let prorated_charge = cost * (adjusted_rate * initial_fraction);
     let overflow = !prorated_charge.is_finite();
     let (schedule_rate, first_charge) = if overflow {
         let annual_rate = annual_depreciation_rate(rate);
@@ -362,13 +350,11 @@ pub fn amordegrc_kernel(
             cost, salvage, normalized_period, schedule_rate, first_charge, equal_dates || overflow,
         ));
     }
-    let capped_charge = first_charge.min(cost - salvage);
-    let first_depreciation = if overflow {
-        decimal_charge(capped_charge)
-    } else {
-        round_half_away_from_zero(capped_charge)
-    };
-    if normalized_period == 0 {
+    // The rounded first charge is also the amount deducted from the opening book value.
+    let first_depreciation = decimal_charge(first_charge.min(cost - salvage));
+    // An asset whose cost is its salvage has nothing to depreciate in any period, as on the
+    // high-rate schedule (Excel 16.0.20625, dc-4pc7y: 6 of 495 probes, only cost == salvage).
+    if normalized_period == 0 || cost == salvage {
         return Ok(first_depreciation);
     }
 
@@ -379,33 +365,52 @@ pub fn amordegrc_kernel(
     } else {
         (1.0 / rate).ceil() as i64 - i64::from(equal_dates)
     };
-    // Excel 16.0.20625 (fc7, dc-n29iq): the book value after the rounded first charge is then reduced by each
-    // period's UNROUNDED charge; only the charge a period reports is rounded. A regular charge is
-    // `book * rate * coefficient` with the rate product held exactly (AMORDEGRC(1e6, 100, 282, 1000, 1, 0.3)
-    // is 349313). On 996 fresh Excel rows 992 now match, 957 before.
-    let mut book_value = cost - first_depreciation;
-    for current in 1..=normalized_period {
+    // The book value is reduced by the unrounded charge each period (dc-n29iq).
+    // Excel stores the product with the adjusted rate from x87 before publication (dc-4pc7y).
+    Ok(later_charge(cost - first_depreciation, salvage, total_periods, schedule_rate, normalized_period))
+}
+
+/// The charge of `period` (from 1) of a schedule of `total_periods` that opens at `book_value`.
+fn later_charge(mut book_value: f64, salvage: f64, total_periods: i64, schedule_rate: f64, period: i64) -> f64 {
+    // The last period, which charges the whole remaining book value, leaves nothing after it.
+    if period >= total_periods {
+        return 0.0;
+    }
+    let mut current = 1;
+    loop {
         if book_value < salvage || book_value <= 0.0 {
-            return Ok(0.0);
+            return 0.0;
         }
         let remaining_periods = total_periods - current;
-        let charge = if remaining_periods > 2 {
-            if overflow {
-                book_value * schedule_rate
-            } else {
-                mul3(book_value, rate, coefficient)
-            }
+        let regular = remaining_periods > 2;
+        let charge = if regular {
+            excel_x87_mul(book_value, schedule_rate)
         } else if remaining_periods == 2 {
             book_value * 0.5
         } else {
             book_value
         };
-        if current == normalized_period {
-            return Ok(round_half_away_from_zero(charge).max(0.0));
+        if current == period {
+            return periodic_charge(charge);
         }
-        book_value = (book_value - charge).max(0.0);
+        let next_book_value = (book_value - charge).max(0.0);
+        // The book value never grows, so no later regular charge rounds above a charge that
+        // rounds to zero, and a regular charge that leaves the book value unchanged repeats
+        // until the last two periods. Both shortcuts give the answer of the full loop.
+        let requested_regular = period < total_periods - 2;
+        if regular && requested_regular && charge < 0.5 && periodic_charge(charge) == 0.0 {
+            return 0.0;
+        }
+        if regular && next_book_value == book_value {
+            if requested_regular {
+                return periodic_charge(charge);
+            }
+            current = total_periods - 2;
+            continue;
+        }
+        book_value = next_book_value;
+        current += 1;
     }
-    Ok(0.0)
 }
 
 pub fn map_amor_depreciation_error_to_ws(error: &AmorDepreciationEvalError) -> WorksheetErrorCode {
@@ -433,6 +438,53 @@ mod tests {
 
     fn serial(year: i64, month: i64, day: i64) -> f64 {
         excel_serial_from_ymd(WorkbookDateSystem::System1900, year, month, day).unwrap()
+    }
+
+    /// The schedule shortcuts give the plain loop's answer (dc-4pc7y). The plain loop runs every
+    /// period, which for a period near 1e20 never ends; Excel exceeds its deadline there too.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amordegrc_schedule_shortcuts_match_the_full_loop() {
+        fn full_loop(mut book: f64, salvage: f64, total: i64, rate: f64, period: i64) -> f64 {
+            for current in 1..=period {
+                if book < salvage || book <= 0.0 {
+                    return 0.0;
+                }
+                let remaining = total - current;
+                let charge = if remaining > 2 {
+                    excel_x87_mul(book, rate)
+                } else if remaining == 2 {
+                    book * 0.5
+                } else {
+                    book
+                };
+                if current == period {
+                    return periodic_charge(charge);
+                }
+                book = (book - charge).max(0.0);
+            }
+            0.0
+        }
+        let mut compared = 0;
+        for book in [0.75, 3.0, 1000.0, 2.5e6, 1.0e15, 7.5e300] {
+            for salvage in [0.0, 0.5, 2.0] {
+                for (total, rate) in [(4, 0.625), (40, 0.0625), (2000, 1.25e-3), (3000, 1.0e-20), (5000, 1.0e-300)] {
+                    for period in [1, 2, total / 2, total - 3, total - 2, total - 1, total, total + 1] {
+                        assert_eq!(
+                            later_charge(book, salvage, total, rate, period).to_bits(),
+                            full_loop(book, salvage, total, rate, period).to_bits(),
+                            "book {book} salvage {salvage} total {total} rate {rate} period {period}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 720);
+        // Regular charges that round to zero, and a book value no charge changes, end the walk.
+        for (rate, period) in [(1e-100, 1e20), (1e-10, 5e9), (1e-100, 4e18)] {
+            assert_eq!(amordegrc_kernel(1000.0, 40000.0, 40001.0, 0.0, period, rate, Some(3.0)), Ok(0.0));
+        }
     }
 
     fn assert_close(actual: f64, expected: f64, tolerance: f64) {

@@ -182,6 +182,8 @@ pub enum ReportItem {
     ListColumn(String, u32),
     /// Rows collection of the table identified by its part.
     ListRows(String),
+    /// A data row of a table, identified by table part and zero-based data row index.
+    ListRow(String, u32),
     /// The worksheet's embedded chart collection.
     ChartObjects,
     /// A chart frame, by chart part.

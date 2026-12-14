@@ -10,13 +10,23 @@ use crate::value::{CalcValue, WorksheetErrorCode};
 
 use calc_catalogue::ported::rounding_more::{CODE, ENTRIES as DECLARATIONS};
 
+/// The significance, 1 when the call does not reach it; a subnormal one is kept for the kernel's
+/// rule (dc-hlpbw).
+fn significance(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    if a.len() > 1 {
+        num_with_subnormal(site, a, 1)
+    } else {
+        opt(site, a, 1, 1.0)
+    }
+}
+
 fn two(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let x = num_with_subnormal(site, a, 0)?;
-    let significance = opt(site, a, 1, 1.0)?;
+    let significance = significance(site, a)?;
     out(site, kernel(x, significance))
 }
 
@@ -26,7 +36,7 @@ fn three(
     kernel: fn(f64, f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let x = num_with_subnormal(site, a, 0)?;
-    let significance = opt(site, a, 1, 1.0)?;
+    let significance = significance(site, a)?;
     let mode = opt(site, a, 2, 0.0)?;
     out(site, kernel(x, significance, mode))
 }

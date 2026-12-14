@@ -392,7 +392,12 @@ ported_shared_family! {
         );
         let factor = if a.len() > 5 { num_with_subnormal(s, a, 5)? } else { 2.0 };
         let no_switch = if given(a, 6) && !a[6].is_empty() { flag(s, a, 6)? } else { false };
-        out_with_subnormal(s, dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch))
+        match dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch) {
+            // A walk Excel does not finish either (dc-y4ahp).
+            Err(dep::VdbStop::Endless { argument }) => Err(s.not_modelled(Some(argument))),
+            Err(dep::VdbStop::Error(code)) => out_with_subnormal(s, Err(code)),
+            Ok(value) => out_with_subnormal(s, Ok(value)),
+        }
     }
     26 amorlinc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;

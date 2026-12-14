@@ -41,8 +41,8 @@
 //! one) the cell's verdict is unknown; patterns match text ignoring case character by character
 //! (the simple lower-case mapping, so ß matches no ss) and are unknown on text holding a
 //! character beyond the BMP, except a pattern of * alone, which matches every text. The verdict is also unknown for text
-//! that coercion refuses against = a number, for text spelling TRUE or FALSE against a logical
-//! criterion, and for an error added after #N/A ordered against an error literal. Text of any
+//! that coercion refuses against = a number, and for an error added after #N/A ordered against an
+//! error literal; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
 //! length compares, and text spelling an error literal is text, which no error criterion meets. A row's verdict is no when any criterion rules it
 //! out, else unknown when any verdict is unknown. A call refuses as not modelled when an unknown
 //! row decides its result: any such row for a count, and for the others one whose target cell
@@ -959,7 +959,7 @@ fn criterion(
         CoreRef::Error(code) => Ok(Criterion::Error(Op::Equal, code)),
         // An empty cell given as the criterion, and an omitted criterion, are the value 0.
         CoreRef::Empty | CoreRef::Missing => Ok(Criterion::Number(Op::Equal, 0.0, false)),
-        CoreRef::Text(text) => criterion_text(site, index, text.utf16_code_units()),
+        CoreRef::Text(text) => criterion_text(site, index, text.utf16_code_units(), true),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
@@ -979,7 +979,7 @@ pub(super) fn database_criterion(
         CoreRef::Text(text) => {
             let units = text.utf16_code_units();
             let written = [b'<', b'>', b'='].iter().any(|&b| units[0] == u16::from(b));
-            let criterion = criterion_text(site, index, units)?;
+            let criterion = criterion_text(site, index, units, false)?;
             Ok(Some(match criterion {
                 Criterion::Text(Op::Equal, literal) if !written => {
                     let mut tokens: Vec<Token> = literal.into_iter().map(Token::Unit).collect();
@@ -1014,9 +1014,16 @@ fn rank(code: WorksheetErrorCode) -> Option<usize> {
     ERROR_CRITERIA.iter().position(|(_, known)| *known == code)
 }
 
-/// A criterion written as text; see the module documentation.
-fn criterion_text(site: &Site<'_>, index: usize, units: &[u16]) -> Step<Criterion> {
-    if units.len() > LONGEST_TEXT {
+/// A criterion written as text; see the module documentation. `bounded` applies the *IFS
+/// functions' [`LONGEST_TEXT`]; a database function's criteria cell has no such bound (Excel
+/// 16.0.20625 reads a 300-digit number text there, dc-lglmn).
+fn criterion_text(
+    site: &Site<'_>,
+    index: usize,
+    units: &[u16],
+    bounded: bool,
+) -> Step<Criterion> {
+    if bounded && units.len() > LONGEST_TEXT {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     let starts = |prefix: &str| {
@@ -1104,7 +1111,12 @@ fn criterion_text(site: &Site<'_>, index: usize, units: &[u16]) -> Step<Criterio
         return Ok(Criterion::Pattern(op, tokens));
     }
     let operand = CalcValue::text(ExcelText::from_utf16_code_units(rest.to_vec()));
-    match site.number_argument(index, &operand) {
+    let number = if bounded {
+        site.number_argument(index, &operand)
+    } else {
+        site.unbounded_number_argument(index, &operand)
+    };
+    match number {
         Ok(n) => Ok(Criterion::Number(op, n, false)),
         // Text that reads as no number: no digit, out of the range Excel reads, or a word outside
         // the words coercion's measured list lets number text hold (such as the label 2016-17
@@ -1202,14 +1214,12 @@ impl Criterion {
                 };
                 Ok(verdict)
             }
+            // Text never meets a logical criterion, even text spelling TRUE or FALSE in any case,
+            // and <> counts it (Excel 16.0.20625, lane fxo4 2026-12-12: SUMIF, COUNTIF, the IFS
+            // functions and the twelve D functions over the texts TRUE, true, True, FALSE, false
+            // and =TRUE, against TRUE, FALSE and their texts under each operator, dc-hq44o).
             Criterion::Logical(op, operand) => Ok(match value.core_ref() {
                 CoreRef::Logical(b) => Match::of(op.holds(b.cmp(operand))),
-                CoreRef::Text(text)
-                    if spells(text.utf16_code_units(), TRUE_TEXT)
-                        || spells(text.utf16_code_units(), FALSE_TEXT) =>
-                {
-                    Match::Unknown
-                }
                 _ => Match::of(*op == Op::NotEqual),
             }),
             Criterion::Error(op, operand) => Ok(match value.core_ref() {

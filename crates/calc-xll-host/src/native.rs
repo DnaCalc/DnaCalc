@@ -530,20 +530,23 @@ impl XllHost {
         state.status = Some(sink);
         Ok(())
     }
-    /// Connect registered macro xlSet calls to their owning workbook profile.
+    /// Connect registered macro xlSet calls to their owning workbook profile. A later call
+    /// replaces the handler: the workbook bound last owns the callbacks, as when DNA Calc moves
+    /// its object model from the start workbook to Classic's (dc-7e5b6).
     pub fn set_xl_set_handler(&self, handler: Rc<crate::XlSetHandler>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
-        if state.closed || state.xl_set.is_some() {
-            return Err("dc-17spk.17: xlSet handler already set or host closed".into());
+        if state.closed {
+            return Err("dc-17spk.17: xlSet handler set on a closed host".into());
         }
         state.xl_set = Some(handler);
         Ok(())
     }
-    /// Connect registered macro command callbacks to their owning workbook.
+    /// Connect registered macro command callbacks to their owning workbook; a later call
+    /// replaces the handler, as [`Self::set_xl_set_handler`] does.
     pub fn set_xlc_handler(&self, handler: Rc<crate::XlcHandler>) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
-        if state.closed || state.xlc.is_some() {
-            return Err("dc-17spk.17: xlc handler already set or host closed".into());
+        if state.closed {
+            return Err("dc-17spk.17: xlc handler set on a closed host".into());
         }
         state.xlc = Some(handler);
         Ok(())

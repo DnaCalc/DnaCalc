@@ -707,7 +707,7 @@ pub mod text_functions {
     25 "REPLACEB" (4, 4) [V "old_text", V "start_num", V "num_bytes", V "new_text"] three_d (None, None, Some(&[]));
         context [NumericMode, Environment]; ;
     26 "SUBSTITUTE" (3, 4) [V "text", V "old_text", V "new_text", V "instance_num"] three_d (None, None, Some(&[])); ;
-    27 "T" (1, 1) [V "value" ~ LiftReferences] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    27 "T" (1, 1) [R "value" ~ LiftReferences] traits lift_dynamic_references; three_d (None, Some(&[]), None); context [Cells]; ;
     28 "CONCATENATE" (1, 255) [V "text1", V "text2"] three_d (None, None, Some(&[])); ;
     29 "CONCAT" (1, 254) [R "text1" ~ AggregateAtRoot, R "text2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
     30 "TEXTJOIN" (3, 252) [R "delimiter" ~ AggregateAtRoot, V "ignore_empty" ~ AggregateAtRoot, R "text1" ~ AggregateAtRoot, R "text2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (Some(&[0, 2, usize::MAX]), None, Some(&[1])); ;

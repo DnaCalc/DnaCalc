@@ -1099,20 +1099,72 @@ pub fn convert_notation(
     to: ReferenceNotation,
     catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
+    convert_notation_with_type(text, at, from, to, None, catalog)
+}
+
+/// The absolute or relative treatment of each axis in `Application.ConvertFormula`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReferenceType {
+    /// Both axes are absolute.
+    Absolute,
+    /// The row is absolute and the column is relative.
+    AbsoluteRow,
+    /// The row is relative and the column is absolute.
+    AbsoluteColumn,
+    /// Both axes are relative.
+    Relative,
+}
+
+/// Convert notation and optionally change the absolute or relative treatment of references at `at`.
+pub fn convert_notation_with_type(
+    text: &str,
+    at: CellKey,
+    from: ReferenceNotation,
+    to: ReferenceNotation,
+    reference_type: Option<ReferenceType>,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
+    convert_notation_impl(text, at, from, to, reference_type, catalog, false)
+}
+
+/// Spell an invariant R1C1 name definition as the document stores it in A1 notation.
+/// Relative coordinates wrap from A1, as they do when a defined name is evaluated.
+pub fn convert_defined_name_r1c1(
+    text: &str,
+    sheet: SheetId,
+    catalog: &dyn ReferenceCatalog,
+) -> Option<String> {
+    let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
+    convert_notation_impl(
+        text, origin, ReferenceNotation::R1C1, ReferenceNotation::A1, None, catalog, true,
+    )
+}
+
+fn convert_notation_impl(
+    text: &str,
+    at: CellKey,
+    from: ReferenceNotation,
+    to: ReferenceNotation,
+    reference_type: Option<ReferenceType>,
+    catalog: &dyn ReferenceCatalog,
+    defined_name: bool,
+) -> Option<String> {
     let source = format!("={text}");
     let tree = crate::parse_formula(&source);
     if !tree.diagnostics().is_empty() {
         return None;
     }
-    if from == to {
+    if from == to && reference_type.is_none() {
         return Some(text.to_owned());
     }
     let units: Vec<u16> = source.encode_utf16().collect();
     let anchor = FormulaAnchor::new(at);
     let mut replacements: Vec<(TextSpan, String)> = Vec::new();
     for site in bind_references(&tree, from, anchor, catalog) {
-        let Ok(operand) = &site.binding else {
-            continue;
+        let operand = match &site.binding {
+            Ok(operand) => operand,
+            Err(_) if defined_name => return None,
+            Err(_) => continue,
         };
         if matches!(operand.shape, ReferenceShape::Deleted) {
             continue;
@@ -1129,9 +1181,20 @@ pub fn convert_notation(
         {
             continue;
         }
+        // Binding orders each axis independently to share evaluation plans. A
+        // notation change should keep the endpoints and their axes as written.
+        let shape = match operand.shape {
+            ReferenceShape::Area { .. } | ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
+                spelled_range(selector, at, from).unwrap_or(operand.shape)
+            }
+            shape => shape,
+        };
+        let shape = reference_type.map_or(shape, |reference_type| {
+            change_reference_type(shape, at, reference_type).unwrap_or(ReferenceShape::Deleted)
+        });
         let body = match to {
-            ReferenceNotation::R1C1 => r1c1_text(operand.shape),
-            ReferenceNotation::A1 => a1_text(operand.shape, at),
+            ReferenceNotation::R1C1 => r1c1_text(shape),
+            ReferenceNotation::A1 => a1_text(shape, at, defined_name),
         };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
@@ -1147,6 +1210,74 @@ pub fn convert_notation(
         .ok()?
         .strip_prefix('=')
         .map(str::to_owned)
+}
+
+fn change_reference_type(
+    shape: ReferenceShape,
+    at: CellKey,
+    reference_type: ReferenceType,
+) -> Option<ReferenceShape> {
+    use ReferenceType::{Absolute, AbsoluteColumn, AbsoluteRow, Relative};
+
+    let (row_absolute, column_absolute) = match reference_type {
+        Absolute => (true, true),
+        AbsoluteRow => (true, false),
+        AbsoluteColumn => (false, true),
+        Relative => (false, false),
+    };
+    let axis = |position: u32, anchor: u32, absolute: bool| {
+        if absolute {
+            AxisRef::Absolute(position)
+        } else {
+            AxisRef::Relative(position as i32 - anchor as i32)
+        }
+    };
+    let row = |r| Some(axis(super::row_at(r, at).ok()?, at.row(), row_absolute));
+    let column = |c| Some(axis(super::column_at(c, at).ok()?, at.column(), column_absolute));
+    let cell = |cell: super::CellRef| {
+        Some(super::CellRef {
+            row: row(cell.row)?,
+            column: column(cell.column)?,
+        })
+    };
+    Some(match shape {
+        ReferenceShape::Cell(one) => ReferenceShape::Cell(cell(one)?),
+        ReferenceShape::Area { first, last } => ReferenceShape::Area {
+            first: cell(first)?,
+            last: cell(last)?,
+        },
+        ReferenceShape::Rows { first, last } => ReferenceShape::Rows {
+            first: row(first)?,
+            last: row(last)?,
+        },
+        ReferenceShape::Columns { first, last } => ReferenceShape::Columns {
+            first: column(first)?,
+            last: column(last)?,
+        },
+        ReferenceShape::Deleted => ReferenceShape::Deleted,
+    })
+}
+
+/// A bound range's endpoints in their original order, before binding canonicalizes its axes.
+fn spelled_range(text: &str, at: CellKey, from: ReferenceNotation) -> Option<ReferenceShape> {
+    use notation::Spelled;
+
+    let [first, last] = split_range(text)[..] else {
+        return None;
+    };
+    let spell = |end: &str| {
+        let end = split_end(end.trim()).0;
+        match from {
+            ReferenceNotation::A1 => notation::a1(end, at.row(), at.column()),
+            ReferenceNotation::R1C1 => notation::r1c1(end),
+        }
+    };
+    match (spell(first)?, spell(last)?) {
+        (Spelled::Cell(first), Spelled::Cell(last)) => Some(ReferenceShape::Area { first, last }),
+        (Spelled::Row(first), Spelled::Row(last)) => Some(ReferenceShape::Rows { first, last }),
+        (Spelled::Column(first), Spelled::Column(last)) => Some(ReferenceShape::Columns { first, last }),
+        _ => None,
+    }
 }
 
 /// One axis in R1C1: `R3`, `R`, `R[-2]` (with `letter` R or C).
@@ -1182,9 +1313,10 @@ fn r1c1_text(shape: ReferenceShape) -> String {
 }
 
 /// One A1 row (`3`, `$3`) or column (`B`, `$B`) at `anchor`; `None` off the grid.
-fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool) -> Option<String> {
+fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool, defined_name: bool) -> Option<String> {
     let (dollar, index) = match axis {
         AxisRef::Absolute(index) => ("$", i64::from(index)),
+        AxisRef::Relative(_) if defined_name => ("", i64::from(super::wrap(axis, anchor, max))),
         AxisRef::Relative(offset) => ("", i64::from(anchor) + i64::from(offset)),
     };
     let index = u32::try_from(index)
@@ -1197,9 +1329,9 @@ fn a1_axis(axis: AxisRef, anchor: u32, max: u32, column: bool) -> Option<String>
     })
 }
 
-fn a1_text(shape: ReferenceShape, at: CellKey) -> String {
-    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false);
-    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true);
+fn a1_text(shape: ReferenceShape, at: CellKey, defined_name: bool) -> String {
+    let row = |axis| a1_axis(axis, at.row(), MAX_ROWS, false, defined_name);
+    let column = |axis| a1_axis(axis, at.column(), MAX_COLUMNS, true, defined_name);
     let cell = |cell: super::CellRef| Some(format!("{}{}", column(cell.column)?, row(cell.row)?));
     let text = match shape {
         ReferenceShape::Cell(one) => cell(one),
@@ -2095,6 +2227,21 @@ mod tests {
             transform_formula(text, at, &edit, &catalog).as_deref(),
             Some("A2(2)+Module1.A1(2)+LOG10(100)")
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn notation_conversion_preserves_written_range_endpoints() {
+        use ReferenceNotation::{A1, R1C1};
+        let (catalog, sheet, _) = fixture();
+        let at = CellKey::new(sheet, 1, 1).unwrap();
+        for (a1, r1c1) in [
+            ("$B3:D$4", "R[2]C2:R4C[3]"),
+            ("SUM(3:$7)+SUM($B:D)", "SUM(R[2]:R7)+SUM(C2:C[3])"),
+        ] {
+            assert_eq!(convert_notation(a1, at, A1, R1C1, &catalog).as_deref(), Some(r1c1));
+            assert_eq!(convert_notation(r1c1, at, R1C1, A1, &catalog).as_deref(), Some(a1));
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

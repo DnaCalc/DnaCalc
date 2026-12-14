@@ -104,7 +104,8 @@ fn observe(parent: HWND, ready: &Cell<bool>, sync_parent: &impl Fn()) -> Paint {
         }
         sync_parent();
         if ready.get() {
-            if !on_input_desktop() {
+            // A hidden window (a COM-started program, dc-4ov5z) shows no pixels to compare.
+            if !on_input_desktop() || unsafe { IsWindowVisible(parent) } == 0 {
                 return Paint::Unobservable;
             }
             match screen_paint(parent) {

@@ -33,7 +33,7 @@ pub struct DrawnControl {
     pub macro_name: Option<String>,
 }
 
-/// What a click on a control's part asks: the text to write to its linked cell, or a button's macro to run.
+/// What a click asks: write to a linked cell or use the drawing's assigned action.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ControlAction {
     Write(Key, String),
@@ -131,11 +131,14 @@ pub fn control_markup(c: &DrawnControl, w: f64, h: f64, zoom: f64) -> String {
 
 /// What a click on the part `act` (with `index` for a list's item) of `c` does, as Excel's control does it: a check box
 /// writes TRUE or FALSE, a radio button its place in its group, a list its item's place (from 1), a scroll bar or
-/// spinner its value moved by its increment (a scroll bar's track by its page), within its limits; a button runs its
-/// macro. `None` when the click writes nothing (no linked cell, a frame or a label).
+/// spinner its value moved by its increment (a scroll bar's track by its page), within its limits. A button or a
+/// checkbox with an assigned macro uses the drawing click command. `None` when the click does nothing.
 pub fn control_action(c: &DrawnControl, act: &str, index: Option<usize>) -> Option<ControlAction> {
     if act == "run" {
         return c.macro_name.clone().map(ControlAction::RunMacro);
+    }
+    if c.kind == "CheckBox" && act == "toggle" && let Some(assignment) = &c.macro_name {
+        return Some(ControlAction::RunMacro(assignment.clone()));
     }
     let link = c.link?;
     let text = match (c.kind.as_str(), act) {
@@ -201,6 +204,8 @@ mod tests {
         let mut unlinked = control("CheckBox");
         unlinked.link = None;
         assert_eq!(control_action(&unlinked, "toggle", None), None);
+        unlinked.macro_name = Some("[0]!Run".into());
+        assert_eq!(control_action(&unlinked, "toggle", None), Some(ControlAction::RunMacro("[0]!Run".into())));
         let mut button = control("Button");
         button.macro_name = Some("[0]!Run".into());
         assert_eq!(control_action(&button, "run", None), Some(ControlAction::RunMacro("[0]!Run".into())));

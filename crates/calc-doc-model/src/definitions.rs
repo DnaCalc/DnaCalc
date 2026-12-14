@@ -924,6 +924,18 @@ impl Definitions {
         self.external_books.get(index)?.as_ref()
     }
 
+    pub(crate) fn retarget_external_book(&mut self, number: u32, target: String) {
+        let book = self.external_books[number as usize - 1].as_mut().expect("validated external book");
+        book.file_name = target.rsplit(['/', '\\']).next().map(str::to_owned);
+        if book.absolute_target.is_some() {
+            book.absolute_target = Some(target.clone());
+        }
+        book.target = Some(target);
+        for sheet in &mut book.sheets {
+            sheet.cached = false;
+        }
+    }
+
     /// The number of the book whose link targets the file named `file_name` (`[2]` for the
     /// second link), matched without regard to case; the first such link when several do.
     pub fn external_book_named(&self, file_name: &str) -> Option<u32> {

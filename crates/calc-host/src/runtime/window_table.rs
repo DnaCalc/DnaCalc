@@ -28,6 +28,8 @@ pub(crate) struct WindowRecord {
     /// The window-level display flags (`DisplayHorizontalScrollBar`, `DisplayVerticalScrollBar`,
     /// `DisplayWorkbookTabs`), which belong to the window and not to the sheet shown in it.
     pub flags: Vec<(&'static str, bool)>,
+    /// The cells reported by the currently rendered unsplit worksheet view.
+    pub visible_range: Option<calc_value::GridArea>,
 }
 
 #[derive(Default)]

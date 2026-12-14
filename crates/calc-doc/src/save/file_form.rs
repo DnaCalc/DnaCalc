@@ -68,6 +68,10 @@ pub const MAX_DEPTH: usize = 512;
 struct Shape {
     /// The expression may hold more than one value.
     multi: bool,
+    /// Cells of a grouping result can hold arrays that INDEX can expose.
+    group_cells: bool,
+    /// It is an array constant.
+    constant_array: bool,
 }
 
 struct Walk<'n, 'd> {
@@ -78,9 +82,8 @@ struct Walk<'n, 'd> {
     /// Edits of the `=`-prefixed source, as (start, end, replacement) in UTF-16 code units.
     edits: Vec<(usize, usize, String)>,
     dynamic: bool,
-    /// The LET and LAMBDA parameters in scope, innermost last: upper-case name and whether its
-    /// value may hold more than one value.
-    scopes: Vec<BTreeMap<String, bool>>,
+    /// The LET and LAMBDA parameters in scope, innermost last, with the shape of each value.
+    scopes: Vec<BTreeMap<String, Shape>>,
 }
 
 /// Whether `text` is a single-cell A1 reference (`B3`, `$B$3`).
@@ -140,7 +143,7 @@ fn arguments(list: &SyntaxNode) -> Vec<&SyntaxNode> {
 }
 
 impl Walk<'_, '_> {
-    fn parameter(&self, name: &str) -> Option<bool> {
+    fn parameter(&self, name: &str) -> Option<Shape> {
         let upper = name.to_uppercase();
         self.scopes
             .iter()
@@ -222,7 +225,7 @@ impl Walk<'_, '_> {
         if depth > MAX_DEPTH {
             return Err(FileFormError::TooDeep);
         }
-        let multi = |multi| Ok(Shape { multi });
+        let multi = |multi| Ok(Shape { multi, ..Shape::default() });
         match node.kind() {
             SyntaxKind::NumberLiteralExpr
             | SyntaxKind::StringLiteralExpr
@@ -233,7 +236,7 @@ impl Walk<'_, '_> {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                multi(true)
+                Ok(Shape { multi: true, constant_array: true, ..Shape::default() })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
                 let tokens = node.tokens();
@@ -250,7 +253,7 @@ impl Walk<'_, '_> {
                     && let Some(parameter) = self.parameter(token.text())
                 {
                     self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
-                    return multi(parameter);
+                    return Ok(parameter);
                 }
                 if token.kind() == TokenKind::Identifier
                     && tokens.len() == 1
@@ -343,7 +346,7 @@ impl Walk<'_, '_> {
                         if shape.multi {
                             self.dynamic = true;
                         }
-                        Ok(shape)
+                        multi(shape.multi)
                     }
                     (_, None) => multi(false),
                 }
@@ -374,7 +377,7 @@ impl Walk<'_, '_> {
                         if shape.multi {
                             self.dynamic = true;
                         }
-                        Ok(shape)
+                        multi(shape.multi)
                     }
                 }
             }
@@ -442,7 +445,7 @@ impl Walk<'_, '_> {
 
     fn call(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
         let Some(name) = first_token(node) else {
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, ..Shape::default() });
         };
         let list = node
             .child_nodes()
@@ -457,7 +460,7 @@ impl Walk<'_, '_> {
                 self.walk(argument, depth + 1)?;
             }
             self.dynamic = true;
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, ..Shape::default() });
         }
         let prefixed = has_prefix(text);
         let plain = if prefixed {
@@ -504,7 +507,7 @@ impl Walk<'_, '_> {
         let Some(entry) = entry else {
             // A function Excel does not know may return an array (measured: an unknown
             // function's call alone is stored as a dynamic array).
-            return Ok(Shape { multi: true });
+            return Ok(Shape { multi: true, ..Shape::default() });
         };
         let count = arguments.len();
         let base = if entry.bases.is_empty() {
@@ -515,6 +518,14 @@ impl Walk<'_, '_> {
         };
         let mut multi = base;
         let rule = calc_catalogue::file_shape_rule(&upper);
+        let grouped_index = rule == FileShapeRule::IndexNumbers
+            && shapes.first().is_some_and(|shape| shape.group_cells);
+        // A selected group cell can expose an array even with scalar row and column selectors.
+        // Keep array evaluation inside scalar consumers such as SUM too (dc-h9u.2).
+        if grouped_index {
+            multi = true;
+            self.dynamic = true;
+        }
         let literal_index = rule == FileShapeRule::IndexNumbers
             && arguments.len() >= 2
             && arguments.iter().skip(1).take(2).all(|argument| {
@@ -528,6 +539,7 @@ impl Walk<'_, '_> {
         let lookup_range = rule == FileShapeRule::LookupRange
             && shapes.get(1).is_some_and(|shape| shape.multi);
         let takes_ranges = rule == FileShapeRule::TakesRanges;
+        let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
             if !shape.multi
                 || takes_ranges
@@ -537,7 +549,26 @@ impl Walk<'_, '_> {
             {
                 continue;
             }
-            if entry.positions[position.min(entry.positions.len() - 1)] {
+            let lifts_range = declaration.map_or(
+                entry.positions[position.min(entry.positions.len() - 1)],
+                |declaration| calc_catalogue::file_form_lifts_range(declaration, entry, position),
+            );
+            // A value parameter whose range is not stored as a dynamic array still lifts over an
+            // array constant (Excel 16.0.20625: EOMONTH({40000;41000},0) spills 40025|41029).
+            let lifts_constant = shape.constant_array
+                && declaration.is_some_and(|declaration| {
+                    calc_catalogue::lifts_only_array_constants(declaration, position)
+                });
+            // AGGREGATE runs once for each element of an array constant given as ref2 or later
+            // (the catalogue's lift_references_after_ref1), where a legacy formula passes the
+            // array whole: Excel 16.0.20625 (cell-context reference-arrays) spills
+            // AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as 6|5.
+            let lifts_after_ref1 = shape.constant_array
+                && declaration.is_some_and(|declaration| {
+                    let from = usize::from(declaration.traits().lift_references_from);
+                    from > 0 && position >= from
+                });
+            if lifts_range || lifts_constant || lifts_after_ref1 {
                 // A range where the function takes one value: evaluated elementwise, which a
                 // legacy formula would intersect instead.
                 self.dynamic = true;
@@ -552,7 +583,9 @@ impl Walk<'_, '_> {
         {
             multi = true;
         }
-        Ok(Shape { multi })
+        let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
+            || (grouped_index && !(literal_index && arguments.len() >= 3));
+        Ok(Shape { multi, group_cells, constant_array: false })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets
@@ -582,7 +615,7 @@ impl Walk<'_, '_> {
                         self.scopes
                             .last_mut()
                             .expect("a scope")
-                            .insert(inner.to_uppercase(), false);
+                            .insert(inner.to_uppercase(), Shape::default());
                     }
                     Some(token)
                         if token.kind() == TokenKind::Identifier && !has_prefix(token.text()) =>
@@ -593,12 +626,12 @@ impl Walk<'_, '_> {
                                 Some(value) => {
                                     let shape = self.walk(value, depth + 1)?;
                                     index += 1;
-                                    shape.multi
+                                    shape
                                 }
-                                None => false,
+                                None => Shape::default(),
                             }
                         } else {
-                            false
+                            Shape::default()
                         };
                         self.scopes
                             .last_mut()
@@ -615,12 +648,12 @@ impl Walk<'_, '_> {
                                 Some(value) => {
                                     let shape = self.walk(value, depth + 1)?;
                                     index += 1;
-                                    shape.multi
+                                    shape
                                 }
-                                None => false,
+                                None => Shape::default(),
                             }
                         } else {
-                            false
+                            Shape::default()
                         };
                         self.scopes
                             .last_mut()
@@ -639,7 +672,7 @@ impl Walk<'_, '_> {
         self.scopes.pop();
         if form == BindingForm::Lambda {
             // A LAMBDA's value is a function, which only a call (an InvokeExpr) applies.
-            return Ok(Shape { multi: false });
+            return Ok(Shape::default());
         }
         Ok(shape)
     }

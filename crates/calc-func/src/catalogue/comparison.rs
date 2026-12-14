@@ -237,6 +237,10 @@ pub(super) fn order(site: &Site<'_>, arguments: &[CalcValue], want: Want) -> Ste
     let mut operands = [Operand::Blank; 2];
     for (index, argument) in arguments.iter().enumerate() {
         operands[index] = match argument.core_ref() {
+            // A function value is #VALUE! (dc-effu3: RATE=RATE).
+            _ if argument.callable_value().is_some() => {
+                return Err(Exit::Error(crate::value::WorksheetErrorCode::Value));
+            }
             CoreRef::Number(n) if argument.is_excel_overflow() => Operand::Overflow(n),
             CoreRef::Number(n) if n.is_subnormal() => Operand::Number(n),
             CoreRef::Number(n) => Operand::Number(site.argument(index, coerce::operand(n))?),

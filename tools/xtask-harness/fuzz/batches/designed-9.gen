@@ -1,0 +1,82 @@
+gen 1
+# Designed batches, ninth set (lane fzb1, dc-gp8ef, 2026-12-11): where a result falls below DBL_MIN.
+# dc-j9k.74: F.TEST and FTEST publish a subnormal two-tailed probability as 0; dc-rdyv3: AVERAGE and
+# AVERAGEA publish a subnormal mean as +0, and our kernels refuse a subnormal result as not
+# modelled. These batches cross the subnormal range in every tail function and in the aggregates
+# of tiny normal numbers, so Excel's answer is measured for each sibling.
+
+batch lesson/tail-subnormal-normal
+  claim  exhaustive: z -40.00..-36.00 step 0.01, both modes (the lower tail and the density cross DBL_MIN near -37.5 and -38.5)
+  call   NORM.S.DIST(z, c)
+  call   NORM.DIST(z, 0, 1, c)
+  z    = dec -40.00..-36.00 step 0.01
+  c    = list TRUE FALSE
+  space  z * c
+
+batch lesson/tail-subnormal-normal-legacy
+  claim  exhaustive: z -40.00..-36.00 step 0.01 for the legacy and density names
+  call   NORMSDIST(z)
+  call   PHI(z)
+  z    = dec -40.00..-36.00 step 0.01
+  space  z
+
+batch lesson/tail-subnormal-erfc
+  claim  exhaustive: x 26.000..27.500 step 0.005 (ERFC crosses DBL_MIN near 26.55 and leaves the subnormals near 27.2)
+  call   ERFC(x)
+  call   ERFC.PRECISE(x)
+  x    = dec 26.000..27.500 step 0.005
+  space  x
+
+batch lesson/tail-subnormal-t
+  claim  exhaustive: x = 10^k, 2*10^k, 5*10^k for k 1..307, df 1, 2, 3, 5, 10, 30 (the right tail falls like x^-df)
+  call   T.DIST.RT(x, df)
+  call   T.DIST.2T(x, df)
+  call   TDIST(x, df, 1)
+  x    = pow10 1..307 x 1 2 5
+  df   = list 1 2 3 5 10 30
+  space  x * df
+
+batch lesson/tail-subnormal-t-left
+  claim  exhaustive: the left tail at -x for the same x and df
+  call   T.DIST(nx, df, TRUE)
+  x    = pow10 1..307 x 1 2 5
+  nx   = -x
+  df   = list 1 2 3 5 10 30
+  space  x * df
+
+batch lesson/tail-subnormal-chisq
+  claim  exhaustive: x 1350..1600 by 1, df 1, 2, 3, 5, 10, 50, 100 (the right tail crosses DBL_MIN near x = 1420 to 1500)
+  call   CHISQ.DIST.RT(x, df)
+  call   CHIDIST(x, df)
+  x    = ints 1350..1600
+  df   = list 1 2 3 5 10 50 100
+  space  x * df
+
+batch lesson/tail-subnormal-f
+  claim  exhaustive: x = 10^k and 3*10^k for k 1..307, numerator df 1, 2, 5, 10, denominator df 1, 2, 5, 10, 50
+  call   F.DIST.RT(x, d1, d2)
+  call   FDIST(x, d1, d2)
+  x    = pow10 1..307 x 1 3
+  d1   = list 1 2 5 10
+  d2   = list 1 2 5 10 50
+  space  x * d1 * d2
+
+batch lesson/subnormal-aggregates
+  claim  exhaustive: every pair of 0, DBL_MIN, 1.5, 2 and 3 times DBL_MIN, 1e-307, 1e-160, 1e-155, both signs (sums, means, products and squares that fall below DBL_MIN)
+  call   SUM(a, b)
+  call   AVERAGE(a, b)
+  call   AVERAGEA(a, b)
+  call   MEDIAN(a, b)
+  call   AVEDEV(a, b)
+  call   PRODUCT(a, b)
+  call   SUMSQ(a, b)
+  call   DEVSQ(a, b)
+  call   STDEV.P(a, b)
+  call   VAR.P(a, b)
+  call   STDEV.S(a, b)
+  call   VAR.S(a, b)
+  call   TRIMMEAN(a, b)
+  call   MOD(a, b)
+  a    = list 0 2.2250738585072014e-308 3.337610787760802e-308 4.450147717014403e-308 6.675221575521604e-308 1e-307 1e-160 1e-155 -2.2250738585072014e-308 -3.337610787760802e-308 -4.450147717014403e-308 -6.675221575521604e-308 -1e-307 -1e-160 -1e-155
+  b    = list 0 2.2250738585072014e-308 3.337610787760802e-308 4.450147717014403e-308 6.675221575521604e-308 1e-307 1e-160 1e-155 -2.2250738585072014e-308 -3.337610787760802e-308 -4.450147717014403e-308 -6.675221575521604e-308 -1e-307 -1e-160 -1e-155
+  space  a * b

@@ -35,16 +35,16 @@ pub(crate) fn read_external_books(
     let relationships = package.relationships_of(Some(workbook));
     ids.iter()
         .map(|id| {
-            let relationship = relationships?
-                .items()
-                .iter()
-                .find(|item| &item.id == id && item.kind == EXTERNAL_LINK)?;
-            if relationship.mode != TargetMode::Internal {
-                return None;
-            }
-            read_book(package, relationship.resolved.as_deref()?)
+            read_book(package, link_part(relationships?, id)?)
         })
         .collect()
+}
+
+pub(super) fn link_part<'a>(relationships: &'a crate::opc::Relationships, id: &str) -> Option<&'a str> {
+    let relationship = relationships.items().iter().find(|item| {
+        item.id == id && item.kind == EXTERNAL_LINK && item.mode == TargetMode::Internal
+    })?;
+    relationship.resolved.as_deref()
 }
 
 /// The file name a link's relationship target names: its last part after a `/` or `\`

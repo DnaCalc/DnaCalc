@@ -1,0 +1,44 @@
+gen 1
+# Designed batches, fifteenth set (lane fzb1, dc-gp8ef, 2026-12-12): the region of dc-htmie
+# (CEILING.MATH with number / significance far past 2^53 differs from Excel by 1 to 9 units in the
+# last place, 11 confirmed of 100,000 in the deep fuzzer) for every function that rounds a number
+# to a multiple of a significance: numbers of both signs from 2^40 to 2^1000, significances near
+# 2^53, near 1, typed, tiny and huge, and the three modes.
+
+batch lesson/huge-quotient-math
+  claim  sampled: numbers of both signs log-uniform in [2^40, 2^1000), twenty significances of both signs (near 2^53 and 2^29, 1 - 2^-53, 0.25, 0.5 - 2^-54, typed, 1e-300, 1e300), modes -1, 0, 1
+  call   CEILING.MATH(x, s, m)
+  call   FLOOR.MATH(x, s, m)
+  x0   = loguniform 2^40..2^1000
+  g    = list 1 -1
+  x    = g * x0
+  s    = list 9007199254740991 9007199254740989 4503599627370495.5 536870911.99999994 0.9999999999999999 0.25 0.49999999999999994 3 7 0.1 1e15 1e-10 1e-300 1e300 -9007199254740991 -0.49999999999999994 -3 -1e-10 2.5 1.0000000000000002
+  m    = list -1 0 1
+  space  sample 300000 of (x0, g, s, m) seed 1
+
+batch lesson/huge-quotient-two
+  claim  sampled: the same numbers and significances through the two-argument rounders
+  call   CEILING.PRECISE(x, s)
+  call   FLOOR.PRECISE(x, s)
+  call   ISO.CEILING(x, s)
+  call   CEILING(x, s)
+  call   FLOOR(x, s)
+  call   MROUND(x, s)
+  call   CEILING.MATH(x, s)
+  call   FLOOR.MATH(x, s)
+  x0   = loguniform 2^40..2^1000
+  g    = list 1 -1
+  x    = g * x0
+  s    = list 9007199254740991 9007199254740989 4503599627370495.5 536870911.99999994 0.9999999999999999 0.25 0.49999999999999994 3 7 0.1 1e15 1e-10 1e-300 1e300 -9007199254740991 -0.49999999999999994 -3 -1e-10 2.5 1.0000000000000002
+  space  sample 300000 of (x0, g, s) seed 1
+
+batch lesson/huge-quotient-typed
+  claim  exhaustive: typed numbers (1..9 times powers of ten 10^15..10^30, both signs) against the twenty significances, through CEILING.PRECISE, FLOOR.PRECISE and MROUND
+  call   CEILING.PRECISE(x, s)
+  call   FLOOR.PRECISE(x, s)
+  call   MROUND(x, s)
+  p    = pow10 15..30 x 1 2 3 4 5 6 7 8 9
+  g    = list 1 -1
+  x    = g * p
+  s    = list 9007199254740991 9007199254740989 4503599627370495.5 536870911.99999994 0.9999999999999999 0.25 0.49999999999999994 3 7 0.1 1e15 1e-10 1e-300 1e300 -9007199254740991 -0.49999999999999994 -3 -1e-10 2.5 1.0000000000000002
+  space  p * g * s

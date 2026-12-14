@@ -53,7 +53,13 @@ fn resolved(
     let Some(resolution) = services.reference_text() else {
         return Err(site.not_modelled(Some(0)));
     };
+    // Text that names a sheet ("Sheet1!A1", "'My data'!A1", the formula's own sheet too) gives a
+    // reference UNIQUE keeps apart from every other (dc-7nl19); a sheet name always ends in '!'.
+    let names_sheet = text.contains(&u16::from(b'!'));
     match resolution.resolve(&text, a1) {
+        TextReference::Area(area) if names_sheet => {
+            Ok(CalcValue::sheet_named_reference(ReferenceLike::area(area)))
+        }
         TextReference::Area(area) => Ok(CalcValue::reference(ReferenceLike::area(area))),
         TextReference::Invalid => Err(Exit::Error(WorksheetErrorCode::Ref)),
         TextReference::NotModelled => Err(site.not_modelled(Some(0))),
@@ -177,6 +183,24 @@ mod tests {
                 argument: Some(0)
             })
         );
+    }
+
+    /// Text naming a sheet, the formula's own included, gives the reference marked as read from
+    /// such text; the same area from text naming no sheet is unmarked (dc-7nl19).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn text_naming_a_sheet_marks_the_reference() {
+        let mut logged = Logged {
+            asked: Vec::new(),
+            answer: TextReference::Area(area()),
+        };
+        for named in ["Sheet1!B2", "'my data'!B2", "Sheet1!R2C3"] {
+            let value = call(vec![text(named)], Some(&mut logged)).expect("a reference");
+            assert!(value.is_sheet_named_reference(), "{named}");
+            assert_eq!(value.as_reference(), Some(&ReferenceLike::area(area())));
+        }
+        let value = call(vec![text("B2")], Some(&mut logged)).expect("a reference");
+        assert!(!value.is_sheet_named_reference());
     }
 
     /// Errors come before any resolution, ref_text's first; without a resolution the call is

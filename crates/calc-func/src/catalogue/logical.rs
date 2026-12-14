@@ -211,9 +211,11 @@ fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<O
 
 /// Refuses a callable at `index` as not modelled: its worksheet-visible core is #CALC!, but it is
 /// no worksheet error until it reaches a cell.
-fn not_callable(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<()> {
+/// A function or LAMBDA value read as a logical is #VALUE! (dc-effu3, Excel 16.0.20625.20174:
+/// AND(RATE) and NOT(RATE) are #VALUE!).
+fn not_callable(_site: &Site<'_>, _index: usize, value: &CalcValue) -> Step<()> {
     if value.callable_value().is_some() {
-        Err(site.not_modelled(Some(index)))
+        Err(Exit::Error(WorksheetErrorCode::Value))
     } else {
         Ok(())
     }

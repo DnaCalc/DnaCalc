@@ -83,7 +83,13 @@ impl WorkbookAutomation {
         handlers.on("Names", "Item", InvokeKind::Method, Self::names_item);
         handlers.on("Names", "_Default", InvokeKind::Method, Self::names_item);
         handlers.on("Name", "Name", InvokeKind::Get, Self::name_text);
+        handlers.on("Name", "Delete", InvokeKind::Method, Self::name_delete);
+        handlers.on("Name", "Visible", InvokeKind::Get, Self::name_visible);
+        handlers.on("Name", "Visible", InvokeKind::Put, Self::put_name_visible);
         handlers.on("Name", "RefersTo", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToLocal", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToR1C1", InvokeKind::Get, Self::name_formula);
+        handlers.on("Name", "RefersToR1C1Local", InvokeKind::Get, Self::name_formula);
         handlers.on("Name", "RefersToRange", InvokeKind::Get, Self::name_range);
         handlers.on(
             "Name",
@@ -672,8 +678,84 @@ impl WorkbookAutomation {
             Ok(AutoValue::text(&Self::name_display(meta, definition)))
         })
     }
-    fn name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+
+    fn name_delete(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.mutate_with_owner(target, call, "dc-hv1sx", |session, _| {
+            let ObjectKey::Name { id, .. } = target.key else {
+                return Err(geometry::type_mismatch());
+            };
+            let names = session.host().model().definitions().name_table();
+            let node = names.get(id).ok_or_else(|| AutoError::excel(1004, ""))?;
+            let definition = node.definition();
+            Ok(crate::SessionCommand::Command(crate::WorkbookCommand::Name(crate::NameEdit {
+                id: Some(id),
+                version: Some(node.binding_version()),
+                scope: definition.scope,
+                name: definition.name.clone(),
+                formula: None,
+            })))
+        })
+    }
+
+    fn name_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_name(target, call, |_, _, definition| {
+            Ok(AutoValue::Bool(!definition.hidden))
+        })
+    }
+
+    fn put_name_visible(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() != 1 {
+            return Err(geometry::bad_count());
+        }
+        let hidden = !geometry::boolean(call.arg(0))?;
+        self.mutate(target, call, |session, _| {
+            let ObjectKey::Name { id, .. } = target.key else {
+                return Err(geometry::type_mismatch());
+            };
+            let table = session.host().model().definitions().name_table();
+            let name = table.get(id).ok_or_else(|| AutoError::excel(1004, ""))?;
+            let mut snapshots = table.snapshot_keys(std::slice::from_ref(name.key()), false);
+            let record = snapshots[0].records.iter_mut()
+                .find(|record| record.origin == name.origin())
+                .ok_or(AutoError::Disconnected)?;
+            record.definition.hidden = hidden;
+            Ok(crate::SessionCommand::Edit {
+                edits: vec![crate::CellEdit::RestoreNames(snapshots)],
+            })
+        })
+    }
+
+    fn name_formula(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.with_name(target, call, |_, meta, definition| {
+            let member = call.member.name.as_str();
+            if member.ends_with("Local")
+                && !super::formula::local_formula_syntax_is_invariant(meta.formats.profile)
+            {
+                return Err(AutoError::not_modelled(
+                    format!("{} for this language or separators", call.label()),
+                    OWNER,
+                ));
+            }
+            if matches!(member, "RefersToR1C1" | "RefersToR1C1Local") {
+                use calc_fml::reference::ReferenceNotation::{A1, R1C1};
+
+                let sheet = match definition.scope {
+                    calc_doc_model::NameScope::Sheet(sheet) => Some(sheet),
+                    calc_doc_model::NameScope::Workbook => self.book_active(meta)
+                        .map(CellKey::sheet)
+                        .or_else(|| meta.model.sheets().first().map(|sheet| sheet.id())),
+                }
+                .ok_or_else(|| AutoError::not_modelled(format!("{} without a worksheet", call.label()), OWNER))?;
+                // Defined names in the document store offsets relative to A1,
+                // regardless of the active cell where the name is evaluated.
+                let origin = CellKey::new(sheet, 1, 1).expect("A1 is within the sheet");
+                let formula = calc_engine::convert_formula_notation(
+                    &meta.model, &definition.formula, origin, A1, R1C1,
+                )
+                .ok_or_else(|| AutoError::not_modelled(format!("{} formula syntax", call.label()), OWNER))?;
+                return Ok(AutoValue::text(&format!("={formula}")));
+            }
             Ok(AutoValue::text(&format!("={}", definition.formula)))
         })
     }

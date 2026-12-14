@@ -51,6 +51,7 @@ pub use compile::{
 };
 /// The spelling a named call resolves by in the catalogue; the editor assistance resolves by it too.
 pub(crate) use compile::{binding_call, file_unprefixed, without_prefix};
+pub(crate) use entry::MAX_ENTRY_NUMBER_DISPLAY_LEN;
 pub use entry::{
     EntryRejection, GrammarRule, Rejection, canonicalize_entry_numbers, check_entry,
     literal_forced_calls, saved_forced_calls,

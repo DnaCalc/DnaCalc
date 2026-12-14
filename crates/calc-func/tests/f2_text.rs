@@ -2327,8 +2327,10 @@ fn unicode_regex_singleton_ranges_use_the_measured_literal_equivalence() {
         assert_eq!(result.as_logical(), Some(true), "{input:?} / {pattern:?}");
     }
     // These are admission limits, not predictions of an Excel value.
-    for pattern in ["[\u{0001}-\u{FFFF}]", "[ω-α]", "[^ω-α]", "(a|b)"] {
-        refused(call("REGEXTEST", vec![t("a"), t(pattern), n(1.0)]));
+    refused(call("REGEXTEST", vec![t("a"), t("[\u{0001}-\u{FFFF}]"), n(1.0)]));
+    // A range out of order does not compile (Excel 16.0.20625.20174, dc-zmk.12).
+    for pattern in ["[ω-α]", "[^ω-α]"] {
+        error(call("REGEXTEST", vec![t("a"), t(pattern), n(1.0)]), Value);
     }
 }
 
@@ -2678,6 +2680,31 @@ fn usdollar_answers_as_dollar() {
     };
     text(call_in(&env, None, None, "USDOLLAR", vec![n(1.0)]), "R1.00");
     text(call_in(&env, None, None, "USDOLLAR", vec![n(-1234.567), n(1.0)]), "-R1 234.6");
+}
+
+/// dc-0ufsf, Excel 16.0.20625 en-ZA (deep fuzz seed 1, each row confirmed alone): from
+/// -2147483647 places down a negative number whose 15 digits are subnormal has no minus, as
+/// zero; one whose 15-digit magnitude is below 0.01 keeps it (dc-7ofm, Excel 20527).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dollar_huge_negative_places_of_a_subnormal_fifteen_digit_value() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::CurrentExcelHost)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (x, places) in [
+        (-2.225073858507203e-308, -9007199254740990.0),
+        (-2.2250738585072014e-308, -1.1517219314030583e+164),
+        (-2.2250738585072014e-308, -7.515336264876266e+109),
+        (-2.2250738585072014e-308, -9999999999.999998),
+    ] {
+        for name in ["USDOLLAR", "DOLLAR"] {
+            text(call_in(&env, None, None, name, vec![n(x), n(places)]), "R0");
+        }
+    }
+    text(call_in(&env, None, None, "DOLLAR", vec![n(-1e-300), n(-1e10)]), "-R0");
+    text(call_in(&env, None, None, "DOLLAR", vec![n(-0.4), n(-1e10)]), "R0");
 }
 
 /// Excel 16.0.20625 (Touchstone env 08b9a38a9bc7, a workbook of CompatibilityVersion 2; dc-u3mch): the

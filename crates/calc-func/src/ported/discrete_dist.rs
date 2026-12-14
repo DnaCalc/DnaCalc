@@ -36,8 +36,9 @@
 
 use crate::ported::excel_numeric::{
     excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
-    excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub, gammaln_excel,
+    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times,
+    excel_sqrt_staged, excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul,
+    excel_x87_sub, gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -177,8 +178,11 @@ pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
 /// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
 /// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
 /// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
-/// (`excel_log1p_times(a - 1, -y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
-/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact).
+/// (`(a - 1) log1p(-y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
+/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact). The reflected
+/// `log1p(-y)` is a stored binary64 logarithm then multiplied ([`excel_log1p`]), not the atanh
+/// series of `excel_log1p_times` that the `x <= 0.99` call keeps
+/// (dc-beta-density-reflected-log1p-8x8s8).
 pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
     beta_density_at_checked(x, y, a, b).ok()
 }
@@ -203,7 +207,7 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
         let (t1, log_y_term) = if x > 0.99 {
             (
-                excel_log1p_times(excel_x87_sub(a, 1.0), -y),
+                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log1p(-y)),
                 excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
             )
         } else {
@@ -375,7 +379,8 @@ fn binom_probability(value: f64, k: f64, n: f64) -> R {
 /// `EXPON.DIST(x, lambda, cumulative)`.
 pub fn expon_dist_kernel(x: f64, lambda: f64, cumulative: bool) -> R {
     use crate::ported::excel_numeric::excel_x87_mul;
-    if x < 0.0 || lambda <= 0.0 {
+    // A computed rate below 2^-1026 is zero to the test (Excel 16.0.20625.20174, dc-0nrwp).
+    if x < 0.0 || lambda <= 0.0 || crate::catalogue::excel_hi16_zero(lambda) {
         return Err(NUM);
     }
     let mut t = excel_x87_mul(lambda, x);
@@ -397,6 +402,9 @@ pub fn binom_dist_kernel(number_s: f64, trials: f64, p: f64, cumulative: bool) -
     if number_s < 0.0 || trials < 0.0 {
         return Err(NUM);
     }
+    // A computed probability below 2^-1026 is zero (Excel 16.0.20625.20174, dc-0nrwp: the masses
+    // and the cumulative are p = 0's; from 2^-1026 the kernel's, #NUM! where n p is subnormal).
+    let p = if crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     let (k, n) = (number_s.trunc(), trials.trunc());
     // R28: the adjacent count operands below/at signed32's positive sentinel
     // distinguish admission before PMF/CDF and p=0/1 shortcuts. Fractional
@@ -475,6 +483,10 @@ fn range_top_tail(n: f64, q: f64) -> R {
 /// `BINOM.DIST.RANGE(trials, probability_s, number_s, [number_s2])`.
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
+    // With one count a computed probability below 2^-1026 is zero (dc-0nrwp), as in BINOM.DIST;
+    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal and 1 at
+    // 2^-1026 - 2^-1074, as the kernel answers (Excel 16.0.20625.20174).
+    let p = if number_s2.is_none() && crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
     }
@@ -571,6 +583,11 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
 /// all 52 at zero only when BINOM.DIST(0, n, p, TRUE) > alpha.
 pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
     if trials < 0.0 {
+        return Err(NUM);
+    }
+    // A computed probability or criterion below 2^-1026 is zero to the open-interval tests,
+    // #NUM! (Excel 16.0.20625.20174, dc-0nrwp).
+    if crate::catalogue::excel_hi16_zero(p) || crate::catalogue::excel_hi16_zero(alpha) {
         return Err(NUM);
     }
     let n = trials.trunc();
@@ -928,6 +945,57 @@ mod tests {
         }
     }
 
+    /// Excel 16.0.20625 through Touchstone (lane cbn1, run 3 probes2/negbinom.json): the cumulative at
+    /// f = 144516, s = 133366 near p = 0.48 goes through basym, whose Stirling corrections Excel adds in
+    /// the register before subtracting the third; storing the first sum left four of thirteen
+    /// probabilities 1 ulp low (the recorded row is the second).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn negbinom_cumulative_basym_adds_the_stirling_corrections_in_the_register() {
+        for &(p, expected) in &[
+            (0x3fdeb86573fd5f33_u64, 0x3fe0ed65cb5c51fe_u64),
+            (0x3fdeb86573fd5f38, 0x3fe0ed65cb5c56a3),
+            (0x3fdeb86573fd5f39, 0x3fe0ed65cb5c56a3),
+            (0x3fdeb86573fd5f3e, 0x3fe0ed65cb5c5b47),
+        ] {
+            let got = negbinom_dist_kernel(144516.0, 133366.0, f64::from_bits(p), true).unwrap().to_bits();
+            assert_eq!(got, expected, "p = {p:#018x}");
+        }
+    }
+
+    /// Excel 16.0.20625.20174 through Touchstone (dc-j9k.821; smart fuzzer seed 20261212, cluster C01,
+    /// 2,464 rows of Excel #NUM! where we answered 0): the cumulative at shapes beside 2^52 with fewer
+    /// than 39 failures. The arm is bup then bgrat (`b0 = f + 1 < 40`, `b0 x0 > 0.7`, no swap while
+    /// `lambda >= 0`), and bup's shift-sum coefficients `(a + b + i) / (a + 1 + i)` overflow, so the
+    /// sum is NaN. Excel's #NUM! runs from the bpser edge `35 p = 0.7` to the swap at `lambda = 0`
+    /// whether the density is normal, subnormal or zero: the flushed zero still multiplies the sum,
+    /// and bgrat's `total < 2^-970` test lets the NaN through. With `f + 1 = 40` bfrac answers.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_j9k_821_overflowed_shift_sum_is_num_to_the_swap() {
+        let two52 = f64::from_bits(0x4330_0000_0000_0000);
+        let f34 = f64::from_bits(0x4041_0000_0000_0001);
+        for &(f, s, p, cumulative, expected) in &[
+            // The cluster's minimal and worst representatives.
+            (f34, f64::from_bits(0x4300_0000_0000_0000), 0x3fef_ffff_ffff_fc14_u64, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            // Edges in p: the bpser edge at 0.02 and the swap at 1 - 69.5 * 2^-53.
+            (f34, two52, 0x3f94_7ae1_47ae_147a, true, Ok(0.0)),
+            (f34, two52, 0x3f94_7ae1_47ae_147b, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_ffba, true, Err(NUM)),
+            (f34, two52, 0x3fef_ffff_ffff_ffbb, true, Ok(f64::from_bits(0x3fe0_5d09_e3c4_fb00))),
+            // Edge in s, both sides #NUM!; edge in f at 39 failures; the mass beside it.
+            (f34, f64::from_bits(0x4330_00ed_c64f_0e3b), 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (f34, f64::from_bits(0x4330_00ed_c64f_0e3c), 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (f64::from_bits(0x4043_7fff_ffff_ffff), two52, 0x3fef_ffff_ffff_f9e6, true, Err(NUM)),
+            (39.0, two52, 0x3fef_ffff_ffff_f9e6, true, Ok(f64::from_bits(0x0753_066e_350a_0cd7))),
+            (f34, two52, 0x3fef_ffff_ffff_f9e6, false, Ok(f64::from_bits(0x05f2_070b_f855_46c8))),
+        ] {
+            let got = negbinom_dist_kernel(f, s, f64::from_bits(p), cumulative);
+            assert_eq!(got, expected, "NEGBINOM.DIST({f}, {s:e}, {p:#018x}, {cumulative})");
+        }
+    }
+
     /// Excel 16.0.20625.20142 (dc-j9k.821, Touchstone frozen SHA-256 `9a260d425b30c3cb` and
     /// `401d1feb3af60c47`): `bfrac` does not skip the continued fraction when `bf == 0`. Modified
     /// Lentz checks `|del - 1| <= 10 * EPS` at `iter = 0` (`del_0 = st(st(b0 + 1e30) * st(1 / b0))`):
@@ -1084,6 +1152,33 @@ mod tests {
         for (x, a, b, excel) in rows {
             let density = beta_density(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, FALSE)");
+        }
+    }
+
+    /// Above `x = 0.99` with a shape below 1 the density's `(a - 1) ln(1 - x)` is the stored
+    /// binary64 `log1p(-y)` times `a - 1`, stored: Excel 16.0.20625 through Touchstone
+    /// (dc-beta-density-reflected-log1p-8x8s8, lane fxd1, 2026-12-12) on 2,484 random rows where
+    /// the forms of that term differ (x in 0.99 .. 1 - 1e-9, a or b below 1): this form 2,484, the
+    /// atanh series with stored quotient and sum 1,341, the quotient kept in the register 2,006.
+    /// The first two rows are crb2's recorded rows (a = 77449.5, both one ulp high before), the
+    /// other four fresh rows of that ask (before +2, -1, -1 and +5 ulp). The same form on the
+    /// `x <= 0.99` call loses 488 FDIST and 95 BETA.DIST bank rows.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_density_reflected_log1p_is_a_stored_logarithm() {
+        #[rustfmt::skip]
+        let rows: &[(u64, u64, u64, u64)] = &[
+            (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c95, 0x40d9c0ed092d8e30),
+            (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c96, 0x40d9c0ed092d8e33),
+            (0x3fefe4d33131b1c1, 0x3fc9a8166639b3c3, 0x3ff5d5f119d832ab, 0x3f9bf4c0033ffdc3),
+            (0x3fefd40f695935fe, 0x3feafedaddfa31e4, 0x3fb1c7d68a992ac0, 0x4021af5bcf94c575),
+            (0x3feffeb19d560fd9, 0x40b7c08bb61a19a4, 0x3fc9ccd862dfe3ea, 0x4080398bd9b9917b),
+            (0x3feff482afbc5283, 0x40b3401b0e3e3a43, 0x3fe8600cf304d476, 0x4004664f396c74bf),
+        ];
+        for &(x, a, b, excel) in rows {
+            let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
+            let density = beta_density(x, a, b).unwrap();
+            assert_eq!(density.to_bits(), excel, "BETA.DIST({x:e}, {a:e}, {b:e}, FALSE)");
         }
     }
 

@@ -11,7 +11,7 @@
 //! examples' A1 text; expected values are derived by hand from Excel's documented operators and
 //! functions and are not compared with Excel here (cfunc-m1.2's oracle capture is that evidence).
 //! Two expectations are the implementation's current answer, not Excel's value, and are labelled
-//! so: `=IF(A1>0,GAMMALN(EXP(-745)),0)` is refused by calc-func as not modelled, and a cell with no input stops the
+//! so: `=IF(A1>0,BESSELJ(EXP(-745),2),0)` is refused by calc-func as not modelled, and a cell with no input stops the
 //! calculation where Excel would read a blank.
 //!
 //! `onecalc_m1_1__dependency_gate` reads `cargo metadata` itself, for every triple the
@@ -22,7 +22,6 @@
 // Case names are fixed identities of the form `<bead>__<case>`.
 #![allow(non_snake_case)]
 
-use calc_fml::CompileError;
 use calc_fml::EvalFault;
 use calc_fml::reference::BindError;
 use calc_fml::syntax::{SyntaxDiagnosticKind, TextSpan};
@@ -1318,6 +1317,9 @@ fn regexextract_publishes_all_matches_and_capture_results() {
             CalcValue::error(WorksheetErrorCode::Value),
         ),
         ("=REGEXEXTRACT(\"a12b\",\"([0-9]+)\",2)", text("12")),
+        // Alternation and a counted group read (dc-zmk.12).
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)", text("12")),
+        ("=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)", text("12")),
         (
             "=REGEXEXTRACT(\"abc\",\"([0-9]+)\",2)",
             CalcValue::error(WorksheetErrorCode::NA),
@@ -1335,26 +1337,6 @@ fn regexextract_publishes_all_matches_and_capture_results() {
                 calculated.result, calculated.diagnostics
             ));
         }
-    }
-    for formula in [
-        "=REGEXEXTRACT(\"a12b\",\"([0-9]+|b)\",2)",
-        "=REGEXEXTRACT(\"a12b\",\"([0-9]+){1}\",2)",
-    ] {
-        session.set_formula(formula);
-        let calculated = session.calculate();
-        assert!(
-            calculated.result.is_none(),
-            "{formula}: {:?}",
-            calculated.result
-        );
-        assert!(
-            calculated.diagnostics.iter().any(|d| matches!(
-                d,
-                Diagnostic::Eval(EvalFault::Function(FunctionFault::NotImplemented { .. }))
-            )),
-            "{formula}: {:?}",
-            calculated.diagnostics
-        );
     }
     assert!(
         failures.is_empty(),
@@ -3432,22 +3414,20 @@ const EXAMPLES: &[Example] = &[
     Example {
         name: "a reference to a sheet the session does not have",
         inputs: ONE_CELL,
+        // A sheet the workbook does not hold is #REF!, as Excel reads it (dc-s2nf4).
         formula: "=Sheet9!A1+1",
-        result: "not calculated",
-        diagnostics: &[Line::Is(
-            "reference at 1..10 refused: there is no sheet named Sheet9",
-        )],
+        result: "error #REF!",
+        diagnostics: &[],
         reads: &[],
     },
     Example {
         name: "a call calc-func does not model (the implementation's answer)",
         inputs: ONE_CELL,
-        // GAMMALN still refuses a positive computed subnormal at its argument (dc-0nrwp; Excel
-        // gives -ln x there). LN, this example's call before, now calculates it (dc-vs2xl.5).
-        formula: "=IF(A1>0,GAMMALN(EXP(-745)),0)",
+        // BESSELJ still refuses a computed subnormal x (dc-0nrwp).
+        formula: "=IF(A1>0,BESSELJ(EXP(-745),2),0)",
         result: "not calculated",
         diagnostics: &[Line::Is(
-            "function fault in GAMMALN: Excel's result is not modelled for argument 1",
+            "function fault in BESSELJ: Excel's result is not modelled for argument 1",
         )],
         reads: &[READ_A1],
     },
@@ -3669,24 +3649,16 @@ fn controller_part() -> usize {
                 assert_eq!(syntax.span, TextSpan::new(4, 0));
                 assert_eq!(syntax.kind, SyntaxDiagnosticKind::Message);
             }
-            "=Sheet9!A1+1" => assert_eq!(
-                calculation.diagnostics,
-                [Diagnostic::Compile(CompileError::Reference {
-                    span: TextSpan::new(1, 9),
-                    error: BindError::UnknownSheet {
-                        name: "Sheet9".to_owned()
-                    },
-                })]
-            ),
-            "=IF(A1>0,GAMMALN(EXP(-745)),0)" => {
-                let ln = catalogue()
-                    .resolve_surface(Notation::Call, "GAMMALN")
-                    .expect("the catalogue holds GAMMALN");
+            "=Sheet9!A1+1" => assert_eq!(calculation.diagnostics, []),
+            "=IF(A1>0,BESSELJ(EXP(-745),2),0)" => {
+                let ceiling = catalogue()
+                    .resolve_surface(Notation::Call, "BESSELJ")
+                    .expect("the catalogue holds BESSELJ");
                 assert_eq!(
                     calculation.diagnostics,
                     [Diagnostic::Eval(EvalFault::Function(
                         FunctionFault::NotImplemented {
-                            id: ln.id(),
+                            id: ceiling.id(),
                             argument: Some(0),
                         }
                     ))]
@@ -4134,7 +4106,7 @@ mod browser {
 fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,GAMMALN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,BESSELJ(EXP(-745),2),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 
@@ -4144,7 +4116,7 @@ async fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     let shown = browser::surface_part().await;
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,GAMMALN(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,BESSELJ(EXP(-745),2),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 

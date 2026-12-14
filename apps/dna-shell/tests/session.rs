@@ -55,6 +55,115 @@ fn classic_type_ahead_preserves_entries_and_navigation_across_carrier_replies() 
     }
 }
 
+/// A carrier that holds packets in both directions: each step of a seeded schedule presses the next
+/// key, hands the host one request, lets the host calculate, or hands the page one packet. Between
+/// them every ordering a slow carrier can produce while a person types is tried.
+struct DelayedCarrier<'a> {
+    page: &'a Page,
+    to_page: VecDeque<Packet>,
+    seed: u64,
+}
+
+impl DelayedCarrier<'_> {
+    fn roll(&mut self, sides: u64) -> u64 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        self.seed % sides
+    }
+
+    /// One step of the schedule other than a key: `true` when something moved.
+    fn carry(&mut self) -> bool {
+        match self.roll(3) {
+            0 => {
+                let Some(packet) = self.page.sent.borrow_mut().pop_front() else { return false };
+                // The wire session answers a request with its reply, then the frames now ready.
+                let reply = self.page.port.handle(packet);
+                self.to_page.push_back(reply);
+                self.to_page.extend(self.page.port.next_packets().unwrap());
+                true
+            }
+            1 => {
+                let calculated = self.page.host.advance();
+                let ready = self.page.port.next_packets().unwrap();
+                let moved = calculated || !ready.is_empty();
+                self.to_page.extend(ready);
+                moved
+            }
+            _ => match self.to_page.pop_front() {
+                Some(packet) => {
+                    self.page.session.deliver(packet);
+                    true
+                }
+                None => false,
+            },
+        }
+    }
+
+    /// A key as the page receives it: the open cell editor takes it first and inserts what the
+    /// keymap leaves to it, as the browser's text field does; otherwise the worksheet takes it.
+    fn press(&mut self, key: &str) {
+        let input = KeyInput {
+            key: key.into(),
+            ctrl: false,
+            alt: false,
+            shift: false,
+            meta: false,
+            alt_graph: false,
+            composing: false,
+        };
+        let editor = self.page.session.edit().filter(|edit| edit.surface == dna_kit::EditSurface::Cell);
+        let Some(edit) = editor else {
+            assert!(self.page.session.key(&input, Focus::Stage), "the worksheet ignored {key}");
+            return;
+        };
+        let end = edit.text.encode_utf16().count();
+        if !self.page.session.key_from_editor(&input, None, (end, end), |_| {}) && key.chars().count() == 1 {
+            self.page.session.edit_text(format!("{}{key}", edit.text));
+        }
+    }
+
+    /// Carries everything still in flight.
+    fn drain(&mut self) {
+        while let Some(packet) = self.to_page.pop_front() {
+            self.page.session.deliver(packet);
+        }
+        self.page.settle();
+    }
+}
+
+/// Native-only: holds a real workbook carrier's packets at every point of a typed run.
+#[test]
+fn classic_typing_ahead_of_a_slow_carrier_loses_no_key_and_lands_each_entry_in_its_cell() {
+    // Windows, 2026-12-11: at 30 to 80 ms a key A12 showed "67" in Enter mode and refused with
+    // "The selection changed during this edit."; everything typed after it was lost.
+    let entries = ["12345", "678", "hello", "=A11*2"];
+    let keys: Vec<String> = entries.iter()
+        .flat_map(|entry| entry.chars().map(String::from).chain([String::from("Enter")]))
+        .collect();
+    for seed in 1..=400u64 {
+        let page = Page::open();
+        page.session.select_cell(page.at(11, 1));
+        page.settle();
+        let mut carrier = DelayedCarrier { page: &page, to_page: VecDeque::new(), seed: seed * 0x9e37_79b9 };
+        let mut next = keys.iter();
+        loop {
+            // About one key to two carrier steps: the host is slower than the typist.
+            if carrier.roll(3) == 0 {
+                let Some(key) = next.next() else { break };
+                carrier.press(key);
+            } else {
+                carrier.carry();
+            }
+        }
+        carrier.drain();
+        let shown: Vec<String> = (11..=14).map(|row| page.shown(page.at(row, 1))).collect();
+        assert_eq!(shown, ["12345", "678", "hello", "24690"], "seed {seed}: {}", page.session.notice());
+        assert_eq!(page.session.active(), Some(page.at(15, 1)), "seed {seed}");
+        assert!(page.session.edit().is_none(), "seed {seed}");
+    }
+}
+
 /// Native-only: links the workbook service to exercise the shell's command table.
 #[test]
 fn run_macro_is_available_in_the_workbook_command_table() {

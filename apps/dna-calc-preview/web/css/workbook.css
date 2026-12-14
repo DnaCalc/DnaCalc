@@ -43,7 +43,7 @@
 }
 .dna-workbook button { cursor: pointer; padding: 0 var(--dna-gap-2); }
 .dna-workbook button:hover { background: var(--dna-paper-2); }
-.dna-book-deck { position: relative; }
+.dna-book-deck { position: relative; flex-wrap: wrap; }
 .dna-book-key-tips {
     position: absolute;
     z-index: 2;
@@ -399,6 +399,11 @@
     padding-block: 0;
     line-height: min(calc(20px * var(--dna-worksheet-scale, 1) - 1px), calc(var(--dna-sheet-row, 20px) - 1px));
 }
+/* Match the Normal digit used to size columns, including on machines with fallback fonts. */
+.dna-sheet :is(td, .dna-autofit-sample) {
+    font-size: calc(2 * var(--dna-sheet-digit, 7px) * var(--dna-worksheet-scale, 1));
+    font-size-adjust: ch-width 0.5;
+}
 .dna-sheet .dna-autofit-sample { line-height: 19px; }
 .dna-sheet .dna-font-bold { font-weight: 700; }
 .dna-sheet .dna-font-italic { font-style: italic; }
@@ -614,7 +619,31 @@
     padding: 0 var(--dna-gap-1);
 }
 .dna-inline-editor textarea { resize: none; }
-.dna-sheet .dna-number { text-align: end; }
+.dna-sheet .dna-align-left {
+    text-align: left;
+    padding-left: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+}
+.dna-sheet .dna-align-right {
+    text-align: right;
+    padding-right: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+}
+.dna-sheet :is(.dna-align-center, .dna-align-across) { text-align: center; }
+.dna-sheet .dna-extend-across { overflow: visible; }
+.dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: hidden; }
+.dna-sheet .dna-align-fill { text-align: left; }
+.dna-sheet .dna-number { text-overflow: clip; }
+.dna-width-probe { position: absolute; width: max-content; visibility: hidden; }
+.dna-sheet .dna-fit-text { display: block; overflow: hidden; white-space: pre; }
+.dna-sheet .dna-align-justify { text-align: justify; }
+.dna-sheet .dna-align-distributed {
+    text-align: justify;
+    text-align-last: justify;
+    text-justify: inter-character;
+    padding-inline: calc(var(--dna-gap-1) + var(--dna-cell-indent, 0px));
+}
+.dna-sheet :is(.dna-valign-top, .dna-valign-justify) { vertical-align: top; }
+.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { vertical-align: middle; }
+.dna-sheet .dna-valign-bottom { vertical-align: bottom; }
 .dna-sheet .dna-error { color: var(--dna-red-ink); }
 .dna-sheet[data-provenance-tints="true"] [data-provenance="literal"] {
     box-shadow: inset 3px 0 var(--dna-ink-3);

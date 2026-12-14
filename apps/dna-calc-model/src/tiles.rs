@@ -1,11 +1,94 @@
 //! The frozen grid's cell and geometry atoms over the shared bounded tile records.
-use crate::projection::{Cell, Geometry, Key};
+use crate::projection::{Area, Cell, Geometry, Key};
+use serde::{Deserialize, Serialize};
 pub use calc_skin::tiles::{
     CELL_BYTES, MAX_PENDING_REQUESTS, MAX_PUBLICATION_BYTES, MAX_PUBLICATION_RECORDS,
     MAX_SUBSCRIPTIONS, MAX_TILE_BYTES, MAX_TILE_CELLS, MAX_TILE_RECORDS, TileBarrier, TileStamp,
 };
 
-pub type TileBatch = calc_skin::tiles::TileBatch<Cell, Geometry>;
+pub type TileBatch = calc_skin::tiles::TileBatch<Cell, GeometryFragment>;
+
+const GEOMETRY_BASE_BYTES: usize = 1024;
+const GEOMETRY_COVERAGE_BYTES: usize = 64;
+const GEOMETRY_AXIS_BYTES: usize = 128;
+const GEOMETRY_MERGE_BYTES: usize = 128;
+
+/// The sheet's geometry starts with its full snapshot header. Large lists can continue in
+/// later fragments in the same publication, before the first cells. The complete header
+/// retains the wire representation used when there is no continuation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum GeometryFragment {
+    Sheet(Geometry),
+    Continued { continuation: GeometryContinuation },
+}
+
+/// List entries that extend an earlier geometry header for the same sheet.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct GeometryContinuation {
+    rows: Vec<(u32, Option<f64>, bool)>,
+    columns: Vec<(u32, u32, Option<f64>, bool)>,
+    coverage: Vec<Area>,
+    merges: Vec<Area>,
+}
+
+impl GeometryContinuation {
+    pub(crate) fn retained_bytes(&self) -> usize {
+        geometry_list_bytes(self.rows.len(), self.columns.len(), self.coverage.len(), self.merges.len())
+    }
+
+    pub(crate) fn extend(&self, geometry: &mut Geometry) {
+        geometry.rows.extend(&self.rows);
+        geometry.columns.extend(&self.columns);
+        geometry.coverage.extend(&self.coverage);
+        geometry.merges.extend(&self.merges);
+    }
+}
+
+impl GeometryFragment {
+    pub fn retained_bytes(&self) -> usize {
+        match self {
+            Self::Sheet(geometry) => geometry_bytes(geometry),
+            Self::Continued { continuation } => GEOMETRY_BASE_BYTES.saturating_add(continuation.retained_bytes()),
+        }
+    }
+
+    /// Partition workbook-owned lists so each part fits in a fragment of the given payload budget.
+    pub fn split(mut geometry: Geometry, budget: usize) -> Result<Vec<Self>, &'static str> {
+        if geometry_bytes(&geometry) <= budget {
+            return Ok(vec![Self::Sheet(geometry)]);
+        }
+        let error = "Sheet geometry exceeds the tile fragment budget";
+        let payload = budget.checked_sub(GEOMETRY_BASE_BYTES)
+            .filter(|&bytes| bytes >= GEOMETRY_AXIS_BYTES)
+            .ok_or(error)?;
+        let mut rows = std::mem::take(&mut geometry.rows).into_iter();
+        let mut columns = std::mem::take(&mut geometry.columns).into_iter();
+        let mut coverage = std::mem::take(&mut geometry.coverage).into_iter();
+        let mut merges = std::mem::take(&mut geometry.merges).into_iter();
+        if geometry_bytes(&geometry) > budget {
+            return Err(error);
+        }
+        let mut parts = vec![Self::Sheet(geometry)];
+        while rows.len() + columns.len() + coverage.len() + merges.len() > 0 {
+            let mut left = payload;
+            let continuation = GeometryContinuation {
+                rows: take_geometry_entries(&mut rows, &mut left, GEOMETRY_AXIS_BYTES),
+                columns: take_geometry_entries(&mut columns, &mut left, GEOMETRY_AXIS_BYTES),
+                coverage: take_geometry_entries(&mut coverage, &mut left, GEOMETRY_COVERAGE_BYTES),
+                merges: take_geometry_entries(&mut merges, &mut left, GEOMETRY_MERGE_BYTES),
+            };
+            parts.push(Self::Continued { continuation });
+        }
+        Ok(parts)
+    }
+}
+
+fn take_geometry_entries<T>(entries: &mut std::vec::IntoIter<T>, left: &mut usize, bytes: usize) -> Vec<T> {
+    let count = entries.len().min(*left / bytes);
+    *left -= count * bytes;
+    entries.by_ref().take(count).collect()
+}
 
 impl calc_skin::tiles::TileCell for Cell {
     fn key(&self) -> Key {
@@ -21,9 +104,9 @@ impl calc_skin::tiles::TileCell for Cell {
     }
 }
 
-impl calc_skin::tiles::TileGeometry for Geometry {
+impl calc_skin::tiles::TileGeometry for GeometryFragment {
     fn retained_bytes(&self) -> usize {
-        geometry_bytes(self)
+        self.retained_bytes()
     }
 }
 
@@ -94,16 +177,16 @@ impl Cell {
             })
     }
 }
+fn geometry_list_bytes(rows: usize, columns: usize, coverage: usize, merges: usize) -> usize {
+    rows.saturating_add(columns)
+        .saturating_mul(GEOMETRY_AXIS_BYTES)
+        .saturating_add(coverage.saturating_mul(GEOMETRY_COVERAGE_BYTES))
+        .saturating_add(merges.saturating_mul(GEOMETRY_MERGE_BYTES))
+}
+
 pub fn geometry_bytes(g: &Geometry) -> usize {
-    1024usize
-        .saturating_add(g.coverage.len().saturating_mul(64))
-        .saturating_add(
-            g.rows
-                .len()
-                .saturating_add(g.columns.len())
-                .saturating_mul(128),
-        )
-        .saturating_add(g.merges.len().saturating_mul(128))
+    GEOMETRY_BASE_BYTES
+        .saturating_add(geometry_list_bytes(g.rows.len(), g.columns.len(), g.coverage.len(), g.merges.len()))
         .saturating_add(
             g.edit_refusal
                 .as_ref()

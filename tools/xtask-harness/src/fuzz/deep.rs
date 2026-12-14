@@ -34,7 +34,7 @@ use touchstone_client::{Client, Priority};
 
 const USAGE: &str = "cargo xtask fuzz deep --func <F> [--seed <N>] [--cases <N>] [--excel-seconds <S>] \
 [--skip <N>] [--wall-seconds <S>] [--out-dir <dir>] [--endpoint <path>] [--threads <N>] [--max-confirm <N>] \
-[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <family> | --sheet] [--dry]";
+[--max-request <N>] [--rev <REV>] [--recipe <file.gen> --batch <NAME> | --shapes <family> | --sheet] [--dry | --list]";
 
 /// Excel requests never carry more calls than this (the plan's measured bulk request).
 const MAX_REQUEST: usize = 62_500;
@@ -46,12 +46,22 @@ const TARGET_REQUEST_SECONDS: f64 = 4.0;
 const CONFIRM_RESERVE_SECONDS: f64 = 12.0;
 /// At most this many differences of one cause (cluster key) are asked again alone per visit.
 const CONFIRM_PER_CLUSTER: usize = 4;
+/// Refused cases of a visit asked of Excel alone, per fault and per visit (`ask_refused`).
+const REFUSED_ASKS_PER_FAULT: usize = 3;
+const REFUSED_ASKS_PER_VISIT: usize = 8;
+
+/// Our engine's refusals in a visit: per fault, the count and the first few cases, each with
+/// Excel's answer once `ask_refused` has asked it.
+type Refusals = BTreeMap<String, (usize, Vec<(FuzzCase, Option<String>)>)>;
 /// dc-4pn60: functions on which Excel's worker has hung until the deadline killed it (the old
 /// sweep: BETADIST 2,450 of 2,450 cases unread, GAMMA.DIST 91%, BETA.DIST 78%, ...). Measured on
 /// 2026-12-11 with single calls: BETADIST(0.5, a, 2) answers in 0.2 s for a up to 1e200 and did not
 /// answer in 120 s at a = 1e300; BETADIST(0.5, a, a) answers in 0.2 s up to a = 1e307. Our engine is
 /// fast on all of them, so our time cannot flag these rows. Until the region is mapped, rows of
 /// these functions with an argument of magnitude 1e250 or more are not sent, and are counted as held.
+/// GAMMA.DIST and GAMMADIST also have a mapped rule (`gamma_hang_risk`), but taking them out of
+/// this hold let a round-1 batch of seed 1212846 run past Excel's deadline (lane fxd1, 2026-12-12),
+/// so a second hang among their large arguments is still unmapped.
 const EXCEL_HANG_PRONE: &[&str] = &[
     "BETADIST",
     "BETA.DIST",
@@ -65,8 +75,88 @@ const EXCEL_HANG_PRONE: &[&str] = &[
     "MUNIT",
 ];
 const EXCEL_HANG_MAGNITUDE: f64 = 1e250;
+/// Loop counts Excel does not finish within the worker's deadline (lane fzb1, single calls with a
+/// 120 s wait on 2026-12-11, each killed as excel-deadline): PERMUT(1.44e9, 1.03e9), VDB with an end
+/// period of 1.16e23 and of 1e300, AMORDEGRC with a period of 5.18e10. PERMUT(1e5, 1e4) answered
+/// #NUM! in 0.2 s. Our engine hangs on the same rows (dc-067ka, dc-y4ahp, dc-otqww). Provisional
+/// bounds, far above any period or count a person types: an argument at the index at or past the
+/// bound is held. (function, argument index, bound)
+const EXCEL_LOOP_BOUNDS: &[(&str, usize, f64)] = &[
+    ("PERMUT", 1, 1e6),
+    ("PERMUTATIONA", 1, 1e6),
+    ("VDB", 2, 1e7),
+    ("VDB", 3, 1e7),
+    ("VDB", 4, 1e7),
+    ("AMORDEGRC", 4, 1e7),
+    // MUNIT(n) spills n x n cells: past 64 x 64 Touchstone cannot read the answer back, and Excel
+    // runs past the worker's deadline building it (MUNIT seed 1, 2026-12-12: a request
+    // quarantined after two deadlines). Such rows could never be compared.
+    ("MUNIT", 0, 65.0),
+];
 
-fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
+/// POISSON and POISSON.DIST cumulative with a negative mean (lane fzb1, 2026-12-12, Excel
+/// 16.0.20625): Excel sums the series without the mean check, quickly for small terms
+/// (POISSON.DIST(0.1, -0.125, TRUE) is 1.133 in 0.2 s) and past the worker's deadline for
+/// (230.0000000000001, -2^53, TRUE) and (1.9e302, -3.2e-9, TRUE); a negative x is #NUM! at once.
+/// Provisional bound: such a row with x past 1,000 or a mean below -1,000 is held.
+fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
+    if !matches!(function, "POISSON" | "POISSON.DIST") {
+        return false;
+    }
+    let number = |i: usize| {
+        args.get(i)
+            .and_then(super::rng::parse_hex_bits)
+            .map(f64::from_bits)
+    };
+    let cumulative = match args.get(2) {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => super::rng::parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        None => false,
+    };
+    match (number(0), number(1)) {
+        (Some(x), Some(mean)) => {
+            cumulative && mean < 0.0 && x >= 0.0 && (x > 1000.0 || mean < -1000.0)
+        }
+        _ => false,
+    }
+}
+
+/// GAMMA.DIST and GAMMADIST cumulative at a huge shape and a small x / beta (lane fxd1, 2026-12-12,
+/// Excel 16.0.20625.20174, single calls at bulk priority): the lower incomplete-gamma continued
+/// fraction stops only at a step of exactly 1, and once the shape absorbs x / beta and the step count
+/// each step is the shape times its stored reciprocal, which for some shapes is 1 - 2^-53. Excel then
+/// loops past the worker's deadline: GAMMA.DIST(1.25e-49, a, 0.00207, TRUE) at a = 1e175 and
+/// 7.86e186 (both a * st(1/a) = 1 - 2^-53), where a = 1e3 .. 1e160 answer at once (#NUM! from 1e20 to
+/// 1e120, 0 at 1e140 and 1e160, as ours). The fuzzer's seed 1212721 met this at row 1,119 of round 0.
+/// Provisional bound below the 1e250 cut: a cumulative row with shape at or above 1e130 and
+/// x / beta below 1.1 is held.
+fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
+    if !matches!(function, "GAMMA.DIST" | "GAMMADIST") {
+        return false;
+    }
+    let number = |i: usize| {
+        args.get(i)
+            .and_then(super::rng::parse_hex_bits)
+            .map(f64::from_bits)
+    };
+    let cumulative = match args.get(3) {
+        Some(Value::Bool(b)) => *b,
+        Some(v) => super::rng::parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        None => false,
+    };
+    match (number(0), number(1), number(2)) {
+        (Some(x), Some(shape), Some(scale)) => {
+            cumulative && shape >= 1e130 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
+        }
+        _ => false,
+    }
+}
+
+/// Whether Excel is known to hang on this call (dc-4pn60): such rows are held, not sent.
+pub(crate) fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
+    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) {
+        return true;
+    }
     fn big(value: &Value) -> bool {
         match value {
             Value::Array(items) => items.iter().any(big),
@@ -75,13 +165,23 @@ fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
                 .is_some_and(|bits| f64::from_bits(bits).abs() >= EXCEL_HANG_MAGNITUDE),
         }
     }
-    EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big)
+    let looped = EXCEL_LOOP_BOUNDS.iter().any(|&(name, index, bound)| {
+        name == function
+            && args
+                .get(index)
+                .and_then(super::rng::parse_hex_bits)
+                .is_some_and(|bits| f64::from_bits(bits).abs() >= bound)
+    });
+    looped || (EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big))
 }
 
 /// Our engine's time above which a case is asked alone (dc-4pn60).
 const SLOW_CASE_SECONDS: f64 = 0.05;
 /// At most this many such single requests per visit.
 const SLOW_CASES_PER_VISIT: usize = 16;
+/// Past the single asks, slow cases go in small requests only while every single ask answered
+/// within this many seconds (Excel is then not slow on them; ours is).
+const SLOW_LANE_ALONE_SECONDS: f64 = 2.0;
 /// Consecutive duplicate draws after which the generator counts as exhausted for this visit.
 const MAX_DUPLICATE_DRAWS: usize = 2_000;
 
@@ -93,6 +193,10 @@ fn deep_skip_reason(function: &str) -> Option<&'static str> {
         // ROWS, COLUMNS, AREAS and ISREF read only the shape or kind of their argument.
         "OFFSET" | "ISFORMULA" | "FORMULATEXT" | "PHONETIC" | "EUROCONVERT" | "ROW" | "COLUMN"
         | "SHEET" | "SHEETS" | "INDIRECT" => Some("needs-sheet"),
+        // The Euro Currency Tools add-in's function: the bulk workers run without add-ins (Excel
+        // answers #NAME?) and our catalogue has no entry (NotCatalogued), so nothing is compared
+        // (dc-4pn60 (3): listed as not covered, never counted as cases).
+        "_EUROTOOL.EUROCONVERT" => Some("add-in-not-loaded"),
         _ => None,
     }
 }
@@ -115,6 +219,9 @@ struct Options {
     recipe: Option<(PathBuf, String)>,
     /// Evaluate ours only, no Excel: print the time distribution and the slowest cases.
     dry: bool,
+    /// With `--dry`: print the drawn cases' arguments, one JSON line each, without evaluating
+    /// them (to find the case that hangs a visit).
+    list: bool,
     /// Designed range and array cases (`deep_shapes.rs`) instead of the domain generators.
     shapes: Option<String>,
     /// Sheet cases (`deep_sheets.rs`, dc-hxemv): probes over one laid-out sheet per visit.
@@ -139,6 +246,7 @@ impl Options {
             rev: "unknown".to_owned(),
             recipe: None,
             dry: false,
+            list: false,
             shapes: None,
             sheet: false,
         };
@@ -148,6 +256,11 @@ impl Options {
         while let Some(flag) = it.next() {
             if flag == "--dry" {
                 opts.dry = true;
+                continue;
+            }
+            if flag == "--list" {
+                opts.dry = true;
+                opts.list = true;
                 continue;
             }
             if flag == "--sheet" {
@@ -216,6 +329,10 @@ struct Counts {
     /// Cases our engine was slow on, asked alone, and those left unasked after the cap or a kill.
     slow_asked: usize,
     slow_unasked: usize,
+    /// Slow cases sent in small requests after the single asks (see `SLOW_LANE_ALONE_SECONDS`).
+    slow_laned: usize,
+    /// The longest single ask of a slow case, in seconds.
+    slow_alone_max: f64,
     slow_note: Option<String>,
     /// Cases generated and evaluated but not asked: shaped rows past their half of the budget.
     unasked: usize,
@@ -425,34 +542,141 @@ impl Source<'_> {
     }
 }
 
+/// Our engine's limit for one case (dc-4pn60: one slow case costs one case). A case past it is
+/// our refusal (`fault:Timeout`); the thread computing it is left behind, and the visit ends
+/// after the current request, since that thread keeps a core busy until the process exits.
+/// MUNIT, the slowest honest case measured in a debug build, takes about 30 s.
+const OURS_CASE_SECONDS: f64 = 60.0;
+
+/// The work list of [`evaluate_ours`], shared with its worker threads.
+struct OursWork {
+    function: String,
+    context: calc_verdict::WitnessInvocation,
+    args: Vec<Vec<Value>>,
+    state: std::sync::Mutex<OursState>,
+    done: std::sync::Condvar,
+}
+
+struct OursState {
+    next: usize,
+    finished: usize,
+    results: Vec<Option<(String, f64)>>,
+    /// Per worker: the case it is on and when it started it.
+    current: Vec<Option<(usize, Instant)>>,
+    abandoned: Vec<bool>,
+}
+
+fn ours_worker(work: std::sync::Arc<OursWork>, worker: usize) {
+    loop {
+        let index = {
+            let mut state = work
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.abandoned[worker] || state.next >= work.args.len() {
+                return;
+            }
+            let index = state.next;
+            state.next += 1;
+            state.current[worker] = Some((index, Instant::now()));
+            index
+        };
+        let started = Instant::now();
+        let prediction = crate::witness::calculate_with_context(
+            &work.function,
+            &work.args[index],
+            None,
+            Some(&work.context),
+            true,
+        );
+        let seconds = started.elapsed().as_secs_f64();
+        let mut state = work
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.abandoned[worker] {
+            return;
+        }
+        state.results[index] = Some((prediction, seconds));
+        state.current[worker] = None;
+        state.finished += 1;
+        if state.finished == work.args.len() {
+            work.done.notify_all();
+        }
+    }
+}
+
 /// Our answers for a chunk, on `threads` threads, through the witness route the fuzzer judges.
-/// Returns the seconds our engine took for each case.
+/// Returns the seconds our engine took for each case, and whether a case passed
+/// [`OURS_CASE_SECONDS`] (its prediction is then `fault:Timeout`).
 fn evaluate_ours(
     function: &str,
     cases: &mut [FuzzCase],
     context: &calc_verdict::WitnessInvocation,
     threads: usize,
-) -> Vec<f64> {
-    let per = cases.len().div_ceil(threads.max(1)).max(1);
-    let mut seconds = vec![0.0; cases.len()];
-    std::thread::scope(|scope| {
-        for (slice, times) in cases.chunks_mut(per).zip(seconds.chunks_mut(per)) {
-            scope.spawn(move || {
-                for (case, time) in slice.iter_mut().zip(times) {
-                    let started = Instant::now();
-                    case.prediction = crate::witness::calculate_with_context(
-                        function,
-                        &case.args,
-                        None,
-                        Some(context),
-                        true,
-                    );
-                    *time = started.elapsed().as_secs_f64();
-                }
-            });
-        }
+) -> (Vec<f64>, bool) {
+    use std::sync::{Arc, Condvar, Mutex, PoisonError};
+    if cases.is_empty() {
+        return (Vec::new(), false);
+    }
+    let threads = threads.max(1).min(cases.len());
+    let work = Arc::new(OursWork {
+        function: function.to_owned(),
+        context: context.clone(),
+        args: cases.iter().map(|case| case.args.clone()).collect(),
+        state: Mutex::new(OursState {
+            next: 0,
+            finished: 0,
+            results: vec![None; cases.len()],
+            current: vec![None; threads],
+            abandoned: vec![false; threads],
+        }),
+        done: Condvar::new(),
     });
-    seconds
+    for worker in 0..threads {
+        let work = Arc::clone(&work);
+        std::thread::spawn(move || ours_worker(work, worker));
+    }
+    let mut timed_out = false;
+    let mut state = work.state.lock().unwrap_or_else(PoisonError::into_inner);
+    while state.finished < cases.len() {
+        state = work
+            .done
+            .wait_timeout(state, std::time::Duration::from_millis(200))
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+        let mut replacements = Vec::new();
+        for worker in 0..state.current.len() {
+            let Some((index, started)) = state.current[worker] else {
+                continue;
+            };
+            let seconds = started.elapsed().as_secs_f64();
+            if state.abandoned[worker] || seconds < OURS_CASE_SECONDS {
+                continue;
+            }
+            state.abandoned[worker] = true;
+            state.current[worker] = None;
+            state.results[index] = Some(("fault:Timeout".to_owned(), seconds));
+            state.finished += 1;
+            timed_out = true;
+            replacements.push(state.current.len() + replacements.len());
+        }
+        for worker in replacements {
+            state.current.push(None);
+            state.abandoned.push(false);
+            let work = Arc::clone(&work);
+            std::thread::spawn(move || ours_worker(work, worker));
+        }
+    }
+    let results = std::mem::take(&mut state.results);
+    drop(state);
+    let mut seconds = Vec::with_capacity(cases.len());
+    for (case, result) in cases.iter_mut().zip(results) {
+        let (prediction, time) = result.unwrap_or_else(|| ("fault:WitnessWorker".to_owned(), 0.0));
+        case.prediction = prediction;
+        seconds.push(time);
+    }
+    (seconds, timed_out)
 }
 
 fn excel_builds(envs: &BTreeMap<String, Value>) -> String {
@@ -469,6 +693,21 @@ fn excel_builds(envs: &BTreeMap<String, Value>) -> String {
 
 fn one_line(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ")
+}
+
+/// The kind of one case argument, for grouping refusals by cause (`--dry`).
+fn arg_kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "blank",
+        Value::Bool(_) => "bool",
+        Value::String(_) if super::rng::parse_hex_bits(value).is_some() => "num",
+        Value::String(_) => "text",
+        Value::Array(_) => "array",
+        Value::Object(map) if map.contains_key("range") => "range",
+        Value::Object(map) if map.contains_key("error") => "error",
+        Value::Object(map) if map.contains_key("literal") => "literal",
+        _ => "other",
+    }
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
@@ -508,7 +747,7 @@ fn visit(opts: &Options) -> Result<(), String> {
     let mut counts = Counts::default();
     let mut envs: BTreeMap<String, Value> = BTreeMap::new();
     let mut differences: Vec<(FuzzCase, JudgedRow)> = Vec::new();
-    let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    let mut refusals: Refusals = BTreeMap::new();
     let (stop, confirmed_rows) = match prepare(opts) {
         Err(reason) => (reason, Vec::new()),
         Ok((_, client, cfg)) if opts.sheet => (
@@ -526,7 +765,7 @@ fn visit(opts: &Options) -> Result<(), String> {
                 &mut differences,
                 &mut refusals,
             );
-            if differences.is_empty() {
+            let confirmed = if differences.is_empty() {
                 (stop, Vec::new())
             } else {
                 match confirm(opts, &client, &cfg, &differences, &mut counts, &mut envs) {
@@ -536,9 +775,17 @@ fn visit(opts: &Options) -> Result<(), String> {
                         Vec::new(),
                     ),
                 }
+            };
+            // A visit stopped by Excel (a deadline kill or an error) asks it nothing more.
+            let excel_stopped =
+                confirmed.0.starts_with("deadline") || confirmed.0.starts_with("excel-error");
+            if !refusals.is_empty() && !excel_stopped {
+                ask_refused(opts, &client, &cfg, &mut refusals, &mut counts, &mut envs);
             }
+            confirmed
         }
     };
+    let refusals = refusal_examples(&refusals);
     write_visit(
         opts,
         &counts,
@@ -549,6 +796,70 @@ fn visit(opts: &Options) -> Result<(), String> {
         &stop,
         started,
     )
+}
+
+/// The visit file's refusal groups: per fault, the count and each kept case with our refusal and
+/// Excel's answer when it was asked (`excel` null otherwise).
+fn refusal_examples(refusals: &Refusals) -> BTreeMap<String, (usize, Vec<Value>)> {
+    refusals
+        .iter()
+        .map(|(fault, (count, cases))| {
+            let examples = cases
+                .iter()
+                .map(|(case, excel)| {
+                    json!({"args": case.args, "ours": case.prediction, "excel": excel})
+                })
+                .collect();
+            (fault.clone(), (*count, examples))
+        })
+        .collect()
+}
+
+/// Ask Excel, one call per request, the refused cases a visit kept (at most
+/// `REFUSED_ASKS_PER_FAULT` per fault and `REFUSED_ASKS_PER_VISIT` in all). A refusal stays our
+/// failure whatever Excel says; its answer goes in the visit file for the lane that fixes it
+/// (dc-4pn60: subnormal results, dc-rdyv3).
+fn ask_refused(
+    opts: &Options,
+    client: &Client,
+    cfg: &FuzzConfig,
+    refusals: &mut Refusals,
+    counts: &mut Counts,
+    envs: &mut BTreeMap<String, Value>,
+) {
+    let mut asked: Vec<(String, usize, FuzzCase)> = Vec::new();
+    for (fault, (_, cases)) in refusals.iter() {
+        for (index, (case, _)) in cases.iter().enumerate().take(REFUSED_ASKS_PER_FAULT) {
+            if asked.len() < REFUSED_ASKS_PER_VISIT {
+                let mut case = case.clone();
+                // Not a `fault:` prediction, so the oracle sends it; never judged as a match.
+                case.prediction = "refused-by-ours".to_owned();
+                asked.push((fault.clone(), index, case));
+            }
+        }
+    }
+    let cases: Vec<FuzzCase> = asked.iter().map(|(_, _, case)| case.clone()).collect();
+    let started = Instant::now();
+    let reply = ask_single_priority(
+        client,
+        &opts.function,
+        &cases,
+        1,
+        4,
+        Priority::Bulk,
+        Some(cfg),
+    );
+    counts.excel_seconds += started.elapsed().as_secs_f64();
+    counts.requests += cases.len();
+    let Ok(reply) = reply else {
+        return;
+    };
+    envs.extend(reply.envs);
+    for ((fault, index, _), judged) in asked.into_iter().zip(reply.rows) {
+        if let (Some(answer), Some((_, cases))) = (judged.excel_encoded, refusals.get_mut(&fault)) {
+            cases[index].1 = Some(answer);
+        }
+    }
 }
 
 type Prepared = (DomainSpec, Client, FuzzConfig);
@@ -649,16 +960,46 @@ fn dry(opts: &Options) -> Result<(), String> {
         decimal_separator: Some(".".to_owned()),
         thousands_separator: Some(" ".to_owned()),
         locale: Some("en-ZA".to_owned()),
+        // A live visit takes Excel's TODAY(); the dry pass takes today's UTC date.
+        capture_date: Some(utc_timestamp_now()[..10].to_owned()),
         ..super::steer::touchstone_bulk_context()
     };
     let mut source = Source::new(opts, &spec)?;
+    // The same draws a live visit with this `--skip` makes, discarded unevaluated.
+    if !matches!(source, Source::Recipe(_)) {
+        let mut skipped = 0usize;
+        while skipped < opts.skip {
+            let drawn = source
+                .draw(&opts.function, (opts.skip - skipped).min(MAX_REQUEST))?
+                .len();
+            if drawn == 0 {
+                break;
+            }
+            skipped += drawn;
+        }
+    }
     let mut times: Vec<(f64, Vec<Value>, String)> = Vec::new();
-    while times.len() < opts.cases {
-        let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(MAX_REQUEST))?;
+    // Each case past OURS_CASE_SECONDS leaves a busy thread behind: stop after a few.
+    let mut timeouts = 0usize;
+    while times.len() < opts.cases && timeouts < 4 {
+        let chunk = if opts.list { MAX_REQUEST } else { 2_000 };
+        let mut cases = source.draw(&opts.function, (opts.cases - times.len()).min(chunk))?;
         if cases.is_empty() {
             break;
         }
-        let seconds = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        if opts.list {
+            for (i, case) in cases.iter().enumerate() {
+                println!(
+                    "{}",
+                    json!({"index": opts.skip + times.len() + i, "args": case.args})
+                );
+            }
+            times.extend(cases.into_iter().map(|c| (0.0, c.args, c.prediction)));
+            continue;
+        }
+        let (seconds, timed_out) =
+            evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        timeouts += usize::from(timed_out);
         times.extend(
             seconds
                 .into_iter()
@@ -675,10 +1016,11 @@ fn dry(opts: &Options) -> Result<(), String> {
     };
     let refused = times.iter().filter(|t| t.2.starts_with("fault:")).count();
     println!(
-        "{} dry: {} cases, refused {}, ms max {:.2} p0.1% {:.2} p1% {:.2} p10% {:.3} median {:.4}, over 50 ms {}",
+        "{} dry: {} cases, refused {} (timeouts {}), ms max {:.2} p0.1% {:.2} p1% {:.2} p10% {:.3} median {:.4}, over 50 ms {}",
         opts.function,
         times.len(),
         refused,
+        times.iter().filter(|t| t.2 == "fault:Timeout").count(),
         at(0.0),
         at(0.001),
         at(0.01),
@@ -689,7 +1031,29 @@ fn dry(opts: &Options) -> Result<(), String> {
     for (t, args, ours) in times.iter().take(20) {
         println!(
             "{}",
-            json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours})
+            // An array answer (MUNIT, SEQUENCE) can run to gigabytes: print its start only.
+            json!({"ms": (t * 1e3 * 100.0).round() / 100.0, "args": args, "ours": ours.chars().take(200).collect::<String>()})
+        );
+    }
+    // dc-4pn60 (2): a refusal by our engine is our failure. Group them by fault and argument
+    // kinds, so each cause shows once with its count and a few examples.
+    let mut refusals: BTreeMap<String, (usize, Vec<Value>)> = BTreeMap::new();
+    for (_, args, ours) in times.iter().filter(|t| t.2.starts_with("fault:")) {
+        let kinds: Vec<&str> = args.iter().map(arg_kind).collect();
+        let entry = refusals
+            .entry(format!("{ours} [{}]", kinds.join(",")))
+            .or_default();
+        entry.0 += 1;
+        if entry.1.len() < 3 {
+            entry.1.push(Value::Array(args.clone()));
+        }
+    }
+    let mut refusals: Vec<_> = refusals.into_iter().collect();
+    refusals.sort_by(|a, b| b.1.0.cmp(&a.1.0));
+    for (key, (count, examples)) in refusals {
+        println!(
+            "{}",
+            json!({"refused": key, "count": count, "examples": examples})
         );
     }
     Ok(())
@@ -701,11 +1065,50 @@ fn probe(client: &Client) -> Result<Option<calc_verdict::WitnessInvocation>, Str
     let mut last = String::new();
     for _ in 0..4 {
         match active_touchstone_invocation(client, Priority::Bulk) {
-            Ok(invocation) => return Ok(invocation),
+            Ok(Some(mut invocation)) => {
+                invocation.capture_date = excel_today(client);
+                return Ok(Some(invocation));
+            }
+            Ok(None) => return Ok(None),
             Err(error) => last = error,
         }
     }
     Err(last)
+}
+
+/// Excel's own calendar date, TODAY() asked once at bulk priority: year-less date text such as
+/// "3/4" or "4-22" takes its year from it (dc-4pn60 (2): without it our engine refused VALUE,
+/// DATEVALUE, TIMEVALUE, NUMBERVALUE and the IM functions on such text, 20 to 70 cases in 20,000).
+/// None when Excel does not answer, and such text stays refused.
+fn excel_today(client: &Client) -> Option<String> {
+    let mut request = touchstone_client::Request::new("TODAY", vec![Vec::new()]);
+    request.priority = Some(Priority::Bulk);
+    let reply = client
+        .submit(request)
+        .and_then(|handle| handle.wait_timeout(std::time::Duration::from_secs(60)))
+        .ok()?;
+    let touchstone_client::Answer::Number(bits) = reply.rows.first()? else {
+        return None;
+    };
+    serial_date(f64::from_bits(*bits))
+}
+
+/// `YYYY-MM-DD` of a 1900-system serial after 1900-02-28 (serial 61 is 1900-03-01).
+fn serial_date(serial: f64) -> Option<String> {
+    if !(61.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    // Days since 1970-01-01, then the proleptic Gregorian civil date.
+    let z = serial.floor() as i64 - 25_569 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(format!("{year:04}-{month:02}-{day:02}"))
 }
 
 /// The probe's answer, reused for 15 minutes from `<out>/probe-cache.json`: a visit's own heavy
@@ -770,7 +1173,7 @@ fn run_cases(
     counts: &mut Counts,
     envs: &mut BTreeMap<String, Value>,
     differences: &mut Vec<(FuzzCase, JudgedRow)>,
-    refusals: &mut BTreeMap<String, (usize, Vec<Value>)>,
+    refusals: &mut Refusals,
 ) -> String {
     let context = super::oracle::invocation_for(cfg);
     let mut source = match Source::new(opts, spec) {
@@ -816,7 +1219,8 @@ fn run_cases(
             return "generator-exhausted".to_owned();
         }
         counts.generated += cases.len();
-        let ours = evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
+        let (ours, ours_timed_out) =
+            evaluate_ours(&opts.function, &mut cases, &context, opts.threads);
         counts.ours_seconds += ours_started.elapsed().as_secs_f64();
         let mut sendable = Vec::with_capacity(cases.len());
         let mut slow = Vec::new();
@@ -835,8 +1239,8 @@ fn run_cases(
                 counts.refused += 1;
                 let entry = refusals.entry(fault.to_owned()).or_default();
                 entry.0 += 1;
-                if entry.1.len() < 3 {
-                    entry.1.push(Value::Array(case.args.clone()));
+                if entry.1.len() < REFUSED_ASKS_PER_FAULT {
+                    entry.1.push((case.clone(), None));
                 }
             } else {
                 sendable.push(case);
@@ -844,15 +1248,27 @@ fn run_cases(
         }
         // dc-4pn60: a case our engine is slow on is likely slow in Excel too, and a deadline kill
         // costs its whole request. Ask such cases alone, a few per visit, so one slow case costs
-        // one case; after one kill the visit asks no more of them.
+        // one case; after one kill the visit asks no more of them. When the single asks have all
+        // answered quickly, the rest go in small requests sized by their measured cost (the
+        // shaped lane), so a function slow in ours alone (BESSELJ at large orders: a quarter of
+        // its cases over 50 ms in a debug build) is still compared rather than left unread.
+        let mut slow_lane: Vec<FuzzCase> = Vec::new();
         for case in slow {
             if let Some(fault) = super::cluster::dna_fault_kind(&case.prediction) {
                 counts.refused += 1;
                 let entry = refusals.entry(fault.to_owned()).or_default();
                 entry.0 += 1;
-                if entry.1.len() < 3 {
-                    entry.1.push(Value::Array(case.args.clone()));
+                if entry.1.len() < REFUSED_ASKS_PER_FAULT {
+                    entry.1.push((case.clone(), None));
                 }
+                continue;
+            }
+            if !slow_closed
+                && counts.slow_asked >= SLOW_CASES_PER_VISIT
+                && counts.slow_alone_max < SLOW_LANE_ALONE_SECONDS
+            {
+                counts.slow_laned += 1;
+                slow_lane.push(case);
                 continue;
             }
             if slow_closed || counts.slow_asked >= SLOW_CASES_PER_VISIT {
@@ -871,7 +1287,9 @@ fn run_cases(
                 Priority::Bulk,
                 Some(cfg),
             );
-            counts.excel_seconds += asked_started.elapsed().as_secs_f64();
+            let alone_seconds = asked_started.elapsed().as_secs_f64();
+            counts.excel_seconds += alone_seconds;
+            counts.slow_alone_max = counts.slow_alone_max.max(alone_seconds);
             counts.requests += 1;
             counts.asked += 1;
             match reply {
@@ -891,9 +1309,10 @@ fn run_cases(
         // Rows with a range or array argument are answered one call at a time by Excel, so
         // they go in their own requests, sized by their own measured cost and held to half of
         // the visit's Excel seconds; scalar rows set the chunk size.
-        let (shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
+        let (mut shaped, scalar): (Vec<FuzzCase>, Vec<FuzzCase>) = sendable
             .into_iter()
             .partition(|case| sheet_work(&case.args));
+        shaped.extend(slow_lane);
         let scalar_rows = scalar.len();
         let mut chunk_unasked = 0usize;
         for (lane, rows) in [(&mut scalar_lane, scalar), (&mut shaped_lane, shaped)] {
@@ -923,10 +1342,10 @@ fn run_cases(
                     Priority::Bulk,
                     Some(cfg),
                 );
-                let seconds = asked_started.elapsed().as_secs_f64();
-                counts.excel_seconds += seconds;
-                lane.seconds += seconds;
-                counts.requests += batch.len().div_ceil(per_request);
+                let elapsed = asked_started.elapsed().as_secs_f64();
+                let requests = batch.len().div_ceil(per_request);
+                counts.excel_seconds += lane.observe(per_request, requests, batch.len(), elapsed);
+                counts.requests += requests;
                 counts.asked += batch.len();
                 let reply = match reply {
                     Ok(reply) => reply,
@@ -948,12 +1367,15 @@ fn run_cases(
                     }
                 };
                 envs.extend(reply.envs);
-                let asked_now = batch.len();
                 for (case, judged) in batch.into_iter().zip(reply.rows) {
                     tally(case, judged, counts, differences);
                 }
-                lane.grow(seconds / asked_now.max(1) as f64, opts.max_request);
+                lane.grow(opts.max_request);
             }
+        }
+        if ours_timed_out {
+            // The thread left on the case keeps a core busy until this process ends.
+            return format!("ours-timeout:{OURS_CASE_SECONDS} s");
         }
         if counts.excel_seconds >= budget {
             return "excel-seconds".to_owned();
@@ -983,9 +1405,21 @@ struct Lane {
     shaped: bool,
     size: usize,
     step: usize,
+    /// Excel's time per call: the slope between the fastest requests of the smallest and the
+    /// largest size asked, or the time per call of the only size asked so far.
     per_call: f64,
+    /// Excel seconds charged to this lane (`observe`).
     seconds: f64,
+    /// The fastest time per request seen at each request size.
+    fastest: BTreeMap<usize, f64>,
 }
+
+/// What a request costs Excel beyond its rows, on a quiet service (2026-12-11: ABS of one row and
+/// MOD of 256 rows each answered in 0.2 to 0.25 s). Under load a request also waits in the bulk
+/// queue (10 s and more while other lanes ask); waiting is not Excel's time, so it is neither
+/// charged to the visit nor read as a cost per call (the coordinator's finding for the batch
+/// tool, inbox 2026-12-11 04:56: the ramp had timed the queue).
+const REQUEST_LATENCY_SECONDS: f64 = 0.25;
 
 /// Shaped requests: Excel writes every cell of every call (about 100 ms a call for ranges of 30
 /// cells), and the worker kills a batch past about 5 s plus the broker's estimate for the
@@ -1002,7 +1436,43 @@ impl Lane {
             step: 0,
             per_call: 0.0,
             seconds: 0.0,
+            fastest: BTreeMap::new(),
         }
+    }
+
+    /// Record `requests` requests of `per_request` rows (`rows` in all) that took `elapsed`
+    /// seconds, refit the cost per call, and return the Excel seconds charged: a latency per
+    /// request plus the cost per call times the rows, never more than the time taken.
+    fn observe(&mut self, per_request: usize, requests: usize, rows: usize, elapsed: f64) -> f64 {
+        let each = elapsed / requests.max(1) as f64;
+        let fastest = self
+            .fastest
+            .entry(per_request.max(1))
+            .or_insert(f64::INFINITY);
+        *fastest = fastest.min(each);
+        let (&small, &t_small) = self.fastest.first_key_value().expect("one size recorded");
+        let (&large, &t_large) = self.fastest.last_key_value().expect("one size recorded");
+        // Two sizes give a slope that leaves the queue out. One size, or a slope at or below zero
+        // (the times are the queue's), gives none: scalar rows are then taken as cheap (growth is
+        // by four a step, each step measured again); shaped rows, which the worker kills past its
+        // deadline, keep the plain time per call of the largest size, queue included.
+        let slope = if large > small {
+            (t_large - t_small) / (large - small) as f64
+        } else {
+            0.0
+        };
+        self.per_call = if slope > 0.0 {
+            slope
+        } else if large > small && !self.shaped {
+            1e-6
+        } else {
+            t_large / large as f64
+        }
+        .max(1e-6);
+        let charged =
+            (requests as f64 * REQUEST_LATENCY_SECONDS + self.per_call * rows as f64).min(elapsed);
+        self.seconds += charged;
+        charged
     }
 
     /// Two requests in flight once the ramp has reached large scalar requests (the plan measured
@@ -1015,9 +1485,29 @@ impl Lane {
         }
     }
 
-    fn grow(&mut self, per_call: f64, max_request: usize) {
-        self.per_call = per_call;
+    /// The next request size from the fitted cost per call (`observe`).
+    fn grow(&mut self, max_request: usize) {
+        let per_call = self.per_call;
         self.step += 1;
+        // One size measured cannot tell the queue from the cost: the next request is twice the
+        // size when this one was within the target time, half of it otherwise (a request that
+        // took long may be costly, and twice it could pass the worker's deadline); either gives
+        // the slope.
+        if self.fastest.len() < 2 {
+            let target = if self.shaped {
+                SHAPED_TARGET_SECONDS
+            } else {
+                TARGET_REQUEST_SECONDS
+            };
+            let took = self.fastest.values().next().copied().unwrap_or(0.0);
+            self.size = if took <= target {
+                self.size.saturating_mul(2).min(max_request)
+            } else {
+                self.size / 2
+            }
+            .max(1);
+            return;
+        }
         if self.shaped {
             let mut next = self.size.saturating_mul(2).min(SHAPED_MAX).min(max_request);
             while next > 1 && per_call * next as f64 > SHAPED_TARGET_SECONDS {
@@ -1633,10 +2123,11 @@ fn write_visit(
         fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
     }
     let mut stop = stop.to_owned();
-    if counts.slow_asked + counts.slow_unasked > 0 {
+    if counts.slow_asked + counts.slow_unasked + counts.slow_laned > 0 {
         stop.push_str(&format!(
-            "; slow alone {} asked {} not{}",
+            "; slow alone {} asked {} laned {} not{}",
             counts.slow_asked,
+            counts.slow_laned,
             counts.slow_unasked,
             counts
                 .slow_note
@@ -1713,6 +2204,37 @@ mod tests {
     }
 
     #[test]
+    fn ours_answers_every_case_in_order_on_more_threads_than_cases() {
+        let spec = DomainSpec::for_function("ABS").expect("spec");
+        let mut cases = Drawer::new(&spec, 3).draw(5);
+        let context = super::super::steer::touchstone_bulk_context();
+        let (seconds, timed_out) = evaluate_ours("ABS", &mut cases, &context, 8);
+        assert!(!timed_out);
+        assert_eq!(seconds.len(), cases.len());
+        for case in &cases {
+            let alone = crate::witness::calculate_with_context(
+                "ABS",
+                &case.args,
+                None,
+                Some(&context),
+                true,
+            );
+            assert_eq!(case.prediction, alone);
+        }
+        assert_eq!(evaluate_ours("ABS", &mut [], &context, 4).0.len(), 0);
+    }
+
+    #[test]
+    fn excel_serials_read_as_calendar_dates() {
+        assert_eq!(serial_date(61.0).as_deref(), Some("1900-03-01"));
+        assert_eq!(serial_date(25_569.0).as_deref(), Some("1970-01-01"));
+        assert_eq!(serial_date(46_367.0).as_deref(), Some("2026-12-11"));
+        assert_eq!(serial_date(46_387.75).as_deref(), Some("2026-12-31"));
+        assert_eq!(serial_date(46_388.0).as_deref(), Some("2027-01-01"));
+        assert_eq!(serial_date(60.0), None);
+    }
+
+    #[test]
     fn drawer_is_deterministic_and_distinct() {
         let spec = DomainSpec::for_function("BINOM.DIST").expect("spec");
         let a = Drawer::new(&spec, 11).draw(500);
@@ -1728,6 +2250,76 @@ mod tests {
             .collect();
         assert_eq!(keys, again);
         assert_eq!(keys.iter().collect::<HashSet<_>>().len(), keys.len());
+    }
+
+    /// A request that waited in the queue is charged Excel's cost, not its wait, and the queue
+    /// does not hold the ramp at its first size (2026-12-11: 64-row requests waiting 10 s each).
+    #[test]
+    fn lane_charges_the_cost_model_and_grows_past_queue_waits() {
+        let mut lane = Lane::new(false, MAX_REQUEST);
+        // 64 rows after a 10 s wait: one size only, charged what it took; it took longer than
+        // the target, so the next request is half of it.
+        assert_eq!(lane.observe(64, 1, 64, 10.3), 10.3);
+        lane.grow(MAX_REQUEST);
+        assert_eq!(lane.size, 32);
+        // 32 rows after the same wait: the slope (10 ms a call) leaves the wait out.
+        let charged = lane.observe(32, 1, 32, 10.0);
+        assert!(charged < 0.9, "{charged}");
+        lane.grow(MAX_REQUEST);
+        assert_eq!(lane.size, 256);
+        // A quick first request is followed by twice its size.
+        let mut quick = Lane::new(false, MAX_REQUEST);
+        quick.observe(64, 1, 64, 0.3);
+        quick.grow(MAX_REQUEST);
+        assert_eq!(quick.size, 128);
+        // A slower small request than large one gives no slope: queue only, scalar rows cheap.
+        let mut noisy = Lane::new(false, MAX_REQUEST);
+        noisy.observe(64, 1, 64, 10.0);
+        noisy.observe(256, 1, 256, 2.0);
+        assert_eq!(noisy.per_call, 1e-6);
+        // Shaped requests stay small when their calls are slow, and shrink after a long first one.
+        let mut shaped = Lane::new(true, MAX_REQUEST);
+        shaped.observe(8, 1, 8, 1.0);
+        shaped.observe(16, 1, 16, 3.0);
+        shaped.grow(MAX_REQUEST);
+        assert!(shaped.size <= 8, "{}", shaped.size);
+        let mut waited = Lane::new(true, MAX_REQUEST);
+        waited.observe(8, 1, 8, 85.0);
+        waited.grow(MAX_REQUEST);
+        assert_eq!(waited.size, 4);
+    }
+
+    /// A refusal group in the visit file keeps each case with our refusal and Excel's answer,
+    /// null for a case Excel was not asked.
+    #[test]
+    fn refusal_examples_carry_excel_answers_where_asked() {
+        let case = |x: &str| FuzzCase {
+            id: x.to_owned(),
+            region: "r".to_owned(),
+            round: 0,
+            args: vec![json!(x)],
+            prediction: "fault:NotImplemented".to_owned(),
+            trace: RouteTrace::default(),
+            outcome_class: String::new(),
+        };
+        let mut refusals: Refusals = BTreeMap::new();
+        refusals.insert(
+            "fault:NotImplemented".to_owned(),
+            (
+                5,
+                vec![
+                    (case("a"), Some("0x0000000000000000".to_owned())),
+                    (case("b"), None),
+                ],
+            ),
+        );
+        let groups = refusal_examples(&refusals);
+        let (count, examples) = &groups["fault:NotImplemented"];
+        assert_eq!(*count, 5);
+        assert_eq!(examples[0]["excel"], json!("0x0000000000000000"));
+        assert_eq!(examples[0]["ours"], json!("fault:NotImplemented"));
+        assert_eq!(examples[1]["args"], json!(["b"]));
+        assert!(examples[1]["excel"].is_null());
     }
 
     #[test]
@@ -1747,6 +2339,37 @@ mod tests {
             "IRR",
             &[json!({"range": [[huge[1].clone()]]})]
         ));
+        let n = |x: f64| json!(format!("0x{:016x}", x.to_bits()));
+        assert!(excel_hang_risk("PERMUT", &[n(1.44e9), n(1.03e9)]));
+        let t = Value::Bool(true);
+        assert!(excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e175), n(0.00207), t.clone()]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e120), n(0.00207), t.clone()]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(1.25e-49), n(1e175), n(0.00207), Value::Bool(false)]));
+        assert!(!excel_hang_risk("GAMMA.DIST", &[n(5.0), n(1e175), n(1.0), t]));
+        assert!(!excel_hang_risk("PERMUT", &[n(1e5), n(1e4)]));
+        assert!(!excel_hang_risk("PERMUT", &[n(1e9), n(3.0)]));
+        let vdb = [n(30.0), n(1e5), n(10.0), n(1.0), n(1.16e23)];
+        assert!(excel_hang_risk("VDB", &vdb));
+        assert!(!excel_hang_risk(
+            "VDB",
+            &[n(30.0), n(1e5), n(10.0), n(1.0), n(5.0)]
+        ));
+        assert!(excel_hang_risk("POISSON.DIST", &[n(230.0000000000001), n(-9007199254740992.0), n(356.0)]));
+        assert!(excel_hang_risk("POISSON", &[n(1.9e302), n(-3.2e-9), json!(true)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(0.1), n(-0.125), json!(true)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(1.9e302), n(-3.2e-9), json!(false)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(-1.5), n(-120.0), n(100.0)]));
+        assert!(!excel_hang_risk("POISSON.DIST", &[n(1e15), n(1e15), json!(true)]));
+        assert!(excel_hang_risk("MUNIT", &[n(65.0)]));
+        assert!(!excel_hang_risk("MUNIT", &[n(64.0)]));
+        let amor = [n(1e3), n(4e4), n(4.1e4), n(0.0), n(5.18e10), n(0.1)];
+        assert!(excel_hang_risk("AMORDEGRC", &amor));
+        assert!(!excel_hang_risk("AMORLINC", &amor));
+    }
+
+    #[test]
+    fn add_in_functions_are_skipped() {
+        assert_eq!(deep_skip_reason("_EUROTOOL.EUROCONVERT"), Some("add-in-not-loaded"));
     }
 
     #[test]

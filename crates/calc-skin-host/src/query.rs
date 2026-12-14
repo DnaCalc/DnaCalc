@@ -988,11 +988,12 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         input
     };
     let locale = host.options().locale.as_ref();
+    let number_format = host.number_format(at);
     let text = value.as_ref().map_or_else(String::new, |value| {
         if let Some(alt) = value.image_value() {
             return alt.alt_text.clone().unwrap_or_default();
         }
-        let Some((profile, code)) = locale.zip(host.number_format(at)) else {
+        let Some((profile, code)) = locale.zip(number_format) else {
             return calc_formula_kernel::result::shown(value, locale);
         };
         let system = if host.declared_date1904() {
@@ -1013,23 +1014,23 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         calc_host::ProjectedSpill::Blocked(area) => SpillExtent::Blocked(Area::of(area)),
     });
     let style = host.cell_style(at);
-    let wrap_text = host.styles().cell_formats.get(style as usize)
-        .and_then(|format| format.alignment.as_ref())
-        .is_some_and(|alignment| alignment.wrap_text);
+    let alignment = host.cell_alignment(at);
+    let value = value.as_ref().map_or(RawValue::Blank, raw);
+    let general_number = matches!(value, RawValue::Number { .. })
+        && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
     WorkbookCell {
         at: Key::of(at),
         input,
         showable_formula: formula
             && !(host.sheet_contents_protected(at.sheet()) && host.style_formula_is_hidden(style)),
-        shown: Shown {
-            value: value.as_ref().map_or(RawValue::Blank, raw),
-            provenance,
-        },
+        shown: Shown { value, provenance },
         text,
         spill,
         style,
         borders: cell_borders(host, style),
-        wrap_text,
+        alignment: alignment.map(crate::cell_format::grid_alignment).unwrap_or_default(),
+        general_number,
+        wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
         font_effects: crate::cell_format::font_effects(host, style),
         conditional_fill: None,
         pivot_reference: None,

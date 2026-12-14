@@ -70,7 +70,7 @@ mod tests {
             stamp,
             fragment: 0,
             final_fragment: true,
-            geometry: vec![(Sheet(3, 1), Geometry::default())],
+            geometry: vec![(Sheet(3, 1), tiles::GeometryFragment::Sheet(Geometry::default()))],
             cells: vec![cell.clone()],
             removed: vec![at],
         };

@@ -19,6 +19,17 @@ mod tests {
         );
     }
 
+    // dc-sxaf6: the product is infinite from n = 301, and the loop stops there (it ran n/2
+    // passes, 4.5e15 for 2^53 - 1, and 4.6e18 for 1e120 once truncated to i64).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn factdouble_past_the_overflow_answers_at_once() {
+        for n in [301.0, 9007199254740991.0, 1e120] {
+            assert_eq!(factdouble_kernel(n), Err(WorksheetErrorCode::Num), "FACTDOUBLE({n})");
+        }
+        assert!(factdouble_kernel(300.0).unwrap().is_finite());
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn factdouble_kernel_matches_excel_negative_boundary() {

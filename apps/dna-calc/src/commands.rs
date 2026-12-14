@@ -88,7 +88,10 @@ fn find_options(controller: Controller) -> impl IntoView {
 }
 
 // Bound the parent view size: retained controller closures otherwise accumulate on the wasm stack.
-pub fn controls(controller: Controller) -> AnyView {
+pub fn controls(
+    controller: Controller,
+    addin_commands: impl FnOnce(Callback<()>) -> AnyView,
+) -> AnyView {
     let dialog = NodeRef::<leptos::html::Dialog>::new();
     let query_field = NodeRef::<leptos::html::Input>::new();
     let goto_field = NodeRef::<leptos::html::Input>::new();
@@ -464,6 +467,13 @@ pub fn controls(controller: Controller) -> AnyView {
         controller.context_menu.set(None);
         controller.focus_active_skin();
     };
+    let addin_commands = addin_commands(Callback::new(move |()| close_menu()));
+    let menu_top = move || {
+        format!(
+            "clamp(8px,{}px,max(8px,calc(100dvh - 450px)))",
+            controller.context_menu.get().map_or(0.0, |menu| menu.y),
+        )
+    };
     let writable = move || permission.get().is_some_and(|p| p.is_ok());
     let unavailable = move || {
         permission
@@ -702,15 +712,11 @@ pub fn controls(controller: Controller) -> AnyView {
             style:left=move || {
                 format!(
                     "clamp(8px,{}px,max(8px,calc(100vw - 260px)))",
-                    controller.context_menu.get().unwrap_or_default().0,
+                    controller.context_menu.get().map_or(0.0, |menu| menu.x),
                 )
             }
-            style:top=move || {
-                format!(
-                    "clamp(8px,{}px,max(8px,calc(100dvh - 450px)))",
-                    controller.context_menu.get().unwrap_or_default().1,
-                )
-            }
+            style:top=menu_top
+            style:max-height=move || format!("calc(100dvh - {} - 8px)", menu_top())
             on:keydown=menu_keys
             on:cancel=move |ev: leptos::ev::Event| {
                 ev.prevent_default();
@@ -791,6 +797,7 @@ pub fn controls(controller: Controller) -> AnyView {
             >
                 "Rules & review"
             </button>
+            {addin_commands}
             <small role="status" data-dnacalc="context-reason">
                 {unavailable}
             </small>

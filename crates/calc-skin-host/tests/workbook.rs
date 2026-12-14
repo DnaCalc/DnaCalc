@@ -3328,6 +3328,13 @@ fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properti
 
     let facts = ask(&operator, request.clone());
     assert_eq!(facts.sample_text, "1,234.50");
+    let grid = ask(&operator, query::Cells { interest: Interest::Area(selected) });
+    assert_eq!(grid.cells.len(), 4);
+    for cell in &grid.cells {
+        assert_eq!(cell.alignment.horizontal, HorizontalAlignment::Center);
+        assert_eq!(cell.alignment.vertical, VerticalAlignment::Top);
+        assert!(!cell.general_number);
+    }
     let common = &facts.common;
     assert_eq!(common.number_format.as_deref(), Some("#,##0.00"));
     assert_eq!((common.horizontal, common.vertical), (Some(HorizontalAlignment::Center), Some(VerticalAlignment::Top)));
@@ -5591,4 +5598,70 @@ fn now_reads_the_clock_the_program_gives() {
     while host.advance() {}
     let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
     assert_eq!(cells[0].shown.value, RawValue::Number { bits: 46_000.5f64.to_bits() });
+}
+
+/// dc-7e5b6: a General cell typed =NOW() shows a date and time and =TODAY() a date, as in Excel
+/// (Windows, 2026-12-11: Classic showed 46367.20518); a cell formatted otherwise keeps its format,
+/// and one Undo takes the entry and its format away together.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn now_and_today_typed_into_a_general_cell_show_a_date() {
+    fn noon() -> Option<f64> {
+        Some(46_000.5)
+    }
+    // The program's Classic formats under en-US regional settings.
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
+    )
+    .unwrap();
+    let sheet = Sheet::of(session.host().sheets()[0].id());
+    let host = SkinHost::new(session);
+    host.set_wall_clock(noon);
+    let operator = port(&host);
+    let key = |row| Key(sheet.0, sheet.1, row, 1);
+    let shown = |row| {
+        while host.advance() {}
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(key(row), key(row))) }).cells;
+        cells.first().map(|cell| cell.text.clone()).unwrap_or_default()
+    };
+    let widths = || ask(&operator, query::Geometry { sheet }).columns;
+    let original = widths();
+    operator.commit(batch(1, vec![enter(key(1), "=NOW()")])).unwrap();
+    assert_eq!(shown(1), "12/9/2025 12:00");
+    assert!(widths().iter().any(|&(first, last, size, hidden)| {
+        first == 1 && last == 1 && !hidden && size.is_some_and(|width| width >= 15.)
+    }));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(1), "");
+    assert_eq!(widths(), original, "the entry and its column width undo together");
+    operator.commit(batch(2, vec![enter(key(1), "=NOW()")])).unwrap();
+    assert_eq!(shown(1), "12/9/2025 12:00");
+    operator.commit(batch(3, vec![enter(key(2), "=today( )")])).unwrap();
+    assert_eq!(shown(2), "12/9/2025");
+    // A3 formatted 0.00 first keeps that format.
+    operator.commit(batch(4, vec![enter(key(3), "1")])).unwrap();
+    let at = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(format_cells(5, at, vec![Area(key(3), key(3))], CellFormatting {
+        number_format: Some("0.00".into()),
+        ..Default::default()
+    })).unwrap();
+    operator.commit(batch(6, vec![enter(key(3), "=NOW()")])).unwrap();
+    assert_eq!(shown(3), "46000.50");
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(2), "");
+    // Typed again after the Undo, 2 shows as a number: the date format went with the entry.
+    operator.commit(batch(7, vec![enter(key(2), "2")])).unwrap();
+    assert_eq!(shown(2), "2");
+    let fresh = Key(sheet.0, sheet.1, 1, 2);
+    operator.commit(batch(8, vec![enter(fresh, "123456789012")])).unwrap();
+    assert!(widths().iter().any(|&(first, last, size, hidden)| {
+        first == 2 && last == 2 && !hidden && size.is_some_and(|width| width >= 12.)
+    }), "{:?}", widths());
+    operator.run(Operation::Undo).unwrap();
+    assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
 }

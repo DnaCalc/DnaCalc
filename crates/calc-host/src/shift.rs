@@ -23,6 +23,28 @@ pub(crate) fn shift_cell_edits_from(
     insert: bool,
     from_after: bool,
 ) -> Result<Vec<CellEdit>, String> {
+    prepare_shift(host, area, down, insert, from_after, None)
+}
+
+/// Shift a table row or column together with the caller's table definition edit.
+pub(crate) fn shift_table_cells(
+    host: &HostState,
+    area: GridArea,
+    table: &calc_doc_model::Table,
+    down: bool,
+    insert: bool,
+) -> Result<Vec<CellEdit>, String> {
+    prepare_shift(host, area, down, insert, false, Some(table))
+}
+
+fn prepare_shift(
+    host: &HostState,
+    area: GridArea,
+    down: bool,
+    insert: bool,
+    from_after: bool,
+    table: Option<&calc_doc_model::Table>,
+) -> Result<Vec<CellEdit>, String> {
     let model = host.model();
     if model.sheet_by_id(area.sheet()).is_none() {
         return Err("The worksheet is unavailable".into());
@@ -50,10 +72,12 @@ pub(crate) fn shift_cell_edits_from(
     .unwrap();
     let tail = GridArea::new(area.first(), end).unwrap();
     // A delete over a pivot's row label hides that item, an insert adds a calculated item (dc-8wp.16).
-    if let Some(prepared) = crate::pivot::prepare_item_by_shift(host, area, down, insert) {
+    if table.is_none()
+        && let Some(prepared) = crate::pivot::prepare_item_by_shift(host, area, down, insert)
+    {
         return prepared;
     }
-    let pivots_checked = crate::pivot::cell_shift_beside_pivots(host, area, tail, down)?;
+    let pivots_checked = crate::pivot::cell_shift_beside_pivots(host, area, tail, down, table)?;
     if model
         .definitions()
         .all_conditional_rules()
@@ -77,7 +101,9 @@ pub(crate) fn shift_cell_edits_from(
             host.loaded().sheet_reference_metadata_supported()
         })
         || host.loaded().sheets().iter().any(|s| {
-            !(if pivots_checked {
+            !(if table.is_some() {
+                host.loaded().table_cell_shift_metadata_supported(s.id(), pivots_checked)
+            } else if pivots_checked {
                 host.loaded()
                     .cell_shift_metadata_supported_beside_pivots(s.id())
             } else {
@@ -99,15 +125,20 @@ pub(crate) fn shift_cell_edits_from(
             .definitions()
             .tables()
             .iter()
-            .any(|t| intersects(t.area, tail))
+            .any(|t| table.is_none_or(|selected| selected.part != t.part) && intersects(t.area, tail))
         || model.definitions().arrays_meeting(tail).next().is_some()
         || host.engine.spills().any(|s| intersects(s.area(), tail))
         || model.definitions().unloaded_in(tail).next().is_some()
+        // The table command maintains its own filtered rows through a horizontal shift.
         || model
             .definitions()
             .hidden_rows(area.sheet(), tail.first().row(), tail.last().row())
-            .next()
-            .is_some()
+            .any(|(row, why)| {
+                why != calc_doc_model::RowHidden::Filtered
+                    || !table
+                        .and_then(|table| table.filter.as_ref())
+                        .is_some_and(|filter| filter.filtered_rows.contains(&row))
+            })
     {
         return Err("Shifting cells with merged, array, table, rule, chart, hidden or unloaded metadata is not modelled (dc-971p); nothing changed".into());
     }

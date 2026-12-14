@@ -28,6 +28,29 @@ pub enum TableChange {
         /// New worksheet range for the table.
         area: GridArea,
     },
+    /// Insert a column, shifting cells to its right within the table's rows.
+    InsertColumn {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One column of cells spanning the table's rows.
+        cells: GridArea,
+    },
+    /// Delete a column, shifting cells on its right leftward within the table's rows.
+    DeleteColumn {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One column of cells spanning the table's rows.
+        cells: GridArea,
+    },
+    /// Insert or delete a data row, shifting cells within the table's columns.
+    ShiftRow {
+        /// Package part name identifying the existing table.
+        part: String,
+        /// One worksheet row spanning the table's columns.
+        cells: GridArea,
+        /// Insert the row when true and delete it when false.
+        insert: bool,
+    },
     /// Change header, totals, and table style options.
     Options {
         /// Package part name identifying the existing table.
@@ -363,6 +386,34 @@ fn mentions(host: &HostState, tables: &[Table], needle: &str) -> bool {
             .flat_map(|t| t.column_formulas.iter().flatten())
             .any(|f| has(f))
 }
+fn guard_deleted_column_references(
+    host: &HostState,
+    table: &Table,
+    removed: GridArea,
+    index: usize,
+) -> Result<(), String> {
+    let column = &table.columns[index];
+    let replacement = calc_doc_model::free_column_name(&table.columns);
+    let check = |at, source: &str| {
+        let renamed = renamed(host, at, source, &table.display_name, column, &replacement)?;
+        if renamed != source {
+            return Err(refusal("A structured reference uses the deleted table column"));
+        }
+        Ok(())
+    };
+    for sheet in host.sheets() {
+        for (at, input) in host.model().sheet_cells(sheet.id()).into_iter().flatten() {
+            if !removed.contains(at) && let CellInput::Formula(formula) = input {
+                check(Some(at), &formula.text().to_string_lossy())?;
+            }
+        }
+    }
+    for name in host.model().definitions().names() {
+        check(None, &name.formula)?;
+    }
+    Ok(())
+}
+
 fn rename_references(
     host: &HostState,
     tables: &mut [Table],
@@ -753,6 +804,9 @@ pub(crate) fn prepare(
         change => {
             let part = match &change {
                 TableChange::Resize { part, .. }
+                | TableChange::InsertColumn { part, .. }
+                | TableChange::DeleteColumn { part, .. }
+                | TableChange::ShiftRow { part, .. }
                 | TableChange::Options { part, .. }
                 | TableChange::Total { part, .. }
                 | TableChange::RenameColumn { part, .. }
@@ -768,7 +822,109 @@ pub(crate) fn prepare(
             let mut table = old.clone();
             let mut rewrite_totals = false;
             let mut total_column = None;
+            let inserting_column = matches!(&change, TableChange::InsertColumn { .. });
+            let shifting_rows = matches!(&change, TableChange::ShiftRow { .. });
+            let shifting_cells = shifting_rows || inserting_column || matches!(&change, TableChange::DeleteColumn { .. });
             match change {
+                TableChange::ShiftRow { cells, insert, .. } => {
+                    if old.opaque || old.axis_opaque
+                        || old.filter.as_ref().is_some_and(|f| f.unsupported || !f.columns.is_empty())
+                    {
+                        return Err(refusal("Clear table filters and calculated columns before shifting its rows"));
+                    }
+                    let first = old.area.first();
+                    let last = old.area.last();
+                    let data_last = last.row() - old.totals_rows;
+                    if cells.sheet() != old.sheet
+                        || cells.first().column() != first.column()
+                        || cells.last().column() != last.column()
+                        || cells.row_count() != 1
+                        || !(first.row() + old.header_rows..=data_last + u32::from(insert)).contains(&cells.first().row())
+                    {
+                        return Err(refusal("Shift one data row across the table's columns"));
+                    }
+                    let bottom = if insert { last.row() + 1 } else { last.row() - 1 };
+                    let edge = CellKey::new(old.sheet, bottom, last.column())
+                        .map_err(|_| refusal("There is no room to add a row"))?;
+                    table.area = GridArea::new(first, edge).map_err(|_| refusal("Keep at least one data row"))?;
+                    if table.area.row_count() <= old.header_rows + old.totals_rows {
+                        return Err(refusal("Keep at least one data row"));
+                    }
+                    bounds(host, table.area, Some(&old.part))?;
+                    edits.extend(crate::shift::shift_table_cells(host, cells, &old, true, insert)?);
+                }
+                TableChange::InsertColumn { cells, .. } | TableChange::DeleteColumn { cells, .. } => {
+                    if old.opaque || old.axis_opaque || old.filter.as_ref().is_some_and(|f| f.unsupported) {
+                        return Err(refusal(
+                            "This table's calculated columns or imported metadata prevent shifting columns",
+                        ));
+                    }
+                    let first = old.area.first();
+                    let last = old.area.last();
+                    let column = cells.first().column();
+                    if cells.sheet() != old.sheet
+                        || cells.first().row() != first.row()
+                        || cells.last().row() != last.row()
+                        || cells.column_count() != 1
+                        || !(first.column()..=last.column() + u32::from(inserting_column)).contains(&column)
+                    {
+                        return Err(refusal("Shift one column across the table's rows"));
+                    }
+                    let edge_column = if inserting_column {
+                        last.column() + 1
+                    } else {
+                        if old.columns.len() == 1 {
+                            return Err(refusal("Keep at least one table column"));
+                        }
+                        last.column() - 1
+                    };
+                    let edge = CellKey::new(old.sheet, last.row(), edge_column)
+                        .map_err(|_| refusal("There is no room to add a column"))?;
+                    table.area = GridArea::new(first, edge).unwrap();
+                    bounds(host, table.area, Some(&old.part))?;
+                    let index = (column - first.column()) as usize;
+                    if !inserting_column {
+                        guard_deleted_column_references(host, &old, cells, index)?;
+                    }
+                    edits.extend(crate::shift::shift_table_cells(host, cells, &old, false, inserting_column)?);
+                    if inserting_column {
+                        let name = calc_doc_model::added_column_name(&old.columns, index);
+                        if table.header_rows > 0 {
+                            edits.push(CellEdit::Set {
+                                at: cells.first(),
+                                input: text(&name),
+                            });
+                        }
+                        table.columns.insert(index, name);
+                        table.column_formulas.insert(index, None);
+                        table.totals_functions.insert(index, None);
+                        table.totals_labels.insert(index, None);
+                    } else {
+                        table.columns.remove(index);
+                        table.column_formulas.remove(index);
+                        table.totals_functions.remove(index);
+                        table.totals_labels.remove(index);
+                    }
+                    if let Some(filter) = &mut table.filter {
+                        if !inserting_column && filter.columns.remove(&column).is_some() {
+                            // Run the remaining criteria on their old columns before moving them.
+                            filter.filtered_rows = crate::filter::apply(
+                                host, filter, host.styles(), calc_engine::DetachedReadPolicy::CurrentValues,
+                            )?;
+                        }
+                        filter.columns = std::mem::take(&mut filter.columns)
+                            .into_iter()
+                            .map(|(col, criteria)| {
+                                let moved = if inserting_column {
+                                    col + u32::from(col >= column)
+                                } else {
+                                    col - u32::from(col > column)
+                                };
+                                (moved, criteria)
+                            })
+                            .collect();
+                    }
+                }
                 TableChange::Resize { area, .. } => {
                     if area != old.area
                         && old.column_formulas.iter().any(Option::is_some)
@@ -1087,6 +1243,7 @@ pub(crate) fn prepare(
                 let moved =
                     old.totals_rows == 0 || old.area.last().row() != table.area.last().row();
                 if moved
+                    && !shifting_rows
                     && (table.area.first().column()..=table.area.last().column()).any(|c| {
                         host.model()
                             .cell(CellKey::new(table.sheet, table.area.last().row(), c).unwrap())
@@ -1138,7 +1295,7 @@ pub(crate) fn prepare(
                     total_writes(&table, &mut edits, total_column);
                 }
             }
-            if table.header_rows > 0 {
+            if table.header_rows > 0 && (!shifting_cells || table.filter.is_some()) {
                 let area = GridArea::new(
                     table.area.first(),
                     CellKey::new(
@@ -1157,7 +1314,10 @@ pub(crate) fn prepare(
                 filter
                     .filtered_rows
                     .retain(|r| *r > area.first().row() && *r <= area.last().row());
-                if !filter.unsupported && old.filter.as_ref().is_none_or(|f| f.area != filter.area)
+                // A table shift settles filters before the values move from their old coordinates.
+                if !shifting_cells
+                    && !filter.unsupported
+                    && old.filter.as_ref().is_none_or(|f| f.area != filter.area)
                 {
                     filter.filtered_rows = crate::filter::apply(
                         host,

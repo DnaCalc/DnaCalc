@@ -1,0 +1,89 @@
+gen 1
+# Designed batches, eighth set (lane fzb1, dc-gp8ef, 2026-12-11): the lesson of dc-9k8rt (STDEV of
+# one value past sqrt(DBL_MAX) is #NUM! in Excel, the square overflowing before the n - 1 check;
+# #DIV/0! in ours) carried to every function of the variance and moment family, with one, two,
+# three and four arguments at the overflow edge. Scalar arguments, so the rows go in bulk.
+
+batch lesson/moments-one-edge
+  claim  exhaustive: one value within 4 doubles of sqrt(DBL_MAX), 1e154, 2e154, 1e200, 2^1023, 1.79769313486231e308 (28 doubles below DBL_MAX), 1, 1e-154, both signs
+  call   STDEV(x)
+  call   STDEV.S(x)
+  call   VAR(x)
+  call   VAR.S(x)
+  call   STDEVA(x)
+  call   VARA(x)
+  call   STDEV.P(x)
+  call   VAR.P(x)
+  call   STDEVP(x)
+  call   VARP(x)
+  call   STDEVPA(x)
+  call   VARPA(x)
+  call   DEVSQ(x)
+  call   AVEDEV(x)
+  call   SKEW(x)
+  call   SKEW.P(x)
+  call   KURT(x)
+  call   SUMSQ(x)
+  x0   = list 1.3407807929942596e154 1e154 2e154 1e200 8.98846567431158e307 1.79769313486231e308 1 1e-154
+  xa   = around x0 -4..4
+  s    = list -1 1
+  x    = s * xa
+  space  x0 * xa * s
+
+batch lesson/moments-two-edge
+  claim  exhaustive: a at the eight edges of moments-one-edge, both signs, against b in 0, 1, -1, +-1e154, sqrt(DBL_MAX), -2e154, 1e200, 2^1023
+  call   STDEV(a, b)
+  call   STDEV.S(a, b)
+  call   VAR(a, b)
+  call   VAR.S(a, b)
+  call   STDEVA(a, b)
+  call   VARA(a, b)
+  call   STDEV.P(a, b)
+  call   VAR.P(a, b)
+  call   STDEVP(a, b)
+  call   VARP(a, b)
+  call   STDEVPA(a, b)
+  call   VARPA(a, b)
+  call   DEVSQ(a, b)
+  call   AVEDEV(a, b)
+  call   SKEW(a, b)
+  call   SKEW.P(a, b)
+  call   KURT(a, b)
+  call   SUMSQ(a, b)
+  call   GEOMEAN(a, b)
+  call   HARMEAN(a, b)
+  call   AVERAGE(a, b)
+  a0   = list 1.3407807929942596e154 1e154 2e154 1e200 8.98846567431158e307 1.7976931348623157e308 1 1e-154
+  s    = list -1 1
+  a    = s * a0
+  b    = list 0 1 -1 1e154 -1e154 1.3407807929942596e154 -2e154 1e200 8.98846567431158e307
+  space  a0 * s * b
+
+batch lesson/moments-three-edge
+  claim  exhaustive: every triple of 0, 1, -1, 1e154, -1e154, 2e154, -2e154, 1e200, DBL_MAX/2
+  call   STDEV(a, b, c)
+  call   STDEV.S(a, b, c)
+  call   VAR.S(a, b, c)
+  call   STDEV.P(a, b, c)
+  call   VAR.P(a, b, c)
+  call   DEVSQ(a, b, c)
+  call   AVEDEV(a, b, c)
+  call   SKEW(a, b, c)
+  call   SKEW.P(a, b, c)
+  call   KURT(a, b, c)
+  a    = list 0 1 -1 1e154 -1e154 2e154 -2e154 1e200 8.98846567431158e307
+  b    = list 0 1 -1 1e154 -1e154 2e154 -2e154 1e200 8.98846567431158e307
+  c    = list 0 1 -1 1e154 -1e154 2e154 -2e154 1e200 8.98846567431158e307
+  space  a * b * c
+
+batch lesson/moments-four-edge
+  claim  exhaustive: every quadruple of 0, 1, -1, 1e77, 1e154, -2e154, 1e200
+  call   KURT(a, b, c, d)
+  call   SKEW(a, b, c, d)
+  call   STDEV.S(a, b, c, d)
+  call   VAR.P(a, b, c, d)
+  a    = list 0 1 -1 1e77 1e154 -2e154 1e200
+  b    = list 0 1 -1 1e77 1e154 -2e154 1e200
+  c    = list 0 1 -1 1e77 1e154 -2e154 1e200
+  d    = list 0 1 -1 1e77 1e154 -2e154 1e200
+  space  a * b * c * d

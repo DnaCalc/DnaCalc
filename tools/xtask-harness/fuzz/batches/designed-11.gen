@@ -1,0 +1,223 @@
+gen 1
+# Designed batches, eleventh set (lane fzb1, dc-gp8ef, 2026-12-11): functions no earlier set or
+# shape family reached. Written by ~/codex-runs/fzb1/tools/make_designed11.py (unit names read
+# from crates/calc-func/src/ported/misc_conversion_family.rs).
+
+batch inverse-steps/binom-half
+  claim  exhaustive: n 1..14, p 1/2: alpha at every step c/2^n of the binomial distribution, and two doubles either side
+  call   CRITBINOM(n, 0.5, a)
+  call   BINOM.INV(n, 0.5, a)
+  n    = ints 1..14
+  c    = ints 0..pow2(n)
+  a    = around (c / pow2(n)) -2..2
+  space  n * c * a
+
+batch inverse-steps/binom-dyadic-p
+  claim  exhaustive: n 1..40, p every multiple of 1/64, alpha every multiple of 1/256
+  call   CRITBINOM(n, p, a)
+  call   BINOM.INV(n, p, a)
+  n    = ints 1..40
+  p    = dyadic 0..64 / 2^6
+  a    = dyadic 0..256 / 2^8
+  space  n * p * a
+
+batch binom-range/small-exhaustive
+  claim  exhaustive: n 0..24, p every 0.05, every s <= s2 <= n, and s alone
+  call   BINOM.DIST.RANGE(n, p, s, s2)
+  n    = ints 0..24
+  p    = dec 0.00..1.00 step 0.05
+  s    = ints 0..n
+  s2   = ints s..n
+  space  n * p * s * s2
+
+batch binom-range/one-bound
+  claim  exhaustive: n 0..60, p every 0.01, every s <= n
+  call   BINOM.DIST.RANGE(n, p, s)
+  n    = ints 0..60
+  p    = dec 0.00..1.00 step 0.01
+  s    = ints 0..n
+  space  n * p * s
+
+batch negbinom/legacy-exhaustive
+  claim  exhaustive: failures 0..60, successes 1..40, p every 0.01 (the legacy twin beside the mass of NEGBINOM.DIST)
+  call   NEGBINOMDIST(k, n, p)
+  call   NEGBINOM.DIST(k, n, p, FALSE)
+  k    = ints 0..60
+  n    = ints 1..40
+  p    = dec 0.01..0.99 step 0.01
+  space  k * n * p
+
+batch complex/typed-grid
+  claim  exhaustive: every a+bi with a, b in -3..3 step 0.5 as Excel spells it, twenty j forms, and thirty forms a person types (signs, exponents, 4.0i, the branch cuts -4+0i and -4-0i)
+  call   IMABS(z)
+  call   IMAGINARY(z)
+  call   IMREAL(z)
+  call   IMARGUMENT(z)
+  call   IMCONJUGATE(z)
+  call   IMSQRT(z)
+  call   IMLN(z)
+  call   IMLOG10(z)
+  call   IMLOG2(z)
+  call   IMEXP(z)
+  call   IMSIN(z)
+  call   IMCOS(z)
+  call   IMTAN(z)
+  call   IMCOT(z)
+  call   IMSEC(z)
+  call   IMCSC(z)
+  call   IMSINH(z)
+  call   IMCOSH(z)
+  call   IMSECH(z)
+  call   IMCSCH(z)
+  z    = list "-3-3i" "-3-2.5i" "-3-2i" "-3-1.5i" "-3-i" "-3-0.5i" "-3" "-3+0.5i" "-3+i" "-3+1.5i" "-3+2i" "-3+2.5i" "-3+3i" "-2.5-3i" "-2.5-2.5i" "-2.5-2i" "-2.5-1.5i" "-2.5-i" "-2.5-0.5i" "-2.5" "-2.5+0.5i" "-2.5+i" "-2.5+1.5i" "-2.5+2i" "-2.5+2.5i" "-2.5+3i" "-2-3i" "-2-2.5i" "-2-2i" "-2-1.5i" "-2-i" "-2-0.5i" "-2" "-2+0.5i" "-2+i" "-2+1.5i" "-2+2i" "-2+2.5i" "-2+3i" "-1.5-3i" "-1.5-2.5i" "-1.5-2i" "-1.5-1.5i" "-1.5-i" "-1.5-0.5i" "-1.5" "-1.5+0.5i" "-1.5+i" "-1.5+1.5i" "-1.5+2i" "-1.5+2.5i" "-1.5+3i" "-1-3i" "-1-2.5i" "-1-2i" "-1-1.5i" "-1-i" "-1-0.5i" "-1" "-1+0.5i" "-1+i" "-1+1.5i" "-1+2i" "-1+2.5i" "-1+3i" "-0.5-3i" "-0.5-2.5i" "-0.5-2i" "-0.5-1.5i" "-0.5-i" "-0.5-0.5i" "-0.5" "-0.5+0.5i" "-0.5+i" "-0.5+1.5i" "-0.5+2i" "-0.5+2.5i" "-0.5+3i" "-3i" "-2.5i" "-2i" "-1.5i" "-i" "-0.5i" "0" "0.5i" "i" "1.5i" "2i" "2.5i" "3i" "0.5-3i" "0.5-2.5i" "0.5-2i" "0.5-1.5i" "0.5-i" "0.5-0.5i" "0.5" "0.5+0.5i" "0.5+i" "0.5+1.5i" "0.5+2i" "0.5+2.5i" "0.5+3i" "1-3i" "1-2.5i" "1-2i" "1-1.5i" "1-i" "1-0.5i" "1" "1+0.5i" "1+i" "1+1.5i" "1+2i" "1+2.5i" "1+3i" "1.5-3i" "1.5-2.5i" "1.5-2i" "1.5-1.5i" "1.5-i" "1.5-0.5i" "1.5" "1.5+0.5i" "1.5+i" "1.5+1.5i" "1.5+2i" "1.5+2.5i" "1.5+3i" "2-3i" "2-2.5i" "2-2i" "2-1.5i" "2-i" "2-0.5i" "2" "2+0.5i" "2+i" "2+1.5i" "2+2i" "2+2.5i" "2+3i" "2.5-3i" "2.5-2.5i" "2.5-2i" "2.5-1.5i" "2.5-i" "2.5-0.5i" "2.5" "2.5+0.5i" "2.5+i" "2.5+1.5i" "2.5+2i" "2.5+2.5i" "2.5+3i" "3-3i" "3-2.5i" "3-2i" "3-1.5i" "3-i" "3-0.5i" "3" "3+0.5i" "3+i" "3+1.5i" "3+2i" "3+2.5i" "3+3i" "-3-2j" "-3-j" "-3+j" "-3+3j" "-0.5-2j" "-0.5-j" "-0.5+j" "-0.5+3j" "-2j" "-j" "j" "3j" "1-2j" "1-j" "1+j" "1+3j" "2.5-2j" "2.5-j" "2.5+j" "2.5+3j" "3+4.0i" "+3+4i" "3+1i" "3-1i" "0+4i" "4+0i" "-4+0i" "-4-0i" "-0" "-0-4i" "0-0i" "1e3+2i" "1E-3-2i" "2.5E+2i" "0.1+0.2i" "1.5e300+1i" "1e-300i" "-1e-300-1e300i" "1e308+1e308i" "i" "-i" "j" "+i" "1+i" "1-j" "-1" "-8" "-27" "1e15+1e-15i" "123456789012345+0.000000000000001i"
+  space  z
+
+batch complex/pairs
+  claim  exhaustive: every pair of a+bi with a, b in -2..2 at -2 -1 -0.5 0 0.5 1 2
+  call   IMSUB(z, y)
+  call   IMDIV(z, y)
+  call   IMSUM(z, y)
+  call   IMPRODUCT(z, y)
+  z    = list "-2-2i" "-2-i" "-2-0.5i" "-2" "-2+0.5i" "-2+i" "-2+2i" "-1-2i" "-1-i" "-1-0.5i" "-1" "-1+0.5i" "-1+i" "-1+2i" "-0.5-2i" "-0.5-i" "-0.5-0.5i" "-0.5" "-0.5+0.5i" "-0.5+i" "-0.5+2i" "-2i" "-i" "-0.5i" "0" "0.5i" "i" "2i" "0.5-2i" "0.5-i" "0.5-0.5i" "0.5" "0.5+0.5i" "0.5+i" "0.5+2i" "1-2i" "1-i" "1-0.5i" "1" "1+0.5i" "1+i" "1+2i" "2-2i" "2-i" "2-0.5i" "2" "2+0.5i" "2+i" "2+2i"
+  y    = list "-2-2i" "-2-i" "-2-0.5i" "-2" "-2+0.5i" "-2+i" "-2+2i" "-1-2i" "-1-i" "-1-0.5i" "-1" "-1+0.5i" "-1+i" "-1+2i" "-0.5-2i" "-0.5-i" "-0.5-0.5i" "-0.5" "-0.5+0.5i" "-0.5+i" "-0.5+2i" "-2i" "-i" "-0.5i" "0" "0.5i" "i" "2i" "0.5-2i" "0.5-i" "0.5-0.5i" "0.5" "0.5+0.5i" "0.5+i" "0.5+2i" "1-2i" "1-i" "1-0.5i" "1" "1+0.5i" "1+i" "1+2i" "2-2i" "2-i" "2-0.5i" "2" "2+0.5i" "2+i" "2+2i"
+  space  z * y
+
+batch complex/powers
+  claim  exhaustive: the typed grid raised to twelve powers (integers, halves, a third, 10)
+  call   IMPOWER(z, n)
+  z    = list "-3-3i" "-3-2.5i" "-3-2i" "-3-1.5i" "-3-i" "-3-0.5i" "-3" "-3+0.5i" "-3+i" "-3+1.5i" "-3+2i" "-3+2.5i" "-3+3i" "-2.5-3i" "-2.5-2.5i" "-2.5-2i" "-2.5-1.5i" "-2.5-i" "-2.5-0.5i" "-2.5" "-2.5+0.5i" "-2.5+i" "-2.5+1.5i" "-2.5+2i" "-2.5+2.5i" "-2.5+3i" "-2-3i" "-2-2.5i" "-2-2i" "-2-1.5i" "-2-i" "-2-0.5i" "-2" "-2+0.5i" "-2+i" "-2+1.5i" "-2+2i" "-2+2.5i" "-2+3i" "-1.5-3i" "-1.5-2.5i" "-1.5-2i" "-1.5-1.5i" "-1.5-i" "-1.5-0.5i" "-1.5" "-1.5+0.5i" "-1.5+i" "-1.5+1.5i" "-1.5+2i" "-1.5+2.5i" "-1.5+3i" "-1-3i" "-1-2.5i" "-1-2i" "-1-1.5i" "-1-i" "-1-0.5i" "-1" "-1+0.5i" "-1+i" "-1+1.5i" "-1+2i" "-1+2.5i" "-1+3i" "-0.5-3i" "-0.5-2.5i" "-0.5-2i" "-0.5-1.5i" "-0.5-i" "-0.5-0.5i" "-0.5" "-0.5+0.5i" "-0.5+i" "-0.5+1.5i" "-0.5+2i" "-0.5+2.5i" "-0.5+3i" "-3i" "-2.5i" "-2i" "-1.5i" "-i" "-0.5i" "0" "0.5i" "i" "1.5i" "2i" "2.5i" "3i" "0.5-3i" "0.5-2.5i" "0.5-2i" "0.5-1.5i" "0.5-i" "0.5-0.5i" "0.5" "0.5+0.5i" "0.5+i" "0.5+1.5i" "0.5+2i" "0.5+2.5i" "0.5+3i" "1-3i" "1-2.5i" "1-2i" "1-1.5i" "1-i" "1-0.5i" "1" "1+0.5i" "1+i" "1+1.5i" "1+2i" "1+2.5i" "1+3i" "1.5-3i" "1.5-2.5i" "1.5-2i" "1.5-1.5i" "1.5-i" "1.5-0.5i" "1.5" "1.5+0.5i" "1.5+i" "1.5+1.5i" "1.5+2i" "1.5+2.5i" "1.5+3i" "2-3i" "2-2.5i" "2-2i" "2-1.5i" "2-i" "2-0.5i" "2" "2+0.5i" "2+i" "2+1.5i" "2+2i" "2+2.5i" "2+3i" "2.5-3i" "2.5-2.5i" "2.5-2i" "2.5-1.5i" "2.5-i" "2.5-0.5i" "2.5" "2.5+0.5i" "2.5+i" "2.5+1.5i" "2.5+2i" "2.5+2.5i" "2.5+3i" "3-3i" "3-2.5i" "3-2i" "3-1.5i" "3-i" "3-0.5i" "3" "3+0.5i" "3+i" "3+1.5i" "3+2i" "3+2.5i" "3+3i" "-3-2j" "-3-j" "-3+j" "-3+3j" "-0.5-2j" "-0.5-j" "-0.5+j" "-0.5+3j" "-2j" "-j" "j" "3j" "1-2j" "1-j" "1+j" "1+3j" "2.5-2j" "2.5-j" "2.5+j" "2.5+3j" "3+4.0i" "+3+4i" "3+1i" "3-1i" "0+4i" "4+0i" "-4+0i" "-4-0i" "-0" "-0-4i" "0-0i" "1e3+2i" "1E-3-2i" "2.5E+2i" "0.1+0.2i" "1.5e300+1i" "1e-300i" "-1e-300-1e300i" "1e308+1e308i" "i" "-i" "j" "+i" "1+i" "1-j" "-1" "-8" "-27" "1e15+1e-15i" "123456789012345+0.000000000000001i"
+  n    = list -3 -2 -1 -0.5 0 0.5 1 2 3 10 0x3fd5555555555555 1.5
+  space  z * n
+
+batch complex/build-and-format
+  claim  exhaustive: COMPLEX of 26 awkward parts each (thirds, decades, 15 and 16 digits, 1e-300 to 1e308) with each suffix
+  call   COMPLEX(a, b, s)
+  a    = list 0 1 -1 0.1 -0.1 0x3fd5555555555555 0x3fe5555555555555 1e-20 1e20 1e15 1e16 123456789012345 1234567890123456 0.000001 1e-7 9.99999999999999e-5 1.5 100 1e300 1e-300 1e308 -2.5 0.5 99999999999999.9 0.3 7
+  b    = list 0 1 -1 0.1 -0.1 0x3fd5555555555555 0x3fe5555555555555 1e-20 1e20 1e15 1e16 123456789012345 1234567890123456 0.000001 1e-7 9.99999999999999e-5 1.5 100 1e300 1e-300 1e308 -2.5 0.5 99999999999999.9 0.3 7
+  s    = list "i" "j"
+  space  a * b * s
+
+batch complex/build-default
+  claim  exhaustive: COMPLEX of the same 26 parts each with the suffix left out
+  call   COMPLEX(a, b)
+  a    = list 0 1 -1 0.1 -0.1 0x3fd5555555555555 0x3fe5555555555555 1e-20 1e20 1e15 1e16 123456789012345 1234567890123456 0.000001 1e-7 9.99999999999999e-5 1.5 100 1e300 1e-300 1e308 -2.5 0.5 99999999999999.9 0.3 7
+  b    = list 0 1 -1 0.1 -0.1 0x3fd5555555555555 0x3fe5555555555555 1e-20 1e20 1e15 1e16 123456789012345 1234567890123456 0.000001 1e-7 9.99999999999999e-5 1.5 100 1e300 1e-300 1e308 -2.5 0.5 99999999999999.9 0.3 7
+  space  a * b
+
+batch convert/pairs-area
+  claim  exhaustive: every ordered pair of the 25 unprefixed area units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "ang2" "ang^2" "ar" "ft2" "ft^2" "ha" "in2" "in^2" "ly2" "ly^2" "m2" "m^2" "Morgen" "mi2" "mi^2" "Nmi2" "Nmi^2" "Picapt2" "Picapt^2" "Pica2" "Pica^2" "yd2" "yd^2" "us_acre" "uk_acre"
+  v    = list "ang2" "ang^2" "ar" "ft2" "ft^2" "ha" "in2" "in^2" "ly2" "ly^2" "m2" "m^2" "Morgen" "mi2" "mi^2" "Nmi2" "Nmi^2" "Picapt2" "Picapt^2" "Pica2" "Pica^2" "yd2" "yd^2" "us_acre" "uk_acre"
+  space  x * u * v
+
+batch convert/pairs-energy
+  claim  exhaustive: every ordered pair of the 13 unprefixed energy units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "J" "e" "c" "cal" "eV" "ev" "HPh" "hh" "Wh" "wh" "flb" "BTU" "btu"
+  v    = list "J" "e" "c" "cal" "eV" "ev" "HPh" "hh" "Wh" "wh" "flb" "BTU" "btu"
+  space  x * u * v
+
+batch convert/pairs-force
+  claim  exhaustive: every ordered pair of the 5 unprefixed force units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "N" "dyn" "dy" "lbf" "pond"
+  v    = list "N" "dyn" "dy" "lbf" "pond"
+  space  x * u * v
+
+batch convert/pairs-information
+  claim  exhaustive: every ordered pair of the 2 unprefixed information units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "bit" "byte"
+  v    = list "bit" "byte"
+  space  x * u * v
+
+batch convert/pairs-length
+  claim  exhaustive: every ordered pair of the 15 unprefixed length units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "m" "in" "ft" "yd" "mi" "Nmi" "ang" "ell" "ly" "parsec" "pc" "Pica" "Picapt" "pica" "survey_mi"
+  v    = list "m" "in" "ft" "yd" "mi" "Nmi" "ang" "ell" "ly" "parsec" "pc" "Pica" "Picapt" "pica" "survey_mi"
+  space  x * u * v
+
+batch convert/pairs-magnetism
+  claim  exhaustive: every ordered pair of the 2 unprefixed magnetism units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "T" "ga"
+  v    = list "T" "ga"
+  space  x * u * v
+
+batch convert/pairs-mass
+  claim  exhaustive: every ordered pair of the 16 unprefixed mass units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "g" "lbm" "ozm" "sg" "u" "grain" "cwt" "shweight" "uk_cwt" "lcwt" "hweight" "stone" "ton" "uk_ton" "LTON" "brton"
+  v    = list "g" "lbm" "ozm" "sg" "u" "grain" "cwt" "shweight" "uk_cwt" "lcwt" "hweight" "stone" "ton" "uk_ton" "LTON" "brton"
+  space  x * u * v
+
+batch convert/pairs-power
+  claim  exhaustive: every ordered pair of the 5 unprefixed power units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "HP" "h" "PS" "W" "w"
+  v    = list "HP" "h" "PS" "W" "w"
+  space  x * u * v
+
+batch convert/pairs-pressure
+  claim  exhaustive: every ordered pair of the 7 unprefixed pressure units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "Pa" "atm" "psi" "p" "at" "mmHg" "Torr"
+  v    = list "Pa" "atm" "psi" "p" "at" "mmHg" "Torr"
+  space  x * u * v
+
+batch convert/pairs-speed
+  claim  exhaustive: every ordered pair of the 7 unprefixed speed units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "m/h" "m/hr" "m/s" "m/sec" "mph" "kn" "admkn"
+  v    = list "m/h" "m/hr" "m/s" "m/sec" "mph" "kn" "admkn"
+  space  x * u * v
+
+batch convert/pairs-time
+  claim  exhaustive: every ordered pair of the 8 unprefixed time units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "sec" "mn" "hr" "day" "yr" "d" "min" "s"
+  v    = list "sec" "mn" "hr" "day" "yr" "d" "min" "s"
+  space  x * u * v
+
+batch convert/pairs-volume
+  claim  exhaustive: every ordered pair of the 40 unprefixed volume units, thirteen typed values
+  call   CONVERT(x, u, v)
+  x    = list 1 2.5 -1 0 0.1 100 1234.5678 1e-300 1e300 1e15 0.001 7 0x3fd5555555555555
+  u    = list "l" "tsp" "tbs" "oz" "cup" "pt" "qt" "gal" "ang3" "ang^3" "barrel" "bushel" "in3" "in^3" "ft3" "ft^3" "ly3" "ly^3" "m3" "m^3" "mi3" "mi^3" "yd3" "yd^3" "Nmi3" "Nmi^3" "Picapt3" "Picapt^3" "Pica3" "Pica^3" "GRT" "regton" "MTON" "tspm" "us_pt" "uk_pt" "uk_qt" "uk_gal" "L" "lt"
+  v    = list "l" "tsp" "tbs" "oz" "cup" "pt" "qt" "gal" "ang3" "ang^3" "barrel" "bushel" "in3" "in^3" "ft3" "ft^3" "ly3" "ly^3" "m3" "m^3" "mi3" "mi^3" "yd3" "yd^3" "Nmi3" "Nmi^3" "Picapt3" "Picapt^3" "Pica3" "Pica^3" "GRT" "regton" "MTON" "tspm" "us_pt" "uk_pt" "uk_qt" "uk_gal" "L" "lt"
+  space  x * u * v
+
+batch convert/temperature-typed
+  claim  exhaustive: every ordered pair of the eight temperature names, every half degree from -500 to 500
+  call   CONVERT(x, u, v)
+  x    = dec -500.0..500.0 step 0.5
+  u    = list "C" "F" "K" "Rank" "Reau" "cel" "fah" "kel"
+  v    = list "C" "F" "K" "Rank" "Reau" "cel" "fah" "kel"
+  space  x * u * v
+
+batch convert/prefixes
+  claim  exhaustive: every decimal prefix on m, g, sec, Pa, l, J, W, N, eV, m2, m3 and T, every binary and decimal prefix on bit and byte, to and from the bare unit, at 1 and 2.5
+  call   CONVERT(x, a, b)
+  x    = list 1 2.5
+  a    = list "Ym" "Zm" "Em" "Pm" "Tm" "Gm" "Mm" "km" "hm" "dam" "em" "dm" "cm" "mm" "um" "nm" "pm" "fm" "am" "zm" "ym" "Yg" "Zg" "Eg" "Pg" "Tg" "Gg" "Mg" "kg" "hg" "dag" "eg" "dg" "cg" "mg" "ug" "ng" "pg" "fg" "ag" "zg" "yg" "Ysec" "Zsec" "Esec" "Psec" "Tsec" "Gsec" "Msec" "ksec" "hsec" "dasec" "esec" "dsec" "csec" "msec" "usec" "nsec" "psec" "fsec" "asec" "zsec" "ysec" "YPa" "ZPa" "EPa" "PPa" "TPa" "GPa" "MPa" "kPa" "hPa" "daPa" "ePa" "dPa" "cPa" "mPa" "uPa" "nPa" "pPa" "fPa" "aPa" "zPa" "yPa" "Yl" "Zl" "El" "Pl" "Tl" "Gl" "Ml" "kl" "hl" "dal" "el" "dl" "cl" "ml" "ul" "nl" "pl" "fl" "al" "zl" "yl" "YJ" "ZJ" "EJ" "PJ" "TJ" "GJ" "MJ" "kJ" "hJ" "daJ" "eJ" "dJ" "cJ" "mJ" "uJ" "nJ" "pJ" "fJ" "aJ" "zJ" "yJ" "YW" "ZW" "EW" "PW" "TW" "GW" "MW" "kW" "hW" "daW" "eW" "dW" "cW" "mW" "uW" "nW" "pW" "fW" "aW" "zW" "yW" "YN" "ZN" "EN" "PN" "TN" "GN" "MN" "kN" "hN" "daN" "eN" "dN" "cN" "mN" "uN" "nN" "pN" "fN" "aN" "zN" "yN" "YeV" "ZeV" "EeV" "PeV" "TeV" "GeV" "MeV" "keV" "heV" "daeV" "eeV" "deV" "ceV" "meV" "ueV" "neV" "peV" "feV" "aeV" "zeV" "yeV" "Ym2" "Zm2" "Em2" "Pm2" "Tm2" "Gm2" "Mm2" "km2" "hm2" "dam2" "em2" "dm2" "cm2" "mm2" "um2" "nm2" "pm2" "fm2" "am2" "zm2" "ym2" "Ym3" "Zm3" "Em3" "Pm3" "Tm3" "Gm3" "Mm3" "km3" "hm3" "dam3" "em3" "dm3" "cm3" "mm3" "um3" "nm3" "pm3" "fm3" "am3" "zm3" "ym3" "YT" "ZT" "ET" "PT" "TT" "GT" "MT" "kT" "hT" "daT" "eT" "dT" "cT" "mT" "uT" "nT" "pT" "fT" "aT" "zT" "yT" "Ybit" "Zbit" "Ebit" "Pbit" "Tbit" "Gbit" "Mbit" "kbit" "hbit" "dabit" "ebit" "dbit" "cbit" "mbit" "ubit" "nbit" "pbit" "fbit" "abit" "zbit" "ybit" "kibit" "Mibit" "Gibit" "Tibit" "Pibit" "Eibit" "Zibit" "Yibit" "Ybyte" "Zbyte" "Ebyte" "Pbyte" "Tbyte" "Gbyte" "Mbyte" "kbyte" "hbyte" "dabyte" "ebyte" "dbyte" "cbyte" "mbyte" "ubyte" "nbyte" "pbyte" "fbyte" "abyte" "zbyte" "ybyte" "kibyte" "Mibyte" "Gibyte" "Tibyte" "Pibyte" "Eibyte" "Zibyte" "Yibyte" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte"
+  b    = list "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "m" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "g" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "sec" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "Pa" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "l" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "J" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "W" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "N" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "eV" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m2" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "m3" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "T" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "bit" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "byte" "Ym" "Zm" "Em" "Pm" "Tm" "Gm" "Mm" "km" "hm" "dam" "em" "dm" "cm" "mm" "um" "nm" "pm" "fm" "am" "zm" "ym" "Yg" "Zg" "Eg" "Pg" "Tg" "Gg" "Mg" "kg" "hg" "dag" "eg" "dg" "cg" "mg" "ug" "ng" "pg" "fg" "ag" "zg" "yg" "Ysec" "Zsec" "Esec" "Psec" "Tsec" "Gsec" "Msec" "ksec" "hsec" "dasec" "esec" "dsec" "csec" "msec" "usec" "nsec" "psec" "fsec" "asec" "zsec" "ysec" "YPa" "ZPa" "EPa" "PPa" "TPa" "GPa" "MPa" "kPa" "hPa" "daPa" "ePa" "dPa" "cPa" "mPa" "uPa" "nPa" "pPa" "fPa" "aPa" "zPa" "yPa" "Yl" "Zl" "El" "Pl" "Tl" "Gl" "Ml" "kl" "hl" "dal" "el" "dl" "cl" "ml" "ul" "nl" "pl" "fl" "al" "zl" "yl" "YJ" "ZJ" "EJ" "PJ" "TJ" "GJ" "MJ" "kJ" "hJ" "daJ" "eJ" "dJ" "cJ" "mJ" "uJ" "nJ" "pJ" "fJ" "aJ" "zJ" "yJ" "YW" "ZW" "EW" "PW" "TW" "GW" "MW" "kW" "hW" "daW" "eW" "dW" "cW" "mW" "uW" "nW" "pW" "fW" "aW" "zW" "yW" "YN" "ZN" "EN" "PN" "TN" "GN" "MN" "kN" "hN" "daN" "eN" "dN" "cN" "mN" "uN" "nN" "pN" "fN" "aN" "zN" "yN" "YeV" "ZeV" "EeV" "PeV" "TeV" "GeV" "MeV" "keV" "heV" "daeV" "eeV" "deV" "ceV" "meV" "ueV" "neV" "peV" "feV" "aeV" "zeV" "yeV" "Ym2" "Zm2" "Em2" "Pm2" "Tm2" "Gm2" "Mm2" "km2" "hm2" "dam2" "em2" "dm2" "cm2" "mm2" "um2" "nm2" "pm2" "fm2" "am2" "zm2" "ym2" "Ym3" "Zm3" "Em3" "Pm3" "Tm3" "Gm3" "Mm3" "km3" "hm3" "dam3" "em3" "dm3" "cm3" "mm3" "um3" "nm3" "pm3" "fm3" "am3" "zm3" "ym3" "YT" "ZT" "ET" "PT" "TT" "GT" "MT" "kT" "hT" "daT" "eT" "dT" "cT" "mT" "uT" "nT" "pT" "fT" "aT" "zT" "yT" "Ybit" "Zbit" "Ebit" "Pbit" "Tbit" "Gbit" "Mbit" "kbit" "hbit" "dabit" "ebit" "dbit" "cbit" "mbit" "ubit" "nbit" "pbit" "fbit" "abit" "zbit" "ybit" "kibit" "Mibit" "Gibit" "Tibit" "Pibit" "Eibit" "Zibit" "Yibit" "Ybyte" "Zbyte" "Ebyte" "Pbyte" "Tbyte" "Gbyte" "Mbyte" "kbyte" "hbyte" "dabyte" "ebyte" "dbyte" "cbyte" "mbyte" "ubyte" "nbyte" "pbyte" "fbyte" "abyte" "zbyte" "ybyte" "kibyte" "Mibyte" "Gibyte" "Tibyte" "Pibyte" "Eibyte" "Zibyte" "Yibyte"
+  space  x * a & b
+
+batch bahttext/whole-and-cents
+  claim  exhaustive: every whole number 0..100000, every cent 0.00..1000.00, both signs of a sample, and decades to 1e15
+  call   BAHTTEXT(x)
+  x    = cat(ints 0..100000, dec 0.00..1000.00 step 0.01, list -0.01 -1 -21.5 -100.25 -1000 -99999, pow10 0..15 x 1 2 5, list 0.005 0.015 0.995 1.005 2.675 100.125 999999.995 1e15 -1e15 99999999999999.9)
+  space  x

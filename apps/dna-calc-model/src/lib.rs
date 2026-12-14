@@ -27,6 +27,7 @@ mod state;
 pub use outbox::{CommandDelivery, CommandQueue};
 pub use runtime::{
     Health, ReviewCreation, ReviewDraft, RuntimeState, Snapshot, Status, Timings, ToolState,
+    WorksheetMenu,
 };
 mod view;
 pub mod viewport;

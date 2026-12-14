@@ -14,6 +14,16 @@ pub(super) use conditions::is_condition_part;
 mod styles;
 
 const OWNER: &str = "dc-oxh8w.2";
+const AUTOFIT_OWNER: &str = "dc-igr0p";
+
+type FitMeasurement<'a> = dyn Fn(&HostState, Axis, SheetId, Vec<CellKey>) -> Result<Vec<(u32, u64)>, String> + 'a;
+
+scoped_tls_hkt::scoped_thread_local!(static AUTOFIT_MEASUREMENT: for<'a> &'a FitMeasurement<'a>);
+
+/// Supply text measurement for the workbook commands issued by an application request.
+pub fn with_autofit_measurement<R>(measure: &FitMeasurement<'_>, command: impl FnOnce() -> R) -> R {
+    AUTOFIT_MEASUREMENT.set(measure, command)
+}
 
 // Excel's XlHAlign and XlVAlign values paired with their OOXML spellings.
 const HORIZONTAL: &[(i32, &str)] = &[
@@ -83,6 +93,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
         handlers.on("Range", "Hidden", InvokeKind::Get, Self::range_hidden);
         handlers.on("Range", "Hidden", InvokeKind::Put, Self::put_range_hidden);
+        handlers.on("Range", "AutoFit", InvokeKind::Method, Self::range_autofit);
         handlers.on("Range", "WrapText", InvokeKind::Get, Self::wrap_text);
         handlers.on("Range", "WrapText", InvokeKind::Put, Self::put_wrap_text);
         handlers.on("Range", "ShrinkToFit", InvokeKind::Get, Self::shrink_to_fit);
@@ -405,6 +416,64 @@ impl WorkbookAutomation {
         })
     }
 
+    fn range_autofit(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        format_arity(call, 0)?;
+        let view = match target.key {
+            ObjectKey::RangeView { axis, .. } => axis,
+            _ => RangeAxis::Cells,
+        };
+        let failure = || AutoError::excel(1004, "AutoFit method of Range class failed");
+        let axis_for = |area| band_axis(area, view).ok_or_else(failure);
+        let guard = |session: &HostSession, area: GridArea| {
+            let edit = match axis_for(area)? {
+                Axis::Rows => crate::ProtectedEdit::Rows,
+                Axis::Columns => crate::ProtectedEdit::Columns,
+            };
+            self.guard_edit_as(session, area.sheet(), edit, failure)
+        };
+        self.mutate_range_guarded(target, call, AUTOFIT_OWNER, guard, |session, range| {
+            let area = range.areas()[0];
+            let axis = axis_for(area)?;
+            let host = session.host();
+            let sheet = area.sheet();
+            let unavailable = |reason: &str| AutoError::not_modelled(
+                format!("Range.AutoFit: {reason}"), AUTOFIT_OWNER,
+            );
+            if !AUTOFIT_MEASUREMENT.is_set() {
+                return Err(unavailable("no displayed text measurement is available"));
+            }
+            if axis == Axis::Columns
+                && crate::facts::maximum_digit_width_at(host.styles(), 96.0) != Some(7.0)
+            {
+                return Err(unavailable("the Normal font needs a different character width"));
+            }
+            let layouts = host.model().definitions().visible_axis_layouts_for(sheet);
+            let keys = crate::presentation_commands::autofit_samples(host, area, |at| {
+                !layouts.get(sheet, Axis::Rows, at.row()).hidden()
+                    && !layouts.get(sheet, Axis::Columns, at.column()).hidden()
+            }).map_err(|reason| unavailable(&reason))?;
+            let bands: std::collections::BTreeSet<_> = keys.iter().map(|at| match axis {
+                Axis::Rows => at.row(),
+                Axis::Columns => at.column(),
+            }).collect();
+            let sizes = if keys.is_empty() {
+                Vec::new()
+            } else {
+                AUTOFIT_MEASUREMENT.with(|measure| measure(host, axis, sheet, keys))
+                    .map_err(|reason| unavailable(&reason))?
+            };
+            if sizes.len() > bands.len() || sizes.iter().any(|(index, _)| !bands.contains(index)) {
+                return Err(unavailable("the measurement included an unrequested band"));
+            }
+            Ok(SessionCommand::Command(WorkbookCommand::FitContents {
+                sheet,
+                rows: axis == Axis::Rows,
+                revision: host.revision().get(),
+                sizes,
+            }))
+        })
+    }
+
     fn read_alignment<T: PartialEq>(
         &self,
         target: &ObjectRef,
@@ -556,19 +625,23 @@ fn check_dimension_font(host: &HostState, axis: Axis, call: &Call<'_>) -> Result
 }
 
 fn hidden_axis(area: GridArea, view: RangeAxis, verb: &str) -> Result<Axis, AutoError> {
+    band_axis(area, view).ok_or_else(|| AutoError::excel(
+        1004,
+        format!("Unable to {verb} the Hidden property of the Range class"),
+    ))
+}
+
+fn band_axis(area: GridArea, view: RangeAxis) -> Option<Axis> {
     match view {
-        RangeAxis::Rows => Ok(Axis::Rows),
-        RangeAxis::Columns => Ok(Axis::Columns),
+        RangeAxis::Rows => Some(Axis::Rows),
+        RangeAxis::Columns => Some(Axis::Columns),
         RangeAxis::Cells => match (
             area.column_count() == calc_value::MAX_COLUMNS,
             area.row_count() == calc_value::MAX_ROWS,
         ) {
-            (true, false) => Ok(Axis::Rows),
-            (false, true) => Ok(Axis::Columns),
-            _ => Err(AutoError::excel(
-                1004,
-                format!("Unable to {verb} the Hidden property of the Range class"),
-            )),
+            (true, false) => Some(Axis::Rows),
+            (false, true) => Some(Axis::Columns),
+            _ => None,
         },
     }
 }

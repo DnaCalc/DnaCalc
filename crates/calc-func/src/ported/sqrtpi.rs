@@ -1,4 +1,4 @@
-use crate::ported::excel_numeric::crt_pow;
+use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_mul};
 use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
@@ -6,24 +6,13 @@ pub fn sqrtpi_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     if n < 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
-    // Excel computes SQRTPI(n) = `(n·π)^0.5` via its `pow` routine — NOT the IEEE
-    // correctly-rounded `sqrt` — and publishes `#NUM!` once the `n·π` intermediate overflows
-    // f64. Reproduce BOTH: form the same `n*π` product, reject (`#NUM!`) when it is non-finite
-    // (the overflow flips at exactly Excel's input, n > f64::MAX/π ≈ 5.7222122209853366e307,
-    // 0x7fd45f306dc9c882↔0x7fd45f306dc9c883), and take the MSVC runtime's `pow(·, 0.5)` rather
-    // than `sqrt`. That `pow` matches Excel bit-exactly across the whole range INCLUDING the
-    // scattered 1-ULP points where correctly-rounded `sqrt` differs from it — e.g. the
-    // n*π==f64::MAX input 0x7fd45f306dc9c882: `sqrt`→0x5fefffffffffffff, but Excel and `pow`
-    // both →0x5ff0000000000000. (This is `pow` vs `sqrt`, not x87/extended precision.)
-    // Verified live Excel 16.0 build 20026 (.tmp/sqrtpi-broad-oracle.ps1 + sqrtpi-boundary-
-    // oracle.ps1): 30/30 sampled inputs, the runtime's `pow` == Excel; `sqrt` missed the 2
-    // near-overflow points. Resolves oxf-quxx. [`crt_pow`] is that `pow` on every target (dc-sbo).
-    // Computed subnormal inputs can leave the stored product subnormal (dc-hlpbw).
-    let product = excel_underflow_to_zero(n * std::f64::consts::PI);
+    // Excel 16.0.20625 stores the x87 product with binary64 PI, then takes a staged
+    // FSQRT (dc-gsqva). The stored product can overflow or flush to zero (dc-hlpbw).
+    let product = excel_underflow_to_zero(excel_x87_mul(n, std::f64::consts::PI));
     if !product.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    Ok(crt_pow(product, 0.5))
+    Ok(excel_sqrt_staged(product))
 }
 
 #[cfg(test)]
@@ -45,9 +34,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sqrtpi_kernel_matches_excel_num_on_internal_n_pi_overflow() {
-        // Last finite input (n*π == f64::MAX, finite). Excel publishes 0x5ff0000000000000 here
-        // via its `(n·π)^0.5` pow path; `powf(0.5)` matches it bit-exactly, where IEEE `sqrt`
-        // gives 0x5fefffffffffffff (1 ULP low). Fixed in oxf-quxx.
+        // Last finite input (n*π == f64::MAX, finite).
         let last_finite = f64::from_bits(0x7fd4_5f30_6dc9_c882);
         assert!((last_finite * std::f64::consts::PI).is_finite());
         assert!(sqrtpi_kernel(last_finite).unwrap().is_finite());
@@ -85,10 +72,7 @@ mod tests {
         );
     }
 
-    /// At the last finite input Excel's `(n·π)^0.5` gives 0x5ff0000000000000, as the MSVC
-    /// runtime's `pow` does, where glibc's `pow` and the correctly rounded `sqrt` give
-    /// 0x5fefffffffffffff (Linux sweep, dc-ns0). dc-sbo: [`crt_pow`] gives the runtime's bits on
-    /// every target.
+    /// At the last finite input the staged x87 root reaches 0x5ff0000000000000.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sqrtpi_kernel_matches_excel_bits_at_the_last_finite_input() {
@@ -97,5 +81,17 @@ mod tests {
             sqrtpi_kernel(last_finite).unwrap().to_bits(),
             0x5ff0_0000_0000_0000
         );
+    }
+
+    /// Excel 16.0.20625 readings separating the multiplication and square root stores (dc-gsqva).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sqrtpi_stores_the_product_before_taking_the_staged_root() {
+        for (input, expected) in [
+            (0x4053_bfff_ffff_ffff, 0x402f_8201_1239_d2ec),
+            (0x7fd4_5f30_6dc9_c87c, 0x5fef_ffff_ffff_fffa),
+        ] {
+            assert_eq!(sqrtpi_kernel(f64::from_bits(input)).unwrap().to_bits(), expected);
+        }
     }
 }

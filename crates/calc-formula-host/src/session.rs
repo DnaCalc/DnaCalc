@@ -491,6 +491,21 @@ impl Session {
         if !matches!(operand.shape, ReferenceShape::Cell(_)) {
             return Err(not_a_cell());
         }
+        // A formula reads a sheet the workbook does not hold as #REF! (dc-s2nf4); an input
+        // address naming one is still refused for that reason.
+        if operand.sheet == calc_fml::reference::SheetTarget::Deleted
+            && let Some((qualifier, _)) = text.rsplit_once('!')
+            && !qualifier.eq_ignore_ascii_case("#REF")
+        {
+            let name = qualifier
+                .strip_prefix('\'')
+                .and_then(|q| q.strip_suffix('\''))
+                .map_or_else(|| qualifier.to_owned(), |q| q.replace("''", "'"));
+            return Err(InputError::Address {
+                address: address.to_owned(),
+                error: calc_fml::reference::BindError::UnknownSheet { name },
+            });
+        }
         let area = operand.instantiate(anchor).map_err(|_| not_a_cell())?;
         Ok(area.first())
     }

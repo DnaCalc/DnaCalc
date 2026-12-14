@@ -7,8 +7,8 @@ use calc_func::value::{
 };
 use calc_func::{
     CellReader, EvalServices, FunctionCallScratch, FunctionCallTarget, FunctionFault, Notation,
-    ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, catalogue,
-    invoke,
+    ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, WeekState,
+    catalogue, invoke,
 };
 use calc_verdict::{WitnessInvocation, decode_argument, encode_result, representable, select_result};
 use serde_json::Value;
@@ -68,6 +68,7 @@ pub fn touchstone_bulk_context() -> WitnessInvocation {
         addins_open: None,
         defined_names: None,
         cell_layout: Some("touchstone/1-bulk".to_owned()),
+        week_start: None,
     }
 }
 
@@ -80,7 +81,11 @@ const SHEET_Q: SheetId = SheetId::from_parts(3, 0);
 // that read only those (the third field). Explicit rRxC ranges live on sheet Q (sheet 3),
 // matching Touchstone's EvaluateSpecial layout; unwritten cells on Q are blank worksheet cells
 // when `self.4` is true (e.g. SUMIF/AVERAGEIF extending a smaller sum_range/average_range).
-struct InputCells(BTreeMap<(u32, u32, u32), CalcValue>, bool, bool, bool, bool);
+// In an attested bulk layout a call's arguments are the cells of its row from column B, and the
+// cells past its last argument are blank (Program.cs EvaluateBatch writes one row per call): a
+// cell of row 1 on sheet S after every argument cell reads blank when `self.5` is true (LOOKUP
+// reading past a one-cell result_vector, dc-om0ag).
+struct InputCells(BTreeMap<(u32, u32, u32), CalcValue>, bool, bool, bool, bool, bool);
 impl CellReader for InputCells {
     fn reference_positions_known(&self) -> bool {
         self.2
@@ -103,11 +108,24 @@ impl CellReader for InputCells {
             return Err(Unreadable);
         };
         let empty = CalcValue::empty();
+        let last_argument = self
+            .0
+            .keys()
+            .filter(|(sheet, row, _)| *sheet == 1 && *row == 1)
+            .map(|(_, _, column)| *column)
+            .max();
         for row in area.first().row()..=area.last().row() {
             for column in area.first().column()..=area.last().column() {
                 let value = match self.0.get(&(sheet_num, row, column)) {
                     Some(v) => v,
                     None if sheet_num == 3 => &empty,
+                    None if self.5
+                        && sheet_num == 1
+                        && row == 1
+                        && last_argument.is_some_and(|last| column > last) =>
+                    {
+                        &empty
+                    }
                     None => return Err(Unreadable),
                 };
                 if visit(
@@ -640,7 +658,15 @@ fn invoke_resolved_general(
             target.spelling(),
             "SHEET" | "ISFORMULA" | "FORMULATEXT" | "COLUMN"
         );
-    let mut cells = InputCells(grid, visible_constants, row_free, bulk_layout, has_range);
+    let blank_past_arguments = bulk_layout || mixed_bulk_scalar_cells;
+    let mut cells = InputCells(
+        grid,
+        visible_constants,
+        row_free,
+        bulk_layout,
+        has_range,
+        blank_past_arguments,
+    );
     let separators = context.and_then(|c| {
         c.decimal_separator
             .as_deref()
@@ -660,11 +686,35 @@ fn invoke_resolved_general(
     if row_free {
         services = services.with_host(&mut bulk_sheet);
     }
+    let mut week = attested_week(context);
+    if let Some(week) = week.as_mut() {
+        services = services.with_week_state(week);
+    }
     let result = invoke(target, &mut Given(&prepared), &mut services, scratch);
     drop(services);
     match result {
         Err(fault) => fault_to_outcome(fault, has_reference, target.spelling()),
         Ok(value) => finalize_value(value, Some(&cells), index),
+    }
+}
+
+/// The WEEKNUM week start the invocation attests (`week_start`): `none`, no WEEKNUM or ISOWEEKNUM
+/// before the row in its calculation. Without it a WEEKNUM that reads the week start is refused.
+struct AttestedWeek(Option<Option<u8>>);
+
+impl WeekState for AttestedWeek {
+    fn week_start(&self) -> Option<Option<u8>> {
+        self.0
+    }
+    fn set_week_start(&mut self, start: Option<Option<u8>>) {
+        self.0 = start;
+    }
+}
+
+fn attested_week(context: Option<&WitnessInvocation>) -> Option<AttestedWeek> {
+    match context?.week_start.as_deref()? {
+        "none" => Some(AttestedWeek(Some(None))),
+        _ => None,
     }
 }
 
@@ -795,9 +845,13 @@ impl DirectCaller {
             }
         }
         let mode = NumericMode::Fast;
+        let mut week = attested_week(self.context.as_ref());
         let mut services = EvalServices::new(&mode).with_environment(&self.environment);
         if let Some((dec, grp)) = &self.separators {
             services = services.with_number_separators(dec, grp);
+        }
+        if let Some(week) = week.as_mut() {
+            services = services.with_week_state(week);
         }
         let result = invoke(
             target,
@@ -890,6 +944,33 @@ mod tests {
     /// Excel 16.0.20625 (Touchstone bulk, lane pfc1, 2026-12-08; dc-yzv1r): SUM counts the text "1"
     /// and TRUE written in the formula (`S`, `B`) and skips them in a cell (`s`, `b`); a range skips
     /// text, logicals and blanks (1); an array expression skips text and logicals (1 + 4 = 5).
+    /// dc-snm7w: a WEEKNUM whose return type reads the week start is refused unless the
+    /// invocation attests it (`week_start` none: #NUM!, Excel 16.0.20625 for a call with no
+    /// WEEKNUM before it); a return type that does not read it is unaffected.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn weeknum_reads_the_attested_week_start() {
+        let mut fresh = touchstone_bulk_context();
+        fresh.week_start = Some("none".to_owned());
+        let plain = touchstone_bulk_context();
+        let weeknum = |kind: f64, context: &WitnessInvocation| {
+            let args = [json!(format!("0x{:016x}", 45000f64.to_bits())), json!(format!("0x{:016x}", kind.to_bits()))];
+            let general = calculate("WEEKNUM", &args, None, Some(context), true);
+            let mut caller = DirectCaller::new("WEEKNUM", None, Some(context), true);
+            let inputs: Vec<WitnessInput> = [45000.0, kind]
+                .into_iter()
+                .map(|x| WitnessInput::Value(CalcValue::number(x)))
+                .collect();
+            assert_eq!(caller.call(&inputs).to_legacy_string(), general, "{kind}");
+            general
+        };
+        assert_eq!(weeknum(22.0, &plain), "fault:NotImplemented");
+        assert_eq!(weeknum(22.0, &fresh), "error:Num");
+        assert_eq!(weeknum(-1.0, &fresh), "error:Num");
+        assert_eq!(weeknum(2.0, &fresh), weeknum(2.0, &plain));
+        assert_eq!(weeknum(2.0, &plain), "0x4028000000000000");
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn sum_counts_a_literal_and_skips_the_same_value_in_a_cell() {
@@ -1322,6 +1403,31 @@ mod tests {
         assert_eq!(
             calculate("AVERAGE", &args, None, None, true),
             format!("0x{:016x}", 7.5_f64.to_bits()),
+        );
+    }
+
+    /// dc-om0ag: LOOKUP reads past a one-cell result_vector along its row. In an attested bulk
+    /// layout the cells past a call's last argument are blank, so the found position past the cell
+    /// reads blank (Excel 16.0.20625, Touchstone 2026-12-12: `=LOOKUP(99,{5;4;3;2;1},Z1)` over
+    /// blank cells is a blank, shown 0).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_bulk_layout_reads_blank_past_the_last_argument() {
+        let bulk = WitnessInvocation {
+            input_transport: Some("cell_value2_bulk".into()),
+            cell_layout: Some("touchstone/1-bulk".into()),
+            ..Default::default()
+        };
+        // 1, 2, 3 ascending; 99 is found at the third key, two cells past the result cell.
+        let keys = json!([["0x3ff0000000000000"], ["0x4000000000000000"], ["0x4008000000000000"]]);
+        let args = [json!("0x4058c00000000000"), keys.clone(), Value::Null];
+        // The blank shows as the 0 Excel's cell holds.
+        assert_eq!(calculate("LOOKUP", &args, None, Some(&bulk), true), "0x0000000000000000");
+        // The first key reads the result cell itself.
+        let at_cell = [json!("0x3ff0000000000000"), keys, json!("0x4000000000000000")];
+        assert_eq!(
+            calculate("LOOKUP", &at_cell, None, Some(&bulk), true),
+            format!("0x{:016x}", 2f64.to_bits())
         );
     }
 

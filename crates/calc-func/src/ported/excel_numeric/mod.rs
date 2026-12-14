@@ -89,6 +89,10 @@ pub(crate) use x87_chains::{
     excel_pow_x87_direct, excel_rlog1, excel_root_x87, excel_stirling_recurrence,
 };
 
+/// The CEILING and FLOOR family's 15-digit rounding of its quotient (dc-htmie).
+mod round15;
+pub(crate) use round15::{excel_x87_decimal_scale, excel_x87_round_15};
+
 /// The Microsoft runtime's `pow` in portable Rust (dc-sbo).
 mod crt_pow;
 pub(crate) use crt_pow::crt_pow;
@@ -463,11 +467,17 @@ fn binary_with<F: Fpu>(op: fn(&Ext80, &Ext80, u16) -> Ext80, a: f64, b: f64) -> 
     F::store(&op(&load(a), &load(b), CW), CW)
 }
 
-/// A 15-digit decimal coefficient scaled by the x87 reciprocal of 10^15.
-/// Keep the reciprocal in extended precision through the multiplication.
-pub(crate) fn decimal_scale_15(coefficient: f64) -> f64 {
-    let reciprocal = Native::div(&load(1.0), &load(1_000_000_000_000_000.0), CW);
+/// A decimal coefficient scaled by the x87 reciprocal of 10^k (k <= 22, 10^k exact in binary64),
+/// the reciprocal kept in extended precision through the multiplication.
+pub(crate) fn decimal_scale_down(coefficient: f64, k: u32) -> f64 {
+    let reciprocal = Native::div(&load(1.0), &load(10f64.powi(k as i32)), CW);
     Native::store(&Native::mul(&load(coefficient), &reciprocal, CW), CW)
+}
+
+/// A decimal coefficient times 10^k (k <= 22, 10^k exact in binary64) in the x87 registers, one
+/// binary64 store.
+pub(crate) fn decimal_scale_up(coefficient: f64, k: u32) -> f64 {
+    Native::store(&Native::mul(&load(coefficient), &load(10f64.powi(k as i32)), CW), CW)
 }
 
 /// Shared 8087 `FPTAN` circular chain for [`excel_sin`] (`cos = false`) and [`excel_cos`] (`cos = true`):
@@ -834,6 +844,17 @@ pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
 pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     let product = Native::mul(&load(a), &load(b), CW);
     Native::store(&Native::add(&product, &load(c), CW), CW)
+}
+
+/// `floor(25 (max - min) / min)` with the difference, product and quotient kept in the x87
+/// registers (PC64) and the floor taken there (`FRNDINT` rounding down), stored once: the bin count
+/// of FORECAST.ETS's interval histogram (dc-d53zp).
+pub(crate) fn excel_x87_bin_floor(maximum: f64, minimum: f64) -> f64 {
+    const CW_PC64_DOWN: u16 = CW | 0x0400;
+    let difference = Native::sub(&load(maximum), &load(minimum), CW);
+    let scaled = Native::mul(&difference, &load(25.0), CW);
+    let quotient = Native::div(&scaled, &load(minimum), CW);
+    Native::store(&Native::rndint(&quotient, CW_PC64_DOWN), CW)
 }
 
 /// `RN53(RN64(RN64(a - b) + c))`: the difference stays in the register and is added to `c`,

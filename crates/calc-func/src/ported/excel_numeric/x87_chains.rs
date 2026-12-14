@@ -184,10 +184,16 @@ fn exp_running_argument<F: Fpu>(start: f64, terms: &[f64]) -> (f64, f64) {
     (stored, dropped)
 }
 
-/// F.DIST's density: [`excel_exp_running`], with the stored correction `1 + (registers - stored)`
-/// divided by `x` and stored before it multiplies the exponential. Read from Excel 16.0.20625
-/// (dc-j9k.73): on runs of 1,500 adjacent `x` at four pairs of degrees of freedom, dividing the
-/// product by `x` gave 882, 795, 934 and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+/// F.DIST's density: [`excel_exp_running`], with the stored correction divided by `x` and stored
+/// before it multiplies the exponential. Read from Excel 16.0.20625 (dc-j9k.73): on runs of 1,500
+/// adjacent `x` at four pairs of degrees of freedom, dividing the product by `x` gave 882, 795, 934
+/// and 1,138 rows and this gives 1,097, 1,166, 1,500 and 1,304.
+///
+/// The correction is EXP of what the stores dropped, as for the binomial masses (dc-je54t), not
+/// the stored `1 + dropped` (dc-2ay1o, lane fxd1): the two differ only where `1 + dropped` rounds
+/// twice, to a 64-bit tie and then to a binary64 tie. All 8 recorded F.DIST(x, 215, 345, FALSE)
+/// rows 1 or 2 ulp low have `dropped = 2^-53 + 2^-64` exactly, where `1 + dropped` stores 1 and
+/// Excel's factor is `1 + 2^-52`; the full bank's other 5,756 F.DIST rows keep their answers.
 pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
     exp_running_over::<Native>(start, terms, x)
 }
@@ -199,7 +205,7 @@ fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
     // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
     // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
-    let factor = F::store(&F::add(&ext_one(), &load(dropped), CW), CW);
+    let factor = exp_with::<F>(dropped, CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
     F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
 }
@@ -625,7 +631,11 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let sa = load(stirling_error(a));
     let sb = load(stirling_error(b));
     let sab = load(stirling_error(F::store(&F::add(&la, &lb, CW), CW)));
-    let bc = st(F::sub(&st(F::add(&sa, &sb, CW)), &sab, CW));
+    // One statement: Excel adds the two corrections in the register and stores only the difference
+    // (Excel 16.0.20625 through Touchstone, lane cbn1: NEGBINOM.DIST(144516, 133366, p, TRUE) at 13
+    // probabilities beside 0.48000465705034710, where the stored sum left u = EXP(-bc) one unit high
+    // and four answers 1 ulp low; 325 of 325 neighbouring (f, s, p) rows after, 321 before).
+    let bc = st(F::sub(&F::add(&sa, &sb, CW), &sab, CW));
     let u = load(exp_with::<F>(-F::store(&bc, CW), CW));
     // Excel 16.0.20625 (dc-j9k.567 / dc-iqqk2 / dc-7me49): the right-associated pre-E0 product
     // `raw = st(t * st(u * summ))` flushes to 0.0 when `< DBL_MIN`, then multiplies by `E0`.
@@ -1359,7 +1369,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac17),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits(),
             0
@@ -1370,7 +1379,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac18),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits(),
             excel_beta_power_series(
@@ -1378,7 +1386,6 @@ mod tests {
                 0.5,
                 f64::from_bits(0x3fc6_1dc2_3827_ac18),
                 crate::ported::special_math_common::excel_ln_beta(401.5, 0.5),
-                true,
             )
             .to_bits()
         );
@@ -1447,9 +1454,7 @@ mod tests {
                 933.0,
                 1.0,
                 f64::from_bits(0x3fddc2cf0abec727),
-                1.0 - f64::from_bits(0x3fddc2cf0abec727),
-                3,
-                crate::ported::special_math_common::excel_ln_beta(1.0, 933.0),
+                1e-303,
                 crate::ported::special_math_common::excel_ln_beta(933.0, 1.0),
             )
             .to_bits(),
@@ -1457,9 +1462,7 @@ mod tests {
                 933.0,
                 1.0,
                 f64::from_bits(0x3fddc2cf0abec727),
-                1.0 - f64::from_bits(0x3fddc2cf0abec727),
-                3,
-                crate::ported::special_math_common::excel_ln_beta(1.0, 933.0),
+                1e-303,
                 crate::ported::special_math_common::excel_ln_beta(933.0, 1.0),
             )
             .to_bits()
@@ -1531,8 +1534,8 @@ mod tests {
             let probe_x = if b < 1.0 { 1.0 - x } else { x };
             let lnb = crate::ported::special_math_common::excel_ln_beta(a, b);
             assert_eq!(
-                beta_power_series::<SoftTwin>(a, b, probe_x, lnb, true).to_bits(),
-                excel_beta_power_series(a, b, probe_x, lnb, true).to_bits(),
+                beta_power_series::<SoftTwin>(a, b, probe_x, lnb).to_bits(),
+                excel_beta_power_series(a, b, probe_x, lnb).to_bits(),
             );
         }
     }
@@ -1584,26 +1587,13 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 ///   the stored `sum` unchanged (30/30 frozen Touchstone 16.0.20625.20142 separators against both
 ///   `2^-53 / a` and `2^-53 |sum|` on the term, dc-7me49).
 /// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
-/// - When `flush_subnormal_scaled` is true (direct `bpser`/`bpser_sym` exits), Excel flushes a
-///   subnormal `scaled = EXP(hi) * sum` to `0.0` before applying `1 + dropped` (verified to 1 ULP
-///   across `b <= 1` and `b > 1` on Excel 16.0.20527, dc-j9k.44.1).
-pub(crate) fn excel_beta_power_series(
-    a: f64,
-    b: f64,
-    x: f64,
-    ln_beta: f64,
-    flush_subnormal_scaled: bool,
-) -> f64 {
-    beta_power_series::<Native>(a, b, x, ln_beta, flush_subnormal_scaled)
+/// - Excel flushes a subnormal `scaled = EXP(hi) * sum` before applying the dropped factor.
+///   This also holds when the recurrence seed is normal (dc-j9k.44.1, dc-a5vur).
+pub(crate) fn excel_beta_power_series(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
+    beta_power_series::<Native>(a, b, x, ln_beta)
 }
 
-fn beta_power_series<F: Fpu>(
-    a: f64,
-    b: f64,
-    x: f64,
-    ln_beta: f64,
-    flush_subnormal_scaled: bool,
-) -> f64 {
+fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
     let st = |e: &Ext80| F::store(e, CW);
     let p = st(&F::mul(&load(a), &load(log_with::<F>(x, &ext_ln2())), CW));
     let hi = st(&F::sub(&load(p), &load(ln_beta), CW));
@@ -1628,7 +1618,7 @@ fn beta_power_series<F: Fpu>(
     let factor = exp_with::<F>(dropped, CW);
     let sum = beta_power_series_sum::<F>(a, b, x);
     let scaled = st(&F::mul(&load(exp_with::<F>(hi, CW)), &load(sum), CW));
-    if flush_subnormal_scaled && scaled.is_subnormal() {
+    if scaled.is_subnormal() {
         return 0.0;
     }
     st(&F::mul(&load(scaled), &load(factor), CW))
@@ -1637,58 +1627,36 @@ fn beta_power_series<F: Fpu>(
 /// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup < 2^-970`
 /// (`DBL_MIN / f64::EPSILON`), and the normal-flushed `bpser` term is `0.0`
 /// (Excel 16.0.20625, cx7 / dc-j9k.86: 18/18 ww2 rows and 78/80 frozen Touchstone holdouts).
-/// Both `log(bup)` and `log(bpser)` are accumulated via `exact_sum`, shifted into the normal
-/// range by `-LN(2^-970)` (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14`
-/// produces the measured uniform offset), exponentiated, summed, and scaled back by `2^-970`.
-pub(crate) fn excel_beta_bup160_rescaled(
-    a0: f64,
-    b0: f64,
-    x0: f64,
-    y0: f64,
-    n: i32,
-    lnb_bup: f64,
-    lnb_bps: f64,
-) -> f64 {
-    beta_bup160_rescaled::<Native>(a0, b0, x0, y0, n, lnb_bup, lnb_bps)
+/// Take LN of the stored recurrence result `w`. Reconstructing its logarithm from the
+/// density, scale and series loses the rounding of their products. In particular this
+/// moves exponents across a midpoint even for n = 1, when the series is exactly one
+/// (dc-a5vur, Excel 16.0.20625.20206, 313 of 16,377 midpoint probes).
+/// `log(bpser)` is the direct power series' prefactor
+/// in logs: `hi = a LN(x) - ln B` stored, then `(hi + LN(sum)) + dropped`, each addition stored,
+/// with `dropped` the exact error of `hi` (fxd1 2026-12-12, dc-a5vur: 610 of 612 saved Touchstone
+/// rows on this path, including all 155 rows where `hi` or `a LN(x) + LN(sum)` is an exact rounding
+/// tie; 285 of 369 fresh rows for the exactly rounded sum, 368 without `dropped`; the other two are
+/// the `log(bup)` sum's). Both are shifted into the normal range by `-LN(2^-970)`
+/// (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14` produces the measured
+/// uniform offset), exponentiated, summed, and scaled back by `2^-970`.
+pub(crate) fn excel_beta_bup160_rescaled(a0: f64, b0: f64, x0: f64, w: f64, lnb_bps: f64) -> f64 {
+    beta_bup160_rescaled::<Native>(a0, b0, x0, w, lnb_bps)
 }
 
-fn beta_bup160_rescaled<F: Fpu>(
-    a0: f64,
-    b0: f64,
-    x0: f64,
-    y0: f64,
-    n: i32,
-    lnb_bup: f64,
-    lnb_bps: f64,
-) -> f64 {
+fn beta_bup160_rescaled<F: Fpu>(a0: f64, b0: f64, x0: f64, w: f64, lnb_bps: f64) -> f64 {
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
     let st = |e: &Ext80| F::store(e, CW);
     let c_970_ln2 = -log_with::<F>(TWO_TO_MINUS_970, &ext_ln2());
-
-    let sb = beta_up_sum::<F>(b0, a0, y0, x0, n);
-    let tx = if b0 == 1.0 {
-        0.0
-    } else {
-        let bm1 = st(&F::sub(&load(b0), &ext_one(), CW));
-        st(&F::mul(&load(bm1), &load(log_with::<F>(y0, &ext_ln2())), CW))
-    };
-    let am1 = st(&F::sub(&load(a0), &ext_one(), CW));
-    let ty = if y0 > 0.99 {
-        let comp = st(&F::sub(&ext_one(), &load(y0), CW));
-        st(&F::mul(&load(am1), &load(log_with::<F>(comp, &ext_ln2())), CW))
-    } else {
-        log1p_times::<F>(&load(am1), -y0)
-    };
-    let xy = st(&F::mul(&load(x0), &load(y0), CW));
-    let sc = st(&F::div(&load(xy), &load(b0), CW));
-    let tsc = log_with::<F>(sc, &ext_ln2());
-    let tsb = log_with::<F>(sb, &ext_ln2());
-    let e_bup = st(&load(exact_sum(&[tx, ty, -lnb_bup, tsc, tsb])));
+    let e_bup = log_with::<F>(w, &ext_ln2());
     let bup_sc = exp_with::<F>(st(&F::add(&load(e_bup), &load(c_970_ln2), CW)), CW);
 
     let s_bps = beta_power_series_sum::<F>(a0, b0, x0);
     let p_bps = st(&F::mul(&load(a0), &load(log_with::<F>(x0, &ext_ln2())), CW));
-    let e_bps = st(&load(exact_sum(&[p_bps, -lnb_bps, log_with::<F>(s_bps, &ext_ln2())])));
+    let hi_bps = st(&F::sub(&load(p_bps), &load(lnb_bps), CW));
+    let hi_plus = F::add(&load(hi_bps), &load(lnb_bps), CW);
+    let dropped = st(&F::sub(&load(p_bps), &hi_plus, CW));
+    let ls_bps = log_with::<F>(s_bps, &ext_ln2());
+    let e_bps = st(&F::add(&load(st(&F::add(&load(hi_bps), &load(ls_bps), CW))), &load(dropped), CW));
     let bps_sc = exp_with::<F>(st(&F::add(&load(e_bps), &load(c_970_ln2), CW)), CW);
 
     let sum_sc = st(&F::add(&load(bup_sc), &load(bps_sc), CW));
@@ -1998,7 +1966,9 @@ fn beta_bgrat<F: Fpu>(
 
     for k in 1..=30usize {
         let bp2n = F::add(&lb, &n2, CW);
-        let bp2n_p1 = F::add(&bp2n, &one, CW);
+        // `b + 2n + 1` is a stored double (lane fxd1, dc-ua443: 11,227 -> 11,242 of the 11,861 tie rows;
+        // at n = 0 it is the stored `b + 1` of the power).
+        let bp2n_p1 = load(F::store(&F::add(&bp2n, &one, CW), CW));
         let fac = F::mul(&bp2n, &bp2n_p1, CW);
         let rhs = F::mul(&F::add(&lz, &bp2n_p1, CW), &t, CW);
         j = F::mul(&F::add(&F::mul(&fac, &j, CW), &rhs, CW), &v, CW);
@@ -2069,24 +2039,38 @@ fn beta_bgrat<F: Fpu>(
     (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
 }
 
-/// Scale the correction with `exp(-z) * (-ln x)^(b + 1) / (nu * B(a, b))` and
+/// Scale the correction with `exp(-z - LN(nu) - ln B(a, b)) * (-ln x)^(b + 1)` and
 /// `s_no * nu^2 / z`. The binary64 stores in the prefactor give the repeated crossings of
 /// `DBL_MIN` over adjacent `b` on Excel 16.0.20625.20142 (dc-ua443).
+///
+/// The normalization `exp(-z - LN(nu) - ln B)` is Excel's compensated exponential
+/// ([`excel_exp_compensated`]): the stored differences `-z - LN(nu)` and then `- ln B`, the EXP
+/// of the last, times the stored EXP of what each store dropped, each product stored. It
+/// multiplies the stored product of the power and the scaled sum. Read from Excel 16.0.20625
+/// through Touchstone (lane fxd1, 2026-12-12): of 11,861 random direct-arm rows whose
+/// `q + st(correction)` lies within 3.5 units of the correction from a rounding midpoint of the
+/// tail (x 0.715 .. 0.985, a 16 .. 4000, b 0.02 .. 0.98), the extended `exp(-z) / exp(LN(nu) +
+/// ln B)` matched 10,838 and the compensated form with the power in the register 11,142; the
+/// other orders of the two subtractions 10,954 to 11,011, stored `1 + dropped` factors or no
+/// stored products fewer. Storing `power * s_no * nu^2 / z` first (the same single store in
+/// every order of its five factors; no second store in the chain helps) and the series' stored
+/// `b + 2n + 1` take the Python model of those rows from 11,117 to 11,242 (lane fxd1 run 8,
+/// docs/research/bgrat-flush-residual-2026-12-06).
 fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64, s_no: &Ext80) -> Ext80 {
     let ln2 = ext_ln2();
     let lnu = load(nu);
     let power = F::store(&F::add(&load(b), &ext_one(), CW), CW);
     let ln_base = load(log_with::<F>(-lnx, &ln2));
     let log_power = F::store(&F::mul(&load(power), &ln_base, CW), CW);
-    let ln_nu = load(log_with::<F>(nu, &ln2));
-    let ln_beta = load(crate::ported::special_math_common::excel_ln_beta(a, b));
-    // Store the numerator power before dividing by the extended normalization.
+    let ln_nu = log_with::<F>(nu, &ln2);
+    let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
+    // The power is a stored double (Excel's POWER of the same arguments).
     let numerator = exp_with::<F>(log_power, CW);
-    let denominator = exp_ext::<F>(&F::add(&ln_nu, &ln_beta, CW));
-    let normalized = F::div(&load(numerator), &denominator, CW);
-    let prefactor = F::mul(&exp_ext::<F>(&load(-z)), &normalized, CW);
+    let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
     let scaled_sum = F::div(&F::mul(&F::mul(s_no, &lnu, CW), &lnu, CW), &load(z), CW);
-    F::mul(&prefactor, &scaled_sum, CW)
+    // The power times the scaled sum is a stored double before the normalization multiplies it.
+    let powered_sum = F::store(&F::mul(&load(numerator), &scaled_sum, CW), CW);
+    F::mul(&load(normalization), &load(powered_sum), CW)
 }
 
 /// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
@@ -2094,7 +2078,9 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
 /// shape or a subnormal seed.
 fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    if total >= TWO_TO_MINUS_970 {
+    // The test is `total < 2^-970`, so a NaN total (a seed from an overflowed shift sum) stays
+    // NaN and answers #NUM! (dc-j9k.821).
+    if !(total < TWO_TO_MINUS_970) {
         total
     } else if b == 1.0 || w.is_subnormal() {
         0.0

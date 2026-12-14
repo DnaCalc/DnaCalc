@@ -12,7 +12,7 @@
 use crate::result::{Calculation, FormulaResult};
 use crate::spill::{Spill, SpillIndex};
 use crate::state::EngineState;
-use calc_doc_model::{CellInput, ExternalSheet, ModelRoot, NameScope, RowHidden};
+use calc_doc_model::{CellInput, ExternalSheet, FormulaText, ModelRoot, NameScope, RowHidden};
 use calc_fml::reference::{
     CellRead, CellRun, ExternalBookRef, NameDefinition, NameScope as FmlNameScope,
     ReadContractError, ReferenceReader, SpillExtent, TableInfo, TableLookup,
@@ -538,10 +538,15 @@ impl ReadObserver for Unobserved {
 pub(crate) struct SnapshotCatalog<'r> {
     root: &'r ModelRoot,
     trace: Option<&'r RefCell<Vec<calc_fml::reference::NameBindingProof>>>,
+    /// Sheet names this catalogue does not hold for one formula, whatever the workbook holds: the
+    /// formula's qualifiers that were unbound when it was entered (dc-s2nf4).
+    unbound: &'r [String],
+    /// The sheet names asked for that the catalogue did not hold, when recorded.
+    missed: Option<&'r RefCell<Vec<String>>>,
 }
 impl<'r> SnapshotCatalog<'r> {
     pub(crate) fn new(root: &'r ModelRoot) -> Self {
-        Self { root, trace: None }
+        Self { root, trace: None, unbound: &[], missed: None }
     }
     pub(crate) fn traced(
         root: &'r ModelRoot,
@@ -550,7 +555,15 @@ impl<'r> SnapshotCatalog<'r> {
         Self {
             root,
             trace: Some(trace),
+            unbound: &[],
+            missed: None,
         }
+    }
+    /// This catalogue as `formula` sees the workbook: without the sheets its qualifiers named
+    /// before the workbook held them (dc-s2nf4).
+    pub(crate) fn for_formula(mut self, formula: &'r FormulaText) -> Self {
+        self.unbound = formula.unbound_sheets();
+        self
     }
     fn name_proof(
         &self,
@@ -613,6 +626,34 @@ impl<'r> SnapshotCatalog<'r> {
     }
 }
 
+/// The sheet names `formula`, entered in the cell `at`, spells in its qualifiers that `root` does
+/// not hold (dc-s2nf4): Excel reads such a qualifier as a reference to another workbook, which a
+/// sheet of that name added later does not bind. Empty when the text names no sheet or does not
+/// compile.
+pub fn unbound_sheet_names(root: &ModelRoot, at: CellKey, formula: &FormulaText) -> Vec<String> {
+    let text = formula.text().to_string_lossy();
+    if !text.contains('!') {
+        return Vec::new();
+    }
+    let missed = RefCell::new(Vec::new());
+    let catalog = SnapshotCatalog {
+        missed: Some(&missed),
+        ..SnapshotCatalog::new(root).for_formula(formula)
+    };
+    let mut plans = calc_fml::PlanCache::default();
+    let _ = calc_fml::compile_loaded_with(
+        &calc_fml::parse_formula(&text),
+        calc_fml::reference::ReferenceNotation::A1,
+        calc_fml::reference::FormulaAnchor::new(at),
+        &catalog,
+        &mut plans,
+        formula.form(),
+    );
+    let mut names = missed.into_inner();
+    names.dedup();
+    names
+}
+
 /// Resolve reference text with the catalogue and binder that INDIRECT uses.
 /// This reads no values and performs no evaluation; computed names retain the binder's refusal.
 pub fn resolve_reference_text(
@@ -667,20 +708,30 @@ impl ReferenceCatalog for SnapshotCatalog<'_> {
     }
 
     fn sheet_named(&self, name: &str) -> Option<SheetId> {
+        let same = |held: &str| {
+            held.chars()
+                .flat_map(char::to_uppercase)
+                .eq(name.chars().flat_map(char::to_uppercase))
+        };
+        if self.unbound.iter().any(|held| same(held)) {
+            return None;
+        }
         let wanted: Vec<u16> = name.encode_utf16().collect();
-        self.root
+        let found = self
+            .root
             .sheets()
             .iter()
             .find(|sheet| {
                 let units = sheet.name().text().utf16_code_units();
-                units == wanted.as_slice()
-                    || String::from_utf16(units).is_ok_and(|held| {
-                        held.chars()
-                            .flat_map(char::to_uppercase)
-                            .eq(name.chars().flat_map(char::to_uppercase))
-                    })
+                units == wanted.as_slice() || String::from_utf16(units).is_ok_and(|held| same(&held))
             })
-            .map(|sheet| sheet.id())
+            .map(|sheet| sheet.id());
+        if found.is_none()
+            && let Some(missed) = self.missed
+        {
+            missed.borrow_mut().push(name.to_owned());
+        }
+        found
     }
 
     /// The snapshot's defined name `name`, matched as Excel matches names (dc-cpr), from `scope`:
@@ -2508,13 +2559,13 @@ impl HostFacts for WorkbookReader<'_> {
         ))
     }
 
-    /// A formula's text as FORMULATEXT shows it: `=` and the formula, a function's file prefixes
-    /// `_xlfn.` and `_xlws.` left out as Excel shows it (Excel 16.0.20527, 2026-11-16, Touchstone
-    /// sheet cases: `=FORMULATEXT(D1)` over D1 `=SEQUENCE(3)` is `=SEQUENCE(3)`). Text that spells
-    /// a user-defined function's prefix (`_xludf.`) is not modelled.
+    /// The worksheet spelling of the formula. FORMULATEXT returns #N/A for an absent formula
+    /// or display text that exceeds the limit (dc-62krk). User-defined calls with `_xludf.`
+    /// still require a model of their worksheet spelling.
     fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
         match self.view.inputs.cell(cell) {
             Some(CellInput::Formula(text)) => {
+                let legacy = text.form() == calc_doc_model::FormulaForm::Legacy;
                 let text = String::from_utf16(text.text().utf16_code_units()).ok()?;
                 if text
                     .to_ascii_lowercase()
@@ -2522,13 +2573,7 @@ impl HostFacts for WorkbookReader<'_> {
                 {
                     return None;
                 }
-                // An entry kept compact because its canonical numbers would pass the 8,192-unit
-                // formula limit is shown as Excel shows it, expanded (dc-7xppb, dc-62krk); every
-                // other stored text is already canonical (canonicalizing it again is not idempotent).
-                let shown = format!("={}", without_file_prefixes(&text));
-                let expanded = calc_fml::eval::canonicalize_entry_numbers(&calc_fml::parse_formula(&shown))
-                    .filter(|canonical| canonical.encode_utf16().count() > 8192);
-                Some(Some(expanded.unwrap_or(shown)))
+                Some(calc_fml::assist::worksheet_formula_display(&format!("={text}"), legacy))
             }
             _ => Some(None),
         }
@@ -3015,33 +3060,4 @@ impl CachedReadLease {
                 .any(|at| region.contains(*at)),
         }
     }
-}
-
-/// `text` without the function file prefixes `_xlfn.` and `_xlws.` (any letter case) outside
-/// string literals, as Excel shows a formula.
-fn without_file_prefixes(text: &str) -> String {
-    let prefixes = [
-        calc_catalogue::FUTURE_FUNCTION_PREFIX,
-        calc_catalogue::WORKSHEET_FUNCTION_PREFIX,
-    ];
-    let mut out = String::with_capacity(text.len());
-    let mut quoted = false;
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        if c == '"' {
-            quoted = !quoted;
-        } else if !quoted
-            && let Some(p) = prefixes.iter().find(|p| {
-                rest.len() >= p.len()
-                    && rest.is_char_boundary(p.len())
-                    && rest[..p.len()].eq_ignore_ascii_case(p)
-            })
-        {
-            rest = &rest[p.len()..];
-            continue;
-        }
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
-    }
-    out
 }

@@ -701,9 +701,10 @@ fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
 /// top rows are (`=UNIQUE(INDIRECT({"A1";"B1"}))`, `{"A1";"A1:B2"}`, `{"A1:A2";"B1:B2"}` and
 /// `{"A1";"XFD1"}` keep one, `{"A1";"A2"}` and `{"A1";"B2"}` two, by row and by column alike); a
 /// reference to another sheet is the same as no other (`=UNIQUE(OFFSET(Data!A1,{0;0},0))` keeps
-/// two). Not modelled: Excel also keeps apart two own-sheet references INDIRECT built from text
-/// naming the sheet (`{"Sheet1!A1";"Sheet1!A1"}` keeps two), which a reference value does not
-/// record.
+/// two), and so is a reference INDIRECT read from text naming a sheet, the formula's own included
+/// (`INDIRECT({"Sheet1!A1";"Sheet1!A1"})` keeps two, `{"A1";"Sheet1!B1"}` two;
+/// `OFFSET(Sheet1!A1,{0;0},0)` keeps one), which the value marks
+/// ([`CalcValue::is_sheet_named_reference`], dc-7nl19).
 fn held_reference_keys(
     site: &Site<'_>,
     lines: &mut [Vec<CalcValue>],
@@ -731,7 +732,10 @@ fn held_reference_keys(
             };
             let first = reference.areas()[0].first();
             line_keys.push(Some(
-                if reference.sheet() == caller.sheet() && !reference.spans_sheets() {
+                if reference.sheet() == caller.sheet()
+                    && !reference.spans_sheets()
+                    && !cell.is_sheet_named_reference()
+                {
                     u64::from(first.row())
                 } else {
                     other_sheet += 1;

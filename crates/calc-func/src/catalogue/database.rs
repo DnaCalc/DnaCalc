@@ -376,6 +376,10 @@ fn database(
             }
             site.number(product)
         }
+        // DSTDEV and DVAR count their values first: one value is #DIV/0! however large, where
+        // STDEV's #NUM! follows an overflowing square (dc-9k8rt, Excel 16.0.20625, Touchstone
+        // 2026-12-12: DSTDEV and DVAR of one value from 1.3407807929942597e154 to DBL_MAX).
+        Kind::Stdev | Kind::Var if numbers.len() < 2 => fail(WorksheetErrorCode::Div0),
         Kind::Stdev => published(site, stdev_from_values(&numbers, VarianceDivisor::Sample)),
         Kind::StdevP => published(
             site,

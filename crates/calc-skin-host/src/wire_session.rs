@@ -60,11 +60,20 @@ impl WireSession {
     /// Opens a blank workbook in `runtime`, which issues its workbook id (returned), and attaches this connection to
     /// it, so a process with one runtime (`dnacalc serve`) holds every tab's workbook there (HOST_LAYERS 4.9).
     pub fn open_blank_in(runtime: Rc<calc_host::automation::HostRuntime>) -> Result<(Self, u64), Refusal> {
+        Self::open_blank_in_with(runtime, HostOptions::default())
+    }
+
+    /// As [`Self::open_blank_in`], with the workbook's regional settings and other open options from
+    /// `options`; a workbook this connection opens later keeps the same regional settings.
+    pub fn open_blank_in_with(
+        runtime: Rc<calc_host::automation::HostRuntime>,
+        options: HostOptions,
+    ) -> Result<(Self, u64), Refusal> {
         use calc_host::portability::{HostKind, HostProfile};
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions::default(),
+            options,
         )
         .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
         session.set_calculation_budget(WorkBudget::evaluations(64));

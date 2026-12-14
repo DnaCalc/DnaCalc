@@ -154,6 +154,11 @@ pub(crate) fn literal_scale_is_readable(text: &str) -> bool {
 /// text through [`text_as_decimal`], an error as itself. An array (whose operator lifts over its
 /// elements) and a reference are not read here.
 pub(crate) fn number(value: &CalcValue) -> Result<Numeric, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     if value.is_excel_overflow() {
         return Err(Stop::Error(WorksheetErrorCode::Num));
     }
@@ -195,6 +200,11 @@ pub(crate) fn number_is_true(n: f64) -> bool {
 /// cfunc_m1_2, and IF over the date label 2020/01/02 in dc_e00t's; OxFunc's
 /// `parse_excel_logical_text` records the same rule).
 pub(crate) fn logical(value: &CalcValue) -> Result<bool, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     if value.is_excel_overflow() {
         // Excel 16.0.20527 (dc-j9k.57): qualified overflow numbers evaluate as FALSE in logical
         // positions (IF, NOT, AND/OR/XOR).
@@ -234,6 +244,11 @@ pub(crate) fn spelled_logical(text: &ExcelText) -> Option<bool> {
 /// qualified as Excel's exponent-carry rounding result uses its measured General
 /// rendering. Other nonfinite numbers are refused as not modelled.
 pub(crate) fn text(value: &CalcValue) -> Result<Cow<'_, [u16]>, Stop> {
+    // A function or LAMBDA value is #VALUE! wherever a value is read (dc-effu3, Excel
+    // 16.0.20625.20174: RATE*2, SUM(RATE), LEN(RATE), AND(RATE) and LAMBDA(x,x)+1 are #VALUE!).
+    if value.callable_value().is_some() {
+        return Err(Stop::Error(WorksheetErrorCode::Value));
+    }
     match value.core_ref() {
         CoreRef::Text(text) => Ok(Cow::Borrowed(text.utf16_code_units())),
         CoreRef::Number(n) if value.is_excel_overflow() => Ok(Cow::Owned(
@@ -254,6 +269,23 @@ pub(crate) fn text(value: &CalcValue) -> Result<Cow<'_, [u16]>, Stop> {
 /// form read. Text with no digit, or holding a word [`number_words`] rules out, is #VALUE!; other
 /// text outside that form is not modelled.
 fn text_as_decimal(text: &ExcelText) -> Result<Decimal, Stop> {
+    text_as_decimal_within(text, true)
+}
+
+/// Plain decimal text longer than 255 UTF-16 units, which [`number`] reads as #VALUE!: its
+/// decimal, read with no length bound. A database function's criteria cell is read this way (Excel
+/// 16.0.20625: DBL_MIN written out in 328 characters after `<=` matches a zero, dc-lglmn). `None`
+/// for any other value, and for long text in another form.
+pub(crate) fn long_plain_decimal(value: &CalcValue) -> Option<Decimal> {
+    match value.core_ref() {
+        CoreRef::Text(text) if text.len_utf16_code_units() > crate::value_text::MAX_READER_TEXT => {
+            text_as_decimal_within(text, false).ok()
+        }
+        _ => None,
+    }
+}
+
+fn text_as_decimal_within(text: &ExcelText, bounded: bool) -> Result<Decimal, Stop> {
     let units = text.utf16_code_units();
     if !holds_digit(text) || number_words::cannot_be_number(units) {
         return Err(Stop::Error(WorksheetErrorCode::Value));
@@ -274,7 +306,7 @@ fn text_as_decimal(text: &ExcelText) -> Result<Decimal, Stop> {
     if !decimal_form(decimal.as_bytes()) {
         return Err(Stop::NotModelled);
     }
-    if units.len() > crate::value_text::MAX_READER_TEXT {
+    if bounded && units.len() > crate::value_text::MAX_READER_TEXT {
         return Err(Stop::Error(WorksheetErrorCode::Value));
     }
     Ok(Decimal(decimal))
@@ -320,7 +352,7 @@ fn decimal_form(text: &[u8]) -> bool {
 }
 
 /// Whether the text holds a character that some script writes as a digit.
-fn holds_digit(text: &ExcelText) -> bool {
+pub(crate) fn holds_digit(text: &ExcelText) -> bool {
     char::decode_utf16(text.utf16_code_units().iter().copied())
         .any(|c| c.is_ok_and(char::is_numeric))
 }

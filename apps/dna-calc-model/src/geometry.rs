@@ -802,6 +802,18 @@ pub fn sheet_metrics(geometry: Option<&crate::projection::Geometry>) -> GridMetr
     calc_skin::metrics::sheet_metrics(geometry.map(sheet_bands))
 }
 
+/// The metrics a navigation key moves over: the sheet's rows and columns (hidden ones included)
+/// without the outline gutter and with the default digit width, as the workbook host measures
+/// them. The page predicts a move with these so it lands where the host's answer will (dc-pim8w).
+pub fn navigation_metrics(geometry: Option<&crate::projection::Geometry>) -> GridMetrics {
+    calc_skin::metrics::sheet_metrics(geometry.map(|geometry| calc_skin::metrics::SheetBands {
+        default_digit_px: None,
+        column_outline_levels: 0,
+        row_outline_levels: 0,
+        ..sheet_bands(geometry)
+    }))
+}
+
 #[cfg(test)]
 mod outline_tests {
     use super::*;

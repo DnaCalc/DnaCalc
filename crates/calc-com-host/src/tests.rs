@@ -1777,6 +1777,7 @@ fn com_before_save_sink_cancels_save_via_byref_bool() {
 /// there (dba1's VBE answers D1 a, Excel 16.0 build 20625); once it is dropped the call is served.
 #[test]
 fn an_external_call_is_rejected_while_calls_are_refused_and_served_after() {
+    let _serial = MARSHALLING.lock().unwrap_or_else(|p| p.into_inner());
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
     use windows::Win32::System::Com::{
@@ -1850,4 +1851,62 @@ fn an_external_call_is_rejected_while_calls_are_refused_and_served_after() {
     client.join().unwrap();
     assert_eq!(refused, Some(Err(RPC_E_CALL_REJECTED)));
     assert!(matches!(served, Some(Ok(_))), "{served:?}");
+}
+
+/// Serialises the tests that marshal this process's objects: each moves the process-wide count of
+/// external connections (dc-4ov5z).
+static MARSHALLING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Native-only: COM's stub manager and class factory. An object marshalled for another process
+/// adds one external connection (`IExternalConnection`, which every projected object answers on
+/// its own identity) until the marshalled data is released; a `LockServer` lock counts the same.
+/// A COM-started DNA Calc that nobody made visible ends when the count is back to zero (dc-4ov5z).
+#[test]
+fn marshalled_objects_and_server_locks_count_as_external_clients() {
+    use windows::Win32::System::Com::{
+        Marshal::{CoMarshalInterface, CoReleaseMarshalData},
+        StructuredStorage::CreateStreamOnHGlobal,
+    };
+    let _serial = MARSHALLING.lock().unwrap_or_else(|p| p.into_inner());
+    let _apartment = Apartment::new();
+    let projection = projection();
+    let app = projection.application().unwrap();
+    let (before, made) = crate::external_clients();
+    let connection = app.cast::<IExternalConnection>().unwrap();
+    assert_eq!(
+        connection.cast::<IUnknown>().unwrap().as_raw(),
+        app.cast::<IUnknown>().unwrap().as_raw(),
+        "the tear-off answers for the object's own identity"
+    );
+    let strong = EXTCONN_STRONG.0 as u32;
+    assert_eq!(unsafe { connection.AddConnection(strong, 0) } as usize, before + 1);
+    assert_eq!(crate::external_clients(), (before + 1, made + 1));
+    assert_eq!(
+        unsafe { connection.AddConnection(EXTCONN_WEAK.0 as u32, 0) } as usize,
+        before + 1,
+        "a weak connection keeps nothing alive"
+    );
+    assert_eq!(unsafe { connection.ReleaseConnection(strong, 0, false) } as usize, before);
+    // Through COM's own marshalling, as a client in another process reaches the object.
+    let stream = unsafe { CreateStreamOnHGlobal(HGLOBAL::default(), true) }.unwrap();
+    unsafe {
+        CoMarshalInterface(
+            &stream,
+            &IDispatch::IID,
+            &app,
+            MSHCTX_LOCAL.0 as u32,
+            None,
+            MSHLFLAGS_NORMAL.0 as u32,
+        )
+    }
+    .unwrap();
+    assert_eq!(crate::external_clients().0, before + 1);
+    unsafe { stream.Seek(0, STREAM_SEEK_SET, None) }.unwrap();
+    unsafe { CoReleaseMarshalData(&stream) }.unwrap();
+    assert_eq!(crate::external_clients().0, before);
+    let factory: IClassFactory = crate::automation::Factory(app.clone()).into();
+    unsafe { factory.LockServer(true) }.unwrap();
+    assert_eq!(crate::external_clients().0, before + 1);
+    unsafe { factory.LockServer(false) }.unwrap();
+    assert_eq!(crate::external_clients().0, before);
 }

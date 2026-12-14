@@ -36,7 +36,7 @@ fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
 }
 
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let p = num(site, a, 0)?;
+    let p = num_with_subnormal(site, a, 0)?;
     let alpha = num_with_subnormal(site, a, 1)?;
     let beta = num_with_subnormal(site, a, 2)?;
     let lower = if given(a, 3) { num(site, a, 3)? } else { 0.0 };
@@ -83,10 +83,10 @@ ported_shared_family! {
         out(s, nl::norm_s_dist_kernel(num(s, a, 0)?, true))
     }
     7 norm_s_inv |s, a, sv| {
-        out(s, nl::norm_s_inv_kernel(num(s, a, 0)?))
+        out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
     8 normsinv |s, a, sv| {
-        out(s, nl::norm_s_inv_kernel(num(s, a, 0)?))
+        out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
     9 lognorm_dist |s, a, sv| {
         let x = num_with_subnormal(s, a, 0)?;
@@ -269,7 +269,7 @@ ported_shared_family! {
         let beta = num_with_subnormal(s, a, 2)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
-    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
+    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(super::kit::num_with_subnormal(s, a, 0)?)) }
     59 gammaln |s, a, sv| { out(s, sd::gammaln_kernel(num_with_subnormal(s, a, 0)?)) }
     60 gammaln_precise |s, a, sv| {
         out(s, sd::gammaln_precise_kernel(num_with_subnormal(s, a, 0)?))

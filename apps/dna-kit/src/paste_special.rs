@@ -17,6 +17,8 @@ pub const SELECT_VALUES: &str = "classic.select-paste-special-values";
 pub const LINK: &str = "classic.paste-link";
 pub const FORMAT_PAINTER: &str = "classic.format-painter";
 pub const PAINT_FORMATS: &str = "classic.paint-formats";
+/// Paste (Ctrl+V): the copied cells, or text from another program (crate::system_clipboard).
+pub const PASTE: &str = "classic.paste-all";
 
 const PART: FieldId = "paste.part";
 const ARITHMETIC: FieldId = "paste.operation";
@@ -85,6 +87,14 @@ struct ClipboardState {
     outline: Option<CopySource>,
     cut: Option<CutSource>,
     painter: Option<Painter>,
+    /// The text the last copy or cut put on the system clipboard: `text` is `None` until the
+    /// clipboard took it, and stays `None` when it refused.
+    system: Option<SystemText>,
+}
+
+struct SystemText {
+    id: u64,
+    text: Option<String>,
 }
 
 impl Clipboard {
@@ -140,7 +150,13 @@ impl Clipboard {
             state.outline = Some(copy.clone());
             state.cut = None;
             state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
+            if paint.is_none() {
+                state.system = Some(SystemText { id, text: None });
+            }
         });
+        if paint.is_none() {
+            self.publish(session, id, copy.areas.to_vec());
+        }
         session.operate_then(
             operation,
             paint.is_none().then(|| "Copied worksheet cells.".into()),
@@ -214,7 +230,59 @@ impl Clipboard {
             state.pending = None;
             state.copied = None;
             state.outline = None;
+            state.system = Some(SystemText { id, text: None });
         });
+        self.publish(session, id, vec![*area]);
+        Ok(())
+    }
+
+    /// Copy and Cut also put the cells' shown text on the system clipboard, for other programs.
+    fn publish(self, session: Session, id: u64, areas: Vec<Area>) {
+        crate::system_clipboard::publish(session, areas, move |text| {
+            self.0.update(|state| {
+                if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
+                    system.text = Some(text);
+                }
+            });
+        });
+    }
+
+    /// Paste with the system clipboard's text. The text this workbook's last copy or cut put there
+    /// (or any, while that copy's text has not reached the clipboard) pastes the copied cells;
+    /// other text came from another program after it, and is entered as typed.
+    fn paste_system(self, session: Session, text: &str) -> Result<(), String> {
+        let workbook = session.stamp().ok_or("The workbook is unavailable.")?.workbook;
+        if self.painter_for(workbook).is_some() {
+            return Err("Finish Format Painter or press Esc before pasting.".into());
+        }
+        let internal = self.cut_for(workbook).is_some() || self.copy_for(workbook).is_ok();
+        let ours = internal && self.0.with_untracked(|state| match &state.system {
+            Some(SystemText { text: Some(written), .. }) => crate::system_clipboard::same_text(written, text),
+            Some(SystemText { text: None, .. }) => true,
+            None => text.is_empty(),
+        });
+        if ours || text.is_empty() {
+            return self.paste_all(session);
+        }
+        crate::system_clipboard::enter_text(session, text)?;
+        // Another program has the clipboard now: the workbook's copy is over, as in Excel.
+        self.0.update(|state| {
+            state.pending = None;
+            state.copied = None;
+            state.outline = None;
+            state.cut = None;
+            state.system = None;
+        });
+        Ok(())
+    }
+
+    /// Paste inside the workbook: the cut cells move, the copied cells are pasted.
+    fn paste_all(self, session: Session) -> Result<(), String> {
+        if self.paste_cut(session)? {
+            return Ok(());
+        }
+        let to = self.destination(session)?;
+        session.submit(to.batch("Paste", PASTE_ALL));
         Ok(())
     }
 
@@ -370,7 +438,24 @@ fn paste_batch(target: &Target, copy: u64, label: &str, contents: PasteContents)
 pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
     let clipboard = session.local::<Clipboard>();
     let paste = |id, label, chords: &[&'static str], contents| {
-        ViewCommand::new(view, id, label, chords, move |_| {
+        ViewCommand::new(view, id, label, chords, move |invocation| {
+            if contents == PASTE_ALL && dialog::open(session) != Some(FAMILY.id) {
+                use crate::system_clipboard::{TEXT_ARG, UNREAD_ARG, read_then_paste};
+                if let Some(text) = invocation.args.get(TEXT_ARG).and_then(|text| text.as_str()) {
+                    return clipboard.paste_system(session, text);
+                }
+                // A button or menu: the system clipboard may hold another program's text.
+                let unread = invocation.args.get(UNREAD_ARG).is_some();
+                let written = clipboard.0.with_untracked(|state| {
+                    state.system.as_ref().is_some_and(|system| system.text.is_some())
+                });
+                let internal = session.stamp().is_some_and(|stamp| {
+                    clipboard.cut_for(stamp.workbook).is_some() || clipboard.copy_for(stamp.workbook).is_ok()
+                });
+                if !unread && (written || !internal) && read_then_paste(session) {
+                    return Ok(());
+                }
+            }
             if dialog::open(session) == Some(FAMILY.id) {
                 let target = dialog::target(session).ok_or("Open Paste Special first.")?;
                 let copy =

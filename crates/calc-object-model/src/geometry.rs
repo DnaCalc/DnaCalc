@@ -363,6 +363,39 @@ fn rectangle(
     .map_err(|_| AutoError::excel(1004, ""))
 }
 
+fn lettered_column(text: &str) -> Result<Option<i64>, AutoError> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return Ok(None);
+    }
+    let index = text.bytes().try_fold(0i64, |index, byte| {
+        index.checked_mul(26)?.checked_add(i64::from(byte.to_ascii_uppercase() - b'A' + 1))
+    });
+    index.filter(|index| *index <= i64::from(calc_value::MAX_COLUMNS))
+        .map(Some)
+        .ok_or_else(|| AutoError::excel(1004, ""))
+}
+
+fn column_index(value: &AutoValue) -> Result<i64, AutoError> {
+    if let AutoValue::Text(text) = value
+        && let Some(index) = lettered_column(&text.to_string_lossy())?
+    {
+        return Ok(index);
+    }
+    integer(value)
+}
+
+fn column_indices(value: &AutoValue) -> Result<(i64, i64), AutoError> {
+    if let AutoValue::Text(text) = value
+        && let Some((first, last)) = text.to_string_lossy().split_once(':')
+    {
+        let first = lettered_column(first)?.ok_or_else(type_mismatch)?;
+        let last = lettered_column(last)?.ok_or_else(type_mismatch)?;
+        return Ok((first.min(last), first.max(last)));
+    }
+    let index = column_index(value)?;
+    Ok((index, index))
+}
+
 /// Range.Item indexes relative to the first area's top-left; Cells resets Rows/Columns views.
 pub fn item(
     reference: &ReferenceLike,
@@ -371,30 +404,16 @@ pub fn item(
     column: &AutoValue,
 ) -> Result<ReferenceLike, AutoError> {
     let a = reference.areas()[0];
-    let index = integer(row)?;
     let (r, c, rows, columns) = if !column.is_missing() {
+        let index = integer(row)?;
         if axis != RangeAxis::Cells {
             return Err(AutoError::excel(1004, ""));
         }
-        let col = if let AutoValue::Text(text) = column {
-            let s = text.to_string_lossy();
-            if s.bytes().all(|b| b.is_ascii_alphabetic()) && !s.is_empty() {
-                s.bytes()
-                    .try_fold(0i64, |n, b| {
-                        n.checked_mul(26)?
-                            .checked_add(i64::from(b.to_ascii_uppercase() - b'A' + 1))
-                    })
-                    .ok_or_else(|| AutoError::excel(1004, ""))?
-            } else {
-                integer(column)?
-            }
-        } else {
-            integer(column)?
-        };
-        (index - 1, col - 1, 1, 1)
+        (index - 1, column_index(column)? - 1, 1, 1)
     } else {
         match axis {
             RangeAxis::Cells => {
+                let index = integer(row)?;
                 let width = i64::from(a.column_count());
                 (
                     (index - 1).div_euclid(width),
@@ -403,8 +422,11 @@ pub fn item(
                     1,
                 )
             }
-            RangeAxis::Rows => (index - 1, 0, 1, i64::from(a.column_count())),
-            RangeAxis::Columns => (0, index - 1, i64::from(a.row_count()), 1),
+            RangeAxis::Rows => (integer(row)? - 1, 0, 1, i64::from(a.column_count())),
+            RangeAxis::Columns => {
+                let (first, last) = column_indices(row)?;
+                (0, first - 1, i64::from(a.row_count()), last - first + 1)
+            }
         }
     };
     rectangle(

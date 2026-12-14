@@ -54,8 +54,8 @@ is 578 commits past the live calc site and 618 past the live onecalc site (`git 
 - **Build metadata = the commit.** Every product prints and records `<version>+<commit12>`
   somewhere a user can find it: `--version`, the About box, `/build.json`, the MSI's
   `Comments` property, the runner's `BUILD` file.
-- **Windows numeric forms.** MSI ProductVersion is `0.MINOR.PATCH` (MSI compares the first three
-  fields only). MSIX, if ever used, needs four fields: `0.MINOR.PATCH.0`.
+- **Windows numeric forms.** MSI ProductVersion is `0.MINOR.PATCH.BUILD`, BUILD the commit count
+  (MSI compares the first three fields only; each build is its own product, dc-75bbr). MSIX, if ever used, needs four fields: `0.MINOR.PATCH.0`.
 - **The `16.0.0.1` file version stays until measured.** Add-ins can read the host's version
   through the C API; `xlfGetWorkspace(2)` answers `"16.0"` (crates/calc-xll-host/src/callbacks.rs:777).
   Whether any add-in reads the exe's file resource is not measured. Proposal: keep `FILEVERSION

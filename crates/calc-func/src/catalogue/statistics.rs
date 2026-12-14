@@ -297,12 +297,16 @@ fn statistical_pairs(
     scalars: PairScalars, sv: &mut EvalServices<'_>,
 ) -> Step<Vec<(f64, f64)>> {
     validate_paired_singletons(site, a, [x.min(y), x.max(y)], sv)?;
-    pairs(site, a, x, y, scalars, sv)
+    pairs(site, a, x, y, scalars, sv).map_err(super::kit::paired_cell_error)
 }
 
 /// FORECAST's line through the pairs (x, y), evaluated at `x`.
 fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
-    use k::excel_numeric::{excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub};
+    use k::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
+    // Products and quotients below DBL_MIN are +0, as Excel's operators store them (dc-tq3mr).
+    let flush = k::real_policy::excel_underflow_to_zero;
+    let mul = |a: f64, b: f64| flush(k::excel_numeric::excel_x87_mul(a, b));
+    let div = |a: f64, b: f64| flush(k::excel_numeric::excel_x87_div(a, b));
     let n = pairs.len();
     if n == 0 {
         return fail(WorksheetErrorCode::Div0);
@@ -345,11 +349,18 @@ ported_shared_family! {
         if values.is_empty() {
             return fail(WorksheetErrorCode::Num);
         }
-        use k::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
+        use k::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
         // Excel stores each running total and each difference from the mean to binary64
-        // after x87 rounding. Adjacent inputs and tie probes distinguish these stores.
-        let sum = values.iter().copied().fold(0.0, excel_x87_add);
-        let mean = sum / values.len() as f64;
+        // after x87 rounding. Adjacent inputs and tie probes distinguish these stores. The mean
+        // is AVERAGE's, its last addition adjusted as in SUM (Excel 16.0.20625, lane fxd1
+        // 2026-12-11: {3, 2^53 - 1, -2^53} centres on 0; 1,500 cancellation-rich rows, 1,496
+        // with the plain mean).
+        let (mut sum, mut last_left) = (0.0, 0.0);
+        for &value in &values {
+            last_left = sum;
+            sum = excel_x87_add(sum, value);
+        }
+        let mean = excel_x87_div(crate::adjust_final_sum(last_left, sum), values.len() as f64);
         let devsq = values
             .iter()
             .map(|&v| {
@@ -429,18 +440,21 @@ ported_shared_family! {
         out_with_subnormal(s, Ok(result))
     }
     6 mode |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
             Some(m) => s.number(*m),
             None => fail(WorksheetErrorCode::NA),
         }
     }
     7 mode_sngl |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
             Some(m) => s.number(*m),
             None => fail(WorksheetErrorCode::NA),
         }
     }
     8 mode_mult |s, a, sv| {
+        super::aggregate::mode_direct_first(s, a, sv)?;
         let found = modes(&all(s, a, sv, Held::ModeNumbers)?);
         if found.is_empty() {
             return fail(WorksheetErrorCode::NA);

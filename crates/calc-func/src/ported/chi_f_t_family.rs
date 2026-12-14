@@ -211,6 +211,10 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
     if !mx.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
+    // A subnormal x, even below 2^-1026, is zero to the density's division by x (dc-0nrwp).
+    if x.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
+    }
     if x == 0.0 {
         return if d1 < 2.0 {
             // Density diverges to +inf; Excel returns #NUM!
@@ -337,6 +341,13 @@ fn f_ratio_overflows(x: f64, d1: f64, d2: f64) -> bool {
     n > 0.0 && n < d2 && !excel_x87_div(d2, n).is_finite()
 }
 
+/// A subnormal stored `d1 x` is zero to the ratio's division, #DIV/0! (NUM.SUBNORMAL.DIVISOR;
+/// Excel 16.0.20625.20174, dc-0nrwp: F.DIST, F.DIST.RT and FDIST at subnormal x, both sides of
+/// 2^-1026, with d1 from 1 to 1000; `6 x` normal at the largest subnormal x answers the tail).
+fn f_ratio_divisor_subnormal(x: f64, d1: f64) -> bool {
+    crate::ported::excel_numeric::excel_x87_mul(d1, x).is_subnormal()
+}
+
 pub fn f_dist_kernel(
     x: f64,
     deg1: f64,
@@ -347,7 +358,7 @@ pub fn f_dist_kernel(
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
     if cumulative {
-        if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() {
+        if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
             return Err(WorksheetErrorCode::Div0);
         }
         if f_ratio_overflows(x, d1, d2) {
@@ -368,7 +379,7 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
     let x = validate_nonnegative_x(x)?;
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
-    if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() {
+    if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
         return Err(WorksheetErrorCode::Div0);
     }
     if f_ratio_overflows(x, d1, d2) {
@@ -625,6 +636,16 @@ pub fn t_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksheet
     if probability == 0.5 {
         return Ok(0.0);
     }
+    // A computed subnormal probability (Excel 16.0.20625.20174, dc-0nrwp): below 2^-1026 it is zero
+    // to the test; from there the two-tailed inverse takes 2p without the halving flush, #NUM! where
+    // 2p is itself subnormal and, at one degree of freedom, #DIV/0! where the stored pi p is.
+    if probability.is_subnormal() && !crate::catalogue::excel_hi16_zero(probability) {
+        if v != 1.0 && (2.0 * probability).is_subnormal() {
+            return Err(WorksheetErrorCode::Num);
+        }
+        return Ok(-t_inv_2t_core(2.0 * probability, v)?);
+    }
+    let probability = if crate::catalogue::excel_hi16_zero(probability) { 0.0 } else { probability };
     // Excel 20527: 524/524 signed one/two-tail pairs. Form the lower
     // probability directly, so tiny p is never lost in 1 - (1 - p).
     if probability < 0.5 {
@@ -642,6 +663,11 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
     if probability.is_finite() && (probability / 2.0).abs() < f64::MIN_POSITIVE {
         return Err(if v == 1.0 { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
     }
+    t_inv_2t_core(probability, v)
+}
+
+/// T.INV.2T after its halving flush, at `v` whole degrees of freedom.
+fn t_inv_2t_core(probability: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
     if !probability.is_finite() || probability < 0.0 || probability >= 2.0 {
         return Err(WorksheetErrorCode::Num);
     }
@@ -667,6 +693,11 @@ pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksh
         // is exact in the exponent, so this matches both adjacent double-rounding controls and
         // 0x001fffffffffffff bit-for-bit (0x7fb45f306dc9c883, dc-shqi1).
         let arg = crate::ported::excel_numeric::excel_x87_mul(std::f64::consts::PI, p / 2.0);
+        // A subnormal stored angle (T.INV of a subnormal p) leaves a subnormal tangent, zero to the
+        // reciprocal's division (dc-0nrwp).
+        if arg.is_subnormal() {
+            return Err(WorksheetErrorCode::Div0);
+        }
         return Ok(sign * crate::ported::excel_numeric::excel_x87_recip(crate::ported::tan::tan_kernel(arg)));
     }
     if p == 0.0 {
@@ -1219,6 +1250,27 @@ mod tests {
         }
     }
 
+    /// The density's correction is EXP of the dropped part (dc-2ay1o, lane fxd1, Excel 16.0.20625
+    /// through Touchstone, recorded rows of the cs2 bank): at these x the dropped part is exactly
+    /// 2^-53 + 2^-64 and the stored `1 + dropped` double-rounded to 1, 1 or 2 ulp low.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn f_density_correction_is_exp_of_the_dropped_part() {
+        for (x, excel) in [
+            (0x3feffc45ab4e3392_u64, 0x4009f5a5a2069748_u64),
+            (0x3feffc45ab4e33d0, 0x4009f5a5a206967a),
+            (0x3feffc45ab4e33d9, 0x4009f5a5a206974b),
+            (0x3feffc45ab4e33ef, 0x4009f5a5a206972e),
+            (0x3feffc45ab4e33f8, 0x4009f5a5a20696ad),
+            (0x3feffc45ab4e3417, 0x4009f5a5a2069761),
+            (0x3feffc45ab4e3455, 0x4009f5a5a2069776),
+            (0x3feffc45ab4e345e, 0x4009f5a5a2069611),
+        ] {
+            let got = f_pdf_kernel(f64::from_bits(x), 215.0, 345.0).expect("a finite density").to_bits();
+            assert_eq!(got, excel, "F.DIST({x:#018x}, 215, 345, FALSE) = {got:#018x}, Excel {excel:#018x}");
+        }
+    }
+
     // BUG-FUNC-039 item 2: df exactly 1e10 must be admitted; df > 1e10 rejected.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -1467,6 +1519,18 @@ mod tests {
             let got = tail.to_bits();
             assert_eq!(got, excel, "x={x:#018x}, df={df}");
         }
+    }
+
+    /// Excel 16.0.20625.20174 (dc-rb5rt, lane fzb1's deep fuzzer, confirmed alone):
+    /// T.DIST.RT(-2.9741810598950114e-05, 2216397) is 0.5000118652644034. The swapped `bpser` tail is
+    /// 2.37e-5 and `1 - w1` is formed as `0.5 + (0.5 - w1)` on the x87, each step rounded to 64 bits
+    /// and then stored: `0.5 - w1` sits 2^-67 below a binary64 midpoint, which the 64-bit rounding
+    /// lands on, and the binary64 steps gave one ulp more.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn t_dist_rt_reflects_the_small_shape_tail_through_the_x87_complement() {
+        let tail = t_dist_rt_kernel(f64::from_bits(0xbeff_2fc1_a95a_c16f), 2_216_397.0).unwrap();
+        assert_eq!(tail.to_bits(), 0x3fe0_0018_e21d_85b4);
     }
 
     /// Excel 16.0.20527 (dc-iuwct.66 / ww2 `dc-iuwct.66-current-TDIST.json` & `T.DIST.RT`/`2T`):

@@ -1744,9 +1744,8 @@ fn cfml_m1_2__provider_reads() {
             Ok(SheetTarget::Sheet(its)),
             Ok(SheetTarget::Anchor),
             Ok(SheetTarget::Sheet(s2)),
-            Err(BindError::UnknownSheet {
-                name: "Missing".to_owned()
-            }),
+            // dc-s2nf4: a sheet the workbook does not hold binds as a deleted one (#REF!).
+            Ok(SheetTarget::Deleted),
             Err(BindError::ExternalWorkbook),
             // L3 (dc-m3u): neither run's last sheet is in this workbook.
             Err(BindError::UnknownSheet {
@@ -1906,11 +1905,10 @@ fn cfml_m1_2__provider_reads() {
             "=Nope!B3:Sheet2!D7",
             ["Nope", "Sheet2"],
             vec![
+                // dc-s2nf4: a sheet the workbook does not hold binds as a deleted one.
                 (
                     "Nope!B3".to_owned(),
-                    Err(BindError::UnknownSheet {
-                        name: "Nope".to_owned(),
-                    }),
+                    Ok(on(SheetTarget::Deleted, d10(-7, -2))),
                 ),
                 (
                     "Sheet2!D7".to_owned(),
@@ -1950,6 +1948,10 @@ fn cfml_m1_2__provider_reads() {
     let mut reads: Vec<Vec<(CellKey, Seen)>> = Vec::new();
     for (text, binding) in &bound {
         let Ok(operand) = binding else { continue };
+        // A sheet the workbook does not hold places nowhere (#REF!, dc-s2nf4).
+        if operand.sheet == SheetTarget::Deleted {
+            continue;
+        }
         let area = operand
             .instantiate(anchor)
             .unwrap_or_else(|refused| panic!("{text}: {refused:?}"));
@@ -2186,6 +2188,9 @@ struct RunReader {
     /// L1 (dc-mzk): the range spilled from each anchor; with `None` the reader does not know
     /// spills.
     spills: Option<BTreeMap<CellKey, GridArea>>,
+    /// Whether the sheets hold constants only, none hidden or filtered, so SUBTOTAL and
+    /// AGGREGATE exclude no cell; otherwise the reader does not say.
+    plain_sheets: bool,
 }
 
 impl RunReader {
@@ -2209,7 +2214,11 @@ impl ReferenceReader for RunReader {
         &mut self,
         _: calc_func::value::GridArea,
     ) -> Option<calc_func::SubtotalExclusions> {
-        None
+        self.plain_sheets.then(|| calc_func::SubtotalExclusions {
+            nested_subtotals: Vec::new(),
+            hidden_rows: Vec::new(),
+            filtered_rows: Vec::new(),
+        })
     }
 
     /// L1 (dc-mzk): the spill a case recorded at `anchor`.
@@ -2619,7 +2628,9 @@ fn cfml_m1_3__reuse_plan() {
     // What compile does not lower it refuses, typed, without a plan.
     let refusals = [
         ("=1+", "syntax"),
-        ("=Nope!A1", "reference"),
+        // A sheet the workbook does not hold compiles to #REF! (dc-s2nf4); a run of sheets it
+        // does not hold is still refused.
+        ("=Nope1:Nope2!A1", "reference"),
         // A catalogue that carries no defined names refuses one, naming L3, which owns them.
         ("=TaxRate*2", "unsupported dc-b1l"),
         // An array constant whose rows differ in length is no array constant.
@@ -4342,12 +4353,10 @@ fn dc_ibp2__error_fallback() {
 
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
-    // LN still refuses a computed subnormal at its argument boundary (dc-vs2xl.5).
-    // GAMMALN of a positive computed subnormal stays a typed refusal (Excel's -ln x is not
-    // modelled yet, dc-0nrwp); LN and COT of one now calculate (dc-vs2xl.5, dc-hlpbw).
-    let unmodelled_cot = catalogue()
-        .resolve_surface(Notation::Call, "GAMMALN")
-        .expect("GAMMALN")
+    // BESSELJ still refuses a computed subnormal x (dc-0nrwp).
+    let unmodelled_probability = catalogue()
+        .resolve_surface(Notation::Call, "BESSELJ")
+        .expect("BESSELJ")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4391,11 +4400,11 @@ fn dc_ibp2__error_fallback() {
         (retained.outcome, retained.reads),
         (Ok(CalcValue::number(f64::from_bits(1))), vec![])
     );
-    let refused = book.evaluate("=IFERROR(GAMMALN(EXP(-745)),A1)", at);
+    let refused = book.evaluate("=IFERROR(BESSELJ(EXP(-745),2),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
-            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == unmodelled_cot
+            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == unmodelled_probability
         ),
         "{:?}",
         refused.outcome
@@ -4407,7 +4416,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Call GAMMALN", "Call IFERROR"]
+        ["Prefix -", "Call EXP", "Call BESSELJ", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA
@@ -6491,6 +6500,174 @@ mod l3;
 
 #[path = "acceptance/ww28_criteria.rs"]
 mod ww28_criteria;
+
+// Touchstone sheet-case probes replayed through calc_fml::evaluate, one fixture per question
+// (`tests/fixtures/sheet_probes/`); the cases are in `acceptance/sheet_probes.rs`.
+
+#[path = "acceptance/sheet_probes.rs"]
+mod sheet_probes;
+
+/// Native-only: none; the replies are embedded. dc-sm6hg, dc-om0ag, dc-30rkz: lookups given an
+/// array of match types or indexes, LOOKUP reading past a short result reference and TRIMRANGE's
+/// spills calculate to the cell Excel showed (217 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__lookup_arrays() {
+    sheet_probes::lookup_arrays();
+}
+
+/// Native-only: none; the replies are embedded. dc-9k8rt: the variance family and its siblings
+/// over values whose squares overflow calculate to the cell Excel showed (846 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__variance_edges() {
+    sheet_probes::variance_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-hlpbw: functions given a computed subnormal
+/// argument calculate to the cell Excel showed (620 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__subnormal_arguments() {
+    sheet_probes::subnormal_arguments();
+}
+
+/// Native-only: none; the replies are embedded. dc-0nrwp: the distribution and statistics
+/// functions given computed subnormal arguments calculate to the cell Excel showed (1,046 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__subnormal_distributions() {
+    sheet_probes::subnormal_distributions();
+}
+
+/// Native-only: none; the replies are embedded. dc-j9k.656, dc-j9k.423, dc-qajso: LINEST and
+/// TREND at the top of the range calculate to the cell Excel showed (276 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__regression_edges() {
+    sheet_probes::regression_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-u6870: XIRR's guesses and XNPV's rates
+/// calculate to the cell Excel showed (358 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__xirr_guesses() {
+    sheet_probes::xirr_guesses();
+}
+
+/// Native-only: none; the replies are embedded. dc-12ieb, dc-wz0tj: DATEVALUE, TIMEVALUE and
+/// VALUE of date-time texts calculate to the cell Excel showed (263 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__date_time_texts() {
+    sheet_probes::date_time_texts();
+}
+
+/// Native-only: none; the replies are embedded. dc-3bdic: a day and a month name after a leading
+/// space followed by a time with a fraction coerce as Excel reads them, and VALUE reads them as a
+/// date and a time (138 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions() {
+    sheet_probes::spaced_date_fractions();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_2() {
+    sheet_probes::spaced_date_fractions_2();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_3() {
+    sheet_probes::spaced_date_fractions_3();
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__spaced_date_fractions_4() {
+    sheet_probes::spaced_date_fractions_4();
+}
+
+/// Native-only: none; the replies are embedded. dc-tfjbx, dc-xwpw8: MMULT, MDETERM and MINVERSE
+/// answer one #NUM! when a value overflows, store results below the normal range as +0, and
+/// factor as Excel does (42 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__matrix_edges() {
+    sheet_probes::matrix_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-zmk.12: REGEXTEST, REGEXEXTRACT and
+/// REGEXREPLACE with alternation, repeated groups, counted repeats, backreferences, lookaround and
+/// inline options match as Excel's PCRE2 does (60 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__regex_syntax() {
+    sheet_probes::regex_syntax();
+}
+
+/// Native-only: none; the replies are embedded. dc-nmuis: MODE, MODE.SNGL and MODE.MULT answer a
+/// single-cell argument's error or blank before an error inside a range (81 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__mode_direct() {
+    sheet_probes::mode_direct();
+}
+
+/// Native-only: none; the replies are embedded. dc-effu3: a function value is #VALUE! as an
+/// operand or a value argument, passes through IF, IFERROR and INDEX, and is a value of type 128
+/// to the IS functions (49 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__function_values() {
+    sheet_probes::function_values();
+}
+
+/// Native-only: none; the replies are embedded. dc-tq3mr: the paired statistics over deviations
+/// whose products fall below DBL_MIN calculate to the cell Excel showed (88 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__paired_edges() {
+    sheet_probes::paired_edges();
+}
+
+/// Native-only: none; the replies are embedded. dc-mr3nf: SUBTOTAL's and AGGREGATE's sum and
+/// mean adjust their final addition as SUM and AVERAGE do (72 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__aggregate_cancel() {
+    sheet_probes::aggregate_cancel();
+}
+
+/// Native-only: none; the replies are embedded. dc-17g7o: an error cell in the paired
+/// statistics' data is the result, #NULL! read as #NUM! (231 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__paired_errors() {
+    sheet_probes::paired_errors();
+}
+
+/// Native-only: none; the replies are embedded. dc-hq44o: text spelling TRUE or FALSE, in any case,
+/// never meets a logical criterion, and <> counts it, in the criteria functions and the D functions
+/// (250 probes).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__criteria_logical_text() {
+    sheet_probes::criteria_logical_text();
+}
+
+/// Native-only: none; the replies are embedded. dc-j9k.539, dc-f58jt: NUMBERVALUE ignores only ASCII
+/// spaces, tabs, line feeds and carriage returns, takes another space as a separator only, and
+/// moves its default group to the decimal when the decimal is a space; the decimal reader scales
+/// its digits in the x87 registers (1,305 probes, those still open pinned).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn sheet_probes__numbervalue_reading() {
+    sheet_probes::numbervalue_reading();
+}
 
 /// Native-only: none; the rows are embedded. Every legacy criteria row calculates to Excel's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

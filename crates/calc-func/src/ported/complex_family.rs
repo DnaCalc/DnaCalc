@@ -15,7 +15,7 @@ fn flush_subnormal(value: f64) -> f64 {
 }
 
 /// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
-/// significant digits and converted to the nearest binary64; `None` outside that form or with a
+/// significant digits and scaled to binary64 as Excel's x87 code does (below); `None` outside that form or with a
 /// scale outside -308..308 (OxFunc coercion.rs parse_ascii_decimal_15).
 fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
     let (mantissa, exponent) = match text.find(['e', 'E']) {
@@ -77,6 +77,17 @@ fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
     let scale = exponent
         .saturating_sub(fractional_digits)
         .saturating_add((significant_digits - 15).max(0));
+    // Excel scales the 15 digits in the x87 registers: by the extended reciprocal of 10^k for up to
+    // 16 decimal places and by 10^k for up to 22 places the other way, one binary64 store (lane cbn1,
+    // run 7: IMREAL of 700 decimals where this and the correctly rounded reading differ, all as here
+    // for k <= 16 and for 10^7, 10^8; IMSEC("268.007823112154-8.31131869410899E-05i") is sec of the
+    // double above 268.007823112154 in Excel). From 17 places on neither reading fits every row.
+    if (-16..0).contains(&scale) {
+        return Some(crate::ported::excel_numeric::decimal_scale_down(significand as f64, (-scale) as u32));
+    }
+    if (1..=22).contains(&scale) {
+        return Some(crate::ported::excel_numeric::decimal_scale_up(significand as f64, scale as u32));
+    }
     format!("{significand}e{scale}").parse().ok()
 }
 
@@ -486,7 +497,7 @@ impl ParsedComplex {
         // 1,501 of 1,507 random operands, where 1/cos(z) held 737; the six left are IMCSC's too).
         let magnitude = self.im.abs();
         if magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::cos);
+            return self.circular_reciprocal(false);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
@@ -530,8 +541,19 @@ impl ParsedComplex {
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
         let magnitude = self.im.abs();
-        if self.im == 0.0 || magnitude > 354.0 || !self.im.is_finite() {
-            return self.circular_reciprocal(Self::sin);
+        if self.im == 0.0 {
+            // The real axis takes CSC's x87 reciprocal of SIN, as IMSEC takes SEC's (dc-j9k.78; lane
+            // cbn1, run 7, lane fzb1's deep-fuzzer rows: IMCSC of 768929.19953..., -4.4544e-12 and
+            // 1.3333e-146 publish Excel's 2.10060973582265, -224504994719.109 and
+            // 7.50028942138611E+145, the binary64 reciprocal one unit off).
+            let real = crate::ported::csc::csc_kernel(self.re).map_err(|error| match error {
+                WorksheetErrorCode::Div0 => WorksheetErrorCode::Num,
+                other => other,
+            })?;
+            return Ok(Self::new(real, 0.0, None));
+        }
+        if magnitude > 354.0 || !self.im.is_finite() {
+            return self.circular_reciprocal(true);
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
@@ -548,12 +570,27 @@ impl ParsedComplex {
             excel_x87_mul(-cos, excel_x87_div(sinh, denom)),
         ))
     }
-    fn circular_reciprocal(self, denominator: fn(Self) -> Self) -> Result<Self, WorksheetErrorCode> {
+    /// IMSEC (`cosecant` false) and IMCSC beyond |y| = 354: cosh y and |sinh y| are both e^|y| / 2
+    /// there, and Excel divides the circular parts by it, `(cos x + i sgn(y) sin x) / (e^|y| / 2)`
+    /// for the secant and `(sin x - i sgn(y) cos x) / (e^|y| / 2)` for the cosecant, rather than
+    /// taking the reciprocal of IMCOS or IMSIN (dc-f566q; lane cbn1, run 7, Excel 16.0.20625 through
+    /// Touchstone: 100000+700i, 0.151747768852237+361.773512649352i and
+    /// -322451.498407668-496.229529663752i publish Excel's 15 digits in both functions, where the
+    /// reciprocal was one unit off in the smaller part).
+    fn circular_reciprocal(self, cosecant: bool) -> Result<Self, WorksheetErrorCode> {
         // Excel applies the imaginary limit before evaluating the real angle (dc-j9k.397).
         if self.im > 709.0 || self.im < -708.0 {
             return Ok(Self::new(0.0, 0.0, None));
         }
-        denominator(self).reciprocal()
+        if !self.im.is_finite() {
+            let denominator = if cosecant { Self::sin(self) } else { Self::cos(self) };
+            return denominator.reciprocal();
+        }
+        let (sin, cos) = complex_circular_parts(self.re);
+        let half = crate::ported::exp_fn::exp_kernel(self.im.abs()) / 2.0;
+        let sign = self.im.signum();
+        let (re, im) = if cosecant { (sin, -sign * cos) } else { (cos, sign * sin) };
+        Ok(Self::quotient(re / half, im / half))
     }
     pub(crate) fn sech(self) -> Result<Self, WorksheetErrorCode> {
         self.hyperbolic_reciprocal(false)
@@ -670,7 +707,11 @@ impl ParsedComplex {
         }
         // The angle is IMARGUMENT's (`atan` of the part ratio with the quadrant offset), not
         // atan2: 602 of 602 random off-axis rows (Excel 20625, dc-j9k.595; atan2 matched 515).
-        let angle = self.argument()? * exponent;
+        // The product is a stored x87 multiply (lane cbn1, dc-3gtyc: IMPOWER("i", n) isolates the
+        // angle; at n = 2.7011... times powers of two Excel's angle was one ulp from the binary64
+        // product, the double-rounded one matches: 1,800 of 1,800 rows on five bases, 5,487 of 5,487
+        // fuzz rows, where the binary64 product had 1,717 and 5,484).
+        let angle = crate::ported::excel_numeric::excel_x87_mul(self.argument()?, exponent);
         // Above 2^27 - 1 in magnitude the circular factors are not formed: both parts are the
         // magnitude times DBL_MAX, positive whatever the angle's sign, so a magnitude of 1 or more
         // is #NUM! when published (Excel 16.0.20625 through Touchstone, dc-3gtyc, lane cbn1:
@@ -681,12 +722,16 @@ impl ParsedComplex {
             return Ok(Self::new(part, part, None));
         }
         // Excel's circular argument reduction on and off the axes (dc-j9k.595), flushing
-        // subnormal products to 0 before complex formatting (dc-j9k.645).
+        // subnormal products to 0 before complex formatting (dc-j9k.645). Each part is a stored x87
+        // product, as the angle is (dc-j9k.78; lane cbn1, run 7: IMPOWER(-1048576, -32.99999997019768)
+        // publishes Excel's -2.09027314620027E-199 real part, the binary64 product ...026E-199;
+        // found by lane fzb1's deep fuzzer).
         let (sine, cosine) = complex_circular_parts(angle);
         let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
+        use crate::ported::excel_numeric::excel_x87_mul;
         Ok(Self::new(
-            flush(scale * cosine),
-            flush(scale * sine),
+            flush(excel_x87_mul(scale, cosine)),
+            flush(excel_x87_mul(scale, sine)),
             None,
         ))
     }
@@ -943,4 +988,6 @@ pub(crate) fn suffix_from_operands(values: &[ParsedComplex]) -> Result<char, Wor
     }
     Ok(suffix.unwrap_or('i'))
 }
+
+
 

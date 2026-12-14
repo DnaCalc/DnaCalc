@@ -1,0 +1,281 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "CEILING.PRECISE",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "readings": [
+    {
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "env_id": "2c07eef9ca47",
+      "excel_build": "16.0.20625.20174",
+      "id": "r0",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "lane": "fxo3",
+      "platform": "Windows",
+      "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
+      "timestamp": "2026-12-12T16:00:00Z"
+    }
+  ],
+  "witnesses": [
+    {
+      "id": "CEILING.PRECISE-r1-000",
+      "reading": "r0",
+      "args": [
+        "0xc2a19da4d0685481",
+        "0xbdf036c36db8d261"
+      ],
+      "expected_bits": "0xc2a19da4d0685486"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-001",
+      "reading": "r0",
+      "args": [
+        "0xf89ba4fbe19113d4",
+        "0x3fefffffffffffff"
+      ],
+      "expected_bits": "0xf89ba4fbe19113d6"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-002",
+      "reading": "r0",
+      "args": [
+        "0x65172504ade4d8b5",
+        "0xc0470380caeb596e"
+      ],
+      "expected_bits": "0x65172504ade4d8b8"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-003",
+      "reading": "r0",
+      "args": [
+        "0x7cdb03ae93e9fda0",
+        "0x4407cb568a056fb8"
+      ],
+      "expected_bits": "0x7cdb03ae93e9fd9a"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-004",
+      "reading": "r0",
+      "args": [
+        "0xd0872126efd7670c",
+        "0x3fffffffffffffff"
+      ],
+      "expected_bits": "0xd0872126efd7670c"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-005",
+      "reading": "r0",
+      "args": [
+        "0xc8500137fd826250",
+        "0x3fefffffffffffff"
+      ],
+      "expected_bits": "0xc8500137fd826246"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-006",
+      "reading": "r0",
+      "args": [
+        "0xfb7a0bba3dee2ddf",
+        "0x3ee4f8b588e368f1"
+      ],
+      "expected_bits": "0xfb7a0bba3dee2de3"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-007",
+      "reading": "r0",
+      "args": [
+        "0xf256345b1512ec12",
+        "0xbfe08997c29d0342"
+      ],
+      "expected_bits": "0xf256345b1512ec00"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-008",
+      "reading": "r0",
+      "args": [
+        "0xead9028ff12ac757",
+        "0x3f49462b1ae8c6d4"
+      ],
+      "expected_bits": "0xead9028ff12ac755"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-009",
+      "reading": "r0",
+      "args": [
+        "0x47d00b631c9babcf",
+        "0x3bf16874f372c4ac"
+      ],
+      "expected_bits": "0x47d00b631c9babd1"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-010",
+      "reading": "r0",
+      "args": [
+        "0x721d38e0aa5b5d24",
+        "0x3fffffffffffffff"
+      ],
+      "expected_bits": "0x721d38e0aa5b5d2e"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-011",
+      "reading": "r0",
+      "args": [
+        "0xeaa41719a658208e",
+        "0x3d0f08f2d2b13741"
+      ],
+      "expected_bits": "0xeaa41719a6582093"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-012",
+      "reading": "r0",
+      "args": [
+        "0xc7900055e92282e6",
+        "0x41bfffffffffffff"
+      ],
+      "expected_bits": "0xc7900055e92282e4"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-013",
+      "reading": "r0",
+      "args": [
+        "0xe8223e8648dba31c",
+        "0xbd94c6adc09898d5"
+      ],
+      "expected_bits": "0xe8223e8648dba31e",
+      "calc_func": "0xe8223e8648dba319"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-014",
+      "reading": "r0",
+      "args": [
+        "0x6b71ed86650980b8",
+        "0x3dc1fd3e7745dd42"
+      ],
+      "expected_bits": "0x6b71ed86650980bc"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-015",
+      "reading": "r0",
+      "args": [
+        "0xec1cdb2484cb305a",
+        "0xbd03eb22572cc87a"
+      ],
+      "expected_bits": "0xec1cdb2484cb305e"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-016",
+      "reading": "r0",
+      "args": [
+        "0xfb5b47492b96e76a",
+        "0x400a666666666666"
+      ],
+      "expected_bits": "0xfb5b47492b96e765"
+    },
+    {
+      "id": "CEILING.PRECISE-r1-017",
+      "reading": "r0",
+      "args": [
+        "0x797c06210588e4d7",
+        "0xbfea2291339178c4"
+      ],
+      "expected_bits": "0x797c06210588e4dc"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-000",
+      "reading": "r0",
+      "args": [
+        "0x335e99a016fa16ea",
+        "0x4031000000000000"
+      ],
+      "expected_bits": "0x4031000000000000"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-001",
+      "reading": "r0",
+      "args": [
+        "0x9bfa447b9bd56581",
+        "0x3ee4f8b588e368f1"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-002",
+      "reading": "r0",
+      "args": [
+        "0x83e7312dcdf7785e",
+        "0x4031000000000000"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-003",
+      "reading": "r0",
+      "args": [
+        "0x92cf8a02555f1631",
+        "0x433fffffffffffff"
+      ],
+      "expected_bits": "0x0000000000000000"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-004",
+      "reading": "r0",
+      "args": [
+        "0x6ce200dfd6e7e649",
+        "0x400a666666666666"
+      ],
+      "expected_bits": "0x6ce200dfd6e7e64b"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-005",
+      "reading": "r0",
+      "args": [
+        "0x73a12db36947c323",
+        "0xc031000000000000"
+      ],
+      "expected_bits": "0x73a12db36947c325"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-006",
+      "reading": "r0",
+      "args": [
+        "0x6a099762e9a4076f",
+        "0xc33fffffffffffff"
+      ],
+      "expected_bits": "0x6a099762e9a4076e"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-007",
+      "reading": "r0",
+      "args": [
+        "0x6f6e6ba3312c19eb",
+        "0xc031000000000000"
+      ],
+      "expected_bits": "0x6f6e6ba3312c19f7"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-008",
+      "reading": "r0",
+      "args": [
+        "0xc980279e7b6f3a51",
+        "0x3fffffffffffffff"
+      ],
+      "expected_bits": "0xc980279e7b6f3a4d"
+    },
+    {
+      "id": "CEILING.PRECISE-r2-009",
+      "reading": "r0",
+      "args": [
+        "0xe01bbabbedde435b",
+        "0x4132d687e4189375"
+      ],
+      "expected_bits": "0xe01bbabbedde4360"
+    }
+  ]
+}

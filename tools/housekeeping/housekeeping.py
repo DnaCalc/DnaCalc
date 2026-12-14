@@ -53,8 +53,8 @@ def day(days):
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
 PROBE = r'''
-import glob, json, os, subprocess, sys, time, collections
-H = os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
+import csv, glob, json, os, subprocess, sys, time, collections
+H =os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
 def git(d, *a):
     return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
 for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
@@ -76,7 +76,7 @@ for d in glob.glob(H + '/codex-runs/*/'):
     note = []
     if mtime(d + 'inbox.md') > log + 60 and '/' + lane not in alive: note.append('was sent instructions after it stopped')
     ask = mtime(d + 'RUN-ON-WINDOWS.txt')
-    if ask > mtime(d + 'windows-answers') and time.time() - ask > 86400: out['windows'] += 1
+    if ask > mtime(d + 'windows-answers') and 86400 < time.time() - ask < 7 * 86400: out['windows'] += 1  # 12 Dec: 231 of 249 were older asks
     for f in glob.glob(d + 'for-*.md'):
         if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
     if time.time() - mtime(d + 'report.md') < 2 * 86400 and any(x.strip('#: \n').lower() == 'for the owner' for x in open(d + 'report.md', errors='replace') if x[0] == '#'): out['owner'].append(lane)
@@ -104,6 +104,26 @@ if SWEEP:
             if t[:10] not in k[1]: k[1].append(t[:10])
     out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest,
                     'stopped': [x for x in ('STOP', 'state/PAUSE') if os.path.exists(S + '/' + x)]}
+    D = H + '/codex-runs/deep/'  # 12 Dec 2026: fuzz deep replaced the sweep on 10 Dec; we read the stopped one for 2 days
+    if os.path.exists(D + 'progress.tsv'):
+        F = {}; newest = ''
+        for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
+            t = r.get('time') or ''; newest = max(newest, t)
+            if t >= week and int(r.get('asked') or 0):
+                f = F.setdefault(r['function'], [0, 0, {}]); f[0] += int(r['asked'])
+                f[1] += int(r['asked']) - int(r.get('compared') or 0) - int(r.get('refused_by_us') or 0)
+        last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
+        wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
+        # 13 Dec: clusters from the stopped sweep aged into "probably fixed" while deep still found them
+        C = {}; L = {}
+        for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
+            if int(r.get('differed') or 0): L[r['function']] = max(L.get(r['function'], ''), r.get('time') or '')
+        if os.path.exists(D + 'found.tsv'):
+            for r in csv.DictReader(open(D + 'found.tsv', errors='replace'), delimiter='\t'):
+                k = C.setdefault(r.get('bead') or '', ['', []]); t = r.get('time') or ''
+                k[0] = max(k[0], t, *(L.get(f.split(' ')[0], '') for f in (r.get('function') or '').split(',')))
+                if t[:10] not in k[1]: k[1].append(t[:10])
+        out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest, 'stopped': wait}
 print(json.dumps(out))
 '''
 
@@ -142,7 +162,7 @@ def check_stopped(hosts, open_beads):
             continue
         s = h['sweep']
         if s and (s['stopped'] or age(s['newest']) > 1):
-            yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])} set)' if s['stopped'] else '')
+            yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
@@ -164,8 +184,19 @@ def check_stale(hosts, open_beads):
     with open(path, encoding='utf-8') as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
     newest = max(r['last_sweep_date'] for r in rows if r['last_sweep_date'][:2] == '20')
+    # 14 Dec 2026: fuzz coverage reads only the sweep stopped on 10 Dec, so re-running it changed
+    # nothing; and /status, published on 7 Dec, still showed the table of 24 Nov (18 functions, not 532)
+    deep = ((hosts.get('dna-firehorse') or {}).get('sweep') or {}).get('newest') or ''
+    how = f'fuzz coverage does not read fuzz deep, which ran until {deep[:10]}: dc-la6op' if deep[:10] > newest else 'cargo xtask fuzz coverage'
     if age(newest) > 4:
-        yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions (cargo xtask fuzz coverage)'
+        yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions ({how})'
+    try:
+        page = urllib.request.urlopen(urllib.request.Request('https://dnacalc.com/status/', headers={'User-Agent': 'housekeeping'}), timeout=20).read().decode('utf-8', 'replace')
+        shown = re.search(r'(\d+) functions · \d+ frontiers · \d+ open clusters · last sweep ([\d-]+)', page)
+        if shown and (int(shown[1]), shown[2]) != (len(rows), newest):
+            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {len(rows)} of {newest}: publish the site'
+    except Exception as e:
+        yield 99, f'dnacalc.com/status: {e}'
     for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
                              ('docs/fun/function-bank-data.js', 8, 'docs/fun/tools/refresh_function_bank.py')):
         last = run('git', '-C', ROOT, 'log', '-1', '--format=%cI', '--', path).strip()
@@ -178,7 +209,7 @@ def check_fuzz_bugs(hosts, open_beads):
     nobody looked into (NUMBERVALUE: 15 days, and it was our own test that was wrong)."""
     clusters = next((h['sweep']['clusters'] for h in hosts.values() if h and h['sweep']), {})
     for b in open_beads:
-        c = clusters.get(b.get('external_ref'))
+        c = clusters.get(b['id'])  # deep's found.tsv names the bead; the old sweep's external_ref is not read
         if not c:
             continue
         name = b['title'].replace('Fuzz discrepancy: ', '')
@@ -272,6 +303,15 @@ def check_public(hosts, open_beads):
             yield 60, f'dnacalc.com: the certificate runs out in {day(left)}'
     except OSError as e:
         yield 99, f'dnacalc.com: {e}'
+    try:  # 13 Dec 2026: the live Handbook ran the engine of 9 November; its daily job said "UNCHANGED" for a week
+        get = lambda url: json.load(urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'housekeeping'}), timeout=20))
+        rev = get('https://handbook.dnacalc.com/api/build.json')['source_revision']
+        pin = get(f'https://raw.githubusercontent.com/DnaCalc/ExcelFunctionsHandbook/{rev}/tools/efh-engine/source.json')['revision']
+        old = (time.time() - int(run('git', '-C', ROOT, 'log', '-1', '--format=%ct', pin).strip() or 0)) / 86400
+        if old > 14:
+            yield old, f'handbook.dnacalc.com computes with the engine of {day(old)} ago ({pin[:9]}): bump tools/efh-engine/source.json'
+    except Exception as e:
+        yield 99, f'handbook.dnacalc.com engine: {e}'
     built = [os.path.getmtime(f) for f in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'installer', '**', '*.msi'), recursive=True)]
     old = (time.time() - max(built)) / 86400 if built else None
     if old is None or old > 14:

@@ -1,49 +1,117 @@
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
+// The arithmetic sites of the matrix functions: the x87 operation stored to binary64, a result
+// below the normal range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
+// fxo3, 2026-12-12: MMULT({1.2e-154,1.2e-154},{1e-154;1e-154}) is 0, not 2.4e-308, and
+// MINVERSE of {4e300,-4,-3e-300;1e300,4,-4e10;-6e-10,-2e-300,0} matches cell for cell only so).
+fn mul(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_x87_mul(a, b))
+}
+
+fn div(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_x87_div(a, b))
+}
+
+fn add(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_x87_add(a, b))
+}
+
+fn sub(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_x87_sub(a, b))
+}
+
+/// A matrix function's answer is one #NUM! when any of its values overflows (dc-tfjbx: MMULT of
+/// {-7e300,-2} and {-2e10,1e300,9e-300,-1e300;-2e-10,9,0,2e-300} is #NUM!, not three #NUM! cells
+/// beside -63; MDETERM and MINVERSE of {1,1.5e308;1,-1.5e308} are #NUM!).
+fn finite(value: f64) -> Result<f64, WorksheetErrorCode> {
+    if value.is_finite() { Ok(value) } else { Err(WorksheetErrorCode::Num) }
+}
+
+/// The in-place LU factorization MINVERSE and MDETERM share: Doolittle with partial pivoting
+/// (the first row of largest magnitude), the multipliers stored below the diagonal and U on and
+/// above it, every site through [`mul`], [`div`] and [`sub`]. `on_pivot` sees each pivot before
+/// its column is eliminated and may stop the factorization with its result.
+fn factor<T>(
+    a: &mut [Vec<f64>],
+    piv: &mut [usize],
+    mut on_pivot: impl FnMut(usize, f64) -> Option<Result<T, WorksheetErrorCode>>,
+) -> Result<Option<T>, WorksheetErrorCode> {
+    let n = a.len();
+    for k in 0..n {
+        let mut pivot_row = k;
+        let mut pivot_abs = a[k][k].abs();
+        for row in (k + 1)..n {
+            let candidate = a[row][k].abs();
+            if candidate > pivot_abs {
+                pivot_abs = candidate;
+                pivot_row = row;
+            }
+        }
+        if pivot_row != k {
+            a.swap(pivot_row, k);
+            piv.swap(pivot_row, k);
+        }
+        if let Some(done) = on_pivot(k, a[k][k]) {
+            return done.map(Some);
+        }
+        let pivot = a[k][k];
+        for row in (k + 1)..n {
+            let multiplier = finite(div(a[row][k], pivot))?;
+            a[row][k] = multiplier;
+            for col in (k + 1)..n {
+                let product = finite(mul(multiplier, a[k][col]))?;
+                a[row][col] = finite(sub(a[row][col], product))?;
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// MDETERM: the product of [`factor`]'s pivots, multiplied in as each is found, negated for an
+/// odd number of row swaps (Excel 16.0.20625.20174, dc-xwpw8 and dc-tfjbx: the 5x5 Hilbert matrix
+/// as typed is 0x3d907d54bf0d02b1 only with these x87 sites). A zero pivot ends it at 0, a product
+/// that overflows first is #NUM! (the 6x6 of dc-tfjbx whose last pivot is 0), and a product below
+/// the normal range is 0.
 pub(crate) fn determinant_kernel(matrix: &[Vec<f64>]) -> Result<f64, WorksheetErrorCode> {
     let n = matrix.len();
     if n == 0 || matrix.iter().any(|row| row.len() != n) {
         return Err(WorksheetErrorCode::Value);
     }
     let mut work = matrix.to_vec();
-    let mut swaps = 0usize;
+    let mut piv: Vec<usize> = (0..n).collect();
     let mut det = 1.0;
-
-    for pivot_idx in 0..n {
-        let mut pivot_row = pivot_idx;
-        let mut pivot_abs = work[pivot_idx][pivot_idx].abs();
-        for row in (pivot_idx + 1)..n {
-            let candidate = work[row][pivot_idx].abs();
-            if candidate > pivot_abs {
-                pivot_abs = candidate;
-                pivot_row = row;
-            }
+    let stopped = factor(&mut work, &mut piv, |_, pivot| {
+        if pivot == 0.0 {
+            return Some(Ok(0.0));
         }
+        det = mul(det, pivot);
+        (!det.is_finite()).then_some(Err(WorksheetErrorCode::Num))
+    })?;
+    if let Some(zero) = stopped {
+        return Ok(zero);
+    }
+    Ok(if odd_permutation(&piv) { -det } else { det })
+}
 
-        if pivot_abs == 0.0 {
-            return Ok(0.0);
+/// Whether the row permutation `piv` is odd.
+fn odd_permutation(piv: &[usize]) -> bool {
+    let mut seen = vec![false; piv.len()];
+    let mut odd = false;
+    for start in 0..piv.len() {
+        let mut at = start;
+        let mut length = 0;
+        while !seen[at] {
+            seen[at] = true;
+            at = piv[at];
+            length += 1;
         }
-
-        if pivot_row != pivot_idx {
-            work.swap(pivot_row, pivot_idx);
-            swaps += 1;
-        }
-
-        let pivot = work[pivot_idx][pivot_idx];
-        det *= pivot;
-        for row in (pivot_idx + 1)..n {
-            let factor = work[row][pivot_idx] / pivot;
-            for col in pivot_idx..n {
-                work[row][col] -= factor * work[pivot_idx][col];
-            }
+        if length > 0 && length % 2 == 0 {
+            odd = !odd;
         }
     }
-
-    if swaps % 2 == 1 {
-        det = -det;
-    }
-    Ok(det)
+    odd
 }
 
 // Excel MINVERSE runs a Doolittle LU with partial pivoting, then solves the inverse one
@@ -60,41 +128,12 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
     if n == 0 || matrix.iter().any(|row| row.len() != n) {
         return Err(WorksheetErrorCode::Value);
     }
-
-    // In-place LU: below the diagonal holds the unit-lower multipliers, on and above holds U.
     let mut a = matrix.to_vec();
     let mut piv: Vec<usize> = (0..n).collect();
-    for k in 0..n {
-        let mut pivot_row = k;
-        let mut pivot_abs = a[k][k].abs();
-        for row in (k + 1)..n {
-            let candidate = a[row][k].abs();
-            if candidate > pivot_abs {
-                pivot_abs = candidate;
-                pivot_row = row;
-            }
-        }
-
-        // Excel rejects subnormal pivots, including those produced by elimination.
-        if pivot_abs < f64::MIN_POSITIVE {
-            return Err(WorksheetErrorCode::Num);
-        }
-
-        if pivot_row != k {
-            a.swap(pivot_row, k);
-            piv.swap(pivot_row, k);
-        }
-
-        let pivot = a[k][k];
-        for row in (k + 1)..n {
-            let factor = excel_x87_div(a[row][k], pivot);
-            a[row][k] = factor;
-            for col in (k + 1)..n {
-                let product = excel_x87_mul(factor, a[k][col]);
-                a[row][col] = excel_x87_sub(a[row][col], product);
-            }
-        }
-    }
+    // Excel rejects a pivot below the normal range: zero, or a subnormal argument.
+    factor(&mut a, &mut piv, |_, pivot| {
+        (pivot.abs() < f64::MIN_POSITIVE).then_some(Err::<(), _>(WorksheetErrorCode::Num))
+    })?;
 
     // Solve A·x = e_j for each column j of the inverse, using the stored LU and the row
     // permutation. Forward: L·y = P·e_j (unit lower). Back: U·x = y (plain division).
@@ -104,8 +143,8 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
         for i in 0..n {
             let mut s = if piv[i] == j { 1.0 } else { 0.0 };
             for kk in 0..i {
-                let product = excel_x87_mul(a[i][kk], y[kk]);
-                s = excel_x87_sub(s, product);
+                let product = finite(mul(a[i][kk], y[kk]))?;
+                s = finite(sub(s, product))?;
             }
             y[i] = s;
         }
@@ -114,10 +153,10 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
         for i in (0..n).rev() {
             let mut s = y[i];
             for kk in (i + 1)..n {
-                let product = excel_x87_mul(a[i][kk], x[kk]);
-                s = excel_x87_sub(s, product);
+                let product = finite(mul(a[i][kk], x[kk]))?;
+                s = finite(sub(s, product))?;
             }
-            x[i] = excel_x87_div(s, a[i][i]);
+            x[i] = finite(div(s, a[i][i]))?;
         }
 
         for (i, value) in x.into_iter().enumerate() {
@@ -154,8 +193,8 @@ pub(crate) fn mmult_kernel(
             // this; binary64 accumulation misses one inner-4 row (dc-j9k.806, dc-e771p).
             let mut acc = 0.0;
             for inner_idx in 0..left_cols {
-                let term = excel_x87_mul(left_row[inner_idx], right[inner_idx][col_idx]);
-                acc = if inner_idx == 0 { term } else { excel_x87_add(acc, term) };
+                let term = finite(mul(left_row[inner_idx], right[inner_idx][col_idx]))?;
+                acc = if inner_idx == 0 { term } else { finite(add(acc, term))? };
             }
             row.push(acc);
         }

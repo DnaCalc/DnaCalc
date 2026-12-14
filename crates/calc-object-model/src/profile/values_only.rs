@@ -156,6 +156,10 @@ impl<H: ApplicationHost> ValuesOnly<H> {
         }
         handlers.on("Application", "Run", InvokeKind::Method, Self::run);
         handlers.on("Application", "Quit", InvokeKind::Method, Self::quit);
+        handlers.on("Application", "Visible", InvokeKind::Get, Self::get_visible);
+        handlers.on("Application", "Visible", InvokeKind::Put, Self::put_visible);
+        handlers.on("Application", "UserControl", InvokeKind::Get, Self::get_user_control);
+        handlers.on("Application", "UserControl", InvokeKind::Put, Self::put_user_control);
         handlers.on(
             "Application",
             "Union",
@@ -352,6 +356,28 @@ impl<H: ApplicationHost> ValuesOnly<H> {
     fn quit(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
         Self::no_args(call)?;
         self.host.quit()?;
+        Ok(AutoValue::Empty)
+    }
+    fn get_visible(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+        Self::no_args(call)?;
+        Ok(AutoValue::Bool(self.host.visible()?))
+    }
+    fn put_visible(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+        if call.args.len() != 1 {
+            return Err(bad_count());
+        }
+        self.host.set_visible(boolean(call.arg(0))?)?;
+        Ok(AutoValue::Empty)
+    }
+    fn get_user_control(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+        Self::no_args(call)?;
+        Ok(AutoValue::Bool(self.host.user_control()?))
+    }
+    fn put_user_control(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {
+        if call.args.len() != 1 {
+            return Err(bad_count());
+        }
+        self.host.set_user_control(boolean(call.arg(0))?)?;
         Ok(AutoValue::Empty)
     }
     fn run(&self, _: &ObjectRef, call: &Call<'_>) -> Result<AutoValue, AutoError> {

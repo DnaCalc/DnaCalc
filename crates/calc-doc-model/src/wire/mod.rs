@@ -220,6 +220,7 @@ impl std::error::Error for DecodeError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncodeError {
     VbaArgumentHelp { operation: usize },
+    ExternalBookTarget { operation: usize },
     ViewPart { operation: usize },
     TextSources {
         operation: usize,
@@ -289,6 +290,10 @@ impl fmt::Display for EncodeError {
             EncodeError::VbaArgumentHelp { operation } => write!(
                 f,
                 "operation {operation} writes VBA argument help, which wire version 1 has no form for"
+            ),
+            EncodeError::ExternalBookTarget { operation } => write!(
+                f,
+                "operation {operation} changes an external workbook target, which wire version 1 has no form for"
             ),
             EncodeError::TextSources { operation } => write!(
                 f,
@@ -370,6 +375,9 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
     for (index, operation) in batch.operations.iter().enumerate() {
         if matches!(operation, WorkbookOp::SetVbaArgumentHelp { .. }) {
             return Err(EncodeError::VbaArgumentHelp { operation: index });
+        }
+        if matches!(operation, WorkbookOp::RetargetExternalBook { .. }) {
+            return Err(EncodeError::ExternalBookTarget { operation: index });
         }
         if matches!(operation, WorkbookOp::EditView(_)) {
             return Err(EncodeError::ViewPart { operation: index });

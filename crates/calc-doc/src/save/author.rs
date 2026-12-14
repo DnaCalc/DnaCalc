@@ -584,6 +584,7 @@ pub(super) fn plan(
         });
     let mut layout = layout_changes(package, edit)?;
     let mut out = Changes::default();
+    super::external_links::rewrite(package, workbook_part, base, model, &mut out.rewritten)?;
     // A defined name's formula an edit changed (rows or columns inserted or deleted, cells moved).
     let names_changed = base.definitions().names() != model.definitions().names();
     let argument_help = model.definitions().vba_argument_help_edits();

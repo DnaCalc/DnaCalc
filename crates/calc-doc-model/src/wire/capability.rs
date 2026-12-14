@@ -575,6 +575,9 @@ impl WireOp {
             WorkbookOp::SetVbaArgumentHelp { .. } => {
                 unreachable!("VBA argument help is refused before encoding")
             }
+            WorkbookOp::RetargetExternalBook { .. } => {
+                unreachable!("external workbook targets are refused before encoding")
+            }
             WorkbookOp::SetIteration(_) => {
                 unreachable!("encode_batch refuses the iteration settings before it reaches here")
             }

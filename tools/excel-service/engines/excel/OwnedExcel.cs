@@ -105,8 +105,14 @@ sealed class OwnedExcel
         var before = Process.GetProcessesByName("EXCEL").Select(p => p.Id).ToHashSet();
         var launches = Path.Combine(root, "launches");
         Directory.CreateDirectory(launches);
-        // An empty CSV supplies the worksheet child needed for native object-model binding.
-        var bootstrap = Path.Combine(launches, name + "-" + launch + "-bootstrap.csv");
+        // An empty CSV supplies the worksheet child needed for native object-model binding. Each launch uses a
+        // name never used before: after a killed Excel had the file open, Excel asks on the next open whether to
+        // open it again, and that dialog stops the start (dc-0nps1). Earlier launches' files are removed.
+        foreach (var old in Directory.GetFiles(launches, name + "-*-bootstrap.csv"))
+        {
+            try { File.Delete(old); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        var bootstrap = Path.Combine(launches, name + "-" + launch + "-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "-bootstrap.csv");
         File.WriteAllText(bootstrap, "", new UTF8Encoding(false));
         var info = new ProcessStartInfo(FindExcel(), "/x /automation /r \"" + bootstrap + "\"")
         {

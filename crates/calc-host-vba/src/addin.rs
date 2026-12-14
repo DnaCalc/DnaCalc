@@ -48,6 +48,11 @@ impl VbaAddin {
         self.events.functions()
     }
 
+    /// The installed workbook's identity and project for a view of its live session.
+    pub fn editing_project(&self) -> Option<(u64, Rc<WorkbookEvents>)> {
+        Some((self.events.automation.workbook_identity().ok()?, self.events.clone()))
+    }
+
     /// Register the hidden workbook and deliver its file open and optional
     /// installation events. A refusing handler leaves a diagnostic for the owner.
     pub fn install(&self, user_install: bool) -> Vec<String> {

@@ -84,10 +84,10 @@ mod tests {
             removed: vec![Key(0, 0, 3, 1)],
             geometry: vec![(
                 Sheet(0, 0),
-                Geometry {
+                GeometryFragment::Sheet(Geometry {
                     default_row_height: Some(1. / 3.),
                     ..Default::default()
-                },
+                }),
             )],
         }
     }

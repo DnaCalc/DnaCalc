@@ -178,6 +178,14 @@ fn error_from_variant(name: &str) -> Option<WorksheetErrorCode> {
 const TYPED_KINDS: [&str; 6] = ["number", "text", "logical", "empty", "missing", "array"];
 
 fn scalar(node: &Value, path: &str) -> Result<CalcValue, String> {
+    // The fuzz lanes' bank rows write an array argument as `array:` and its rows of cell tokens
+    // (fc6: CHISQ.TEST, CHITEST, EXPAND, FORECAST.ETS.CONFINT); Excel was asked the array.
+    if let Value::String(text) = node
+        && let Some(body) = text.strip_prefix("array:")
+        && let Ok(rows @ Value::Array(_)) = serde_json::from_str::<Value>(body)
+    {
+        return decode_argument(&rows, path);
+    }
     match node {
         Value::String(text) => Ok(match bits(text) {
             Some(b) => CalcValue::number(f64::from_bits(b)),
@@ -401,6 +409,10 @@ pub struct WitnessInvocation {
     pub defined_names: Option<String>,
     /// Where the capture's worker placed argument cells, when attested (`touchstone/1-bulk`).
     pub cell_layout: Option<String>,
+    /// The week start a WEEKNUM whose return type is below 1 or from 22 up found, left by an
+    /// earlier WEEKNUM or ISOWEEKNUM of its calculation, when attested: `none` when no such call
+    /// came before those rows (the fuzz asks them in requests holding only such rows).
+    pub week_start: Option<String>,
 }
 
 impl WitnessInvocation {
@@ -427,6 +439,7 @@ impl WitnessInvocation {
                 "addins_open" => &mut result.addins_open,
                 "defined_names" => &mut result.defined_names,
                 "cell_layout" => &mut result.cell_layout,
+                "week_start" => &mut result.week_start,
                 _ => return Err(format!("{path}.{key}: unknown invocation field")),
             };
             *field = if value.is_null() {
@@ -458,6 +471,7 @@ impl WitnessInvocation {
             ("addins_open", &self.addins_open),
             ("defined_names", &self.defined_names),
             ("cell_layout", &self.cell_layout),
+            ("week_start", &self.week_start),
         ] {
             if let Some(value) = value {
                 node.insert(key.to_owned(), json!(value));
@@ -787,6 +801,32 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(bad_date.clock_serial(), Err("fault:WitnessClock"));
+    }
+
+    /// The fuzz lanes' bank rows (fc6: CHISQ.TEST, CHITEST, EXPAND, FORECAST.ETS.CONFINT) write an
+    /// array argument as the text `array:` and its rows of cell tokens. Excel was asked the array;
+    /// read as text, CHISQ.TEST saw two one-cell ranges and answered #N/A where Excel said #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn prefixed_array_argument_text_reads_as_its_array() {
+        let token = json!("array:[[\"0x3ff0000000000000\"],[\"0xc000000000000000\"]]");
+        let (value, form) = decode_formed_argument(&token, "args[0]").unwrap();
+        let array = value.as_array().expect("an array");
+        assert_eq!((array.shape().rows, array.shape().cols), (2, 1));
+        assert_eq!(form, crate::portfolio::Form::Literal);
+        assert_eq!(
+            decode_argument(&json!([["0x3ff0000000000000"], ["0xc000000000000000"]]), "args[0]").unwrap(),
+            value
+        );
+        // Other text keeps its value, including text that only starts like the prefix.
+        assert_eq!(
+            decode_argument(&json!("array:"), "args[0]").unwrap(),
+            CalcValue::text(ExcelText::from_interop_assignment("array:"))
+        );
+        assert_eq!(
+            decode_argument(&json!("array:x"), "args[0]").unwrap(),
+            CalcValue::text(ExcelText::from_interop_assignment("array:x"))
+        );
     }
 
     fn n(bits: u64) -> CalcValue {

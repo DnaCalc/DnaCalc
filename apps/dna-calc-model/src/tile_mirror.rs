@@ -34,6 +34,7 @@ struct Staging {
     reset: bool,
     cells: BTreeMap<CellKey, Option<Cell>>,
     geometry: BTreeMap<SheetId, Geometry>,
+    cells_started: bool,
     /// What the root would retain once the delta is applied, kept running (cells and geometry).
     retained: usize,
     /// How many cells the root would hold once the delta is applied.
@@ -134,6 +135,7 @@ impl ViewMirror {
             reset: stamp.reset,
             cells: BTreeMap::new(),
             geometry: BTreeMap::new(),
+            cells_started: false,
             retained: if stamp.reset { 0 } else { self.retained },
             cell_count: if stamp.reset { 0 } else { self.cells.len() },
             bytes: 0,
@@ -164,7 +166,6 @@ impl ViewMirror {
         }
         if batch.retained_bytes() > MAX_TILE_BYTES
             || batch.cells.len() + batch.removed.len() > MAX_TILE_RECORDS
-            || (batch.fragment > 0 && !batch.geometry.is_empty())
         {
             return Err(TileMirrorError::Limit);
         }
@@ -175,22 +176,30 @@ impl ViewMirror {
         if pending.bytes > MAX_PUBLICATION_BYTES || pending.records > MAX_PUBLICATION_RECORDS {
             return Err(TileMirrorError::Limit);
         }
-        for (sheet, geometry) in &batch.geometry {
-            let old = pending
-                .geometry
-                .get(&sheet.id())
-                .map(geometry_bytes)
-                .or_else(|| {
-                    (!pending.reset)
-                        .then(|| self.geometry.get(&sheet.id()).map(geometry_bytes))
-                        .flatten()
-                });
-            pending.retained = pending
-                .retained
-                .saturating_sub(old.unwrap_or(0))
-                .saturating_add(geometry_bytes(geometry));
-            pending.geometry.insert(sheet.id(), geometry.clone());
+        if pending.cells_started && !batch.geometry.is_empty() {
+            return Err(TileMirrorError::Fragment);
         }
+        for (sheet, fragment) in &batch.geometry {
+            let sheet = sheet.id();
+            match fragment {
+                GeometryFragment::Sheet(geometry) => {
+                    if pending.geometry.contains_key(&sheet) {
+                        return Err(TileMirrorError::Fragment);
+                    }
+                    let old = if pending.reset { 0 } else { self.geometry.get(&sheet).map_or(0, geometry_bytes) };
+                    pending.retained = pending.retained
+                        .saturating_sub(old)
+                        .saturating_add(geometry_bytes(geometry));
+                    pending.geometry.insert(sheet, geometry.clone());
+                }
+                GeometryFragment::Continued { continuation } => {
+                    let geometry = pending.geometry.get_mut(&sheet).ok_or(TileMirrorError::Fragment)?;
+                    pending.retained = pending.retained.saturating_add(continuation.retained_bytes());
+                    continuation.extend(geometry);
+                }
+            }
+        }
+        pending.cells_started |= !batch.cells.is_empty() || !batch.removed.is_empty();
         // The cell now in the root at `at`: the staged value, else the committed one.
         let held =
             |pending: &Staging, committed: &BTreeMap<CellKey, Cell>, at: &CellKey| match pending
@@ -324,7 +333,7 @@ mod tests {
             final_fragment: true,
             cells,
             removed,
-            geometry: vec![(Sheet(0, 0), Geometry::default())],
+            geometry: vec![(Sheet(0, 0), GeometryFragment::Sheet(Geometry::default()))],
         }
     }
     fn apply(mirror: &mut ViewMirror, batch: &TileBatch) {
@@ -393,10 +402,13 @@ mod tests {
         );
         let mut first = batch(2, false, vec![cell(1, "10")], vec![Key(0, 0, 2, 1)]);
         first.final_fragment = false;
-        first.geometry[0].1.default_row_height = Some(30.);
-        first.geometry[0].1.merges =
-            vec![crate::projection::Area(Key(0, 0, 1, 1), Key(0, 0, 2, 2))];
-        first.geometry[0].1.edit_refusal = Some("published preflight refusal".into());
+        let expected_geometry = Geometry {
+            default_row_height: Some(30.),
+            merges: vec![crate::projection::Area(Key(0, 0, 1, 1), Key(0, 0, 2, 2))],
+            edit_refusal: Some("published preflight refusal".into()),
+            ..Default::default()
+        };
+        first.geometry[0].1 = GeometryFragment::Sheet(expected_geometry.clone());
         mirror.admit(first.stamp).unwrap();
         mirror.stage(&first).unwrap();
         assert_eq!(texts(&mirror), ["1", "2"]);
@@ -435,11 +447,11 @@ mod tests {
         assert_eq!(mirror.stamp(), Some(last.stamp));
         assert_eq!(
             mirror.geometry(Sheet(0, 0).id()).unwrap().merges,
-            first.geometry[0].1.merges
+            expected_geometry.merges
         );
         assert_eq!(
             mirror.geometry(Sheet(0, 0).id()).unwrap().edit_refusal,
-            first.geometry[0].1.edit_refusal
+            expected_geometry.edit_refusal
         );
         let sheet = Sheet(0, 0).id();
         let shown: Vec<_> = mirror.cells().filter_map(|(_, c)| c.shown()).collect();

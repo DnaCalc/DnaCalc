@@ -99,9 +99,8 @@ fn event_shape(member: &Member) -> Option<Vec<EventShape>> {
         .collect()
 }
 
-/// The Excel event `event_name` of `host_document_type` (`Workbook` or `Worksheet`), from the
-/// descriptor's `WorkbookEvents` or `DocEvents`, when its arguments are carriable.
-pub(crate) fn document_event<'a>(
+/// The Excel event `event_name` of `host_document_type`, when its arguments are carriable.
+pub(crate) fn event_for_object<'a>(
     descriptor: &'a Descriptor,
     host_document_type: &str,
     event_name: &str,
@@ -114,6 +113,8 @@ pub(crate) fn document_event<'a>(
         "DocEvents"
     } else if bare.eq_ignore_ascii_case("Workbook") {
         "WorkbookEvents"
+    } else if bare.eq_ignore_ascii_case("Application") {
+        "AppEvents"
     } else {
         return None;
     };
@@ -129,7 +130,7 @@ pub(crate) fn document_event<'a>(
 /// Whether `event_name` is an Excel event of `host_document_type` the project may handle. The
 /// host raises only the events its commands cause; the others never fire in this host.
 pub(crate) fn is_delivered_document_event(host_document_type: &str, event_name: &str) -> bool {
-    document_event(Descriptor::get(), host_document_type, event_name).is_some()
+    event_for_object(Descriptor::get(), host_document_type, event_name).is_some()
 }
 
 /// Supplies `Excel` and `Office` metadata from `calc-object-model`'s committed descriptor, plus

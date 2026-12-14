@@ -13,6 +13,7 @@
 
 mod array_metadata;
 mod vba_argument_help;
+mod external_links;
 mod author;
 pub(crate) mod chart;
 pub(crate) mod conditional;

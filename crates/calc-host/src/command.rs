@@ -194,6 +194,8 @@ pub enum CellEdit {
         /// The descriptions in parameter order.
         arguments: Vec<calc_value::ExcelText>,
     },
+    /// Change the saved source of a numbered external workbook reference.
+    RetargetExternalBook { number: u32, target: String },
     /// Sets the workbook's iterative-calculation settings
     /// ([`calc_doc_model::WorkbookOp::SetIteration`], dc-y2o.2): Excel's "Enable iterative
     /// calculation", "Maximum Iterations" and "Maximum Change", which the workbook saves in its
@@ -207,6 +209,10 @@ impl CellEdit {
             CellEdit::VbaArgumentHelp { procedure, arguments } => WorkbookOp::SetVbaArgumentHelp {
                 procedure: procedure.clone(),
                 arguments: arguments.clone(),
+            },
+            CellEdit::RetargetExternalBook { number, target } => WorkbookOp::RetargetExternalBook {
+                number: *number,
+                target: target.clone(),
             },
             CellEdit::TextSources(sources) => WorkbookOp::SetTextSources(sources.clone()),
             CellEdit::DataModel(state) => WorkbookOp::SetDataModel(state.clone()),
@@ -551,6 +557,26 @@ fn stage_slice<T>(
         base,
         operations: edits.iter().map(CellEdit::to_operation).collect(),
     };
+    // A formula set into a cell (typed, pasted, filled or written by a macro) whose qualifier
+    // names a sheet the workbook does not hold keeps that qualifier unbound: Excel reads it as
+    // another workbook's sheet, so a sheet of that name added later does not bind it (dc-s2nf4).
+    for operation in &mut batch.operations {
+        let (at, formula) = match operation {
+            WorkbookOp::SetCell {
+                at,
+                input: CellInput::Formula(formula),
+            } => (*at, formula),
+            WorkbookOp::SetArray {
+                array,
+                input: CellInput::Formula(formula),
+            } => (array.area().first(), formula),
+            _ => continue,
+        };
+        let names = calc_engine::unbound_sheet_names(&host.model, at, formula);
+        if !names.is_empty() {
+            *formula = formula.clone().with_unbound_sheets(names);
+        }
+    }
     if host.precision_as_displayed() {
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {
@@ -1422,6 +1448,7 @@ fn stage_slice<T>(
     });
     let superseded_recalc = host.work.as_ref().map(|work| work.tick());
     if changes_inputs
+        || batch.operations.iter().any(|op| matches!(op, WorkbookOp::RetargetExternalBook { .. }))
         || !axis_edits.is_empty()
         || sheet_edit
             .is_some_and(|edit| !matches!(edit, calc_doc_model::SheetEdit::SetVisibility { .. }))

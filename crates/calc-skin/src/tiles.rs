@@ -137,7 +137,7 @@ pub struct TileBatch<C, G> {
     pub stamp: TileStamp,
     pub fragment: u32,
     pub final_fragment: bool,
-    /// Geometry travels in the first fragment and commits with its cells.
+    /// Geometry precedes or accompanies the first cell records and commits with its cells.
     pub geometry: Vec<(Sheet, G)>,
     pub cells: Vec<C>,
     pub removed: Vec<Key>,

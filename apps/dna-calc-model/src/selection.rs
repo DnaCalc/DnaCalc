@@ -956,6 +956,206 @@ pub fn section_key_route(
     }
 }
 
+/// What a navigation reads beside the selection: the sheet's merges and geometry, the page's
+/// span, and (for the moves that need the cells) the occupied areas, the used range and whether
+/// the active cell lies in a table. The workbook host fills every field; the page fills the
+/// geometric ones and leaves the cell data to the host ([`needs_cell_data`], dc-pim8w).
+pub struct NavContext<'a> {
+    pub merges: &'a [GridArea],
+    pub metrics: &'a GridMetrics,
+    pub page_span: f64,
+    pub occupied: &'a [GridArea],
+    pub used: Option<GridArea>,
+    pub in_table: bool,
+}
+
+/// Why a navigation did not move the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavRefusal {
+    /// A move whose Excel behaviour is not modelled; the selection stays and the message says why.
+    Declined(&'static str),
+    /// The walk over merged cells did not advance (a defect, not a user error).
+    Failed(&'static str),
+}
+
+/// The moves whose result depends on the cells (their occupancy, the used range or the tables)
+/// rather than on the selection, the merges and the geometry alone.
+pub fn needs_cell_data(nav: Navigation) -> bool {
+    matches!(
+        nav,
+        Navigation::Edge(_) | Navigation::UsedEnd | Navigation::All | Navigation::Column | Navigation::Row
+    )
+}
+
+/// The selection one navigation key gives, merges and hidden rows and columns included. The one
+/// rule both the workbook host and the page run, so a page that moves at once lands where the
+/// host's answer will (dc-pim8w; moved from dna-calc-worker's Navigate intent).
+pub fn resolve_navigation(
+    selection: &Selection,
+    nav: Navigation,
+    extend: bool,
+    cx: &NavContext<'_>,
+) -> Result<Selection, NavRefusal> {
+    let Some(at) = selection.active else {
+        return Ok(selection.clone());
+    };
+    if matches!(nav, Navigation::Column | Navigation::Row) && selection.areas.len() > 1 {
+        return Err(NavRefusal::Declined(
+            "Axis expansion for disjoint selections is not modelled; select one rectangle",
+        ));
+    }
+    let merges = cx.merges;
+    let active_merge = merges.iter().copied().find(|a| a.contains(at));
+    if extend
+        && active_merge.is_none()
+        && selection.areas.first().is_some_and(|area| {
+            (at.row() != area.first().row() && at.row() != area.last().row())
+                || (at.column() != area.first().column() && at.column() != area.last().column())
+        })
+    {
+        return Err(NavRefusal::Declined(
+            "Range extension from an interior active cell awaits Excel measurement; select an anchor corner first",
+        ));
+    }
+    if matches!(nav, Navigation::All | Navigation::Column | Navigation::Row) && cx.in_table {
+        return Err(NavRefusal::Declined(
+            "Table selection stages are not modelled; use the name box to select an explicit range",
+        ));
+    }
+    let (metrics, page_span, occupied, used) = (cx.metrics, cx.page_span, cx.occupied, cx.used);
+    let mut selection = selection.clone();
+    let mut nav = nav;
+    if !extend && let Some(merged) = active_merge {
+        if let Navigation::Walk { horizontal, reverse } = nav
+            && selection.areas.as_slice() == [merged]
+        {
+            nav = Navigation::Step(match (horizontal, reverse) {
+                (true, false) => NavAction::Right,
+                (true, true) => NavAction::Left,
+                (false, false) => NavAction::Down,
+                (false, true) => NavAction::Up,
+            });
+        }
+        let edge = match nav {
+            Navigation::Step(NavAction::Down | NavAction::CommitDown) => {
+                Some((merged.last().row(), merged.first().column()))
+            }
+            Navigation::Step(NavAction::Right | NavAction::NextColumn | NavAction::CommitRight) => {
+                Some((merged.first().row(), merged.last().column()))
+            }
+            Navigation::Step(NavAction::Up | NavAction::Left | NavAction::PrevColumn) => {
+                Some((merged.first().row(), merged.first().column()))
+            }
+            _ => None,
+        };
+        if let Some((row, col)) = edge {
+            selection.active = Some(CellKey::new(at.sheet(), row, col).expect("merge edge"));
+        }
+    }
+    let mut next = if extend
+        && let Some(merged) = active_merge
+        && !matches!(nav, Navigation::Row | Navigation::Column | Navigation::All)
+    {
+        extend_merged(&selection, merged, nav, metrics, page_span, occupied, used)
+    } else {
+        navigate(&selection, nav, extend, metrics, page_span, occupied, used)
+    };
+    // Walk visits each merged identity once within a larger selected rectangle.
+    // Jump to the covered run's edge instead of snapping back to its anchor.
+    if !extend && let Navigation::Walk { horizontal, reverse } = nav {
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(target) = next.active {
+            let Some(merge) = merges.iter().find(|a| a.contains(target) && a.first() != target) else {
+                break;
+            };
+            if !visited.insert(target) {
+                return Err(NavRefusal::Failed("Merged selection navigation did not advance"));
+            }
+            let area = next
+                .areas
+                .iter()
+                .find(|a| a.contains(target))
+                .copied()
+                .unwrap_or_else(|| GridArea::cell(target));
+            let full_line = if horizontal {
+                area.first().column() == merge.first().column() && area.last().column() == merge.last().column()
+            } else {
+                area.first().row() == merge.first().row() && area.last().row() == merge.last().row()
+            };
+            if reverse
+                && (full_line
+                    || if horizontal {
+                        target.row() == merge.first().row()
+                    } else {
+                        target.column() == merge.first().column()
+                    })
+            {
+                next.active = Some(merge.first());
+                break;
+            }
+            let edge = if full_line {
+                merge.last()
+            } else if horizontal {
+                CellKey::new(
+                    target.sheet(),
+                    target.row(),
+                    if reverse { merge.first().column() } else { merge.last().column() },
+                )
+                .expect("merged walk column")
+            } else {
+                CellKey::new(
+                    target.sheet(),
+                    if reverse { merge.first().row() } else { merge.last().row() },
+                    target.column(),
+                )
+                .expect("merged walk row")
+            };
+            next.active = Some(edge);
+            next = navigate(&next, nav, false, metrics, page_span, occupied, used);
+        }
+    }
+    Ok(next)
+}
+
+/// A selection as the workbook host stores it: an active cell inside a merge moves to the
+/// merge's anchor, and every area grows until it cuts no merge (moved from dna-calc-worker,
+/// dc-pim8w).
+pub fn snap_to_merges(selection: &mut Selection, merges: &[GridArea]) {
+    let Some(at) = selection.active else {
+        return;
+    };
+    if let Some(merged) = merges.iter().find(|a| a.contains(at)) {
+        selection.active = Some(merged.first());
+    }
+    for area in &mut selection.areas {
+        loop {
+            let before = *area;
+            for merge in merges {
+                if area.intersection(*merge).is_some() {
+                    *area = GridArea::new(
+                        CellKey::new(
+                            area.sheet(),
+                            area.first().row().min(merge.first().row()),
+                            area.first().column().min(merge.first().column()),
+                        )
+                        .expect("merge start"),
+                        CellKey::new(
+                            area.sheet(),
+                            area.last().row().max(merge.last().row()),
+                            area.last().column().max(merge.last().column()),
+                        )
+                        .expect("merge end"),
+                    )
+                    .expect("one sheet");
+                }
+            }
+            if *area == before {
+                break;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

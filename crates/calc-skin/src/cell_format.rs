@@ -347,3 +347,57 @@ pub struct CellFormatFacts {
 pub struct FormatSample {
     pub text: String,
 }
+
+/// General's number text narrowed to `available` pixels the way Excel's cell does: rounded to
+/// fewer decimals (never to zero), then in scientific notation with fewer mantissa digits.
+/// `None` when no form fits (Excel shows `#`) or the text is not a plain number.
+pub fn narrow_general(text: &str, available: f64, width_of: &dyn Fn(&str) -> f64) -> Option<String> {
+    let value: f64 = text.parse().ok().filter(|v: &f64| v.is_finite())?;
+    if width_of(text) <= available {
+        return Some(text.to_owned());
+    }
+    let trimmed = |digits: String| -> String {
+        if digits.contains('.') {
+            digits
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+        } else {
+            digits
+        }
+    };
+    let decimals = text.split_once('.').map_or(0, |(_, fraction)| {
+        fraction.split(['e', 'E']).next().map_or(0, str::len)
+    });
+    if !text.contains(['e', 'E']) {
+        for places in (0..decimals).rev() {
+            let candidate = trimmed(format!("{value:.places$}"));
+            let rounded: f64 = candidate.parse().ok()?;
+            if rounded == 0.0 && value != 0.0 {
+                break;
+            }
+            if width_of(&candidate) <= available {
+                return Some(candidate);
+            }
+        }
+    }
+    for places in (0..=5).rev() {
+        let formatted = format!("{value:.places$E}");
+        let (mantissa, exponent) = formatted.split_once('E')?;
+        let exponent: i32 = exponent.parse().ok()?;
+        let candidate = format!(
+            "{}E{}{:02}",
+            trimmed(mantissa.to_owned()),
+            if exponent < 0 { '-' } else { '+' },
+            exponent.abs()
+        );
+        if width_of(&candidate) <= available {
+            return Some(candidate);
+        }
+    }
+    // A small fraction that no form but a bare 0 fits shows as 0 (Excel at 50% and 75%).
+    if value.abs() < 0.5 && width_of("0") <= available {
+        return Some("0".to_owned());
+    }
+    None
+}

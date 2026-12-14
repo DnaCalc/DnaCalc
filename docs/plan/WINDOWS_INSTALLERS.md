@@ -8,8 +8,10 @@ Implementation update (dc-fk66.2): `cargo xtask package installer` now extends t
 route; Linux release builds use xwin. `--package DIR` verifies both folders against their package
 manifest before building, and uses that manifest's version/commit rather than the current checkout.
 It outputs two unsigned MSIs, `Install.ps1`, `installer-manifest.json` and `SHA256SUMS`. See
-[apps/PACKAGING.md](../../apps/PACKAGING.md) for commands and the signing handoff. ProductCodes
-are stable per product/version; timestamps and PackageCodes still vary. The runtime proposal in
+[apps/PACKAGING.md](../../apps/PACKAGING.md) for commands and the signing handoff. Each build is
+its own product (dc-75bbr): ProductVersion `MAJOR.MINOR.PATCH.BUILD`, BUILD the commit count of the
+package's commit (`git rev-list --count`), and a ProductCode derived from product and that version;
+timestamps and PackageCodes still vary. The runtime proposal in
 section 4 is superseded: an MSI launch condition checks the documented runtime registry keys;
 the separate PowerShell setup downloads and verifies Microsoft's bootstrapper if necessary before
 starting msiexec. This avoids nested installations from an MSI custom action. Windows installation,
@@ -35,7 +37,7 @@ remove them again. Two MSIs, one per folder, with their own upgrade codes.
 | Builds on Linux | **yes, measured** (section 8) | no: `wix 7.0.1` on this host prints "The WiX Toolset only supports Windows" | packing tool `makemsix` exists for Linux; not tried | yes |
 | Licence | LGPL tool, output unrestricted | WiX 6 and 7 need the Open Source Maintenance Fee EULA accepted (`wix build` here: error WIX7015). Not accepted: the owner's decision | Windows SDK tool | none |
 | Per-user, no admin | yes: `InstallScope="perUser"`; summary Word Count 10 = compressed + no elevation (measured) | yes | yes | yes |
-| Upgrade | `MajorUpgrade`: Upgrade table and `RemoveExistingProducts` at 1401 (measured) | yes | yes, by package version | user replaces folder |
+| Upgrade | `MajorUpgrade AllowSameVersionUpgrades`: Upgrade table and `RemoveExistingProducts` at 1401 (measured) | yes | yes, by package version | user replaces folder |
 | Uninstall | Apps and Features; removes files, shortcut and registry values | yes | yes, and its data folders | user deletes folder |
 | "Open with" without the default | HKCU `OpenWithProgids` and `Applications\<exe>` keys | the same | manifest file-type associations | none |
 | Unsigned test install | yes (SmartScreen warns) | yes | no: Windows refuses unsigned packages outside developer setups (documented, not tried) | yes |
@@ -57,8 +59,12 @@ builds of one commit differ (section 7).
 - **Where:** `%LOCALAPPDATA%\Programs\DNA Calc\` and `...\DNA OneCalc\`. No admin prompt.
   Registry under HKCU only: `Software\DNA Calc\<product>` (key paths) and `Software\Classes`.
 - **Start menu:** one shortcut per product.
-- **Upgrade:** a newer version (by ProductVersion, `0.MINOR.PATCH`, docs/plan/RELEASES.md) removes the
-  older install first, then installs. A downgrade stops with "A newer DNA Calc is installed".
+- **Upgrade:** a plain install of another build removes the installed one first, then installs; no
+  REINSTALL, which asked for administrator rights (dc-75bbr). MSI compares the first three fields
+  (`0.MINOR.PATCH`, docs/plan/RELEASES.md) and ignores BUILD, so the MajorUpgrade allows same-version
+  upgrades: any build of the same release replaces any other (an older build too), a later release
+  replaces an earlier one, and an earlier release stops with "A newer DNA Calc is installed".
+  `Install.ps1` removes only the very same build (a rebuild of one commit) before installing.
 - **Uninstall:** Settings > Apps, or `msiexec /x <msi>`. It removes the program folder, shortcut and
   registry values. It leaves `%LOCALAPPDATA%\DNA Calc` and `...\DNA OneCalc` (settings, recent files,
   WebView2 profile), as the READMEs say; the user deletes those to forget them. Proposal: keep that.
@@ -134,7 +140,7 @@ known to me.
    (docs/plan/WINDOWS_CROSS_BUILD.md) instead of the host cargo. Today the command builds the pages,
    then runs `cargo build --release` for the host, which on Linux is not the Windows exe.
 2. Call `deploy/windows/build-msi.sh` from it, or from `cargo xtask release` (RELEASES.md section 9).
-3. A ProductCode derived from UpgradeCode and version, so that one commit gives one MSI. Timestamps
+3. A ProductCode derived from product and version (with BUILD), so that one commit gives one MSI. Timestamps
    in the summary stream still differ; measure whether wixl can fix them.
 4. The `ProductVersion` in `version.rc` (RELEASES.md section 3).
 5. wixl in the build: either install `msitools` on the Linux hosts (owner's yes; it changes the

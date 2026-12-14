@@ -382,7 +382,8 @@ fn empty_and_invalid_regex_patterns() {
         error(call("REGEXREPLACE", vec![t("abc"), t(pattern), t("X")]), Value);
     }
     assert_eq!(call("REGEXTEST", vec![t("aaa"), t("a*")]).unwrap().as_logical(), Some(true));
-    refused(call("REGEXTEST", vec![t("aaa"), t("a??")]));
+    // A lazy optional reads (dc-zmk.12): it matches the empty string.
+    assert_eq!(call("REGEXTEST", vec![t("aaa"), t("a??")]).unwrap().as_logical(), Some(true));
 }
 
 /// Excel 20527 empty-pattern replacement positions at CRLF, UTF-16 and leading LF boundaries.
@@ -833,6 +834,41 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
         error(c(&env, "NUMBERVALUE", vec![t("123.45"), t(separator), t(separator)]), Value);
         error(c(&env, "NUMBERVALUE", vec![n(12.0), t(separator), t(separator)]), Value);
         error(c(&env, "NUMBERVALUE", vec![e(NA), t(separator), t(separator)]), NA);
+    }
+}
+
+/// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
+/// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
+/// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_without_a_host_grammar_refuses_text_it_cannot_read() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for text in ["12:30", "1/3", "%1e3", "2.500,27"] {
+        refused(c(&env, "NUMBERVALUE", vec![t(text)]));
+    }
+    refused(c(&env, "NUMBERVALUE", vec![t("12:30"), t("."), t(",")]));
+    exact(c(&env, "NUMBERVALUE", vec![t("1,234.5"), t("."), t(",")]), 1234.5);
+    error(c(&env, "NUMBERVALUE", vec![t("abc"), t("."), t(",")]), Value);
+}
+
+/// Two numbers read as a date take a month and a day of one or two digits, as three numbers do
+/// (lane cbn1, run 7, Excel 16.0.20625 through Touchstone; IMSEC fuzz seed 20261221).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_number_dates_take_short_months_and_days() {
+    let e = host();
+    for text in ["4110/03", "4110/3"] {
+        exact(c(&e, "VALUE", vec![t(text)]), 807247.0);
+        exact(c(&e, "DATEVALUE", vec![t(text)]), 807247.0);
+        exact(c(&e, "IMREAL", vec![t(text)]), 807247.0);
+    }
+    exact(c(&e, "VALUE", vec![t("2020/03")]), 43891.0);
+    for text in ["4110/003", "2020/003", "4110/012", "4110/013", "1/003", "9999/003", "2020/0003"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+        error(c(&e, "DATEVALUE", vec![t(text)]), Value);
+        error(c(&e, "IMSEC", vec![t(text)]), Num);
+        error(c(&e, "IMREAL", vec![t(text)]), Num);
     }
 }
 
@@ -1453,10 +1489,61 @@ fn number_coercion_refuses_date_text_after_a_leading_space() {
     for input in [" 3 jan 26", " jan 3", " january 3", " 3 jan.", " 2026 jan", " 3 am", " 32 jan", " 29 feb", " 3-jan-2026"] {
         error(c(&env, "ABS", vec![t(input)]), Value);
     }
-    // A day and a month name with a time or a marker read in a way not modelled
-    // (" 3 jan 12:00" is 40904.05, " 3 jan pm" 178960000-odd).
-    for input in [" 3 jan 12:00", " 3 jan pm"] {
-        assert!(c(&env, "ABS", vec![t(input)]).is_err(), "{input}");
+    // dc-rypq7 (Touchstone, Excel 16.0.20625, lane fxc1, 2026-12-11): a day and a month name with
+    // a time or a marker read with the fields one place early, the first number a year, a marker
+    // minus 22 or 21 in 32 unsigned bits, -10000 in the field after the last.
+    for (input, bits) in [
+        (" 3 jan 12:00", 0x40e3_f901_c71c_71c7_u64),
+        ("  3 jan 12:00", 0x40e3_f901_c71c_71c7),
+        (" 3-jan 12:00", 0x40e3_f901_c71c_71c7),
+        (" 3 jan 0:00", 0x40e1_d521_c71c_71c7),
+        (" 3 jan 30:00", 0x40c5_6507_1c71_c71c),
+        (" 3 jan 12:61", 0x40e3_f953_1c71_c71c),
+        (" 3 jan 12:00:30", 0x40e3_f9dc_f684_bda1),
+        (" 3 jan 5:7:9", 0x40e2_ba65_d462_9b7f),
+        (" 29 feb 12:00", 0x40e4_0021_c71c_71c7),
+        (" 3 jan pm", 0x41a5_56bc_d7b1_c71c),
+        (" 3 jan am", 0x41a5_56bc_d79c_71c7),
+        (" 3 jan p", 0x41a5_56bc_d7b1_c71c),
+        (" 3 jan 1 pm", 0x41a5_5675_81b1_c71c),
+        (" 3 jan 2026 pm", 0x41a5_56bc_d7b1_c71c),
+        (" 3 jan 12:00 pm", 0x4147_1153_8612_f685),
+        (" 3 jan 0:00 am", 0x4147_08c4_05fc_3519),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 3 jan 100:00", " 3 jan 1:30 pm", " 3 jan 2012 12:00"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    // VALUE reads the same text as a date and time (46025.5). dc-3bdic (Touchstone, Excel
+    // 16.0.20625, lane fxo3, 2026-12-12): with a fraction its digits are the seconds, 3 Jan 2012
+    // 0:00:05 (calc-fml's sheet_probes/spaced_date_fractions* hold the readings).
+    exact(c(&env, "VALUE", vec![t(" 3 jan 12:00")]), 46025.5);
+    exact(c(&env, "ABS", vec![t(" 3 jan 12:00.5")]), f64::from_bits(0x40e3_f9e0_0079_5ceb));
+}
+
+/// dc-rypq7 (Touchstone, Excel 16.0.20625, lane fxc1, 2026-12-11): a month name in a time's
+/// minutes reads as minus the month's number in 32 unsigned bits; a weekday or a marker there, an
+/// hour of 24 or more beside it, and a marker after it are #VALUE!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_month_name_in_the_minutes_reads_as_minus_its_number() {
+    let env = host();
+    for (input, bits) in [
+        ("3:jan", 0x4146_c16c_26aa_aaab_u64),
+        ("3 : jan", 0x4146_c16c_26aa_aaab),
+        ("3:january", 0x4146_c16c_26aa_aaab),
+        ("3:feb", 0x4146_c16c_2693_e93f),
+        ("3:dec", 0x4146_c16c_25b0_5b06),
+        ("0:jan", 0x4146_c16c_16aa_aaab),
+        ("12:jan", 0x4146_c16c_56aa_aaab),
+        ("3:jan:5", 0x4146_c16c_26ac_901e),
+        ("3:jan:00", 0x4146_c16c_26aa_aaab),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["3:mon", "3:pm", "3:am", "25:jan", "3:jan pm", "3:jan 2026", "3:ja"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
     }
 }
 
@@ -1597,7 +1684,8 @@ fn delimited_split_regex_and_conversions() {
         c(&e, "REGEXREPLACE", vec![t("ab12"), t("[0-9]"), t("x")]),
         "abxx",
     );
-    refused(c(&e, "REGEXTEST", vec![t("ab"), t("(a|b)")]));
+    // Alternation reads (dc-zmk.12).
+    assert_eq!(c(&e, "REGEXTEST", vec![t("ab"), t("(a|b)")]).unwrap().as_logical(), Some(true));
     text(c(&e, "VALUETOTEXT", vec![t("a\"b"), n(1.0)]), "\"a\"\"b\"");
     text(
         c(
@@ -2286,6 +2374,48 @@ fn database_a_digit_criteria() {
         exact(call_on(&mut sheet, name, vec![db.clone(), t("Value"), criteria.clone()]), expected);
     }
     error(call_on(&mut sheet, "DGET", vec![db, t("Value"), criteria]), Num);
+}
+
+/// Live Excel 16.0.20625.20206 (deep fuzz seed 1212411, confirmed alone, dc-lglmn): a database
+/// criteria cell longer than 255 characters is read, unlike the *IFS functions' criterion
+/// argument; here DBL_MIN written out in 328 characters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn database_criteria_cell_longer_than_255() {
+    let dbl_min = format!("0.{}22250738585072014", "0".repeat(307));
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Height"), n(14.0), n(10.0), n(0.0), n(16.0), n(12.0), n(14.0), n(3.0)]);
+    sheet.column(9, 1, vec![t("Height"), t(&format!("<={dbl_min}"))]);
+    let db = sheet.area(1, 1, 8, 1);
+    let criteria = sheet.area(9, 1, 10, 1);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, t("height"), criteria]), 1.0);
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Profit"), n(20.0), n(4.0), n(12.0), n(2.0)]);
+    sheet.column(9, 1, vec![t("Profit"), t("> 5"), t(">=9"), t("<>")]);
+    sheet.column(9, 2, vec![t("Profit"), t("=4396.35"), t("<13"), t(&format!("<>{dbl_min}"))]);
+    let db = sheet.area(1, 1, 5, 1);
+    let criteria = sheet.area(9, 1, 12, 2);
+    exact(call_on(&mut sheet, "DSUM", vec![db, n(1.0), criteria]), 38.0);
+    // fzb1-DCOUNT-00002: DBL_MIN in 326 characters with no operator, over a text field.
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Profit"), n(7214.18), n(-511.69), n(166.12), n(6707.99), n(945.97), n(-103.68), n(7792.28), n(2625.78)]);
+    sheet.column(1, 2, vec![t("Age"), t("Pear"), t("Apple"), t("B"), t("Cherry"), t("apple"), t("Apple"), t("Apple pie"), t("Apple")]);
+    sheet.column(11, 1, vec![t("Profit"), t(">=702.8"), CalcValue::logical(false)]);
+    sheet.column(11, 2, vec![t("Age"), t(&dbl_min)]);
+    let db = sheet.area(1, 1, 9, 2);
+    let criteria = sheet.area(11, 1, 13, 2);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, t("Age"), criteria]), 0.0);
+    // fzb1-DCOUNT-00003: 1e-307 in 311 characters after <=.
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("Name"), n(2.0)]);
+    sheet.column(1, 2, vec![t("Profit"), t("Pear*")]);
+    sheet.column(1, 3, vec![t("Age"), n(5741.78)]);
+    sheet.column(1, 4, vec![t("Tree"), CalcValue::logical(true)]);
+    sheet.column(4, 1, vec![t("Name"), t("<=19")]);
+    sheet.column(4, 2, vec![t("Age"), t(&format!("<=0.{}1", "0".repeat(306)))]);
+    let db = sheet.area(1, 1, 2, 4);
+    let criteria = sheet.area(4, 1, 5, 2);
+    exact(call_on(&mut sheet, "DCOUNT", vec![db, n(1.5), criteria]), 0.0);
 }
 
 /// Excel 20527 validates database and criteria reference heights before inspecting the field.

@@ -45,7 +45,16 @@ fn execute(raw: &[String]) -> Result<(), String> {
     let manifest_bytes = fs::read(package_dir.join("package-manifest.json"))
         .map_err(|e| format!("package-manifest.json: {e}"))?;
     let manifest: Value = serde_json::from_slice(&manifest_bytes).map_err(|e| e.to_string())?;
-    let (version, commit) = identity(&manifest)?;
+    let (release, commit) = identity(&manifest)?;
+    // Every build is its own product: ProductVersion MAJOR.MINOR.PATCH.BUILD, BUILD the number of
+    // commits up to the package's commit, and a ProductCode derived from it. MSI compares only the
+    // first three fields, so the .wxs MajorUpgrade allows same-version upgrades: a build removes any
+    // other build of the same release (and older releases) and installs plainly, with no REINSTALL
+    // and no elevation (dc-75bbr). A later release (0.2.0 over 0.1.0.x) still sorts above.
+    let hash = commit.strip_suffix("+uncommitted").unwrap_or(&commit);
+    let count = cargo::git(&ws.root, &["rev-list", "--count", hash])
+        .map_err(|e| format!("build number of {hash} (pull that commit first): {e}"))?;
+    let version = msi_version(&release, count.trim())?;
     // Validate every payload before producing either MSI. The manifest is also the signing handoff.
     for (folder, _, field) in PRODUCTS {
         verify_payload(&package_dir.join(folder), &manifest[field], folder)?;
@@ -100,7 +109,7 @@ fn execute(raw: &[String]) -> Result<(), String> {
     .map_err(|e| e.to_string())?;
     artifacts.push(record_file(&out, "Install.ps1")?);
     let record = json!({
-        "version": version, "source_version": manifest["version"], "commit": commit, "target": WINDOWS_TARGET,
+        "version": version, "release": release, "source_version": manifest["version"], "commit": commit, "target": WINDOWS_TARGET,
         "signed": false, "products": products, "artifacts": artifacts,
         "package_manifest_sha256": calc_verdict::sha256_hex(&manifest_bytes),
         "inputs": {FOLDER: manifest["files"], CALC_FOLDER: manifest["calc_files"]},
@@ -166,8 +175,18 @@ fn identity(manifest: &Value) -> Result<(String, String), String> {
     ))
 }
 
+/// The four-field MSI ProductVersion: the release's three fields and the commit count as the build.
+fn msi_version(release: &str, count: &str) -> Result<String, String> {
+    let build = count
+        .parse::<u32>()
+        .ok()
+        .filter(|n| (1..=65535).contains(n))
+        .ok_or_else(|| format!("build number {count:?} must be 1..=65535 (MSI field limit)"))?;
+    Ok(format!("{release}.{build}"))
+}
+
 fn product_code(folder: &str, version: &str) -> String {
-    // Stable product/version identity. A new version gets a new ProductCode; UpgradeCode stays fixed.
+    // Stable product/build identity. A new build gets a new ProductCode; UpgradeCode stays fixed.
     let hash = calc_verdict::sha256_hex(format!("dnacalc-msi:{folder}:{version}").as_bytes());
     format!(
         "{}-{}-8{}-a{}-{}",
@@ -249,11 +268,28 @@ mod tests {
     /// Native-only: upgrades need distinct product identities and a stable identity on rebuild.
     #[test]
     fn product_identity_is_stable_and_separate_for_products_and_versions() {
-        let code = product_code(FOLDER, "0.1.0");
-        assert_eq!(code, product_code(FOLDER, "0.1.0"));
-        assert_ne!(code, product_code(FOLDER, "0.1.1"));
-        assert_ne!(code, product_code(CALC_FOLDER, "0.1.0"));
+        let code = product_code(FOLDER, "0.1.0.13935");
+        assert_eq!(code, product_code(FOLDER, "0.1.0.13935"));
+        assert_ne!(code, product_code(FOLDER, "0.1.0.13936"));
+        assert_ne!(code, product_code(FOLDER, "0.1.1.13935"));
+        assert_ne!(code, product_code(CALC_FOLDER, "0.1.0.13935"));
         assert_eq!(code.len(), 36);
+        // The 2026-12-12 install (0.1.0, before builds had numbers) is a different product, so a
+        // numbered build upgrades it instead of colliding with it.
+        assert_eq!(
+            product_code(CALC_FOLDER, "0.1.0"),
+            "E7EA971F-9094-8F9D-AB9A-94E64F1A40DE"
+        );
+        assert_ne!(product_code(CALC_FOLDER, "0.1.0.13935"), product_code(CALC_FOLDER, "0.1.0"));
+    }
+
+    /// Native-only: each build gets its own four-field ProductVersion within MSI's limits.
+    #[test]
+    fn msi_version_appends_the_build_number() {
+        assert_eq!(msi_version("0.1.0", "13935").unwrap(), "0.1.0.13935");
+        for bad in ["0", "65536", "", "x", "-1"] {
+            assert!(msi_version("0.1.0", bad).is_err(), "{bad}");
+        }
     }
 
     /// Native-only: reads real staging files, detects tampering, missing and unlisted payloads.

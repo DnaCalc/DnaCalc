@@ -138,6 +138,11 @@ pub enum WorkbookOp {
         procedure: String,
         arguments: Vec<calc_value::ExcelText>,
     },
+    /// Retarget a saved external workbook reference without changing its ordinal in formulas.
+    RetargetExternalBook {
+        number: u32,
+        target: String,
+    },
     /// Set the workbook's iterative-calculation settings (dc-y2o.2): whether circular references
     /// are calculated iteratively, the most iterations and the maximum change, as the workbook
     /// part's `calcPr` holds them. It changes no cell.

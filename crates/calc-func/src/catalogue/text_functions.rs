@@ -183,9 +183,8 @@ fn cells(
 
 /// One cell's text for CONCAT and TEXTJOIN.
 fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>> {
-    if value.callable_value().is_some()
-        || matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
-    {
+    // A function value is #VALUE! through coerce::text (dc-effu3: CONCAT(RATE) is #VALUE!).
+    if value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
         return Err(site.not_modelled(Some(index)));
     }
     Ok(site.argument(index, coerce::text(value))?.into_owned())
@@ -208,6 +207,36 @@ fn concat(
         }
     }
     Ok(CalcValue::text(ExcelText::from_utf16_code_units(joined)))
+}
+
+/// T of one argument or array element: text as it is, an error as itself, anything else empty
+/// text. A reference is read at the first cell of its first area, of any size, as N reads it
+/// (Excel 16.0.20625, Formula2, lane fxc1: T(A2:A3) is A2's text, as are T((A2,C2)) and
+/// T(INDEX(C2:C3,0,1)); ROWS(T(C2:C3)) is 1; T({"a";"b"}) spills).
+fn t_of(
+    site: &Site<'_>,
+    argument: &CalcValue,
+    services: &mut crate::call::EvalServices<'_>,
+) -> Step<CalcValue> {
+    let value = match argument.core_ref() {
+        CoreRef::Reference(reference) => {
+            let first = crate::value::GridArea::cell(reference.areas()[0].first());
+            super::information::referenced(site, first, services)?
+        }
+        _ => argument.clone(),
+    };
+    match value.core_ref() {
+        // A function value is #VALUE! (dc-effu3: T(RATE)).
+        _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
+        CoreRef::Text(_) => Ok(value),
+        CoreRef::Error(code) => fail(code),
+        CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing
+            if value.callable_value().is_none() =>
+        {
+            Ok(CalcValue::text(ExcelText::from_utf16_code_units(Vec::new())))
+        }
+        _ => Err(site.not_modelled(Some(0))),
+    }
 }
 
 fn concatenate(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
@@ -385,18 +414,7 @@ ported_shared_family! {
         };
         capped(k::substitute(&text, &old, &new, instance), WorksheetErrorCode::Value)
     }
-    27 t_fn |s, a, sv| {
-        match a[0].core_ref() {
-            CoreRef::Text(_) => Ok(a[0].clone()),
-            CoreRef::Error(code) => fail(code),
-            CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing
-                if a[0].callable_value().is_none() =>
-            {
-                Ok(CalcValue::text(ExcelText::from_utf16_code_units(Vec::new())))
-            }
-            _ => Err(s.not_modelled(Some(0))),
-        }
-    }
+    27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
     28 concatenate_fn |s, a, sv| { concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }
     30 textjoin_fn |s, a, sv| {

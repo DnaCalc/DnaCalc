@@ -1,0 +1,48 @@
+gen 1
+# Designed batches, tenth set (lane fzb1, dc-gp8ef, 2026-12-11): the lesson of dc-resyx (RATE
+# publishes the rate its secant search reached where the 200th step's quotient overflows, and #NUM!
+# where an earlier step or the numerator overflows) carried over RATE's own guesses and sign
+# patterns, and to the other solvers a person can push past convergence: YIELD, ODDLYIELD and
+# YIELDMAT at prices far from par.
+
+batch lesson/rate-divergent-guesses
+  claim  exhaustive: six terms, payments and values of both signs (with and without a root), both types, seventeen guesses from -0.99 to 1e6
+  call   RATE(n, p, pv, fv, t, g)
+  n    = list 1 2 5 10 126.13 360
+  p    = list -100 100 -0.008036
+  pv   = list 1000 -1000 0.929
+  fv   = list 0 1000 126.13
+  t    = list 0 1
+  g    = list -0.99 -0.5 -0.1 0 0.01 0.1 0.5 1 1.2263 2 3 5 10 20 50 100 1000000
+  space  n * p * pv * fv * t * g
+
+batch lesson/yield-far-prices
+  claim  exhaustive: settlement 2024-01-01, four terms, four coupons, eight prices from 1e-10 to 1e10, three redemptions, three frequencies
+  call   YIELD(45292, mt, c, pr, rd, f, 0)
+  k    = list 30 365 3650 10950
+  mt   = 45292 + k
+  c    = list 0 0.05 0.5 10
+  pr   = list 1e-10 0.01 1 50 100 150 10000 1e10
+  rd   = list 100 0.00001 100000
+  f    = list 1 2 4
+  space  k * c * pr * rd * f
+
+batch lesson/oddlyield-far-prices
+  claim  exhaustive: settlement 2024-01-01, last coupon 45 days before, four terms, three coupons, eight prices from 1e-10 to 1e10, three frequencies
+  call   ODDLYIELD(45292, mt, 45247, c, pr, 100, f, 0)
+  k    = list 1 60 182 300
+  mt   = 45292 + k
+  c    = list 0 0.05 0.5
+  pr   = list 1e-10 0.01 1 50 100 150 10000 1e10
+  f    = list 1 2 4
+  space  k * c * pr * f
+
+batch lesson/yieldmat-far-prices
+  claim  exhaustive: settlement 2024-01-01, issue a year before, four terms, three rates, eight prices from 1e-10 to 1e10, the five bases
+  call   YIELDMAT(45292, mt, 44927, c, pr, b)
+  k    = list 1 30 365 3650
+  mt   = 45292 + k
+  c    = list 0 0.05 0.5
+  pr   = list 1e-10 0.01 1 50 100 150 10000 1e10
+  b    = ints 0..4
+  space  k * c * pr * b

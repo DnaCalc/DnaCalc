@@ -190,6 +190,144 @@ End Function
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn worksheet_forms_controls_run_saved_standard_module_assignments() {
+    use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
+    use calc_doc::model::{ChartAnchor, DrawingPoint, FormControl, WorkbookOp};
+    use calc_host::{CellInput, value::CellKey};
+    use dna_calc_model::MacroSecurity;
+    use dna_calc_worker::{server::Server, wire::{Reply, Request, VbaOutcome}};
+    use support::d1;
+
+    let package = source_vba_package(&[
+        SourceModule {
+            name: "Sheet1",
+            kind: SourceModuleKind::Worksheet,
+            source: "Public Sub SheetAction()\n Me.Range(\"D1\").Value2 = \"sheet action\"\nEnd Sub",
+        },
+        SourceModule {
+            name: "ControlActions",
+            kind: SourceModuleKind::Standard,
+            source: r#"
+Public Sub RecordClick()
+    Range("D1").Value2 = Application.Caller
+    Range("D2").Value2 = Range("B1").Value2
+End Sub
+"#,
+        },
+    ]).unwrap();
+    let loaded = d1::load(&package);
+    let sheet = d1::sheet(&loaded, "Sheet1");
+    let point = |column, row| DrawingPoint { column, column_offset: 0, row, row_offset: 0 };
+    let checkbox = FormControl {
+        id: 1025,
+        name: "Unlinked choice".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 3), to: point(2, 4) },
+        kind: "CheckBox".into(),
+        caption: None,
+        hidden: false,
+        checked: None,
+        link: None,
+        range: None,
+        value: None,
+        min: None,
+        max: None,
+        increment: None,
+        page: None,
+        selected: None,
+        drop_lines: None,
+        horizontal: false,
+        flat: false,
+        macro_name: Some("[0]!RecordClick".into()),
+        prints: true,
+    };
+    let linked = FormControl {
+        id: 1026,
+        name: "Linked choice".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 4), to: point(2, 5) },
+        link: Some("$B$1".into()),
+        ..checkbox.clone()
+    };
+    let button = FormControl {
+        id: 1027,
+        name: "Record button".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 5), to: point(2, 6) },
+        kind: "Button".into(),
+        macro_name: Some("[0]!ControlActions.RecordClick".into()),
+        ..checkbox.clone()
+    };
+    let sheet_button = FormControl {
+        id: 1028,
+        name: "Sheet button".into(),
+        anchor: ChartAnchor::TwoCell { from: point(0, 6), to: point(2, 7) },
+        macro_name: Some("[0]!Sheet1.SheetAction".into()),
+        ..button.clone()
+    };
+    let edited = d1::edited(&loaded, vec![WorkbookOp::SetControls {
+        sheet,
+        controls: vec![checkbox, linked, button, sheet_button],
+    }]);
+    let (package, _) = d1::save_model(&loaded, &edited);
+
+    for level in [MacroSecurity::Guarded, MacroSecurity::Unguarded] {
+        let mut server = Server::new();
+        server.set_open_origin(FileOrigin::Local);
+        let Reply::Done { outcome, .. } = server.execute_current(
+            Request::Open { name: "Checkboxes.xlsm".into() }, Some(package.clone()),
+        ).reply.unwrap() else { panic!("open") };
+        let sheet = outcome.summary.sheets[0].0;
+        let input = |server: &Server, row, column| {
+            server.book().host().model().cell(CellKey::new(sheet.id(), row, column).unwrap()).cloned()
+        };
+        let click = |server: &mut Server, id| server.execute_current(Request::ClickShape { sheet, id }, None).reply;
+        let checked = |server: &mut Server, id| {
+            let Reply::Controls(controls) = server.execute_current(Request::Controls(sheet), None).reply.unwrap()
+            else { panic!("expected control projection") };
+            controls.into_iter().find(|control| control.id == id).unwrap().checked
+        };
+
+        let Reply::Done { outcome, .. } = click(&mut server, 1025).unwrap() else { panic!("checkbox edit") };
+        assert!(outcome.committed);
+        assert_eq!(checked(&mut server, 1025), "Checked");
+        assert!(click(&mut server, 1027).is_err());
+        assert!(input(&server, 1, 4).is_none());
+
+        server.execute_current(Request::SetMacroSecurity { level }, None).reply.unwrap();
+        server.execute_current(Request::EnableMacros, None).reply.unwrap();
+        let Reply::VbaRun(report) = click(&mut server, 1027).unwrap() else { panic!("button outcome") };
+        assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+        assert!(report.workbook.committed);
+        assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "Record button"));
+        let Reply::VbaRun(report) = click(&mut server, 1028).unwrap() else { panic!("sheet button outcome") };
+        assert!(matches!(report.outcome, VbaOutcome::Refused { ref owner, .. } if owner == "dc-zu9zr"), "{report:?}");
+        assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "Record button"));
+        for (id, caller, expected) in [
+            (1025, "Unlinked choice", "Unchecked"),
+            (1026, "Linked choice", "Checked"),
+            (1026, "Linked choice", "Unchecked"),
+        ] {
+            let Reply::VbaRun(report) = click(&mut server, id).unwrap() else { panic!("macro outcome") };
+            assert!(matches!(report.outcome, VbaOutcome::Success { .. }), "{report:?}");
+            assert!(report.workbook.committed);
+            assert_eq!(checked(&mut server, id), expected);
+            assert!(matches!(input(&server, 1, 4), Some(CellInput::Text(text)) if text.text().to_string_lossy() == caller));
+            if id == 1026 {
+                let expected = Some(CellInput::Logical(expected == "Checked"));
+                assert_eq!(input(&server, 1, 2), expected);
+                assert_eq!(input(&server, 2, 4), expected);
+            }
+        }
+        assert!(matches!(click(&mut server, 1025), Ok(Reply::VbaRun(report))
+            if matches!(report.outcome, VbaOutcome::Success { .. })));
+        let saved = server.execute_current(Request::Save, None);
+        let saved = d1::load(&saved.bytes.unwrap_or_else(|| panic!("save failed: {:?}", saved.reply)));
+        let controls = &saved.sheets()[0].shapes().controls;
+        assert_eq!(controls[0].checked.as_deref(), Some("Checked"));
+        assert_eq!(controls[0].macro_name.as_deref(), Some("[0]!RecordClick"));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_7xcyf_workbook_open_registers_f12() {
     use calc_doc::{SourceModule, SourceModuleKind, source_vba_package};
     use dna_calc_model::MacroSecurity;

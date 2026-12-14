@@ -24,6 +24,27 @@ pub trait ApplicationHost {
     fn quit(&self) -> Result<(), AutoError> {
         Err(AutoError::not_modelled("_Application.Quit", "dc-4ov5z"))
     }
+    /// Application.Visible: whether the application's window shows. The default refuses, naming
+    /// the bead that owns a host without one (dc-4ov5z).
+    fn visible(&self) -> Result<bool, AutoError> {
+        Err(AutoError::not_modelled("_Application.Visible", "dc-4ov5z"))
+    }
+    /// Shows or hides the application's window (Application.Visible).
+    fn set_visible(&self, visible: bool) -> Result<(), AutoError> {
+        let _ = visible;
+        Err(AutoError::not_modelled("_Application.Visible", "dc-4ov5z"))
+    }
+    /// Application.UserControl: True when the person started the application or it was made
+    /// visible; False when a COM client started it hidden, and then the application ends when the
+    /// last client lets go of it.
+    fn user_control(&self) -> Result<bool, AutoError> {
+        Err(AutoError::not_modelled("_Application.UserControl", "dc-4ov5z"))
+    }
+    /// Sets Application.UserControl.
+    fn set_user_control(&self, user: bool) -> Result<(), AutoError> {
+        let _ = user;
+        Err(AutoError::not_modelled("_Application.UserControl", "dc-4ov5z"))
+    }
     /// Record a projected refusal on an admitted worksheet invocation, when this host has one.
     /// The COM projection calls ObjectModel::record_refusal once; the values-only profile
     /// forwards it here so the native host can preserve a swallowed COM exception.
@@ -57,6 +78,18 @@ impl<T: ApplicationHost + ?Sized> ApplicationHost for std::rc::Rc<T> {
     }
     fn quit(&self) -> Result<(), AutoError> {
         (**self).quit()
+    }
+    fn visible(&self) -> Result<bool, AutoError> {
+        (**self).visible()
+    }
+    fn set_visible(&self, visible: bool) -> Result<(), AutoError> {
+        (**self).set_visible(visible)
+    }
+    fn user_control(&self) -> Result<bool, AutoError> {
+        (**self).user_control()
+    }
+    fn set_user_control(&self, user: bool) -> Result<(), AutoError> {
+        (**self).set_user_control(user)
     }
     fn set_events_enabled(&self, enabled: bool) {
         (**self).set_events_enabled(enabled);

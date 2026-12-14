@@ -83,6 +83,23 @@ fn impower_negative_axis_and_angle_limit() {
     text(call("IMPOWER", vec![n(0.75), n(-15.0)]), "74.8309138807576");
 }
 
+/// IMPOWER's angle is a stored x87 product of the argument and the exponent (Excel 16.0.20625
+/// through Touchstone, dc-3gtyc, lane cbn1): at exponents 2.7011... times powers of two the
+/// binary64 product is one ulp from Excel's angle. Base i isolates the angle (modulus one).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_angle_is_a_stored_x87_product() {
+    let b = f64::from_bits;
+    for (z, exponent, expected) in [
+        ("i", 0x404e_4a62_99df_565c_u64, "0.611498510682568+0.791245582251807i"),
+        ("i", 0x40ae_4a62_99df_565c, "-0.297911703751651+0.954593430088322i"),
+        ("0+355i", 0xc015_9be2_8aa9_cb80, "-9.87148565041559E-15-1.34872678548418E-14i"),
+        ("3-4j", 0x4073_8017_e0c1_b83a, "1.15754947323249E+218-3.517270668675E+217j"),
+    ] {
+        text(call("IMPOWER", vec![t(z), n(b(exponent))]), expected);
+    }
+}
+
 /// Touchstone, Excel 16.0.20625.20142, 2026-12-06 (dc-fwm0u): IMABS takes the larger part times
 /// sqrt(y), y = 1 + r^2 for the parts' ratio r, except that while (y - 1)^2 is below 2^-61 the
 /// root is 1 + (y - 1) / 2 (the switch lies between r = 2.5659e-5 and 2.5664e-5).
@@ -479,6 +496,10 @@ fn complex_text_uses_directed_fifteen_x87_including_binade4_and_slivers() {
         (0x219f_f787_85c9_2417, "1.00000646001945E-146"),
         (0x034f_ef0f_31cd_bac7, "1.00001192003583E-292"),
         (0x034f_f04c_a142_9bce, "1.00016360049087E-292"),
+        // The published 16-digit value is read by the shared Q0.64 reader (lane cbn1 after a
+        // Gemini 4 Carbon round): recorded rows where the 64-bit chain rounded up.
+        (0x034f_fb13_4f69_8bc3, "1.00148178337314E-292"),
+        (0x219f_fda6_6804_cb9d, "1.00075438659164E-146"),
         // Exact binary64 half-way ties round half up (unlike Q0.64 number_text).
         (0x3ff0_0020_0000_0000, "1.00003051757813"),
         (0x3ff0_0060_0000_0000, "1.00009155273438"),
@@ -501,6 +522,12 @@ fn imsec_real_axis_uses_excel_reciprocal_rounding() {
     }
     text(call("IMSEC", vec![n(2e-7)]), "1.00000000000002");
     error(call("IMSEC", vec![n(134_217_728.0)]), Num);
+    // IMCSC there takes CSC's x87 reciprocal of SIN (lane cbn1, run 7, from lane fzb1's deep fuzzer).
+    let w = f64::from_bits;
+    text(call("IMCSC", vec![n(w(0x41276b42664442f5))]), "2.10060973582265");
+    text(call("IMCSC", vec![n(w(0xbd93970863fe56b4))]), "-224504994719.109");
+    text(call("IMCSC", vec![n(w(0x21a54f70c3f9965d))]), "7.50028942138611E+145");
+    error(call("IMCSC", vec![n(0.0)]), Num);
 }
 
 /// Excel 16.0.20625 (dc-j9k.397) applies the imaginary limit before reducing the real angle.
@@ -517,6 +544,37 @@ fn circular_complex_reciprocals_zero_past_imaginary_limit() {
         text(call(function, vec![t("0+709i")]), positive);
         text(call(function, vec![t("0-708i")]), negative);
         error(call(function, vec![t("134217728+709i")]), Num);
+    }
+}
+
+/// IMPOWER forms each part as a stored x87 product of the magnitude and the circular factor
+/// (dc-j9k.78; lane cbn1, run 7, from lane fzb1's deep-fuzzer row, Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn impower_parts_are_stored_x87_products() {
+    text(call("IMPOWER", vec![n(-1048576.0), n(-32.99999997019768)]), "-2.09027314620027E-199-1.9570551739881E-206i");
+}
+
+/// Beyond |y| = 354 IMSEC and IMCSC divide the circular parts by e^|y| / 2 instead of taking the
+/// reciprocal of IMCOS or IMSIN (dc-f566q; lane cbn1, run 7, Excel 16.0.20625 through Touchstone).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn circular_complex_reciprocals_divide_by_the_exponential_past_354() {
+    for (input, secant, cosecant) in [
+        ("100000+700i", "-1.97067486237027E-304+7.04943169664628E-306i", "7.04943169664628E-306+1.97067486237027E-304i"),
+        (
+            "0.151747768852237+361.773512649352i",
+            "1.51276027228532E-157+2.31336419043397E-158i",
+            "2.31336419043397E-158-1.51276027228532E-157i",
+        ),
+        (
+            "-322451.498407668-496.229529663752i",
+            "-4.70284567492934E-219-6.18419791024944E-216i",
+            "6.18419791024944E-216-4.70284567492934E-219i",
+        ),
+    ] {
+        text(call("IMSEC", vec![t(input)]), secant);
+        text(call("IMCSC", vec![t(input)]), cosecant);
     }
 }
 
@@ -2888,6 +2946,39 @@ fn complex_text_doubled_sign_zero_coefficient_is_positive_zero() {
         exact(call("IMAGINARY", vec![t(input)]), -2.0);
         exact(call("IMREAL", vec![t(input)]), 1.0);
     }
+}
+
+/// Excel reads a complex coefficient's 15 digits and scales them in the x87 registers, by the
+/// extended reciprocal of 10^k for up to 16 places (lane cbn1, run 7, dc-f566q): the IMREAL of these
+/// is the double above or below the correctly rounded reading, and IMSEC and IMCSC of
+/// 268.007823112154-8.31131869410899E-05i are those of the double above 268.007823112154.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_coefficients_scale_by_x87_reciprocal_powers_of_ten() {
+    use f1_support::{call, exact, t, text};
+    for (input, bits) in [
+        ("147917.115151127", 0x41020e68ebd45aa4_u64),
+        ("22.7610227657027", 0x4036c2d26352345e),
+        ("8785079.69457711", 0x4160c196f639f9c6),
+    ] {
+        exact(call("IMREAL", vec![t(input)]), f64::from_bits(bits));
+    }
+    text(
+        call("IMSEC", vec![t("268.007823112154-8.31131869410899E-05i")]),
+        "-1.77531948751203+0.000216442882486841i",
+    );
+    text(
+        call("IMCSC", vec![t("268.007823112154-8.31131869410899E-05i")]),
+        "-1.21026276262577-0.000068572937080457i",
+    );
+    text(
+        call("IMSEC", vec![t("-1.36950425864309-2.12220252609219E-06i")]),
+        "5.00161358447735+0.0000520173893894191i",
+    );
+    text(
+        call("IMCSC", vec![t("-1.36950425864309-2.12220252609219E-06i")]),
+        "-1.02060700925484+4.41971010660044E-07i",
+    );
 }
 
 /// Excel 16.0.20625.20108 (dc-j9k.604): off the real axis IMCSC forms 1/sin(x+iy) from the doubled-argument

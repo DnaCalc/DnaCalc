@@ -1,8 +1,13 @@
 use crate::value::WorksheetErrorCode;
 
 pub fn standardize_kernel(x: f64, mean: f64, stdev: f64) -> Result<f64, WorksheetErrorCode> {
-    if stdev <= 0.0 {
+    // A computed deviation below 2^-1026 is zero to the test, and from there a subnormal one is
+    // zero to the division (Excel 16.0.20625.20174, dc-0nrwp; NUM.SUBNORMAL.DIVISOR).
+    if stdev <= 0.0 || crate::catalogue::excel_hi16_zero(stdev) {
         return Err(WorksheetErrorCode::Num);
+    }
+    if stdev.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
     // Excel 16.0.20625 (fuzz dc-j9k.757): the difference is the x87 double-rounded one (RN53(RN64(x - mean))).
     let difference = crate::ported::excel_numeric::excel_x87_sub(x, mean);

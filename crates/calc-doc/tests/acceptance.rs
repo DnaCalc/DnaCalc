@@ -479,6 +479,7 @@ fn describe(op: &WorkbookOp) -> String {
         WorkbookOp::SetScenarios { sheet, records } => format!("scenarios {sheet:?} {records:?}"),
         WorkbookOp::SetMerges { sheet, areas } => format!("merges {sheet:?} {areas:?}"),
         WorkbookOp::SetVbaArgumentHelp { procedure, arguments } => format!("VBA argument help {procedure} {arguments:?}"),
+        WorkbookOp::RetargetExternalBook { number, target } => format!("retarget external workbook {number} to {target}"),
         WorkbookOp::SetTextSources(sources) => format!("text_sources {sources:?}"),
         WorkbookOp::SetReviewLinks { sheet, links } => format!("links {sheet:?} {links:?}"),
         WorkbookOp::SetReviewNotes { sheet, notes } => format!(
@@ -682,6 +683,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         WorkbookOp::SetTables(..) => "op:tables".to_owned(),
         // Wire version 1 refuses review state as EncodeError::ReviewNotes.
         WorkbookOp::SetVbaArgumentHelp { .. } => "op:set_vba_argument_help".to_owned(),
+        WorkbookOp::RetargetExternalBook { .. } => "op:retarget_external_book".to_owned(),
         WorkbookOp::SetTextSources(_) => "op:text_sources".to_owned(),
         WorkbookOp::SetReviewLinks { .. } => "op:review_links".to_owned(),
         WorkbookOp::SetReviewNotes { .. } => "op:review_notes".to_owned(),

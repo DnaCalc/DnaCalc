@@ -27,9 +27,11 @@ pub fn double_factorial_of_int(n: i64) -> f64 {
     if n <= 1 {
         return 1.0;
     }
-    let mut acc = 1.0;
+    let mut acc: f64 = 1.0;
     let mut k = n;
-    while k >= 2 {
+    // Every factor is at least 2, so an infinite product stays infinite: stop there (dc-sxaf6:
+    // FACTDOUBLE(2^53 - 1) ran 4.5e15 passes to reach the #NUM! it had from n = 301 on).
+    while k >= 2 && acc.is_finite() {
         acc *= k as f64;
         k -= 2;
     }

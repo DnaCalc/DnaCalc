@@ -818,11 +818,14 @@ impl Binder<'_> {
                     None => Err(BindError::SheetSpan),
                 }
             }
-            Qualifier::Sheet(name) => self
+            // A sheet the workbook does not hold reads as Excel reads it, a reference to an
+            // unavailable source: #REF!, as a deleted sheet's (dc-s2nf4, Excel 16.0.20625.20108,
+            // engine corpus case missing-sheet: `=Nope!A1` is #REF! and `=IFERROR(Nope!A1/2,0)`
+            // 0, the formula text kept as typed).
+            Qualifier::Sheet(name) => Ok(self
                 .catalog
                 .sheet_named(name)
-                .map(SheetTarget::Sheet)
-                .ok_or_else(|| BindError::UnknownSheet { name: name.clone() }),
+                .map_or(SheetTarget::Deleted, SheetTarget::Sheet)),
         }
     }
 }
@@ -1312,10 +1315,12 @@ mod tests {
                     shape: cell,
                 }),
             ),
+            // A sheet the workbook does not hold reads as a deleted one (dc-s2nf4).
             (
                 "Nope!B3",
-                Err(BindError::UnknownSheet {
-                    name: "Nope".to_owned(),
+                Ok(ReferenceOperand {
+                    sheet: SheetTarget::Deleted,
+                    shape: cell,
                 }),
             ),
             ("[1]Sheet2!B3", Err(BindError::ExternalWorkbook)),

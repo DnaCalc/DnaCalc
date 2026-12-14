@@ -433,10 +433,13 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     if a == 0.0 || x == 0.0 {
         return Ok(if x <= a { (0.0, 1.0) } else { (1.0, 0.0) });
     }
-    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1 the ratio x / a above 2^1022 is #NUM!
-    // (POISSON.DIST(1, m, TRUE) at m > 2^1023, (2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1)
-    // between 1.34e308 and 1.35e308); a <= 1 answers (the exponential and a < 1 arms).
-    if a > 1.0 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
+    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1.1 the ratio x / a above 2^1022 is #NUM!
+    // (POISSON.DIST(2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1) between 1.34e308 and 1.35e308,
+    // shapes 1.5 and 2); a <= 1 answers (the exponential and a < 1 arms). Up to a = 1.1 the Poisson
+    // prefactor is the compensated exponential, whose dropped part a LN(x) overflows past
+    // LN(DBL_MAX): #NUM! there, 1 below it (lane fxd1, 2026-12-12, fuzz clusters of seed 1212841:
+    // GAMMA.DIST(x, 1 + 2^-10, DBL_MIN) is 1 up to x / beta = 2 * 2^1022 and #NUM! from 2.6 * 2^1022).
+    if a > 1.1 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::discrete_dist::{poisson_mass, poisson_mass_checked};
@@ -1295,21 +1298,11 @@ pub(crate) fn excel_ln_beta(a: f64, b: f64) -> f64 {
 }
 
 /// bpser: power series expansion for Ix(a, b) when b <= 1 or b*x <= 0.7.
-/// Direct `bpser`/`bpser_sym` exits pass `flush_subnormal_scaled = true` (dc-j9k.44.1);
-/// `bup_160` passes `false` so a subnormal series term still contributes to a normal
-/// recurrence sum (the ~100-ULP `bup_160` fallback when `scaled` underflows is tracked
-/// under `dc-j9k.55`).
-fn bratio_bpser(a: f64, b: f64, x: f64, flush_subnormal_scaled: bool) -> f64 {
+fn bratio_bpser(a: f64, b: f64, x: f64) -> f64 {
     if x == 0.0 {
         return 0.0;
     }
-    crate::ported::excel_numeric::excel_beta_power_series(
-        a,
-        b,
-        x,
-        excel_ln_beta(a, b),
-        flush_subnormal_scaled,
-    )
+    crate::ported::excel_numeric::excel_beta_power_series(a, b, x, excel_ln_beta(a, b))
 }
 
 /// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer.
@@ -1340,24 +1333,19 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
             // (dc-j9k.45.1: verified to 1 ULP across 9 independent `b0 < 0.25` transitions where
             // `scale > 1` would otherwise magnify a subnormal density into a normal first term,
             // including `a = 1015, b = 2.001` where `exp(stored)` is normal and `density` is subnormal).
-            if density.is_subnormal() {
-                return 0.0;
-            }
+            // Each flush below leaves a zero that still multiplies the shift sum: a sum whose
+            // coefficients overflowed then makes the zero NaN, #NUM! (dc-j9k.821: NEGBINOM.DIST(34,
+            // 2^52, p, TRUE) for p from 0.02 to the swap at lambda = 0, density normal, subnormal or 0).
+            let density = crate::ported::beta_gamma_stats_family::flush_subnormal(density);
             let xy = excel_x87_mul(x, y);
             d = 1.0;
             // The division store flushes before the density multiplier.
             // At the minimum normal coordinate it leaves the bgrat seed zero.
-            let scale = excel_x87_div(xy, a);
-            if scale.is_subnormal() {
-                return 0.0;
-            }
-            let first = excel_x87_mul(scale, density);
+            let scale = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_div(xy, a));
             // Excel flushes the stored first term `(x * y / a) * density` before
             // the recurrence (dc-iuwct.63: measured at b0 = 0.5, 0.1, 0.01 where
             // `x * y * density` is already subnormal while `first` is normal).
-            if first.is_subnormal() {
-                return 0.0;
-            }
+            let first = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_mul(scale, density));
             // One finite-recurrence sum for every `n >= 2` (dc-j9k.55, dc-j9k.45; lane lb1): the
             // twenty-step shift before bgrat (b <= 1) and the b-reduction loop (b > 1) share it.
             // Coefficients are stored binary64; the terms up to TOMS 708's largest term are a
@@ -1896,14 +1884,17 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             branch = "bup_140";
         }
 
+        // Each complement is the x87 `0.5 + (0.5 - w)`, every step rounded to 64 bits and then stored,
+        // as in the arms for both shapes above 1 (Excel 16.0.20625: T.DIST.RT(-2.97e-5, 2216397), whose
+        // `0.5 - w1` lies 2^-67 below a binary64 midpoint, dc-rb5rt; full beta banks unchanged).
         match branch {
             "bpser" => {
-                w = bratio_bpser(a0, b0, x0, true);
-                w1 = 0.5 + (0.5 - w);
+                w = bratio_bpser(a0, b0, x0);
+                w1 = add(0.5, sub(0.5, w));
             }
             "bpser_sym" => {
-                w1 = bratio_bpser(b0, a0, y0, true);
-                w = 0.5 + (0.5 - w1);
+                w1 = bratio_bpser(b0, a0, y0);
+                w = add(0.5, sub(0.5, w1));
             }
             "bup_140" => {
                 let n = 20;
@@ -1912,12 +1903,12 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 // Excel stops bgrat at machine epsilon eps0 = 2^-52 rather than 1e-15 (cb27, dc-j9k.70).
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
                 w1 = nw1;
-                w = 0.5 + (0.5 - w1);
+                w = add(0.5, sub(0.5, w1));
             }
             "bgrat_150" => {
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1, eps0)?;
                 w1 = nw1;
-                w = 0.5 + (0.5 - w1);
+                w = add(0.5, sub(0.5, w1));
             }
             _ => unreachable!(),
         }
@@ -1965,7 +1956,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
 
     match branch {
         "bpser" => {
-            w = bratio_bpser(a0, b0, x0, true);
+            w = bratio_bpser(a0, b0, x0);
         }
         "basym" => {
             w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps);
@@ -1983,21 +1974,20 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
                 const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                if w > 0.0 && w < TWO_TO_MINUS_970 && bratio_bpser(a0, b0, x0, true) == 0.0 {
+                // A subnormal series term flushes before addition even when w is
+                // normal. Below 2^-970 the log-domain sum recovers it (dc-a5vur).
+                let series = bratio_bpser(a0, b0, x0);
+                if w > 0.0 && w < TWO_TO_MINUS_970 && series == 0.0 {
                     w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
                         a0,
                         b0,
                         x0,
-                        y0,
-                        n,
-                        excel_ln_beta(b0, a0),
+                        w,
                         excel_ln_beta(a0, b0),
                     );
                 } else {
-                    w = add(w, bratio_bpser(a0, b0, x0, false));
+                    w = add(w, series);
                 }
-                // The series term can be subnormal and still contribute to a
-                // normal recurrence. Excel flushes only the final stored sum.
                 if w.is_subnormal() {
                     w = 0.0;
                 }
@@ -4221,6 +4211,28 @@ mod tests {
             ("BETA.DIST", &[N(0x3fd7488c3d71d478), N(0x4085e00000000000), N(0x4000000000000000), T], 0x00a952fc4c11f35b),
             ("BETA.DIST", &[N(0x3fd8d3d3869e6344), N(0x4087700000000000), N(0x4024000000000000), T], 0x03b865ed96124885),
             ("BETA.DIST", &[N(0x3fda15e9468310c7), N(0x4089000000000000), N(0x4000000000000000), T], 0x0000000000000000),
+            // The bpser exponent is two stored additions, `(a LN(x) - ln B) + LN(sum)` (Excel 16.0.20625
+            // through Touchstone, fxd1 2026-12-12): the three fnb rows of seed 1212301, then fresh rows
+            // of seeds 1212701/02 that the exactly rounded exponent missed.
+            ("BETADIST", &[N(0x3fe52071f9531c4e), N(0x409a8d725df118bc), N(0x3ff8000000000000)], 0x009cab51c0cef712),
+            ("BETADIST", &[N(0x3fe289cb7ccdb73e), N(0x40944bc62dc21f26), N(0x3ff908a5a6697604)], 0x0053b39c285e2869),
+            ("BETADIST", &[N(0x3fe28fd4c646bd6c), N(0x409452c93df28dc7), N(0x3ffc000000000000)], 0x007ecb3bf2c062ad),
+            ("BETADIST", &[N(0x3fe1e136483efdec), N(0x4093004d33eda3bc), N(0x3ffa60998128d2de)], 0x007ca2e5455120a8),
+            ("BETADIST", &[N(0x3fe30cc14da73840), N(0x409543b421b4f72a), N(0x3ff3767f93da3d05)], 0x006a8026e3b2cb0a),
+            ("BETADIST", &[N(0x3fe2ca1fddacb11e), N(0x4094c32e14661e63), N(0x3ff56b02943a5351)], 0x0057533d50aee442),
+            ("BETADIST", &[N(0x3fe2a3892b80acd6), N(0x4094a1db10a256ce), N(0x3ffea57e05823df6)], 0x001ab5f4dc4e8ba1),
+            ("BETADIST", &[N(0x3fe10fe27e53a7d7), N(0x4091a38b5ea5533b), N(0x3ffd8dcbaa1a65cf)], 0x00670cdf480e655a),
+            // Rows next to the bup exponent's rounding midpoint (seed 1212705).
+            ("BETADIST", &[N(0x3fe63c2d7a65936b), N(0x409e619e6d4b82fb), N(0x400b88ed40aa0c47)], 0x0168227315f8ab17),
+            ("BETADIST", &[N(0x3fde0ff838dd54ae), N(0x408d2f85ccb65d6e), N(0x4001b3d8d4a637a2)], 0x00f86eb3b139f48c),
+            // A subnormal bpser would round the recurrence up one bit above 2^-970.
+            ("BETA.DIST", &[N(0x3fd9a419bfc733f6), N(0x40880f25453ae077), N(0x401da47759d04199), T], 0x0352664bdd534047),
+            ("BETADIST", &[N(0x3fe5732c5425e643), N(0x409b9db27c8a563a), N(0x401edc67626cddc0)], 0x03532b4c4de57e52),
+            // Excel 16.0.20625.20206, dc-a5vur. LN of the stored bup differs from a sum of logs
+            // for both the single-term recurrence and longer sums.
+            ("BETADIST", &[N(0x3fe61190734dcc54), N(0x409d933b64c2d2d3), N(0x3ff4f14d9e5bd30f)], 0x00b3d9e944c66c31),
+            ("BETADIST", &[N(0x3fe114db58426e82), N(0x4091b120da0433ff), N(0x4006d6f721659020)], 0x00d71a1616ca695a),
+            ("BETADIST", &[N(0x3fc2025320cd64ba), N(0x4076b0191f0c78ce), N(0x401701c5febfc45f)], 0x01d09416102f4bee),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);

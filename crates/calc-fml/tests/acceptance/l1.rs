@@ -25,24 +25,42 @@ use wasm_bindgen_test::wasm_bindgen_test;
 pub(super) struct Book {
     catalog: LoggingCatalog,
     reader: RunReader,
+    /// The workbook's calculation environment, none unless a case sets it.
+    pub(super) environment: Option<calc_func::locale::CalcEnvironment>,
 }
 
 impl Book {
     pub(super) fn new() -> Self {
-        let mut catalog = LoggingCatalog::new(&["Sheet1", "Sheet2"]);
+        Book::with_sheets(&["Sheet1", "Sheet2"])
+    }
+
+    /// The book's sheets hold constants only, none hidden or filtered (a Touchstone sheet case):
+    /// SUBTOTAL and AGGREGATE exclude no cell.
+    pub(super) fn plain_sheets(&mut self) -> &mut Self {
+        self.reader.plain_sheets = true;
+        self
+    }
+
+    /// A book of these sheets, in order; an address without a sheet names the first.
+    pub(super) fn with_sheets(names: &[&'static str]) -> Self {
+        let mut catalog = LoggingCatalog::new(names);
         catalog.names = Some(Default::default());
         let reader = RunReader {
             spills: Some(Default::default()),
             ..RunReader::default()
         };
-        Book { catalog, reader }
+        Book {
+            catalog,
+            reader,
+            environment: None,
+        }
     }
 
     /// The cell an A1 address names, `Sheet!A1` or `A1` on Sheet1.
     fn at(&self, address: &str) -> CellKey {
         match address.split_once('!') {
             Some((sheet, cell)) => cell_at(self.catalog.id(sheet), cell),
-            None => cell_at(self.catalog.id("Sheet1"), address),
+            None => cell_at(self.catalog.sheets[0].1, address),
         }
     }
 
@@ -85,6 +103,17 @@ impl Book {
         formula: &str,
         at: &str,
     ) -> Result<Result<CalcValue, EvalFault>, CompileError> {
+        self.eval_drawing(form, formula, at, None)
+    }
+
+    /// As [`Book::eval_in`], with `random` as the random stream RAND and its relatives draw from.
+    pub(super) fn eval_drawing(
+        &mut self,
+        form: FormulaForm,
+        formula: &str,
+        at: &str,
+        random: Option<&mut dyn calc_fml::RandomSource>,
+    ) -> Result<Result<CalcValue, EvalFault>, CompileError> {
         let anchor = FormulaAnchor::new(self.at(at));
         let plan = compile_with(
             &parse_formula(formula),
@@ -99,11 +128,14 @@ impl Book {
         let mut services = FormulaEvaluationContext::new(
             &NumericMode::Fast,
             &mut self.reader,
-            None,
+            self.environment,
             None,
             calc_fml::ReadRequest::DEPENDENCY,
         )
         .with_catalog(&self.catalog);
+        if let Some(random) = random {
+            services = services.with_random(random);
+        }
         Ok(evaluate(
             EvalFrame::new(&instance, &mut scratch),
             &mut services,

@@ -983,12 +983,32 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
             },
         );
     }
-    // Measured differences whose kernels are not aligned yet stay typed refusals: GAMMALN of a
-    // positive subnormal is -ln x in Excel (owner dc-0nrwp, in the refusal table).
+    // Touchstone Excel 16.0.20625 returns -LN(x) for a positive computed subnormal (dc-0nrwp).
+    for (x, expected) in [(PU, 0x4087_4385_446d_71c3), (PX, 0x4086_232b_dd7a_bcd2)] {
+        assert_bits(&format!("=GAMMALN({x})"), expected);
+    }
+    // Excel returns #DIV/0! for this significance (dc-hlpbw, Touchstone 2026-12-12).
+    for x in [PU, PX] {
+        assert_error(&format!("=CEILING.PRECISE(1.5,{x})"), WorksheetErrorCode::Div0);
+    }
+    // NORM.S.INV reads a computed probability below 2^-1026 as zero and inverts the largest subnormal
+    // (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xc042c27b05bf1a0b).
+    assert_error(&format!("=NORM.S.INV({PU})"), WorksheetErrorCode::Num);
+    assert_bits(&format!("=NORM.S.INV({PX})"), 0xc042_c27b_05bf_1a0b);
+    // T.INV takes 2p without the two-tailed halving flush: the least subnormal is zero to the test,
+    // the largest inverts (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xdfd6a09e667f3cd4).
+    assert_error(&format!("=T.INV({PU},2)"), WorksheetErrorCode::Num);
+    assert_bits(&format!("=T.INV({PX},2)"), 0xdfd6_a09e_667f_3cd4);
+    // BESSELJ of a computed subnormal x is still refused (dc-0nrwp).
     for x in [PU, PX] {
         assert!(
-            eval_formula(&format!("=GAMMALN({x})")).is_err(),
-            "GAMMALN({x}) stays refused"
+            matches!(
+                eval_formula(&format!("=BESSELJ({x},2)")),
+                Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
+                    argument: Some(0), ..
+                }))
+            ),
+            "BESSELJ({x},2) must refuse x"
         );
     }
 }

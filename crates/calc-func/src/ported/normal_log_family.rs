@@ -70,8 +70,10 @@ fn norm_cdf(x: f64) -> f64 {
     identified_std_normal_cdf(x)
 }
 
+/// A computed positive subnormal below 2^-1026 is zero to the test (Excel 16.0.20625.20174,
+/// dc-0nrwp: NORM.DIST, NORM.INV, LOGNORM.INV and their old names, 2^-1026 bisected).
 fn validate_positive_sigma(sigma: f64) -> Result<(), WorksheetErrorCode> {
-    if sigma <= 0.0 || !sigma.is_finite() {
+    if sigma <= 0.0 || !sigma.is_finite() || crate::catalogue::excel_hi16_zero(sigma) {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(())
@@ -343,6 +345,10 @@ pub fn norm_dist_kernel(
     cumulative: bool,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_positive_sigma(sigma)?;
+    // A subnormal divisor is zero to the division (NUM.SUBNORMAL.DIVISOR; dc-0nrwp, both forms).
+    if sigma.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
+    }
     if cumulative {
         // The x87 difference and quotient, each stored, as in the density (dc-ifw3z: 119 of 119
         // rows separating it from binary64 arithmetic).
@@ -374,8 +380,22 @@ pub fn norm_s_inv_kernel(p: f64) -> Result<f64, WorksheetErrorCode> {
     inverse_standard_normal(p)
 }
 
+/// NORM.S.INV and NORMSINV: a computed probability below 2^-1026 is zero to the test, #NUM!
+/// (Excel 16.0.20625.20174, dc-0nrwp: 2^-1026 - 2^-1074 and 2^-1026 bisected; above it the
+/// inverse is the kernel's). The gamma and beta inverses call the kernel itself.
+pub fn norm_s_inv_worksheet(p: f64) -> Result<f64, WorksheetErrorCode> {
+    if crate::catalogue::excel_hi16_zero(p) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    inverse_standard_normal(p)
+}
+
 pub fn norm_inv_kernel(p: f64, mean: f64, sigma: f64) -> Result<f64, WorksheetErrorCode> {
     validate_positive_sigma(sigma)?;
+    // The worksheet inverses read a computed probability below 2^-1026 as zero (dc-0nrwp).
+    if crate::catalogue::excel_hi16_zero(p) {
+        return Err(WorksheetErrorCode::Num);
+    }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
     Ok(excel_x87_add(mean, excel_x87_mul(sigma, inverse_standard_normal(p)?)))
 }
@@ -455,7 +475,8 @@ pub fn confidence_norm_kernel(
     size: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_probability_open_unit(alpha)?;
-    if standard_dev <= 0.0 || !standard_dev.is_finite() || !size.is_finite() {
+    // A computed deviation below 2^-1026 is zero to the test (dc-0nrwp).
+    if standard_dev <= 0.0 || crate::catalogue::excel_hi16_zero(standard_dev) || !standard_dev.is_finite() || !size.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
     // Excel docs: size is truncated toward integer; size < 1 -> #NUM!.

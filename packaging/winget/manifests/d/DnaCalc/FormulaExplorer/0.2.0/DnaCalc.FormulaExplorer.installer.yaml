@@ -1,8 +1,8 @@
 # DRAFT (dc-iqu0m; docs/plan/INSTALLATION.md section 4). Not submitted; submitting is the owner's step.
 # PLACEHOLDERS: InstallerUrl and InstallerSha256. Fill both from the signed release (SHA256SUMS written by
-# tools/release/sign.ps1); the SHA-256 is of the SIGNED MSI. ProductCode is the one cargo xtask package
-# installer derives for this product and version 0.2.0 (installer-manifest.json "product_code"); a different
-# version has a different ProductCode.
+# tools/release/sign.ps1); the SHA-256 is of the SIGNED MSI. ProductCode is also a PLACEHOLDER: the MSI version
+# is 0.2.0.BUILD (dc-75bbr), so copy installer-manifest.json "product_code" of the signed release build;
+# every build has a different ProductCode.
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.6.0.schema.json
 PackageIdentifier: DnaCalc.FormulaExplorer
 PackageVersion: 0.2.0

@@ -7303,7 +7303,7 @@ fn contract_paste_cut_drops_overwritten_scope_locations_before_undo() {
 fn package_with_part(name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_part_from(&calc_host::blank_package(), name, rewrite)
 }
-fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
+pub(super) fn package_with_part_from(blank: &[u8], name: &str, rewrite: impl Fn(&str) -> String) -> Vec<u8> {
     package_with_parts_from(blank, name, rewrite, &[])
 }
 // The same retained-source fixture adapter also appends parts for relationship admission cases.
@@ -7414,7 +7414,7 @@ fn dc_8wp_21__cube_routes_server_connections_to_an_owned_refusal() {
     );
 }
 
-fn package_with_names(names: &str) -> Vec<u8> {
+pub(super) fn package_with_names(names: &str) -> Vec<u8> {
     package_with_part("xl/workbook.xml", |xml| {
         xml.replace(
             "</sheets>",
@@ -22251,7 +22251,9 @@ fn dc_971p_41__cached_scatter_x_is_reported_while_y_uses_current_values() {
     let bytes = package_with_part_from(
         include_bytes!("fixtures/dc_6yw/charts.xlsx"),
         "xl/charts/chart6.xml",
-        |xml| xml.replace("Data!$B$2:$B$7", "Missing!$B$2:$B$7"),
+        // A run of sheets the workbook does not hold stays unread (a single missing sheet is
+        // #REF!, dc-s2nf4), so the series keeps its cache.
+        |xml| xml.replace("Data!$B$2:$B$7", "Missing:Missing!$B$2:$B$7"),
     );
     let mut book = session(&bytes);
     assert!(book.dispatch(SkinIntent::Recalculate).accepted());

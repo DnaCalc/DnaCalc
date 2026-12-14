@@ -249,6 +249,7 @@ fn json_cell_to_range_cell(cell: &Value) -> Result<RangeCell, String> {
             if let Some(bits) = parse_hex_bits(cell) {
                 Ok(RangeCell::Number(bits))
             } else {
+                text_within_bound(s)?;
                 Ok(RangeCell::Text(s.clone()))
             }
         }
@@ -264,6 +265,32 @@ fn json_cell_to_range_cell(cell: &Value) -> Result<RangeCell, String> {
 }
 
 /// Convert one WitnessSet-encoded JSON argument to a Touchstone `Arg`.
+/// Touchstone's text bound (`policy.py`: at most 1,024 characters and no NUL, for an argument and a
+/// range cell alike). A text past it is refused with the whole request (CLEAN, 2026-12-12: one
+/// text holding NUL ended a visit), so it is refused here and costs one unread row.
+fn text_within_bound(text: &str) -> Result<(), String> {
+    if text.contains('\0') {
+        return Err("text holds NUL, which Touchstone refuses".to_owned());
+    }
+    let chars = text.chars().count();
+    if chars > 1024 {
+        return Err(format!("text of {chars} characters exceeds Touchstone's 1,024"));
+    }
+    Ok(())
+}
+
+/// Touchstone's numeric array bound (`policy.py`: at most 32 rows, 32 columns and 128 cells). A
+/// larger array is refused by the service with the whole request (IRR, 2026-12-12: one 38-row
+/// array ended a visit), so it is refused here and costs one unread row.
+fn array_within_bound(rows: usize, cols: usize) -> Result<(), String> {
+    if rows > 32 || cols > 32 || rows * cols > 128 {
+        return Err(format!(
+            "array {rows}x{cols} exceeds Touchstone's numeric array bound (32x32, <=128 cells)"
+        ));
+    }
+    Ok(())
+}
+
 pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
     match value {
         Value::Null => Ok(Arg::Blank),
@@ -272,6 +299,7 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
             if let Some(bits) = parse_hex_bits(value) {
                 Ok(Arg::Number(bits))
             } else {
+                text_within_bound(s)?;
                 Ok(Arg::Text(s.clone()))
             }
         }
@@ -380,8 +408,10 @@ pub fn json_arg_to_touchstone(value: &Value) -> Result<Arg, String> {
                         bits.push(b);
                     }
                 }
+                array_within_bound(rows, cols)?;
                 Ok(Arg::Array { rows, cols, bits })
             } else {
+                array_within_bound(1, items.len())?;
                 let mut bits = Vec::with_capacity(items.len());
                 for cell in items {
                     let b = parse_hex_bits(cell)
@@ -655,7 +685,7 @@ struct PendingChunk {
     handle: Handle,
 }
 
-fn prepare_sendable(cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRow>) {
+fn prepare_sendable(function: &str, cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRow>) {
     let mut judged = vec![
         JudgedRow {
             outcome: RowOutcome::Unread {
@@ -673,6 +703,14 @@ fn prepare_sendable(cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>)>, Vec<JudgedRo
         if let Some(fault) = dna_fault_kind(&c.prediction) {
             judged[idx].outcome = RowOutcome::HarnessFault {
                 fault: fault.to_owned(),
+            };
+            continue;
+        }
+        // A call on which Excel is known to hang past the worker's deadline is held, not sent: one
+        // such row would cost its batch and, twice, a quarantine of the function (dc-4pn60).
+        if super::deep::excel_hang_risk(function, &c.args) {
+            judged[idx].outcome = RowOutcome::Unread {
+                reason: "held: Excel hangs on this call (dc-4pn60)".to_owned(),
             };
             continue;
         }
@@ -898,8 +936,8 @@ fn ask_bulk_and_interactive(
     config: Option<&FuzzConfig>,
 ) -> Result<(BatchReplyAggregate, BatchReplyAggregate), String> {
     let started = Instant::now();
-    let (bulk_sendable, mut bulk_judged) = prepare_sendable(bulk_cases);
-    let (inter_sendable, mut inter_judged) = prepare_sendable(interactive_cases);
+    let (bulk_sendable, mut bulk_judged) = prepare_sendable(function, bulk_cases);
+    let (inter_sendable, mut inter_judged) = prepare_sendable(function, interactive_cases);
 
     let has_range = bulk_sendable
         .iter()
@@ -919,34 +957,15 @@ fn ask_bulk_and_interactive(
     let mut work_queue = VecDeque::new();
     // Interleave interactive chunks (<= 96 rows each) right after the first two bulk chunks
     // so w1 and w2 grab bulk work while w3 picks up interactive work in parallel.
-    let bulk_chunks: Vec<(Vec<usize>, Vec<Vec<Arg>>)> = bulk_sendable
-        .chunks(effective_bulk_batch)
-        .map(|slice| {
-            let mut idxs = Vec::with_capacity(slice.len());
-            let mut rows = Vec::with_capacity(slice.len());
-            for (i, r) in slice {
-                idxs.push(*i);
-                rows.push(r.clone());
-            }
-            (idxs, rows)
-        })
-        .collect();
-    let inter_chunks: Vec<(Vec<usize>, Vec<Vec<Arg>>)> = inter_sendable
-        .chunks(
-            config
-                .filter(|cfg| cfg.sweep.is_some())
-                .map_or(INTERACTIVE_CHUNK_SIZE, |cfg| cfg.batch_size),
-        )
-        .map(|slice| {
-            let mut idxs = Vec::with_capacity(slice.len());
-            let mut rows = Vec::with_capacity(slice.len());
-            for (i, r) in slice {
-                idxs.push(*i);
-                rows.push(r.clone());
-            }
-            (idxs, rows)
-        })
-        .collect();
+    let bulk_chunks = request_chunks(function, bulk_cases, &bulk_sendable, effective_bulk_batch);
+    let inter_chunks = request_chunks(
+        function,
+        interactive_cases,
+        &inter_sendable,
+        config
+            .filter(|cfg| cfg.sweep.is_some())
+            .map_or(INTERACTIVE_CHUNK_SIZE, |cfg| cfg.batch_size),
+    );
 
     let mut b_it = bulk_chunks.into_iter();
     let mut i_it = inter_chunks.into_iter();
@@ -1020,7 +1039,7 @@ pub(crate) fn ask_single_priority(
         });
     }
     let started = Instant::now();
-    let (sendable, mut judged) = prepare_sendable(cases);
+    let (sendable, mut judged) = prepare_sendable(function, cases);
     let (mut batch_size, mut in_flight) = config
         .filter(|cfg| cfg.sweep.is_some())
         .map_or((batch_size, in_flight), |cfg| {
@@ -1037,12 +1056,9 @@ pub(crate) fn ask_single_priority(
         batch_size = batch_size.clamp(1, 8);
         in_flight = 1;
     }
-    let chunks = sendable
-        .chunks(batch_size.max(1))
-        .map(|slice| {
-            let (indices, rows) = slice.iter().cloned().unzip();
-            (0, priority, indices, rows)
-        })
+    let chunks = request_chunks(function, cases, &sendable, batch_size)
+        .into_iter()
+        .map(|(indices, rows)| (0, priority, indices, rows))
         .collect();
     let (envs, worker_calls) = dispatch_chunks(
         client,
@@ -1059,6 +1075,27 @@ pub(crate) fn ask_single_priority(
         worker_calls,
         excel_seconds: started.elapsed().as_secs_f64(),
     })
+}
+
+/// The sendable rows cut into requests of at most `size` rows. A WEEKNUM that reads the week start
+/// an earlier WEEKNUM of its calculation left goes into a request of such calls alone, so none
+/// before it in Excel's calculation leaves one, as its prediction assumes (`week_start` none;
+/// Touchstone calculates a request's rows in order and starts each request afresh, dc-snm7w).
+fn request_chunks(
+    function: &str,
+    cases: &[FuzzCase],
+    sendable: &[(usize, Vec<Arg>)],
+    size: usize,
+) -> Vec<(Vec<usize>, Vec<Vec<Arg>>)> {
+    let (alone, together): (Vec<_>, Vec<_>) = sendable
+        .iter()
+        .cloned()
+        .partition(|(idx, _)| crate::witness::reads_week_start(function, &cases[*idx].args));
+    [together, alone]
+        .iter()
+        .flat_map(|group| group.chunks(size.max(1)))
+        .map(|slice| slice.iter().cloned().unzip())
+        .collect()
 }
 
 type RequestChunk = (usize, Priority, Vec<usize>, Vec<Vec<Arg>>);
@@ -2716,6 +2753,27 @@ pub fn execute_live_run(cfg: &FuzzConfig) -> Result<FuzzSummary, String> {
 
 #[cfg(test)]
 mod tests {
+    /// A text with NUL or past 1,024 characters is refused here, as an argument and in a range.
+    #[test]
+    fn texts_past_the_touchstone_bound_are_refused() {
+        assert!(json_arg_to_touchstone(&serde_json::json!("x".repeat(1024))).is_ok());
+        assert!(json_arg_to_touchstone(&serde_json::json!("x".repeat(1025))).is_err());
+        assert!(json_arg_to_touchstone(&serde_json::json!("a\u{0}b")).is_err());
+        assert!(json_arg_to_touchstone(&serde_json::json!({"range": [["a\u{0}b"]]})).is_err());
+    }
+
+    /// A numeric array past Touchstone's bound is refused here (one unread row), not sent.
+    #[test]
+    fn numeric_arrays_past_the_touchstone_bound_are_refused() {
+        let column = |n: usize| {
+            Value::Array((0..n).map(|_| Value::Array(vec![serde_json::json!("0x3ff0000000000000")])).collect())
+        };
+        assert!(json_arg_to_touchstone(&column(32)).is_ok());
+        assert!(json_arg_to_touchstone(&column(38)).is_err());
+        let row: Vec<Value> = (0..33).map(|_| serde_json::json!("0x3ff0000000000000")).collect();
+        assert!(json_arg_to_touchstone(&Value::Array(row)).is_err());
+    }
+
     use super::*;
     use crate::fuzz::rng::hex_f64;
     use calc_verdict::WitnessSet;
@@ -2723,6 +2781,43 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::thread;
+
+    /// dc-snm7w: a WEEKNUM that reads the week start (return type below 1 or from 22 up) is
+    /// predicted with no week start and asked in a request of such calls alone.
+    #[test]
+    fn weeknum_calls_that_read_the_week_start_are_asked_alone() {
+        let ctx = touchstone_bulk_context();
+        let cases: Vec<FuzzCase> = [1.0, 22.0, 2.0, -1.0, 0.0, 21.0]
+            .into_iter()
+            .enumerate()
+            .map(|(i, kind)| {
+                let args = vec![hex_f64(45000.0), hex_f64(kind)];
+                let (prediction, trace, outcome_class) =
+                    crate::fuzz::steer::evaluate_traced("WEEKNUM", &args, &ctx);
+                FuzzCase {
+                    id: format!("w{i}"),
+                    region: "test".to_owned(),
+                    round: 0,
+                    args,
+                    prediction,
+                    trace,
+                    outcome_class,
+                }
+            })
+            .collect();
+        let predictions: Vec<&str> = cases.iter().map(|c| c.prediction.as_str()).collect();
+        assert_eq!(predictions[1], "error:Num", "{predictions:?}");
+        assert_eq!(predictions[3], "error:Num", "{predictions:?}");
+        assert!(predictions.iter().all(|p| !p.starts_with("fault:")), "{predictions:?}");
+        let (sendable, _) = prepare_sendable("WEEKNUM", &cases);
+        let chunks = request_chunks("WEEKNUM", &cases, &sendable, 100);
+        let indices: Vec<Vec<usize>> = chunks.into_iter().map(|(indices, _)| indices).collect();
+        assert_eq!(indices, vec![vec![0, 2, 4, 5], vec![1, 3]]);
+        let chunks = request_chunks("WEEKNUM", &cases, &sendable, 3);
+        assert_eq!(chunks.len(), 3);
+        let other = request_chunks("ABS", &cases, &sendable, 100);
+        assert_eq!(other.len(), 1);
+    }
 
     #[test]
     fn live_fuzz_freezes_active_separators_and_rejects_another_workers_answer() {

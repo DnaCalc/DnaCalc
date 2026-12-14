@@ -288,6 +288,13 @@ impl Shell {
     /// Sizes the window chain to `width` by `height` client pixels and shows it without taking
     /// the focus.
     pub fn show(&self, width: i32, height: i32) {
+        self.size(width, height);
+        unsafe { ShowWindow(self.root, SW_SHOWNOACTIVATE) };
+    }
+
+    /// Sizes the window chain to `width` by `height` client pixels and leaves it hidden: a page
+    /// can load in it before anyone shows it ([`show_window`]), as a COM-started program's does.
+    pub fn size(&self, width: i32, height: i32) {
         unsafe {
             let mut frame = RECT {
                 left: 0,
@@ -305,7 +312,6 @@ impl Shell {
                 frame.bottom - frame.top,
                 SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
             );
-            ShowWindow(self.root, SW_SHOWNOACTIVATE);
         }
     }
 
@@ -337,6 +343,21 @@ impl Shell {
 /// cannot hold the shell.
 pub fn set_window_title(hwnd: usize, title: &str) {
     unsafe { SetWindowTextW(hwnd as HWND, wide(title).as_ptr()) };
+}
+
+/// Whether the window `hwnd` (a handle as [`Shell::hwnd`] gives it) shows.
+pub fn window_visible(hwnd: usize) -> bool {
+    unsafe { IsWindowVisible(hwnd as HWND) != 0 }
+}
+
+/// Shows (and brings forward) or hides the window `hwnd`, from a closure that cannot hold the shell.
+pub fn show_window(hwnd: usize, visible: bool) {
+    unsafe {
+        ShowWindow(hwnd as HWND, if visible { SW_SHOW } else { SW_HIDE });
+        if visible {
+            SetForegroundWindow(hwnd as HWND);
+        }
+    }
 }
 
 /// The place of the window `hwnd`, when it has one.
@@ -446,5 +467,21 @@ mod tests {
         });
         assert_ne!(unsafe { IsWindowVisible(workbook) }, 0);
         assert_eq!(shell.client_size(), client_size(root));
+    }
+
+    /// Native-only: a COM-started program sizes its window chain hidden, and shows it when a
+    /// client sets `Application.Visible` (dc-4ov5z).
+    #[test]
+    fn a_sized_hidden_shell_shows_when_asked() {
+        let shell = Shell::new("Desktop shell hidden test").unwrap();
+        shell.size(800, 600);
+        assert!(!window_visible(shell.hwnd()));
+        let (width, height) = shell.client_size().unwrap();
+        assert!(width > 600 && height > 400, "{width}x{height}");
+        show_window(shell.hwnd(), true);
+        assert!(window_visible(shell.hwnd()));
+        assert_ne!(unsafe { IsWindowVisible(shell.workbook_hwnd()) }, 0);
+        show_window(shell.hwnd(), false);
+        assert!(!window_visible(shell.hwnd()));
     }
 }

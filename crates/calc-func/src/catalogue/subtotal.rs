@@ -161,12 +161,17 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
     }
     let numbers = numbers_of(values)?;
     let result = match number {
+        // The sum and the mean adjust the final addition as SUM and AVERAGE do (dc-mr3nf, Excel
+        // 16.0.20625.20174: SUBTOTAL 1 and 109 and AGGREGATE 1 and 9 over cells whose sum
+        // cancels are 0, 8 of 8 confirmed), and a subnormal mean is +0 as AVERAGE's is.
         1 => {
-            let mut total = 0.0;
+            let (mut total, mut last_left) = (0.0, 0.0);
             for n in &numbers {
+                last_left = total;
                 total = site.add(total, *n)?;
             }
-            site.divide(total, numbers.len() as f64)?
+            let mean = site.divide(crate::adjust_final_sum(last_left, total), numbers.len() as f64)?;
+            if mean.is_subnormal() { 0.0 } else { mean }
         }
         4 => numbers
             .iter()
@@ -200,11 +205,12 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
         7 => stdev_from_values(&numbers, VarianceDivisor::Sample).map_err(Exit::Error)?,
         8 => stdev_from_values(&numbers, VarianceDivisor::Population).map_err(Exit::Error)?,
         9 => {
-            let mut total = 0.0;
+            let (mut total, mut last_left) = (0.0, 0.0);
             for n in &numbers {
+                last_left = total;
                 total = site.add(total, *n)?;
             }
-            total
+            crate::adjust_final_sum(last_left, total)
         }
         10 => variance_from_values(&numbers, VarianceDivisor::Sample).map_err(Exit::Error)?,
         11 => variance_from_values(&numbers, VarianceDivisor::Population).map_err(Exit::Error)?,

@@ -2847,8 +2847,11 @@ mod tests {
             refusal("=1+").rejection(),
             Some(Rejection::Grammar(GrammarRule::Syntax))
         );
+        // A sheet the workbook does not hold is #REF!, as Excel reads it (dc-s2nf4); a span with
+        // one is still refused.
+        assert!(compiled("=Nope!A1").is_ok());
         assert!(matches!(
-            refusal("=Nope!A1"),
+            refusal("='S 1:S 2'!A1"),
             CompileError::Reference {
                 error: BindError::UnknownSheet { .. },
                 ..

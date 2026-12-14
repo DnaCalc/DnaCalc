@@ -1265,14 +1265,9 @@ fn dc_1nbp_23__dotted_names_bind_as_excel_and_name_cycles_are_name_errors() {
             }
         }
     }
-    // A LAMBDA value as an operand (`H` = LAMBDA(x,x+H): `=H(1)` is 1 plus a LAMBDA) or as the
-    // argument of an IS function is dc-effu3's: Excel #VALUE!, FALSE and #N/A; DNA Calc #CALC!
-    // and two refusals. Every other answer matches.
-    let owned = ["=ISERROR(G(1))", "=ERROR.TYPE(G(1))", "=H(1)"];
-    let (known, other): (Vec<_>, Vec<_>) = differ
-        .iter()
-        .partition(|line| owned.iter().any(|formula| line.starts_with(&format!("{formula} at"))));
-    assert!(other.is_empty(), "{} of {compared} differ:\n{}", other.len(), differ.join("\n"));
-    assert_eq!(known.len(), owned.len(), "{differ:?}");
+    // A LAMBDA value as an operand (`H` = LAMBDA(x,x+H): `=H(1)` is 1 plus a LAMBDA) is #VALUE!,
+    // and as the argument of an IS function a value of type 128 (dc-effu3: `=ISERROR(G(1))` is
+    // FALSE and `=ERROR.TYPE(G(1))` #N/A). Every answer matches.
+    assert!(differ.is_empty(), "{} of {compared} differ:\n{}", differ.len(), differ.join("\n"));
     assert_eq!(compared, 51);
 }

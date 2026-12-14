@@ -147,3 +147,68 @@ pub(crate) fn message_box(controller: Controller) -> impl IntoView {
         </dialog>
     }
 }
+
+pub(crate) fn input_box(controller: Controller) -> impl IntoView {
+    let dialog = NodeRef::<leptos::html::Dialog>::new();
+    let field = NodeRef::<leptos::html::Input>::new();
+    Effect::new(move |_| {
+        let pending = controller.inputbox.with(Option::is_some);
+        if let Some(dialog) = dialog.get() {
+            if pending {
+                if let Some(field) = field.get() {
+                    if !dialog.open() {
+                        let _ = dialog.show_modal();
+                    }
+                    field.select();
+                }
+            } else if dialog.open() {
+                dialog.close();
+            }
+        }
+    });
+    let answer = move |id, text| {
+        if !controller.inputbox.with_untracked(|current| {
+            current.as_ref().is_some_and(|prompt| prompt.id == id)
+        }) {
+            return;
+        }
+        controller.inputbox.set(None);
+        controller.ask_result(Request::AnswerVbaInputBox { id, text }, move |reply| {
+            match reply {
+                Ok(Reply::VbaInputBoxAnswered) => {}
+                Err(reason) => controller.say(reason, true),
+                _ => controller.say("The workbook did not receive the input box answer", true),
+            }
+        });
+    };
+    view! {
+        <dialog class="dc-replace" node_ref=dialog data-dnacalc="vba-inputbox" aria-label="VBA input"
+            on:cancel=move |event: leptos::ev::Event| {
+                event.prevent_default();
+                if let Some(prompt) = controller.inputbox.get_untracked() {
+                    answer(prompt.id, None);
+                }
+            }>
+            {move || controller.inputbox.get().map(|message| {
+                let id = message.id;
+                view! {
+                    <form on:submit=move |event: leptos::ev::SubmitEvent| {
+                        event.prevent_default();
+                        if let Some(field) = field.get_untracked() {
+                            answer(id, Some(field.value()));
+                        }
+                    }>
+                        <label>
+                            <span>{message.prompt}</span>
+                            <input type="text" node_ref=field prop:value=message.default_text maxlength="255" autofocus/>
+                        </label>
+                        <div class="dc-dialog-actions">
+                            <button type="submit">"OK"</button>
+                            <button type="button" on:click=move |_| answer(id, None)>"Cancel"</button>
+                        </div>
+                    </form>
+                }
+            })}
+        </dialog>
+    }
+}

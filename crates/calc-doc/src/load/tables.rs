@@ -188,9 +188,9 @@ pub(crate) fn read_tables(
     Ok(tables)
 }
 
-/// Row sorting leaves table definitions in place. Admit only complete, ordinary source
-/// records, without per-row extensions, calculated columns or recorded sort criteria.
-pub(super) fn sorting_supported(
+/// Admit complete table records for row sorting and for an edit that shifts a table's cells.
+/// Extensions, calculated columns and recorded sort criteria need separate handling.
+pub(super) fn position_metadata_supported(
     package: &Package,
     sheet_part: &str,
     sheet: SheetId,
@@ -245,6 +245,7 @@ pub(super) fn sorting_supported(
                 "headerRowCount",
                 "totalsRowCount",
                 "totalsRowShown",
+                "headerRowDxfId",
             ],
         ) || root
             .attribute("id")

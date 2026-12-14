@@ -20,6 +20,7 @@ mod proposals;
 mod sheet_rename;
 mod sheet_tab_menu;
 mod studio;
+mod system_clipboard;
 mod view_requests;
 use proposals::Proposals;
 use studio::Studio;
@@ -985,6 +986,49 @@ pub fn workbook(
         Live::Ready(answer) => Some(format!("{}%", answer.body.zoom)),
         _ => None,
     };
+    let workbook_key = move |event: leptos::ev::KeyboardEvent| {
+        if sheet_tab_menu.escape(&event) {
+            return;
+        }
+        let focus = focus_of(&event);
+        let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
+        let component = keyboard_component(&event);
+        let input = key_input(&event);
+        let editor = if focus == Focus::Editor { EditorField::at(&event) } else { None };
+        let handled = if let Some((field, selection)) = editor.and_then(|field| {
+            let selection = field.selection()?;
+            Some((field, selection))
+        }) {
+            session.key_from_editor(&input, component.as_deref(), selection, move |replacement| {
+                let field = field.clone();
+                request_animation_frame(move || field.set_selection(replacement));
+            })
+        } else {
+            session.key_in_component(&input, focus, component.as_deref())
+        };
+        if handled {
+            event.prevent_default();
+            if let Some(path) = path {
+                tip_path_changed(session, chrome.tips, stage_node, path);
+            }
+        } else {
+            system_clipboard::after_key(session);
+        }
+    };
+    system_clipboard::install(session);
+    // A key whose field has just left the page (the cell editor a frame redrew, or the one a
+    // committed draft closed, before the stage takes the keys back) reaches only the document
+    // body. It is the worksheet's key, as in Excel's window, where nothing typed is lost
+    // (Windows, 2026-12-11: typing at 30-80 ms a key lost a digit after each Enter).
+    let stray_keys = window_event_listener(leptos::ev::keydown, move |event| {
+        let on_body = event.target()
+            .and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+            .is_none_or(|element| matches!(element.tag_name().as_str(), "BODY" | "HTML"));
+        if on_body && !event.default_prevented() && frame.get_untracked().is_some_and(|frame| frame.is_connected()) {
+            workbook_key(event);
+        }
+    });
+    on_cleanup(move || stray_keys.remove());
     let switcher = specs.iter().map(|spec| {
         let id = spec.id.clone();
         let command = Invocation::of(CommandId::from(format!("view.{}", id.0).as_str()));
@@ -1007,33 +1051,7 @@ pub fn workbook(
                 }
             }
             on:pointerdown=move |event: leptos::ev::PointerEvent| sheet_tab_menu.outside(&event)
-            on:keydown=move |event: leptos::ev::KeyboardEvent| {
-            if sheet_tab_menu.escape(&event) {
-                return;
-            }
-            let focus = focus_of(&event);
-            let path = (focus == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
-            let component = keyboard_component(&event);
-            let input = key_input(&event);
-            let editor = if focus == Focus::Editor { EditorField::at(&event) } else { None };
-            let handled = if let Some((field, selection)) = editor.and_then(|field| {
-                let selection = field.selection()?;
-                Some((field, selection))
-            }) {
-                session.key_from_editor(&input, component.as_deref(), selection, move |replacement| {
-                    let field = field.clone();
-                    request_animation_frame(move || field.set_selection(replacement));
-                })
-            } else {
-                session.key_in_component(&input, focus, component.as_deref())
-            };
-            if handled {
-                event.prevent_default();
-                if let Some(path) = path {
-                    tip_path_changed(session, chrome.tips, stage_node, path);
-                }
-            }
-        } on:keyup=move |event: leptos::ev::KeyboardEvent| {
+            on:keydown=workbook_key on:keyup=move |event: leptos::ev::KeyboardEvent| {
             let path = (focus_of(&event) == Focus::KeyTip).then(|| session.key_tip_path()).flatten();
             session.key_released(&key_input(&event));
             if let Some(path) = path {

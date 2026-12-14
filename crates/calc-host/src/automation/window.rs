@@ -60,6 +60,7 @@ impl WorkbookAutomation {
         on("Window", "ActiveSheet", Get, Self::window_active_sheet);
         on("Window", "ActiveCell", Get, Self::window_active_cell);
         on("Window", "Selection", Get, Self::window_selection);
+        on("Window", "VisibleRange", Get, Self::window_visible_range);
         on("Window", "SelectedSheets", Get, Self::window_selected_sheets);
         on("Window", "Caption", Get, Self::window_book_member);
         on("Window", "Caption", Put, Self::window_put_caption);
@@ -75,7 +76,7 @@ impl WorkbookAutomation {
             "Window",
             "Activate",
             InvokeKind::Method,
-            Self::window_book_member,
+            Self::window_activate,
         );
         on("Window", "Index", Get, Self::window_index);
         on("Window", "Zoom", Get, Self::window_get);
@@ -158,10 +159,10 @@ impl WorkbookAutomation {
         })
     }
 
-    /// Every window of every open workbook: workbook order, then opening order.
+    /// Application.Windows lists its active window first.
     fn all_windows(&self) -> Result<Vec<(WindowId, String)>, AutoError> {
         let runtime = self.runtime();
-        Ok(self
+        let mut windows: Vec<_> = self
             .open_books()?
             .into_iter()
             .flat_map(|book| {
@@ -172,7 +173,11 @@ impl WorkbookAutomation {
                     .map(move |number| (WindowId { workbook: book.id, number }, book.full_name.clone()))
                     .collect::<Vec<_>>()
             })
-            .collect())
+            .collect();
+        windows.sort_by_key(|(id, _)| {
+            !runtime.workbook_is_active(id.workbook) || runtime.windows.active(id.workbook) != id.number
+        });
+        Ok(windows)
     }
 
     /// The window a `Window` object names, when it is still open.
@@ -193,17 +198,26 @@ impl WorkbookAutomation {
 
     fn book_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
-        self.with_target(target, |_, meta| {
-            let number = self.runtime().windows.open(meta.workbook);
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let number = self.runtime().open_window_in(meta.workbook, session);
             Ok(Self::window_object(WindowId { workbook: meta.workbook, number }))
         })
     }
     fn window_new_window(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let window = self.live_window(target)?;
+        self.book_new_window(&object("Workbook", ObjectKey::Workbook(window.workbook)), call)
+    }
+
+    fn window_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
-        self.with_target(target, |_, _| {
-            let number = self.runtime().windows.open(window.workbook);
-            Ok(Self::window_object(WindowId { workbook: window.workbook, number }))
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            self.runtime().activate_window_in(window, session);
+            Ok(AutoValue::Empty)
         })
     }
     /// `Window.Close`: closes one of a workbook's windows. Closing its last window closes the workbook (not modelled here).
@@ -220,8 +234,7 @@ impl WorkbookAutomation {
         })
     }
 
-    /// `Application.Windows` indexes open workbooks (one window each) by 1-based index or caption/name;
-    /// `Workbook.Windows` holds its one window. Any other index or unknown name is 1004.
+    /// Index the application's or workbook's windows by active-first position or by caption.
     fn windows_item(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() != 1 {
             return Err(geometry::bad_count());
@@ -247,7 +260,10 @@ impl WorkbookAutomation {
             });
         }
         self.with_target(target, |_, meta| {
-            let numbers = self.runtime().windows.numbers(meta.workbook);
+            let runtime = self.runtime();
+            let mut numbers = runtime.windows.numbers(meta.workbook);
+            let active = runtime.windows.active(meta.workbook);
+            numbers.sort_by_key(|number| *number != active);
             let found = match call.arg(0) {
                 AutoValue::Text(name) => {
                     let wanted = name.to_string_lossy();
@@ -299,7 +315,33 @@ impl WorkbookAutomation {
     fn window_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.own_selection(target, call)
     }
-    /// Caption (the workbook's name), Type (xlWorkbook), WindowNumber (the one window), Visible and Activate.
+
+    fn window_visible_range(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        let (window, sheet) = self.window_sheet(target)?;
+        let unavailable = || {
+            AutoError::not_modelled("Window.VisibleRange without a displayed worksheet viewport", REMAINDER)
+        };
+        let area = self.runtime().windows
+            .get(window)
+            .and_then(|record| record.visible_range)
+            .filter(|area| area.sheet() == sheet)
+            .ok_or_else(unavailable)?;
+        self.with_target(target, |access, _| {
+            let Access::Session(session, _) = access else {
+                return Err(unavailable());
+            };
+            let cell = self.window_view_cell(window, session);
+            let view = session.host().sheet_view_with(sheet, &cell).ok_or_else(unavailable)?;
+            if view.frozen.is_some() || view.split.is_some() {
+                return Err(AutoError::not_modelled("Window.VisibleRange with split or frozen panes", REMAINDER));
+            }
+            let reference = ReferenceLike::from_areas(vec![area]).map_err(|_| refused())?;
+            self.acquire(access, &reference, RangeAxis::Cells)
+        })
+    }
+
+    /// Caption, Type (xlWorkbook), WindowNumber and Visible.
     fn window_book_member(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
@@ -310,11 +352,8 @@ impl WorkbookAutomation {
             }),
             "Type" => self.with_target(target, |_, _| Ok(AutoValue::I4(1))),
             "WindowNumber" => self.with_target(target, |_, _| Ok(AutoValue::I4(window.number as i32))),
-            "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(true))),
-            _ => {
-                self.runtime().windows.set_active(window);
-                self.workbook_activate(&object("Workbook", ObjectKey::Workbook(workbook)), call)
-            }
+            "Visible" => self.with_target(target, |_, _| Ok(AutoValue::Bool(!self.runtime().is_addin(workbook)))),
+            _ => unreachable!("registered window member"),
         }
     }
     /// `Window.Caption = value`: text, numbers, booleans and Empty coerce to text (ww21: 12 -> "12", "" and Empty

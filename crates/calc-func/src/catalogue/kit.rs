@@ -475,6 +475,19 @@ pub(super) fn validate_paired_singletons(
     Ok(())
 }
 
+/// An error read from a cell of a pair's data as the paired statistics and the SUMX..2 family
+/// answer it: #NULL! becomes #NUM!, any other error stays (dc-17g7o, Excel 16.0.20625,
+/// Touchstone 2026-12-12: INTERCEPT, SLOPE, RSQ, PEARSON, CORREL, COVAR, COVARIANCE.P/S, STEYX,
+/// FORECAST.LINEAR and SUMXMY2 over a #NULL! cell or array element are #NUM!, the first error in
+/// reading order deciding; #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM! and #N/A stay; a #NULL! given
+/// directly stays #NULL!, and SUMPRODUCT keeps it).
+pub(super) fn paired_cell_error(exit: Exit) -> Exit {
+    match exit {
+        Exit::Error(WorksheetErrorCode::Null) => Exit::Error(WorksheetErrorCode::Num),
+        other => other,
+    }
+}
+
 /// How a paired collector admits a direct scalar rather than an array/reference cell.
 #[derive(Clone, Copy)]
 pub(super) enum PairScalars {
