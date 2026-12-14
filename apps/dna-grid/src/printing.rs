@@ -5,7 +5,8 @@ use calc_skin::print::{
     HeaderContext, HeaderRun, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
-    Coverage, HorizontalAlignment as H, ModelChange, PageOrientation, PageScaling, PageSettings, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    Coverage, HorizontalAlignment as H, ModelChange, PageOrder, PageOrientation, PageScaling, PageSettings,
+    RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::PAPERS;
@@ -188,6 +189,25 @@ pub fn set_paper(session: Session, id: &str) -> Result<(), String> {
     };
     let patch = PageSettings { paper_size: Some(paper), ..Default::default() };
     change_setup(session, label, patch, |settings| current_paper(settings) == code)
+}
+
+const PAGE_ORDERS: [(&str, &str, PageOrder); 2] = [
+    ("down", "Down, then over", PageOrder::DownThenOver),
+    ("over", "Over, then down", PageOrder::OverThenDown),
+];
+
+fn current_page_order(settings: &calc_skin::print::PageSettings) -> &'static str {
+    if settings.get("pageSetup", "pageOrder") == Some("overThenDown") { "over" } else { "down" }
+}
+
+/// Repaginate through Page Setup so printed numbers, headers and jump targets
+/// all follow the worksheet's page order.
+pub fn set_page_order(session: Session, id: &str) -> Result<(), String> {
+    let Some(&(_, label, order)) = PAGE_ORDERS.iter().find(|&&(key, _, _)| key == id) else {
+        return Err("Choose a page order.".into());
+    };
+    let patch = PageSettings { page_order: Some(order), ..Default::default() };
+    change_setup(session, label, patch, |settings| current_page_order(settings) == id)
 }
 
 pub fn set_gridlines(session: Session, enabled: bool) -> Result<(), String> {
@@ -741,6 +761,9 @@ pub fn mount(session: Session) -> impl IntoView {
                     {setup_choice(session, "print-scaling", "Change sheet scaling",
                         preset.map(String::from), "Custom Scaling",
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
+                    {setup_choice(session, "print-order", "Page order",
+                        Some(current_page_order(&doc.settings).into()), "",
+                        PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
                     {setup_checkbox(session, "print-gridlines", "Print gridlines",
                         doc.settings.print_gridlines(), set_gridlines)}
                     {setup_checkbox(session, "print-headings", "Print row and column headings",

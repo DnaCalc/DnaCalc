@@ -2716,3 +2716,142 @@ fn page_setup_preview_centers_each_scaled_page_between_its_margins() {
     page.settle();
     check(true, true);
 }
+
+/// Native-only: uses the Classic dialog, workbook history and XLSX.
+#[test]
+fn classic_merge_format_cells_outlines_a_new_merge_beside_an_existing_one() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    enter(&page, 3, 3, "Discard");
+    enter(&page, 2, 4, "East");
+    let east = select(&page, (2, 4), (3, 5));
+    key_tip(&page, &["h", "m", "m"]);
+    let west = select(&page, (2, 2), (3, 3));
+    let check = |merged| {
+        let line = if merged { BorderLine::Double } else { BorderLine::None };
+        let stroke = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        let borders = format_of(&page, west).common.borders;
+        assert_eq!([borders.top, borders.right, borders.bottom, borders.left], [stroke; 4]);
+        assert_eq!(format_of(&page, east).common.borders.left, stroke);
+        assert_eq!(geometry(&page).merges, if merged { vec![west, east] } else { vec![east] });
+        assert_eq!(page.shown(west.0), "42");
+        assert_eq!(page.shown(east.0), "East");
+        if !merged {
+            assert_eq!(page.shown(west.1), "Discard");
+        }
+    };
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "alignment");
+    set(&page, "align.merge", Value::Flag(Some(true)));
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("double".into())));
+    dialog::press(session, "border.preset-outline");
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(dialog::open(session), Some("merge-warning"));
+    check(false);
+    dialog::accept(session).unwrap();
+    page.settle();
+    check(true);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(false);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(true);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Neighbours.xlsx".into(), bytes);
+    page.settle();
+    check(true);
+}
+
+/// Native-only: uses Classic preview, Page Setup, workbook history and XLSX.
+#[test]
+fn page_setup_preview_changes_order_without_moving_breaks_or_renumbering() {
+    use dna_grid::printing::{cancel, set_page_order};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for (field, value) in [
+        ("sheet.area", "A1:D6"), ("breaks.rows", "4"), ("breaks.columns", "3"), ("page.first", "8"),
+    ] {
+        set(&page, field, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let check = |across| {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let plan = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan;
+        let area = |r, c| Area(page.at(r, c), page.at(r + 2, c + 1));
+        let mut expected = [area(1, 1), area(4, 1), area(1, 3), area(4, 3)];
+        if across {
+            expected.swap(1, 2);
+        }
+        assert_eq!(plan.page_count(), 4);
+        for (i, body) in expected.into_iter().enumerate() {
+            assert_eq!(plan.pages[i].body, body);
+            assert_eq!(plan.page_number(i), 8 + i as u32);
+        }
+    };
+    check(false);
+    assert!(set_page_order(session, "over").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    assert!(set_page_order(session, "other").is_err());
+    set_page_order(session, "down").unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_page_order(session, "over").unwrap();
+    page.settle();
+    check(true);
+    assert!(cancel(session));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.choice("sheet.order"), Some("over"));
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(false);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(true);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Order.xlsx".into(), bytes);
+    page.settle();
+    check(true);
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    set_page_order(session, "down").unwrap();
+    page.settle();
+    check(false);
+}
+
+/// Native-only: uses Classic Merge Across and Format Cells.
+#[test]
+fn classic_merge_format_cells_checks_the_new_side_after_absorbing_shorter_merges() {
+    let page = Page::open();
+    let session = page.session;
+    for column in [2, 4] {
+        select(&page, (2, column), (3, column + 1));
+        key_tip(&page, &["h", "m", "a"]);
+    }
+    let before = geometry(&page).merges;
+    assert_eq!(before.len(), 4);
+    let west = select(&page, (2, 2), (3, 3));
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "alignment");
+    set(&page, "align.merge", Value::Flag(Some(true)));
+    dialog::show(session, "border");
+    dialog::press(session, "border.preset-outline");
+    dialog::accept(session).unwrap();
+    page.settle();
+    // Joining the two west rows would leave one long edge facing two short ones.
+    assert_eq!(session.stamp().unwrap().model, revision);
+    assert_eq!(geometry(&page).merges, before);
+    assert_eq!(format_of(&page, west).common.borders.right, Some(EdgeStroke::NONE));
+}

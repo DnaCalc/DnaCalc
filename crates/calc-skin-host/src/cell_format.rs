@@ -145,6 +145,7 @@ pub(crate) fn check_border_merges(
     host: &HostState,
     selected: GridArea,
     affected: &[GridArea],
+    merging: bool,
     allows: impl Fn(GridArea) -> bool,
 ) -> Result<(), Refusal> {
     let merges = host.merged_areas(selected.sheet());
@@ -163,10 +164,18 @@ pub(crate) fn check_border_merges(
         ]
     };
     let mut perimeter = BTreeSet::new();
-    for area in merges.iter().copied().filter(|area| inside(*area)) {
-        for (edge, outer) in sides(area).into_iter().zip(sides(selected)) {
-            if edge.0 == outer.0 {
-                perimeter.insert(edge);
+    if merging {
+        // Format Cells can create the facing merge in this same edit.
+        // Its outline replaces any shorter sides it absorbs.
+        if selected.cell_count() > 1 && allows(selected) {
+            perimeter.extend(sides(selected));
+        }
+    } else {
+        for area in merges.iter().copied().filter(|area| inside(*area)) {
+            for (edge, outer) in sides(area).into_iter().zip(sides(selected)) {
+                if edge.0 == outer.0 {
+                    perimeter.insert(edge);
+                }
             }
         }
     }
@@ -293,7 +302,7 @@ pub(crate) fn prepare(
             // split a merge. Only a new stroke must follow merge boundaries,
             // unless this edit removes the merge too.
             let draws = |edge: Option<EdgeStroke>| edge.is_some_and(|stroke| stroke.line != BorderLine::None);
-            check_border_merges(host, *area, &affected, |merge| {
+            check_border_merges(host, *area, &affected, format.merge == Some(true), |merge| {
                 format.merge == Some(false)
                     || ((!draws(format.borders.inside_horizontal) || merge.row_count() == 1)
                         && (!draws(format.borders.inside_vertical) || merge.column_count() == 1)

@@ -2567,6 +2567,7 @@ pub(crate) fn prepare_sort_rows_moving(
     // The permutation below visits each row of a vertical merge, including
     // covered rows that might themselves be the outline summary.
     let mut outlined = BTreeSet::new();
+    let mut boundary_summary = false;
     for group in host
         .model()
         .definitions()
@@ -2581,10 +2582,17 @@ pub(crate) fn prepare_sort_rows_moving(
             continue;
         }
         // The sort cannot move rows outside the data or hidden rows
-        // inside it. A collapsed group's visible summary is safe only
-        // when it lies outside the sort.
+        // inside it.
         let hidden = fixed_rows.range(from..=to).count();
         if hidden == (to - from + 1) as usize {
+            continue;
+        }
+        // If only the summary meets the sort, none of its detail can
+        // move, expanded or collapsed. Check the summary itself against
+        // the permutation, including when it is a covered merge row.
+        if from == group.summary && to == group.summary {
+            boundary_summary = true;
+            outlined.insert(group.summary);
             continue;
         }
         if from != start || to != end {
@@ -2594,6 +2602,17 @@ pub(crate) fn prepare_sort_rows_moving(
             return Err(unavailable("partly hidden or collapsed outline groups"));
         }
         outlined.extend(start..=end);
+    }
+    // Keep the partial-group refusal unless there are at least two visible
+    // records to sort outside the outline. Count a vertical merge just once,
+    // and exclude the entire tile if any of its rows belongs to the group.
+    if boundary_summary {
+        let mut records = (first..=data.last().row()).step_by(block_height as usize).filter(|&row| {
+            !fixed_rows.contains(&row) && outlined.range(row..row + block_height).next().is_none()
+        });
+        if records.nth(1).is_none() {
+            return Err(unavailable("partial outline groups"));
+        }
     }
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
     // Check both authored and live bounds: the two may differ after recalc.
