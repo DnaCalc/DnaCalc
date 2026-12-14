@@ -2381,6 +2381,50 @@ fn depreciation() {
     );
 }
 
+/// Excel 16.0.20625.20206, dc-y4ahp. These differences lie just past a
+/// binary64 midpoint. The x87 rounds to the midpoint, then the store rounds
+/// to even. Both long intervals switch to straight-line depreciation at once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_stores_the_available_amount_and_interval_before_scaling() {
+    let salvage = f64::from_bits(0x3c90_0080_0000_0000);
+    let life = f64::from_bits(0x7e70_0000_0000_0000);
+    exact(
+        call("VDB", vec![n(1.0), n(salvage), n(life), n(0.0), n(1e300), n(0.25)]),
+        f64::from_bits(0x3fb7_e43c_8800_759c),
+    );
+    let start = f64::from_bits(0x7b10_0040_0000_0000);
+    exact(call("VDB", vec![n(life), n(0.0), n(life), n(start), n(life), n(0.25)]), life);
+    exact(call("VDB", vec![n(4.0), n(salvage), n(2.0), n(1.0), n(2.0), n(1.5)]), 1.0);
+    exact(call("VDB", vec![n(salvage), n(1.0), n(4.0), n(0.0), n(1.0), n(6.0)]), -1.0);
+}
+
+/// The same rounding applies to the fractional life and the absolute cursor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_stores_the_period_cursor_and_remaining_life() {
+    let start = f64::from_bits(0x3ca0_0080_0000_0000);
+    exact(
+        call("VDB", vec![n(1.0), n(0.0), n(1.5), n(start), n(0.5), n(1.0)]),
+        f64::from_bits(0x3fd5_5555_5555_5554),
+    );
+    exact(
+        call("VDB", vec![n(1.0), n(0.0), n(10.0), n(start), n(1.125), n(2.0)]),
+        f64::from_bits(0x3fcc_28f5_c28f_5c2a),
+    );
+}
+
+/// No-switch VDB shares DDB's salvage clipping and stores the unused tail
+/// before subtracting it from one (Excel 16.0.20625.20206).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_no_switch_stores_the_clip_and_unused_tail() {
+    let tiny = f64::from_bits(0x3c90_0080_0000_0000);
+    exact(call("DDB", vec![n(1.0), n(tiny), n(4.0), n(1.0), n(6.0)]), 1.0);
+    exact(call("VDB", vec![n(1.0), n(tiny), n(4.0), n(0.0), n(1.0), n(6.0), b(true)]), 1.0);
+    exact(call("VDB", vec![n(1.0), n(0.0), n(4.0), n(0.0), n(tiny), n(2.0), b(true)]), 0.0);
+}
+
 /// Excel 20625 stores each requested-period VDB book update with the same x87
 /// subtraction used to advance to the start of the interval.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
