@@ -547,8 +547,14 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
     });
 }
 
-fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
-    let active = session.active().ok_or("No cell is selected.")?;
+// A delayed navigation reply must still belong to this added range.
+fn add_selection_query<Q: query::Query>(
+    session: Session,
+    active: Key,
+    extend: bool,
+    request: Q,
+    destination: impl FnOnce(Result<Q::Answer, Refusal>) -> Result<Key, Refusal> + 'static,
+) -> Result<(), String> {
     let geometry = match session.worksheet_geometry() {
         Live::Ready(answer) => answer.body,
         Live::Refused(reason) => {
@@ -557,36 +563,69 @@ fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: 
         }
         _ => return Err("The worksheet is still loading.".into()),
     };
+    let stamp = session.stamp().ok_or("The worksheet is still loading.")?;
+    let view = session.view();
+    let selection = session.selection();
+    session.ask_once(request, move |answer| {
+        if !session.adding_selection() || session.view() != view || session.mode() != InputMode::Ready
+            || session.stamp() != Some(stamp) || session.selection() != selection
+        {
+            return;
+        }
+        let result = match answer {
+            Ok(found) if found.stamp == stamp && found.coverage == calc_skin::Coverage::Complete => Ok(found.body),
+            Ok(_) => return,
+            Err(reason) => Err(reason),
+        };
+        let to = match destination(result) {
+            Ok(to) => to,
+            Err(reason) => return session.refuse(reason),
+        };
+        move_added_range(session, active, |range| {
+            range.cursor = to;
+            if !extend {
+                range.anchor = merge_at(&geometry.merges, to).map_or(to, |area| area.0);
+            }
+        });
+    });
+    Ok(())
+}
+
+fn add_selection_edge(session: Session, active: Key, direction: Direction, extend: bool) -> Result<(), String> {
+    // Match single-area navigation. Shift starts at the free corner of
+    // the expanded rectangle. Ctrl+Arrow alone starts at the active cell.
+    let at = if extend {
+        let cursor = session.local::<AddSelection>().0.with_untracked(|pending| {
+            pending.as_ref().filter(|range| range.anchor == active).map_or(active, |range| range.cursor)
+        });
+        selection_rectangle(session, active, cursor).opposite(active)
+    } else {
+        active
+    };
+    add_selection_query(session, active, extend, query::DataEdgeFrom { at, direction }, std::convert::identity)
+}
+
+fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
+    let active = session.active().ok_or("No cell is selected.")?;
     if destination == SheetBoundary::UsedEnd {
-        let stamp = session.stamp().ok_or("The worksheet is still loading.")?;
-        let view = session.view();
-        let selection = session.selection();
         let request = query::SpecialCellsOf {
             areas: vec![Area(active, active)], active, kind: calc_skin::SpecialCells::LastCell,
         };
-        session.ask_once(request, move |answer| {
-            if !session.adding_selection() || session.view() != view || session.mode() != InputMode::Ready
-                || session.stamp() != Some(stamp) || session.selection() != selection
-            {
-                return;
-            }
-            let last = match answer {
-                Ok(found) if found.stamp == stamp && found.coverage == calc_skin::Coverage::Complete => found.body.active,
-                Ok(_) => return,
-                // On an empty sheet Go To Special finds nothing. Ctrl+End
-                // still has a destination, the same A1 as sheet_boundary.
-                Err(Refusal::Excel { reason }) if reason == "No cells were found." => Key(active.0, active.1, 1, 1),
-                Err(reason) => return session.refuse(reason),
-            };
-            move_added_range(session, active, |range| {
-                range.cursor = last;
-                if !extend {
-                    range.anchor = merge_at(&geometry.merges, last).map_or(last, |area| area.0);
-                }
-            });
+        return add_selection_query(session, active, extend, request, move |result| match result {
+            Ok(found) => Ok(found.active),
+            // Go To Special finds nothing on an empty sheet. Ctrl+End still targets A1.
+            Err(Refusal::Excel { reason }) if reason == "No cells were found." => Ok(Key(active.0, active.1, 1, 1)),
+            Err(reason) => Err(reason),
         });
-        return Ok(());
     }
+    let geometry = match session.worksheet_geometry() {
+        Live::Ready(answer) => answer.body,
+        Live::Refused(reason) => {
+            session.refuse(reason);
+            return Ok(());
+        }
+        _ => return Err("The worksheet is still loading.".into()),
+    };
     move_added_range(session, active, |range| {
         // Keep the free corner's row when extending, just as Shift+Arrow
         // does. Home alone starts a new rectangle on the cursor's row.
@@ -901,7 +940,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let to_edge = session.consume_end_mode() || data_edge;
             if session.adding_selection() {
                 if to_edge {
-                    refuse_selection(session, "Data-edge navigation in Add to Selection mode");
+                    return add_selection_edge(session, anchor, direction, extend);
                 } else {
                     axes.with_untracked(|(layout, merges)| add_selection_step(session, anchor, direction, layout, merges, extend));
                 }

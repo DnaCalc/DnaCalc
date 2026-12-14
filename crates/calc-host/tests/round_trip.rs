@@ -15208,7 +15208,17 @@ fn dc_971p_64__sort_keeps_a_single_boundary_detail_with_its_group() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_counts_whole_records_outside_a_covered_boundary_summary() {
-    use calc_host::{OutlineChange, SortKey, WorkbookCommand as W};
+    check_sort_at_outline_tile(true);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_keeps_a_whole_merged_record_at_the_outline_boundary() {
+    check_sort_at_outline_tile(false);
+}
+
+fn check_sort_at_outline_tile(summary_above: bool) {
+    use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
@@ -15217,7 +15227,8 @@ fn dc_971p_64__sort_counts_whole_records_outside_a_covered_boundary_summary() {
     }
     let tiles = vec![area("A1", "A2"), area("A3", "A4"), area("A5", "A6")];
     assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas: tiles.clone(), across: false })).accepted());
-    for change in [OutlineChange::SummaryAfter(false), OutlineChange::Group { first: 7, last: 8 }] {
+    let (first, last, summary) = if summary_above { (7, 8, 6) } else { (5, 7, 8) };
+    for change in [OutlineChange::SummaryAfter(!summary_above), OutlineChange::Group { first, last }] {
         assert!(book.dispatch(SkinIntent::Command(W::Outline {
             sheet, rows: true, revision: book.host().revision().get(), change,
         })).accepted());
@@ -15227,7 +15238,7 @@ fn dc_971p_64__sort_counts_whole_records_outside_a_covered_boundary_summary() {
         header: false, revision: book.host().revision().get(),
     }));
     let before = book.host().revision();
-    // A3:A6 has only one record outside the summary tile. Descending
+    // A3:A6 has only one record outside the outline tile. Descending
     // over all three records would move the tile containing row 6.
     for (first, descending) in [("A3", false), ("A1", true)] {
         let refusal = sort(&mut book, first, descending);
@@ -15237,10 +15248,27 @@ fn dc_971p_64__sort_counts_whole_records_outside_a_covered_boundary_summary() {
     }
     let sorted = sort(&mut book, "A1", false);
     assert!(sorted.accepted(), "{sorted:?}");
-    assert_eq!(book.host().merged_areas(sheet), tiles);
-    for (addr, key) in [("A1", 1.), ("A3", 2.), ("A5", 3.)] {
-        assert_eq!(book.host().model().cell(at(sheet, addr)), Some(&number(key)));
-    }
+    let check = |host: &calc_host::HostState, keys| {
+        let sheet = host.sheets()[0].id();
+        assert_eq!(host.merged_areas(sheet), tiles);
+        let groups = host.model().definitions().visible_axis_layouts().outline_groups(sheet, Axis::Rows);
+        assert_eq!(groups.len(), 1);
+        let group = &groups[0];
+        assert_eq!((group.first, group.last, group.summary, group.collapsed), (first, last, summary, false));
+        for (addr, key) in ["A1", "A3", "A5"].into_iter().zip(keys) {
+            assert_eq!(host.model().cell(at(sheet, addr)), Some(&number(key)));
+        }
+    };
+    check(book.host(), [1., 2., 3.]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    check(book.host(), [2., 1., 3.]);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    check(book.host(), [1., 2., 3.]);
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut reopened = open(&bytes);
+    settle(&mut reopened);
+    check(&reopened, [1., 2., 3.]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
