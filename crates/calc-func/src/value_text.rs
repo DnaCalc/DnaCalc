@@ -639,7 +639,7 @@ pub(crate) fn spaced_date(
     };
     let body = text.trim_matches(' ');
     if let Some(clock) = body.strip_prefix(':') {
-        return Some(shifted_clock(clock.trim_start_matches(' ')));
+        return Some(shifted_clock(clock.trim_start_matches(' '), text.ends_with(' '), environment));
     }
     if let Some(numeric) = body.strip_prefix(['-', '/'])
         && let Some(result) = spaced_numeric_date(numeric.trim_start_matches(' '), text.ends_with(' '), environment)
@@ -837,48 +837,104 @@ fn meridiem(part: &str) -> Option<i64> {
     }
 }
 
-/// Excel 20625 (dc-3k5n). As in a shifted date, the field after
-/// the last supplied time field holds -10000. Thus " :12" is twelve
-/// hours less 10000 minutes. Digits after a point fill the seconds
-/// field instead, so " :12.05" is twelve minutes and five seconds.
-fn shifted_clock(clock: &str) -> Result<f64, Unread> {
+fn before_clock_separator(tokens: &[Token]) -> Option<&[Token]> {
+    match tokens {
+        [head @ .., Token::Sep(' '), Token::Sep(','), Token::Sep(' ')]
+        | [head @ .., Token::Sep(','), Token::Sep(' ')]
+        | [head @ .., Token::Sep(' ' | '-' | '/')] => Some(head),
+        _ => None,
+    }
+}
+
+/// Excel 20625 (dc-3k5n). After a leading blank and colon, the
+/// number before a day and month is still part of the clock. It
+/// fills the next field, so " :3 7 4 Aug" means 4 August at 03:07.
+/// Without the date, the missing field holds -10000 instead.
+fn shifted_clock(
+    clock: &str,
+    trailing_blank: bool,
+    environment: &crate::locale::CalcEnvironment,
+) -> Result<f64, Unread> {
     let tokens = tokens(clock)?;
+    if let [prefix @ .., Token::Word(word)] = tokens.as_slice()
+        && let Some(month) = month_named(word)
+    {
+        let prefix = before_clock_separator(prefix).unwrap_or(prefix);
+        if let [time @ .., Token::Sep(' ' | '-' | '/'), Token::Number(day, 1..=2)] = prefix {
+            // A second point sets the scale of the seconds before
+            // it. Otherwise a separate number follows the clock.
+            let Some((follow, head)) = time.split_last() else { return Err(Unread::Rejected) };
+            let fields = match follow {
+                Token::Fraction(..) if matches!(head, [_, Token::Fraction(..), Token::Sep(':'), Token::Number(..)]) => head,
+                Token::Number(n, width) if time_field(*n, *width) => before_clock_separator(head).ok_or(Unread::Rejected)?,
+                _ => return Err(Unread::Rejected),
+            };
+            // Only one month name is allowed in the entire expression.
+            if fields.iter().any(|t| matches!(t, Token::Word(w) if month_named(w).is_some())) {
+                return Err(Unread::Rejected);
+            }
+            let time = shifted_clock_fields(fields, Some(follow))?;
+            if environment.date_system != DateSystem::System1900 {
+                return Err(Unread::NotModelled);
+            }
+            let date = serial_1900(clock_year(environment.now)?, month, *day)?;
+            return Ok(crate::ported::excel_numeric::excel_x87_add(date as f64, time));
+        }
+    }
+    // A final comma requires a following space. A point may close
+    // a field only if that field does not already have a fraction.
     let fields = match tokens.as_slice() {
-        [fields @ .., Token::Sep(':' | '.' | '/' | '-')] => fields,
+        [fields @ .., Token::Sep(':' | '/' | '-')] => fields,
+        [fields @ .., Token::Sep(' '), Token::Sep('.')] | [fields @ .., Token::Sep('.')]
+            if !matches!(fields.last(), Some(Token::Fraction(..))) => fields,
+        [fields @ .., Token::Sep(' '), Token::Sep(',')] | [fields @ .., Token::Sep(',')]
+            if trailing_blank => fields,
         fields => fields,
+    };
+    shifted_clock_fields(fields, None)
+}
+
+fn shifted_clock_fields(fields: &[Token], follow: Option<&Token>) -> Result<f64, Unread> {
+    let field = |token: &Token| match token {
+        Token::Number(n, len) if time_field(*n, *len) => Ok(*n),
+        Token::Word(word) => time_month(word).ok_or(Unread::Rejected),
+        _ => Err(Unread::Rejected),
     };
     // With a further colon the fraction supplies whole minutes.
     // The following number supplies both seconds and the digits at
     // the fraction's scale (" :2.5:04" is 2:05:04.4, Excel 20625).
-    if let [Token::Number(h, hl), Token::Fraction(_, places, minutes), Token::Sep(':'), Token::Number(s, sl)] = fields {
-        if !time_field(*h, *hl) || !time_field(*s, *sl) {
+    if let [h, Token::Fraction(_, places, minutes), Token::Sep(':'), Token::Number(s, sl)] = fields {
+        let scale = match follow {
+            Some(Token::Fraction(_, width, _)) => *width,
+            _ => *places,
+        };
+        if !time_field(*s, *sl) {
             return Err(Unread::Rejected);
         }
-        return shifted_colon_time(*h, *minutes, *s, *places);
+        return shifted_colon_time(field(h)?, *minutes, *s, scale);
     }
-    let (fields, seconds) = match fields {
-        [fields @ .., Token::Fraction(_, _, seconds)] => (fields, Some(*seconds)),
-        _ => (fields, None),
-    };
-    let (hours, minutes, seconds) = match fields {
-        [Token::Number(n, len)] if time_field(*n, *len) => match seconds {
-            Some(s) => (0, *n, s),
-            None => (*n, -10_000, 0.0),
-        },
-        [Token::Number(h, hl), Token::Sep(':'), Token::Number(m, ml)]
-            if time_field(*h, *hl) && time_field(*m, *ml) =>
-        {
-            (*h, *m, seconds.unwrap_or(-10_000.0))
+    let follow = follow.map(field).transpose()?;
+    let (fields, seconds, fraction) = match fields {
+        [fields @ .., Token::Fraction(_, places, seconds)] => {
+            let fraction = milliseconds(follow.unwrap_or(0), *places).ok_or(Unread::Rejected)?;
+            (fields, Some(*seconds), fraction)
         }
-        [Token::Number(h, len), Token::Sep(' '), Token::Word(marker)]
-            if seconds.is_none() && time_field(*h, *len) =>
-        {
-            (*h, meridiem(marker).ok_or(Unread::Rejected)?, -10_000.0)
+        _ => (fields, None, 0.0),
+    };
+    let next = follow.unwrap_or(-10_000);
+    let (hours, minutes, seconds) = match fields {
+        [n] if seconds.is_some() || matches!(n, Token::Number(..)) => match seconds {
+            Some(s) => (0, field(n)?, s),
+            None => (field(n)?, next, 0.0),
+        },
+        [h, Token::Sep(':'), m] => (field(h)?, field(m)?, seconds.unwrap_or(next as f64)),
+        [Token::Number(h, len), Token::Sep(' '), Token::Word(marker)] if time_field(*h, *len) => {
+            (*h, meridiem(marker).ok_or(Unread::Rejected)?, seconds.unwrap_or(next as f64))
         }
         _ => return Err(Unread::Rejected),
     };
     check_time_fields(hours, minutes as f64, seconds)?;
-    Ok(((hours * 3600 + minutes * 60) as f64 + seconds) / 86_400.0)
+    Ok(((hours * 3600 + minutes * 60) as f64 + (seconds + fraction)) / 86_400.0)
 }
 
 /// Excel 20625 (dc-3k5n). In a shifted clock with a colon after the

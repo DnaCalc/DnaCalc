@@ -2267,6 +2267,56 @@ fn spaced_date_fraction_rounds_at_the_serial_midpoint() {
     }
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank and colon shift a
+/// month name or marker into the same clock fields as numbers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_named_fields_and_terminators() {
+    let env = host();
+    for (input, bits) in [
+        (" :7 pm.5", 0x4146_c16c_3a3a_c902),
+        (" :Jan:08.3", 0x41a5_5555_5542_dcbb),
+        (" :Jan.003:01", 0x41a5_5555_5541_1296),
+        (" :7:Jan", 0x4146_c16c_2d2f_684c),
+        (" :7:Jan.3", 0x4146_c16c_3c01_2345),
+        (" :7 . ", 0x401a_9c71_c71c_71c7),
+        (" :7:05.25, ", 0x3fd2_e84b_da12_f685),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" :Jan", " :Jan:60", " :24:Mar", " :7 pm.60", " :7:pm", " :8,", " :7.05.", " :7:05.25."] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A second point sets the scale.
+/// A separate number leaves the first scale in effect. The day and
+/// month following either one are in the calculation year.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_before_a_day_and_month() {
+    let env = host();
+    for (input, bits) in [
+        (" :3 7 4 Aug", 0x40e6_93c4_27d2_7d28),
+        (" :3 pm 7 4 Aug", 0x4147_1bbb_24e6_35db),
+        (" :3:09 7 4 Aug", 0x40e6_93c4_33dd_1bb0),
+        (" :3.09 7 4 Aug", 0x40e6_93c0_11ed_3816),
+        (" :3:09.2 7 4 Aug", 0x40e6_93c4_3374_bc6a),
+        (" :9.13:22, 7 18 Feb", 0x40e6_7eec_4c0f_f590),
+        (" :7.5:02.03 17 Jan", 0x40e6_7ae9_71f8_244a),
+        (" :2.3:4 2001 4 Jun", 0x40e6_8c22_bc26_8862),
+        (" :2.03:9999.00001 4 Jun", 0x40e6_8c26_6fcb_d05d),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [
+        " :3 pm 60 4 Aug", " :24 60 4 Aug", " :3:Aug 7 4 Aug", " :7.5:02 17 Jan",
+        " :7.5:02.03 17 Jan 2001", " :7.5:02.03 Jan 17", " :7.5:02.03 29 Feb",
+    ] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+}
+
 /// Excel 20625 (dc-3k5n) rounds a following field to milliseconds
 /// using the width of the fraction in a shifted time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
