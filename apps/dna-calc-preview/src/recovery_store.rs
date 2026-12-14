@@ -8,10 +8,12 @@ use std::rc::Rc;
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
+const OWNER: &str = "dna.journal.desktop-session";
 const RESTART: &str = "dna.journal.restart";
 
 struct BrowserStore {
     storage: web_sys::Storage,
+    session: Option<String>,
 }
 
 fn key(slot: Slot) -> &'static str {
@@ -67,6 +69,12 @@ impl JournalStore for BrowserStore {
     }
 
     fn set_text(&self, slot: Slot, text: Option<&str>) -> Result<(), String> {
+        if matches!(slot, Slot::Current) && text.is_some() {
+            match &self.session {
+                Some(id) => self.storage.set_item(OWNER, id).map_err(full)?,
+                None => self.storage.remove_item(OWNER).map_err(full)?,
+            }
+        }
         match text {
             Some(text) => self.storage.set_item(key(slot), text).map_err(full),
             None => self.storage.remove_item(key(slot)).map_err(full),
@@ -120,6 +128,15 @@ impl JournalStore for BrowserStore {
 
 /// The page's journal store, or `None` where the browser gives the page no local storage.
 pub fn browser_store() -> Option<Rc<dyn JournalStore>> {
-    let storage = web_sys::window()?.local_storage().ok()??;
-    Some(Rc::new(BrowserStore { storage }))
+    let window = web_sys::window()?;
+    let storage = window.local_storage().ok()??;
+    let field = |key: &str| Reflect::get(window.as_ref(), &key.into()).ok()?.as_string();
+    let session = field("__dnaDesktopSession");
+    let store = Rc::new(BrowserStore { storage, session });
+    if store.session.is_some() {
+        let owner = store.storage.get_item(OWNER).ok().flatten();
+        let closed = field("__dnaDesktopClosed");
+        dna_skin_runtime::journal::clean_close(store.as_ref(), owner.as_deref(), closed.as_deref()).ok()?;
+    }
+    Some(store)
 }

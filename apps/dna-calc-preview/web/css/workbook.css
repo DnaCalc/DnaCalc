@@ -913,3 +913,51 @@
 }
 .dna-book-deck[data-compact="true"] { gap: var(--dna-gap-1); }
 .dna-workbook .dna-book-formula { font-size: var(--dna-formula-font-size, 1em); }
+
+/* Classic uses the same sized pages for preview, the print dialog and PDF. */
+.dna-print-preview {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    display: flex;
+    flex-direction: column;
+    background: var(--dna-bg);
+}
+.dna-print-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .75rem; }
+.dna-sheet.dna-print-pages { overflow: auto; color: black; background: var(--dna-paper-2); }
+.dna-print-paper {
+    position: relative;
+    margin: 1rem auto;
+    overflow: hidden;
+    background: white;
+    box-shadow: 0 2px 6px #0003;
+}
+.dna-print-body { position: absolute; transform-origin: top left; }
+.dna-print-region { position: absolute; }
+.dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }
+.dna-print-heading > span:nth-child(2) { text-align: center; }
+.dna-print-heading > span:last-child { text-align: right; }
+.dna-print-columns, .dna-print-rows { position: absolute; text-align: center; }
+.dna-print-columns { display: flex; bottom: 100%; }
+.dna-print-rows { right: 100%; }
+.dna-print-columns span, .dna-print-rows span { flex: none; display: block; overflow: hidden; }
+@media print {
+    body:has(.dna-print-preview) *:has(.dna-print-preview) {
+        display: contents !important;
+    }
+    body:has(.dna-print-preview) *:not(:has(.dna-print-preview), .dna-print-preview, .dna-print-preview *) {
+        display: none !important;
+    }
+    body:has(.dna-print-preview) { margin: 0; height: auto; }
+    .dna-print-preview, .dna-sheet.dna-print-pages {
+        display: block;
+        position: static;
+        overflow: visible;
+        height: auto;
+        background: white;
+        print-color-adjust: exact;
+    }
+    .dna-print-actions { display: none; }
+    .dna-print-paper { margin: 0; box-shadow: none; break-inside: avoid; }
+    .dna-print-paper + .dna-print-paper { break-before: page; }
+}

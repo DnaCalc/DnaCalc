@@ -3908,6 +3908,11 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         draft_quality: Some(false),
         ..change.clone()
     });
+    // Printing must not silently omit the requested comments.
+    assert!(matches!(
+        operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"
+    ));
     // The same settings again change nothing and are no error.
     let again = revised(2, stamp(&operator), ModelChange::PageSetup { sheet, settings: Box::new(change) });
     let before = stamp(&operator);
@@ -4611,6 +4616,17 @@ fn page_break_preview_geometry_carries_the_pagination_breaks() {
     let set = |mode| operator.run(Operation::SetSheetView { workbook: stamp().workbook, sheet, mode }).unwrap();
     set(SheetViewMode::PageBreakPreview);
     let breaks = geometry().page_breaks.expect("breaks in Page Break Preview");
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    let mut tiny = BUDGET;
+    tiny.cells = 119;
+    assert!(matches!(
+        operator.ask(query::PrintPreviewOf { sheet }.request(), tiny),
+        Err(Refusal::OverBudget { .. })
+    ));
+    assert_eq!(preview.plan.breaks().rows, breaks.rows);
+    assert_eq!(preview.plan.breaks().columns, breaks.columns);
+    assert_eq!(preview.cells.cells.len(), 120);
+    assert!(preview.cells.cells.iter().all(|cell| cell.text == "x"));
     assert!(breaks.rows.len() >= 1, "{breaks:?}");
     assert!((40..=60).contains(&breaks.rows[0].0), "{breaks:?}");
     assert!(breaks.rows.iter().all(|&(_, manual)| !manual) && breaks.columns.is_empty(), "{breaks:?}");

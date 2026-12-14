@@ -214,9 +214,10 @@ pub fn prepare_edit(model: &ModelRoot, batch: &OpBatch) -> Result<PreparedEdit, 
     Ok(PreparedEdit { model: edited })
 }
 
-/// Refuses an operation that changes part of an array formula ([`EditError::ArrayPart`]), judged
-/// against the arrays of `model`, the revision the batch applies to.
+/// Refuse a partial edit of a legacy array. A whole-array Clear releases its cells
+/// for later writes in this batch (for example, a permutation of complete rows).
 fn check_arrays(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
+    let mut cleared = std::collections::BTreeSet::new();
     let definitions = model.definitions();
     for (operation, op) in batch.operations.iter().enumerate() {
         let area = match op {
@@ -229,9 +230,14 @@ fn check_arrays(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
             let whole = array.area();
             let covers = area.contains(whole.first()) && area.contains(whole.last());
             let refused = match array.kind() {
-                ArrayKind::Legacy => whole.cell_count() > 1 && !covers,
+                ArrayKind::Legacy => whole.cell_count() > 1 && !covers && !cleared.contains(&array.anchor()),
                 ArrayKind::Dynamic { .. } => false,
             };
+            if covers && matches!(op, WorkbookOp::Clear { .. }) {
+                cleared.insert(array.anchor());
+            } else if matches!(op, WorkbookOp::SetArray { .. }) {
+                cleared.remove(&array.anchor());
+            }
             if refused {
                 return Err(EditError::ArrayPart {
                     operation,

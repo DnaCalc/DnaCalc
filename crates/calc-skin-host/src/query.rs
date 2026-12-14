@@ -494,6 +494,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::Geometry { .. } => authored || presentation,
         WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::PrintPlan { .. } => authored,
+        WorkbookQuery::PrintPreview { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::ViewPart => presentation || recalculated,
         WorkbookQuery::Notes { .. } => presentation,
         WorkbookQuery::Resolve { .. } => authored || selection_changed,
@@ -715,6 +716,10 @@ fn project_window(
     let areas = interest_areas(state, interest)?;
     let held = state.session(); let host = held.host();
     let page = project_areas(host, &areas, budget)?;
+    Ok(display_window(state, host, areas, &page, budget))
+}
+
+fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &calc_host::ProjectionPage, budget: Budget) -> CellWindow {
     let mut conditional = BTreeMap::new();
     let pivots = host.model().definitions().pivots();
     let includes_pivot = areas.iter().any(|area| {
@@ -790,10 +795,10 @@ fn project_window(
             })
         })
         .collect();
-    Ok(CellWindow {
+    CellWindow {
         areas: areas.into_iter().map(Area::of).collect(),
         cells,
-    })
+    }
 }
 
 pub(crate) fn project_areas(
@@ -1647,6 +1652,16 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 writable,
             })?
         }
+        WorkbookQuery::PrintPreview { sheet } => {
+            let id = checked_sheet(host, *sheet)?;
+            let objects = crate::objects::worksheet_objects(host, *sheet, &mut meter)?;
+            if objects.unread_charts + objects.unread_drawings > 0 || !objects.charts.is_empty()
+                || !objects.drawings.is_empty() || !objects.controls.is_empty() || !objects.sparklines.is_empty()
+            {
+                return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
+            }
+            query::PrintPreviewOf::encode(&print_preview(state, host, id, budget)?)?
+        }
         WorkbookQuery::PrintPlan { source } => {
             let areas = source_areas(state, source)?;
             let sheet = areas
@@ -1688,6 +1703,52 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         });
     }
     Ok(answer)
+}
+
+/// Apply the same admission policy as the worker's print preview. Held values
+/// need a visible warning. Never silently print an incomplete or stale projection.
+fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId, budget: Budget) -> Result<WorksheetPrint, Refusal> {
+    if state.session().has_pending_calculation() {
+        return Err(invalid("Wait for calculation to finish before printing."));
+    }
+    let settings = calc_host::print_plan::page_settings(host, id);
+    if settings.flag("pageSetup", "draft", false)
+        || settings.get("pageSetup", "cellComments").is_some_and(|mode| mode != "none")
+    {
+        return Err(unavailable("dc-971p.57", "Draft or comment printing"));
+    }
+    let layout = calc_host::print_plan::print_geometry(host, id);
+    let plan = calc_host::print_plan::print_plan(host, id, &layout, (0, 0))
+        .map_err(|reason| Refusal::Excel { reason })?;
+    let areas = plan.pages.iter().flat_map(|page| &page.regions)
+        .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
+    let page = project_areas(host, &areas, budget)?;
+    let mut circular_holds = false;
+    let mut external_caches = false;
+    for cell in page.cells() {
+        match cell.value() {
+            ProjectedValue::Empty | ProjectedValue::Literal(_) => {}
+            ProjectedValue::Calculated { calculation, .. } => {
+                if calculation.stamp().is_some_and(|stamp| stamp.reads.uses_boundary_cache || stamp.reads.uses_imported_cache) {
+                    return Err(invalid("Refresh cached inputs and recalculate before printing."));
+                }
+                circular_holds |= calculation.held_by_circular_rule();
+                external_caches |= calculation.reads_external_links();
+            }
+            _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
+        }
+    }
+    let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
+    Ok(WorksheetPrint {
+        plan,
+        settings,
+        geometry: geometry(host, id),
+        cells: display_window(state, host, areas, &page, budget),
+        sheet: sheet.name().text().to_string_lossy(),
+        book: host.model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
+        circular_holds,
+        external_caches,
+    })
 }
 
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {

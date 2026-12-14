@@ -396,6 +396,14 @@ fn d1_arrays__part_of_an_array_is_refused() {
             })
         );
     }
+    // A row permutation can reuse the cells only after clearing their whole owner.
+    let clear = WorkbookOp::Clear { area: area(calc, "L1", "L3") };
+    let write = WorkbookOp::SetCell { at: at(calc, "L2"), input: number(1.0) };
+    assert_eq!(refused(vec![clear.clone(), write.clone()]), Ok(()));
+    assert_eq!(
+        refused(vec![write, clear]),
+        Err(EditError::ArrayPart { operation: 0, anchor: at(calc, "L1") })
+    );
     // Clearing cells a dynamic array fills, or a whole legacy array, replacing a dynamic array's
     // anchor or a single-cell legacy array, and a value into a dynamic array's spill area (which
     // blocks the spill: the engine shows #SPILL!, dc-35p), are admitted.

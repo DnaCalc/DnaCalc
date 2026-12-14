@@ -107,6 +107,27 @@ pub trait JournalStore {
     }
 }
 
+/// A desktop close was accepted after the page last wrote its journal. Consume only
+/// that session's current slot. An earlier crash may still be awaiting a decision.
+pub fn clean_close(store: &dyn JournalStore, current: Option<&str>, closed: Option<&str>) -> Result<(), String> {
+    if current.is_none_or(str::is_empty) || current != closed {
+        return Ok(());
+    }
+    let file = |slot| {
+        let text = store.text(slot)?;
+        match serde_json::from_str::<Record>(text.lines().next()?).ok()? {
+            Record::Opened { base: Base::File { key, .. }, .. } => Some(key),
+            _ => None,
+        }
+    };
+    let base = file(Slot::Current);
+    store.set_text(Slot::Current, None)?;
+    if let Some(key) = base && file(Slot::Recovered).as_ref() != Some(&key) {
+        store.drop_base(&key);
+    }
+    Ok(())
+}
+
 /// At the start of a session: sets the journal of the session before aside and returns what it
 /// holds. A journal with nothing to recover is dropped; an older one that was set aside and
 /// never decided stays unless newer work replaces it.
@@ -853,5 +874,36 @@ mod tests {
         assert!(store.bases().is_empty());
         discard(store.as_ref());
         assert_eq!(park(store.as_ref()), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_clean_close_removes_only_the_matching_desktop_sessions_changes() {
+        let store = Rc::new(MemoryStore::default());
+        let at = Key(0, 1, 1, 1);
+        let write = |bytes: &[u8]| {
+            let mut writer = Writer::new(store.clone());
+            writer.opened("Book.xlsx", bytes, stamp(1, 0));
+            writer.committed(&enter(1, 1, 0, at, "5"), stamp(1, 1));
+        };
+        write(b"discarded");
+        clean_close(store.as_ref(), Some("first"), Some("first")).unwrap();
+        assert_eq!(park(store.as_ref()), None);
+        assert!(store.bases().is_empty());
+
+        write(b"crashed");
+        clean_close(store.as_ref(), Some("second"), Some("first")).unwrap();
+        let recovered = park(store.as_ref()).unwrap();
+        assert_eq!(recovered.committed(), 1);
+        for bytes in [b"new".as_slice(), b"crashed"] {
+            write(bytes);
+            clean_close(store.as_ref(), Some("third"), Some("third")).unwrap();
+            assert_eq!(park(store.as_ref()).as_ref(), Some(&recovered));
+            assert_eq!(store.bases(), vec![base_key(b"crashed")]);
+        }
+        write(b"browser");
+        clean_close(store.as_ref(), None, None).unwrap();
+        assert_eq!(park(store.as_ref()).unwrap().committed(), 1);
+        assert_eq!(store.bases(), vec![base_key(b"browser")]);
     }
 }

@@ -25,6 +25,8 @@ mod engine;
 #[cfg(windows)]
 mod fetch;
 mod carrier;
+#[cfg(any(windows, test))]
+mod journal;
 mod file_import;
 mod origin;
 mod vba_debug;

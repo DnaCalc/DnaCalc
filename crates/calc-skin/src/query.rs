@@ -281,6 +281,9 @@ query!(
     /// The pages a source prints on.
     PrintPlanOf { source: SourceRef } => crate::print::PrintPlan, |q: &PrintPlanOf| WorkbookQuery::PrintPlan { source: q.source.clone() });
 query!(
+    /// The print plan with the grid's display values and settings at the same revision.
+    PrintPreviewOf { sheet: Sheet } => crate::WorksheetPrint, |q: &PrintPreviewOf| WorkbookQuery::PrintPreview { sheet: q.sheet });
+query!(
     /// The one history: what Ctrl+Z and Ctrl+Y will do next, newest first.
     History => HistoryList, |_: &History| WorkbookQuery::History);
 query!(
