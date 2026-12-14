@@ -84,6 +84,10 @@ Private ghostC(0 To 3) As Long
 
 Private keyDown(0 To 255) As Boolean
 Private keyRepeat(0 To 255) As Double
+Private gWhere As String
+Private gWs As Worksheet
+Private paintDepth As Long
+Private gOutlines As Long ' 0 unknown, 1 on, 2 off
 Private savedCalc As Long
 Private calcSaved As Boolean
 
@@ -122,8 +126,25 @@ Private Function PieceColour(ByVal k As Long) As Long
     End Select
 End Function
 
+
 Private Function Ws() As Worksheet
-    Set Ws = ThisWorkbook.Worksheets(SHEET_NAME)
+    If gWs Is Nothing Then Set gWs = ThisWorkbook.Worksheets(SHEET_NAME)
+    Set Ws = gWs
+End Function
+
+' Screen updates are switched off once for a whole move, however deep the calls go.
+Private Sub BeginPaint()
+    If paintDepth = 0 Then Application.ScreenUpdating = False
+    paintDepth = paintDepth + 1
+End Sub
+
+Private Sub EndPaint()
+    paintDepth = paintDepth - 1
+    If paintDepth <= 0 Then paintDepth = 0: Application.ScreenUpdating = True
+End Sub
+
+Private Function AddTo(ByVal acc As Range, ByVal r As Range) As Range
+    If acc Is Nothing Then Set AddTo = r Else Set AddTo = Application.Union(acc, r)
 End Function
 
 Private Function Q(ByVal s As String) As String
@@ -326,25 +347,27 @@ Private Function WellCell(ByVal r As Long, ByVal c As Long) As Range
 End Function
 
 Private Sub EraseDrawn()
-    Dim y As Long, x As Long, i As Long
+    gWhere = "EraseDrawn"
+    Dim y As Long, x As Long, i As Long, u As Range
     If drawn Then
         If dFormula Then WellCell(dP.y, dP.x).ClearContents
         For y = 0 To dP.h - 1
             For x = 0 To dP.w - 1
-                If dP.m(y, x) <> 0 Then
-                    With WellCell(dP.y + y, dP.x + x)
-                        If Not dFormula Then .ClearContents
-                        .Interior.ColorIndex = xlColorIndexNone
-                        .Font.Bold = False
-                    End With
-                End If
+                If dP.m(y, x) <> 0 Then Set u = AddTo(u, WellCell(dP.y + y, dP.x + x))
             Next x
         Next y
+        If Not u Is Nothing Then
+            If Not dFormula Then u.ClearContents
+            u.Interior.ColorIndex = xlColorIndexNone
+            u.Font.Bold = False
+        End If
         drawn = False
     End If
+    Set u = Nothing
     For i = 0 To ghostN - 1
-        WellCell(ghostR(i), ghostC(i)).Borders.LineStyle = xlLineStyleNone
+        Set u = AddTo(u, WellCell(ghostR(i), ghostC(i)))
     Next i
+    If Not u Is Nothing Then u.Borders.LineStyle = xlLineStyleNone
     ghostN = 0
 End Sub
 
@@ -356,13 +379,16 @@ Private Function IsCurSolid(ByVal r As Long, ByVal c As Long) As Boolean
     IsCurSolid = (cur.m(y, x) <> 0)
 End Function
 
+
 Private Function OutlinesOn() As Boolean
-    OutlinesOn = (Left$(CStr(Ws.Range(CELL_OUTLINES).Value), 1) = ChrW(9745))
+    If gOutlines = 0 Then gOutlines = IIf(Left$(CStr(Ws.Range(CELL_OUTLINES).Value), 1) = ChrW(9745), 1, 2)
+    OutlinesOn = (gOutlines = 1)
 End Function
 
 Private Sub DrawPiece()
-    Dim y As Long, x As Long, gy As Long, boxFree As Boolean, e As Long
-    Application.ScreenUpdating = False
+    gWhere = "DrawPiece"
+    Dim y As Long, x As Long, gy As Long, boxFree As Boolean, e As Long, u As Range, g As Range
+    BeginPaint
     EraseDrawn
     If hasCur Then
         If OutlinesOn() Then
@@ -375,18 +401,33 @@ Private Sub DrawPiece()
                     For x = 0 To cur.w - 1
                         If cur.m(y, x) <> 0 Then
                             If Not IsCurSolid(cur.y + y + gy, cur.x + x) Then
-                                With WellCell(cur.y + y + gy, cur.x + x).Borders
-                                    For e = xlEdgeLeft To xlEdgeRight
-                                        .Item(e).LineStyle = xlDash
-                                        .Item(e).Weight = xlThin
-                                        .Item(e).Color = Colour("muted")
-                                    Next e
-                                End With
+                                Set g = AddTo(g, WellCell(cur.y + y + gy, cur.x + x))
                                 ghostR(ghostN) = cur.y + y + gy: ghostC(ghostN) = cur.x + x: ghostN = ghostN + 1
                             End If
                         End If
                     Next x
                 Next y
+                If Not g Is Nothing Then
+                    For e = xlEdgeLeft To xlEdgeRight
+                        With g.Borders(e)
+                            .LineStyle = xlDash
+                            .Weight = xlThin
+                            .Color = Colour("muted")
+                        End With
+                    Next e
+                    If g.Areas.Count > 1 Or g.Cells.Count > 1 Then
+                        ' Inside edges of a ghost made of adjoining cells are dashed too, as in the web game.
+                        For e = xlInsideVertical To xlInsideHorizontal
+                            On Error Resume Next
+                            With g.Borders(e)
+                                .LineStyle = xlDash
+                                .Weight = xlThin
+                                .Color = Colour("muted")
+                            End With
+                            On Error GoTo 0
+                        Next e
+                    End If
+                End If
             End If
         End If
         ' A spill needs its whole rectangle blank: only then is the piece a live formula.
@@ -400,19 +441,18 @@ Private Sub DrawPiece()
         For y = 0 To cur.h - 1
             For x = 0 To cur.w - 1
                 If cur.m(y, x) <> 0 Then
-                    With WellCell(cur.y + y, cur.x + x)
-                        If Not boxFree Then .Value2 = cur.v(y, x)
-                        .Interior.Color = cur.col
-                        .Font.Bold = True
-                    End With
+                    If Not boxFree Then WellCell(cur.y + y, cur.x + x).Value2 = cur.v(y, x)
+                    Set u = AddTo(u, WellCell(cur.y + y, cur.x + x))
                 End If
             Next x
         Next y
+        u.Interior.Color = cur.col
+        u.Font.Bold = True
         dP = cur: dFormula = boxFree: drawn = True
         Ws.Range(WellCell(cur.y, cur.x), WellCell(cur.y + cur.h - 1, cur.x + cur.w - 1)).Select
         WellCell(cur.y, cur.x).Activate
     End If
-    Application.ScreenUpdating = True
+    EndPaint
 End Sub
 
 Private Function BitsHex(ByVal d As Double) As String
@@ -426,6 +466,7 @@ Private Function BitsHex(ByVal d As Double) As String
 End Function
 
 Private Sub Bars()
+    gWhere = "Bars"
     With Ws
         If hasNxt Then .Range(CELL_NEXTF).Value = nxt.f Else .Range(CELL_NEXTF).Value = ""
         .Range(CELL_SCORE).Value = score
@@ -435,8 +476,9 @@ Private Sub Bars()
 End Sub
 
 Private Sub DrawNext()
+    gWhere = "DrawNext"
     Dim y As Long, x As Long, r0 As Long, c0 As Long, area As Range
-    Application.ScreenUpdating = False
+    BeginPaint
     Set area = Ws.Range("M5:P7")
     area.Interior.Color = Colour("cell")
     area.Borders.LineStyle = xlLineStyleNone
@@ -453,7 +495,7 @@ Private Sub DrawNext()
             Next x
         Next y
     End If
-    Application.ScreenUpdating = True
+    EndPaint
 End Sub
 
 ' ---------- game ----------
@@ -465,13 +507,14 @@ Private Sub ClearWell()
         .Borders.LineStyle = xlLineStyleNone
         .Font.Bold = False
         .Font.Color = Colour("ink")
+        .ShrinkToFit = False
     End With
     drawn = False: ghostN = 0
 End Sub
 
 Private Sub NewGame()
     Dim y As Long, x As Long
-    Application.ScreenUpdating = False
+    BeginPaint
     RestoreCalc
     HideDialog
     ShowPause False
@@ -486,10 +529,11 @@ Private Sub NewGame()
     Ws.Range(CELL_LAST).Value = "last row: none yet"
     running = True
     Spawn
-    Application.ScreenUpdating = True
+    EndPaint
 End Sub
 
 Private Sub Spawn()
+    gWhere = "Spawn"
     If hasNxt Then cur = nxt Else cur = MakePiece(Draw7())
     hasCur = True
     nxt = MakePiece(Draw7()): hasNxt = True
@@ -521,6 +565,7 @@ Private Sub HardDrop()
 End Sub
 
 Private Sub RotatePiece()
+    gWhere = "RotatePiece"
     Dim r As Piece, kicks As Variant, i As Long
     r = Rotated(cur)
     kicks = Array(0, -1, 1, -2, 2)
@@ -536,9 +581,10 @@ Private Sub RotatePiece()
 End Sub
 
 Private Sub LockPiece()
+    gWhere = "LockPiece"
     Dim y As Long, x As Long, by As Long, full() As Long, nFull As Long
     Dim total As Double, bonus As Long, refs As String, i As Long, r As Long
-    Application.ScreenUpdating = False
+    BeginPaint
     EraseDrawn
     For y = 0 To cur.h - 1
         For x = 0 To cur.w - 1
@@ -574,7 +620,8 @@ Private Sub LockPiece()
                 refs = refs & "A" & (full(i) + 1) & ":J" & (full(i) + 1)
             Next i
         End If
-        total = Ws.Evaluate("SUM(" & refs & ")")
+        gWhere = "LockPiece SUM(" & refs & ")"
+        total = CDbl(Ws.Evaluate("SUM(" & refs & ")"))
         bonus = Choose(nFull, 1, 3, 5, 8)
         score = score + total * levelN * bonus
         rowsN = rowsN + nFull
@@ -614,10 +661,11 @@ Private Sub LockPiece()
         levelN = 1 + rowsN \ 8
     End If
     Spawn
-    Application.ScreenUpdating = True
+    EndPaint
 End Sub
 
 Private Sub GameOver()
+    gWhere = "GameOver"
     Dim nameBox As String, f As String
     running = False: over = True
     EraseDrawn
@@ -625,8 +673,10 @@ Private Sub GameOver()
     nameBox = Replace(WellCell(cur.y, cur.x).Address, "$", "")
     ' The real thing: Excel cannot spill the new formula and shows #SPILL!.
     WellCell(cur.y, cur.x).Formula2 = CurFormula(cur)
+    WellCell(cur.y, cur.x).ShrinkToFit = True
     WellCell(cur.y, cur.x).Select
     hasCur = False
+    paintDepth = 0
     Application.ScreenUpdating = True
     ShowDialog "Spill Range", "#SPILL!", True, _
         "Spill range isn't blank. " & f & " at " & nameBox & " wanted cells that were already full.", _
@@ -719,6 +769,7 @@ Finish:
     On Error GoTo 0
     Application.Interactive = True
     Application.EnableCancelKey = xlInterrupt
+    paintDepth = 0
     Application.ScreenUpdating = True
     loopActive = False
     If errNo = 18 And running Then PauseGame
@@ -763,6 +814,7 @@ Public Sub SpillPauseKey()
 End Sub
 
 Public Sub SpillToggleOutlines()
+    gOutlines = 0
     With Ws.Range(CELL_OUTLINES)
         If OutlinesOn() Then
             .Value = ChrW(9744) & Mid$(CStr(.Value), 2)
@@ -770,6 +822,7 @@ Public Sub SpillToggleOutlines()
             .Value = ChrW(9745) & Mid$(CStr(.Value), 2)
         End If
     End With
+    gOutlines = 0
     If hasCur Then DrawPiece
 End Sub
 
@@ -938,7 +991,8 @@ Public Sub SpillSetup()
     ' Panel boxes
     PanelBox s, "L3:Q7"
     PanelText s, "L3:Q3", "NEXT FORMULA", "Segoe UI Semibold", 8, False, "muted"
-    PanelText s, "L4:Q4", "", "Consolas", 9, False, "muted"
+    PanelText s, "L4:Q4", "", "Consolas", 8, False, "muted"
+    s.Range("L4:Q4").WrapText = True
     PanelBox s, "L9:Q11"
     PanelText s, "L9:Q9", "SCORE", "Segoe UI Semibold", 8, False, "muted"
     PanelText s, "L10:Q10", "", "Consolas", 15, True, "ink"
@@ -949,7 +1003,7 @@ Public Sub SpillSetup()
     PanelText s, "L14:Q14", "0 " & ChrW(183) & " 1", "Consolas", 15, True, "ink"
     PanelText s, "L15:Q15", "last row: none yet", "Consolas", 9, False, "muted"
     PanelBox s, "L17:Q17"
-    PanelText s, "L17:Q17", ChrW(9745) & " Outlines: landing ghost and spill border   O", "Segoe UI", 9, False, "ink"
+    PanelText s, "L17:Q17", ChrW(9745) & " Outlines: ghost and spill border (O)", "Segoe UI", 8, False, "ink"
     With s.Range("L18:Q20")
         .Merge
         .WrapText = True
@@ -1032,15 +1086,58 @@ End Sub
 ' ---------- test hooks (used by the Windows checks; no keyboard needed) ----------
 
 Public Function SpillTestNew(ByVal seed As Long) As String
+    On Error GoTo Failed
     Rnd -1
     Randomize seed
     NewGame
     SpillTestNew = SpillTestState()
+    Exit Function
+Failed:
+    SpillTestNew = "error=" & Err.Number & " " & Err.Description & " in " & gWhere
 End Function
 
 Public Function SpillTestAct(ByVal a As String) As String
+    Dim t As Double, ms As Double
+    On Error GoTo Failed
+    t = NowMs()
     If a = "fall" Then Fall Else Act a
-    SpillTestAct = SpillTestState()
+    ms = NowMs() - t
+    SpillTestAct = SpillTestState() & "|actMs=" & Format$(ms, "0.0")
+    Exit Function
+Failed:
+    SpillTestAct = "error=" & Err.Number & " " & Err.Description & " in " & gWhere
+    Application.ScreenUpdating = True
+End Function
+
+' Test set-up: rows r1..r2 (1-based sheet rows) become locked blocks except the listed columns
+' (letters), e.g. SpillTestFill 17, 20, "J". Then SpillTestPiece 0 makes the current piece an I.
+Public Function SpillTestFill(ByVal r1 As Long, ByVal r2 As Long, ByVal holes As String) As String
+    Dim y As Long, x As Long
+    BeginPaint
+    EraseDrawn
+    For y = r1 - 1 To r2 - 1
+        For x = 0 To W - 1
+            If InStr(1, holes, Chr$(65 + x), vbTextCompare) = 0 Then
+                seqN = seqN + 1
+                board(y, x) = seqN: boardC(y, x) = Colour("p6")
+                With WellCell(y, x)
+                    .Value2 = seqN
+                    .Interior.Color = Colour("p6")
+                End With
+            End If
+        Next x
+    Next y
+    DrawPiece
+    EndPaint
+    SpillTestFill = SpillTestState()
+End Function
+
+Public Function SpillTestPiece(ByVal k As Long) As String
+    cur = MakePiece(k)
+    hasCur = True
+    Bars
+    DrawPiece
+    SpillTestPiece = SpillTestState()
 End Function
 
 Public Function SpillTestRun(ByVal ms As Double) As String
@@ -1050,7 +1147,7 @@ Public Function SpillTestRun(ByVal ms As Double) As String
 End Function
 
 Public Function SpillTestState() As String
-    Dim s As String, y As Long, x As Long, bad As Long, want As Variant, got As Variant, anchor As Range
+    Dim s As String, y As Long, x As Long, bad As Long, want As Variant, got As Variant, anchor As Range, firstBad As String
     s = "running=" & running & "|over=" & over & "|score=" & score & "|rows=" & rowsN & "|level=" & levelN
     s = s & "|active=" & Replace(ActiveCell.Address, "$", "") & "|bar=" & ActiveCell.Formula2
     If hasCur Then
@@ -1068,12 +1165,23 @@ Public Function SpillTestState() As String
                 If IsCurSolid(y, x) Then want = cur.v(y - cur.y, x - cur.x)
             End If
             got = WellCell(y, x).Value2
-            If IsEmpty(got) Or (VarType(got) = vbString And got = "") Then got = 0
-            If IsError(got) Then got = -1
-            If CDbl(got) <> CDbl(want) Then bad = bad + 1
+            If over And Not IsEmpty(got) And IsError(got) Then got = want
+            If IsError(got) Then
+                got = -1
+            ElseIf IsEmpty(got) Then
+                got = 0
+            ElseIf VarType(got) = vbString Then
+                If got = "" Then got = 0 Else got = -2
+            End If
+            If CDbl(got) <> CDbl(want) Then
+                bad = bad + 1
+                If Len(firstBad) = 0 Then firstBad = WellCell(y, x).Address(False, False) & " has " & WellCell(y, x).Formula2 & " want " & want
+            End If
         Next x
     Next y
+    s = s & "|last=" & Ws.Range(CELL_LAST).Value & "|next=" & Ws.Range(CELL_NEXTF).Value
     s = s & "|mismatch=" & bad
+    If bad > 0 Then s = s & "|firstBad=" & firstBad
     If over Then s = s & "|anchorText=" & ActiveCell.Text
     SpillTestState = s
 End Function
