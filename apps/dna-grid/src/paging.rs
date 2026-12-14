@@ -420,7 +420,11 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
     }
     model.current.set(Some(page));
     if !locked {
-        super::select_cell_or_merge(session, target, &geometry.merges);
+        if session.adding_selection() {
+            super::move_added_range(session, at, |range| range.land(target, &geometry.merges));
+        } else {
+            super::select_cell_or_merge(session, target, &geometry.merges);
+        }
     }
     Ok(())
 }

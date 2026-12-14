@@ -764,6 +764,14 @@ pub fn check_destination(
     to: GridArea,
     mode: PasteMode,
 ) -> Result<(), CopyRefusal> {
+    check_destination_bounds(host, to)?;
+    if mode.writes_contents() {
+        check_array_destination(host, to, |_| false)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_destination_bounds(host: &HostState, to: GridArea) -> Result<(), CopyRefusal> {
     if host.model.sheet_by_id(to.sheet()).is_none() {
         return Err(CopyRefusal::UnknownSheet);
     }
@@ -778,9 +786,16 @@ pub fn check_destination(
             cells: to.cell_count(),
         });
     }
-    if !mode.writes_contents() {
-        return Ok(());
-    }
+    Ok(())
+}
+
+// Sorting leaves hidden rows untouched. Other content writes cover the
+// entire destination, so they cannot exclude any intersecting owner.
+pub(crate) fn check_array_destination(
+    host: &HostState,
+    to: GridArea,
+    untouched: impl Fn(GridArea) -> bool,
+) -> Result<(), CopyRefusal> {
     for area in host
         .engine
         .spills()
@@ -792,7 +807,7 @@ pub fn check_destination(
             && to.first().row() <= area.last().row()
             && area.first().column() <= to.last().column()
             && to.first().column() <= area.last().column();
-        if overlaps && !(to.contains(area.first()) && to.contains(area.last())) {
+        if overlaps && !(to.contains(area.first()) && to.contains(area.last())) && !untouched(area) {
             return Err(CopyRefusal::PartialSpill {
                 anchor: area.first(),
             });

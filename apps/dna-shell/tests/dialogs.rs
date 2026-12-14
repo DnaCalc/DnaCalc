@@ -3836,3 +3836,74 @@ fn page_setup_preview_changes_both_manual_break_axes_and_preserves_them_under_fi
     assert_eq!(reopened.text("breaks.columns"), "3");
     assert_eq!(reopened.text("sheet.rows"), "$1:$1");
 }
+
+/// Native-only: uses Classic preview, workbook history and XLSX reopen.
+#[test]
+fn page_setup_preview_repeats_title_bands_in_one_edit_and_keeps_them_under_fit() {
+    use dna_grid::printing::{cancel, set_print_titles, set_scaling};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    for (field, value) in [("sheet.area", "D4:F7"), ("breaks.rows", "6"), ("breaks.columns", "5")] {
+        set(&page, field, Value::Text(value.into()));
+    }
+    dialog::accept(session).unwrap();
+    page.settle();
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    assert!(set_print_titles(session, "1:2", "A:B").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    for (rows, cols) in [
+        ("A:B", "1:2"), ("1:2,4:5", ""), ("0:2", ""), ("1:1048577", ""),
+        ("1:1048576", ""), ("", "A:XFD"), ("", "XFE:XFE"), ("", "B1:B2"), ("", "C:A"),
+    ] {
+        assert!(set_print_titles(session, rows, cols).is_err(), "{rows} {cols}");
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_print_titles(session, " 1:2 ", "a:$b").unwrap();
+    page.settle();
+    let changed = session.stamp().unwrap().model;
+    assert_eq!(changed.0, before.0 + 1);
+    let four = preview();
+    assert_eq!(four.print_titles, "$1:$2,$A:$B");
+    assert_eq!(four.plan.page_count(), 4);
+    assert_eq!(four.plan.pages[3].regions.iter().map(|r| r.area).collect::<Vec<_>>(), [
+        Area(page.at(1, 1), page.at(2, 2)), Area(page.at(1, 5), page.at(2, 6)),
+        Area(page.at(6, 1), page.at(7, 2)), Area(page.at(6, 5), page.at(7, 6)),
+    ]);
+    set_print_titles(session, "$1:$2", "A:B").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, changed);
+    set_scaling(session, "sheet").unwrap();
+    page.settle();
+    assert_eq!(preview().plan.page_count(), 1);
+    assert_eq!(preview().print_titles, four.print_titles);
+    set_print_titles(session, "", "A:B").unwrap();
+    page.settle();
+    assert_eq!(preview().print_titles, "$A:$B");
+    set_print_titles(session, "", "").unwrap();
+    page.settle();
+    assert!(preview().print_titles.is_empty());
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().print_titles, "$A:$B");
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert!(preview().print_titles.is_empty());
+    for _ in 0..3 {
+        assert!(page.press("Ctrl+z", Focus::Stage));
+    }
+    assert_eq!(preview().plan, four.plan);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("PreviewTitles.xlsx".into(), bytes);
+    page.settle();
+    let reopened = preview();
+    assert_eq!(reopened.print_titles, four.print_titles);
+    assert_eq!(reopened.plan, four.plan);
+}

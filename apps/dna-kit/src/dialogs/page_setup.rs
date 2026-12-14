@@ -489,12 +489,9 @@ fn fill(state: &mut State, settings: &PageSettings) {
     state.set_flag("hf.scale", settings.scale_with_document.unwrap_or(true));
     state.set_flag("hf.align", settings.align_with_margins.unwrap_or(true));
     state.set_text("sheet.area", settings.print_area.clone().unwrap_or_default());
-    // Print titles hold whole rows and whole columns: the rows are the ranges with digits.
-    let titles = settings.print_titles.clone().unwrap_or_default();
-    let (rows, columns): (Vec<&str>, Vec<&str>) =
-        titles.split(',').filter(|range| !range.is_empty()).partition(|range| range.chars().any(|c| c.is_ascii_digit()));
-    state.set_text("sheet.rows", rows.join(","));
-    state.set_text("sheet.columns", columns.join(","));
+    let [rows, columns] = title_bands(settings.print_titles.as_deref().unwrap_or_default());
+    state.set_text("sheet.rows", rows);
+    state.set_text("sheet.columns", columns);
     for (id, lines) in [("breaks.rows", &settings.row_breaks), ("breaks.columns", &settings.column_breaks)] {
         let numbers = lines.iter().flatten().map(u32::to_string).collect::<Vec<_>>();
         state.set_text(id, numbers.join(", "));
@@ -523,6 +520,18 @@ fn enabled(state: &State, id: FieldId) -> bool {
         "page.wide" | "page.tall" => fit,
         _ => true,
     }
+}
+
+/// Page Setup and preview show the two axes separately, regardless of
+/// their order in the worksheet name. Keep unread entries visible.
+pub fn title_bands(titles: &str) -> [String; 2] {
+    let (rows, columns): (Vec<_>, Vec<_>) = titles.split(',').filter(|text| !text.is_empty())
+        .partition(|range| range.chars().any(|c| c.is_ascii_digit()));
+    [rows.join(","), columns.join(",")]
+}
+
+pub fn join_title_bands(rows: &str, columns: &str) -> String {
+    [rows.trim(), columns.trim()].into_iter().filter(|band| !band.is_empty()).collect::<Vec<_>>().join(",")
 }
 
 /// Page numbers in the worksheet file are unsigned. Check before submitting
@@ -638,11 +647,7 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         change.print_area = Some(state.text("sheet.area").trim().to_owned());
     }
     if state.changed("sheet.rows") || state.changed("sheet.columns") {
-        let titles: Vec<&str> = [state.text("sheet.rows").trim(), state.text("sheet.columns").trim()]
-            .into_iter()
-            .filter(|range| !range.is_empty())
-            .collect();
-        change.print_titles = Some(titles.join(","));
+        change.print_titles = Some(join_title_bands(state.text("sheet.rows"), state.text("sheet.columns")));
     }
     for (id, rows, slot) in [
         ("breaks.rows", true, &mut change.row_breaks),

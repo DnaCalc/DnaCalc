@@ -28,6 +28,10 @@ fn shown(host: &calc_host::HostState, sheet: calc_host::value::SheetId, name: &s
     }
 }
 
+pub(crate) fn print_titles(host: &calc_host::HostState, sheet: calc_host::value::SheetId) -> String {
+    shown(host, sheet, TITLES)
+}
+
 /// Every setting of the sheet, with Excel's default where the file states none.
 pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal> {
     let held = state.session(); let host = held.host();
@@ -93,7 +97,7 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         scale_with_document: Some(flag(get("headerFooter", "scaleWithDoc"), true)),
         align_with_margins: Some(flag(get("headerFooter", "alignWithMargins"), true)),
         print_area: Some(shown(host, id, AREA)),
-        print_titles: Some(shown(host, id, TITLES)),
+        print_titles: Some(print_titles(host, id)),
         gridlines: Some(flag(get("printOptions", "gridLines"), false) && flag(get("printOptions", "gridLinesSet"), true)),
         black_and_white: Some(flag(get("pageSetup", "blackAndWhite"), false)),
         draft_quality: Some(flag(get("pageSetup", "draft"), false)),

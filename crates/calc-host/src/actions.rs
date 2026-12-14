@@ -2471,7 +2471,7 @@ pub(crate) fn prepare_sort_rows_moving(
     .unwrap();
     // The header never receives a copied row. A header array can extend past
     // the selected columns, but no array may straddle the top of the data.
-    crate::check_destination(host, data, crate::PasteMode::All).map_err(|e| e.to_string())?;
+    crate::copy::check_destination_bounds(host, data).map_err(|e| e.to_string())?;
     let block_height = check_sorted_merges(host, data, keys)?;
     for table in host
         .model()
@@ -2550,6 +2550,14 @@ pub(crate) fn prepare_sort_rows_moving(
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
     }
+    // A wide array can extend beyond the columns being sorted only if
+    // every row of the owner is excluded from both the source and target.
+    // fixed_rows contains only data rows, so this never skips an array
+    // spanning the header or extending below the selection.
+    let fully_hidden = |extent: GridArea| {
+        fixed_rows.range(extent.first().row()..=extent.last().row()).count() == extent.row_count() as usize
+    };
+    crate::copy::check_array_destination(host, data, fully_hidden).map_err(|e| e.to_string())?;
     if block_height > 1 && !fixed_rows.is_empty() {
         // A hidden anchor supplies no sort key. Skip the entire block
         // only if all of its covered rows are also hidden.
@@ -2623,7 +2631,9 @@ pub(crate) fn prepare_sort_rows_moving(
     let mut stationary = BTreeSet::new();
     let mut require_stationary = |extent: GridArea, blocked: bool| {
         let rows = extent.first().row()..=extent.last().row();
-        if !data.contains(extent.first()) || !data.contains(extent.last()) {
+        // A blocker outside the sort could affect the intended spill.
+        // Keep the full selection requirement for obstructed ranges.
+        if blocked && (!data.contains(extent.first()) || !data.contains(extent.last())) {
             return Err(unavailable("partly selected array formulas"));
         }
         let hidden = fixed_rows.range(rows.clone()).count();

@@ -15508,6 +15508,77 @@ fn check_sort_with_hidden_labels(label: &str, cases: &[calc_host::SortOptions]) 
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_leaves_wide_arrays_in_fully_hidden_rows_untouched() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
+    for legacy in [true, false] {
+        for (height, end, expression, tail) in [(1, "C2", "10*{1,2}", 20.), (2, "C3", "10*{1,2;3,4}", 40.)] {
+            let mut book = session(&calc_host::blank_package());
+            let sheet = book.host().sheets()[0].id();
+            let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+            for (addr, text) in [("A1", "5"), ("A4", "1"), ("B1", "50"), ("B4", "10")] {
+                assert!(enter(&mut book, at(sheet, addr), text).accepted());
+            }
+            let setup = if legacy {
+                let CellInput::Formula(formula) = formula(expression) else { unreachable!() };
+                book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                    array: ArrayFormula::new(area("B2", end), ArrayKind::Legacy), formula,
+                }] })
+            } else {
+                enter(&mut book, at(sheet, "B2"), &format!("={expression}"))
+            };
+            assert!(setup.accepted(), "{setup:?}");
+            let sort = |book: &mut HostSession| book.dispatch(SkinIntent::Command(W::SortRows {
+                area: area("A1", "B4"), keys: vec![SortKey { column: 1, descending: false }],
+                header: false, revision: book.host().revision().get(),
+            }));
+            for first in 2..2 + height {
+                let before = book.host().revision();
+                let refused = sort(&mut book);
+                assert!(!refused.accepted(), "a visible member would be split");
+                assert_eq!(book.host().revision(), before);
+                assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+                    sheet, rows: true, first, count: 1, size_bits: None, hidden: Some(true),
+                })).accepted());
+            }
+            let check = |host: &calc_host::HostState, sorted| {
+                let sheet = host.sheets()[0].id();
+                let cell = |addr| at(sheet, addr);
+                for row in 2..2 + height {
+                    assert!(host.sheet_geometry(sheet).unwrap().rows[&row].hidden);
+                }
+                let owner = host.model().definitions().array_containing(cell("B2")).unwrap();
+                assert_eq!(owner.kind() == ArrayKind::Legacy, legacy);
+                assert_eq!(calculated(host, cell("B2")), Some(CalcValue::number(10.)));
+                assert_eq!(calculated(host, cell(end)), Some(CalcValue::number(tail)));
+                let (low, high) = if sorted {
+                    ("1", if height == 1 { "3" } else { "4" })
+                } else {
+                    ("4", "1")
+                };
+                for (row, value) in [(low, 1.), (high, 5.)] {
+                    assert_eq!(host.model().cell(at(sheet, &format!("A{row}"))), Some(&number(value)));
+                    assert_eq!(host.model().cell(at(sheet, &format!("B{row}"))), Some(&number(value * 10.)));
+                }
+            };
+            check(book.host(), false);
+            let sorted = sort(&mut book);
+            assert!(sorted.accepted(), "legacy={legacy} {end} {sorted:?}");
+            check(book.host(), true);
+            assert!(book.dispatch(SkinIntent::Undo).accepted());
+            check(book.host(), false);
+            assert!(book.dispatch(SkinIntent::Redo).accepted());
+            check(book.host(), true);
+            let mut bytes = Vec::new();
+            book.save(&SavePolicy::default(), &mut bytes).unwrap();
+            let mut reopened = open(&bytes);
+            settle(&mut reopened);
+            check(&reopened, true);
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_leaves_wide_array_headers_above_merged_data_untouched() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for legacy in [true, false] {
