@@ -1419,6 +1419,29 @@ fn binomial_counts_validate_sign_before_truncation() {
     }
 }
 
+/// Touchstone 16.0.20625.20206, dc-j9k.821. With no failures the exponent
+/// s * LN(p) can round to a midpoint, including the midpoint above DBL_MAX.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn negbinom_zero_failures_rounds_the_exponent_before_exp() {
+    for cumulative in [None, Some(false), Some(true)] {
+        let evaluate = |s, p| {
+            let mut args = vec![n(0.0), n(s), n(f64::from_bits(p))];
+            if let Some(flag) = cumulative {
+                args.push(b(flag));
+                call("NEGBINOM.DIST", args)
+            } else {
+                call("NEGBINOMDIST", args)
+            }
+        };
+        exact(evaluate(17235.0, 0x3feff9ff2bf3dfb3), f64::from_bits(0x3ecb522f27e4b824));
+        exact(evaluate(89261.0, 0x3fefe42a59a0869e), f64::from_bits(0x248a061d4d5699e2));
+        let p = 0x3fd2d5e2fc6814ed;
+        exact(evaluate(f64::from_bits(0x7fea29843122bb5a), p), 0.0);
+        error(evaluate(f64::from_bits(0x7fea29843122bb5b), p), Num);
+    }
+}
+
 /// Excel gives range shape priority over held errors and treats error flags as VALUE.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

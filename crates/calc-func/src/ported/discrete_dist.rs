@@ -771,8 +771,10 @@ fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
     // The complement as BINOM.DIST forms it: the x87 difference, stored (dc-j9k.76, dc-7me49).
     let q = excel_x87_sub(1.0, p);
     if f == 0.0 {
-        // A product that overflows is #NUM! (dc-j9k.821), not the exponential's 0.
-        let power = s * excel_log(p);
+        // Store the x87 product before EXP. Rounding through 64 significant bits can put
+        // the product on a binary64 midpoint, even the one that rounds to infinity.
+        // Excel reports that overflow as #NUM! (dc-j9k.821, Touchstone 16.0.20625.20206).
+        let power = excel_x87_mul(s, excel_log(p));
         return if power.is_finite() { excel_exp(power) } else { f64::NAN };
     }
     let n = s + f;
