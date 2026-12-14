@@ -1832,9 +1832,11 @@ fn print_preview(
         }
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
+    let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
-    meter.charge_payload(print_titles.len() as u64)?;
+    meter.charge_payload(print_area.len() as u64 + print_titles.len() as u64)?;
     Ok(WorksheetPrint {
+        print_area,
         print_titles,
         notes,
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),

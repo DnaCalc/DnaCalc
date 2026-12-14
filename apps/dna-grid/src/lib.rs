@@ -436,17 +436,20 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 }
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
-fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) -> Option<Direction> {
+fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent) -> Option<Direction> {
     if !matches!(event.button(), 0 | 2) || event.meta_key() || event.alt_key()
         || session.mode() != InputMode::Ready
     {
         return None;
     }
     let areas = selected_areas(session);
-    let [Area(first, last)] = areas.as_slice() else { return None; };
-    if !contains_cell(&areas, at) {
+    let [selected] = areas.as_slice() else { return None; };
+    if !contains_cell(&areas, drawn.0) {
         return None;
     }
+    // A merged cell can span several rows and columns, or be split at a
+    // frozen pane. Hit-test only the outside edges painted on this piece.
+    let (top, bottom, left, right) = merged::edges(*selected, drawn);
     let target = event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?;
     if target.closest("[data-dnacalc=fill-handle]").ok()?.is_some() {
         return None;
@@ -455,10 +458,10 @@ fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) ->
     let x = f64::from(event.client_x());
     let y = f64::from(event.client_y());
     [
-        (at.2 == first.2, y - bounds.top(), Direction::Up),
-        (at.2 == last.2, bounds.bottom() - y, Direction::Down),
-        (at.3 == first.3, x - bounds.left(), Direction::Left),
-        (at.3 == last.3, bounds.right() - x, Direction::Right),
+        (top, y - bounds.top(), Direction::Up),
+        (bottom, bounds.bottom() - y, Direction::Down),
+        (left, x - bounds.left(), Direction::Left),
+        (right, bounds.right() - x, Direction::Right),
     ].into_iter()
         .filter(|(on_border, distance, _)| *on_border && (0.0..=3.0).contains(distance))
         .min_by(|left, right| left.1.total_cmp(&right.1))
@@ -2901,7 +2904,7 @@ fn worksheet(
                                     let mode = session.mode();
                                     if event.button() != 0 {
                                         if event.button() == 2 && editable && mode == InputMode::Ready
-                                            && range_drag::begin(session, key, &event)
+                                            && range_drag::begin(session, drawn, &event)
                                         {
                                             event.prevent_default();
                                         }
@@ -2926,7 +2929,7 @@ fn worksheet(
                                     }
                                     if mode != InputMode::Ready || editable
                                         && !dna_kit::paste_special::painter_active(session)
-                                        && range_drag::begin(session, key, &event)
+                                        && range_drag::begin(session, drawn, &event)
                                     {
                                         link_press.set(None);
                                         return;
@@ -3028,7 +3031,7 @@ fn worksheet(
                                         return;
                                     }
                                     if editable && preferences::cell_dragging(session).enabled()
-                                        && !event.ctrl_key() && selected_border(session, key, &event).is_some()
+                                        && !event.ctrl_key() && selected_border(session, drawn, &event).is_some()
                                     {
                                         return;
                                     }
@@ -3047,7 +3050,7 @@ fn worksheet(
                                 }
                                 on:dblclick=move |event| {
                                     if editable && session.mode() != InputMode::Point {
-                                        if let Some(direction) = selected_border(session, key, &event).filter(|_| !event.ctrl_key()) {
+                                        if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
                                             let _ = session.run(&Invocation {
                                                 command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                                 args: serde_json::Value::Null,

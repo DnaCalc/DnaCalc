@@ -100,17 +100,18 @@ pub(super) fn preview(session: Session) -> Option<Preview> {
     Some(Preview { source: drag.source, target, copy: drag.copy, insert })
 }
 
-pub(super) fn begin(session: Session, at: Key, event: &PointerEvent) -> bool {
+pub(super) fn begin(session: Session, drawn: Area, event: &PointerEvent) -> bool {
     if !super::preferences::cell_dragging(session).enabled()
         || !matches!(session.seam(), Seam::Idle)
         || session.summary().is_some_and(|book| book.capabilities.read_only)
-        || super::selected_border(session, at, event).is_none()
+        || super::selected_border(session, drawn, event).is_none()
     {
         return false;
     }
     let (Some(stamp), Some(source)) = (session.stamp(), source(session)) else {
         return false;
     };
+    let at = drawn.0;
     session.local::<RangeDrag>().0.set(Some(Drag {
         pointer: event.pointer_id(),
         button: event.button(),

@@ -519,12 +519,43 @@ fn change_setup(
     patch: PageSettings,
     unchanged: impl FnOnce(&calc_skin::print::PageSettings) -> bool,
 ) -> Result<(), String> {
-    edit_preview(session, |target, scope, settings| {
+    edit_preview(session, |target, scope, doc| {
         let sheet = target.sheet;
-        Ok((!unchanged(settings)).then(|| {
+        Ok((!unchanged(&doc.settings)).then(|| {
             let batch = target.batch(label, ModelChange::PageSetup { sheet, settings: Box::new(patch) });
             (batch, scope)
         }))
+    })
+}
+
+/// Keep the current pages available for correction if a local reference is invalid.
+pub fn set_print_area(session: Session, text: &str) -> Result<(), String> {
+    edit_preview(session, |target, scope, doc| {
+        if scope == Scope::Selection {
+            return Err("Choose Print Active Sheet before editing the print area.".into());
+        }
+        let mut ranges = Vec::new();
+        if !text.trim().is_empty() {
+            for part in text.split(',') {
+                if ranges.len() == 128 {
+                    return Err("Enter at most 128 print ranges.".into());
+                }
+                let part = part.trim();
+                let range = dna_kit::dialogs::parse_range(part, target.sheet).map(dna_kit::dialogs::absolute_area)
+                    .or_else(|| title_band(part, true).ok())
+                    .or_else(|| title_band(part, false).ok())
+                    .filter(|s| !s.is_empty())
+                    .ok_or("Enter ranges on this sheet separated by commas, such as B2:C3,E6:F7.")?;
+                ranges.push(range);
+            }
+        }
+        let area = ranges.join(",");
+        if area == doc.print_area {
+            return Ok(None);
+        }
+        let settings = Box::new(PageSettings { print_area: Some(area), ..Default::default() });
+        let batch = target.batch("Change print area", ModelChange::PageSetup { sheet: target.sheet, settings });
+        Ok(Some((batch, Scope::Sheet)))
     })
 }
 
@@ -540,7 +571,7 @@ pub fn edit_print_area(session: Session, edit: PrintAreaEdit) -> Result<(), Stri
 
 fn edit_preview(
     session: Session,
-    change: impl FnOnce(&dna_kit::dialog::Target, Scope, &calc_skin::print::PageSettings) -> Result<Option<(calc_skin::Batch, Scope)>, String>,
+    change: impl FnOnce(&dna_kit::dialog::Target, Scope, &WorksheetPrint) -> Result<Option<(calc_skin::Batch, Scope)>, String>,
 ) -> Result<(), String> {
     let preview = session.local::<Preview>();
     let (stamp, doc, scope) = preview.document.get_untracked().ok_or("Open a print preview before changing Page Setup.")?;
@@ -556,7 +587,7 @@ fn edit_preview(
     if scope == Scope::Selection && target.areas != preview.selection.get_untracked() {
         return Err("Refresh the preview after changing the selection.".into());
     }
-    let Some((batch, next)) = change(&target, scope, &doc.settings)? else { return Ok(()) };
+    let Some((batch, next)) = change(&target, scope, &doc)? else { return Ok(()) };
     // The old print button and page limits no longer describe the requested pages.
     cancel(session);
     let ticket = preview.generation.get_untracked();
@@ -1035,6 +1066,30 @@ fn header_form(session: Session, settings: &calc_skin::print::PageSettings) -> i
     }
 }
 
+fn area_form(session: Session, saved: String) -> impl IntoView {
+    let error = RwSignal::new(String::new());
+    let input = NodeRef::<leptos::html::Input>::new();
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    view! {
+        <details class="dna-print-options">
+            <summary data-dnacalc="print-edit-area">"Edit print area"</summary>
+            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
+                event.prevent_default();
+                if let Some(input) = input.get_untracked()
+                    && let Err(reason) = set_print_area(session, &input.value())
+                {
+                    error.set(reason);
+                }
+            }>
+                <label>"Print area "<input node_ref=input data-dnacalc="print-area" disabled=disabled value=saved /></label>
+                <span>"Separate ranges with commas. Leave blank to clear the print area."</span>
+                <button type="submit" data-dnacalc="print-apply-area" disabled=disabled>"Apply print area"</button>
+                <span data-dnacalc="print-area-error" role="alert">{move || error.get()}</span>
+            </form>
+        </details>
+    }
+}
+
 enum SheetBands<'a> {
     Titles(&'a str),
     Breaks(&'a calc_skin::print::PageSettings),
@@ -1282,6 +1337,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {margin_form(session, current_margins(&doc.settings))}
                     {numbering_form(session, &doc.settings)}
                     {header_form(session, &doc.settings)}
+                    {(scope != Scope::Selection).then(|| area_form(session, doc.print_area.clone()))}
                     {band_form(session, SheetBands::Titles(&doc.print_titles))}
                     {band_form(session, SheetBands::Breaks(&doc.settings))}
                     {setup_choice(session, "print-order", "Page order",

@@ -3981,3 +3981,68 @@ fn page_setup_preview_saves_only_the_previewed_selection_then_shows_the_sheet() 
     let reopened = open(&page, dna_kit::dialogs::page_setup::PRINT_TITLES);
     assert_eq!(reopened.text("sheet.area"), combined);
 }
+
+/// Native-only: runs Classic preview against workbook history and a saved XLSX.
+#[test]
+fn page_setup_preview_replaces_the_saved_print_area_without_changing_the_selection() {
+    use dna_grid::printing::{SELECTION, cancel, set_print_area};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 4, 4, "Outside");
+    enter(&page, 6, 5, "=6*7");
+    let selected = select(&page, (4, 4), (4, 4));
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let before = session.stamp().unwrap().model;
+    assert!(set_print_area(session, "B2").is_err());
+    session.command(SELECTION).unwrap();
+    page.settle();
+    assert!(set_print_area(session, "B2").is_err());
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    for invalid in ["A1,", "B2,,C4", "XFE1", "A1:2", "Other!B2", "A0:B1"] {
+        assert!(set_print_area(session, invalid).is_err(), "{invalid}");
+    }
+    assert!(set_print_area(session, &["B2"; 129].join(",")).is_err());
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert!(preview().print_area.is_empty());
+    set_print_area(session, " =b2:$C$3, E6:F7 ").unwrap();
+    page.settle();
+    let saved = preview();
+    assert_eq!(saved.print_area, "$B$2:$C$3,$E$6:$F$7");
+    assert_eq!(saved.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
+        Area(page.at(2, 2), page.at(3, 3)), Area(page.at(6, 5), page.at(7, 6)),
+    ]);
+    assert_eq!(session.active(), Some(selected.0));
+    set_print_area(session, "B2:C3,E6:F7").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    set_print_area(session, "E6").unwrap();
+    page.settle();
+    assert_eq!(preview().print_area, "$E$6");
+    set_print_area(session, " ").unwrap();
+    page.settle();
+    assert!(preview().print_area.is_empty());
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 3);
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().print_area, "$E$6");
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert!(preview().print_area.is_empty());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().plan, saved.plan);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("EditedArea.xlsx".into(), bytes);
+    page.settle();
+    let reopened = preview();
+    assert_eq!(reopened.print_area, saved.print_area);
+    assert_eq!(reopened.plan, saved.plan);
+}

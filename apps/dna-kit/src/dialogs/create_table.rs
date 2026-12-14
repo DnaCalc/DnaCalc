@@ -3,8 +3,7 @@
 
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::Session;
-use calc_skin::address::parse_address;
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::Area;
 use calc_skin::ModelChange;
 
 pub const OPEN: &str = "classic.create-table";
@@ -64,19 +63,8 @@ fn absolute(area: Area) -> String {
     format!("={}", super::absolute_area(area))
 }
 
-/// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.
-fn parse_range(text: &str, sheet: calc_skin::grid::Sheet) -> Option<Area> {
-    let text = text.trim();
-    let text = text.strip_prefix('=').unwrap_or(text).trim();
-    let (first, last) = text.split_once(':').unwrap_or((text, text));
-    let (r1, c1) = parse_address(first)?;
-    let (r2, c2) = parse_address(last)?;
-    let key = |row, column| Key(sheet.0, sheet.1, row, column);
-    Some(Area(key(r1.min(r2), c1.min(c2)), key(r1.max(r2), c1.max(c2))))
-}
-
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
-    let selected = parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
+    let selected = super::parse_range(state.text(RANGE), target.sheet).ok_or("The reference is not valid.")?;
     let headers = state.flag(HEADERS) == Some(true);
     Ok(Commit::Edit(target.batch("Create Table", ModelChange::CreateTable { selected, headers })))
 }
