@@ -569,6 +569,24 @@ mod arrays {
         assert_eq!(book.dynamic("={1,2}%"), numbers(&[&[0.01, 0.02]]));
     }
 
+    /// Excel's Formula2 readback of catalogue dcb1l_language!D123 puts
+    /// the intersection on OFFSET's row selector, below T (dc-mlhgn).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn legacy_t_intersects_offset_selectors_before_reading_text() {
+        let mut book = data();
+        book.set("B1", t("x"));
+        book.set("B2", t("y"));
+        for (selector, expected) in [("{0;1}", t("x")), ("{1;0}", t("y")), ("{-1;0}", e(W::Ref))] {
+            let formula = format!("=T(OFFSET(B1,{selector},0))");
+            assert_eq!(book.legacy_at(&formula, "D123"), expected, "{formula}");
+        }
+        assert_eq!(
+            book.dynamic("=T(OFFSET(B1,{0;1},0))"),
+            rows(&[&[t("x")], &[t("y")]])
+        );
+    }
+
     /// Excel 20625 (dc-mlhgn). A reference expression can evaluate to
     /// a scalar value or error after the formula has been admitted.
     #[cfg_attr(not(target_arch = "wasm32"), test)]

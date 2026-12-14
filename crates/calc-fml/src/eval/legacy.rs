@@ -148,6 +148,13 @@ impl Place {
             }
             Some(ParameterClass::Value) => self,
             Some(ParameterClass::ValueOrReference | ParameterClass::Reference) | None => {
+                // T can run once per reference, but at a value place its
+                // argument still intersects OFFSET's numeric selectors.
+                // Excel's Formula2 for dcb1l_language!D123 (dc-mlhgn)
+                // is =T(OFFSET(Data!B1,@{0;1},0)).
+                if self == Place::Value && legacy == Some(calc_func::LegacyPlace::LiftReferences) {
+                    return Place::Value;
+                }
                 // N's range arithmetic intersects at an aggregate place (dc_10y
                 // Lg!D124). An enclosing array place still lifts it, including
                 // generated arrays of references below SUMPRODUCT.
