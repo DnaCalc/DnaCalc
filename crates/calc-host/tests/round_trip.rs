@@ -14869,6 +14869,88 @@ fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_t
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, SortOptions, WorkbookCommand as W};
+    for kind in ["merge", "legacy", "dynamic"] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        for (addr, text) in [("A1", "Low"), ("A5", "High")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let hidden = area("A3", "A4");
+        let setup = match kind {
+            "merge" => {
+                assert!(enter(&mut book, at(sheet, "A3"), "Off list").accepted());
+                book.dispatch(SkinIntent::Command(W::MergeCells {
+                    areas: vec![area("A1", "A2"), hidden, area("A5", "A6")], across: false,
+                }))
+            }
+            "legacy" => {
+                let CellInput::Formula(formula) = formula(r#"{"Off list";"Other"}"#) else { unreachable!() };
+                book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                    array: ArrayFormula::new(hidden, ArrayKind::Legacy), formula,
+                }] })
+            }
+            _ => enter(&mut book, at(sheet, "A3"), r#"={"Off list";"Other"}"#),
+        };
+        assert!(setup.accepted(), "{kind} {setup:?}");
+        let sort = |book: &mut HostSession, case_sensitive| book.dispatch(SkinIntent::Command(W::SortRowsWithOptions {
+            area: area("A1", "A6"),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+            options: SortOptions {
+                case_sensitive,
+                custom_order: if case_sensitive { vec![] } else { vec!["High".into(), "Low".into()] },
+            },
+        }));
+        let before = book.host().revision();
+        for case in [false, true] {
+            assert!(!sort(&mut book, case).accepted(), "unsupported visible key");
+            assert_eq!(book.host().revision(), before);
+        }
+        assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+            sheet, rows: true, first: 3, count: 2, size_bits: None, hidden: Some(true),
+        })).accepted());
+        let check = |host: &calc_host::HostState, sheet, first| {
+            assert_eq!(host.model().cell(at(sheet, "A1")), calc_host::interpret_entry(first).unwrap().as_ref());
+            let (addr, text) = match (first, kind) {
+                ("Low", _) => ("A5", "High"),
+                (_, "merge") => ("A5", "Low"),
+                _ => ("A2", "Low"),
+            };
+            assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+            if kind == "merge" {
+                assert_eq!(host.merged_areas(sheet).len(), 3);
+                assert_eq!(host.model().cell(at(sheet, "A3")), calc_host::interpret_entry("Off list").unwrap().as_ref());
+            } else {
+                for (addr, text) in [("A3", "Off list"), ("A4", "Other")] {
+                    assert_eq!(calculated(host, at(sheet, addr)).unwrap().as_text().unwrap().to_string_lossy(), text);
+                }
+            }
+            for row in [3, 4] {
+                assert!(host.sheet_geometry(sheet).unwrap().rows[&row].hidden);
+            }
+        };
+        for case in [false, true] {
+            let sorted = sort(&mut book, case);
+            assert!(sorted.accepted(), "{kind} {case} {sorted:?}");
+            check(book.host(), sheet, "High");
+            assert!(book.dispatch(SkinIntent::Undo).accepted());
+            check(book.host(), sheet, "Low");
+        }
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, reopened.sheets()[0].id(), "High");
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_leaves_wide_array_headers_above_merged_data_untouched() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for legacy in [true, false] {

@@ -1006,6 +1006,8 @@ pub enum ModelChange {
     InsertRange { from: Area, to: Area, shift: InsertShift, copy: bool },
     /// Apply the explicitly chosen Copy Cells or Fill Series path to an adjoining area.
     ExtendFillWithChoice { from: Area, to: Area, choice: FillHandleChoice },
+    /// Add the selected rectangles to the current worksheet print area.
+    AddPrintArea { sheet: Sheet, areas: Vec<Area> },
 }
 
 fn alert_before_overwriting_default() -> bool {

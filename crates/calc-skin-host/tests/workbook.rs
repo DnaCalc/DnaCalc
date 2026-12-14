@@ -5798,3 +5798,45 @@ fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area()
     assert_eq!(ask(&operator, request), saved);
     assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }), whole);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn add_print_area_bridges_rectangles_and_refuses_incomplete_or_stale_edits() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    let add = |areas| ModelChange::AddPrintArea { sheet, areas };
+    let middle = Area(at(2, 3), at(4, 3));
+    let before = stamp();
+    assert!(operator.commit(revised(1, before, add(vec![middle]))).is_err());
+    let settings = PageSettings {
+        print_area: Some("B2:B4,D2:D4,G2:G4,H2:H4".into()),
+        print_titles: Some("$1:$1".into()),
+        ..Default::default()
+    };
+    operator.commit(revised(2, before, ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let saved = ask(&operator, request.clone());
+    let current = stamp();
+    assert!(operator.commit(revised(3, before, add(vec![middle]))).is_err());
+    for (n, areas) in [
+        vec![],
+        vec![Area(Key(99, 0, 1, 1), Key(99, 0, 1, 2))],
+        vec![middle, Area(at(4, 4), at(5, 5))],
+    ].into_iter().enumerate() {
+        assert!(operator.commit(revised(4 + n as u64, current, add(areas))).is_err());
+        assert_eq!(stamp(), current);
+        assert_eq!(ask(&operator, request.clone()), saved);
+    }
+    let changes = add(vec![middle, Area(at(2, 7), at(4, 7))]);
+    operator.commit(revised(7, current, changes)).unwrap();
+    let result = ask(&operator, request.clone());
+    assert_eq!(result.print_area.as_deref(), Some("$B$2:$D$4,$G$2:$G$4,$H$2:$H$4"));
+    assert_eq!(result.print_titles, saved.print_titles);
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.plan.pages.len(), 3);
+    assert_eq!(preview.plan.pages[0].body, Area(at(2, 2), at(4, 4)));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request), saved);
+}

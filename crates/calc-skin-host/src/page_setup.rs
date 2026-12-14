@@ -112,6 +112,53 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
     })
 }
 
+/// Join rectangles only when their union is rectangular. Keep the position
+/// of the original area, which determines the order of the printed pages.
+pub(crate) fn add_print_area(state: &State, sheet: Sheet, selected: &[grid::Area]) -> Result<PageSettings, Refusal> {
+    use calc_host::value::{CellKey, GridArea};
+    let held = state.session();
+    let host = held.host();
+    let id = crate::query::checked_sheet(host, sheet)?;
+    let saved = print_name(host, id, AREA).filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Set a print area before adding to it."))?;
+    let mut ranges = calc_host::print_references(host, id, &saved).map_err(invalid)?;
+    if selected.is_empty() || selected.len() > 128 {
+        return Err(invalid("Select between 1 and 128 ranges to add to the print area."));
+    }
+    for &area in selected {
+        let mut next = crate::grid_area(area)?;
+        if next.sheet() != id {
+            return Err(invalid("Choose print ranges on one worksheet."));
+        }
+        // An already printed selection must not join existing adjacent pages.
+        if ranges.iter().any(|old| old.contains(next.first()) && old.contains(next.last())) {
+            continue;
+        }
+        let mut position = ranges.len();
+        // One addition can bridge two existing ranges. Only combine ranges
+        // touched by this addition, leaving unrelated page boundaries alone.
+        while let Some((index, joined)) = ranges.iter().enumerate().find_map(|(index, &old)| {
+            let (a, b) = (old.first(), old.last());
+            let (c, d) = (next.first(), next.last());
+            let first = CellKey::new(id, a.row().min(c.row()), a.column().min(c.column())).ok()?;
+            let last = CellKey::new(id, b.row().max(d.row()), b.column().max(d.column())).ok()?;
+            let bounds = GridArea::new(first, last).ok()?;
+            let overlap = old.intersection(next).map_or(0, |part| part.cell_count());
+            (bounds.cell_count() == old.cell_count() + next.cell_count() - overlap).then_some((index, bounds))
+        }) {
+            position = position.min(index);
+            ranges.remove(index);
+            next = joined;
+        }
+        if ranges.iter().any(|old| old.intersection(next).is_some()) {
+            return Err(crate::unavailable("dc-971p.57", "Overlapping print areas that do not form a rectangle"));
+        }
+        ranges.insert(position, next);
+    }
+    let area = ranges.iter().map(calc_host::print_members::area_text).collect::<Vec<_>>().join(",");
+    Ok(PageSettings { print_area: Some(area), ..Default::default() })
+}
+
 /// The edits of one Page Setup commit. Nothing to change is no edit, as OK without a change.
 pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revision: Revision) -> Result<Vec<CellEdit>, Refusal> {
     let held = state.session(); let host = held.host();

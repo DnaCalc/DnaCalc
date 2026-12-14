@@ -14,6 +14,7 @@ use leptos::prelude::*;
 pub const OPEN: &str = "classic.page-setup";
 
 pub const SET_AREA: &str = "classic.set-print-area";
+pub const ADD_AREA: &str = "classic.add-print-area";
 pub const CLEAR_AREA: &str = "classic.clear-print-area";
 
 pub const INSERT_BREAK: &str = "classic.insert-page-break";
@@ -23,6 +24,7 @@ pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
 pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     [
         (SET_AREA, "Set Print Area"),
+        (ADD_AREA, "Add to Print Area"),
         (CLEAR_AREA, "Clear Print Area"),
         (INSERT_BREAK, "Insert Page Break"),
         (REMOVE_BREAK, "Remove Page Break"),
@@ -36,6 +38,12 @@ pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<V
                 let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
                 session.submit(target.batch(label, change));
             };
+            if command == ADD_AREA {
+                session.submit(target.batch(label, ModelChange::AddPrintArea {
+                    sheet: target.sheet, areas: target.areas.clone(),
+                }));
+                return Ok(());
+            }
             if matches!(command, SET_AREA | CLEAR_AREA) {
                 let area = if command == SET_AREA {
                     target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")

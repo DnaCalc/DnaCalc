@@ -2459,6 +2459,22 @@ impl HostSession {
                 cells: count,
             }));
         }
+        let mut edits = Vec::new();
+        let mut seen = BTreeSet::new();
+        // Ctrl+Enter targets each merged cell once. Exclude covered addresses
+        // before relocating formulas or validating inputs, or Unmerge would
+        // expose entries the user never saw. Keep explicit automation writes
+        // (EnterEntries supplies the formula form) on their own target list.
+        if count > 1 && !matches!(entry, CellEntry::Text(_, Some(_))) {
+            let merges = self.host.merged_areas(origin.sheet());
+            for area in areas {
+                for merged in &merges {
+                    if let Some(part) = merged.intersection(*area) {
+                        seen.extend(cells_of(Some(part)).filter(|&at| at != merged.first()));
+                    }
+                }
+            }
+        }
         let (entry, text) = match entry {
             CellEntry::Text(text, form) => {
                 let mut entry = interpret_entry_in(text, Some(&self.host.entry_environment()))
@@ -2471,8 +2487,6 @@ impl HostSession {
             }
             CellEntry::Literal(input) => (Some(input), None),
         };
-        let mut edits = Vec::new();
-        let mut seen = BTreeSet::new();
         for area in areas {
             for at in cells_of(Some(*area)).filter(|at| seen.insert(*at)) {
                 let input = match &entry {

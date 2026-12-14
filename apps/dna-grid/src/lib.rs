@@ -1326,7 +1326,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 Key(first.0, first.1, first.2, last.3),
                 *last,
                 Key(first.0, first.1, last.2, first.3),
-            ];
+            ].map(|at| axes.with_untracked(|(_, merges)| merge_at(merges, at).map_or(at, |area| area.0)));
             let Some(position) = corners.iter().position(|&corner| corner == active) else {
                 refuse_selection(session, "Cycling corners from inside a selection");
                 return Ok(());

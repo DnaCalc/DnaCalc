@@ -1256,12 +1256,19 @@ pub(crate) fn prepare(
                         ranges_with_metadata.push(selected);
                     }
                 }
-                ModelChange::PageSetup { sheet, settings } => {
+                ModelChange::PageSetup { sheet, .. } | ModelChange::AddPrintArea { sheet, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Apply Page Setup as one workbook change"));
                     }
-                    let prepared = crate::page_setup::prepare(state, *sheet, settings, base.model)?;
+                    let prepare = |settings| crate::page_setup::prepare(state, *sheet, settings, base.model);
+                    let prepared = match change {
+                        ModelChange::PageSetup { settings, .. } => prepare(settings),
+                        ModelChange::AddPrintArea { areas, .. } => {
+                            prepare(&crate::page_setup::add_print_area(state, *sheet, areas)?)
+                        }
+                        _ => unreachable!(),
+                    }?;
                     if !prepared.is_empty() {
                         page_setup = Some(*sheet);
                     }

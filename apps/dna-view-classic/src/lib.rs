@@ -44,6 +44,7 @@ impl View for Classic {
             DeckButton { command: merge::CELLS, label: "Merge Cells" },
             DeckButton { command: merge::UNMERGE, label: "Unmerge Cells" },
             DeckButton { command: dna_kit::dialogs::page_setup::SET_AREA, label: "Set Print Area" },
+            DeckButton { command: dna_kit::dialogs::page_setup::ADD_AREA, label: "Add to Print Area" },
             DeckButton { command: dna_kit::dialogs::page_setup::CLEAR_AREA, label: "Clear Print Area" },
             DeckButton { command: dna_kit::dialogs::page_setup::INSERT_BREAK, label: "Insert Page Break" },
             DeckButton { command: dna_kit::dialogs::page_setup::REMOVE_BREAK, label: "Remove Page Break" },

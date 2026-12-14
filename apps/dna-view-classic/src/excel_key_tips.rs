@@ -185,6 +185,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     group("P S", "Page Setup"),
     group("P R", "Print Area"),
     command("P R S", "Set Print Area", dna_kit::dialogs::page_setup::SET_AREA),
+    command("P R A", "Add to Print Area", dna_kit::dialogs::page_setup::ADD_AREA),
     command("P R C", "Clear Print Area", dna_kit::dialogs::page_setup::CLEAR_AREA),
     group("P B", "Breaks"),
     command("P B I", "Insert Page Break", dna_kit::dialogs::page_setup::INSERT_BREAK),

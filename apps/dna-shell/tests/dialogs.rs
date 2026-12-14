@@ -1753,3 +1753,95 @@ fn classic_merge_find_selects_the_whole_merge_without_trapping_find_next() {
     assert!(geometry(&page).merges.is_empty());
     assert_eq!(session.entry(), "North");
 }
+
+/// Native-only: drives Classic selection entry and Unmerge through the real workbook service.
+#[test]
+fn classic_merge_ctrl_enter_fills_each_anchor_once_and_leaves_covered_cells_empty() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 1, "7");
+    enter(&page, 3, 1, "9");
+    select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "a"]);
+    assert_eq!(geometry(&page).merges.len(), 2);
+    session.edit_text("=A2*2".into());
+    assert!(page.press("Ctrl+Enter", Focus::Editor));
+    assert_eq!(page.shown(page.at(2, 2)), "14");
+    assert_eq!(page.shown(page.at(3, 2)), "18");
+    key_tip(&page, &["h", "m", "u"]);
+    assert!(geometry(&page).merges.is_empty());
+    for row in 2..=3 {
+        for column in 3..=4 {
+            assert_eq!(page.shown(page.at(row, column)), "", "{row}, {column}");
+        }
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges.len(), 2);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(2, 2)), "");
+    assert_eq!(page.shown(page.at(3, 2)), "");
+}
+
+/// Native-only: drives Classic corner navigation through the shell's packet carrier.
+#[test]
+fn classic_merge_ctrl_period_visits_each_distinct_corner_anchor() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(page.press("Ctrl+.", Focus::Stage));
+    assert_eq!(session.active(), Some(merged.0));
+    let area = select(&page, (2, 1), (3, 4));
+    for at in [merged.0, page.at(3, 1), area.0, merged.0] {
+        assert!(page.press("Ctrl+.", Focus::Stage));
+        assert_eq!(session.active(), Some(at));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![area] });
+    }
+    assert_eq!(session.entry(), "=6*7");
+}
+
+/// Native-only: uses Classic's Print Area key tips and saves and reopens the workbook.
+#[test]
+fn page_setup_add_to_print_area_extends_only_rectangles_and_appends_separate_pages() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "West");
+    enter(&page, 4, 3, "South");
+    enter(&page, 6, 5, "=6*7");
+    let read = || {
+        let calc_skin::grid::Key(sheet, generation, _, _) = session.active().unwrap();
+        let request = query::PageSetupOf { sheet: calc_skin::grid::Sheet(sheet, generation) };
+        let answer = page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap();
+        query::PageSetupOf::decode(answer).unwrap().body.print_area.unwrap()
+    };
+    select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["p", "r", "s"]);
+    let first = select(&page, (4, 2), (4, 3));
+    let second = Area(page.at(6, 5), page.at(7, 6));
+    let mut selection = session.selection().unwrap();
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![first, second] };
+    session.select(selection);
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    key_tip(&page, &["p", "r", "a"]);
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    let combined = "$B$2:$C$4,$E$6:$F$7";
+    assert_eq!(read(), combined);
+    let request = query::PrintPreviewOf { sheet: page.sheet };
+    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(preview.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [Area(page.at(2, 2), first.1), second]);
+    assert!(preview.cells.cells.iter().any(|c| c.at == second.0 && c.text == "42"));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(read(), "$B$2:$C$3");
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(read(), combined);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Areas.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(read(), combined);
+}

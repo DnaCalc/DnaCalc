@@ -2705,7 +2705,10 @@ pub(crate) fn prepare_sort_rows_moving(
     if data.row_count() < 2 {
         return Ok((Vec::new(), BTreeMap::new()));
     }
-    let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options)?;
+    // The full projection above still has to be current. Only visible anchor
+    // rows participate in the sort, so only their labels need to be rankable.
+    let participates = |row: u32| !fixed_rows.contains(&row) && (row - first) % block_height == 0;
+    let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options, participates)?;
     let count = data.row_count();
     if count < 2 {
         return Ok((Vec::new(), BTreeMap::new()));
@@ -2806,7 +2809,7 @@ pub(crate) fn prepare_sort_rows_moving(
     // All merge rectangles remain in place because the tiles are identical.
     let targets = (first..=data.last().row()).filter(|row| !fixed_rows.contains(row));
     let sources = order_rows.into_iter()
-        .filter(|row| !fixed_rows.contains(row) && (row - first) % block_height == 0)
+        .filter(|&row| participates(row))
         .flat_map(|row| row..row + block_height);
     for row in &fixed_rows {
         rows.insert(*row, *row);
@@ -3008,15 +3011,17 @@ fn sort_option_keys(
     keys: &[SortKey],
     page: &crate::ProjectionPage,
     options: &SortOptions,
+    participates: impl Fn(u32) -> bool,
 ) -> Result<(Vec<usize>, Option<String>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
     if options.case_sensitive && !options.custom_order.is_empty() {
         return Err(unavailable("case-sensitive custom lists"));
     }
+    let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
-        for cell in page.cells() {
+        for cell in compared() {
             let value = match cell.value() {
                 crate::ProjectedValue::Literal(v)
                 | crate::ProjectedValue::Calculated { value: v, .. } => Some(v),
@@ -3102,11 +3107,7 @@ fn sort_option_keys(
     if ranks.shape().rows != data.row_count() as usize || ranks.shape().cols != 1 {
         return Err("The custom key returned an unexpected row count (dc-971p)".into());
     }
-    for cell in page
-        .cells()
-        .iter()
-        .filter(|c| c.at().column() == keys[0].column)
-    {
+    for cell in compared().filter(|c| c.at().column() == keys[0].column) {
         if matches!(cell.value(), crate::ProjectedValue::Empty) {
             continue;
         }
