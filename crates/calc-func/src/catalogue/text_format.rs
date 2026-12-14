@@ -781,20 +781,22 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         Err(k::NumberValueError::Range) => return fail(WorksheetErrorCode::Value),
         result => result.map_err(|_| WorksheetErrorCode::Value),
     };
-    let Some(profile) = host_reader else {
-        // With no measured host grammar to fall back to, text holding a digit that the
-        // separators do not read may still be a date, a time, a percentage or a currency amount
-        // to Excel (NUMBERVALUE("12:30") is 0.5208..., ("1/3") a date, ("%1e3") 10): not modelled.
-        // Text with no digit is #VALUE! in every grammar.
-        if result.is_err() && matches!(a[0].core_ref(), CoreRef::Text(_)) && coerce::holds_digit(&text) {
-            return Err(site.not_modelled(Some(0)));
-        }
-        return out_number(site, result);
-    };
     if result.is_ok() || !matches!(a[0].core_ref(), CoreRef::Text(_)) {
         return out_number(site, result);
     }
-    let host_decimal = profile.decimal_separator.chars().next().unwrap_or('.');
+    // Both measured host profiles and the partial time readings below
+    // use a decimal point. Explicit argument separators do not establish
+    // the host's separators.
+    if host_reader.is_none() {
+        if !coerce::holds_digit(&text) {
+            return out_number(site, result);
+        }
+        if site.environment().is_some_and(|env| env.profile.is_some())
+            || !matches!(site.number_separators(), Some((".", "," | " " | "\u{a0}")))
+        {
+            return Err(site.not_modelled(Some(0)));
+        }
+    }
     // The measured host admits the same currency, digit and date grammar as
     // VALUE after ASCII spaces and trailing percents are removed. Keep the
     // existing numeric parser and its percent arithmetic for its prior forms.
@@ -806,7 +808,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .filter_map(|ch| {
             if Some(ch) == decimal {
                 after_decimal = true;
-                Some(host_decimal)
+                Some('.')
             } else if Some(ch) == group && !after_decimal {
                 None
             } else {
@@ -822,6 +824,15 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // #VALUE! because spaces were already removed.
     let base = compact.trim_end_matches('%');
     let percent_count = (compact.len() - base.len()) as u32;
+    if host_reader.is_none() {
+        // Excel 20625 (dc-3k5n). A standalone numeric time uses no
+        // calendar, clock or currency facts. Keep refusing other forms.
+        return match value_text::numeric_time(base) {
+            Ok(time) => site.number(k::numbervalue_percent(time, percent_count)),
+            Err(Unread::Rejected) => fail(WorksheetErrorCode::Value),
+            Err(Unread::NotModelled) => Err(site.not_modelled(Some(0))),
+        };
+    }
     // Percent signs and group separators alone are 0, as percent signs alone are (Excel
     // 16.0.20625.20206, lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
     if base.is_empty() {

@@ -24,7 +24,7 @@
 //!   or with a number that is a day of that month when it can be and a year otherwise (`jan 20`,
 //!   `jan 2020`, `jan 32`). A date without a year is in the year of the calculation's clock.
 //! - Times: `h:m`, `h:m:s` or `h:m:s.f` (hours below 10000, a trailing `:` allowed).
-//!   An unmarked time admits one extended minute or second field from 100 to 9999, with
+//!   A three- or four-digit field must be at least 100. An unmarked time admits one extended field, with
 //!   ordinary values in the other fields. An hour alone takes an AM/PM marker; the marker (`a`, `p`,
 //!   `am`, `pm`, any case) follows a space and needs an hour from 0 to 12. A time may come
 //!   before or after a date.
@@ -727,13 +727,13 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         }
         _ => return Err(Unread::Rejected),
     };
-    check_shifted_time(hours, minutes, seconds)?;
+    check_time_fields(hours, minutes, seconds)?;
     Ok((hours * 3600 + minutes * 60 + seconds) as f64 / 86_400.0)
 }
 
-/// One shifted field may exceed its ordinary range. An AM/PM marker
+/// One time field may exceed its ordinary range. An AM/PM marker
 /// already uses that allowance (Excel 20625, dc-3k5n).
-fn check_shifted_time(hours: i64, minutes: i64, seconds: i64) -> Result<(), Unread> {
+fn check_time_fields(hours: i64, minutes: i64, seconds: i64) -> Result<(), Unread> {
     if [hours >= 24, minutes >= 60, seconds >= 60].into_iter().filter(|&over| over).count() > 1 {
         return Err(Unread::Rejected);
     }
@@ -851,7 +851,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 [_, (hours, _), (minutes, _)] => (*hours, *minutes, number),
                 _ => return Err(Unread::Rejected),
             };
-            check_shifted_time(hours, minutes, seconds)?;
+            check_time_fields(hours, minutes, seconds)?;
             let year = shifted_year(fields[0], now)?;
             let date = serial_1900(year, month, day)?;
             let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
@@ -900,7 +900,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
         slots.push(-10_000);
     }
     slots.resize(3, 0);
-    check_shifted_time(slots[0], slots[1], slots[2])?;
+    check_time_fields(slots[0], slots[1], slots[2])?;
     let date = serial_1900(year, month, day)?;
     let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
     Ok(seconds as f64 / 86_400.0)
@@ -949,7 +949,7 @@ fn shifted_fraction(
         _ => return Err(Unread::Rejected),
     };
     let seconds = value(digits);
-    check_shifted_time(hours, minutes, seconds)?;
+    check_time_fields(hours, minutes, seconds)?;
     let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
     let date = serial_1900(year, month, day)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
@@ -1001,13 +1001,28 @@ fn time_month(word: &str) -> Option<i64> {
     month_named(word).map(|month| (1i64 << 32) - month)
 }
 
+/// A compact numeric time under the measured dot-decimal separators.
+/// No profile is inferred for dates, month names or AM/PM markers.
+pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
+    if !text.contains(':') || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.')) {
+        return Err(Unread::NotModelled);
+    }
+    let tokens = tokens(text)?;
+    match time_at(&tokens, 0) {
+        Some((time, taken)) if taken == tokens.len() => Ok(time),
+        _ => Err(Unread::Rejected),
+    }
+}
+
 /// The fraction of a day and the tokens taken.
 fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
     let mut at = from;
     // Excel 20625 (dc-3k5n): "Jan:3" is 2^32 - 1 hours and 3 minutes.
     // With a decimal fraction these fields become minutes and seconds.
     let (mut hour, hour_len) = match &tokens[from..] {
-        [Token::Number(n, len), ..] => (*n, *len),
+        // Check the written width before a fraction can shift hours
+        // into minutes (Excel 20625, dc-3k5n: 099:17 fails, 0100:17 reads).
+        [Token::Number(n, len), ..] if time_field(*n, *len) => (*n, *len),
         [Token::Word(word), Token::Sep(':'), Token::Number(..), ..] if from == 0 => {
             (time_month(word)?, 2)
         }
@@ -1115,9 +1130,6 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             }
         }
     }
-    if hour_len > 4 {
-        return None;
-    }
     // Excel 16.0.20625 (dc-5q9br): outside the extended forms too, two fields beyond their
     // range are #VALUE! ("24:60", "0:60:60", "60:60.5"); one reads ("24:59", "23:99").
     if colon
@@ -1157,11 +1169,15 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             // fractions N, 42 of them alike under either order, 53 under this one).
             let fields_and_seconds = match &tokens[at + 2..] {
                 [Token::Sep('.'), Token::Number(f, len)]
-                | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => Some((
-                    if plain_hour { hour * 60 } else { hour * 3600 + minute * 60 },
-                    value as f64 + milliseconds(*f, *len)?,
-                )),
+                | [Token::Sep(' '), Token::Sep('.'), Token::Number(f, len)] => {
+                    // The marker itself is the out-of-range field. In
+                    // "59 pm.5" it is seconds and 59 is minutes.
+                    let (h, m) = if plain_hour { (0, hour) } else { (hour, minute) };
+                    check_time_fields(h, m, value).ok()?;
+                    Some((h * 3600 + m * 60, value as f64 + milliseconds(*f, *len)?))
+                }
                 [Token::Sep(':'), Token::Number(s, len)] if plain_hour && time_field(*s, *len) => {
+                    check_time_fields(hour, value, *s).ok()?;
                     Some((hour * 3600 + value * 60, *s as f64))
                 }
                 _ => None,
