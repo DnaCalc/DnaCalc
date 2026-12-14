@@ -27,7 +27,7 @@ use dna_onecalc::skin::{
     ProviderOperation, Refusal, Stage, TrialValue,
 };
 use dna_onecalc::{AddinRef, Session};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -238,14 +238,19 @@ struct Refused {
     bytes: Vec<u8>,
 }
 
+struct PendingAddin {
+    candidate: NativeProvider,
+    install: bool,
+}
+
 /// The session behind the page, with the dialogs and the add-ins this process loaded.
 pub struct Host<F, L> {
     port: LocalPort,
     files: F,
     libs: L,
-    /// What each loaded VBA add-in's load reported, by path.
-    xlam_notes: Vec<(PathBuf, Vec<String>)>,
-    pending_addin: Option<NativeProvider>,
+    /// Keep the digest of the bytes checked at load, even if the file changes on disk.
+    loaded_files: BTreeMap<PathBuf, (String, Vec<String>)>,
+    pending_addin: Option<PendingAddin>,
     /// The grid's entries as the last evaluation had them, to tell the add-ins which cells changed.
     last_grid: Vec<String>,
     /// The file the session was opened from or last saved to.
@@ -268,7 +273,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
             port: LocalPort::new(session),
             files,
             libs,
-            xlam_notes: Vec::new(),
+            loaded_files: BTreeMap::new(),
             pending_addin: None,
             last_grid: Vec::new(),
             path: None,
@@ -320,17 +325,15 @@ impl<F: Files, L: Libraries> Host<F, L> {
             .into_iter()
             .map(|(path, functions)| ("xlam", path, functions));
         xlls.chain(xlams)
-            .map(|(kind, path, functions)| LoadedAddin {
-                kind: kind.to_owned(),
-                hash: file_hash(&path).unwrap_or_default(),
-                notes: self
-                    .xlam_notes
-                    .iter()
-                    .find(|(held, _)| *held == path)
-                    .map(|(_, notes)| notes.clone())
-                    .unwrap_or_default(),
-                path: path.display().to_string(),
-                functions,
+            .map(|(kind, path, functions)| {
+                let (hash, notes) = self.loaded_files.get(&path).cloned().unwrap_or_default();
+                LoadedAddin {
+                    kind: kind.to_owned(),
+                    hash,
+                    notes,
+                    path: path.display().to_string(),
+                    functions,
+                }
             })
             .collect()
     }
@@ -341,6 +344,27 @@ impl<F: Files, L: Libraries> Host<F, L> {
             .into_iter()
             .chain(self.libs.loaded_xlam())
             .map(|(path, _)| path)
+            .collect()
+    }
+
+    fn listed_xlams(&self) -> Vec<NativeProvider> {
+        let running = self.loaded_paths();
+        self.port
+            .session()
+            .addins()
+            .iter()
+            .filter(|entry| {
+                let path = Path::new(&entry.path);
+                entry.kind.eq_ignore_ascii_case("xlam")
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("xlam"))
+                    && !running.iter().any(|loaded| loaded == path)
+            })
+            .map(|entry| NativeProvider {
+                path: entry.path.clone(),
+                sha256: entry.hash.clone(),
+            })
             .collect()
     }
 
@@ -357,21 +381,13 @@ impl<F: Files, L: Libraries> Host<F, L> {
         catalogue.libraries = self
             .loaded_view()
             .into_iter()
-            .map(|library| {
-                let sha256 = self
-                    .port
-                    .session()
-                    .addins()
-                    .iter()
-                    .find(|loaded| loaded.path == library.path)
-                    .map_or(library.hash, |loaded| loaded.hash.clone());
-                ProviderLibrary {
-                    path: library.path,
-                    sha256,
-                    functions: library.functions,
-                }
+            .map(|library| ProviderLibrary {
+                path: library.path,
+                sha256: library.hash,
+                functions: library.functions,
             })
             .collect();
+        catalogue.listed_xlams = self.listed_xlams();
         FormulaAnswer::Providers(catalogue)
     }
 
@@ -383,28 +399,58 @@ impl<F: Files, L: Libraries> Host<F, L> {
         let reply = match operation {
             ProviderOperation::ChooseNative => {
                 self.pending_addin = None;
-                if let Some(path) = self.files.choose_addin().map_err(invalid)? {
-                    let sha256 = file_hash(&path).map_err(invalid)?;
-                    self.pending_addin = Some(NativeProvider {
-                        path: path.display().to_string(),
-                        sha256,
-                    });
+                let Some(path) = self.files.choose_addin().map_err(invalid)? else {
+                    return Ok(FormulaAnswer::ProviderCandidate(None));
+                };
+                let candidate = NativeProvider {
+                    path: path.display().to_string(),
+                    sha256: file_hash(&path).map_err(invalid)?,
+                };
+                self.pending_addin = Some(PendingAddin {
+                    candidate: candidate.clone(),
+                    install: true,
+                });
+                return Ok(FormulaAnswer::ProviderCandidate(Some(candidate)));
+            }
+            ProviderOperation::ReviewListedXlam(candidate) => {
+                self.pending_addin = None;
+                // The same path may be listed with two different hashes.
+                if !self.listed_xlams().contains(&candidate) {
+                    return Err(invalid(
+                        "This add-in is no longer offered by this session".into(),
+                    ));
                 }
-                return Ok(FormulaAnswer::ProviderCandidate(self.pending_addin.clone()));
+                if !Path::new(&candidate.path).is_absolute()
+                    || !candidate
+                        .sha256
+                        .strip_prefix("sha256:")
+                        .is_some_and(|hash| {
+                            hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                {
+                    return Err(invalid(
+                        "The session lacks a full path or SHA-256. Choose the add-in again.".into(),
+                    ));
+                }
+                self.pending_addin = Some(PendingAddin {
+                    candidate: candidate.clone(),
+                    install: false,
+                });
+                return Ok(FormulaAnswer::ProviderCandidate(Some(candidate)));
             }
             ProviderOperation::CancelNative => {
                 self.pending_addin = None;
                 return Ok(FormulaAnswer::ProviderCandidate(None));
             }
             ProviderOperation::LoadNative => {
-                let candidate = self
+                let PendingAddin { candidate, install } = self
                     .pending_addin
                     .take()
                     .ok_or_else(|| invalid("Choose an add-in before loading it".into()))?;
                 self.load_addin_with_lifecycle(
                     Path::new(&candidate.path),
                     Some(&candidate.sha256),
-                    true,
+                    install,
                 )
             }
             ProviderOperation::UnloadNative { path } => self.unload_addin(&path),
@@ -445,6 +491,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
     fn finish(&mut self, reply: Reply) -> Reply {
         match reply {
             Reply::Opened(mut opened) => {
+                self.pending_addin = None;
                 self.libs.unload_vba();
                 let _ = self.publish();
                 self.release_rtd();
@@ -495,21 +542,25 @@ impl<F: Files, L: Libraries> Host<F, L> {
             && expected != hash
         {
             return refused(format!(
-                "{} is not the file the session listed (it holds {hash}, the session listed {expected}); choose it with Load add-in to accept the change",
+                "{} is not the file the session listed (it holds {hash}, the session listed {expected}). Choose the file again to accept the change.",
                 path.display()
             ));
         }
-        if is_xlam {
+        let notes = if is_xlam {
             // Parse the exact bytes covered by the person's trust decision.
             let loaded = dna_onecalc::file::read_vba_addin(bytes)
                 .and_then(|project| self.libs.load_xlam(&path, &project, install));
             match loaded {
-                Ok(notes) => self.xlam_notes.push((path.clone(), notes)),
+                Ok(notes) => notes,
                 Err(message) => return refused(format!("{}: {message}", path.display())),
             }
-        } else if let Err(message) = self.libs.load_xll(&path) {
-            return refused(message);
-        }
+        } else {
+            if let Err(message) = self.libs.load_xll(&path) {
+                return refused(message);
+            }
+            Vec::new()
+        };
+        self.loaded_files.insert(path, (hash, notes));
         if let Err(message) = self.publish() {
             return refused(message);
         }
@@ -530,7 +581,6 @@ impl<F: Files, L: Libraries> Host<F, L> {
             .iter()
             .any(|(held, _)| *held == path)
         {
-            self.xlam_notes.retain(|(held, _)| *held != path);
             self.libs.unload_xlam(&path)
         } else {
             self.libs.unload_xll(&path)
@@ -538,6 +588,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
         if let Err(message) = unloaded {
             return Reply::Refused { message };
         }
+        self.loaded_files.remove(&path);
         if let Err(message) = self.publish() {
             return Reply::Refused { message };
         }
@@ -642,6 +693,7 @@ impl<F: Files, L: Libraries> Host<F, L> {
             self.port
                 .session_mut()
                 .open_workbench(bytes, &name, self.files.opened_origin())?;
+        self.pending_addin = None;
         self.libs.unload_vba();
         self.publish()
             .map_err(|reason| Refusal::Invalid { reason })?;
@@ -1799,18 +1851,183 @@ mod tests {
         assert_eq!(host.files.recent, ["C:\\work\\seven.xlsx"]);
     }
 
+    #[cfg(unix)]
+    fn workbench_host() -> Host<Scripted, crate::addins::Addins> {
+        let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
+        Host::new(
+            session,
+            Scripted::default(),
+            crate::addins::Addins::new(set),
+        )
+    }
+
+    /// Native-only: exercise the portable add-in loader and a file on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_conflicting_xlam_does_not_stay_loaded_after_a_refusal() {
+        let mut host = workbench_host();
+        let path = file_named(
+            "Collision.xlam",
+            include_bytes!("../../../crates/calc-xll-reference/fixture/vba/DnaExamples.xlam"),
+        );
+        let load = || Request::LoadAddin {
+            path: path.display().to_string(),
+            expected_hash: None,
+        };
+        assert!(matches!(
+            host.handle(Request::LoadVba {
+                name: "Mine".into(),
+                source: "Public Function SimpleHalf(x)\nSimpleHalf = x\nEnd Function".into(),
+            }),
+            Reply::Functions { .. }
+        ));
+        assert!(matches!(host.handle(load()), Reply::Refused { .. }));
+        assert!(addins(host.handle(Request::Addins)).is_empty());
+        assert!(host.session().addins().is_empty());
+        assert_eq!(
+            shown(host.handle(Request::Evaluate(formula("=SimpleHalf(4)")))).result,
+            "number 4"
+        );
+        host.handle(Request::UnloadVba);
+        assert_eq!(addins(host.handle(load())).len(), 1);
+        assert_eq!(
+            shown(host.handle(Request::Evaluate(formula("=SimpleHalf(4)")))).result,
+            "number 2"
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// Native-only: two native hosts with separate add-in sets and a real XLAM on disk.
+    #[cfg(unix)]
+    #[test]
+    fn a_fresh_workbench_reopens_only_the_confirmed_xlam_recorded_in_the_xlsm() {
+        use dna_onecalc::skin::Trial;
+        let provider = |op| Request::SkinOperation(FormulaOperation::Provider(op));
+        let workbook = |op| Request::SkinOperation(FormulaOperation::NativeWorkbook(op));
+        let original =
+            include_bytes!("../../../crates/calc-xll-reference/fixture/vba/DnaExamples.xlam");
+        let path = file_named("Listed.xlam", original);
+        let expected = NativeProvider {
+            path: path.display().to_string(),
+            sha256: file_hash(&path).unwrap(),
+        };
+        let review = || provider(ProviderOperation::ReviewListedXlam(expected.clone()));
+        let confirm = || provider(ProviderOperation::LoadNative);
+        // Count each open as one and the install event as ten.
+        let events = || Request::Evaluate(formula("=DnaOpenCount()+IF(DnaWasInstalled(),10,0)"));
+        let mut writer = workbench_host();
+        writer.files.addin = Some(path.clone());
+        writer.handle(provider(ProviderOperation::ChooseNative));
+        assert!(matches!(
+            writer.handle(confirm()),
+            Reply::SkinFormula(Ok(FormulaAnswer::Providers(_)))
+        ));
+        assert_eq!(shown(writer.handle(events())).result, "number 11");
+        assert!(matches!(
+            writer.handle(provider(ProviderOperation::LoadVba {
+                name: "Mine".into(),
+                source: "Public Function Extra() As Long\nExtra = 40\nEnd Function".into(),
+            })),
+            Reply::SkinFormula(Ok(FormulaAnswer::Providers(_)))
+        ));
+        // Saving must keep the original digest even after a replacement on disk.
+        std::fs::write(&path, b"changed").unwrap();
+        writer.files.save_to = Some("onecalc-session.xlsm".into());
+        let trial = Trial {
+            formula: "=Extra()+SimpleHalf(4)".into(),
+            ..Default::default()
+        };
+        let save = workbook(NativeWorkbookOperation::SaveAs(Box::new(trial)));
+        assert!(matches!(
+            writer.handle(save),
+            Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(
+                NativeWorkbookAnswer::Saved { .. }
+            )))
+        ));
+        let saved = writer.files.written.pop().unwrap();
+        drop(writer);
+
+        let mut reader = workbench_host();
+        reader.files.origin = dna_onecalc::FileOrigin::Local;
+        assert!(matches!(
+            reader.handle(review()),
+            Reply::SkinFormula(Err(_))
+        ));
+        reader.files.open = Some(saved.clone());
+        let open = || workbook(NativeWorkbookOperation::Choose);
+        let Reply::SkinFormula(Ok(FormulaAnswer::NativeWorkbook(NativeWorkbookAnswer::Opened {
+            trial,
+            can_enable_macros: true,
+            ..
+        }))) = reader.handle(open())
+        else {
+            panic!("expected an XLSM session")
+        };
+        let Reply::SkinFormula(Ok(FormulaAnswer::Providers(info))) =
+            reader.handle(Request::SkinFormula(FormulaQuery::Providers))
+        else {
+            panic!("expected catalogue")
+        };
+        assert_eq!(info.listed_xlams, [expected.clone()]);
+        assert!(info.libraries.is_empty());
+        let mut changed = expected.clone();
+        changed.sha256 = file_hash(&path).unwrap();
+        assert!(matches!(
+            reader.handle(provider(ProviderOperation::ReviewListedXlam(changed))),
+            Reply::SkinFormula(Err(_))
+        ));
+        assert!(matches!(
+            reader.handle(review()),
+            Reply::SkinFormula(Ok(FormulaAnswer::ProviderCandidate(Some(entry)))) if entry == expected
+        ));
+        assert!(reader.libs.loaded_xlam().is_empty());
+        assert!(matches!(reader.handle(confirm()),
+            Reply::SkinFormula(Err(Refusal::Invalid { reason })) if reason.contains("not the file the session listed")
+        ));
+        std::fs::write(&path, original).unwrap();
+        assert!(matches!(
+            reader.handle(confirm()),
+            Reply::SkinFormula(Err(_))
+        ));
+        reader.handle(review());
+        reader.handle(workbook(NativeWorkbookOperation::New));
+        assert!(matches!(
+            reader.handle(confirm()),
+            Reply::SkinFormula(Err(_))
+        ));
+        reader.files.open = Some(saved);
+        reader.handle(open());
+        reader.handle(review());
+        let Reply::SkinFormula(Ok(FormulaAnswer::Providers(info))) = reader.handle(confirm())
+        else {
+            panic!("expected confirmed XLAM")
+        };
+        assert!(info.listed_xlams.is_empty());
+        assert_eq!(info.libraries[0].sha256, expected.sha256);
+        assert_eq!(shown(reader.handle(events())).result, "number 1");
+        assert!(
+            !reader
+                .session()
+                .user_function_names()
+                .contains(&"EXTRA".into())
+        );
+        reader.handle(workbook(NativeWorkbookOperation::EnableMacros));
+        let reply = reader.handle(Request::SkinFormula(FormulaQuery::Evaluate(*trial)));
+        assert!(
+            matches!(&reply, Reply::SkinFormula(Ok(FormulaAnswer::Evaluated(shown)))
+            if matches!(&shown.value, TrialValue::Scalar(cell) if cell.formatted == "42")),
+            "{reply:?}"
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+
     /// Native-only: the real portable add-in host behind the desktop picker and
     /// the workbench requests sent over the WebView2 bridge.
     #[cfg(unix)]
     #[test]
     fn native_workbench_saves_and_reopens_typed_vba_beside_an_addin() {
         use dna_onecalc::skin::{RawValue, TestInput, Trial};
-        let (session, set) = crate::addins::session_and_addins("Sheet1").unwrap();
-        let mut host = Host::new(
-            session,
-            Scripted::default(),
-            crate::addins::Addins::new(set),
-        );
+        let mut host = workbench_host();
         let provider = |operation| Request::SkinOperation(FormulaOperation::Provider(operation));
         let workbook =
             |operation| Request::SkinOperation(FormulaOperation::NativeWorkbook(operation));

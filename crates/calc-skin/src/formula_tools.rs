@@ -87,6 +87,8 @@ pub enum ProviderOperation {
     LoadVba { name: String, source: String },
     UnloadVba,
     ChooseNative,
+    /// Present a saved VBA add-in for confirmation without opening it.
+    ReviewListedXlam(NativeProvider),
     LoadNative,
     CancelNative,
     UnloadNative { path: String },
@@ -104,6 +106,9 @@ pub struct ProviderCatalog {
     pub vba_loaded: bool,
     pub functions: Vec<ProviderFunction>,
     pub libraries: Vec<ProviderLibrary>,
+    /// VBA add-ins referenced by the session and not running in this process.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub listed_xlams: Vec<NativeProvider>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

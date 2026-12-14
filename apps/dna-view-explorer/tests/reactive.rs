@@ -55,6 +55,13 @@ fn page() -> web_sys::Element {
 }
 
 fn page_with(link: Option<calc_skin::ExplorerLink>) -> web_sys::Element {
+    page_with_port(link, Rc::new(Sums))
+}
+
+fn page_with_port(
+    link: Option<calc_skin::ExplorerLink>,
+    port: Rc<dyn FormulaPort>,
+) -> web_sys::Element {
     let document = web_sys::window().unwrap().document().unwrap();
     let parent = document.create_element("div").unwrap();
     document.body().unwrap().append_child(&parent).unwrap();
@@ -65,7 +72,7 @@ fn page_with(link: Option<calc_skin::ExplorerLink>) -> web_sys::Element {
     let draft = link.as_ref().map(calc_skin::ExplorerLink::trial).unwrap_or(Trial { formula: "=0.3".into(), ..Trial::default() });
     let handle = leptos::mount::mount_to(mount, move || {
         let context = FormulaContext {
-            port: Rc::new(Sums),
+            port,
             draft,
             auto_preview: false,
             persist: None,
@@ -120,6 +127,79 @@ async fn settle() {
     for _ in 0..3 {
         leptos::task::tick().await;
     }
+}
+
+#[wasm_bindgen_test]
+async fn a_listed_xlam_requires_review_and_confirmation_on_the_page() {
+    use calc_skin::{NativeProvider, ProviderCatalog, ProviderOperation};
+    use std::cell::RefCell;
+
+    struct Listed(RefCell<Vec<ProviderOperation>>);
+    fn candidate() -> NativeProvider {
+        NativeProvider {
+            path: r"C:\Examples\DnaExamples.xlam".into(),
+            sha256: format!("sha256:{}", "a".repeat(64)),
+        }
+    }
+    impl FormulaPort for Listed {
+        fn ask(&self, query: FormulaQuery, complete: FormulaReply) {
+            if matches!(query, FormulaQuery::Providers) {
+                complete(Ok(FormulaAnswer::Providers(ProviderCatalog {
+                    native: true,
+                    listed_xlams: vec![candidate()],
+                    ..Default::default()
+                })));
+            } else {
+                Sums.ask(query, complete);
+            }
+        }
+        fn operate(&self, operation: FormulaOperation, complete: FormulaReply) {
+            let FormulaOperation::Provider(op) = operation else {
+                return Sums.operate(operation, complete);
+            };
+            self.0.borrow_mut().push(op.clone());
+            complete(Ok(match op {
+                ProviderOperation::ReviewListedXlam(_) => {
+                    FormulaAnswer::ProviderCandidate(Some(candidate()))
+                }
+                ProviderOperation::CancelNative => FormulaAnswer::ProviderCandidate(None),
+                ProviderOperation::LoadNative => FormulaAnswer::Providers(ProviderCatalog {
+                    native: true,
+                    ..Default::default()
+                }),
+                _ => panic!("unexpected provider request"),
+            }));
+        }
+    }
+
+    let port = Rc::new(Listed(RefCell::default()));
+    let page = page_with_port(None, port.clone());
+    settle().await;
+    assert!(text(&page, "[data-skin0=listed-xlam]").contains(&candidate().path));
+    assert!(port.0.borrow().is_empty());
+    click(&page, "[data-skin0=review-xlam]");
+    settle().await;
+    let trust = text(&page, ".dna-fe-trust");
+    assert!(trust.contains(&candidate().sha256) && trust.contains("VBA"));
+    click(&page, "[data-skin0=cancel-native]");
+    settle().await;
+    assert!(find(&page, ".dna-fe-trust").is_none());
+    click(&page, "[data-skin0=review-xlam]");
+    settle().await;
+    click(&page, "[data-skin0=load-native]");
+    settle().await;
+    assert!(find(&page, "[data-skin0=listed-xlam]").is_none());
+    assert!(find(&page, ".dna-fe-trust").is_none());
+    let review = ProviderOperation::ReviewListedXlam(candidate());
+    assert_eq!(
+        *port.0.borrow(),
+        [
+            review.clone(),
+            ProviderOperation::CancelNative,
+            review,
+            ProviderOperation::LoadNative,
+        ]
+    );
 }
 
 const VERDICT: &str = "[data-skin0=compare-verdict]";

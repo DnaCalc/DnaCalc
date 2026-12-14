@@ -19,11 +19,13 @@ described in [XLL_COM_HOSTING.md](XLL_COM_HOSTING.md); this note is about the ap
   and its entry in the session's list. Reloading is refused, with the owning bead named, for the
   runtimes that cannot be started twice in one process: Excel-DNA Native AOT (dc-snz.19) and xlOil
   (dc-snz.21, which also crashes Excel itself on reload).
-- **Reopen a session.** A saved session lists its add-ins (kind, path as chosen, hash). Opening it
-  loads nothing. The panel shows each listed add-in that is not loaded with a "Load" button; the
-  load checks the file against the listed hash and refuses a file that changed ("choose it with Load
-  add-in to accept the change"). The session file is the constrained `.xlsx` of milestone 2; the list
-  is in its custom XML part.
+- **Reopen a session.** The custom XML in an `.xlsx` or `.xlsm` session lists each add-in's kind,
+  path and SHA-256 at load time. Opening the session leaves the add-ins unloaded in a fresh process.
+  The workbench offers **Review add-in** for a listed `.xlam`. Review shows its path and saved
+  digest without reading the file. **Load once** checks the bytes against that digest before
+  opening the project. This runs `Workbook_Open` and skips `Workbook_AddinInstall`. If the file
+  changed, use **Choose native add-in** to review and install the new version. The legacy panel
+  has **Load** for listed add-ins.
 
 ## Trust
 
@@ -81,7 +83,7 @@ the person's rights, as in Excel. What the application does about that is small 
    policy choice (`ProjectGrant::policy`, `Guarded` or `Full`). Under the variable a capture
    whose Excel ran with macros disabled still compares with the project held. The trusted-code
    manifest stays as the other route for evidence runs.
-2. A session lists add-ins with the hash of each file when it was saved; reopening only offers.
+2. Saving records the digest checked at load, even if the add-in file changed or went away.
 3. A listed add-in whose file no longer has the listed hash is not loaded by the offer.
 4. Commands, ribbons, menus and other add-in features are not offered. Their registration or load
    errors do not stop the add-in's worksheet functions from loading.
