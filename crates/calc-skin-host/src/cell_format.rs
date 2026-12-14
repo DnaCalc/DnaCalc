@@ -263,14 +263,16 @@ pub(crate) fn prepare(
                     affected.extend(strips.into_iter().filter(|strip| area.intersection(*strip).is_none()));
                 }
             }
-            // Inside lines may cross a merge that this same edit removes.
-            // Otherwise they can only separate complete rows or columns
-            // of merges. Partial and affected neighbouring merges still refuse.
+            // Clearing hidden lines (including Format Cells > None) cannot
+            // split a merge. Only a new stroke must follow merge boundaries,
+            // unless this edit removes the merge too.
+            let draws = |edge: Option<EdgeStroke>| edge.is_some_and(|stroke| stroke.line != BorderLine::None);
             check_border_merges(host, *area, &affected, |merge| {
-                let separates = (borders.inside_horizontal.is_none() || merge.row_count() == 1)
-                    && (borders.inside_vertical.is_none() || merge.column_count() == 1);
-                (format.merge == Some(false) || separates)
-                    && borders.diagonal_up.is_none() && borders.diagonal_down.is_none()
+                format.merge == Some(false)
+                    || ((!draws(format.borders.inside_horizontal) || merge.row_count() == 1)
+                        && (!draws(format.borders.inside_vertical) || merge.column_count() == 1)
+                        && !draws(format.borders.diagonal_up)
+                        && !draws(format.borders.diagonal_down))
             })?;
             for at in calc_host::format_samples(host, &affected).map_err(excel)? {
                 let border = calc_host::border_for_style(host.styles(), host.cell_style(at)).map_err(excel)?;
