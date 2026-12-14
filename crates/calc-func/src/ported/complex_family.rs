@@ -502,7 +502,7 @@ impl ParsedComplex {
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
         let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
-        let denom = excel_x87_sub((cosh_double - 1.0) / 2.0, -cos * cos);
+        let denom = Self::reciprocal_denominator(cosh_double, cos);
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
@@ -561,7 +561,7 @@ impl ParsedComplex {
         // Excel 16.0.20625.20142 (dc-j9k.604) divides the hyperbolic factors by the
         // half-denominator before the circular products. The quotient can overflow
         // before a small circular factor would bring the finished component into range.
-        let denom = excel_x87_sub((cosh_double - 1.0) / 2.0, -sin * sin);
+        let denom = Self::reciprocal_denominator(cosh_double, sin);
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
@@ -570,6 +570,14 @@ impl ParsedComplex {
             excel_x87_mul(-cos, excel_x87_div(sinh, denom)),
         ))
     }
+    // Both functions store the circular square before adding sinh²(y). Near a binary64
+    // midpoint the x87 product rounds twice, visible even for cosh(2y) = 1 (dc-f566q,
+    // Touchstone 16.0.20625.20206, IMSEC("3.7554931640625+1E-9i")).
+    fn reciprocal_denominator(cosh_double: f64, circular: f64) -> f64 {
+        let square = excel_x87_mul(circular, circular);
+        excel_x87_sub((cosh_double - 1.0) / 2.0, -square)
+    }
+
     /// IMSEC (`cosecant` false) and IMCSC beyond |y| = 354: cosh y and |sinh y| are both e^|y| / 2
     /// there, and Excel divides the circular parts by it, `(cos x + i sgn(y) sin x) / (e^|y| / 2)`
     /// for the secant and `(sin x - i sgn(y) cos x) / (e^|y| / 2)` for the cosecant, rather than
@@ -590,7 +598,9 @@ impl ParsedComplex {
         let half = crate::ported::exp_fn::exp_kernel(self.im.abs()) / 2.0;
         let sign = self.im.signum();
         let (re, im) = if cosecant { (sin, -sign * cos) } else { (cos, sign * sin) };
-        Ok(Self::quotient(re / half, im / half))
+        // The two quotients also round through x87 before the binary64 store
+        // (dc-f566q, "30+409i" and "3701-409i" distinguish the sine and cosine legs).
+        Ok(Self::quotient(excel_x87_div(re, half), excel_x87_div(im, half)))
     }
     pub(crate) fn sech(self) -> Result<Self, WorksheetErrorCode> {
         self.hyperbolic_reciprocal(false)
