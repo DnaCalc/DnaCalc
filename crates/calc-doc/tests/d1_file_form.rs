@@ -262,6 +262,23 @@ fn index_of_an_array_can_return_a_row_with_a_literal_selector() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). A fractional INDEX selector
+/// can select a whole row or column even when both arguments are present.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_fractional_selectors_can_spill() {
+    for (entered, dynamic) in [
+        ("INDEX({1,2;3,4},0.5,1)", true),
+        ("INDEX(SEQUENCE(2,3),1,.5)", true),
+        ("ISFORMULA(INDEX(A5:B6,0.1,0.2))", true),
+        ("INDEX(A5:A6,0.5)", true),
+        ("INDEX(A5:B6,1E-5,1)", true),
+        ("INDEX(A5:B6,1.5,1.9)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
 /// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
 /// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as

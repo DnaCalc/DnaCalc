@@ -51,6 +51,28 @@ fn c(
     call_in(env, None, None, spelling, args)
 }
 
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). Typographic spaces and
+/// the paragraph separator neither trim nor separate numeric fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_text_rejects_typographic_spaces() {
+    let mut env = host();
+    env.profile = Some(env.profile.unwrap().with_separators(".", ",").unwrap());
+    for space in ('\u{2000}'..='\u{200a}').chain(['\u{2029}']) {
+        for (function, input) in [
+            ("ABS", format!("{space}12")),
+            ("VALUE", format!("1{space}234")),
+            ("YEAR", format!("1{space}Jan 2001")),
+            ("DATEVALUE", format!("2001/01/16{space}13:15")),
+            ("TIMEVALUE", format!("3{space}pm")),
+        ] {
+            error(c(&env, function, vec![t(&input)]), Value);
+        }
+    }
+    exact(c(&env, "ABS", vec![t(" 12")]), 12.0);
+    exact(c(&env, "YEAR", vec![t("1 Jan 2001")]), 2001.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dates_without_an_environment_are_refused() {

@@ -565,6 +565,9 @@ impl Walk<'_, '_> {
             multi = true;
             self.dynamic = true;
         }
+        // Excel 20625 (dc-mlhgn): INDEX(A5:B6,0.5,1) spills the whole
+        // first column. Only selectors of at least one are sure to
+        // select a single position. Leave rounding near one to INDEX.
         let literal_index = rule == FileShapeRule::IndexNumbers
             && arguments.len() >= 2
             && arguments.iter().skip(1).take(2).all(|argument| {
@@ -573,11 +576,11 @@ impl Walk<'_, '_> {
                         .text()
                         .trim()
                         .parse::<f64>()
-                        .is_ok_and(|n| n != 0.0)
+                        .is_ok_and(|n| n >= 1.0)
             });
         // Excel 20625 (dc-mlhgn): INDEX(matrix, 1) returns a whole row
         // from a value array, even under T. A range uses reference
-        // selection instead. Keep two nonzero selectors scalar.
+        // selection instead. Keep two positive integer selectors scalar.
         if literal_index && count == 2
             && (shapes[0].array_result
                 || (shapes[0].constant_array && self.rectangular_return(arguments[0])))

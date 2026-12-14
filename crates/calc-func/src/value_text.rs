@@ -43,9 +43,9 @@
 //! rejected there; unmeasured profiles retain a refusal for these scripts. The same digits work in
 //! times and mixed fractions. In the measured en-ZA/host profiles, three-component
 //! numeric dates require one/two-digit month and day tokens; a longer token is not a padded day.
-//! The retained w111 numeric-text readings reject NBSP, em space, narrow NBSP and ideographic
-//! space outside a profile's numeric grammar. A valid number using such a profile separator
-//! remains refused: those positive forms have not been measured here.
+//! The retained w111 and dc-3k5n numeric-text readings reject NBSP, typographic spaces, paragraph
+//! separator, narrow NBSP and ideographic space outside a profile's numeric grammar. A valid
+//! number using such a profile separator remains refused as those forms are unmeasured.
 
 use crate::locale::{DateComponentOrder, DateSystem, FormatProfile, LocaleId};
 use crate::ported::date_kernels::{OFFSET_1904, days_in_month, ymd_1900};
@@ -102,7 +102,10 @@ pub(crate) fn measured_host_reader(profile: &FormatProfile) -> bool {
 /// separator remains subject to the existing not-modelled treatment below.
 pub(crate) fn measured_space(ch: char, profile: &FormatProfile) -> bool {
     matches!(ch, '\u{00a0}' | '\u{2003}' | '\u{202f}' | '\u{3000}')
-        || (ch == '\u{2009}' && measured_host_reader(profile))
+        // Excel 20625 en-ZA (dc-3k5n): none of the spaces from en
+        // quad through hair space, or the paragraph separator, can
+        // replace an ASCII space in an amount, date or time.
+        || (matches!(ch, '\u{2000}'..='\u{200a}' | '\u{2029}') && measured_host_reader(profile))
 }
 
 /// The separators of Excel 20527 under en-ZA on the measuring machine: "." decimal, with
