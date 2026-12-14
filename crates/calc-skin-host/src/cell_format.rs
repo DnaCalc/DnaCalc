@@ -250,11 +250,13 @@ pub(crate) fn prepare(
                 return Err(unavailable(OWNER, "Format Cells: borders on selected areas that touch"));
             }
             let affected = calc_host::border_affected_areas(*area, None);
-            // Horizontal rules can separate Merge Across rows. Vertical
-            // rules can likewise separate single-column vertical merges.
+            // Inside lines may cross a merge that this same edit removes.
+            // Otherwise they can only separate complete rows or columns
+            // of merges. Partial and neighbouring merges still refuse.
             check_border_merges(host, *area, &affected, |merge| {
-                (borders.inside_horizontal.is_none() || merge.row_count() == 1)
-                    && (borders.inside_vertical.is_none() || merge.column_count() == 1)
+                let separates = (borders.inside_horizontal.is_none() || merge.row_count() == 1)
+                    && (borders.inside_vertical.is_none() || merge.column_count() == 1);
+                (format.merge == Some(false) || separates)
                     && borders.diagonal_up.is_none() && borders.diagonal_down.is_none()
             })?;
             for at in calc_host::format_samples(host, &affected).map_err(excel)? {

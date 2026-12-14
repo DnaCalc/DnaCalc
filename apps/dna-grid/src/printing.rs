@@ -458,6 +458,8 @@ pub fn mount(session: Session) -> impl IntoView {
                 disabled=move || !pages.get().is_some_and(|range| range.contains(&position))>{label}</option> }
         }).collect_view();
         let zoom = RwSignal::new("100".to_string());
+        let show_margins = RwSignal::new(false);
+        let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
         let mut texts = doc.notes.iter();
         let sheets = (0..count).map(|index| {
             let body = if let Some(page) = plan.pages.get(index) {
@@ -482,6 +484,13 @@ pub fn mount(session: Session) -> impl IntoView {
                 {header(&doc,index,false,&date,&time)}
                 {body}
                 {header(&doc,index,true,&date,&time)}
+                // Margins are measured from the paper edges, independently
+                // of sheet scale, centering and the size of the printed area.
+                <div class="dna-print-guides" aria-hidden="true">
+                    <div class="dna-guide-sides" style:left=px(left) style:right=px(right)></div>
+                    <div class="dna-guide-body" style:top=px(top) style:bottom=px(bottom)></div>
+                    <div class="dna-guide-headings" style:top=px(header_top) style:bottom=px(footer_bottom)></div>
+                </div>
             </article> }
         }).collect_view();
         let selection_available = !untrack(|| super::selected_areas(session)).is_empty();
@@ -550,6 +559,8 @@ pub fn mount(session: Session) -> impl IntoView {
                             <option value=value.to_string() selected=value==100>{format!("{value}%")}</option>
                         }).collect_view()}
                     </select></label>
+                    <label><input type="checkbox" data-dnacalc="print-margins"
+                        on:change=move |event| show_margins.set(event_target_checked(&event))/>" Show margins"</label>
                     <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
                         placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>
                     <label>"to " <input data-dnacalc="print-to" inputmode="numeric" size="3"
@@ -567,7 +578,8 @@ pub fn mount(session: Session) -> impl IntoView {
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}
                 </div>
-                <div class="dna-sheet dna-print-pages" style:--preview-zoom=move || format!("{}%", zoom.get())>{sheets}</div>
+                <div class="dna-sheet dna-print-pages" class:dna-show-margins=move || show_margins.get()
+                    style:--preview-zoom=move || format!("{}%", zoom.get())>{sheets}</div>
             </section>
         })
     }

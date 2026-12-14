@@ -1998,6 +1998,43 @@ fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page()
 
 /// Native-only: drives Format Cells and workbook history through the Classic shell.
 #[test]
+fn classic_merge_format_cells_can_unmerge_and_add_inside_borders_in_one_edit() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let area = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    let check = |merged: bool| {
+        let edges = format_of(&page, area).common.borders;
+        let inside = if merged { EdgeStroke::NONE } else {
+            EdgeStroke { line: BorderLine::Double, color: FormatColor::Automatic }
+        };
+        assert_eq!([edges.inside_horizontal, edges.inside_vertical], [Some(inside); 2]);
+        assert_eq!([edges.left, edges.right, edges.top, edges.bottom], [Some(EdgeStroke::NONE); 4]);
+        assert_eq!(geometry(&page).merges, if merged { vec![area] } else { vec![] });
+        assert_eq!(page.shown(area.0), "42");
+    };
+    check(true);
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "alignment");
+    set(&page, "align.merge", Value::Flag(Some(false)));
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("double".into())));
+    dialog::press(session, "border.preset-inside");
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    check(false);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(true);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(false);
+}
+
+/// Native-only: drives Format Cells and workbook history through the Classic shell.
+#[test]
 fn classic_merge_format_cells_can_separate_parallel_merges_without_cutting_them() {
     for across in [true, false] {
         let page = Page::open();

@@ -12681,6 +12681,95 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Format Cells unmerges and adds both inside borders with a single Undo",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-cells']"),
+            Action::Wait(Check::Absent("[data-cell=C3]")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Click("[data-field='align.merge']"),
+            Action::Click("[data-dialog-tab='border']"),
+            Action::Choose("[data-field='border.style']", "double"),
+            Action::Click("[data-field='border.preset-inside']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Wait(Check::Js("double lines between the cells", r#"
+                (() => {
+                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
+                    return ['B2','C2'].every(at => cell(at).borderBottomStyle === 'double')
+                        && ['B2','B3'].every(at => cell(at).borderRightStyle === 'double');
+                })()"#)),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Absent("[data-cell=C3]")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "42"),
+            Check::Attr("[data-cell=B2]", "colspan", "2"),
+            Check::Attr("[data-cell=B2]", "rowspan", "2"),
+        ],
+    },
+    sort_fixed_array_case!("Classic Data Sort moves a local XLOOKUP result with a fixed search cell",
+        "2", "=SUM(A1:XLOOKUP(2,Sheet1!A$1,A1))/4*{1,2}", "=SUM(A2:XLOOKUP(2,Sheet1!A$1,A2))/4*{1,2}"),
+    sort_fixed_array_case!("Classic Data Sort moves an XLOOKUP result with fixed match and search modes",
+        "1", "=SUM(A1:XLOOKUP(2,{1,2},A1:B1,,Sheet1!A$1,-Sheet1!A$1))/4*{1,2}",
+        "=SUM(A2:XLOOKUP(2,{1,2},A2:B2,,Sheet1!A$1,-Sheet1!A$1))/4*{1,2}"),
+    Case {
+        name: "Classic preview shows the six paper margins independently of centering and screen zoom",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "West\u{e007}East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "East")),
+            Action::Keys("grid", "\u{e03a}psp"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='margins']"),
+            Action::Into("[data-field='margins.left']", "1"),
+            Action::Click("[data-field='margins.horizontally']"),
+            Action::Click("[data-field='margins.normal']"),
+            Action::Wait(Check::Value("[data-field='margins.left']", "0.7")),
+            Action::Into("[data-field='margins.left']", "0.625"),
+            Action::Into("[data-field='margins.right']", "0.5"),
+            Action::Into("[data-field='margins.top']", "1"),
+            Action::Into("[data-field='margins.header']", "0.25"),
+            Action::Into("[data-field='margins.footer']", "0.375"),
+            Action::Click("[data-dialog-tab='header-footer']"),
+            Action::Into("[data-field='header.center']", "Region &P"),
+            Action::Click("[data-dialog-tab='sheet']"),
+            Action::Into("[data-field='sheet.area']", "A1:B2"),
+            Action::Into("[data-field='breaks.rows']", "2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 2)),
+            Action::Wait(Check::Rendered("[data-print-page='1'] .dna-print-guides", false)),
+            Action::Click("print-margins"),
+            Action::Choose("print-zoom", "50"),
+            Action::Wait(Check::Js("six scaled offsets from each sheet edge", r#"
+                [...document.querySelectorAll('[data-print-page]')].every(page => {
+                    const box = cls => page.querySelector(cls).getBoundingClientRect();
+                    const paper = page.getBoundingClientRect();
+                    const sides = box('.dna-guide-sides'), body = box('.dna-guide-body'), hf = box('.dna-guide-headings');
+                    return box('.dna-print-body').left > sides.left + 100
+                        && Math.abs(sides.left - paper.left - 30) < 1 && Math.abs(paper.right - sides.right - 24) < 1
+                        && Math.abs(body.top - paper.top - 48) < 1 && Math.abs(paper.bottom - body.bottom - 36) < 1
+                        && Math.abs(hf.top - paper.top - 12) < 1 && Math.abs(paper.bottom - hf.bottom - 18) < 1;
+                })"#)),
+            Action::CapturePrintPdf("classic-print-guides.b64"),
+            Action::Click("print-margins"),
+        ],
+        checks: &[
+            Check::Rendered("[data-print-page='2'] .dna-print-guides", false),
+            Check::Text("[data-print-page='2'] td:first-child", "East"),
+            Check::Js("toggling margin lines and zoom leaves the workbook unchanged", "__dnaProbe().stamp.model === 3"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -15685,6 +15774,10 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_GUIDES: 1,
+    SORT_MODES: 1,
+    SORT_VECTOR: 1,
+    MERGE_SPLIT: 1,
     PRINT_JUMP: 1,
     SORT_XLOOKUP: 1,
     SORT_INDIRECT: 1,
@@ -18225,6 +18318,34 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-jump",
         start: PRINT_JUMP,
+        end: MERGE_SPLIT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-split",
+        start: MERGE_SPLIT,
+        end: SORT_VECTOR,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-vector",
+        start: SORT_VECTOR,
+        end: SORT_MODES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-modes",
+        start: SORT_MODES,
+        end: PRINT_GUIDES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-guides",
+        start: PRINT_GUIDES,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

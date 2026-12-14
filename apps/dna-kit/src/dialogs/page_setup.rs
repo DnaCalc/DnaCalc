@@ -128,6 +128,7 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: |state, id| {
         let field = match id {
+            "margins.normal" => return fill_margins(state, PageMargins::NORMAL),
             "sheet.use-area" => "sheet.area",
             "sheet.use-rows" => "sheet.rows",
             "sheet.use-columns" => "sheet.columns",
@@ -232,6 +233,7 @@ fn spec(_: &Target) -> Spec {
                     .iter()
                     .map(|(id, label)| Field::new(id, label, Kind::Edit { max_length: 12 }))
                     .chain([
+                        Field::new("margins.normal", "Use Normal margins", Kind::Button),
                         Field::new("margins.horizontally", "Hori&zontally", Kind::Check).in_group("Center on page"),
                         Field::new("margins.vertically", "&Vertically", Kind::Check).in_group("Center on page"),
                     ])
@@ -407,6 +409,21 @@ pub fn code(sections: [&str; 3]) -> String {
         .collect()
 }
 
+fn fill_margins(state: &mut State, margins: PageMargins) {
+    for (id, value) in [
+        ("margins.top", margins.top),
+        ("margins.bottom", margins.bottom),
+        ("margins.left", margins.left),
+        ("margins.right", margins.right),
+        ("margins.header", margins.header),
+        ("margins.footer", margins.footer),
+    ] {
+        // The host commits all six margins together. Preserve fractional
+        // inches in fields the user leaves alone when changing another.
+        state.set_text(id, value.to_string());
+    }
+}
+
 fn fill(state: &mut State, settings: &PageSettings) {
     state.set_choice("page.orientation", match settings.orientation {
         Some(PageOrientation::Landscape) => "landscape",
@@ -433,19 +450,7 @@ fn fill(state: &mut State, settings: &PageSettings) {
         Some(FirstPageNumber::Number(number)) => number.to_string(),
         _ => "Auto".into(),
     });
-    let margins = settings.margins.unwrap_or(PageMargins::NORMAL);
-    for (id, value) in [
-        ("margins.top", margins.top),
-        ("margins.bottom", margins.bottom),
-        ("margins.left", margins.left),
-        ("margins.right", margins.right),
-        ("margins.header", margins.header),
-        ("margins.footer", margins.footer),
-    ] {
-        // The host commits all six margins together. Preserve fractional
-        // inches in fields the user leaves alone when changing another.
-        state.set_text(id, value.to_string());
-    }
+    fill_margins(state, settings.margins.unwrap_or(PageMargins::NORMAL));
     state.set("margins.horizontally", Value::Flag(Some(settings.center_horizontally.unwrap_or(false))));
     state.set("margins.vertically", Value::Flag(Some(settings.center_vertically.unwrap_or(false))));
     for (fields, code) in [
@@ -773,6 +778,28 @@ mod tests {
         assert_eq!((state.flag("hf.scale"), state.flag("hf.align"), state.flag("hf.first")), (Some(true), Some(true), Some(false)));
         assert_eq!((state.choice("sheet.comments"), state.choice("sheet.errors"), state.choice("sheet.order")), (Some("none"), Some("displayed"), Some("down")));
         assert!(enabled(&state, "page.percent") && !enabled(&state, "page.wide"));
+        assert_eq!(commit(&state, &target()), Ok(Commit::Nothing));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn normal_margins_replace_all_six_fields_without_changing_centering() {
+        let custom = PageSettings {
+            margins: Some(PageMargins { left: 0.625, right: 0.5, top: 1., bottom: 1., header: 0.25, footer: 0.25 }),
+            center_horizontally: Some(true),
+            ..defaults()
+        };
+        let mut state = opened(&custom);
+        state.set_text("margins.top", "invalid");
+        state.set_flag("margins.vertically", true);
+        (FAMILY.press)(&mut state, "margins.normal");
+        assert_eq!(settings(&state), Ok(PageSettings {
+            margins: Some(PageMargins::NORMAL), center_vertically: Some(true), ..Default::default()
+        }));
+        assert_eq!(state.flag("margins.horizontally"), Some(true));
+        let mut state = opened(&defaults());
+        state.set_text("margins.header", "0.3125");
+        (FAMILY.press)(&mut state, "margins.normal");
         assert_eq!(commit(&state, &target()), Ok(Commit::Nothing));
     }
 

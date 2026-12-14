@@ -3019,9 +3019,10 @@ pub(crate) fn sort_formula_references_supported(
                 "IF" | "CHOOSE" => |i| i != 0,
                 // Both the address text and the optional A1 flag are values.
                 "INDIRECT" => |_| false,
-                // Only relax the search key. Keep the return and fallback
-                // arguments protected even when the lookup succeeds.
-                "XLOOKUP" | "_XLFN.XLOOKUP" => |i| i != 0,
+                // The lookup value, search vector and match/search modes
+                // never supply the endpoint. Protect both possible results,
+                // including the fallback even when the lookup succeeds.
+                "XLOOKUP" | "_XLFN.XLOOKUP" => |i| !matches!(i, 0 | 1 | 4 | 5),
                 _ => |_| true,
             };
             nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, source(i))));
