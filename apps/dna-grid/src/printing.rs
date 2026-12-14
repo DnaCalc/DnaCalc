@@ -270,16 +270,19 @@ fn region(
     let rows = rows.iter().map(|&(row,_)| {
         let values = cols.iter().filter_map(|&(col,_)| {
             let key = Key(first.0,first.1,row,col);
-            let piece = match slots.get(&(row,col)) {
+            let slot = slots.get(&(row,col)).copied();
+            let piece = match slot {
                 Some(merged::Slot::Covered) => return None,
-                Some(merged::Slot::Host(piece)) => Some(*piece),
+                Some(merged::Slot::Host(piece)) => Some(piece),
                 None => None,
             };
             let cell = cells.get(&key).copied();
             let align = cell.map(|c|c.alignment).unwrap_or_default();
             let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
             let font = cell.map(|c|c.font_effects).unwrap_or_default();
-            let edges = cell.map(|c|c.borders).unwrap_or_default();
+            let edges = merged::borders(merged::extent(key, slot), cells, |at| {
+                at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.
+            });
             let indent = (align.indent>0).then(||format!("{}ch",u32::from(align.indent)*3));
             let classes = [
                 alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),

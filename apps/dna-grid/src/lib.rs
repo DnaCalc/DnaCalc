@@ -2651,26 +2651,9 @@ fn worksheet(
                             text.into_any()
                         };
                         let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
-                        let mut borders = cell.map(|cell| cell.borders).unwrap_or_default();
-                        if piece.is_some() {
-                            // The merged cell's bottom and end edges are those of its last cell.
-                            let corner = cells.get(&drawn.1).map(|corner| corner.borders).unwrap_or_default();
-                            (borders.bottom, borders.right) = (corner.bottom, corner.right);
-                        }
-                        let top = borders.top.filter(|_| {
-                            let previous = row - 1;
-                            let painted = row_bands.iter().any(|&(a, b)| (a..=b).contains(&previous))
-                                && layout.height(previous) > 0.
-                                && cells.get(&Key(key.0, key.1, previous, column))
-                                    .is_some_and(|above| above.borders.bottom.is_some());
-                            !painted
-                        });
-                        let left = borders.left.filter(|_| {
-                            let previous = column - 1;
-                            let painted = columns.binary_search(&previous).is_ok()
-                                && cells.get(&Key(key.0, key.1, row, previous))
-                                    .is_some_and(|before| before.borders.right.is_some());
-                            !painted
+                        let borders = merged::borders(drawn, &cells, |at| {
+                            row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
+                                && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                         });
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title
@@ -2751,8 +2734,8 @@ fn worksheet(
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)
                                 style=("--dna-cell-indent", indent)
-                                style:border-block-start=top.map(border_css)
-                                style:border-inline-start=left.map(border_css)
+                                style:border-block-start=borders.top.map(border_css)
+                                style:border-inline-start=borders.left.map(border_css)
                                 style:border-block-end=borders.bottom.map(border_css)
                                 style:border-inline-end=borders.right.map(border_css)
                                 data-cell=location data-provenance=provenance

@@ -138,6 +138,26 @@ fn reach(area: GridArea) -> (u32, u32, u32, u32) {
     )
 }
 
+/// A complete merged rectangle has the same perimeter and facing neighbour
+/// strips as an ordinary selection. Keep refusing edits that cut another
+/// merge or would draw internal lines through the merged cell.
+pub(crate) fn check_border_merges(
+    host: &HostState,
+    selected: GridArea,
+    affected: &[GridArea],
+    allow_exact_merge: bool,
+) -> Result<(), Refusal> {
+    for merge in host.merged_areas(selected.sheet()) {
+        if allow_exact_merge && merge == selected {
+            continue;
+        }
+        if affected.iter().any(|area| merge.intersection(*area).is_some()) {
+            return Err(unavailable(OWNER, "Applying borders at merged cells"));
+        }
+    }
+    Ok(())
+}
+
 /// The edits of one Format Cells commit, and the areas whose cells or formats they touch.
 pub(crate) fn prepare(
     state: &State,
@@ -230,11 +250,9 @@ pub(crate) fn prepare(
                 return Err(unavailable(OWNER, "Format Cells: borders on selected areas that touch"));
             }
             let affected = calc_host::border_affected_areas(*area, None);
-            if host.merged_areas(area.sheet()).iter().any(|merge| {
-                affected.iter().any(|part| merge.intersection(*part).is_some())
-            }) {
-                return Err(unavailable(OWNER, "Format Cells: borders at merged cells"));
-            }
+            let allow_exact_merge = borders.inside_horizontal.is_none() && borders.inside_vertical.is_none()
+                && borders.diagonal_up.is_none() && borders.diagonal_down.is_none();
+            check_border_merges(host, *area, &affected, allow_exact_merge)?;
             for at in calc_host::format_samples(host, &affected).map_err(excel)? {
                 let border = calc_host::border_for_style(host.styles(), host.cell_style(at)).map_err(excel)?;
                 if border.is_some_and(|border| !border.other_children.is_empty()) {

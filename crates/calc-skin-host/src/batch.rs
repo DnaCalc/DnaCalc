@@ -1431,11 +1431,8 @@ pub(crate) fn prepare(
                         }
                         _ => calc_host::border_affected_areas(selected, None),
                     };
-                    if host.merged_areas(selected.sheet()).iter().any(|merge| {
-                        affected.iter().any(|area| merge.intersection(*area).is_some())
-                    }) {
-                        return Err(unavailable("dc-s2xup", "Applying borders at merged cells"));
-                    }
+                    let allow_exact_merge = !matches!(change, ModelChange::SetAllBorders { .. });
+                    crate::cell_format::check_border_merges(host, selected, &affected, allow_exact_merge)?;
                     let excel = |reason| Refusal::Excel { reason };
                     let border_edits = match change {
                         ModelChange::SetAllBorders { .. } => calc_host::prepare_all_borders(host, selected),

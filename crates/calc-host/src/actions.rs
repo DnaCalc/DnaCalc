@@ -2780,30 +2780,8 @@ pub(crate) fn prepare_sort_rows_moving(
                 _ => None,
             }
         }).collect();
-        let remaining = 8192 - length;
-        let positions = |rows: &BTreeSet<u32>| rows.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
-        let key = if !hidden_labels.is_empty() && hidden_labels.len() * 2 <= remaining {
-            let list = positions(&hidden_labels);
-            format!(",IFERROR({xmatch}({sequence}({count}),{{{list}}},0,2),0),1")
-        } else {
-            String::new()
-        };
-        if !key.is_empty() && key.len() <= remaining {
+        if let Some(key) = hidden_text_sort_key(&hidden_labels, count, 8192 - length, &sequence, &xmatch) {
             formula.insert_str(first_key, &key);
-        } else if !hidden_labels.is_empty() && (count as usize - hidden_labels.len()) * 2 <= remaining {
-            // A long hidden spill may exceed the formula limit. List the
-            // complement instead, assigning zero to every listed position
-            // and its own ordinal to each excluded row.
-            let others = (1..=count).filter(|n| !hidden_labels.contains(n)).collect();
-            let key = if hidden_labels.len() == count as usize {
-                format!(",{sequence}({count}),1")
-            } else {
-                let list = positions(&others);
-                format!(",IF(ISNUMBER({xmatch}({sequence}({count}),{{{list}}},0,2)),0,{sequence}({count})),1")
-            };
-            if key.len() <= remaining {
-                formula.insert_str(first_key, &key);
-            }
         }
     }
     let value = calc_engine::DetachedFormula::compile_dynamic(host.model(), &formula, data.first())
@@ -2893,6 +2871,55 @@ pub(crate) fn prepare_sort_rows_moving(
     }
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
     Ok((edits, rows))
+}
+
+/// Give hidden text rows distinct numeric keys, with zero for every other row.
+/// Positions are one-based relative to the data, excluding any header.
+fn hidden_text_sort_key(
+    hidden: &BTreeSet<u32>,
+    count: u32,
+    remaining: usize,
+    sequence: &str,
+    xmatch: &str,
+) -> Option<String> {
+    if hidden.is_empty() {
+        return None;
+    }
+    let rows = format!("{sequence}({count})");
+    let fits = |key: String| (key.len() <= remaining).then_some(key);
+    if hidden.len() == count as usize {
+        return fits(format!(",{rows},1"));
+    }
+    let positions = |values: &BTreeSet<u32>| values.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+    if hidden.len() * 2 <= remaining {
+        let list = positions(hidden);
+        if let Some(key) = fits(format!(",IFERROR({xmatch}({rows},{{{list}}},0,2),0),1")) {
+            return Some(key);
+        }
+    }
+    if (count as usize - hidden.len()) * 2 <= remaining {
+        let others = (1..=count).filter(|n| !hidden.contains(n)).collect();
+        let list = positions(&others);
+        if let Some(key) = fits(format!(",IF(ISNUMBER({xmatch}({rows},{{{list}}},0,2)),0,{rows}),1")) {
+            return Some(key);
+        }
+    }
+    // Long spills can overflow both lists. Encode each run by its start
+    // and exclusive end. The last boundary at or before a position has an
+    // odd ordinal inside a run, even outside (zero before the first run).
+    let mut bounds = Vec::new();
+    for &row in hidden {
+        if let Some(end) = bounds.last_mut() && *end == row {
+            *end = row + 1;
+        } else {
+            bounds.extend([row, row + 1]);
+            if bounds.len() * 2 > remaining {
+                return None;
+            }
+        }
+    }
+    let list = bounds.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+    fits(format!(",MOD(IFERROR({xmatch}({rows},{{{list}}},-1,2),0),2)*{rows},1"))
 }
 
 fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<u32, String> {

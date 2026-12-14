@@ -1965,3 +1965,111 @@ fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page()
     assert_eq!((again.text("sheet.rows"), again.text("sheet.columns")), ("$1:$2", "$A:$B"));
     assert_eq!(again.text("sheet.area"), "$D$4:$F$7");
 }
+
+/// Native-only: uses Classic commands, Format Cells and an XLSX save and reopen.
+#[test]
+fn classic_merge_outline_survives_undo_reopen_and_unmerge() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    let area = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    let outline = |line| {
+        let edges = format_of(&page, area).common.borders;
+        let edge = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        assert_eq!([edges.top, edges.right, edges.bottom, edges.left], [edge; 4]);
+        assert_eq!([edges.inside_horizontal, edges.inside_vertical], [Some(EdgeStroke::NONE); 2]);
+        assert_eq!(page.shown(area.0), "42");
+    };
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    outline(BorderLine::Thin);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    outline(BorderLine::None);
+    assert_eq!(geometry(&page).merges, vec![area]);
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("double".into())));
+    assert_eq!(dialog::key(session, &key("o", true, false), DialogFocus::Frame), KeyAction::Press("border.preset-outline"));
+    dialog::accept(session).unwrap();
+    page.settle();
+    outline(BorderLine::Double);
+    key_tip(&page, &["h", "b", "n"]);
+    outline(BorderLine::None);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    outline(BorderLine::Double);
+    let unchanged = session.stamp().unwrap().model;
+    key_tip(&page, &["h", "b", "a"]);
+    assert_eq!(session.stamp().unwrap().model, unchanged, "internal lines still refuse");
+    select(&page, (2, 1), (3, 1));
+    key_tip(&page, &["h", "b", "r"]);
+    assert_eq!(session.stamp().unwrap().model, unchanged, "neighbouring merge still refuses");
+    select(&page, (2, 2), (3, 3));
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, unchanged, "a partial merge still refuses");
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Outline.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(geometry(&page).merges, vec![area]);
+    outline(BorderLine::Double);
+    select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "u"]);
+    assert!(geometry(&page).merges.is_empty());
+    outline(BorderLine::Double);
+}
+
+/// Native-only: uses the Classic Page Setup dialog, preview, history and XLSX.
+#[test]
+fn page_setup_uses_the_opening_selection_and_preserves_untouched_fractional_margins() {
+    use dna_kit::dialogs::page_setup::{OPEN, PRINT_TITLES};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    enter(&page, 6, 5, "West");
+    open(&page, OPEN);
+    set(&page, "margins.left", Value::Text("0.625".into()));
+    set(&page, "margins.header", Value::Text("0.3125".into()));
+    set(&page, "sheet.area", Value::Text("A1:A2".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let original = preview().plan;
+    assert_eq!((original.margins[0], original.margins[4]), (60., 30.));
+    let first = select(&page, (2, 2), (3, 4));
+    let second = Area(page.at(6, 5), page.at(7, 6));
+    let mut selection = session.selection().unwrap();
+    selection.target = SourceRef::Cells { sheet: page.sheet, areas: vec![first, second] };
+    session.select(selection);
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    let opened = open(&page, PRINT_TITLES);
+    assert_eq!(opened.text("sheet.area"), "$A$1:$A$2");
+    dialog::press(session, "sheet.use-area");
+    set(&page, "margins.top", Value::Text("0.875".into()));
+    assert_eq!(session.stamp().unwrap().model, before);
+    dialog::accept(session).unwrap();
+    page.settle();
+    let printed = preview().plan;
+    assert_eq!((printed.margins[0], printed.margins[2], printed.margins[4]), (60., 84., 30.));
+    assert_eq!(printed.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [first, second]);
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(preview().plan, original);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(preview().plan, printed);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Margins.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(preview().plan, printed);
+}

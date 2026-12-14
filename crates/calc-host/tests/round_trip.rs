@@ -14930,6 +14930,53 @@ fn dc_971p_64__sort_around_a_large_hidden_text_spill() {
     check(&reopened, reopened.sheets()[0].id(), "East", "West");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_between_large_hidden_text_spills_and_a_long_blank_tail() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    // Both the hidden labels and their complement exceed the formula limit.
+    // The single visible row between the two runs must still participate.
+    for (addr, text) in [("A1", "West"), ("A1052", "East"), ("A2103", "North")] {
+        assert!(enter(&mut book, at(sheet, addr), text).accepted());
+    }
+    for (first, addr) in [(2, "A2"), (1053, "A1053")] {
+        assert!(enter(&mut book, at(sheet, addr), r#"=IF(SEQUENCE(1050)=1,"é゠","Other")"#).accepted());
+        assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+            sheet, rows: true, first, count: 1050, size_bits: None, hidden: Some(true),
+        })).accepted());
+    }
+    let check = |host: &calc_host::HostState, sheet, labels: [&str; 3]| {
+        for (addr, text) in ["A1", "A1052", "A2103"].into_iter().zip(labels) {
+            assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+        }
+        for (addr, text) in [("A2", "é゠"), ("A1051", "Other"), ("A1053", "é゠"), ("A2102", "Other")] {
+            assert_eq!(calculated(host, at(sheet, addr)).unwrap().as_text().unwrap().to_string_lossy(), text);
+        }
+        assert!(host.model().cell(at(sheet, "A2104")).is_none());
+    };
+    let original = ["West", "East", "North"];
+    let sorted = ["East", "North", "West"];
+    check(book.host(), sheet, original);
+    let result = book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(sheet, "A1"), at(sheet, "A4200")).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+    }));
+    assert!(result.accepted(), "{result:?}");
+    check(book.host(), sheet, sorted);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    check(book.host(), sheet, original);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut reopened = open(&bytes);
+    settle(&mut reopened);
+    check(&reopened, reopened.sheets()[0].id(), sorted);
+}
+
 fn check_sort_with_hidden_labels(label: &str, cases: &[calc_host::SortOptions]) {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, SortOptions, WorkbookCommand as W};
     let array_text = format!(r#"{{"{label}";"Other"}}"#);

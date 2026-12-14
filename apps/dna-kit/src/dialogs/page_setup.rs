@@ -22,6 +22,10 @@ pub const INSERT_BREAK: &str = "classic.insert-page-break";
 pub const REMOVE_BREAK: &str = "classic.remove-page-break";
 pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
 
+fn selected_print_area(target: &Target) -> String {
+    target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
+}
+
 pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     [
         (PRINT_TITLES, "Print Titles"),
@@ -53,7 +57,7 @@ pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<V
             }
             if matches!(command, SET_AREA | CLEAR_AREA) {
                 let area = if command == SET_AREA {
-                    target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
+                    selected_print_area(&target)
                 } else {
                     String::new()
                 };
@@ -124,6 +128,7 @@ pub static FAMILY: Family = Family {
     changed: Family::unlinked,
     press: |state, id| {
         let field = match id {
+            "sheet.use-area" => "sheet.area",
             "sheet.use-rows" => "sheet.rows",
             "sheet.use-columns" => "sheet.columns",
             _ => return,
@@ -265,6 +270,7 @@ fn spec(_: &Target) -> Spec {
                 label: "Sheet",
                 fields: vec![
                     text("sheet.area", "Print &area:"),
+                    Field::new("sheet.use-area", "Use current selection", Kind::Button),
                     text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
                     Field::new("sheet.use-rows", "Use selected rows", Kind::Button).in_group("Print titles"),
                     text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
@@ -325,6 +331,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     match session.read(watch) {
         Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
             fill(state, &answer.body);
+            state.set_text("sheet.use-area", selected_print_area(target));
             selected_titles(state, target);
             Live::Ready(())
         }
@@ -400,11 +407,6 @@ pub fn code(sections: [&str; 3]) -> String {
         .collect()
 }
 
-fn inches(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
-}
-
 fn fill(state: &mut State, settings: &PageSettings) {
     state.set_choice("page.orientation", match settings.orientation {
         Some(PageOrientation::Landscape) => "landscape",
@@ -440,7 +442,9 @@ fn fill(state: &mut State, settings: &PageSettings) {
         ("margins.header", margins.header),
         ("margins.footer", margins.footer),
     ] {
-        state.set_text(id, inches(value));
+        // The host commits all six margins together. Preserve fractional
+        // inches in fields the user leaves alone when changing another.
+        state.set_text(id, value.to_string());
     }
     state.set("margins.horizontally", Value::Flag(Some(settings.center_horizontally.unwrap_or(false))));
     state.set("margins.vertically", Value::Flag(Some(settings.center_vertically.unwrap_or(false))));
@@ -493,7 +497,7 @@ fn fill(state: &mut State, settings: &PageSettings) {
 fn enabled(state: &State, id: FieldId) -> bool {
     let fit = state.choice("page.scaling") == Some("fit");
     match id {
-        "sheet.use-rows" | "sheet.use-columns" => !state.text(id).is_empty(),
+        "sheet.use-area" | "sheet.use-rows" | "sheet.use-columns" => !state.text(id).is_empty(),
         "page.percent" => !fit,
         "page.wide" | "page.tall" => fit,
         _ => true,

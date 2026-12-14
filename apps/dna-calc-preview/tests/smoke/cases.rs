@@ -12184,6 +12184,103 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic prints all four edges of a merged selection and draws shared edges once",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=E4]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-center']"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::Keys("grid", "\u{e03a}hbt"),
+            Action::Wait(Check::Js("grid draws all four perimeter edges", r#"
+                (() => {
+                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
+                    return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
+                        && cell('B2').borderBottomWidth === '3px' && cell('B2').borderRightWidth === '3px';
+                })()"#)),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+            Action::Wait(Check::Js("the merged cell shares edges with the previous row and column", r#"
+                (() => {
+                    const table = document.querySelector('[data-print-page] table');
+                    const cell = (r,c) => getComputedStyle(table.rows[r].cells[c]);
+                    return cell(0,1).borderBottomWidth === '3px' && cell(1,0).borderRightWidth === '3px'
+                        && cell(1,1).borderTopWidth === '0px' && cell(1,1).borderLeftWidth === '0px'
+                        && cell(1,1).borderRightWidth === '3px' && cell(1,1).borderBottomWidth === '3px';
+                })()"#)),
+            Action::Keys("[data-dnacalc='classic-print-preview'] button", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-print-page]")),
+            Action::Click("[data-command='classic.print-selection']"),
+            Action::Wait(Check::Count("[data-print-page] td", 1)),
+            Action::Wait(Check::Js("selection retains the entire outline without neighbouring cells", r#"
+                (() => {
+                    const cell = getComputedStyle(document.querySelector('[data-print-page] td'));
+                    return ['Top','Right','Bottom','Left'].every(side => cell['border'+side+'Width'] === '3px');
+                })()"#)),
+            Action::CapturePrintPdf("classic-merge-outline.b64"),
+        ],
+        checks: &[
+            Check::Text("[data-print-page] td", "42"),
+            Check::Attr("[data-print-page] td", "colspan", "3"),
+            Check::Attr("[data-print-page] td", "rowspan", "2"),
+        ],
+    },
+    Case {
+        name: "Classic Page Setup takes the selected print areas without rounding other margins",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}psp"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='margins']"),
+            Action::Into("[data-field='margins.left']", "0.625"),
+            Action::Into("[data-field='margins.header']", "0.3125"),
+            Action::Click("[data-dialog-tab='header-footer']"),
+            Action::Into("[data-field='header.left']", "Area &P"),
+            Action::Click("[data-dialog-tab='sheet']"),
+            Action::Into("[data-field='sheet.area']", "A1:A2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=E6]"),
+            Action::Keys("grid", "West\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=E6]", "West")),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::CtrlDrag("[data-cell=E6]", "[data-cell=F7]"),
+            Action::Wait(Check::Attr("[data-cell=F7]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}pi"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='sheet.area']", "$A$1:$A$2")),
+            Action::Click("[data-field='sheet.use-area']"),
+            Action::Wait(Check::Value("[data-field='sheet.area']", "$B$2:$D$3,$E$6:$F$7")),
+            Action::Click("[data-dialog-tab='margins']"),
+            Action::Wait(Check::Value("[data-field='margins.left']", "0.625")),
+            Action::Wait(Check::Value("[data-field='margins.header']", "0.3125")),
+            Action::Into("[data-field='margins.top']", "0.875"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 2)),
+            Action::Wait(Check::Js("body and header offsets keep their fractional inches", r#"
+                [...document.querySelectorAll('[data-print-page]')].every(page => {
+                    const body = page.querySelector('.dna-print-body').style;
+                    const heading = page.querySelector('.dna-print-heading').style;
+                    return body.left === '60px' && body.top === '84px' && heading.top === '30px';
+                })"#)),
+            Action::CapturePrintPdf("classic-print-margins.b64"),
+        ],
+        checks: &[
+            Check::Text("[data-print-page='1'] td", "42"),
+            Check::Text("[data-print-page='2'] td", "West"),
+            Check::Js("one edit for both areas and the top margin", "__dnaProbe().stamp.model === 4"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -15188,6 +15285,8 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_MARGINS: 1,
+    MERGE_OUTLINE: 1,
     PRINT_PICTURES: 1,
     MERGE_MENU: 1,
     PRINT_CHARTS: 1,
@@ -17576,6 +17675,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-pictures",
         start: PRINT_PICTURES,
+        end: MERGE_OUTLINE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-outline",
+        start: MERGE_OUTLINE,
+        end: PRINT_MARGINS,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-margins",
+        start: PRINT_MARGINS,
         end: STALE_DRAW,
         core: 1,
         setup: &[],
