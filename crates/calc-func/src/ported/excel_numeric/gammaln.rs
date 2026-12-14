@@ -1,7 +1,7 @@
 //! Excel `GAMMALN` / `GAMMALN.PRECISE` positive-argument kernel and worksheet `GAMMA` (dc-j9k.20).
 //!
 //! Bands of `GAMMALN`, dispatching on the positive argument `x`:
-//!   * `x < 0.7`         `core(x+1) - ln(x)`, one double subtract.
+//!   * `x < 0.7`         `core(x+1) - ln(x)`, both operations stored from PC64.
 //!   * `0.7 <= x < 1.5`  B1: a stored degree-9/8 Horner quotient in raw `x`, times `x-1`.
 //!   * `1.5 <= x < 2`    B2: a raw degree-7/7 quotient with stored factors x, x-2 and x-1.
 //!   * `2 <= x <= 3`     B3: Excel's own form, read from its answers: see [`b3_with`].
@@ -227,14 +227,12 @@ fn core(x: f64) -> f64 {
 /// `#NUM!` otherwise). `x = 1.0` and `x = 2.0` return exactly `0.0`.
 pub(crate) fn gammaln_excel(x: f64) -> f64 {
     if x < THR07 {
-        let xp = x + 1.0;
-        let inner = if xp < 8.0 { core(xp) } else { stirl8(xp) };
-        // R33 paired public calls below .7: the public upper-band result minus
-        // worksheet LN matches all 1217 adjacent/exponent controls. Another
-        // 257 primitive LN disagreements reject the runtime-log composition.
-        // The recovered B1 and B2 tables supply the upper value. Both
-        // subtraction precisions gave the same words on those controls.
-        inner - super::excel_log(x)
+        // R33 identified the upper-band result minus worksheet LN. Both
+        // operations can hit a binary64 midpoint in PC64. On 778 paired
+        // Excel inputs, rounding the shift directly to binary64 misses 230,
+        // and doing so for the subtraction misses 175 (dc-lmwbk).
+        let xp = super::excel_x87_add(x, 1.0);
+        super::excel_x87_sub(core(xp), super::excel_log(x))
     } else if x < 8.0 {
         core(x)
     } else {

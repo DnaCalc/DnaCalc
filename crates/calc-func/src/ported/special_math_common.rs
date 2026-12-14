@@ -2347,8 +2347,8 @@ mod tests {
     /// Excel 16.0.20625.20142 through Touchstone (dc-71ndz, lane fbl2, 2026-12-05). BETA.DIST(x, a,
     /// DBL_MIN, TRUE) at x = 1/2 and 1/4 with a from 3e-16 to 1e-9, where the series sum is `1/a` plus
     /// a few terms and Excel's stored sum reads back uniquely from each answer (900 of 900 rows). The
-    /// sum stops after a term `n >= 2` once the power `c_n` is at most `10 * 2^-52 / a`; it does not
-    /// run on until the stored sum stops changing (that left us 1 to 4 ulp high on 301 of 900 rows).
+    /// power threshold here was indistinguishable from `10 * 2^-52 / a`. Closer probes
+    /// identify a strict comparison against the updated sum times `10 * 2^-52` (dc-skt2p).
     /// The last twelve rows sit on the tolerance: 152 of 152 rows at `c_n a` = 9.99 to 10.01 times
     /// 2^-52 fit `<= 10 * 2^-52` (2.22e-15 fits 96).
     #[cfg_attr(not(target_arch = "wasm32"), test)]

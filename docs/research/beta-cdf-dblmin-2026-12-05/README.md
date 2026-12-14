@@ -56,5 +56,23 @@ rows (x = 1/2 and 1/4, a = 3e-16 .. 1e-9).
 | 393 | fzd4 grid1, BETA.INV(DBL_MIN, a, DBL_MIN), bit for bit | 369 | 393 |
 | 165 | fzd4 grid2 | 164 | 165 |
 
-Not separated: whether the tolerance is `10 * 2^-52 / a`, `10 * 2^-52 * sum` or `t a <= 10 * 2^-52`
-(they agree on every row asked). Bank rows: ~/codex-runs/fbl2/bank-rows/BETA.DIST-71ndz-a.json (301).
+The original probes did not separate whether the tolerance is `10 * 2^-52 / a`, `10 * 2^-52 * sum` or `t a <= 10 * 2^-52`
+(they agree on every row in those sets). Bank rows: ~/codex-runs/fbl2/bank-rows/BETA.DIST-71ndz-a.json (301).
+
+### Separating the bounds (dc-skt2p, 2026-12-14)
+
+Use the updated sum. After at least two terms, stop when `abs(t_n) < st(10 * 2^-52 * sum)`.
+Here `st` stores the product as binary64. Keep the independent stop when adding a term leaves
+the stored sum unchanged.
+
+With x = 1/2 and b = 2^-56 the second power is exactly 1/4. At a = 0x3d0400000000001f the
+first two additions lift the stored bound to 1/4. Equality takes another term. Decreasing a
+one ulp raises the bound one ulp above 1/4 and stops the series. The initial reciprocal and
+the sum after just one term both give bounds below 1/4 at these two inputs.
+
+On 5,926 BETADIST calls around powers one through thirteen, this rule predicted every word.
+Testing against the initial reciprocal as before missed 2,418, testing the prior sum strictly
+missed 1,460, keeping the bound extended missed 273 and including equality missed 618.
+Allowing a stop on the first power missed 121. These inputs include scaled bounds. Source
+was Excel 16.0.20625.20206 through Touchstone on GOVERT-OMEN, AMD Ryzen 7 4800H.
+See dna-firehorse `~/codex-runs/ast1/run10/proof.py` and `proof-full.log`.

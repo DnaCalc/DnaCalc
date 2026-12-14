@@ -284,6 +284,43 @@ fn beta_recurrence_stores_reach_both_inverses() {
     }
 }
 
+/// dc-skt2p, Touchstone Excel 16.0.20625.20206. The second power is
+/// exactly 1/4. Across these adjacent shapes the updated sum gives a
+/// bound one ulp above 1/4, equal to 1/4, then just below it. Only
+/// the first case stops at the second term.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_tests_the_updated_sum_strictly() {
+    let beta = f64::from_bits(0x3c70_0000_0000_0000);
+    for (alpha, expected) in [
+        (0x3d04_0000_0000_001e, 0x3f59_8f60_3fe6_707e),
+        (0x3d04_0000_0000_001f, 0x3f59_8f60_3fe6_7080),
+        (0x3d04_0000_0000_0020, 0x3f59_8f60_3fe6_707f),
+    ] {
+        let mut args = vec![n(0.5), n(f64::from_bits(alpha)), n(beta)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-skt2p. At this initial iterate the extra term moved the CDF by
+/// three ulps and sent Newton away from an exact match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_at_the_first_inverse_iterate() {
+    let alpha = f64::from_bits(0x3d04_0000_0000_0001);
+    let beta = f64::from_bits(0x2880_0000_0000_0000);
+    let p = f64::from_bits(0x2b69_9999_9999_991a);
+    exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), p);
+    exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), p);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p| call(name, vec![n(p), n(alpha), n(beta)]);
+        exact(inverse(p), 0.5);
+        exact(inverse(p.next_down()), f64::from_bits(0x3fdf_bfff_ffff_fffe));
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-1r22l. The first pair straddles
 /// the PC64 tie at half an ulp of 2^-110. The exact sum in the last row
 /// isolates the division, whose mathematical result is 1/2731.
@@ -7139,6 +7176,41 @@ fn gammaln_stores_the_b1_product_from_pc64() {
         ] {
             exact(call(name, vec![n(f64::from_bits(input))]), f64::from_bits(expected));
         }
+    }
+}
+
+/// dc-lmwbk, Touchstone Excel 16.0.20625.20206. The first pair
+/// isolates the store of x + 1. The second isolates the subtraction
+/// of LN(x). Each pair rounds in opposite directions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gammaln_lower_band_rounds_shift_and_difference_through_pc64() {
+    for (input, expected) in [
+        (0x3f29_fd1f_e165_9001, 0x4021_0d2b_9800_3a04),
+        (0x3f2d_dcea_7501_afff, 0x4020_c604_5982_bff3),
+        (0x3edf_426e_2d8d_e4fd, 0x4027_9d23_60ee_7db6),
+        (0x3edc_011f_6f9b_e602, 0x4027_d570_6012_48f0),
+    ] {
+        for name in ["GAMMALN", "GAMMALN.PRECISE"] {
+            exact(call(name, vec![n(f64::from_bits(input))]), f64::from_bits(expected));
+        }
+    }
+}
+
+/// dc-lmwbk. A one-ulp change in GAMMALN(alpha + beta) moves the
+/// cumulative result at 1/2 by 27 ulps and changes the Newton steps.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_normalizer_reads_the_lower_log_gamma_band() {
+    let alpha = f64::from_bits(0x3d84_0000_0000_8a22);
+    let beta = f64::from_bits(0x3d7c_44e3_58ec_5a56);
+    let p = f64::from_bits(0x3fda_8057_61ec_c995);
+    exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), p);
+    exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), p);
+    let density = call("BETA.DIST", vec![n(0.05), n(alpha), n(beta), b(false)]);
+    exact(density, f64::from_bits(0x3db5_cb3a_630e_756c));
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(alpha), n(beta)]), f64::from_bits(0x3fdf_ffee_00d6_9e8a));
     }
 }
 
