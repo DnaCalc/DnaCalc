@@ -833,14 +833,24 @@ fn month_named(word: &str) -> Option<i64> {
         .map(|at| at as i64 + 1)
 }
 
+/// A month in a time field reads as its negated ordinal in unsigned 32 bits.
+fn time_month(word: &str) -> Option<i64> {
+    month_named(word).map(|month| (1i64 << 32) - month)
+}
+
 /// The fraction of a day, the tokens taken, and whether an unfinished time
 /// consumed the first numeric field following a space.
 fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
     let mut at = from;
-    let Token::Number(hour, hour_len) = tokens.get(at)? else {
-        return None;
+    // Excel 20625 (dc-3k5n): "Jan:3" is 2^32 - 1 hours and 3 minutes.
+    // With a decimal fraction these fields become minutes and seconds.
+    let (mut hour, hour_len) = match &tokens[from..] {
+        [Token::Number(n, len), ..] => (*n, *len),
+        [Token::Word(word), Token::Sep(':'), Token::Number(..), ..] if from == 0 => {
+            (time_month(word)?, 2)
+        }
+        _ => return None,
     };
-    let (mut hour, hour_len) = (*hour, *hour_len);
     at += 1;
     let mut minute = 0i64;
     let mut second = 0f64;
@@ -856,7 +866,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
         // month's number in 32 unsigned bits ("3:jan" is 3 hours and 2^32 - 1 minutes, "3:dec"
         // 2^32 - 12, "3:jan:5" five seconds more); a weekday or AM/PM there is #VALUE!.
         let named = match tokens.get(at) {
-            Some(Token::Word(word)) => month_named(word).map(|month| ((1i64 << 32) - month, 2)),
+            Some(Token::Word(word)) => time_month(word).map(|month| (month, 2)),
             _ => None,
         };
         let minutes = match tokens.get(at) {
@@ -1059,6 +1069,10 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize, bool)> {
             }
         }
     }
+    // A named first field cannot be combined with a date ("Mar:1 2001/01/01").
+    if matches!(tokens[from], Token::Word(_)) && (at != tokens.len() || consumed_date_field) {
+        return None;
+    }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);
     Some((seconds / 86_400.0, at - from, consumed_date_field))
 }
@@ -1129,33 +1143,32 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
     let mut elements: Vec<&Token> = Vec::new();
     let mut separators: Vec<Option<char>> = Vec::new();
     let mut pending: Option<char> = None;
-    let mut had_separator = false;
-    for token in tokens {
+    let mut fields = tokens.iter().peekable();
+    while let Some(token) = fields.next() {
         match token {
             Token::Sep(c) => {
-                if had_separator && !(pending == Some(',') && *c == ' ') {
+                // In a date a comma must be followed by a space. A space
+                // before it is optional ("2 Feb , 2001", but not "2 Feb,2001").
+                if *c == ' ' && matches!(fields.peek(), Some(Token::Sep(','))) {
+                    continue;
+                }
+                if elements.is_empty() || pending.is_some() {
                     return Err(Unread::Rejected);
                 }
-                if elements.is_empty() {
+                if *c == ',' && fields.next() != Some(&Token::Sep(' ')) {
                     return Err(Unread::Rejected);
                 }
-                pending = Some(match (pending, *c) {
-                    (Some(','), ' ') => ',',
-                    (_, c) => c,
-                });
-                had_separator = true;
+                pending = Some(*c);
             }
             _ => {
                 if !elements.is_empty() {
                     separators.push(pending.take());
                 }
                 elements.push(token);
-                had_separator = false;
-                pending = None;
             }
         }
     }
-    if had_separator || elements.is_empty() {
+    if pending.is_some() || elements.is_empty() {
         return Err(Unread::Rejected);
     }
     let months: Vec<usize> = elements
@@ -1230,15 +1243,15 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                 unreachable!()
             };
             let month = month_named(word).ok_or(Unread::Rejected)?;
-            // A comma may follow the month name only. A slash serves as a hyphen does (Excel
-            // 16.0.20625.20142, dc-h8xb0: "3/jan", "jan/3" and "3/jan/2026" are 3 January).
-            for (i, s) in separators.iter().enumerate() {
-                if *s == Some(',') && i != *at {
-                    return Err(Unread::Rejected);
-                }
-                if matches!(s, Some(':' | '.')) {
-                    return Err(Unread::Rejected);
-                }
+            // Excel 20625 en-ZA: a comma after the day requires an explicit
+            // year separator ("2, Feb/2001" and "2, Feb, 2001", not "2, Feb 2001").
+            if separators.first() == Some(&Some(','))
+                && !matches!(separators.as_slice(), [_, Some('/' | '-' | ',')])
+            {
+                return Err(Unread::Rejected);
+            }
+            if separators.iter().any(|s| matches!(s, Some(':' | '.'))) {
+                return Err(Unread::Rejected);
             }
             let nums: Vec<(i64, usize)> = elements.iter().filter_map(|t| number(t)).collect();
             match (*at, nums.as_slice()) {
@@ -1254,9 +1267,6 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
                 }
                 // month day-or-year
                 (0, [n]) if elements.len() == 2 => {
-                    if separators[0] == Some(',') {
-                        return Err(Unread::Rejected);
-                    }
                     let year = this_year(context);
                     let test_year = *year.as_ref().unwrap_or(&2024);
                     if n.1 <= 2 && valid_day(test_year, month, n.0) {
