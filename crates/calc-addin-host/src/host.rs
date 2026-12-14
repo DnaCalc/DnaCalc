@@ -346,9 +346,11 @@ impl AddinHost {
             None,
             self.profile,
         )?;
-        let functions = load
-            .project
-            .functions()
+        // Refuse conflicting names before raising events or retaining a project
+        // that would prevent the host from publishing its next callable table.
+        let incoming = load.project.functions();
+        self.check_addin_names(&incoming)?;
+        let functions = incoming
             .registrations()
             .filter(|(provider, name)| provider.is_none() && !name.contains('.'))
             .map(|(_, name)| name.to_owned())
@@ -421,14 +423,13 @@ impl AddinHost {
             return Err(format!("JavaScript add-in already loaded: {id}"));
         }
         let addin = crate::load_js_addin(policy, id, namespace, source, metadata_json)?;
-        self.check_js_names(&addin)?;
+        self.check_addin_names(addin.callables())?;
         self.js.push((id.to_owned(), addin));
         Ok(())
     }
 
     /// The refusal `callables()?.add_from(..)` would give, without building a table of every UDF.
-    fn check_js_names(&self, addin: &calc_js_host::JsAddin) -> Result<(), String> {
-        let incoming = addin.callables();
+    fn check_addin_names(&self, incoming: &CallableTable) -> Result<(), String> {
         for (_, module) in &self.vba {
             module.conflicts_with(incoming)?;
         }

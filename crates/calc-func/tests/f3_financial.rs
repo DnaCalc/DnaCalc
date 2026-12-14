@@ -4490,6 +4490,22 @@ fn mirr_compounds_positive_cashflows_before_publishing_overflow() {
     error(call("MIRR", vec![col(&flows), n((-1.0_f64).next_down()), n((-1.0_f64).next_up())]), Num);
 }
 
+/// dc-gh2kb, Touchstone Excel 16.0.20625.20206. The two small discounted terms each
+/// round away in the forward sum. Adding them together first moves the root up one
+/// ULP. Only the initial flow is negative, so its discount is independent of rate.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_keeps_forward_rounding_when_normalization_would_overflow() {
+    let mut flows = [0.0; 16];
+    flows[0] = -2.0_f64.powi(200);
+    flows[1] = f64::from_bits(0x7ad0_0000_0000_0007);
+    flows[2] = 0.375 * 2.0_f64.powi(837);
+    flows[3] = 0.375 * 2.0_f64.powi(784);
+    for finance in [(-1.0_f64).next_down(), (-1.0_f64).next_down().next_down(), 0.0] {
+        exact(call("MIRR", vec![col(&flows), n(finance), n((-1.0_f64).next_up())]), 0.0);
+    }
+}
+
 /// Excel 16.0.20625 (Touchstone, lt2, dc-6hlvj; 39 probes and the lane intake's 5 sweep rows): when
 /// the reinvestment power is still finite at the last flow and only the final compounding (power n)
 /// overflows, MIRR is #NUM! before the finance divisor is looked at; when the power had already

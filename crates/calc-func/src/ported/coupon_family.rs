@@ -367,6 +367,17 @@ pub fn coupdays_kernel(
             if start <= ctx.settlement {
                 return Ok(calendar_period_days(start, next.maturity));
             }
+            // dc-fmuo8: the ordinary walk has reached settlement, but the
+            // month-end adjustment moved the coupon past it. The period ends
+            // at that adjusted date. Use both month ends from the same anchor,
+            // clipping the earlier serial at zero as for a previous coupon.
+            // A further clamped step would lose days, e.g. Aug 31 becomes
+            // Aug 28 when stepping back from a non-leap February.
+            if previous <= ctx.settlement {
+                let prior =
+                    coupon_date_before_maturity(next, 2, true).ok_or(WorksheetErrorCode::Num)?;
+                return Ok(actual_days(prior.max(0), start));
+            }
             next.maturity = previous;
         }
     }
@@ -616,6 +627,28 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn coupdays_settlement_before_a_month_end_start_is_in_the_period_before() {
         assert_eq!(coupdays_kernel(1432147.0, 1480724.0, 4.0, Some(1.0)), Ok(92.0));
+    }
+
+    /// dc-fmuo8, Excel 16.0.20625.20206. The three positions are before
+    /// the clamped coupon, on it, and on the adjusted month end.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupdays_settlement_between_clamped_date_and_month_end() {
+        for (maturity, frequency, first, days) in [
+            (121, 4, 29, [92, 31, 90]),
+            (335, 2, 150, [181, 152, 183]),
+            (36950, 1, 36583, [365, 366, 365]),
+        ] {
+            for (offset, want) in days.into_iter().enumerate() {
+                let settlement = f64::from(first) + offset as f64;
+                assert_eq!(
+                    coupdays_kernel(settlement, f64::from(maturity), f64::from(frequency), Some(1.0)),
+                    Ok(f64::from(want)),
+                    "COUPDAYS({settlement},{maturity},{frequency},1)"
+                );
+            }
+        }
+        assert_eq!(coupdays_kernel(608.625, 790.125, 2.0, Some(1.0)), Ok(184.0));
     }
 
     /// Touchstone, Excel 16.0.20625.20206. Quarterly steps from June clamp to

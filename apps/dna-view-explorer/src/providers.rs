@@ -156,6 +156,11 @@ pub(crate) fn Providers(
     let source = RwSignal::new(String::new());
     let module = RwSignal::new("Module1".to_owned());
     let trust = RwSignal::new(None::<NativeProvider>);
+    // Opening another session refreshes the catalogue and expires the host's candidate.
+    Effect::new(move |_| {
+        catalogue.track();
+        trust.set(None);
+    });
     let locked = RwSignal::new(false);
     port.with_value(|port| {
         port.ask(
@@ -170,6 +175,12 @@ pub(crate) fn Providers(
     let operate = move |operation| {
         let changes_module = matches!(operation, ProviderOperation::LoadVba { .. } | ProviderOperation::UnloadVba);
         locked.set(true);
+        if matches!(
+            operation,
+            ProviderOperation::LoadNative | ProviderOperation::CancelNative
+        ) {
+            trust.set(None);
+        }
         notice.set(String::new());
         port.with_value(|port| {
             port.operate(
@@ -210,18 +221,37 @@ pub(crate) fn Providers(
         }
     }).collect_view()
     };
+    let listed = move || {
+        catalogue.get().listed_xlams.into_iter().map(|candidate| {
+            view! {
+                <li data-skin0="listed-xlam">
+                    <code>{candidate.path.clone()}</code>" · Listed in this session "
+                    <button type="button" data-skin0="review-xlam"
+                        disabled=move || locked.get() || trust.with(Option::is_some)
+                        on:click=move |_| operate(ProviderOperation::ReviewListedXlam(candidate.clone()))>
+                        "Review add-in"
+                    </button>
+                </li>
+            }
+        }).collect_view()
+    };
     let trust_card = move || {
         trust.get().map(|candidate| {
         let NativeProvider { path, sha256 } = candidate;
+        let warning = if path.to_ascii_lowercase().ends_with(".xlam") {
+            "Loading this add-in allows VBA to run immediately. The publisher is unverified. Only load a file you trust."
+        } else {
+            "XLL add-ins execute native machine code outside VBA Guarded containment. Publisher signature unverified."
+        };
         view! {
             <section class="dna-fe-trust" role="group" aria-label="Add-in trust">
                 <h3>"Load this add-in?"</h3>
                 <p><code>{path}</code></p>
                 <p>"SHA-256 " <code>{sha256}</code></p>
-                <p>"The Windows desktop host will load this file. XLL add-ins execute native machine code outside VBA Guarded containment. Publisher signature unverified."</p>
+                <p>{warning}</p>
                 <div class="dna-fe-actions">
-                    <button type="button" disabled=locked on:click=move |_| operate(ProviderOperation::LoadNative)>"Load once"</button>
-                    <button type="button" disabled=locked on:click=move |_| { trust.set(None); operate(ProviderOperation::CancelNative); }>"Cancel"</button>
+                    <button type="button" disabled=locked data-skin0="load-native" on:click=move |_| operate(ProviderOperation::LoadNative)>"Load once"</button>
+                    <button type="button" disabled=locked data-skin0="cancel-native" on:click=move |_| operate(ProviderOperation::CancelNative)>"Cancel"</button>
                 </div>
             </section>
         }
@@ -236,7 +266,7 @@ pub(crate) fn Providers(
             }>
                 <button type="button" disabled=move || locked.get() || trust.with(Option::is_some)
                     on:click=move |_| operate(ProviderOperation::ChooseNative)>"Choose native add-in"</button>
-                <ul>{libraries}</ul>
+                <ul>{libraries}{listed}</ul>
                 {trust_card}
             </Show>
             <details data-skin0="vba">
