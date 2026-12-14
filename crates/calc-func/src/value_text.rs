@@ -15,7 +15,7 @@
 //!   separator, each group after the first at least three digits long; one decimal point; an
 //!   exponent `E` with an optional sign. More
 //!   than 15 significant digits are cut to 15 (`12345678901234567` reads as 1.23456789012345E+16).
-//! - A whole number, spaces and a fraction `n/d` (`1 3/2` is 2.5); a zero denominator is #VALUE!.
+//! - A whole number, a space and a fraction `n/d` (`1 3/2` is 2.5); a zero denominator is #VALUE!.
 //! - Dates: three numbers in the locale's short-date order separated by `/` or `-` (a two-digit
 //!   year below 30 is 20xx, else 19xx); two numbers read first as month and day, then as day and
 //!   month, then as year and month (day 1); a month name (full, three letters, or `sept`) with a
@@ -39,8 +39,8 @@
 //! Thin space joins the retained negative whitespace controls in that measured profile.
 //! Fn4 accepts Arabic-Indic, extended Arabic-Indic, Devanagari and Thai decimal digits in
 //! the measured ASCII en-ZA/host profiles, also mixed with ASCII digits. Fullwidth digits are
-//! rejected there; unmeasured profiles retain a refusal for these scripts. Script-digit time
-//! and fraction forms stay refused. In the measured en-ZA/host profiles, three-component
+//! rejected there; unmeasured profiles retain a refusal for these scripts. The same digits work in
+//! times and mixed fractions. In the measured en-ZA/host profiles, three-component
 //! numeric dates require one/two-digit month and day tokens; a longer token is not a padded day.
 //! The retained w111 numeric-text readings reject NBSP, em space, narrow NBSP and ideographic
 //! space outside a profile's numeric grammar. A valid number using such a profile separator
@@ -170,7 +170,6 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
             context.profile.id,
             LocaleId::EnZa | LocaleId::CurrentExcelHost
         );
-    let mut translated_digits = false;
     let mut beyond = false;
     let mut has_measured_space = false;
     for decoded in char::decode_utf16(units.iter().copied()) {
@@ -183,14 +182,13 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
             }
             // Fn4 qt031..qt096 accepts these four digit scripts in the measured profiles.
             // Fn7 live SQRT/DATEVALUE controls also confirm mixed-script numbers, exponent
-            // digits and three-component dates; unmeasured fraction/time forms stay refused.
+            // digits and dates. Excel 20625 (dc-3k5n) reads times and fractions the same way.
             Ok(
                 c @ ('\u{0660}'..='\u{0669}'
                 | '\u{06f0}'..='\u{06f9}'
                 | '\u{0966}'..='\u{096f}'
                 | '\u{0e50}'..='\u{0e59}'),
             ) if measured_digits => {
-                translated_digits = true;
                 let zero = match c {
                     '\u{0660}'..='\u{0669}' => 0x0660,
                     '\u{06f0}'..='\u{06f9}' => 0x06f0,
@@ -231,23 +229,7 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
     if has_measured_space {
         return Err(Unread::Rejected);
     }
-    if let Some(n) = fraction(text) {
-        if translated_digits {
-            return Err(Unread::NotModelled);
-        }
-        return n.map(Reading::Number);
-    }
-    // A mixed fraction takes one trailing percent sign (dc-5q9br: "1 1/2%" is 0.015, "1 1/2 %"
-    // too, "1 1/2%%" #VALUE!).
-    if let Some(base) = text.strip_suffix('%')
-        && let Some(n) = fraction(base.trim_end_matches(' '))
-    {
-        if translated_digits {
-            return Err(Unread::NotModelled);
-        }
-        return n.map(|n| Reading::Number(n / 100.0));
-    }
-    date_time(text, context, !translated_digits).map(Reading::DateTime)
+    date_time(text, context).map(Reading::DateTime)
 }
 
 // --- numbers ------------------------------------------------------------------------------------
@@ -299,12 +281,16 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
             _ => break,
         }
     }
+    // A mixed fraction has the same signs, currency and percent markers
+    // as a decimal. Scan its whole part with the usual grouping rules.
+    let mixed = fraction(&text[at..], profile);
+    let whole_end = mixed.map_or(bytes.len(), |(whole, _, _)| at + whole.len());
     // The mantissa: digits with group separators, then a decimal point and digits.
     let mut digits = String::new();
     let mut fraction_digits = 0i64;
     let mut any = false;
     let mut group_run: Option<usize> = None;
-    loop {
+    while at < whole_end {
         match bytes.get(at) {
             Some(d) if d.is_ascii_digit() => {
                 digits.push(char::from(*d));
@@ -331,7 +317,12 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     if group_run.is_some_and(|run| run < 3) {
         return Ok(None);
     }
-    if bytes[at..].starts_with(point) {
+    if let Some((_, suffix, _)) = mixed {
+        if at != whole_end {
+            return Ok(None);
+        }
+        at = text.len() - suffix.len();
+    } else if bytes[at..].starts_with(point) {
         at += point.len();
         while let Some(d) = bytes.get(at).filter(|d| d.is_ascii_digit()) {
             digits.push(char::from(*d));
@@ -344,7 +335,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
         return Ok(None);
     }
     let mut exponent = 0i64;
-    if matches!(bytes.get(at), Some(b'e' | b'E')) {
+    if mixed.is_none() && matches!(bytes.get(at), Some(b'e' | b'E')) {
         let mut cursor = at + 1;
         let exp_negative = match bytes.get(cursor) {
             Some(b'-') => {
@@ -414,9 +405,14 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     if percent && digits.bytes().all(|digit| digit == b'0') && !(-308..=308).contains(&scale) {
         return Err(Unread::Rejected);
     }
-    decimal(&digits, scale)
-        .map(|n| Some(if negative && n != 0.0 { -n } else { n }))
-        .ok_or(Unread::Rejected)
+    let mut value = decimal(&digits, scale).ok_or(Unread::Rejected)?;
+    if let Some((_, _, q)) = mixed {
+        // Scale the fraction separately. "12 7/32 %" differs by a bit
+        // from scaling the sum. The addition also rounds through x87.
+        let part = if percent { q / 100.0 } else { q };
+        value = crate::ported::excel_numeric::excel_x87_add(value, part);
+    }
+    Ok(Some(if negative && value != 0.0 { -value } else { value }))
 }
 
 /// Excel's reading of `digits` (ASCII decimal digits) times 10^scale, its significant digits
@@ -445,32 +441,42 @@ pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
     Some(if n.is_subnormal() { 0.0 } else { n })
 }
 
-/// A whole number and a fraction: `[sign] int spaces num/den`. `None` when the text is not in
-/// this form; #VALUE! for a zero denominator.
-fn fraction(text: &str) -> Option<Result<f64, Unread>> {
-    let (negative, body) = match text.as_bytes().first() {
-        Some(b'-') => (true, text[1..].trim_start_matches(' ')),
-        Some(b'+') => (false, text[1..].trim_start_matches(' ')),
-        _ => (false, text),
-    };
-    let (whole, rest) = body.split_once(' ')?;
-    let rest = rest.trim_start_matches(' ');
-    let (numerator, denominator) = rest.split_once('/')?;
-    let all_digits =
-        |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) && s.len() <= 15;
-    if !all_digits(whole) || !all_digits(numerator) || !all_digits(denominator) {
+/// Split a mixed number into the whole part, the suffix after the
+/// denominator and the stored quotient (Excel 20625 en-ZA, dc-3k5n).
+fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a str, f64)> {
+    let (left, right) = text.split_once('/')?;
+    let (whole, numerator) = left.rsplit_once(' ')?;
+    if !whole.ends_with(|c: char| c.is_ascii_digit()) {
         return None;
     }
-    let (w, n, d): (f64, f64, f64) = (
-        whole.parse().ok()?,
-        numerator.parse().ok()?,
-        denominator.parse().ok()?,
-    );
-    if d == 0.0 {
-        return Some(Err(Unread::Rejected));
+    // With space grouping, three or more digits after a nonzero whole
+    // part belong to that integer. "1 123/2" fails but "0 123/2" is 61.5.
+    if profile.thousands_separator == " " {
+        let first = whole.split(' ').next()?;
+        if first.bytes().all(|b| b == b'0') {
+            if first != whole {
+                return None;
+            }
+        } else if numerator.len() >= 3 {
+            return None;
+        }
     }
-    let value = w + n / d;
-    Some(Ok(if negative { -value } else { value }))
+    let len = right.bytes().take_while(u8::is_ascii_digit).count();
+    let (denominator, suffix) = right.split_at(len);
+    // Each field occupies at most five decimal places, including leading
+    // zeros, and ends at i16::MAX even with a zero whole part.
+    let field = |s: &str| {
+        if s.len() > 5 || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<i16>().ok().map(f64::from)
+    };
+    let n = field(numerator)?;
+    let d = field(denominator)?;
+    if d == 0.0 {
+        return None;
+    }
+    Some((whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)))
 }
 
 // --- dates and times ----------------------------------------------------------------------------
@@ -1282,7 +1288,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
     }
 }
 
-fn date_time(text: &str, context: &ReadContext<'_>, allow_time: bool) -> Result<f64, Unread> {
+fn date_time(text: &str, context: &ReadContext<'_>) -> Result<f64, Unread> {
     let tokens = tokens(text)?;
     // A time at the start, or after the last space.
     let mut time = None;
@@ -1329,9 +1335,6 @@ fn date_time(text: &str, context: &ReadContext<'_>, allow_time: bool) -> Result<
             time = Some(fraction);
             date_tokens = &[];
         }
-    }
-    if time.is_some() && !allow_time {
-        return Err(Unread::NotModelled);
     }
     let date = if date_tokens.is_empty() {
         None

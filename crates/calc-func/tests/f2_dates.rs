@@ -872,6 +872,85 @@ fn two_number_dates_take_short_months_and_days() {
     }
 }
 
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. The same decimal digits work
+/// in a time, in a date with a time and on either side of a fraction bar.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_script_digits_in_times_and_fractions() {
+    let e = host();
+    for s in ["١٢:٣٤", "۱۲:۳۴", "१२:३४", "๑๒:๓๔", "12:3٤"] {
+        let time = f64::from_bits(0x3fe0_c16c_16c1_6c17);
+        exact(c(&e, "VALUE", vec![t(s)]), time);
+        exact(c(&e, "TIMEVALUE", vec![t(s)]), time);
+        exact(c(&e, "ABS", vec![t(s)]), time);
+    }
+    let date = "२००१-०१-१६ १२:४५";
+    exact(c(&e, "YEAR", vec![t(date)]), 2001.0);
+    exact(c(&e, "MONTH", vec![t(date)]), 1.0);
+    exact(c(&e, "DATEVALUE", vec![t(date)]), 36907.0);
+    exact(c(&e, "VALUE", vec![t("١ 1/2")]), 1.5);
+    exact(c(&e, "VALUE", vec![t("๓ ๑/๘%")]), 0.03125);
+    error(c(&e, "VALUE", vec![t("۲ ۳/۰")]), Value);
+}
+
+/// Touchstone Excel 20625. The two fraction fields reach 32767. A space
+/// starts a group of digits when the whole part is nonzero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_fields() {
+    let e = host();
+    for (s, expected) in [
+        ("0 32767/1", 32767.0),
+        ("0 32767/32767", 1.0),
+        ("0 00001/00001", 1.0),
+        ("0 123/2", 61.5),
+        ("1 234 567 1/2", 1234567.5),
+        ("1234567890123456 1/1", 1234567890123451.0),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), expected);
+    }
+    for s in ["0 32768/1", "1 1/32768", "1 1/000001", "0 000001/2", "1 123/2", "1  1/2"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// The same sign, currency and percent markers surround a mixed
+/// fraction as an ordinary number (Excel 20625 en-ZA).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_markers() {
+    let e = host();
+    for (s, expected) in [
+        ("(1 1/2)", -1.5),
+        ("R1 1/2", 1.5),
+        ("1 1/2€", 1.5),
+        ("(1 1/2)%", -0.015),
+        ("%1 1/2", 0.015),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), expected);
+    }
+    for s in ["1 1/2E2", "1.0 1/2", "1 1/2.5", "R1 1/2%", "1 1/2R", "0 123 1/2"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// Excel 20625. Midpoints discriminate the quotient and sum stores.
+/// A percent scales the two components before addition.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_rounding() {
+    let e = host();
+    for (s, bits) in [
+        ("0 82/4134", 0x3f94_4fc2_91e5_7ef2),
+        ("48 28/16908", 0x4048_0036_43b5_a0ea),
+        ("12 7/32 %", 0x3fbf_47ae_147a_e147),
+        ("1 2/7%", 0x3f8a_54d8_80bb_3ee7),
+        ("65 51/30207%", 0x3fe4_ccf0_350f_e57e),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), f64::from_bits(bits));
+    }
+}
+
 /// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A date comma needs a following
 /// space. After a comma before the month the year also needs punctuation.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
