@@ -147,8 +147,19 @@ pub(crate) fn check_border_merges(
     affected: &[GridArea],
     allows: impl Fn(GridArea) -> bool,
 ) -> Result<(), Refusal> {
-    for merge in host.merged_areas(selected.sheet()) {
+    let merges = host.merged_areas(selected.sheet());
+    let single_merge = merges.contains(&selected);
+    for merge in merges {
         if selected.contains(merge.first()) && selected.contains(merge.last()) && allows(merge) {
+            continue;
+        }
+        // Two adjacent merged cells can share one complete side. The
+        // host mirrors the stroke onto every cell of the facing strip.
+        // A shorter or longer side would leave a partial merged border.
+        if single_merge && merge.intersection(selected).is_none()
+            && ((merge.first().row() == selected.first().row() && merge.last().row() == selected.last().row())
+                || (merge.first().column() == selected.first().column() && merge.last().column() == selected.last().column()))
+        {
             continue;
         }
         if affected.iter().any(|area| merge.intersection(*area).is_some()) {

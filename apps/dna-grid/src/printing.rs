@@ -190,6 +190,18 @@ pub fn set_paper(session: Session, id: &str) -> Result<(), String> {
     change_setup(session, label, patch, |settings| current_paper(settings) == code)
 }
 
+pub fn set_gridlines(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { gridlines: Some(enabled), ..Default::default() };
+    change_setup(session, "Print gridlines", patch, |settings| settings.print_gridlines() == enabled)
+}
+
+pub fn set_headings(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { headings: Some(enabled), ..Default::default() };
+    change_setup(session, "Print headings", patch, |settings| {
+        settings.flag("printOptions", "headings", false) == enabled
+    })
+}
+
 fn change_setup(
     session: Session,
     label: &str,
@@ -561,6 +573,26 @@ fn setup_choice(
     }
 }
 
+fn setup_checkbox(
+    session: Session,
+    name: &'static str,
+    label: &'static str,
+    checked: bool,
+    change: fn(Session, bool) -> Result<(), String>,
+) -> impl IntoView {
+    view! {
+        <label><input type="checkbox" data-dnacalc=name checked=checked
+            disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
+            on:change=move |event| {
+                let input = event_target::<web_sys::HtmlInputElement>(&event);
+                if let Err(reason) = change(session, input.checked()) {
+                    input.set_checked(checked);
+                    session.refuse(Refusal::Invalid { reason });
+                }
+            }/>" "{label}</label>
+    }
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -695,6 +727,10 @@ pub fn mount(session: Session) -> impl IntoView {
                     {setup_choice(session, "print-scaling", "Change sheet scaling",
                         preset.map(String::from), "Custom Scaling",
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
+                    {setup_checkbox(session, "print-gridlines", "Print gridlines",
+                        doc.settings.print_gridlines(), set_gridlines)}
+                    {setup_checkbox(session, "print-headings", "Print row and column headings",
+                        doc.settings.flag("printOptions", "headings", false), set_headings)}
                     <select data-dnacalc="print-jump" aria-label="Go to preview page"
                         disabled=move || pages.get().is_none()
                         on:change=move |event| {

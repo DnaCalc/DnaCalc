@@ -2487,3 +2487,132 @@ fn page_setup_preview_paper_and_orientation_refresh_the_sheet_and_undo_separatel
     assert!(page.press("Ctrl+y", Focus::Stage));
     assert_eq!(plan(), legal);
 }
+
+/// Native-only: uses Classic commands, Format Cells and an XLSX save and reopen.
+#[test]
+fn classic_merge_shared_sides_update_both_complete_merges_in_one_edit() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "West");
+    enter(&page, 2, 4, "=6*7");
+    enter(&page, 4, 2, "South");
+    let merge = |start, end| {
+        let area = select(&page, start, end);
+        key_tip(&page, &["h", "m", "m"]);
+        area
+    };
+    let east = merge((2, 4), (3, 5));
+    let south = merge((4, 2), (5, 3));
+    let west = merge((2, 2), (3, 3));
+    let check = |line| {
+        let edge = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        let sides = format_of(&page, west).common.borders;
+        assert_eq!([sides.right, sides.bottom], [edge; 2]);
+        let right = format_of(&page, east).common.borders;
+        let below = format_of(&page, south).common.borders;
+        assert_eq!([right.left, below.top], [edge; 2]);
+        assert_eq!([right.right, below.bottom], [Some(EdgeStroke::NONE); 2]);
+        assert_eq!(geometry(&page).merges.len(), 3);
+        assert_eq!(page.shown(west.0), "West");
+        assert_eq!(page.shown(east.0), "42");
+        assert_eq!(page.shown(south.0), "South");
+    };
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    check(BorderLine::Thin);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(BorderLine::None);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(BorderLine::Thin);
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    dialog::press(session, "border.preset-none");
+    dialog::accept(session).unwrap();
+    page.settle();
+    check(BorderLine::None);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(BorderLine::Thin);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Shared.xlsx".into(), bytes);
+    page.settle();
+    check(BorderLine::Thin);
+}
+
+/// Native-only: uses the Classic preview commands, Page Setup and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_gridlines_and_headings_repaginate_and_undo_separately() {
+    use dna_grid::printing::{cancel, set_gridlines, set_headings};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:F47".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let check = |gridlines, headings, pages| {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(doc.settings.print_gridlines(), gridlines);
+        assert_eq!(doc.settings.flag("printOptions", "headings", false), headings);
+        assert_eq!(doc.plan.pages.len(), pages);
+        for printed in &doc.plan.pages {
+            let first = &printed.regions[0];
+            assert_eq!((first.x > 0., first.y > 0.), (headings, headings));
+        }
+    };
+    check(false, false, 1);
+    assert!(set_gridlines(session, true).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    set_headings(session, false).unwrap();
+    set_gridlines(session, false).unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_gridlines(session, true).unwrap();
+    page.settle();
+    check(true, false, 1);
+    set_headings(session, true).unwrap();
+    page.settle();
+    check(true, true, 2);
+    assert!(cancel(session));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.flag("sheet.gridlines"), Some(true));
+    assert_eq!(opened.flag("sheet.headings"), Some(true));
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(true, false, 1);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(false, false, 1);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(true, true, 2);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Headings.xlsx".into(), bytes);
+    page.settle();
+    check(true, true, 2);
+}
+
+/// Native-only: uses Classic commands and the workbook service.
+#[test]
+fn classic_merge_does_not_apply_partial_shared_borders_from_either_side() {
+    let page = Page::open();
+    let session = page.session;
+    let left = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (2, 4), (4, 5));
+    key_tip(&page, &["h", "m", "m"]);
+    let before = session.stamp().unwrap().model;
+    for area in [right, left] {
+        select(&page, (area.0.2, area.0.3), (area.1.2, area.1.3));
+        assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+        assert_eq!(session.stamp().unwrap().model, before);
+        assert_eq!(format_of(&page, left).common.borders.right, Some(EdgeStroke::NONE));
+        assert_eq!(format_of(&page, right).common.borders.left, Some(EdgeStroke::NONE));
+    }
+}

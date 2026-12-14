@@ -14854,7 +14854,17 @@ fn dc_971p_64__sort_vertical_tiles_around_stationary_detail_and_summary_rows() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_them() {
-    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
+    check_hidden_merge_and_array_blocks(false);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_skips_hidden_outline_detail_and_summary_together() {
+    check_hidden_merge_and_array_blocks(true);
+}
+
+fn check_hidden_merge_and_array_blocks(grouped: bool) {
+    use calc_host::{ArrayFormula, ArrayKind, Axis, OutlineChange, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
         let sheet = book.host().sheets()[0].id();
@@ -14892,6 +14902,12 @@ fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_t
             header: false,
             revision: book.host().revision().get(),
         }));
+        if grouped {
+            assert!(book.dispatch(SkinIntent::Command(W::Outline {
+                sheet, rows: true, revision: book.host().revision().get(),
+                change: OutlineChange::Group { first: 3, last: 3 },
+            })).accepted());
+        }
         assert!(book.dispatch(hide(3)).accepted());
         let before = book.host().revision();
         assert!(!sort(&mut book).accepted(), "{kind} must not split");
@@ -14910,6 +14926,12 @@ fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_t
                 assert_eq!(host.merged_areas(sheet).len(), 3);
             } else {
                 assert_eq!(calculated(host, at(sheet, "A4")), Some(CalcValue::number(42.)));
+            }
+            let layout = host.model().definitions().visible_axis_layouts();
+            let groups = layout.outline_groups(sheet, Axis::Rows);
+            assert_eq!(groups.len(), usize::from(grouped));
+            if grouped {
+                assert_eq!((groups[0].first, groups[0].last, groups[0].summary), (3, 3, 4));
             }
             for row in [3, 4] {
                 assert!(host.sheet_geometry(sheet).unwrap().rows[&row].hidden);

@@ -2578,12 +2578,17 @@ pub(crate) fn prepare_sort_rows_moving(
         if start > data.last().row() || end < first {
             continue;
         }
-        if start < first
-            || end > data.last().row()
-            || group.collapsed
-            || fixed_rows.range(start..=end).next().is_some()
-        {
-            return Err(unavailable("partial or hidden outline groups"));
+        if start < first || end > data.last().row() {
+            return Err(unavailable("partial outline groups"));
+        }
+        // A whole hidden group, including its summary, is already fixed
+        // by the visibility mask. Collapsing detail alone is insufficient.
+        let hidden = fixed_rows.range(start..=end).count();
+        if hidden == (end - start + 1) as usize {
+            continue;
+        }
+        if group.collapsed || hidden != 0 {
+            return Err(unavailable("partly hidden or collapsed outline groups"));
         }
         outlined.extend(start..=end);
     }
