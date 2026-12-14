@@ -1190,7 +1190,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             check_time_fields(hour, minute as f64, second).ok()?;
             separated_fraction = milliseconds(*f, *len)?;
             fractioned = true;
-        } else if plain_hour && let [Token::Sep(':'), Token::Number(s, len)] = &tokens[at..] {
+        } else if plain_hour && let [Token::Sep(':'), Token::Number(s, len), ..] = &tokens[at..] {
             if !time_field(*s, *len) {
                 return None;
             }
@@ -1198,6 +1198,13 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
             second = *s as f64;
             check_time_fields(hour, minute as f64, second).ok()?;
             at += 2;
+            // The marker supplies minutes. Seconds can still have
+            // their own fraction before the date (dc-3k5n).
+            if let Some(Token::Fraction(f, len, _)) = tokens.get(at) {
+                separated_fraction = milliseconds(*f, *len)?;
+                fractioned = true;
+                at += 1;
+            }
         } else {
             // With a marker no field may overflow (dc-5q9br: "1:60 pm",
             // "1:30:60 pm" and "60:00.0 am" are #VALUE!).
@@ -1230,13 +1237,7 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
         // After a date and time, Excel checks further numeric fields
         // but ignores their values (dc-sw4x8, dc-3k5n). A second time
         // or a field that would not fit in the text is invalid.
-        let tail = match rest {
-            [Token::Sep(','), Token::Sep(' '), tail @ ..]
-            | [Token::Sep(' '), Token::Sep(','), Token::Sep(' '), tail @ ..]
-            | [Token::Sep('-' | '/' | ' '), tail @ ..] => Some(tail),
-            _ => None,
-        };
-        if let Some(tail) = tail
+        if let Some(tail) = after_time(rest)
             && tokens.iter().filter(|t| !matches!(t, Token::Sep(_))).count() <= DATE_FIELDS
             && extra_fields(tail)
         {
@@ -1248,6 +1249,20 @@ fn time_at(tokens: &[Token], from: usize) -> Option<(f64, usize)> {
     }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);
     Some((seconds / 86_400.0, at - from))
+}
+
+/// Excel 20625 (dc-3k5n). A complete time can precede a date or,
+/// when a date was already read, extra fields. Letter and digit runs
+/// are separate tokens even without punctuation ("3 pm2001-01-16",
+/// "8:03Jan 2001", "2001-01-16 2 pm1").
+fn after_time(rest: &[Token]) -> Option<&[Token]> {
+    match rest {
+        [] | [Token::Number(..) | Token::Word(_), ..] => Some(rest),
+        [Token::Sep(','), Token::Sep(' '), tail @ ..]
+        | [Token::Sep(' '), Token::Sep(','), Token::Sep(' '), tail @ ..]
+        | [Token::Sep('-' | '/' | ' '), tail @ ..] => Some(tail),
+        _ => None,
+    }
 }
 
 fn extra_fields(mut tokens: &[Token]) -> bool {
@@ -1486,19 +1501,8 @@ fn date_time(text: &str, context: &ReadContext<'_>, trailing_blank: bool) -> Res
     let mut time = None;
     let mut date_tokens: &[Token] = &tokens;
     if let Some((fraction, taken)) = time_at(&tokens, 0) {
-        let rest = &tokens[taken..];
-        let rest = match rest {
-            [] => rest,
-            [Token::Sep(','), Token::Sep(' '), tail @ ..]
-            | [Token::Sep(' '), Token::Sep(','), Token::Sep(' '), tail @ ..]
-            | [Token::Sep(' '), tail @ ..] => tail,
-            // Excel 20625 (dc-3k5n): "9:05/2001/01/16" has
-            // the same date and time as "9:05 2001/01/16".
-            [Token::Sep('/' | '-'), tail @ ..] if !tail.is_empty() => tail,
-            _ => return Err(Unread::Rejected),
-        };
         time = Some(fraction);
-        date_tokens = rest;
+        date_tokens = after_time(&tokens[taken..]).ok_or(Unread::Rejected)?;
     } else {
         for start in (1..tokens.len()).rev() {
             if tokens[start - 1] != Token::Sep(' ') {

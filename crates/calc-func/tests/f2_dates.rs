@@ -1521,6 +1521,57 @@ fn date_after_time_punctuation() {
     }
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). A change between letters and
+/// digits can separate a completed time from the following date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_time_without_punctuation() {
+    let env = host();
+    for (input, bits) in [
+        ("3 pm2001-01-16", 0x40e2_0574_0000_0000),
+        ("3:59 pm2001-01-16", 0x40e2_0575_4fa4_fa50),
+        ("8:03Jan 2001", 0x40e2_038a_bbbb_bbbc),
+        ("15:12.45Jan 2001", 0x40e2_0380_5683_86f1),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["3 pmJan 16", "3 pmJan 2001", "8:032001-01-16"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n). After a date and time a digit run
+/// adjacent to AM/PM counts towards the same nine-field limit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_before_time_with_adjacent_numbers() {
+    let env = host();
+    for input in ["2001-01-16 2 pm1", "2001-01-16 2 pm0100", "2001-01-16 2 pm1 2 3 4"] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(0x40e2_0572_aaaa_aaab));
+    }
+    for input in ["2001-01-16 2 pm007", "2001-01-16 3:59 am1 2 3 4", "2001-01-16 2 pm1:02"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n). An AM/PM field before a colon supplies
+/// minutes even with a date or fractional seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_marker_minutes_with_date_and_fraction() {
+    let env = host();
+    for (input, bits) in [
+        ("2 am:3 2Oct2002", 0x4147_0ab9_9f78_9abd),
+        ("2 am:5.12 2Oct2002", 0x4147_0ab9_9f79_6892),
+        ("2Oct2002 2 am:5.12", 0x4147_0ab9_9f79_6892),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["1 p:60 2Oct2002", "1 pm:007 2Oct2002", "2 pm:05:02 2Oct2002"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
 /// Excel 20625 en-ZA, dc-3k5n. A comma followed by a space ends a
 /// time. With no preceding date the next fields supply the date.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
