@@ -12,7 +12,8 @@
 //! - Number text: ASCII spaces around it and between its parts; at most one sign (`+`, `-`, or
 //!   parentheses around the whole), one currency symbol before the digits (before or after the
 //!   sign), one `%` before or after (also after closing parentheses); digits with the group
-//!   separator, each group after the first at least three digits long; one decimal point; an
+//!   separator, each group after the first at least three digits long (space grouping starts
+//!   after a nonzero digit); one decimal point; an
 //!   exponent `E` with an optional sign. More
 //!   than 15 significant digits are cut to 15 (`12345678901234567` reads as 1.23456789012345E+16).
 //! - A whole number, a space and a fraction `n/d` (`1 3/2` is 2.5); a zero denominator is #VALUE!.
@@ -333,6 +334,13 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
                 && bytes[at..].starts_with(group)
                 && bytes.get(at + group.len()).is_some_and(u8::is_ascii_digit) =>
             {
+                // Excel 20625 en-ZA (dc-3k5n): leading zeros alone cannot
+                // start space grouping. "0 123" fails, "01 000" is 1000.
+                // In "0 123/2" the fraction reader already ended the whole
+                // part before this space.
+                if group == b" " && group_run.is_none() && digits.bytes().all(|d| d == b'0') {
+                    return Ok(None);
+                }
                 if group_run.is_some_and(|run| run < 3) {
                     return Ok(None);
                 }

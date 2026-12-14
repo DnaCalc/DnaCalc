@@ -939,6 +939,22 @@ fn coercion_of_ethiopic_units() {
     }
 }
 
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A space after leading zeros
+/// can introduce a fraction, but grouping needs a significant digit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn space_grouping_starts_after_a_significant_digit() {
+    let e = host();
+    for text in ["0 000", "000 100", "-0 124%", "R00 234", "0 001 100", "० १२३"] {
+        for function in ["VALUE", "ABS", "YEAR", "MONTH"] {
+            error(c(&e, function, vec![t(text)]), Value);
+        }
+    }
+    exact(c(&e, "VALUE", vec![t("01 000")]), 1000.0);
+    exact(c(&e, "VALUE", vec![t("00010 200.00")]), 10200.0);
+    exact(c(&e, "ABS", vec![t("-0 222/3")]), 74.0);
+}
+
 /// Touchstone Excel 20625. The two fraction fields reach 32767. A space
 /// starts a group of digits when the whole part is nonzero.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
