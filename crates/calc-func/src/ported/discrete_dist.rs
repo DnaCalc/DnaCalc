@@ -153,7 +153,7 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x < 0.0 || x > n {
         return 0.0;
     }
-    excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n))
+    excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n, n - x))
 }
 
 /// The beta density at `0 < x < 1`, as BETA.DIST(x, a, b, FALSE) gives it on the unit interval and
@@ -193,13 +193,13 @@ pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
 pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     if a == 1.0 {
         return Ok(excel_exp_running(
-            excel_log1p_times(b - 1.0, -x),
+            excel_log1p_times(excel_x87_sub(b, 1.0), -x),
             &[-excel_log(b)],
         ));
     }
     if b == 1.0 {
         return Ok(excel_exp_running(
-            excel_x87_mul(a - 1.0, excel_log(x)),
+            excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
             &[-excel_log(a)],
         ));
     }
@@ -233,15 +233,20 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
         ));
     }
     let k = excel_x87_sub(a, 1.0);
-    let n = excel_x87_sub(excel_x87_add(a, b), 2.0);
+    let sum = excel_x87_add(a, b);
+    let n = excel_x87_sub(sum, 2.0);
     if !n.is_finite() {
         return Err(NUM);
     }
     if !(n > k) {
         return Ok(f64::NAN);
     }
-    let exponent = binom_exponent_checked(k, n, x, y)?;
-    let normalizer = binom_normalizer(k, n);
+    // dc-e3wup: both the deviance and normalizer read the same stored
+    // complement. Nonintegral beta shapes can put n - k on an x87 tie.
+    // The final logarithm uses the stored shape sum again.
+    let remaining = excel_x87_sub(n, k);
+    let exponent = binom_exponent_checked(k, n, remaining, x, y)?;
+    let normalizer = binom_normalizer(k, n, remaining);
     Ok(excel_exp_running(
         exponent,
         &[
@@ -249,7 +254,7 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
             normalizer[1],
             normalizer[2],
             normalizer[3],
-            -excel_log(a + b - 1.0),
+            -excel_log(excel_x87_sub(sum, 1.0)),
         ],
     ))
 }
@@ -263,14 +268,14 @@ fn binom_exponent(x: f64, n: f64, p: f64, q: f64) -> f64 {
     excel_x87_sub(lc, deviance(n - x, excel_x87_mul(n, q)))
 }
 
-fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
+fn binom_exponent_checked(x: f64, n: f64, remaining: f64, p: f64, q: f64) -> R {
     let lc = excel_x87_sub(stirling_error(n), stirling_error(x));
     let d1 = deviance_checked(x, excel_x87_mul(n, p));
     // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
     // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
     // call keeps #DIV/0! at that size.
-    let d2 = match deviance_checked(n - x, excel_x87_mul(n, q)) {
-        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => Err(NUM),
+    let d2 = match deviance_checked(remaining, excel_x87_mul(n, q)) {
+        Err(WorksheetErrorCode::Div0) if remaining >= f64::MAX / 2.0 => Err(NUM),
         other => other,
     };
     // Excel 16.0.20625.20174 (pt9a, dc-hq2ec): both calls run, and a #NUM! from either wins over a
@@ -281,7 +286,7 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
         (d1, d2) => (d1?, d2?),
     };
     let lc = excel_x87_sub(lc, d1);
-    let lc = excel_x87_sub(lc, stirling_error(n - x));
+    let lc = excel_x87_sub(lc, stirling_error(remaining));
     let lc = excel_x87_sub(lc, d2);
     if lc.is_finite() {
         Ok(lc)
@@ -292,11 +297,11 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
 
 /// `sqrt(n / (2 pi x (n - x)))` as halves of stored logarithms, in this order: outside the series
 /// range 41,430 of 41,437 bank and live rows.
-fn binom_normalizer(x: f64, n: f64) -> [f64; 4] {
+fn binom_normalizer(x: f64, n: f64, remaining: f64) -> [f64; 4] {
     [
         -excel_log(n) / 2.0,
         excel_log(x) / 2.0,
-        excel_log(n - x) / 2.0,
+        excel_log(remaining) / 2.0,
         LN_SQRT_2PI,
     ]
 }
@@ -782,7 +787,7 @@ fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
     let body = if x == 0.0 {
         excel_exp_running(excel_log1p_times(trials, -p), &[-ln_n])
     } else {
-        let [a, b, c, d] = binom_normalizer(x, trials);
+        let [a, b, c, d] = binom_normalizer(x, trials, trials - x);
         excel_exp_running(binom_exponent(x, trials, p, q), &[a, b, c, d, -ln_n])
     };
     // `p / n` below the normal range is gone before the product (NEGBINOM.DIST(1, 1, DBL_MIN, 0) = 0).

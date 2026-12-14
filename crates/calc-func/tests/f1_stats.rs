@@ -10,6 +10,58 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-1r22l. The first pair straddles
+/// the PC64 tie at half an ulp of 2^-110. The exact sum in the last row
+/// isolates the division, whose mathematical result is 1/2731.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_tiny_shapes_store_the_sum_and_quotient() {
+    let scale = f64::from_bits(0x3910_0000_0000_0000);
+    for (alpha, beta, expected) in [
+        (f64::from_bits(0x35c0_0200_0000_0000), scale, 0x3ff0_0000_0000_0000),
+        (f64::from_bits(0x35c0_0300_0000_0000), scale, 0x3fef_ffff_ffff_fffe),
+        (2730.0 * f64::MIN_POSITIVE, f64::MIN_POSITIVE, 0x3f37_ff40_05ff_d002),
+    ] {
+        exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), f64::from_bits(expected));
+        exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), f64::from_bits(expected));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-e3wup. The two unit-shape arms
+/// subtract one before taking the log product. The last two rows separate
+/// the final normalizer's sum and the binomial complement.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_stores_the_shape_arithmetic() {
+    let small = f64::from_bits(0x3c90_0100_0000_0000);
+    let large = 1_572_864.0_f64.next_up();
+    for (x, alpha, beta, expected) in [
+        (0.125, small, 1.0, 0x3cc0_0100_0000_0008),
+        (0.875, 1.0, small, 0x3cc0_0100_0000_0008),
+        (1.0 / 262_144.0, f64::from_bits(0x4010_0000_0001_ffe0), large, 0x4101_2210_dae6_c1b7),
+        (1.0 / 262_144.0, f64::from_bits(0x4010_0000_0002_0020), large, 0x4101_2210_dae6_c248),
+    ] {
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]), f64::from_bits(expected));
+    }
+}
+
+/// dc-e3wup, Excel 16.0.20625.20206. The density enters both the continued
+/// fraction and the Newton steps on this pair of unequal shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_stores_reach_the_cdf_and_inverse() {
+    let alpha = f64::from_bits(0x4049_016d_a66a_0040);
+    let beta = f64::from_bits(0x4161_78a8_339e_dbe3);
+    let x = f64::from_bits(0x3ed6_e64f_a7e1_07c2);
+    let cdf = f64::from_bits(0x3fe0_9a0f_2c21_93bb);
+    exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]), f64::from_bits(0x411f_7cb0_0309_57fb));
+    exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), cdf);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), cdf);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(0.13), n(alpha), n(beta)]), f64::from_bits(0x3ed3_4e0e_b87e_1d5b));
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-0l4pr. The worksheet checks the domain before
 /// scaling, then flushes the stored coordinate. Scaling can make a subnormal input normal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4400,6 +4452,10 @@ fn t_test_uses_the_rounded_beta_complement() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn beta_density_scales_the_unit_interval() {
     for (x, alpha, beta, lower, upper, expected) in [
+        // dc-e3wup, Excel 16.0.20625.20206. At z = 1/2 the unit density
+        // a * 2^(1-a) first becomes subnormal at integer a = 1034.
+        (0.25, 1033.0, 1.0, 0.0, 0.5, 0x0020_2400_0000_0028),
+        (0.25, 1034.0, 1.0, 0.0, 0.5, 0),
         (2.0, 2.0 / 15.0, 2.0 / 15.0, 1.0, 6.0, 0x3fb1_1fa0_8dae_a546),
         (25.635113942405695, 2.0, 1.0, 0.0, 51.27022788481139, 0x3f93_f8fc_a0f5_b0ae),
         (20.109578089941277, 2.0, 1.0, 0.0, 95.71736304926452, 0x3f71_fb1c_5506_a16c),

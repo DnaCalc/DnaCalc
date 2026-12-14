@@ -1300,7 +1300,9 @@ pub fn mirr(
         return Err(FinancialError::Div0);
     }
     let positive_time_zero = reinvest.total;
-    let growth = reinvest.terminal_power;
+    // dc-uod2w: the terminal power itself flushes before compounding.
+    // Even a large time-zero sum cannot bring that power back into range.
+    let growth = financial_daz(reinvest.terminal_power);
     let finance_pv = financial_daz(finance_discount.total);
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);

@@ -80,7 +80,7 @@ fn beta_dist_at(
     cumulative: bool,
     lower: f64,
     upper: f64,
-    flush_unit_coordinate: bool,
+    worksheet: bool,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
     if !x.is_finite() {
@@ -118,7 +118,7 @@ fn beta_dist_at(
     // live (the PDF-overflow edge of dc-iuwct.50); the worksheet's call flushes there too (dc-exlvh).
     let z = excel_x87_div(excel_x87_sub(x, lower), width);
     let unit = lower == 0.0 && upper == 1.0;
-    let z = if unit && !flush_unit_coordinate { z } else { flush_subnormal(z) };
+    let z = if unit && !worksheet { z } else { flush_subnormal(z) };
     if cumulative {
         // Excel 16.0.20625 (dc-hq2ec): a stored shape sum that overflows gives
         // #NUM! when scaling sends an interior input to either endpoint.
@@ -145,6 +145,9 @@ fn beta_dist_at(
     }
     if z > 0.0 && z < 1.0 {
         let pdf = crate::ported::discrete_dist::beta_density_checked(z, alpha, beta)?;
+        // dc-e3wup: the worksheet stores the unit density before scaling.
+        // A narrow interval cannot recover a subnormal lost at this store.
+        let pdf = if worksheet { flush_subnormal(pdf) } else { pdf };
         let pdf = excel_x87_div(pdf, width);
         return if pdf.is_finite() {
             Ok(pdf)

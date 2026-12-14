@@ -4386,6 +4386,34 @@ fn mirr_degree_two_stores_the_x87_square_root() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-uod2w. With a base of ±2^-52
+/// the twentieth divisor is normal (2^-988), but the terminal power is
+/// subnormal (2^-1040). One more flow reads that power as a divisor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_flushes_the_terminal_power_before_compounding() {
+    let mut flows = [0.0; 21];
+    flows[0] = 1_048_576.0;
+    flows[1] = -1.0;
+    let eval = |count, base| {
+        call("MIRR", vec![arr(vec![flows[..count].to_vec()]), n(0.0), n(base - 1.0)])
+    };
+    for base in [f64::EPSILON, -f64::EPSILON] {
+        exact(eval(20, base), -1.0);
+        error(eval(21, base), Div0);
+    }
+    // At ±2^-51 even the terminal power is normal.
+    exact(eval(20, 2.0 * f64::EPSILON), f64::from_bits(0xbfef_ffff_ffff_fff8));
+    exact(eval(20, -2.0 * f64::EPSILON), f64::from_bits(0xbff0_0000_0000_0004));
+
+    // An odd-indexed positive flow gives a negative ratio for an even
+    // root. Flushing the power precedes that domain check.
+    flows[..3].copy_from_slice(&[0.0, 1.0, -1.0]);
+    let signed = |base| call("MIRR", vec![arr(vec![flows.to_vec()]), n(0.0), n(base - 1.0)]);
+    error(signed(-16.0 * f64::EPSILON), Num);
+    exact(signed(-8.0 * f64::EPSILON), -1.0);
+}
+
 /// Excel 20625 returns #NUM! for overflow in either function with a finite divisor.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

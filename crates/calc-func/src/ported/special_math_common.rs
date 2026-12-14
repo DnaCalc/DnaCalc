@@ -1788,7 +1788,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     // with the corrected exponential, then reflects around the stored half.
     use crate::ported::excel_numeric::{
         excel_exp, excel_expm1_spilled, excel_log, excel_log1p_times, excel_x87_add as add,
-        excel_x87_mul as mul, excel_x87_sub as sub,
+        excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
     };
     if b == 1.0 {
         // Both sides consume the same stored a * LN(x). At x > 0.9 the
@@ -1828,14 +1828,17 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     // the series' result, 0.5 - 37 ULP at a = 0x3b0b9f379eb88bd6. The larger shape decides:
     // (a, b) = (2^-104, 2^-110) is the series.
     if a.max(b) < eps0 * eps0 {
-        let sum = a + b;
+        // dc-1r22l: the shape sum and each quotient round through PC64
+        // before the binary64 store. Even an exact sum can expose the
+        // second rounding, e.g. b / (a + b) = 1 / 2731.
+        let sum = add(a, b);
         // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at
         // a = b = 0x0008_0000_0000_0000 -> 0.5 vs 0x0007_ffff_ffff_ffff -> #DIV/0!):
         // dividing by a subnormal `a + b` flushes the divisor to 0.0 -> #DIV/0!.
         if sum == 0.0 || sum.is_subnormal() {
             return Err(WorksheetErrorCode::Div0);
         }
-        return Ok((b / sum, a / sum));
+        return Ok((div(b, sum), div(a, sum)));
     }
 
     let mut ind = 0;
