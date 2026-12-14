@@ -11513,6 +11513,54 @@ fn beta_basym_stores_the_relative_offset_before_testing_the_series() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-vloot. Near a midpoint of the
+/// partial sum, the second and third orders reveal stores in the moment,
+/// the geometric sum's quotient and the coefficient recurrence.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_stores_the_moment_and_coefficient_products() {
+    let f = f64::from_bits;
+    for (x, a, shape, expected) in [
+        (0x3fef_f7d6_be8a_b88e, 0x4190_1c19_1122_1ea5, 0x40f0_0493_d3e8_1d56, 0x3d8e_deea_aadd_7931),
+        (0x3fef_ed8c_4a94_0f0c, 0x416f_eb87_ade9_1c45, 0x40e1_ec1c_0c11_2cd1, 0x3e4d_c9eb_a910_acfb),
+        (0x3fd7_9fcb_56ad_7597, 0x40ec_0261_1cbf_cf1c, 0x40f6_e053_e52e_f067, 0x3c62_95b6_764b_bd2c),
+        (0x3fb2_cd3e_fc88_d82d, 0x40f7_ec33_e046_7984, 0x4132_47d1_a181_0754, 0x3bab_e0f9_d3d2_8aec),
+        (0x3fef_7706_8557_d5e2, 0x416a_6550_7afa_e765, 0x410b_f7b2_3ac4_04fc, 0x3844_1bb5_e1f9_35d1),
+    ] {
+        let mut args = vec![n(f(x)), n(f(a)), n(f(shape))];
+        exact(call("BETADIST", args.clone()), f(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f(expected));
+    }
+
+    // The binomial callers reach the same small tail from opposite sides.
+    let p = f(0x3fef_2d1d_9abd_bb54);
+    let tail = f(0x3f87_7e34_4a47_2e87);
+    exact(call("NEGBINOM.DIST", vec![n(10046.0), n(389033.0), n(p), b(true)]), tail);
+    for name in ["BINOM.DIST", "BINOMDIST"] {
+        exact(call(name, vec![n(10046.0), n(399079.0), n(1.0 - p), b(true)]), tail);
+    }
+}
+
+/// dc-vloot. The first CDF was two ulps high. That moved the Newton
+/// step by one ulp of the root, also visible after subtracting the seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_stored_asymptotic_correction() {
+    let f = f64::from_bits;
+    let a = f(0x40c4_dc3a_9574_72f2);
+    let shape = f(0x4166_0cd4_3e7d_ad2e);
+    let seed = f(0x3f4d_8476_a271_5777);
+    let p = f(0x3f79_0f9e_9d7c_5511);
+    exact(call("BETA.DIST", vec![n(seed), n(a), n(shape), b(true)]), f(0x3f79_0f98_b8a2_1544));
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(a), n(shape)];
+        exact(call(name, args.clone()), f(0x3f4d_8476_a892_3ca4));
+        args.extend([n(-seed), n(1.0 - seed)]);
+        exact(call(name, args), f(0x3da8_8394_b400_0000));
+    }
+}
+
 /// dc-8t0nh. At the inverse's initial estimate the CDF reaches the
 /// same rounding boundary. The reflected search uses that CDF too.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
