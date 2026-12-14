@@ -1821,8 +1821,8 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `b < 1`, Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
 /// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`: Excel scales the standalone `j_0 = 0`
 /// correction, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
-/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). The unit shape
-/// drops its power term below `2^-970` and applies that cutoff to `w` alone.
+/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). When the
+/// correction flushes, the tail must reach `2^-970` on its own (dc-od6en).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1848,7 +1848,7 @@ fn beta_bgrat<F: Fpu>(
     q: f64,
     w: f64,
 ) -> (f64, i32) {
-    // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
+    // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * tail` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
     if b == 1.0 && q < TWO_TO_MINUS_970 {
         // Excel 16.0.20625.20142 (dc-7me49), adjacent BINOM.DIST rows at both
@@ -1863,6 +1863,17 @@ fn beta_bgrat<F: Fpu>(
     let lr = load(r);
     let lq = load(q);
     let lw = load(w);
+
+    // dc-od6en, Excel 16.0.20625. A finite shift cannot lift a discarded
+    // gamma tail into range. The bup_160 caller tests the remaining seed
+    // separately, while bup_140 keeps even a normal seed below 2^-970.
+    let uncorrected_sum = |tail: f64| {
+        if tail < TWO_TO_MINUS_970 {
+            if b == 1.0 || w.is_subnormal() { 0.0 } else { w }
+        } else {
+            F::store(&F::add(&lw, &load(tail), CW), CW)
+        }
+    };
 
     let log_parts = |u: &Ext80| {
         let v = F::div(u, &F::add(&two, u, CW), CW);
@@ -1891,13 +1902,7 @@ fn beta_bgrat<F: Fpu>(
     let u = F::mul(&lr, &eg, CW);
     if F::store(&u, CW) == 0.0 {
         let qe = F::store(&F::mul(&lq, &eg, CW), CW);
-        let total = F::store(&F::add(&lw, &load(qe), CW), CW);
-        // Excel 16.0.20625 (dc-65vvn, lane fbl2; fc8, dc-j9k.676): a total below 2^-970 answers the seed
-        // `w` for a shape other than 1 (BETA.DIST(0.95, 0.1, DBL_MIN) is w = 2.79888e-307, not
-        // w + 9.4e-309; at x >= 0.99 the normal `q exp(g)` of 1.03 b to 11 b is not added either: 48
-        // rows); the unit shape answers 0 (dc-iuwct.63, dc-j9k.44.1). A larger total is kept (the
-        // 1e-31 of the cdf's cliff below x = 0.9465).
-        return (below_two_to_minus_970(total, w, b), 1);
+        return (uncorrected_sum(qe), 1);
     }
 
     if q <= 0.0 {
@@ -1907,26 +1912,16 @@ fn beta_bgrat<F: Fpu>(
         // All correction coefficients vanish for the unit shape.
         let prod = F::store(&F::mul(&u, &F::div(&lq, &lr, CW), CW), CW);
         let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-        if total >= TWO_TO_MINUS_970 {
-            return (total, 0);
-        }
-        return (below_two_to_minus_970(total, w, b), 1);
+        return if total < TWO_TO_MINUS_970 { (0.0, 1) } else { (total, 0) };
     }
 
     let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z);
     let corr_stored = F::store(&correction, CW);
-    let flushed = corr_stored.abs() < f64::MIN_POSITIVE;
-    let prod = F::store(&F::add(&lq, &load(corr_stored), CW), CW);
-    let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    if total < TWO_TO_MINUS_970 && flushed {
-        return (below_two_to_minus_970(total, w, b), 1);
+    if corr_stored.abs() < f64::MIN_POSITIVE {
+        return (uncorrected_sum(q), i32::from(q < TWO_TO_MINUS_970));
     }
 
-    let tail = if flushed {
-        lq
-    } else {
-        F::add(&lq, &load(corr_stored), CW)
-    };
+    let tail = F::add(&lq, &load(corr_stored), CW);
     // Adding w to the extended tail moves answers in the seeded arm (dc-7me49).
     let stored_tail = F::store(&tail, CW);
     (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
@@ -2016,20 +2011,4 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
     let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
     let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
     F::mul(&load(normalization), &load(sum), CW)
-}
-
-/// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
-/// (`DBL_MIN / f64::EPSILON`), else the seed `w` for a second shape other than 1 and 0 for the unit
-/// shape or a subnormal seed.
-fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
-    const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    // The test is `total < 2^-970`, so a NaN total (a seed from an overflowed shift sum) stays
-    // NaN and answers #NUM! (dc-j9k.821).
-    if !(total < TWO_TO_MINUS_970) {
-        total
-    } else if b == 1.0 || w.is_subnormal() {
-        0.0
-    } else {
-        w
-    }
 }

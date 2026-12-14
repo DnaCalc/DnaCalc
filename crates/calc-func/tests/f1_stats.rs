@@ -11571,6 +11571,68 @@ fn beta_basym_stores_the_relative_offset_before_testing_the_series() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-od6en. Reducing 1.5 to 0.5
+/// exposes the gamma tail separately. Each pair advances x by one ulp.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_tests_the_gamma_tail_before_adding_the_shift() {
+    let f = f64::from_bits;
+    for (x, a, tail, shifted) in [
+        // The tail reaches 2^-970 while its correction stays subnormal.
+        (0x3fef_ffff_eb1b_c87e, 17179869184.0, 0, 0x03f4_e834_4f44_1ac6),
+        (0x3fef_ffff_eb1b_c87f, 17179869184.0, 0x0350_0000_b8ca_9b10, 0x03f4_ec36_ebf8_eb41),
+        // The shift itself reaches 2^-970. The discarded tail would
+        // have put both sums over that threshold.
+        (0x3fef_fffe_ae22_66f9, 1073741824.0, 0, 0),
+        (0x3fef_fffe_ae22_66fa, 1073741824.0, 0, 0x0350_0000_0ebc_ec2b),
+        // A normal correction preserves even a tail below 2^-970.
+        (0x3fef_fffe_afef_23b5, 1073741824.0, 0, 0x03a2_3dcc_efd6_4cf0),
+        (0x3fef_fffe_afef_23b6, 1073741824.0, 0x02fb_c536_4cd1_d203, 0x03a2_4145_bb14_90d9),
+    ] {
+        for (shape, expected) in [(0.5, tail), (1.5, shifted)] {
+            let mut args = vec![n(f(x)), n(a), n(shape)];
+            exact(call("BETADIST", args.clone()), f(expected));
+            args.push(b(true));
+            exact(call("BETA.DIST", args), f(expected));
+        }
+    }
+}
+
+/// dc-od6en. When the gamma prefactor vanishes, the twenty-step shift
+/// keeps its normal seed on either side of 2^-970. Adding the gamma
+/// term to the larger seed raises the result by one ulp.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_keeps_the_twenty_step_shift_when_the_prefactor_flushes() {
+    for (a, expected) in [
+        (0.5 * f64::EPSILON, 0x0360_0000_0000_007d),
+        (2.0 * f64::EPSILON, 0x0340_0000_0000_0082),
+    ] {
+        let mut args = vec![n(127.0 / 128.0), n(a), n(f64::MIN_POSITIVE)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-od6en. Both coordinates miss p by one ulp in Excel. Adding the
+/// discarded tail would make the later coordinate look like an exact root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_keeps_the_earlier_root_when_the_gamma_tail_flushes() {
+    let f = f64::from_bits;
+    let a = f(0x3cb3_d340_86ac_d721);
+    let shape = f(0x0014_7037_f70b_eafb);
+    let p = f(0x0350_7eae_2f81_51bc);
+    let root = f(0x3fee_9cf0_c67f_e171);
+    for x in [root, f(0x3fef_a6d9_4820_751e)] {
+        exact(call("BETA.DIST", vec![n(x), n(a), n(shape), b(true)]), p.next_down());
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(shape)]), root);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-vloot. Near a midpoint of the
 /// partial sum, the second and third orders reveal stores in the moment,
 /// the geometric sum's quotient and the coefficient recurrence.
