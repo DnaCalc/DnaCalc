@@ -872,13 +872,13 @@ fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
     error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
 }
 
-/// Excel 16.0.20527.20150 (Touchstone, AMD Ryzen 7 4800H, lane wj1, dc-rdyv3): FV, PV and NPER read a
-/// subnormal rate as zero and take the zero-rate formulas. The rates were computed in the formula
+/// Excel 16.0.20527.20150 (Touchstone, AMD Ryzen 7 4800H, lane wj1, dc-rdyv3): FV, PV and NPER read
+/// these positive rates below 2^-1026 as zero. The rates were computed in the formula
 /// (`POWER(2,-1022)*(1+m*2^-52)-POWER(2,-1022)`), since a cell write stores a subnormal as 0. A
 /// normal rate whose `1 + rate` rounds to 1 still takes the general route (NPER's #DIV/0!, above).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn fv_pv_nper_read_a_subnormal_rate_as_zero() {
+fn fv_pv_nper_read_positive_rates_below_the_high_word_boundary_as_zero() {
     let b = f64::from_bits;
     let (r1, r2) = (b(0x0000_1268_8b70_e62b), b(0x0000_008d_6057_ddf2)); // 1e-310, 3e-312
     for name in ["FV", "PV"] {
@@ -887,6 +887,27 @@ fn fv_pv_nper_read_a_subnormal_rate_as_zero() {
     }
     exact(call("NPER", vec![n(r1), n(-100.0), n(1000.0)]), 10.0);
     exact(call("NPER", vec![n(r2), n(-1.0), n(1e6)]), 1e6);
+}
+
+/// dc-4zpv9, Touchstone Excel 16.0.20625.20206. A computed rate or secant guess
+/// can be nonzero to the logical test and still be zero at division.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_distinguish_the_zero_test_from_the_divisor() {
+    let fv = |r| call("FV", vec![n(r), n(2.0), n(-1.0), n(1.0), n(0.0)]);
+    let rate = |g| call("RATE", vec![n(10.0), n(-100.0), n(1000.0), n(0.0), n(0.0), n(g)]);
+    let edge = f64::MIN_POSITIVE / 16.0;
+    let tiny = f64::from_bits(1);
+    for x in [tiny, edge - tiny] {
+        exact(fv(x), 1.0);
+        exact(rate(x), 0.0);
+    }
+    for x in [-tiny, -edge, edge, f64::MIN_POSITIVE - tiny] {
+        error(fv(x), Div0);
+        error(rate(x), Div0);
+    }
+    exact(fv(f64::MIN_POSITIVE), -1.0);
+    exact(rate(f64::MIN_POSITIVE), f64::from_bits(0xbe15_a616_4493_ac83));
 }
 
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.681): AMORDEGRC with the purchase on the first period's end
@@ -3582,10 +3603,11 @@ fn duration_discounts_coupons_before_weighting_and_stores_its_sums() {
     }
 }
 
-/// Excel 20527: type is a zero test, including fractional and tiny signed values.
+/// Excel 20527 and 20625 (dc-4zpv9). The tests agree for normal timing values.
+/// Only the payment functions treat every nonzero subnormal as beginning of period.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn time_value_type_uses_every_nonzero_number() {
+fn time_value_type_distinguishes_logical_and_exact_zero() {
     for (function, args, end_bits, beginning_bits) in [
         ("FV", &[0.05, 24.0, -100.0, 1000.0][..], 0x4093_2466_57a5_1720, 0x4096_9e70_939b_ffd8),
         ("PV", &[0.05, 24.0, -100.0, 1000.0][..], 0x4090_b72f_612e_3b75, 0x4091_cb28_6cf4_0a3e),
@@ -3597,12 +3619,19 @@ fn time_value_type_uses_every_nonzero_number() {
     ] {
         let base: Vec<_> = args.iter().copied().map(n).collect();
         exact(call(function, base.clone()), f64::from_bits(end_bits));
-        for timing in [0.0, -0.0, 1e-100, -1e-100, 0.5, -0.5, 0.999, -0.999, 1.0, 2.0, -1.0] {
+        let edge = f64::MIN_POSITIVE / 16.0;
+        let tiny = f64::from_bits(1);
+        let logical = matches!(function, "FV" | "PV" | "RATE" | "NPER");
+        for timing in [
+            0.0, -0.0, 1e-100, -1e-100, 0.5, -0.5, 0.999, -0.999, 1.0, 2.0, -1.0,
+            tiny, -tiny, edge - tiny, edge, edge + tiny, -edge, f64::MIN_POSITIVE - tiny,
+        ] {
             let mut values = base.clone();
             values.push(n(timing));
+            let end = timing == 0.0 || (logical && timing > 0.0 && timing < edge);
             exact(
                 call(function, values),
-                f64::from_bits(if timing == 0.0 { end_bits } else { beginning_bits }),
+                f64::from_bits(if end { end_bits } else { beginning_bits }),
             );
         }
     }

@@ -68,14 +68,18 @@ fn flush_subnormal<E>(result: Result<f64, E>) -> Result<f64, E> {
     result.map(|n| if n.is_subnormal() { 0.0 } else { n })
 }
 
-/// The payment timing argument `index`: 0 (the default) selects the end of each period.
-/// Every nonzero number selects its beginning, including fractional and tiny signed values.
-fn timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
-    Ok(if opt(site, a, index, 0.0)? == 0.0 {
-        PaymentTiming::EndOfPeriod
-    } else {
+fn timing(beginning: bool) -> PaymentTiming {
+    if beginning {
         PaymentTiming::BeginningOfPeriod
-    })
+    } else {
+        PaymentTiming::EndOfPeriod
+    }
+}
+
+/// FV, PV, NPER and RATE read type as a number and then test its logical value.
+/// PMT, IPMT and PPMT use an exact comparison with zero instead (dc-4zpv9).
+fn balance_timing(site: &Site<'_>, a: &[CalcValue]) -> Step<PaymentTiming> {
+    Ok(timing(crate::coerce::number_is_true(opt(site, a, 4, 0.0)?)))
 }
 
 /// Argument `index` as OxFunc's resolver gave it to the cash-flow collectors: a reference to one
@@ -229,24 +233,24 @@ ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
     1 pv_fn |s, a, sv| {
-        let t = timing(s, a, 4)?;
+        let t = balance_timing(s, a)?;
         tv_out(s, tv::pv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t))
     }
     2 fv_fn |s, a, sv| {
-        let t = timing(s, a, 4)?;
+        let t = balance_timing(s, a)?;
         let value = tv::fv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     3 pmt_fn |s, a, sv| {
-        let t = timing(s, a, 4)?;
+        let t = timing(opt(s, a, 4, 0.0)? != 0.0);
         tv_out(s, flush_subnormal(tv::pmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t)))
     }
     4 nper_fn |s, a, sv| {
-        let t = timing(s, a, 4)?;
+        let t = balance_timing(s, a)?;
         tv_out(s, tv::nper(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t))
     }
     5 rate_fn |s, a, sv| {
-        let t = timing(s, a, 4)?;
+        let t = balance_timing(s, a)?;
         let g = if a.len() > 5 { Some(num(s, a, 5)?) } else { None };
         tv_out(s, tv::rate(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t, g))
     }
@@ -256,11 +260,11 @@ ported_shared_family! {
         tv_out(s, tv::npv(rate, &values))
     }
     7 ipmt_fn |s, a, sv| {
-        let t = timing(s, a, 5)?;
+        let t = timing(opt(s, a, 5, 0.0)? != 0.0);
         tv_out(s, flush_subnormal(tv::ipmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t)))
     }
     8 ppmt_fn |s, a, sv| {
-        let t = timing(s, a, 5)?;
+        let t = timing(opt(s, a, 5, 0.0)? != 0.0);
         tv_out(s, flush_subnormal(tv::ppmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?, t)))
     }
     9 ispmt_fn |s, a, sv| {

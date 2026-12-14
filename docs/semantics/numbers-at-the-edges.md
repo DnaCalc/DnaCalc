@@ -292,10 +292,23 @@ show.
 | Operators on computed subnormals (unary minus, division, percent, `^`, comparison, SUM, PRODUCT, SIGN, ATAN2, TEXT) | match: all 1,041 operator probes of na1's eight batches matched on na5's replay (`dnacalc set`, 2026-12-06) | dc-ddpgx, dc-ftgsr, dc-2lipd, dc-qxb8i, dc-60yms, dc-zat2n, dc-87edr, dc-ftmyh, dc-scgtl, dc-tfoh7; `crates/calc-fml/tests/numbers_at_the_edges.rs` |
 | Typed host input | 16/16 echo readbacks match: −0 and subnormals are written as +0 (dc-0610x). | `crates/calc-formula-host/src/session.rs`, `InputValue::number` |
 | Per-entry boundary traits | Retained outputs for SIN, TAN, ATAN, ATANH, TRUNC, ROUND, ROUNDUP and ROUNDDOWN; the rounding family follows `NUM.SUBNORMAL.ROUNDING`, `NUM.SUBNORMAL.MOD` and `NUM.SUBNORMAL.MULTIPLE` (rounding1 258/258, rounding2 476/476, rounding3 48/68 with 20 refusals; master 130, 306 and 19). No entry flushes subnormal inputs any more. | `crates/calc-catalogue/src/declarations.rs` (`flush_subnormal_inputs`, `retain_subnormal_output`) |
-| Subnormal function arguments | A computed subnormal reaches the kernel as it is (`NUM.SUBNORMAL.ARGUMENT`), except at the 64 (function, position, sign) places where the sweep measured a different answer, which stay typed refusals. A subnormal result is still refused unless the entry retains it. | `crates/calc-func/src/coerce.rs` (`operand`), `crates/calc-func/src/call.rs` (`SUBNORMAL_ARGUMENTS_NOT_MODELLED`), `crates/calc-func/src/kernel.rs` (`Site::number`) |
+| Subnormal function arguments | A computed subnormal reaches the kernel as it is (`NUM.SUBNORMAL.ARGUMENT`). The remaining unmodelled combinations of function, position and sign return typed refusals. A subnormal result is still refused unless the entry retains it. | `crates/calc-func/src/coerce.rs` (`operand`), `crates/calc-func/src/call.rs` (`SUBNORMAL_ARGUMENTS_NOT_MODELLED`), `crates/calc-func/src/kernel.rs` (`Site::number`) |
 | Number as text | matches `NUM.SUBNORMAL.TEXT`: `-0` for a negative subnormal | `crates/calc-func/src/number_text.rs` |
 | Number as a logical | matches `NUM.SUBNORMAL.LOGICAL` (logical1 48/48 and logical2 45/45; master 16/48 and 9/45 with 66 refusals) | `crates/calc-func/src/coerce.rs` (`number_is_true`), `catalogue/logical.rs`, FILTER's mask |
 | Smart-fuzzer generator | refuses subnormal and `-0` arguments, because `Value2` writes cannot carry them | [smart-fuzzer plan](../research/smart-fuzzer-plan.md) section 3.4 |
+
+Touchstone worksheet probes on Excel 16.0.20625.20206 used subtraction of normal numbers
+and checked the resulting argument bits in the same sheet (`dna-firehorse:~/codex-runs/ast1/run3`).
+
+- Both BETADIST and BETA.DIST check the input against the bounds before scaling it. A
+  subnormal scaled coordinate becomes zero, even on the unit interval. For the largest
+  positive subnormal `x`, `BETADIST(x,1,1)` gives zero and `BETADIST(x,1,1,0,0.5)` gives
+  `001fffffffffff08`. The inverse search retains its own subnormal coordinates (dc-0l4pr).
+- FV, PV, NPER and RATE apply `NUM.SUBNORMAL.LOGICAL` to the numeric payment type.
+  PMT, IPMT and PPMT select beginning-of-period payments for every nonzero type tested,
+  including the least positive subnormal. For FV, PV and NPER rates and RATE guesses,
+  positive subnormals below `2^-1026` take the zero-rate path. At and above that boundary
+  and for every negative subnormal tested, the division gives `#DIV/0!` (dc-4zpv9).
 
 The workbook CLI recalculated cache-free copies of all 1,041 operator probes through CalcFml
 (`dnacalc get --json`, DNA Calc revision 21406fee7). **599 matched and 442 failed (57.54% pass)**.

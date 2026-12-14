@@ -920,7 +920,7 @@ fn admit_argument(
 /// - domain checks and flushed products on the least subnormal (#NUM! in BINOM.INV,
 ///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB and SYD);
 /// - kernel values: ERF's largest subnormal differs in the last bit,
-///   BESSELJ and BESSELY, the type argument of FV, PV and NPER, SERIESSUM, T.INV and TIME.
+///   BESSELJ and BESSELY, SERIESSUM, T.INV and TIME.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
     use SubnormalSign::{Any, Negative, Positive};
     &[
@@ -930,10 +930,7 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
         ("DDB", &[(3, Positive)]),
         ("ERF", &[(0, Any)]),
         ("ERF.PRECISE", &[(0, Any)]),
-        ("FV", &[(4, Positive)]),
         ("ISPMT", &[(2, Any)]),
-        ("NPER", &[(4, Positive)]),
-        ("PV", &[(4, Positive)]),
         ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
         ("SLN", &[(2, Any)]),
         ("SYD", &[(3, Positive)]),

@@ -10,6 +10,43 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-0l4pr. The worksheet checks the domain before
+/// scaling, then flushes the stored coordinate. Scaling can make a subnormal input normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn betadist_flushes_the_scaled_coordinate_on_the_unit_interval() {
+    let last = f64::from_bits(f64::MIN_POSITIVE.to_bits() - 1);
+    for x in [f64::from_bits(1), last] {
+        exact(call("BETADIST", vec![n(x), n(1.0), n(1.0)]), 0.0);
+        exact(call("BETADIST", vec![n(x), n(0.5), n(2.0), n(0.0), n(1.0)]), 0.0);
+        error(call("BETADIST", vec![n(-x), n(1.0), n(1.0)]), Num);
+    }
+    exact(
+        call("BETADIST", vec![n(f64::MIN_POSITIVE), n(1.0), n(1.0)]),
+        f64::from_bits(0x0010_0000_0000_007c),
+    );
+    exact(
+        call("BETADIST", vec![n(last), n(1.0), n(1.0), n(0.0), n(0.5)]),
+        f64::from_bits(0x001f_ffff_ffff_ff08),
+    );
+}
+
+/// Excel 16.0.20625.20206, dc-2j4uy. Half an ulp of the first shape is 2.
+/// At 2 - 2^-10 the extended sum first rounds to a binary64 midpoint.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_upper_start_tests_the_stored_shape_sum() {
+    let odd = 0x435a_b6db_a662_d213;
+    let tie = 0x3fff_fc00_0000_0000;
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |a, b| call(name, vec![n(0.5), n(f64::from_bits(a)), n(f64::from_bits(b))]);
+        error(eval(odd - 1, tie), Num);
+        error(eval(odd, tie - 1), Num);
+        exact(eval(odd, tie), f64::from_bits(0x3fef_fffd_e721_0be9));
+        exact(eval(odd, tie + 1), f64::from_bits(0x3fef_fffd_e721_0be9));
+    }
+}
+
 /// dc-tvlcf, Excel 16.0.20625.20206. A subnormal scaled offset becomes
 /// zero before adding the lower bound. Cancellation in that addition can
 /// still produce the smallest subnormal of either sign.

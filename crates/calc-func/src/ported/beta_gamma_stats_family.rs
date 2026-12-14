@@ -60,9 +60,8 @@ pub(crate) fn beta_dist_kernel(
     beta_dist_at(x, alpha, beta, cumulative, lower, upper, false)
 }
 
-/// BETA.DIST as the worksheet calls it: the stored coordinate flushes when subnormal on every
-/// interval, the unit interval included (Excel 16.0.20527.20150 through Touchstone, dc-exlvh: an
-/// in-formula subnormal x is 0 for density and cumulative, 6 of 6 rows).
+/// BETA.DIST and BETADIST flush a subnormal stored coordinate even on the unit interval
+/// (dc-exlvh, dc-0l4pr). The inverse solver still needs the unflushed coordinate.
 pub(crate) fn beta_dist_worksheet(
     x: f64,
     alpha: f64,
@@ -186,7 +185,10 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         let inner = excel_x87_sub(excel_x87_add(al, 5.0 / 6.0), excel_x87_div(2.0, excel_x87_mul(3.0, h)));
         let w = excel_x87_sub(first, excel_x87_mul(excel_x87_sub(rb, ra), inner));
         let x = excel_x87_div(a, excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w))));
-        return if x == 1.0 && a + b == a {
+        // dc-2j4uy: the absorption test uses the same stored sum as the CDF.
+        // Just below half an ulp of an odd a, PC64 can round the sum up to
+        // the midpoint, then the binary64 store rounds it to the next even word.
+        return if x == 1.0 && excel_x87_add(a, b) == a {
             Some(BetaStart::Failed)
         } else if x.is_subnormal() {
             // Excel 20625 (dc-j9k.797): a start that stores below the normal range reads as zero and the
