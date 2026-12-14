@@ -19,11 +19,13 @@ fn flag(value: Option<&str>, default: bool) -> bool {
 /// A print name as the dialog shows it: without the sheet's own name before each range.
 fn shown(host: &calc_host::HostState, sheet: calc_host::value::SheetId, name: &str) -> String {
     let Some(formula) = print_name(host, sheet, name) else { return String::new() };
-    formula
-        .split(',')
-        .map(|range| range.rsplit_once('!').map_or(range, |(_, cells)| cells))
-        .collect::<Vec<_>>()
-        .join(",")
+    // A quoted worksheet name can itself contain a comma or an escaped
+    // apostrophe. Use the same resolver and A1 spelling as PageSetup.PrintArea.
+    // Keep an unread formula visible for correction.
+    match calc_host::print_references(host, sheet, &formula) {
+        Ok(areas) => areas.iter().map(calc_host::print_members::area_text).collect::<Vec<_>>().join(","),
+        Err(_) => formula,
+    }
 }
 
 /// Every setting of the sheet, with Excel's default where the file states none.

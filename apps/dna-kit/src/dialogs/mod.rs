@@ -63,7 +63,7 @@ pub fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(merge::commands(view, session));
-    commands.extend(page_setup::area_commands(view, session));
+    commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));

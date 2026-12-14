@@ -350,7 +350,7 @@ fn border_css(border: CellBorder) -> String {
     format!("{width}px {line} {color}")
 }
 
-fn select_range(session: Session, anchor: Key, to: Key) {
+fn selection_rectangle(session: Session, anchor: Key, to: Key) -> Area {
     let mut area = rectangle(anchor, to);
     if let Live::Ready(answer) = untrack(|| session.worksheet_geometry())
         && let Some(target) = area.area()
@@ -358,7 +358,11 @@ fn select_range(session: Session, anchor: Key, to: Key) {
         let merges = answer.body.merges.iter().filter_map(|merge| merge.area());
         area = Area::of(calc_skin::grid::expand_for_merges(target, merges));
     }
-    select_areas(session, anchor, vec![area]);
+    area
+}
+
+fn select_range(session: Session, anchor: Key, to: Key) {
+    select_areas(session, anchor, vec![selection_rectangle(session, anchor, to)]);
 }
 
 fn select_areas(session: Session, active: Key, areas: Vec<Area>) {
@@ -469,19 +473,20 @@ fn extend_selection(session: Session, at: Key) {
         Some(SourceRef::Cells { sheet: selected, areas }) if selected == sheet => areas,
         _ => Vec::new(),
     };
-    let added = Area(at, at);
-    if contains_cell(&areas, at) {
+    let added = selection_rectangle(session, at, at);
+    if covers_area(&areas, added) {
         if !session.adding_selection() {
             subtract_selection(session, session.active().unwrap_or(at), &areas, added);
             return;
         }
     } else {
-        areas.push(added);
+        let Some(next) = add_disjoint_rectangle(session, areas, added) else { return };
+        areas = next;
     }
-    select_areas(session, at, areas);
+    select_areas(session, added.0, areas);
 }
 
-fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, extend: bool) {
+fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, merges: &[Area], extend: bool) {
     let pending = session.local::<AddSelection>().0;
     let mut range = pending.get_untracked().filter(|range| range.anchor == active)
         .unwrap_or_else(|| AdditionalRange {
@@ -489,11 +494,11 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
             anchor: active,
             cursor: active,
         });
-    range.cursor = visible_step(range.cursor, direction, layout);
+    range.cursor = next_cell(range.cursor, direction, layout, merges);
     if !extend {
-        range.anchor = range.cursor;
+        range.anchor = merge_at(merges, range.cursor).map_or(range.cursor, |area| area.0);
     }
-    let next = rectangle(range.anchor, range.cursor);
+    let next = selection_rectangle(session, range.anchor, range.cursor);
     let Some(areas) = add_disjoint_rectangle(session, range.previous.clone(), next) else {
         return;
     };
@@ -594,25 +599,71 @@ impl Walk {
         if matches!(areas.as_slice(), [area] if area.0 == area.1 || merges.contains(area)) {
             return false;
         }
-        let Some((index, &Area(first, last))) = areas.iter().enumerate().find(|(_, area)| {
-            area.area().zip(from.cell()).is_some_and(|(area, cell)| area.contains(cell))
-        }) else {
+        let Some(mut index) = areas.iter().position(|area| contains_cell(&[*area], from)) else {
             return false;
         };
-        let Key(sheet, generation, row, column) = from;
-        selection.active = Some(match self {
-            Self::Down if row < last.2 => self.step(from),
-            Self::Down if column < last.3 => Key(sheet, generation, first.2, column + 1),
-            Self::Up if row > first.2 => self.step(from),
-            Self::Up if column > first.3 => Key(sheet, generation, last.2, column - 1),
-            Self::Right if column < last.3 => self.step(from),
-            Self::Right if row < last.2 => Key(sheet, generation, row + 1, first.3),
-            Self::Left if column > first.3 => self.step(from),
-            Self::Left if row > first.2 => Key(sheet, generation, row - 1, last.3),
-            Self::Down | Self::Right => areas[(index + 1) % areas.len()].0,
-            Self::Up | Self::Left => areas[(index + areas.len() - 1) % areas.len()].1,
-        });
-        true
+        let mut cursor = from;
+        // Walk anchor cells in row order for Tab and column order for Enter. A
+        // covered run on a later row/column contains no stop, even in reverse.
+        loop {
+            let Area(first, last) = areas[index];
+            let Key(sheet, generation, row, column) = cursor;
+            let next = match self {
+                Self::Down if row < last.2 => self.step(cursor),
+                Self::Down if column < last.3 => Key(sheet, generation, first.2, column + 1),
+                Self::Up if row > first.2 => self.step(cursor),
+                Self::Up if column > first.3 => Key(sheet, generation, last.2, column - 1),
+                Self::Right if column < last.3 => self.step(cursor),
+                Self::Right if row < last.2 => Key(sheet, generation, row + 1, first.3),
+                Self::Left if column > first.3 => self.step(cursor),
+                Self::Left if row > first.2 => Key(sheet, generation, row - 1, last.3),
+                Self::Down | Self::Right => {
+                    index = (index + 1) % areas.len();
+                    areas[index].0
+                }
+                Self::Up | Self::Left => {
+                    index = (index + areas.len() - 1) % areas.len();
+                    areas[index].1
+                }
+            };
+            let Some(Area(anchor, end)) = merge_at(merges, next) else {
+                selection.active = Some(next);
+                return true;
+            };
+            // A partial selection supplied by another view may omit the anchor.
+            if !contains_cell(&[areas[index]], anchor) {
+                return false;
+            }
+            if next == anchor || matches!(self, Self::Left) && next.2 == anchor.2
+                || matches!(self, Self::Up) && next.3 == anchor.3
+            {
+                selection.active = Some(anchor);
+                return true;
+            }
+            cursor = next;
+            let Area(start, limit) = areas[index];
+            match self {
+                Self::Right => cursor.3 = end.3.min(limit.3),
+                Self::Left => cursor.3 = anchor.3,
+                Self::Down => cursor.2 = end.2.min(limit.2),
+                Self::Up => cursor.2 = anchor.2,
+            }
+            // Skip the other covered bands of a full-width or full-height merge.
+            if matches!(self, Self::Right | Self::Left) && anchor.3 == start.3 && end.3 >= limit.3 {
+                if matches!(self, Self::Left) {
+                    selection.active = Some(anchor);
+                    return true;
+                }
+                cursor.2 = end.2.min(limit.2);
+            }
+            if matches!(self, Self::Down | Self::Up) && anchor.2 == start.2 && end.2 >= limit.2 {
+                if matches!(self, Self::Up) {
+                    selection.active = Some(anchor);
+                    return true;
+                }
+                cursor.3 = end.3.min(limit.3);
+            }
+        }
     }
 
     fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
@@ -755,7 +806,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 if to_edge {
                     refuse_selection(session, "Data-edge navigation in Add to Selection mode");
                 } else {
-                    axes.with_untracked(|(layout, _)| add_selection_step(session, anchor, direction, layout, extend));
+                    axes.with_untracked(|(layout, merges)| add_selection_step(session, anchor, direction, layout, merges, extend));
                 }
                 return Ok(());
             }
@@ -2808,7 +2859,7 @@ fn worksheet(
                                     if let Some(drag) = dragging.get_untracked() {
                                         if let Some(previous) = drag.previous {
                                             dragged_addition.set(true);
-                                            let area = rectangle(drag.anchor, key);
+                                            let area = selection_rectangle(session, drag.anchor, key);
                                             if let Some(active) = drag.subtract_from {
                                                 subtract_selection(session, active, &previous, area);
                                             } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {

@@ -736,6 +736,60 @@ fn page_setup_sets_and_clears_the_selected_print_areas_as_single_edits() {
     assert_eq!(area().as_deref(), Some("$B$2:$C$5,$E$7:$F$8"));
 }
 
+/// Native-only: drives the Classic Breaks menu through the shell, history and print projection.
+#[test]
+fn page_setup_break_commands_use_the_selection_and_preserve_unrelated_lines() {
+    let page = Page::open();
+    let session = page.session;
+    let print = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let breaks = |command| {
+        key_tip(&page, &["p", "b", command]);
+        page.settle();
+    };
+    select(&page, (1, 1), (12, 6));
+    key_tip(&page, &["p", "r", "s"]);
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    select(&page, (5, 1), (5, 16_384));
+    breaks("i");
+    let rows = print();
+    assert_eq!(rows.plan.pages.len(), 2);
+    assert_eq!(rows.plan.breaks.rows, [(5, true)]);
+    assert!(rows.plan.breaks.columns.is_empty());
+    assert_eq!(rows.settings.row_breaks[0].max, 5);
+    select(&page, (1, 3), (1_048_576, 3));
+    breaks("i");
+    assert_eq!(print().plan.pages.len(), 4);
+    select(&page, (9, 5), (9, 5));
+    breaks("i");
+    let both = print();
+    assert_eq!(both.plan.pages.len(), 9);
+    assert_eq!(both.plan.breaks.rows, [(5, true), (9, true)]);
+    assert_eq!(both.plan.breaks.columns, [(3, true), (5, true)]);
+    assert_eq!(both.settings.column_breaks[1].max, 11);
+    breaks("i");
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 3);
+    breaks("r");
+    let removed = print();
+    assert_eq!(removed.plan.pages.len(), 4);
+    assert_eq!(removed.plan.breaks.rows, [(5, true)]);
+    assert_eq!(removed.plan.breaks.columns, [(3, true)]);
+    breaks("a");
+    assert_eq!(print().plan.pages.len(), 1);
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 5);
+    for expected in [removed, both] {
+        session.command("edit.undo").unwrap();
+        page.settle();
+        assert_eq!(print().plan, expected.plan);
+    }
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(print().plan.pages.len(), 4);
+}
+
 /// Native-only: uses the Classic shell to submit a print area and manual breaks in one dialog edit.
 #[test]
 fn page_setup_scopes_manual_breaks_to_the_print_area_that_starts_at_column_a() {

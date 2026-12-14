@@ -3840,6 +3840,34 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn page_setup_keeps_print_areas_and_titles_on_a_sheet_with_a_quoted_comma() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::RenameSheet { sheet, name: "Q1, O'Brien".into() })).unwrap();
+    let settings = PageSettings {
+        print_area: Some("A1:C8,E1:G8".into()),
+        print_titles: Some("$1:$2,$A:$A".into()),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let shown = ask(&operator, request.clone());
+    assert_eq!(shown.print_area.as_deref(), Some("$A$1:$C$8,$E$1:$G$8"));
+    assert_eq!(shown.print_titles.as_deref(), Some("$1:$2,$A:$A"));
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.plan.pages.len(), 2);
+    assert_eq!(preview.plan.pages[1].body.0.3, 5);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, _) = object_fixture(&bytes);
+    assert_eq!(ask(&port(&reopened), request), shown);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
     let (host, sheet) = workbook();
     let operator = port(&host);

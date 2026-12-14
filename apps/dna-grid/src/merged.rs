@@ -120,6 +120,34 @@ mod tests {
         positions.into_iter().map(|position| (position, segment)).collect()
     }
 
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tab_and_enter_cycle_through_anchors_in_both_directions() {
+        use super::super::{Selection, Sheet, SourceRef, Walk};
+        let key = |(r, c)| Key(1, 0, r, c);
+        let merges = [area((2, 2), (3, 4)), area((5, 1), (6, 2))];
+        let mut selection = Selection {
+            seq: 0,
+            active: Some(key((2, 1))),
+            target: SourceRef::Cells { sheet: Sheet(1, 0), areas: vec![area((2, 1), (3, 5)), merges[1]] },
+            grouped: Vec::new(),
+            item: None,
+        };
+        for (forward, backward, stops) in [
+            (Walk::Right, Walk::Left, [(2, 1), (2, 2), (2, 5), (3, 1), (3, 5), (5, 1)]),
+            (Walk::Down, Walk::Up, [(2, 1), (3, 1), (2, 2), (2, 5), (3, 5), (5, 1)]),
+        ] {
+            for next in stops.iter().cycle().skip(1).take(stops.len()) {
+                assert!(forward.in_selection(&mut selection, &merges));
+                assert_eq!(selection.active, Some(key(*next)));
+            }
+            for next in stops.iter().rev() {
+                assert!(backward.in_selection(&mut selection, &merges));
+                assert_eq!(selection.active, Some(key(*next)));
+            }
+        }
+    }
+
     /// Merge & Center over B2:D3 draws one cell: B2 spans two rows and three columns and the five
     /// cells it covers are left out of the table.
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -2575,19 +2575,23 @@ pub(crate) fn prepare_sort_rows_moving(
         }
     }
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
-    // Check both authored and live bounds: the two may differ after recalc. A blocked
-    // spill has no row-sized result we can safely move.
-    // A fully hidden owner is never read into a moving row or written over.
-    // check_destination above still requires the whole owner in the selection.
+    // Check both authored and live bounds: the two may differ after recalc.
+    // A blocked spill has no row-sized result we can move. It can stay put if
+    // the whole intended range, including any blockers, is inside fixed rows.
+    let contained = |extent: GridArea| data.contains(extent.first()) && data.contains(extent.last());
+    let fixed = |extent: GridArea| {
+        contained(extent)
+            && (extent.first().row()..=extent.last().row()).all(|row| fixed_rows.contains(&row))
+    };
     let crosses_row = |extent: GridArea| {
         extent.intersection(data).is_some()
-            && (!data.contains(extent.first())
-                || !data.contains(extent.last())
-                || (extent.row_count() > 1
-                    && (extent.first().row()..=extent.last().row()).any(|row| !fixed_rows.contains(&row))))
+            && (!contained(extent) || (extent.row_count() > 1 && !fixed(extent)))
     };
     if host.model().definitions().arrays_meeting(data).any(|array| {
-        crosses_row(array.area()) || host.engine.blocked_spill_area(array.anchor()).is_some()
+        crosses_row(array.area())
+            || host.engine.blocked_spill_area(array.anchor()).is_some_and(|extent| {
+                !fixed(extent) || host.blocked_spill_area(array.anchor()) != Some(extent)
+            })
     }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
         return Err(unavailable(
             "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",

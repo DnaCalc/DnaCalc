@@ -14928,6 +14928,55 @@ fn dc_971p_64__sort_leaves_wide_array_headers_above_merged_data_untouched() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_keeps_a_blocked_spill_only_when_its_whole_footprint_is_fixed() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let sheet = book.host().sheets()[0].id();
+    for (addr, text) in [("A1", "5"), ("A4", "1"), ("C3", "7"), ("B2", "=10*{1,2;3,4}")] {
+        assert!(enter(&mut book, at(sheet, addr), text).accepted());
+    }
+    let check = |host: &calc_host::HostState, sheet, order: [&str; 2]| {
+        let key = |addr| at(sheet, addr);
+        assert_eq!(host.blocked_spill_area(key("B2")), Some(GridArea::new(key("B2"), key("C3")).unwrap()));
+        assert_eq!(host.model().cell(key("C3")), calc_host::interpret_entry("7").unwrap().as_ref());
+        for (addr, text) in ["A1", "A4"].into_iter().zip(order) {
+            assert_eq!(host.model().cell(key(addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+        }
+    };
+    let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(sheet, "A1"), at(sheet, last)).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+    }));
+    for row in [2, 3] {
+        let before = book.host().revision();
+        assert!(!sort(&mut book, "C4").accepted());
+        assert_eq!(book.host().revision(), before);
+        check(book.host(), sheet, ["5", "1"]);
+        assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+            sheet, rows: true, first: row, count: 1, size_bits: None, hidden: Some(true),
+        })).accepted());
+    }
+    let before = book.host().revision();
+    assert!(!sort(&mut book, "B4").accepted(), "the blocker lies outside the selection");
+    assert_eq!(book.host().revision(), before);
+    let sorted = sort(&mut book, "C4");
+    assert!(sorted.accepted(), "{sorted:?}");
+    check(book.host(), sheet, ["1", "5"]);
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    check(book.host(), sheet, ["5", "1"]);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    check(book.host(), sheet, ["1", "5"]);
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut reopened = open(&bytes);
+    settle(&mut reopened);
+    check(&reopened, reopened.sheets()[0].id(), ["1", "5"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());

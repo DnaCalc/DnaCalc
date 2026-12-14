@@ -16,23 +16,73 @@ pub const OPEN: &str = "classic.page-setup";
 pub const SET_AREA: &str = "classic.set-print-area";
 pub const CLEAR_AREA: &str = "classic.clear-print-area";
 
-pub(super) fn area_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
-    [(SET_AREA, "Set Print Area"), (CLEAR_AREA, "Clear Print Area")]
-        .into_iter()
-        .map(|(command, label)| {
-            ViewCommand::new(view, command, label, &[], move |_| {
-                let target = Target::selection(session)?;
+pub const INSERT_BREAK: &str = "classic.insert-page-break";
+pub const REMOVE_BREAK: &str = "classic.remove-page-break";
+pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
+
+pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+    [
+        (SET_AREA, "Set Print Area"),
+        (CLEAR_AREA, "Clear Print Area"),
+        (INSERT_BREAK, "Insert Page Break"),
+        (REMOVE_BREAK, "Remove Page Break"),
+        (RESET_BREAKS, "Reset All Page Breaks"),
+    ]
+    .into_iter()
+    .map(|(command, label)| {
+        ViewCommand::new(view, command, label, &[], move |_| {
+            let target = Target::selection(session)?;
+            let submit = move |target: &Target, settings: PageSettings| {
+                let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
+                session.submit(target.batch(label, change));
+            };
+            if matches!(command, SET_AREA | CLEAR_AREA) {
                 let area = if command == SET_AREA {
                     target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
                 } else {
                     String::new()
                 };
-                let settings = PageSettings { print_area: Some(area), ..Default::default() };
-                session.submit(target.batch(label, ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) }));
-                Ok(())
-            }).when("mode:ready && writable")
-        })
-        .collect()
+                submit(&target, PageSettings { print_area: Some(area), ..Default::default() });
+                return Ok(());
+            }
+            if command != RESET_BREAKS && target.areas.len() != 1 {
+                return Err("Select one cell, row or column for the page break.".into());
+            }
+            let view = session.view();
+            session.ask_once(query::PageSetupOf { sheet: target.sheet }, move |result| {
+                if session.view() != view || session.mode() != crate::InputMode::Ready
+                    || Target::selection(session).as_ref() != Ok(&target)
+                {
+                    return;
+                }
+                let current = match result {
+                    Ok(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => answer.body,
+                    Ok(_) => return,
+                    Err(reason) => return session.refuse(reason),
+                };
+                // A whole row starts in column A, a whole column in row 1.
+                // At an interior cell both lines change in the same undo step.
+                let corner = target.areas[0].0;
+                let update = |lines: Option<Vec<u32>>, line: u32| {
+                    let mut lines = lines?;
+                    match command {
+                        RESET_BREAKS if !lines.is_empty() => lines.clear(),
+                        INSERT_BREAK if line > 1 && !lines.contains(&line) => lines.push(line),
+                        REMOVE_BREAK if lines.contains(&line) => lines.retain(|&n| n != line),
+                        _ => return None,
+                    }
+                    Some(lines)
+                };
+                let row_breaks = update(current.row_breaks, corner.2);
+                let column_breaks = update(current.column_breaks, corner.3);
+                if row_breaks.is_some() || column_breaks.is_some() {
+                    submit(&target, PageSettings { row_breaks, column_breaks, ..Default::default() });
+                }
+            });
+            Ok(())
+        }).when("mode:ready && writable")
+    })
+    .collect()
 }
 
 pub static FAMILY: Family = Family {
