@@ -36,19 +36,40 @@ pub static FAMILY: Family = Family {
 };
 
 /// The papers the Paper size box lists, by the workbook file's code.
-const PAPERS: [(u16, &str); 12] = [
+const PAPERS: &[(u16, &str)] = &[
     (1, "Letter"),
+    (2, "Letter Small"),
     (3, "Tabloid"),
     (5, "Legal"),
     (6, "Statement"),
     (7, "Executive"),
     (8, "A3"),
     (9, "A4"),
+    (10, "A4 Small"),
     (11, "A5"),
     (12, "B4 (JIS)"),
     (13, "B5 (JIS)"),
+    (14, "Folio"),
+    (15, "Quarto"),
+    (16, "10 x 14"),
+    (17, "11 x 17"),
+    (18, "Note"),
+    (19, "Envelope #9"),
     (20, "Envelope #10"),
     (27, "Envelope DL"),
+    (28, "Envelope C5"),
+    (29, "Envelope C3"),
+    (30, "Envelope C4"),
+    (31, "Envelope C6"),
+    (32, "Envelope C65"),
+    (33, "Envelope B4"),
+    (34, "Envelope B5"),
+    (35, "Envelope B6"),
+    (37, "Envelope Monarch"),
+    (38, "Envelope Personal"),
+    (43, "Japanese Postcard"),
+    (66, "A2"),
+    (70, "A6"),
 ];
 
 const MARGINS: [(FieldId, &str); 6] = [

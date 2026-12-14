@@ -2496,6 +2496,14 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::CapturePrintPdf(name) => {
+            // The Classic preview is the print document. Use its planned size for
+            // WebDriver implementations that ignore CSS @page dimensions.
+            let paper = session.script(
+                "const p=document.querySelector('[data-dnacalc=classic-print-preview] [data-print-page]');                 return p ? [parseFloat(p.style.width),parseFloat(p.style.height)] : null;"
+            )?;
+            if let (Some(width), Some(height)) = (paper[0].as_f64(), paper[1].as_f64()) {
+                return capture_print_pdf(session, name, width * 2.54 / 96., height * 2.54 / 96., true);
+            }
             if session.script("return !!document.querySelector('[data-dnacalc=app-print-report]');")? == json!(true) {
                 return capture_print_pdf(session, name, 21.0, 29.7, true);
             }

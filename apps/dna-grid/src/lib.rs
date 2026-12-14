@@ -38,6 +38,7 @@ mod paging;
 mod point_edge;
 mod point_marks;
 mod preferences;
+pub mod printing;
 mod range_drag;
 mod range_drop;
 mod worksheet_menu;

@@ -745,6 +745,18 @@ fn page_setup_opens_on_the_sheets_settings_and_commits_the_changed_ones_in_one_e
     assert_eq!(set_up.header.as_deref(), Some("&CBudget &A"));
     assert_eq!((set_up.print_area.as_deref(), set_up.print_titles.as_deref()), (Some("$A$1:$C$10"), Some("$1:$1")));
     assert_eq!(set_up.gridlines, Some(true));
+    let request = query::PrintPreviewOf { sheet: page.sheet };
+    let preview = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert!(preview.plan.paper_width > preview.plan.paper_height);
+    assert_eq!(preview.plan.margins[2], 96.);
+    assert_eq!(preview.plan.pages[0].body.1, page.at(10, 3));
+    assert!(preview.settings.print_gridlines());
+    assert_eq!(preview.settings.headers["oddHeader"], "&CBudget &A");
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    page.settle();
+    assert!(dna_grid::printing::cancel(session));
+    assert_eq!(session.stamp().unwrap().model.0, before.model.0 + 1);
     // The dialog reopens on the Sheet tab with what was applied.
     let again = open(&page, dna_kit::dialogs::page_setup::OPEN);
     assert_eq!(again.spec.tabs[again.tab].id, "sheet");

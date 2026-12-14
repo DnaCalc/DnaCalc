@@ -340,6 +340,22 @@ pub enum WorkbookQuery {
     PrintPlan {
         source: SourceRef,
     },
+    PrintPreview {
+        sheet: Sheet,
+    },
+}
+
+/// A single revision of the paginated worksheet, including repeated title bands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorksheetPrint {
+    pub plan: crate::print::PrintPlan,
+    pub settings: crate::print::PageSettings,
+    pub geometry: WorksheetGeometry,
+    pub cells: CellWindow,
+    pub book: String,
+    pub sheet: String,
+    pub circular_holds: bool,
+    pub external_caches: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

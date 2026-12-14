@@ -1,0 +1,333 @@
+//! Classic prints a bounded worksheet snapshot through the same page plan as Page Break Preview.
+use super::{alignment, border_css, merged, rgb_css, worksheet_metrics};
+use calc_skin::grid::{Key, Sheet};
+use calc_skin::print::{
+    HeaderContext, HeaderRun, PrintPage, PrintRegion, header_runs, page_header,
+};
+use calc_skin::{
+    Coverage, HorizontalAlignment as H, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    WorksheetPrint, address, query,
+};
+use dna_kit::{Session, ViewCommand};
+use leptos::prelude::*;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+pub const OPEN: &str = "classic.print-preview";
+
+#[derive(Clone, Copy, Default)]
+struct Preview {
+    generation: RwSignal<u64>,
+    document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>)>>,
+}
+
+pub fn command(view: &ViewId, session: Session) -> ViewCommand {
+    let preview = session.local::<Preview>();
+    ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
+        let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
+        let sheet = Sheet(book, generation);
+        let stamp = session.stamp().ok_or("Open a workbook to print.")?;
+        let ticket = preview.generation.get_untracked().wrapping_add(1);
+        preview.generation.set(ticket);
+        let budget = calc_skin::Budget {
+            cells: 65_536,
+            bytes: 16 * 1024 * 1024,
+            millis: 5000,
+            ..dna_kit::PAGE_BUDGET
+        };
+        session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, move |result| {
+            if preview.generation.get_untracked() != ticket
+                || session.stamp() != Some(stamp)
+                || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
+            {
+                return;
+            }
+            match result {
+                Ok(answer) if answer.stamp == stamp && answer.coverage == Coverage::Complete => {
+                    let document = answer.body;
+                    if document.plan.pages.is_empty() {
+                        return session.refuse(Refusal::Invalid {
+                            reason: "There is nothing to print.".into(),
+                        });
+                    }
+                    for (i, page) in document.plan.pages.iter().enumerate() {
+                        for footer in [false, true] {
+                            if let Err(what) = runs(&document, page, i, footer, "", "") {
+                                return session.refuse(Refusal::NotModelled {
+                                    owner: "dc-971p.57".into(),
+                                    what,
+                                });
+                            }
+                        }
+                    }
+                    preview.document.set(Some((stamp, Arc::new(document))));
+                }
+                Ok(_) => session.refuse(Refusal::Invalid {
+                    reason: "The print preview is incomplete. Refresh it before printing.".into(),
+                }),
+                Err(reason) => session.refuse(reason),
+            }
+        });
+        Ok(())
+    })
+    .when("mode:ready")
+}
+
+pub fn cancel(session: Session) -> bool {
+    let preview = session.local::<Preview>();
+    preview
+        .generation
+        .update(|value| *value = value.wrapping_add(1));
+    preview
+        .document
+        .try_update(Option::take)
+        .flatten()
+        .is_some()
+}
+
+fn runs(
+    doc: &WorksheetPrint,
+    page: &PrintPage,
+    index: usize,
+    footer: bool,
+    date: &str,
+    time: &str,
+) -> Result<[Vec<HeaderRun>; 3], String> {
+    header_runs(
+        page_header(&doc.settings, index, page.number, footer),
+        &HeaderContext {
+            page: page.number,
+            pages: doc.plan.pages.len(),
+            sheet: &doc.sheet,
+            book: &doc.book,
+            date,
+            time,
+        },
+    )
+}
+
+fn header(
+    doc: &WorksheetPrint,
+    page: &PrintPage,
+    index: usize,
+    footer: bool,
+    date: &str,
+    time: &str,
+) -> impl IntoView + use<> {
+    let scale = if doc.settings.flag("headerFooter", "scaleWithDoc", true) {
+        doc.plan.scale
+    } else {
+        1.
+    };
+    let margins = doc.plan.margins;
+    let sides = if doc.settings.flag("headerFooter", "alignWithMargins", true) {
+        [margins[0], margins[1]]
+    } else {
+        [67.2; 2]
+    };
+    let sections = runs(doc,page,index,footer,date,time).expect("validated before publishing preview")
+        .into_iter().map(|section| {
+            let text = section.into_iter().map(|run| view! {
+                <span style:font-family=run.font style:font-size=format!("{}pt",run.points*scale)
+                    style:font-weight=run.bold.then_some("bold") style:font-style=run.italic.then_some("italic")
+                    style:color=run.color style:vertical-align=match run.script { 1=>"super", -1=>"sub", _=>"baseline" }
+                    style:text-decoration-style=(run.underline==2).then_some("double")
+                    style:text-decoration-line=match (run.underline>0,run.strike) {
+                        (true,true)=>"underline line-through",(true,false)=>"underline",(false,true)=>"line-through",_=>"none"
+                    }>{run.text}</span>
+            }).collect_view();
+            view! { <span>{text}</span> }
+        }).collect_view();
+    view! { <div class="dna-print-heading" style:left=px(sides[0]) style:right=px(sides[1])
+    style:top=(!footer).then(||px(margins[4])) style:bottom=footer.then(||px(margins[5]))>{sections}</div> }
+}
+
+fn px(value: f64) -> String {
+    format!("{value}px")
+}
+
+fn region(
+    doc: &WorksheetPrint,
+    region: &PrintRegion,
+    cells: &BTreeMap<Key, &WorkbookCell>,
+) -> impl IntoView + use<> {
+    let layout = worksheet_metrics(&doc.geometry);
+    let first = region.area.0;
+    let last = region.area.1;
+    let rows = (first.2..=last.2)
+        .filter(|&r| layout.height(r) > 0.)
+        .map(|r| (r, 0))
+        .collect::<Vec<_>>();
+    let cols = (first.3..=last.3)
+        .filter(|&c| layout.width(c) > 0.)
+        .map(|c| (c, 0))
+        .collect::<Vec<_>>();
+    let slots = merged::slots(&doc.geometry.merges, &rows, &cols);
+    let headings = doc.settings.flag("printOptions", "headings", false);
+    let grid = doc.settings.print_gridlines();
+    let errors = doc.settings.get("pageSetup", "errors");
+    let widths = cols
+        .iter()
+        .map(|&(c, _)| view! {<col style:width=px(layout.width(c))/>})
+        .collect_view();
+    let column_labels =
+        (headings && region.y == layout.header_h).then(|| {
+            let labels = cols.iter().map(|&(col,_)|view! {
+            <span style:width=px(layout.width(col))>{address::column_letters(col)}</span>
+        }).collect_view();
+            view! { <div class="dna-print-columns" style:height=px(layout.header_h)>{labels}</div> }
+        });
+    let row_labels = (headings && region.x == layout.header_w).then(|| {
+        let labels = rows
+            .iter()
+            .map(|&(row, _)| view! {<span style:height=px(layout.height(row))>{row}</span>})
+            .collect_view();
+        view! { <div class="dna-print-rows" style:width=px(layout.header_w)>{labels}</div> }
+    });
+    let rows = rows.iter().map(|&(row,_)| {
+        let values = cols.iter().filter_map(|&(col,_)| {
+            let key = Key(first.0,first.1,row,col);
+            let piece = match slots.get(&(row,col)) {
+                Some(merged::Slot::Covered) => return None,
+                Some(merged::Slot::Host(piece)) => Some(*piece),
+                None => None,
+            };
+            let cell = cells.get(&key).copied();
+            let align = cell.map(|c|c.alignment).unwrap_or_default();
+            let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
+            let font = cell.map(|c|c.font_effects).unwrap_or_default();
+            let edges = cell.map(|c|c.borders).unwrap_or_default();
+            let indent = (align.indent>0).then(||format!("{}ch",u32::from(align.indent)*3));
+            let classes = [
+                alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
+                if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
+                if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
+            ].concat();
+            let text = cell.map(|c| {
+                if matches!(c.shown.value,RawValue::Error(_)) {
+                    match errors {
+                        Some("blank") => return String::new(),
+                        Some("dash") => return "--".into(),
+                        Some("NA") => return "#N/A".into(),
+                        _ => {}
+                    }
+                }
+                c.text.clone()
+            }).unwrap_or_default();
+            let entry = if let Some(c) = cell && !text.is_empty() && (matches!(c.shown.value,RawValue::Number{..}) || horizontal==H::Fill) {
+                let general = matches!(c.shown.value,RawValue::Number{..}).then_some(c.general_number);
+                alignment::fitted(text,general,horizontal==H::Fill,false,None)
+            } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
+                let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
+                view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
+            } else { text.into_any() };
+            Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
+                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cell.and_then(|c|c.conditional_fill).map(rgb_css))
+                style:border-top=edges.top.map(border_css) style:border-left=edges.left.map(border_css)
+                style:border-right=edges.right.map(border_css) style:border-bottom=edges.bottom.map(border_css)
+            >{entry}</td>})
+        }).collect_view();
+        view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
+    }).collect_view();
+    view! { <div class="dna-print-region" style:left=px(region.x) style:top=px(region.y)>
+        {column_labels}{row_labels}
+        <table class:dna-sheet-gridlines-hidden=!grid style:width=px(region.width)>
+            <colgroup>{widths}</colgroup><tbody>{rows}</tbody>
+        </table>
+    </div> }
+}
+
+// Use the application's linked stylesheet, as in the desktop print frame. The
+// preview's page policy does not allow an inline stylesheet. Restore the sheet
+// when this preview is replaced, closed or unmounted.
+fn paper_rule(width: f64, height: f64) -> Option<()> {
+    use leptos::wasm_bindgen::JsCast;
+    let sheet = || {
+        document()
+            .query_selector("link[rel=stylesheet]")
+            .ok()??
+            .dyn_into::<web_sys::HtmlLinkElement>()
+            .ok()?
+            .sheet()?
+            .dyn_into::<web_sys::CssStyleSheet>()
+            .ok()
+    };
+    let index = sheet()?
+        .insert_rule(&format!(
+            "@page {{ size: {width}px {height}px; margin: 0 }}"
+        ))
+        .ok()?;
+    on_cleanup(move || {
+        if let Some(styles) = sheet() {
+            let _ = styles.delete_rule(index);
+        }
+    });
+    Some(())
+}
+
+pub fn mount(session: Session) -> impl IntoView {
+    let preview = session.local::<Preview>();
+    move || {
+        let (stamp, doc) = preview.document.get()?;
+        if session.stamp() != Some(stamp) {
+            return None;
+        }
+        let plan = &doc.plan;
+        if paper_rule(plan.paper_width, plan.paper_height).is_none() {
+            session.refuse(Refusal::Invalid {
+                reason: "The browser could not apply the print paper size.".into(),
+            });
+            return None;
+        }
+        let cells = doc
+            .cells
+            .cells
+            .iter()
+            .map(|c| (c.at, c))
+            .collect::<BTreeMap<_, _>>();
+        let now = web_sys::js_sys::Date::new_0();
+        let date = now
+            .to_locale_date_string("default", &web_sys::js_sys::Object::new())
+            .as_string()
+            .unwrap_or_default();
+        let time = now
+            .to_locale_time_string("default")
+            .as_string()
+            .unwrap_or_default();
+        let sheets = plan.pages.iter().enumerate().map(|(index,page)| {
+            let regions = page.regions.iter().map(|r|region(&doc,r,&cells)).collect_view();
+            view! { <article class="dna-print-paper" data-print-page=page.number
+                style:width=px(plan.paper_width) style:height=px(plan.paper_height)
+                style:filter=doc.settings.flag("pageSetup","blackAndWhite",false).then_some("grayscale(1)")>
+                {header(&doc,page,index,false,&date,&time)}
+                <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
+                    style:transform=format!("scale({})",plan.scale)>{regions}</div>
+                {header(&doc,page,index,true,&date,&time)}
+            </article> }
+        }).collect_view();
+        let close = NodeRef::<leptos::html::Button>::new();
+        close.on_load(|button| {
+            let _ = button.focus();
+        });
+        Some(view! {
+            <section class="dna-print-preview" data-dnacalc="classic-print-preview" role="dialog" aria-label="Print preview"
+                on:keydown=move |event| {
+                    event.stop_propagation();
+                    if event.key()=="Escape" {event.prevent_default();cancel(session);}
+                }>
+                <div class="dna-print-actions">
+                    <button node_ref=close on:click=move |_| {cancel(session);}>"Close preview"</button>
+                    <button data-dnacalc="classic-print" on:click=move |_| {
+                        if session.stamp()==Some(stamp) && window().print().is_err() {
+                            session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
+                        }
+                    }>"Print…"</button>
+                    <span>{format!("{} · {} pages · {:.0}%",doc.sheet,plan.pages.len(),plan.scale*100.)}</span>
+                    {doc.circular_holds.then_some("Includes values held by circular references.")}
+                    {doc.external_caches.then_some("Includes values from saved external links.")}
+                </div>
+                <div class="dna-sheet dna-print-pages">{sheets}</div>
+            </section>
+        })
+    }
+}

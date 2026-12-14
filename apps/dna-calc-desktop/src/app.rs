@@ -228,6 +228,7 @@ struct App {
     classic_seen: RefCell<Option<(calc_skin::WorkbookId, Vec<String>)>>,
     /// The page's WebView: absent while the app runs headless for a COM client.
     web: Option<WebView>,
+    journal: Option<crate::journal::DesktopSession>,
     /// The add-in set: what `--xll` loaded at start and what the person loads and unloads in the
     /// page's add-in panel (dc-0f1k.23). It always exists, as OneCalc's does.
     addins: RefCell<AddinHost>,
@@ -1294,6 +1295,7 @@ Open the download page now?"
         ));
     }
     // Headless (-Embedding, no page): no WebView is created at all.
+    let journal = (!o.headless).then(|| crate::journal::DesktopSession::new(&user_data));
     let web = if o.headless {
         None
     } else {
@@ -1315,6 +1317,9 @@ Open the download page now?"
         }
         if o.no_print_ui {
             web.add_script("window.__dnacalcNoPrintUi = true;")?;
+        }
+        if let Some(session) = &journal {
+            web.add_script(&session.startup_script())?;
         }
         web.add_script(include_str!("../../dna-calc/web/desktop-bridge.js"))?;
         web.add_script(include_str!("ribbon.js"))?;
@@ -1409,6 +1414,7 @@ Open the download page now?"
         classic_workbook: Cell::new(None),
         classic_seen: RefCell::new(None),
         web,
+        journal,
         addins: RefCell::new(addins),
         addin_notes: RefCell::new(Vec::new()),
         loading: Cell::new(false),

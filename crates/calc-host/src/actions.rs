@@ -2470,7 +2470,7 @@ pub(crate) fn prepare_sort_rows_moving(
         area.last(),
     )
     .unwrap();
-    check_sorted_merges(host, data, keys)?;
+    let block_height = check_sorted_merges(host, data, keys)?;
     for table in host
         .model()
         .definitions()
@@ -2512,18 +2512,18 @@ pub(crate) fn prepare_sort_rows_moving(
             ));
         }
     }
-    if host
-        .model()
-        .definitions()
-        .arrays()
-        .any(|a| a.area().intersection(data).is_some())
-        || host
-            .engine
-            .spills()
-            .any(|a| a.area().intersection(data).is_some())
-    {
+    // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
+    // Check both authored and live bounds: the two may differ after recalc. A blocked
+    // spill has no row-sized result we can safely move.
+    let crosses_row = |extent: GridArea| {
+        extent.intersection(data).is_some()
+            && (extent.row_count() != 1 || !data.contains(extent.first()) || !data.contains(extent.last()))
+    };
+    if host.model().definitions().arrays_meeting(data).any(|array| {
+        crosses_row(array.area()) || host.engine.blocked_spill_area(array.anchor()).is_some()
+    }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
         return Err(unavailable(
-            "array formulas; paste their Values into an ordinary range first",
+            "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",
         ));
     }
     if host
@@ -2574,6 +2574,9 @@ pub(crate) fn prepare_sort_rows_moving(
                 .range(first..=area.last().row())
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
+    }
+    if block_height > 1 && !fixed_rows.is_empty() {
+        return Err(unavailable("merged blocks containing hidden or filtered rows"));
     }
     if host
         .model()
@@ -2775,17 +2778,17 @@ pub(crate) fn prepare_sort_rows_moving(
         }
         order_rows.push(first + number as u32 - 1);
     }
-    let targets: Vec<u32> = (first..=data.last().row())
-        .filter(|row| !fixed_rows.contains(row))
-        .collect();
-    let sources: Vec<u32> = order_rows
-        .into_iter()
-        .filter(|row| !fixed_rows.contains(row))
-        .collect();
+    // The sort key of a vertical merge is its anchor. Restrict the stable order to
+    // the anchor rows, then move every row of each block by the same displacement.
+    // All merge rectangles remain in place because the tiles are identical.
+    let targets = (first..=data.last().row()).filter(|row| !fixed_rows.contains(row));
+    let sources = order_rows.into_iter()
+        .filter(|row| !fixed_rows.contains(row) && (row - first) % block_height == 0)
+        .flat_map(|row| row..row + block_height);
     for row in &fixed_rows {
         rows.insert(*row, *row);
     }
-    for (source_row, target_row) in sources.into_iter().zip(targets) {
+    for (source_row, target_row) in sources.zip(targets) {
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
@@ -2797,6 +2800,13 @@ pub(crate) fn prepare_sort_rows_moving(
             )
             .unwrap()
         };
+        // A legacy array owns every member until cleared as a whole. Snapshot reads
+        // still see the original inputs, even when another row targets this band first.
+        for array in host.model().definitions().arrays_meeting(band(target_row)) {
+            if array.kind() == calc_doc_model::ArrayKind::Legacy {
+                edits.push(CellEdit::Clear { area: array.area() });
+            }
+        }
         let copy =
             crate::CopySnapshot::capture(host, band(source_row)).map_err(|e| e.to_string())?;
         edits.extend(
@@ -2808,26 +2818,26 @@ pub(crate) fn prepare_sort_rows_moving(
     Ok((edits, rows))
 }
 
-fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<(), String> {
+fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<u32, String> {
     let merges = host.merged_areas(data.sheet());
     let mut merges = merges
         .iter()
         .filter(|area| area.intersection(data).is_some());
     let Some(first) = merges.next() else {
-        return Ok(());
+        return Ok(1);
     };
     let width = first.column_count();
+    let height = first.row_count();
     let start = data.first().column();
     let mut anchors = BTreeSet::new();
-    // Excel admits a range tiled by identical merges. For horizontal tiles the
-    // row permutation leaves every merge rectangle in place.
+    // https://learn.microsoft.com/troubleshoot/office/excel/error-sort-a-range-merged-cell
+    // All cells must be merged with identical row and column counts.
     for area in std::iter::once(first).chain(merges) {
-        if area.row_count() != 1 {
-            return Err("Sorting merged cells that span rows is not modelled (dc-971p.64)".into());
-        }
-        if area.column_count() != width
+        if area.row_count() != height
+            || area.column_count() != width
             || !data.contains(area.first())
             || !data.contains(area.last())
+            || (area.first().row() - data.first().row()) % height != 0
             || (area.first().column() - start) % width != 0
             || !anchors.insert(area.first())
         {
@@ -2836,7 +2846,7 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
             );
         }
     }
-    if anchors.len() as u64 * u64::from(width) != data.cell_count() {
+    if anchors.len() as u64 * u64::from(width) * u64::from(height) != data.cell_count() {
         return Err("Sorting requires identically sized merged cells that fill the range".into());
     }
     if keys.iter().any(|key| (key.column - start) % width != 0) {
@@ -2844,7 +2854,7 @@ fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Re
             "Sorting by a covered column of a merged cell is not modelled (dc-971p.64)".into(),
         );
     }
-    Ok(())
+    Ok(height)
 }
 
 // An admitted qualifier identifies one cell on another worksheet. The reference must
@@ -2883,6 +2893,14 @@ pub(crate) fn sort_formula_references_supported(
     while let Some((node, mut reference_operator)) = nodes.pop() {
         match node.kind() {
             SyntaxKind::SheetSpan3DReferenceExpr => return false,
+            // The authored file form of A1# is a call. Its argument still names
+            // a spill, even if the spill is currently empty or only one cell wide.
+            SyntaxKind::CallExpr
+                if matches!(node.children().first(), Some(SyntaxChild::Token(name))
+                    if name.text().eq_ignore_ascii_case("_xlfn.ANCHORARRAY")) =>
+            {
+                reference_operator = true;
+            }
             SyntaxKind::RangeExpr
             | SyntaxKind::TrimRangeExpr
             | SyntaxKind::IntersectionExpr

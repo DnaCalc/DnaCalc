@@ -22,6 +22,7 @@ impl View for Classic {
         let view = self.spec().id;
         session.set_key_tips(view.clone(), excel_key_tips::EXCEL_KEY_TIPS);
         let mut commands = dna_grid::commands(&view, session);
+        commands.push(dna_grid::printing::command(&view, session));
         commands.extend(dna_kit::paste_special::commands(&view, session));
         commands.extend(dna_kit::dialogs::commands(&view, session));
         commands.push(
@@ -42,6 +43,8 @@ impl View for Classic {
             DeckButton { command: merge::ACROSS, label: "Merge Across" },
             DeckButton { command: merge::CELLS, label: "Merge Cells" },
             DeckButton { command: merge::UNMERGE, label: "Unmerge Cells" },
+            DeckButton { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
+            DeckButton { command: dna_grid::printing::OPEN, label: "Print…" },
         ]
     }
 
@@ -66,12 +69,13 @@ impl View for Classic {
                     {chart_stage(session, chart)}
                 </Show>
                 {dna_kit::dialog::mount(session)}
+                {dna_grid::printing::mount(session)}
             </div>
         })
     }
 
     fn cancel_interaction(&self, session: Session) -> bool {
-        dna_kit::dialog::close(session) || dna_grid::cancel_interaction(session)
+        dna_grid::printing::cancel(session) || dna_kit::dialog::close(session) || dna_grid::cancel_interaction(session)
     }
 }
 

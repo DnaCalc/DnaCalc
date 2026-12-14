@@ -36,6 +36,18 @@ impl App {
     /// Raises `Workbook_BeforeClose`, whose Cancel keeps the workbook open, then (when `ask`) asks
     /// about a changed workbook, as Excel does in that order.
     fn closes(&self, ask: bool) -> bool {
+        if !self.confirm_close(ask) {
+            return false;
+        }
+        if let Some(session) = &self.journal
+            && let Err(why) = session.closed()
+        {
+            eprintln!("dna-calc-desktop: could not record the clean close: {why}");
+        }
+        true
+    }
+
+    fn confirm_close(&self, ask: bool) -> bool {
         if self.before_close_cancelled() == Some(true) {
             self.flush_events();
             return false;
