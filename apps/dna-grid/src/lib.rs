@@ -21,6 +21,7 @@ use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, co
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
+mod alignment;
 mod autofit;
 mod autosum;
 mod axis_resize;
@@ -2558,9 +2559,26 @@ fn worksheet(
                         let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
                         let text = cell.map(|cell| if displays_formula { &cell.input } else { &cell.text })
                             .cloned().unwrap_or_default();
-                        let wrap = cell.is_some_and(|cell| {
-                            cell.wrap_text && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
+                        use calc_skin::HorizontalAlignment as H;
+                        let align = cell.map(|cell| cell.alignment).unwrap_or_default();
+                        let value = cell.filter(|_| !displays_formula).map(|cell| &cell.shown.value);
+                        let horizontal = alignment::horizontal(align.horizontal, value);
+                        let indent = (align.indent > 0).then(|| format!("{}ch", u32::from(align.indent) * 3));
+                        let wrap = horizontal != H::Fill && cell.is_some_and(|cell| {
+                            (cell.wrap_text || matches!(horizontal, H::Justify | H::Distributed))
+                                && (displays_formula || matches!(cell.shown.value, RawValue::Text(_)))
                         });
+                        // Center Across Selection retains each cell's independent hit target.
+                        let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
+                            columns.iter().copied().skip_while(|&c| c <= column).take_while(|&c| {
+                                (c <= frozen_columns) == (column <= frozen_columns)
+                                    && !merge_slots.contains_key(&(row, c))
+                                    && cells.get(&Key(key.0, key.1, row, c)).is_some_and(|next| {
+                                        next.alignment.horizontal == H::CenterAcrossSelection
+                                            && next.input.is_empty() && matches!(next.shown.value, RawValue::Blank)
+                                    })
+                            }).map(column_width).sum::<f64>()
+                        } else { 0. };
                         let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
                         let accounting = matches!(font.underline, Some(UnderlineStyle::SingleAccounting | UnderlineStyle::DoubleAccounting));
@@ -2570,7 +2588,17 @@ fn worksheet(
                         });
                         // Keep the strike on the text when the cell's underline is double.
                         let stale_text = double && stale_value;
-                        let entry = if wrap {
+                        let number = matches!(value, Some(RawValue::Number { .. }));
+                        let entry = if (horizontal == H::Fill || number) && !text.is_empty() && across == 0. {
+                            let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
+                            alignment::fitted(text, general, horizontal == H::Fill, stale_text, separate_strike)
+                        } else if across > 0. {
+                            view! {
+                                <span class="dna-across-text" class:dna-stale-text=stale_text
+                                    style:width=format!("calc(100% + {across}px)")
+                                    style:text-decoration-line=separate_strike>{text}</span>
+                            }.into_any()
+                        } else if wrap {
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
                                     style:max-block-size=format!("calc({drawn_height} - 1px)")
@@ -2603,7 +2631,6 @@ fn worksheet(
                                     .is_some_and(|before| before.borders.right.is_some());
                             !painted
                         });
-                        let number = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Number { .. }));
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         let break_top = page_breaks.rows.iter().find(|b| b.0 == row).map(|b| b.1);
                         let break_left = page_breaks.columns.iter().find(|b| b.0 == column).map(|b| b.1);
@@ -2614,6 +2641,9 @@ fn worksheet(
                             (break_top == Some(true)).then_some("dna-page-break-top-manual "),
                             break_left.is_some().then_some("dna-page-break-left "),
                             (break_left == Some(true)).then_some("dna-page-break-left-manual "),
+                            Some(alignment::horizontal_class(horizontal)),
+                            Some(alignment::vertical_class(align.vertical)),
+                            (across > 0.).then_some("dna-extend-across "),
                             number.then_some("dna-number "),
                             error.then_some("dna-error "),
                             font.bold.then_some("dna-font-bold "),
@@ -2663,6 +2693,7 @@ fn worksheet(
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)
+                                style=("--dna-cell-indent", indent)
                                 style:border-block-start=top.map(border_css)
                                 style:border-inline-start=left.map(border_css)
                                 style:border-block-end=borders.bottom.map(border_css)

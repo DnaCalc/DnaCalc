@@ -35,10 +35,14 @@ impl View for Classic {
     }
 
     fn deck_buttons(&self) -> &'static [dna_kit::view::DeckButton] {
-        &[dna_kit::view::DeckButton {
-            command: dna_kit::paste_special::FORMAT_PAINTER,
-            label: "Format Painter",
-        }]
+        use dna_kit::{dialogs::merge, view::DeckButton};
+        &[
+            DeckButton { command: dna_kit::paste_special::FORMAT_PAINTER, label: "Format Painter" },
+            DeckButton { command: merge::CENTER, label: "Merge & Center" },
+            DeckButton { command: merge::ACROSS, label: "Merge Across" },
+            DeckButton { command: merge::CELLS, label: "Merge Cells" },
+            DeckButton { command: merge::UNMERGE, label: "Unmerge Cells" },
+        ]
     }
 
     fn dock(&self) -> Option<dna_kit::view::DockSpec> {

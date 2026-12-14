@@ -59,6 +59,28 @@ const VERTICAL: [VerticalAlignment; 5] = [
     VerticalAlignment::Distributed,
 ];
 
+fn read_horizontal(alignment: &calc_doc_model::Alignment) -> Option<HorizontalAlignment> {
+    let name = alignment.horizontal.as_deref().unwrap_or("general");
+    HORIZONTAL.into_iter().find(|value| horizontal(*value) == name)
+}
+
+fn read_vertical(alignment: &calc_doc_model::Alignment) -> Option<VerticalAlignment> {
+    let name = alignment.vertical.as_deref().unwrap_or("bottom");
+    VERTICAL.into_iter().find(|value| vertical(*value) == name)
+}
+
+fn read_indent(alignment: &calc_doc_model::Alignment) -> Option<u16> {
+    alignment.indent.as_deref().unwrap_or("0").parse().ok()
+}
+
+pub(crate) fn grid_alignment(alignment: &calc_doc_model::Alignment) -> CellAlignment {
+    CellAlignment {
+        horizontal: read_horizontal(alignment).unwrap_or(HorizontalAlignment::General),
+        vertical: read_vertical(alignment).unwrap_or(VerticalAlignment::Bottom),
+        indent: read_indent(alignment).unwrap_or_default(),
+    }
+}
+
 fn underline(value: UnderlineStyle) -> &'static str {
     match value {
         UnderlineStyle::None => "none",
@@ -218,6 +240,16 @@ pub(crate) fn prepare(
         }
     }
     let mut edits = calc_host::prepare_format_cells(host, &areas, &patch, &borders).map_err(excel)?;
+    if let Some(code) = format.number_format.as_deref()
+        && !code.eq_ignore_ascii_case("general")
+        && format.merge != Some(true)
+        && let [area] = areas.as_slice()
+        && area.cell_count() == 1
+        && let Some(calc_doc_model::CellInput::Number(n)) = host.model().cell(area.first())
+    {
+        let value = calc_host::value::CalcValue::number(n.get());
+        edits.extend(widen_for_number(host, area.first(), &value, code));
+    }
     if let Some(merge) = format.merge {
         let command = if merge {
             WorkbookCommand::MergeCells { areas: areas.clone(), across: false }
@@ -227,6 +259,67 @@ pub(crate) fn prepare(
         edits.extend(session.prepare_workbook_command(command).map_err(crate::batch::refusal)?);
     }
     Ok((edits, touched))
+}
+
+/// Estimate the space a freshly applied number format needs in default-font characters.
+/// The grid checks actual glyph widths at paint time. Never resize a user-sized column,
+/// expose a hidden one, or change the width of one part of a merged cell.
+fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str) -> Vec<CellEdit> {
+    let (sheet, column) = (at.sheet(), at.column());
+    let axis = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Columns, column);
+    if axis.custom() || axis.hidden() || host.sheet_contents_protected(sheet)
+        || host.merged_areas(sheet).iter().any(|area| area.contains(at))
+        || host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit)
+    {
+        return Vec::new();
+    }
+    let text = if code.eq_ignore_ascii_case("general") && host.number_format(at).is_none() {
+        calc_formula_kernel::result::shown(value, host.options().locale.as_ref())
+    } else {
+        sample_text(host, Some(value), code)
+    };
+    // A scientific exponent includes an E and a sign, both potentially wider than a digit.
+    let exponent = text.contains("E+") || text.contains("E-");
+    let width = (text.chars().count() + usize::from(exponent)) as f64;
+    let default = axis.size().or_else(|| host.sheet_geometry(sheet).and_then(|g| g.default_column_width)).unwrap_or(8.43);
+    if width <= default || width > 255. {
+        return Vec::new();
+    }
+    // A refusal to fit (for example a protected drawing) must not prevent the entry.
+    let mut edits = calc_host::prepare_axis_sizes(host, sheet, false, &[(column, column)], width).unwrap_or_default();
+    // An automatic width may grow again. A width set by the user has customWidth.
+    for edit in &mut edits {
+        if let CellEdit::AxisFormat(band) = edit
+            && let Some(format) = band.format().with_size(band.format().size(), false)
+            && let Some(auto) = calc_doc_model::AxisFormatEdit::new(sheet, band.axis(), column, format)
+        {
+            *band = auto;
+        }
+    }
+    edits
+}
+
+/// The entry formatter supplies the date or date-time code. The clock here is only a
+/// sizing sample. The actual value is calculated and published by the engine.
+pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit]) -> Vec<CellEdit> {
+    use calc_doc_model::CellInput;
+    let [CellEdit::Set { at, input }] = typed else { return Vec::new() };
+    let session = state.session();
+    let host = session.host();
+    let applied = formats.iter().find_map(|edit| match edit {
+        CellEdit::Styles(table) => table.runs.get(*at).and_then(|style| table.number_format_code(style)),
+        _ => None,
+    });
+    let (n, code) = match input {
+        CellInput::Formula(_) => {
+            let Some(code) = applied else { return Vec::new() };
+            let Some(now) = state.wall_clock.and_then(|clock| clock()) else { return Vec::new() };
+            (now, code)
+        }
+        CellInput::Number(n) => (n.get(), applied.or_else(|| host.number_format(*at)).unwrap_or("General")),
+        _ => return Vec::new(),
+    };
+    widen_for_number(host, *at, &calc_host::value::CalcValue::number(n), code)
 }
 
 fn color(host: &HostState, color: Option<&StyleColor>) -> Option<FormatColor> {
@@ -321,15 +414,9 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
     };
     CellFormatting {
         number_format: Some(host.number_format(at).unwrap_or("General").into()),
-        horizontal: {
-            let name = alignment.horizontal.as_deref().unwrap_or("general");
-            HORIZONTAL.into_iter().find(|value| horizontal(*value) == name)
-        },
-        vertical: {
-            let name = alignment.vertical.as_deref().unwrap_or("bottom");
-            VERTICAL.into_iter().find(|value| vertical(*value) == name)
-        },
-        indent: alignment.indent.as_deref().unwrap_or("0").parse().ok(),
+        horizontal: read_horizontal(&alignment),
+        vertical: read_vertical(&alignment),
+        indent: read_indent(&alignment),
         // The style model carries neither the distributed-justify flag nor the reading order.
         justify_distributed: None,
         wrap: Some(alignment.wrap_text),

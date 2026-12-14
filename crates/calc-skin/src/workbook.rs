@@ -493,6 +493,11 @@ pub struct WorkbookCell {
     pub style: u32,
     #[serde(default, skip_serializing_if = "CellBorders::is_empty")]
     pub borders: CellBorders,
+    #[serde(default, skip_serializing_if = "CellAlignment::is_default")]
+    pub alignment: CellAlignment,
+    /// Only General may shorten a number to fewer decimals or scientific notation.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub general_number: bool,
     /// The worksheet's authored Wrap Text setting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_text: bool,
@@ -529,6 +534,30 @@ pub struct PivotReference {
     pub anchor: Key,
     pub measure: String,
     pub items: Vec<(String, RawValue)>,
+}
+
+/// Effective alignment of one worksheet cell, including inherited style properties.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellAlignment {
+    pub horizontal: crate::HorizontalAlignment,
+    pub vertical: crate::VerticalAlignment,
+    pub indent: u16,
+}
+
+impl Default for CellAlignment {
+    fn default() -> Self {
+        Self {
+            horizontal: crate::HorizontalAlignment::General,
+            vertical: crate::VerticalAlignment::Bottom,
+            indent: 0,
+        }
+    }
+}
+
+impl CellAlignment {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// Authored font effects shown in a worksheet cell.
