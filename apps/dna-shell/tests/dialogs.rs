@@ -2855,3 +2855,82 @@ fn classic_merge_format_cells_checks_the_new_side_after_absorbing_shorter_merges
     assert_eq!(geometry(&page).merges, before);
     assert_eq!(format_of(&page, west).common.borders.right, Some(EdgeStroke::NONE));
 }
+
+/// Native-only: drives Classic selection changes through the shell's workbook service.
+#[test]
+fn classic_merge_extends_from_the_left_and_top_of_a_merged_anchor_to_a_data_edge() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 4, 4, "=6*7");
+    enter(&page, 5, 2, "West");
+    enter(&page, 2, 6, "North");
+    let merged = select(&page, (4, 4), (5, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    for (step, extend, first) in [
+        ("Shift+ArrowLeft", "Ctrl+Shift+ArrowLeft", page.at(4, 2)),
+        ("Shift+ArrowUp", "Ctrl+Shift+ArrowUp", page.at(2, 4)),
+    ] {
+        assert!(page.press(step, Focus::Stage));
+        assert!(page.press(extend, Focus::Stage));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![Area(first, merged.1)],
+        });
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.entry(), "=6*7");
+        assert!(page.press("Shift+Backspace", Focus::Stage));
+    }
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(page.shown(merged.0), "42");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(geometry(&page).merges, [merged]);
+}
+
+/// Native-only: uses the Classic print commands and reopens the workbook through the shell.
+#[test]
+fn page_setup_preview_changes_printed_errors_without_changing_the_formula() {
+    use dna_grid::printing::{cancel, set_errors};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "=1/0");
+    let check = |code| {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(doc.settings.get("pageSetup", "errors").unwrap_or("displayed"), code);
+        assert_eq!(doc.plan.page_count(), 1);
+        assert_eq!(page.shown(page.at(1, 1)), "#DIV/0!");
+        assert_eq!(session.entry(), "=1/0");
+    };
+    check("displayed");
+    assert!(set_errors(session, "blank").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    assert!(set_errors(session, "other").is_err());
+    set_errors(session, "displayed").unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    for (id, code) in [("blank", "blank"), ("dashes", "dash"), ("na", "NA")] {
+        set_errors(session, id).unwrap();
+        page.settle();
+        check(code);
+    }
+    assert!(cancel(session));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.choice("sheet.errors"), Some("na"));
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check("dash");
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check("NA");
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Errors.xlsx".into(), bytes);
+    page.settle();
+    check("NA");
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    set_errors(session, "displayed").unwrap();
+    page.settle();
+    check("displayed");
+}

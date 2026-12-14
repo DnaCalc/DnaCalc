@@ -2567,7 +2567,7 @@ pub(crate) fn prepare_sort_rows_moving(
     // The permutation below visits each row of a vertical merge, including
     // covered rows that might themselves be the outline summary.
     let mut outlined = BTreeSet::new();
-    let mut boundary_summary = false;
+    let mut boundary_row = false;
     for group in host
         .model()
         .definitions()
@@ -2587,12 +2587,13 @@ pub(crate) fn prepare_sort_rows_moving(
         if hidden == (to - from + 1) as usize {
             continue;
         }
-        // If only the summary meets the sort, none of its detail can
-        // move, expanded or collapsed. Check the summary itself against
-        // the permutation, including when it is a covered merge row.
-        if from == group.summary && to == group.summary {
-            boundary_summary = true;
-            outlined.insert(group.summary);
+        // A single row at the boundary can be a summary or the far
+        // detail of an expanded group. All other group rows lie outside
+        // the data. Require the permutation to fix this one too, even
+        // when it is a covered row in a vertical merge.
+        if from == to && (from == group.summary || !group.collapsed) {
+            boundary_row = true;
+            outlined.insert(from);
             continue;
         }
         if from != start || to != end {
@@ -2606,7 +2607,7 @@ pub(crate) fn prepare_sort_rows_moving(
     // Keep the partial-group refusal unless there are at least two visible
     // records to sort outside the outline. Count a vertical merge just once,
     // and exclude the entire tile if any of its rows belongs to the group.
-    if boundary_summary {
+    if boundary_row {
         let mut records = (first..=data.last().row()).step_by(block_height as usize).filter(|&row| {
             !fixed_rows.contains(&row) && outlined.range(row..row + block_height).next().is_none()
         });

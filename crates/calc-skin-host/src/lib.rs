@@ -1036,12 +1036,21 @@ impl WorkbookPort for Connection {
                     let [selected] = state.selection.areas.as_slice() else {
                         return Err(unavailable("dc-s2xup", "Extending multiple selection areas to a data edge"));
                     };
-                    let (selected, anchor) = (Area::of(*selected), Key::of(active));
-                    let Area(first, last) = selected;
-                    if ![first.2, last.2].contains(&anchor.2) || ![first.3, last.3].contains(&anchor.3) {
+                    let (rectangle, anchor) = (Area::of(*selected), Key::of(active));
+                    let Area(first, last) = rectangle;
+                    // Extending left or up leaves a merged anchor's top-left
+                    // address inside the selection. Its far edges still mark
+                    // the active corner, just as they do for Shift+Arrow.
+                    let corner = |end: Key| {
+                        (first.2 == anchor.2 || last.2 == end.2) && (first.3 == anchor.3 || last.3 == end.3)
+                    };
+                    if !corner(anchor) && !state.session().host().merged_areas(active.sheet()).iter().any(|area| {
+                        area.first() == active && selected.contains(area.last())
+                            && corner(Key::of(area.last()))
+                    }) {
                         return Err(unavailable("dc-s2xup", "Extending from inside a selection to a data edge"));
                     }
-                    cell(selected.opposite(anchor))?
+                    cell(rectangle.opposite(anchor))?
                 } else {
                     active
                 };

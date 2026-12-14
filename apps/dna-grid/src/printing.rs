@@ -6,10 +6,10 @@ use calc_skin::print::{
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageOrder, PageOrientation, PageScaling, PageSettings,
-    RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
-use dna_kit::dialogs::page_setup::PAPERS;
+use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, print_error_id, print_error_mode};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -208,6 +208,21 @@ pub fn set_page_order(session: Session, id: &str) -> Result<(), String> {
     };
     let patch = PageSettings { page_order: Some(order), ..Default::default() };
     change_setup(session, label, patch, |settings| current_page_order(settings) == id)
+}
+
+fn current_errors(settings: &calc_skin::print::PageSettings) -> PrintErrors {
+    match settings.get("pageSetup", "errors") {
+        Some("blank") => PrintErrors::Blank,
+        Some("dash") => PrintErrors::Dashes,
+        Some("NA") => PrintErrors::NotAvailable,
+        _ => PrintErrors::Displayed,
+    }
+}
+
+pub fn set_errors(session: Session, id: &str) -> Result<(), String> {
+    let errors = print_error_mode(id).ok_or("Choose how to print cell errors.")?;
+    let patch = PageSettings { errors: Some(errors), ..Default::default() };
+    change_setup(session, "Print cell errors", patch, |settings| current_errors(settings) == errors)
 }
 
 pub fn set_gridlines(session: Session, enabled: bool) -> Result<(), String> {
@@ -441,7 +456,7 @@ fn region(
     let slots = merged::slots(&doc.geometry.merges, &rows, &cols);
     let headings = doc.settings.flag("printOptions", "headings", false);
     let grid = doc.settings.print_gridlines();
-    let errors = doc.settings.get("pageSetup", "errors");
+    let errors = current_errors(&doc.settings);
     let widths = cols
         .iter()
         .map(|&(c, _)| view! {<col style:width=px(layout.width(c))/>})
@@ -485,10 +500,10 @@ fn region(
             let text = cell.map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {
                     match errors {
-                        Some("blank") => return String::new(),
-                        Some("dash") => return "--".into(),
-                        Some("NA") => return "#N/A".into(),
-                        _ => {}
+                        PrintErrors::Blank => return String::new(),
+                        PrintErrors::Dashes => return "--".into(),
+                        PrintErrors::NotAvailable => return "#N/A".into(),
+                        PrintErrors::Displayed => {}
                     }
                 }
                 c.text.clone()
@@ -764,6 +779,11 @@ pub fn mount(session: Session) -> impl IntoView {
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
+                    <label>"Cell errors as "
+                        {setup_choice(session, "print-errors", "Cell errors as",
+                            Some(print_error_id(current_errors(&doc.settings)).into()), "",
+                            PRINT_ERRORS.into_iter().map(|(id, label, _)| (id.into(), label)), set_errors)}
+                    </label>
                     {setup_checkbox(session, "print-gridlines", "Print gridlines",
                         doc.settings.print_gridlines(), set_gridlines)}
                     {setup_checkbox(session, "print-headings", "Print row and column headings",

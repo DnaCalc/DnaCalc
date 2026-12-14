@@ -145,6 +145,22 @@ pub static FAMILY: Family = Family {
     modal: true,
 };
 
+/// The same Cell errors as choices appear on the Sheet tab and in print preview.
+pub const PRINT_ERRORS: [(&str, &str, PrintErrors); 4] = [
+    ("displayed", "displayed", PrintErrors::Displayed),
+    ("blank", "<blank>", PrintErrors::Blank),
+    ("dashes", "--", PrintErrors::Dashes),
+    ("na", "#N/A", PrintErrors::NotAvailable),
+];
+
+pub fn print_error_id(mode: PrintErrors) -> &'static str {
+    PRINT_ERRORS.iter().find(|entry| entry.2 == mode).expect("a choice for each error mode").0
+}
+
+pub fn print_error_mode(id: &str) -> Option<PrintErrors> {
+    PRINT_ERRORS.iter().find(|entry| entry.0 == id).map(|entry| entry.2)
+}
+
 /// The papers the Paper size box lists, by the workbook file's code.
 pub const PAPERS: &[(u16, &str)] = &[
     (1, "Letter"),
@@ -289,12 +305,9 @@ fn spec(_: &Target) -> Spec {
                         Choice::new("as-displayed", "As displayed on sheet"),
                     ]))
                     .in_group("Print"),
-                    Field::new("sheet.errors", "Cell &errors as:", Kind::DropDown(vec![
-                        Choice::new("displayed", "displayed"),
-                        Choice::new("blank", "<blank>"),
-                        Choice::new("dashes", "--"),
-                        Choice::new("na", "#N/A"),
-                    ]))
+                    Field::new("sheet.errors", "Cell &errors as:", Kind::DropDown(
+                        PRINT_ERRORS.into_iter().map(|(id, label, _)| Choice::new(id, label)).collect(),
+                    ))
                     .in_group("Print"),
                     Field::new("sheet.order", "", Kind::Options(vec![
                         Choice::new("down", "&Down, then over"),
@@ -495,12 +508,7 @@ fn fill(state: &mut State, settings: &PageSettings) {
         Some(PrintComments::AsDisplayed) => "as-displayed",
         _ => "none",
     });
-    state.set_choice("sheet.errors", match settings.errors {
-        Some(PrintErrors::Blank) => "blank",
-        Some(PrintErrors::Dashes) => "dashes",
-        Some(PrintErrors::NotAvailable) => "na",
-        _ => "displayed",
-    });
+    state.set_choice("sheet.errors", print_error_id(settings.errors.unwrap_or(PrintErrors::Displayed)));
     state.set_choice("sheet.order", match settings.page_order {
         Some(PageOrder::OverThenDown) => "over",
         _ => "down",
@@ -631,12 +639,7 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         });
     }
     if state.changed("sheet.errors") {
-        change.errors = Some(match state.choice("sheet.errors") {
-            Some("blank") => PrintErrors::Blank,
-            Some("dashes") => PrintErrors::Dashes,
-            Some("na") => PrintErrors::NotAvailable,
-            _ => PrintErrors::Displayed,
-        });
+        change.errors = Some(state.choice("sheet.errors").and_then(print_error_mode).unwrap_or(PrintErrors::Displayed));
     }
     if state.changed("sheet.order") {
         change.page_order = Some(if state.choice("sheet.order") == Some("over") {
