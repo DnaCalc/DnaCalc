@@ -872,6 +872,45 @@ fn two_number_dates_take_short_months_and_days() {
     }
 }
 
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A date comma needs a following
+/// space. After a comma before the month the year also needs punctuation.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn named_month_date_commas_in_numeric_arguments() {
+    let e = host();
+    for s in ["02, Feb/2001", "02, Feb-2001", "02, Feb, 2001", "2 Feb , 2001"] {
+        exact(c(&e, "VALUE", vec![t(s)]), 36924.0);
+        exact(c(&e, "DATEVALUE", vec![t(s)]), 36924.0);
+        exact(c(&e, "YEAR", vec![t(s)]), 2001.0);
+        exact(c(&e, "MONTH", vec![t(s)]), 2.0);
+        exact(c(&e, "ABS", vec![t(s)]), 36924.0);
+    }
+    for s in ["2, Feb 2001", "2,Feb-2001", "2 Feb,2001", "2, Feb", "Jan, 2022"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// Excel 16.0.20625.20206 en-ZA reads a month in the first time field as
+/// its negated ordinal in unsigned 32-bit arithmetic, as in the minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn named_month_in_the_first_time_field() {
+    let e = host();
+    for (s, bits) in [
+        ("Jan:3", 0x41a5_5555_5541_1111),
+        ("Dec:2.3", 0x4146_c16c_15b1_3a54),
+        ("October:2:5.125", 0x41a5_5555_5480_bdd2),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), f64::from_bits(bits));
+        exact(c(&e, "ABS", vec![t(s)]), f64::from_bits(bits));
+        error(c(&e, "YEAR", vec![t(s)]), Num);
+    }
+    exact(c(&e, "TIMEVALUE", vec![t("Jan:3")]), f64::from_bits(0x3fe4_1111_1000_0000));
+    for s in ["Mar:60", "Jan:1 pm", "Jan:", "Mon:1", "2001/2/3 Jan:02", "Jan:0001"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn value_datevalue_timevalue() {
