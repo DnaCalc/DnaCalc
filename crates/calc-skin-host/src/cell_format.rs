@@ -145,10 +145,10 @@ pub(crate) fn check_border_merges(
     host: &HostState,
     selected: GridArea,
     affected: &[GridArea],
-    allow_contained_merges: bool,
+    allows: impl Fn(GridArea) -> bool,
 ) -> Result<(), Refusal> {
     for merge in host.merged_areas(selected.sheet()) {
-        if allow_contained_merges && selected.contains(merge.first()) && selected.contains(merge.last()) {
+        if selected.contains(merge.first()) && selected.contains(merge.last()) && allows(merge) {
             continue;
         }
         if affected.iter().any(|area| merge.intersection(*area).is_some()) {
@@ -250,9 +250,13 @@ pub(crate) fn prepare(
                 return Err(unavailable(OWNER, "Format Cells: borders on selected areas that touch"));
             }
             let affected = calc_host::border_affected_areas(*area, None);
-            let allow_contained_merges = borders.inside_horizontal.is_none() && borders.inside_vertical.is_none()
-                && borders.diagonal_up.is_none() && borders.diagonal_down.is_none();
-            check_border_merges(host, *area, &affected, allow_contained_merges)?;
+            // Horizontal rules can separate Merge Across rows. Vertical
+            // rules can likewise separate single-column vertical merges.
+            check_border_merges(host, *area, &affected, |merge| {
+                (borders.inside_horizontal.is_none() || merge.row_count() == 1)
+                    && (borders.inside_vertical.is_none() || merge.column_count() == 1)
+                    && borders.diagonal_up.is_none() && borders.diagonal_down.is_none()
+            })?;
             for at in calc_host::format_samples(host, &affected).map_err(excel)? {
                 let border = calc_host::border_for_style(host.styles(), host.cell_style(at)).map_err(excel)?;
                 if border.is_some_and(|border| !border.other_children.is_empty()) {

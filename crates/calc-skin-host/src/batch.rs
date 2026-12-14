@@ -1431,8 +1431,9 @@ pub(crate) fn prepare(
                         }
                         _ => calc_host::border_affected_areas(selected, None),
                     };
-                    let allow_contained_merges = !matches!(change, ModelChange::SetAllBorders { .. });
-                    crate::cell_format::check_border_merges(host, selected, &affected, allow_contained_merges)?;
+                    crate::cell_format::check_border_merges(host, selected, &affected, |_| {
+                        !matches!(change, ModelChange::SetAllBorders { .. })
+                    })?;
                     let excel = |reason| Refusal::Excel { reason };
                     let border_edits = match change {
                         ModelChange::SetAllBorders { .. } => calc_host::prepare_all_borders(host, selected),

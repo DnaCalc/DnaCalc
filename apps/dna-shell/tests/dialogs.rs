@@ -1996,6 +1996,63 @@ fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page()
     assert_eq!(again.text("sheet.area"), "$D$4:$F$7");
 }
 
+/// Native-only: drives Format Cells and workbook history through the Classic shell.
+#[test]
+fn classic_merge_format_cells_can_separate_parallel_merges_without_cutting_them() {
+    for across in [true, false] {
+        let page = Page::open();
+        let session = page.session;
+        enter(&page, 2, 2, "West");
+        let other = if across { page.at(3, 2) } else { page.at(2, 3) };
+        enter(&page, other.2, other.3, "=6*7");
+        if across {
+            select(&page, (2, 2), (3, 3));
+            key_tip(&page, &["h", "m", "a"]);
+        } else {
+            for column in 2..=3 {
+                select(&page, (2, column), (3, column));
+                key_tip(&page, &["h", "m", "m"]);
+            }
+        }
+        let area = select(&page, (2, 2), (3, 3));
+        assert_eq!(geometry(&page).merges.len(), 2);
+        let check = |line| {
+            let edges = format_of(&page, area).common.borders;
+            let separator = Some(EdgeStroke { line, color: FormatColor::Automatic });
+            let none = Some(EdgeStroke::NONE);
+            let inside = [edges.inside_horizontal, edges.inside_vertical];
+            assert_eq!(inside, if across { [separator, none] } else { [none, separator] });
+            assert_eq!([edges.top, edges.bottom, edges.left, edges.right], [none; 4]);
+            assert_eq!(page.shown(area.0), "West");
+            assert_eq!(page.shown(other), "42");
+        };
+        let apply = |edge| {
+            assert!(page.press("Ctrl+1", Focus::Stage));
+            dialog::poll(session);
+            dialog::show(session, "border");
+            set(&page, "border.style", Value::Choice(Some("double".into())));
+            dialog::press(session, edge);
+            dialog::accept(session).unwrap();
+            page.settle();
+        };
+        let horizontal = "border.inside-horizontal";
+        let vertical = "border.inside-vertical";
+        apply(if across { horizontal } else { vertical });
+        check(BorderLine::Double);
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        check(BorderLine::None);
+        assert!(page.press("Ctrl+y", Focus::Stage));
+        check(BorderLine::Double);
+        let before = session.stamp().unwrap().model;
+        apply(if across { vertical } else { horizontal });
+        assert_eq!(session.stamp().unwrap().model, before);
+        check(BorderLine::Double);
+        key_tip(&page, &["h", "m", "u"]);
+        assert!(geometry(&page).merges.is_empty());
+        check(BorderLine::Double);
+    }
+}
+
 /// Native-only: drives Classic Merge Across, border commands and Format Cells through the shell.
 #[test]
 fn classic_merge_across_accepts_an_outline_around_complete_rows() {
