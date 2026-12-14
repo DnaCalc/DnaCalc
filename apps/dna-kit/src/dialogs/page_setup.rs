@@ -12,6 +12,7 @@ use calc_skin::{
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.page-setup";
+pub const PRINT_TITLES: &str = "classic.print-titles";
 
 pub const SET_AREA: &str = "classic.set-print-area";
 pub const ADD_AREA: &str = "classic.add-print-area";
@@ -23,6 +24,7 @@ pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
 
 pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     [
+        (PRINT_TITLES, "Print Titles"),
         (SET_AREA, "Set Print Area"),
         (ADD_AREA, "Add to Print Area"),
         (CLEAR_AREA, "Clear Print Area"),
@@ -33,6 +35,11 @@ pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<V
     .into_iter()
     .map(|(command, label)| {
         ViewCommand::new(view, command, label, &[], move |_| {
+            if command == PRINT_TITLES {
+                session.command(OPEN).map_err(|error| format!("{error:?}"))?;
+                crate::dialog::show(session, "sheet");
+                return Ok(());
+            }
             let target = Target::selection(session)?;
             let submit = move |target: &Target, settings: PageSettings| {
                 let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
@@ -115,7 +122,16 @@ pub static FAMILY: Family = Family {
         }
     },
     changed: Family::unlinked,
-    press: Family::unlinked,
+    press: |state, id| {
+        let field = match id {
+            "sheet.use-rows" => "sheet.rows",
+            "sheet.use-columns" => "sheet.columns",
+            _ => return,
+        };
+        if !state.text(id).is_empty() {
+            state.set_text(field, state.text(id).to_owned());
+        }
+    },
     act: Family::no_act,
     custom: Family::no_custom,
     commit,
@@ -250,7 +266,9 @@ fn spec(_: &Target) -> Spec {
                 fields: vec![
                     text("sheet.area", "Print &area:"),
                     text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
+                    Field::new("sheet.use-rows", "Use selected rows", Kind::Button).in_group("Print titles"),
                     text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
+                    Field::new("sheet.use-columns", "Use selected columns", Kind::Button).in_group("Print titles"),
                     Field::new("breaks.rows", "Before row numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
                     Field::new("breaks.columns", "Before column numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
                     Field::new("sheet.gridlines", "&Gridlines", Kind::Check).in_group("Print"),
@@ -307,10 +325,27 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     match session.read(watch) {
         Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
             fill(state, &answer.body);
+            selected_titles(state, target);
             Live::Ready(())
         }
         Live::Refused(reason) => Live::Refused(reason),
         _ => Live::Loading,
+    }
+}
+
+// A title is one contiguous band. Use the selection that opened the
+// dialog and leave both saved fields alone until the user picks a band.
+fn selected_titles(state: &mut State, target: &Target) {
+    use calc_skin::address::column_letters;
+    for (id, rows, limit) in [("sheet.use-rows", true, 1_048_576), ("sheet.use-columns", false, 16_384)] {
+        let bands = super::axis_size::bands(target, rows);
+        let text = match bands.as_slice() {
+            [(1, last)] if *last == limit => String::new(),
+            [(first, last)] if rows => format!("${first}:${last}"),
+            [(first, last)] => format!("${}:${}", column_letters(*first), column_letters(*last)),
+            _ => String::new(),
+        };
+        state.set_text(id, text);
     }
 }
 
@@ -458,6 +493,7 @@ fn fill(state: &mut State, settings: &PageSettings) {
 fn enabled(state: &State, id: FieldId) -> bool {
     let fit = state.choice("page.scaling") == Some("fit");
     match id {
+        "sheet.use-rows" | "sheet.use-columns" => !state.text(id).is_empty(),
         "page.percent" => !fit,
         "page.wide" | "page.tall" => fit,
         _ => true,
@@ -660,6 +696,27 @@ mod tests {
         fill(&mut state, settings);
         state.settle();
         state
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn selected_titles_join_adjacent_bands_and_never_fill_a_gap_or_repeat_a_whole_axis() {
+        let mut target = target();
+        let mut state = opened(&PageSettings { print_titles: Some("$1:$1,$A:$B".into()), ..defaults() });
+        let at = |r, c| Key(0, 1, r, c);
+        target.areas = vec![Area(at(4, 27), at(5, 28)), Area(at(2, 30), at(3, 30))];
+        selected_titles(&mut state, &target);
+        assert_eq!(settings(&state), Ok(PageSettings::default()));
+        assert!((FAMILY.enabled)(&state, "sheet.use-rows"));
+        assert!(!(FAMILY.enabled)(&state, "sheet.use-columns"));
+        (FAMILY.press)(&mut state, "sheet.use-rows");
+        (FAMILY.press)(&mut state, "sheet.use-columns");
+        assert_eq!(settings(&state).unwrap().print_titles.as_deref(), Some("$2:$5,$A:$B"));
+        target.areas = vec![Area(at(1, 27), at(1_048_576, 28))];
+        selected_titles(&mut state, &target);
+        assert!(!(FAMILY.enabled)(&state, "sheet.use-rows"));
+        (FAMILY.press)(&mut state, "sheet.use-columns");
+        assert_eq!(settings(&state).unwrap().print_titles.as_deref(), Some("$2:$5,$AA:$AB"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

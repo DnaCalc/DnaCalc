@@ -192,6 +192,7 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     command("P B R", "Remove Page Break", dna_kit::dialogs::page_setup::REMOVE_BREAK),
     command("P B A", "Reset All Page Breaks", dna_kit::dialogs::page_setup::RESET_BREAKS),
     command("F P", "Print", dna_grid::printing::OPEN),
+    command("P I", "Print Titles", dna_kit::dialogs::page_setup::PRINT_TITLES),
     command("P S P", "Page Setup", dna_kit::dialogs::page_setup::OPEN),
     // Excel 2003 menu accelerators are accepted alongside the Deck's displayed paths.
     KeyTip {

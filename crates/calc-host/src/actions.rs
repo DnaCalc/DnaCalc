@@ -2710,9 +2710,6 @@ pub(crate) fn prepare_sort_rows_moving(
     let participates = |row: u32| !fixed_rows.contains(&row) && (row - first) % block_height == 0;
     let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options, participates)?;
     let count = data.row_count();
-    if count < 2 {
-        return Ok((Vec::new(), BTreeMap::new()));
-    }
     let label = sort_label;
     // Empty keys stay last in both directions. Original row index is an explicit tie key.
     // Grid sorting treats all errors as equal. Normalise their codes through the evaluator,
@@ -2723,6 +2720,7 @@ pub(crate) fn prepare_sort_rows_moving(
         "{}({sequence}({count})",
         file_call_name(calc_catalogue::ported::arrays::SORTBY)
     );
+    let first_key = formula.len();
     let mut sort_arguments = 3usize; // row indexes plus the final tie key/direction
     for (index, key) in keys.iter().enumerate() {
         let range = format!(
@@ -2763,10 +2761,32 @@ pub(crate) fn prepare_sort_rows_moving(
         return Err(unavailable("case-sensitive keys beyond 255 sort arguments"));
     }
     formula.push_str(&format!(",{sequence}({count}),1)"));
-    if formula.encode_utf16().count() > 8192 {
+    let length = formula.encode_utf16().count();
+    if length > 8192 {
         return Err(unavailable(
             "case-sensitive keys beyond the formula-length limit",
         ));
+    }
+    // A hidden label can have unknown collation. Give each hidden text row
+    // a distinct leading key and all other rows zero. SORTBY then never
+    // compares those labels, even with one another. Keep the existing sort
+    // for comparable ranges too large for this additional key.
+    if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
+        let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
+            let row = cell.at().row();
+            match cell.value() {
+                crate::ProjectedValue::Literal(v) | crate::ProjectedValue::Calculated { value: v, .. }
+                    if fixed_rows.contains(&row) && v.as_text().is_some() => Some(row - first + 1),
+                _ => None,
+            }
+        }).collect();
+        if !hidden_labels.is_empty() && hidden_labels.len() * 2 + length <= 8192 {
+            let positions = hidden_labels.into_iter().map(|n| n.to_string()).collect::<Vec<_>>().join(";");
+            let key = format!(",IFERROR({xmatch}({sequence}({count}),{{{positions}}},0,2),0),1");
+            if length + key.len() <= 8192 {
+                formula.insert_str(first_key, &key);
+            }
+        }
     }
     let value = calc_engine::DetachedFormula::compile_dynamic(host.model(), &formula, data.first())
         .and_then(|f| f.evaluate(&host.engine, host.model(), data.first()))

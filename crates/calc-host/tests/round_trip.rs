@@ -14870,7 +14870,23 @@ fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_t
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_arrays() {
+    use calc_host::SortOptions;
+    check_sort_with_hidden_labels("Off list", &[
+        SortOptions { case_sensitive: false, custom_order: vec!["High".into(), "Low".into()] },
+        SortOptions { case_sensitive: true, custom_order: vec![] },
+    ]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_does_not_collate_hidden_merge_or_array_labels() {
+    // The collation of this label is deliberately unresolved (dc-zsn.2).
+    check_sort_with_hidden_labels("é゠", &[calc_host::SortOptions::default()]);
+}
+
+fn check_sort_with_hidden_labels(label: &str, cases: &[calc_host::SortOptions]) {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, SortOptions, WorkbookCommand as W};
+    let array_text = format!(r#"{{"{label}";"Other"}}"#);
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
         let sheet = book.host().sheets()[0].id();
@@ -14881,33 +14897,34 @@ fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_a
         let hidden = area("A3", "A4");
         let setup = match kind {
             "merge" => {
-                assert!(enter(&mut book, at(sheet, "A3"), "Off list").accepted());
+                assert!(enter(&mut book, at(sheet, "A3"), label).accepted());
                 book.dispatch(SkinIntent::Command(W::MergeCells {
                     areas: vec![area("A1", "A2"), hidden, area("A5", "A6")], across: false,
                 }))
             }
             "legacy" => {
-                let CellInput::Formula(formula) = formula(r#"{"Off list";"Other"}"#) else { unreachable!() };
+                let CellInput::Formula(formula) = formula(&array_text) else { unreachable!() };
                 book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
                     array: ArrayFormula::new(hidden, ArrayKind::Legacy), formula,
                 }] })
             }
-            _ => enter(&mut book, at(sheet, "A3"), r#"={"Off list";"Other"}"#),
+            _ => enter(&mut book, at(sheet, "A3"), &format!("={array_text}")),
         };
         assert!(setup.accepted(), "{kind} {setup:?}");
-        let sort = |book: &mut HostSession, case_sensitive| book.dispatch(SkinIntent::Command(W::SortRowsWithOptions {
+        let sort = |book: &mut HostSession, options: &SortOptions| book.dispatch(SkinIntent::Command(W::SortRowsWithOptions {
             area: area("A1", "A6"),
             keys: vec![SortKey { column: 1, descending: false }],
             header: false,
             revision: book.host().revision().get(),
-            options: SortOptions {
-                case_sensitive,
-                custom_order: if case_sensitive { vec![] } else { vec!["High".into(), "Low".into()] },
-            },
+            options: options.clone(),
         }));
         let before = book.host().revision();
-        for case in [false, true] {
-            assert!(!sort(&mut book, case).accepted(), "unsupported visible key");
+        for case in cases {
+            let refused = sort(&mut book, case);
+            assert!(!refused.accepted(), "unsupported visible key");
+            if case == &SortOptions::default() {
+                assert!(refused.error.unwrap().to_string().contains("row order"));
+            }
             assert_eq!(book.host().revision(), before);
         }
         assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
@@ -14923,9 +14940,9 @@ fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_a
             assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
             if kind == "merge" {
                 assert_eq!(host.merged_areas(sheet).len(), 3);
-                assert_eq!(host.model().cell(at(sheet, "A3")), calc_host::interpret_entry("Off list").unwrap().as_ref());
+                assert_eq!(host.model().cell(at(sheet, "A3")), calc_host::interpret_entry(label).unwrap().as_ref());
             } else {
-                for (addr, text) in [("A3", "Off list"), ("A4", "Other")] {
+                for (addr, text) in [("A3", label), ("A4", "Other")] {
                     assert_eq!(calculated(host, at(sheet, addr)).unwrap().as_text().unwrap().to_string_lossy(), text);
                 }
             }
@@ -14933,9 +14950,9 @@ fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_a
                 assert!(host.sheet_geometry(sheet).unwrap().rows[&row].hidden);
             }
         };
-        for case in [false, true] {
+        for case in cases {
             let sorted = sort(&mut book, case);
-            assert!(sorted.accepted(), "{kind} {case} {sorted:?}");
+            assert!(sorted.accepted(), "{kind} {case:?} {sorted:?}");
             check(book.host(), sheet, "High");
             assert!(book.dispatch(SkinIntent::Undo).accepted());
             check(book.host(), sheet, "Low");

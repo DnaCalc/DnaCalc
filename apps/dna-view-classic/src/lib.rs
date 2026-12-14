@@ -49,6 +49,7 @@ impl View for Classic {
             DeckButton { command: dna_kit::dialogs::page_setup::INSERT_BREAK, label: "Insert Page Break" },
             DeckButton { command: dna_kit::dialogs::page_setup::REMOVE_BREAK, label: "Remove Page Break" },
             DeckButton { command: dna_kit::dialogs::page_setup::RESET_BREAKS, label: "Reset All Page Breaks" },
+            DeckButton { command: dna_kit::dialogs::page_setup::PRINT_TITLES, label: "Print Titles…" },
             DeckButton { command: dna_kit::dialogs::page_setup::OPEN, label: "Page Setup…" },
             DeckButton { command: dna_grid::printing::OPEN, label: "Print…" },
             DeckButton { command: dna_grid::printing::SELECTION, label: "Print Selection…" },
