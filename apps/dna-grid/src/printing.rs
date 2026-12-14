@@ -28,6 +28,9 @@ enum Scope {
 #[derive(Clone, Copy, Default)]
 struct Preview {
     generation: RwSignal<u64>,
+    // Screen preferences survive repagination. Page limits belong to one plan.
+    zoom: RwSignal<String>,
+    show_margins: RwSignal<bool>,
     document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
 }
 
@@ -46,6 +49,9 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
 
 fn open(session: Session, scope: Scope) -> Result<(), String> {
     let stamp = session.stamp().ok_or("Open a workbook to print.")?;
+    let preview = session.local::<Preview>();
+    preview.zoom.set("100".into());
+    preview.show_margins.set(false);
     open_at(session, scope, stamp)
 }
 
@@ -234,6 +240,20 @@ pub fn set_headings(session: Session, enabled: bool) -> Result<(), String> {
     let patch = PageSettings { headings: Some(enabled), ..Default::default() };
     change_setup(session, "Print headings", patch, |settings| {
         settings.flag("printOptions", "headings", false) == enabled
+    })
+}
+
+pub fn set_black_and_white(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { black_and_white: Some(enabled), ..Default::default() };
+    change_setup(session, "Black and white", patch, |settings| {
+        settings.flag("pageSetup", "blackAndWhite", false) == enabled
+    })
+}
+
+pub fn set_draft_quality(session: Session, enabled: bool) -> Result<(), String> {
+    let patch = PageSettings { draft_quality: Some(enabled), ..Default::default() };
+    change_setup(session, "Draft quality", patch, |settings| {
+        settings.flag("pageSetup", "draft", false) == enabled
     })
 }
 
@@ -685,8 +705,9 @@ pub fn mount(session: Session) -> impl IntoView {
             view! { <option value=position.to_string()
                 disabled=move || !pages.get().is_some_and(|range| range.contains(&position))>{label}</option> }
         }).collect_view();
-        let zoom = RwSignal::new("100".to_string());
-        let show_margins = RwSignal::new(false);
+        let zoom = preview.zoom;
+        let show_margins = preview.show_margins;
+        let current_zoom = zoom.get_untracked();
         let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
         let mut texts = doc.notes.iter();
         let sheets = (0..count).map(|index| {
@@ -724,7 +745,7 @@ pub fn mount(session: Session) -> impl IntoView {
         let preset = current_scaling(&doc.settings);
         let selection_available = !untrack(|| super::selected_areas(session)).is_empty();
         let change_scope = move |next| {
-            if let Err(reason) = open(session, next) {
+            if let Err(reason) = open_at(session, next, stamp) {
                 session.refuse(Refusal::Invalid { reason });
             }
         };
@@ -788,6 +809,10 @@ pub fn mount(session: Session) -> impl IntoView {
                         doc.settings.print_gridlines(), set_gridlines)}
                     {setup_checkbox(session, "print-headings", "Print row and column headings",
                         doc.settings.flag("printOptions", "headings", false), set_headings)}
+                    {setup_checkbox(session, "print-black-white", "Black and white",
+                        doc.settings.flag("pageSetup", "blackAndWhite", false), set_black_and_white)}
+                    {setup_checkbox(session, "print-draft-quality", "Draft quality",
+                        doc.settings.flag("pageSetup", "draft", false), set_draft_quality)}
                     {setup_checkbox(session, "print-center-horizontal", "Center horizontally",
                         doc.settings.flag("printOptions", "horizontalCentered", false), center_horizontally)}
                     {setup_checkbox(session, "print-center-vertical", "Center vertically",
@@ -810,10 +835,10 @@ pub fn mount(session: Session) -> impl IntoView {
                     <label>"Preview zoom " <select data-dnacalc="print-zoom"
                         on:change=move |event| zoom.set(event_target_value(&event))>
                         {[50, 75, 100, 125, 150, 200].into_iter().map(|value| view! {
-                            <option value=value.to_string() selected=value==100>{format!("{value}%")}</option>
+                            <option value=value.to_string() selected=value.to_string()==current_zoom>{format!("{value}%")}</option>
                         }).collect_view()}
                     </select></label>
-                    <label><input type="checkbox" data-dnacalc="print-margins"
+                    <label><input type="checkbox" data-dnacalc="print-margins" checked=show_margins.get_untracked()
                         on:change=move |event| show_margins.set(event_target_checked(&event))/>" Show margins"</label>
                     <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
                         placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>

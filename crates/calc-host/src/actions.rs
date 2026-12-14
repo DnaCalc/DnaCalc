@@ -3059,7 +3059,9 @@ pub(crate) fn sort_formula_references_supported(
             && args.kind() == SyntaxKind::ArgumentList
         {
             let source: fn(usize) -> bool = match name.text().to_ascii_uppercase().as_str() {
-                "INDEX" | "OFFSET" => |i| i == 0,
+                // TRIMRANGE takes its reference from the first argument.
+                // Row and column trim modes are values, like INDEX selectors.
+                "INDEX" | "OFFSET" | "TRIMRANGE" | "_XLFN.TRIMRANGE" => |i| i == 0,
                 "IF" | "CHOOSE" => |i| i != 0,
                 // Both the address text and the optional A1 flag are values.
                 "INDIRECT" => |_| false,

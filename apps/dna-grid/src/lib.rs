@@ -189,6 +189,50 @@ fn next_cell(at: Key, direction: Direction, layout: &GridMetrics, merges: &[Area
     if next == edge { at } else { next }
 }
 
+// A shrinking side can cut a merge anywhere along its length, even when
+// the moving corner itself is unmerged. Walk inward past every such cut.
+// Each step advances toward the anchor, which must stay selected in full.
+fn shift_corner(selected: Area, anchor: Key, direction: Direction, layout: &GridMetrics, merges: &[Area]) -> Key {
+    let from = selected.opposite(anchor);
+    let vertical = matches!(direction, Direction::Up | Direction::Down);
+    let forward = matches!(direction, Direction::Down | Direction::Right);
+    let axis = |k: Key| if vertical { k.2 } else { k.3 };
+    let aligned = |mut k: Key| {
+        if vertical { k.3 = from.3 } else { k.2 = from.2 }
+        k
+    };
+    let fixed = merge_at(merges, anchor).unwrap_or(Area(anchor, anchor));
+    let shrinking = if forward { axis(from) < axis(fixed.0) } else { axis(from) > axis(fixed.1) };
+    if !shrinking {
+        return next_cell(from, direction, layout, merges);
+    }
+    let mut edge = from;
+    loop {
+        let next = visible_step(edge, direction, layout);
+        if next == edge {
+            return from;
+        }
+        let cut = axis(next);
+        if (forward && cut >= axis(fixed.0)) || (!forward && cut <= axis(fixed.1)) {
+            // Hidden rows or columns can take a visible step beyond the anchor.
+            return aligned(anchor);
+        }
+        let Some(&Area(first, last)) = merges.iter().find(|&&Area(first, last)| {
+            if first.2 < selected.0.2 || last.2 > selected.1.2 || first.3 < selected.0.3 || last.3 > selected.1.3 {
+                return false;
+            }
+            if forward {
+                axis(first) < cut && cut <= axis(last)
+            } else {
+                axis(first) <= cut && cut < axis(last)
+            }
+        }) else {
+            return next;
+        };
+        edge = aligned(if forward { last } else { first });
+    }
+}
+
 fn select_cell_or_merge(session: Session, at: Key, merges: &[Area]) -> Key {
     if let Some(area) = merge_at(merges, at) {
         select_areas(session, area.0, vec![area]);
@@ -799,11 +843,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             if to_edge {
                 session.navigate(Target::DataEdge { direction, extend });
             } else if extend {
-                let from = match selected_areas(session).as_slice() {
-                    [selected] => selected.opposite(anchor),
-                    _ => anchor,
-                };
-                let to = axes.with_untracked(|(layout, merges)| next_cell(from, direction, layout, merges));
+                let areas = selected_areas(session);
+                let to = axes.with_untracked(|(layout, merges)| match areas.as_slice() {
+                    [selected] => shift_corner(*selected, anchor, direction, layout, merges),
+                    _ => next_cell(anchor, direction, layout, merges),
+                });
                 select_range(session, anchor, to);
             } else {
                 axes.with_untracked(|(layout, merges)| {

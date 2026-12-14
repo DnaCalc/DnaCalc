@@ -2934,3 +2934,120 @@ fn page_setup_preview_changes_printed_errors_without_changing_the_formula() {
     page.settle();
     check("displayed");
 }
+
+/// Native-only: uses Classic keyboard navigation, Merge & Center and Undo.
+#[test]
+fn classic_merge_shrinks_past_merges_away_from_the_moving_corner() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 4, 4, "=6*7");
+    for (first, last) in [
+        ((4, 6), (4, 8)), ((4, 1), (4, 3)),
+        ((6, 4), (8, 4)), ((1, 4), (3, 4)),
+    ] {
+        select(&page, first, last);
+        key_tip(&page, &["h", "m", "c"]);
+    }
+    let merged = select(&page, (4, 4), (5, 5));
+    key_tip(&page, &["h", "m", "c"]);
+    let check = |area| {
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![area],
+        });
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.entry(), "=6*7");
+    };
+    for (extend, shrink, area) in [
+        ("Shift+ArrowRight", "Shift+ArrowLeft", Area(merged.0, page.at(5, 8))),
+        ("Shift+ArrowLeft", "Shift+ArrowRight", Area(page.at(4, 1), merged.1)),
+        ("Shift+ArrowDown", "Shift+ArrowUp", Area(merged.0, page.at(8, 5))),
+        ("Shift+ArrowUp", "Shift+ArrowDown", Area(page.at(1, 4), merged.1)),
+    ] {
+        assert!(page.press(extend, Focus::Stage));
+        check(area);
+        assert!(page.press(shrink, Focus::Stage));
+        check(merged);
+    }
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges.len(), 4);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&merged));
+}
+
+/// Native-only: uses Classic preview, Page Setup, history and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_switches_black_and_white_and_draft_independently() {
+    use dna_grid::printing::{cancel, set_black_and_white, set_draft_quality};
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "=6*7");
+    let check = |mono, draft| {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        let doc = query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(doc.settings.flag("pageSetup", "blackAndWhite", false), mono);
+        assert_eq!(doc.settings.flag("pageSetup", "draft", false), draft);
+        assert_eq!(doc.plan.page_count(), 1);
+        assert_eq!(page.shown(page.at(1, 1)), "42");
+    };
+    assert!(set_draft_quality(session, true).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    set_black_and_white(session, false).unwrap();
+    set_draft_quality(session, false).unwrap();
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_black_and_white(session, true).unwrap();
+    page.settle();
+    check(true, false);
+    set_draft_quality(session, true).unwrap();
+    page.settle();
+    check(true, true);
+    assert!(cancel(session));
+    let opened = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(opened.flag("sheet.black-white"), Some(true));
+    assert_eq!(opened.flag("sheet.draft"), Some(true));
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(true, false);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(false, false);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(true, true);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Draft.xlsx".into(), bytes);
+    page.settle();
+    check(true, true);
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    set_black_and_white(session, false).unwrap();
+    page.settle();
+    check(false, true);
+    set_draft_quality(session, false).unwrap();
+    page.settle();
+    check(false, false);
+}
+
+/// Native-only: uses Classic Merge Cells and keyboard navigation across staggered rows.
+#[test]
+fn classic_merge_shrinks_across_overlapping_column_spans_without_skipping_a_gap() {
+    let page = Page::open();
+    for (first, last) in [((2, 4), (2, 6)), ((3, 6), (3, 8)), ((2, 2), (4, 2))] {
+        select(&page, first, last);
+        key_tip(&page, &["h", "m", "m"]);
+    }
+    let check = |col| assert_eq!(page.session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![Area(page.at(2, 2), page.at(4, col))],
+    });
+    check(2);
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    check(3);
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    check(8);
+    assert!(page.press("Shift+ArrowLeft", Focus::Stage));
+    check(3);
+    assert!(page.press("Shift+ArrowLeft", Focus::Stage));
+    check(2);
+}
