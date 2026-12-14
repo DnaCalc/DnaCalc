@@ -6,7 +6,7 @@ use calc_skin::print::{
 };
 use calc_skin::{
     Coverage, HorizontalAlignment as H, ModelChange, PageOrder, PageOrientation, PageScaling, PageSettings,
-    PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, print_error_id, print_error_mode};
@@ -241,6 +241,18 @@ pub fn set_headings(session: Session, enabled: bool) -> Result<(), String> {
     change_setup(session, "Print headings", patch, |settings| {
         settings.flag("printOptions", "headings", false) == enabled
     })
+}
+
+fn notes_at_end(settings: &calc_skin::print::PageSettings) -> bool {
+    settings.get("pageSetup", "cellComments") == Some("atEnd")
+}
+
+// The preview only accepts None and At end of sheet. As displayed on
+// sheet still requires in-place note layout and is refused by the host.
+pub fn set_notes_at_end(session: Session, enabled: bool) -> Result<(), String> {
+    let comments = if enabled { PrintComments::AtEndOfSheet } else { PrintComments::None };
+    let patch = PageSettings { comments: Some(comments), ..Default::default() };
+    change_setup(session, "Print notes at end of sheet", patch, |settings| notes_at_end(settings) == enabled)
 }
 
 pub fn set_black_and_white(session: Session, enabled: bool) -> Result<(), String> {
@@ -809,6 +821,8 @@ pub fn mount(session: Session) -> impl IntoView {
                         doc.settings.print_gridlines(), set_gridlines)}
                     {setup_checkbox(session, "print-headings", "Print row and column headings",
                         doc.settings.flag("printOptions", "headings", false), set_headings)}
+                    {setup_checkbox(session, "print-notes", "Print notes at end of sheet",
+                        notes_at_end(&doc.settings), set_notes_at_end)}
                     {setup_checkbox(session, "print-black-white", "Black and white",
                         doc.settings.flag("pageSetup", "blackAndWhite", false), set_black_and_white)}
                     {setup_checkbox(session, "print-draft-quality", "Draft quality",

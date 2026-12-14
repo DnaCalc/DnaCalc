@@ -2618,24 +2618,31 @@ pub(crate) fn prepare_sort_rows_moving(
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
     // Check both authored and live bounds: the two may differ after recalc.
     // A visible owner that cannot be copied can still stay put if the
-    // calculated permutation fixes every row. Never split its visibility.
+    // calculated permutation fixes every row.
     let mut stationary = BTreeSet::new();
-    let mut require_stationary = |extent: GridArea| {
+    let mut require_stationary = |extent: GridArea, blocked: bool| {
         let rows = extent.first().row()..=extent.last().row();
         if !data.contains(extent.first()) || !data.contains(extent.last()) {
             return Err(unavailable("partly selected array formulas"));
         }
         let hidden = fixed_rows.range(rows.clone()).count();
-        if hidden == 0 {
-            stationary.extend(rows);
-        } else if hidden != extent.row_count() as usize {
+        if hidden == extent.row_count() as usize {
+            return Ok(());
+        }
+        // Hidden rows already map to themselves. When the array supplies
+        // no sort key, the visible rows can participate in ordering as
+        // long as none moves. Keep mixed keys and blocked spills refused.
+        if hidden != 0 && (blocked || keys.iter().any(|key| {
+            (extent.first().column()..=extent.last().column()).contains(&key.column)
+        })) {
             return Err(unavailable("partly hidden array formulas"));
         }
+        stationary.extend(rows);
         Ok(())
     };
     for array in host.model().definitions().arrays_meeting(data) {
         if array.area().row_count() > 1 {
-            require_stationary(array.area())?;
+            require_stationary(array.area(), false)?;
         }
         // Even a single-row blocked spill needs its entire intended range
         // (including the blocker) to stay put. Reject stale engine bounds.
@@ -2643,13 +2650,13 @@ pub(crate) fn prepare_sort_rows_moving(
             if host.blocked_spill_area(array.anchor()) != Some(extent) {
                 return Err(unavailable("blocked array formulas without current results"));
             }
-            require_stationary(extent)?;
+            require_stationary(extent, true)?;
         }
     }
     for spill in host.engine.spills() {
         let extent = spill.area();
         if extent.row_count() > 1 && extent.intersection(data).is_some() {
-            require_stationary(extent)?;
+            require_stationary(extent, false)?;
         }
     }
     if host
