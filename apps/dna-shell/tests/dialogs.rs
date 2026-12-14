@@ -736,6 +736,39 @@ fn page_setup_sets_and_clears_the_selected_print_areas_as_single_edits() {
     assert_eq!(area().as_deref(), Some("$B$2:$C$5,$E$7:$F$8"));
 }
 
+/// Native-only: uses the Classic shell to submit a print area and manual breaks in one dialog edit.
+#[test]
+fn page_setup_scopes_manual_breaks_to_the_print_area_that_starts_at_column_a() {
+    // wh1 Windows Excel, build 20625. A20 cuts the first range only, A50 the second.
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:D40,F1:J60".into()));
+    set(&page, "breaks.rows", Value::Text("20,50".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let preview = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+    };
+    let print = preview();
+    let stored = &print.settings.row_breaks;
+    assert_eq!(stored.iter().map(|b| (b.id, b.min, b.max)).collect::<Vec<_>>(), [(19, 0, 3), (49, 0, 16_383)]);
+    let manual: Vec<_> = print.plan.pages.iter().filter(|p| p.manual_bottom).map(|p| p.body.1).collect();
+    assert_eq!(manual, [page.at(19, 4), page.at(49, 10)]);
+    session.command("grid.view-page-break-preview").unwrap();
+    page.settle();
+    let breaks = geometry(&page).page_breaks.unwrap();
+    assert!(breaks.columns.is_empty(), "the gap before F is not a column break");
+    assert_eq!(breaks.rows.iter().copied().filter(|b| b.1).collect::<Vec<_>>(), [(20, true), (50, true)]);
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert!(geometry(&page).page_bodies.is_empty());
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(preview().plan, print.plan);
+}
+
 /// Native-only: uses the shell carrier to compare the live grid with the host's print document.
 #[test]
 fn page_setup_manual_breaks_and_page_specific_headings_share_the_preview_plan() {
@@ -1439,6 +1472,43 @@ fn format_cells_confirms_a_destructive_merge_before_applying_any_format() {
     assert!(geometry(&page).merges.is_empty());
     assert_eq!(page.shown(area.1), "42");
     assert_eq!(format_of(&page, area).common.horizontal, Some(HorizontalAlignment::General));
+}
+
+/// Native-only: exercises overlapping Classic commands, consent and history through the shell service.
+#[test]
+fn classic_merge_center_formats_the_whole_expanded_rectangle() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 4, 2, "=6*7");
+    let original = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    assert_eq!(geometry(&page).merges, vec![original]);
+
+    // ww23 Merge.overlap expands C3:D4 to B2:D4. B4 is outside the requested
+    // rectangle, but will be cleared. The retained B2 must also be centred.
+    select(&page, (3, 3), (4, 4));
+    let before = session.stamp().unwrap().model;
+    key_tip(&page, &["h", "m", "c"]);
+    dialog::poll(session);
+    assert_eq!(dialog::open(session), Some("merge-warning"));
+    assert_eq!(session.stamp().unwrap().model, before);
+    dialog::accept(session).unwrap();
+    page.settle();
+    let expanded = Area(page.at(2, 2), page.at(4, 4));
+    assert_eq!(geometry(&page).merges, vec![expanded]);
+    assert_eq!(page.shown(expanded.0), "North");
+    assert_eq!(page.shown(page.at(4, 2)), "");
+    assert_eq!(format_of(&page, expanded).common.horizontal, Some(HorizontalAlignment::Center));
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, vec![original]);
+    assert_eq!(page.shown(page.at(4, 2)), "42");
+    assert_eq!(format_of(&page, expanded).common.horizontal, Some(HorizontalAlignment::General));
+    session.command("edit.redo").unwrap();
+    page.settle();
+    assert_eq!(geometry(&page).merges, vec![expanded]);
+    assert_eq!(format_of(&page, expanded).common.horizontal, Some(HorizontalAlignment::Center));
 }
 
 /// Native-only: drives Home > Merge & Center through the Classic key tips and the workbook

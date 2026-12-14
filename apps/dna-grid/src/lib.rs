@@ -351,7 +351,14 @@ fn border_css(border: CellBorder) -> String {
 }
 
 fn select_range(session: Session, anchor: Key, to: Key) {
-    select_areas(session, anchor, vec![rectangle(anchor, to)]);
+    let mut area = rectangle(anchor, to);
+    if let Live::Ready(answer) = untrack(|| session.worksheet_geometry())
+        && let Some(target) = area.area()
+    {
+        let merges = answer.body.merges.iter().filter_map(|merge| merge.area());
+        area = Area::of(calc_skin::grid::expand_for_merges(target, merges));
+    }
+    select_areas(session, anchor, vec![area]);
 }
 
 fn select_areas(session: Session, active: Key, areas: Vec<Area>) {
@@ -760,7 +767,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                     [selected] => selected.opposite(anchor),
                     _ => anchor,
                 };
-                let to = axes.with_untracked(|(layout, _)| visible_step(from, direction, layout));
+                let to = axes.with_untracked(|(layout, merges)| next_cell(from, direction, layout, merges));
                 select_range(session, anchor, to);
             } else {
                 axes.with_untracked(|(layout, merges)| {
@@ -2688,6 +2695,11 @@ fn worksheet(
                         }).unwrap_or("empty");
                         let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
                             || !matches!(cell.shown.value, RawValue::Blank));
+                        // A click in any pane selects the complete merge, like arrow navigation.
+                        let select_drawn = move || match piece {
+                            Some(piece) => select_areas(session, piece.merge.0, vec![piece.merge]),
+                            None => session.select_cell(key),
+                        };
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
                             || selected.with(|areas| areas.iter().any(|Area(first, last)| {
@@ -2822,7 +2834,7 @@ fn worksheet(
                                     if editable && session.mode().editing()
                                         && session.edit().is_some_and(|draft| draft.at != key)
                                     {
-                                        session.commit_edit_then(move || session.select_cell(key));
+                                        session.commit_edit_then(select_drawn);
                                         return;
                                     }
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
@@ -2831,7 +2843,7 @@ fn worksheet(
                                         return;
                                     }
                                     if editable && dna_kit::paste_special::painter_active(session) {
-                                        session.select_cell(key);
+                                        select_drawn();
                                         let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
                                         return;
                                     }
@@ -2865,7 +2877,7 @@ fn worksheet(
                                             args: serde_json::json!(key),
                                         });
                                     } else {
-                                        session.select_cell(key);
+                                        select_drawn();
                                     }
                                 }
                                 on:dblclick=move |event| {

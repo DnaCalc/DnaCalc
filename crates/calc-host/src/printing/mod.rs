@@ -568,8 +568,22 @@ pub fn paginate(
     } else {
         1
     };
+    // Only successive slices of the same range form a break. Looking at the
+    // minimum page origin across all ranges would turn every gap into a cut.
+    let mut row_breaks = BTreeMap::new();
+    let mut column_breaks = BTreeMap::new();
+    let record = |axis: &mut BTreeMap<u32, bool>, slices: &[Slice]| {
+        for pair in slices.windows(2) {
+            let line = if pair[0].manual { pair[0].last + 1 } else { pair[1].first };
+            *axis.entry(line).or_default() |= pair[0].manual;
+        }
+    };
     for area in areas {
         let (rows, columns) = dimensions(*area, scale)?;
+        if !columns.is_empty() && !rows.is_empty() {
+            record(&mut row_breaks, &rows);
+            record(&mut column_breaks, &columns);
+        }
         let sheet = area.0;
         let across = settings.get("pageSetup", "pageOrder") == Some("overThenDown");
         let mut positions = Vec::new();
@@ -663,6 +677,10 @@ pub fn paginate(
         margins,
         scale,
         pages,
+        breaks: PlanBreaks {
+            rows: row_breaks.into_iter().collect(),
+            columns: column_breaks.into_iter().collect(),
+        },
     })
 }
 
@@ -834,6 +852,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(p.pages.len(), 2);
+        assert_eq!(p.breaks(), PlanBreaks::default());
         assert_eq!(p.pages[0].number, 7);
         assert_eq!(p.pages[1].number, 8);
         assert_eq!(p.pages[0].regions.len(), 4);

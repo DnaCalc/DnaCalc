@@ -147,7 +147,7 @@ impl WorkbookAutomation {
                 .map_or(active, |merged| merged.first());
             selection.active = Some(anchor);
             for area in &mut selection.areas {
-                *area = crate::merge::expand_for_merges(*area, &merges);
+                *area = calc_session_types::grid::expand_for_merges(*area, merges.iter().copied());
             }
         }
         selection

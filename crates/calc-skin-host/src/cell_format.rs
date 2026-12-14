@@ -146,12 +146,17 @@ pub(crate) fn prepare(
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
     let session = &state.session();
     let host = session.host();
-    let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    let mut areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
     let Some(first) = areas.first() else {
         return Err(invalid("Select cells to format"));
     };
     if areas.iter().any(|area| area.sheet() != first.sheet()) {
         return Err(invalid("Format cells on one worksheet at a time"));
+    }
+    // A single overlapping merge can move the retained cell outside the initial
+    // selection (ww23). Format and invalidate the same rectangle the command merges.
+    if format.merge == Some(true) && let [area] = areas.as_mut_slice() && area.cell_count() > 1 {
+        *area = calc_skin::grid::expand_for_merges(*area, host.merged_areas(area.sheet()).into_iter());
     }
     if format.justify_distributed.is_some() {
         return Err(unavailable(OWNER, "Format Cells: Justify distributed"));

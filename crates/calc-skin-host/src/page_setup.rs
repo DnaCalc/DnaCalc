@@ -227,8 +227,13 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
         for retained in stored.iter().filter(|b| b.manual) {
             wanted.remove(&(retained.id + 1));
         }
+        let areas = if wanted.is_empty() {
+            Vec::new()
+        } else {
+            calc_host::print_members::break_areas(host, id, setup.print_area.as_deref()).map_err(invalid)?
+        };
         for line in wanted {
-            let updated = calc_host::print_members::with_break(&current, rows, line)
+            let updated = calc_host::print_members::with_break_in_areas(&current, rows, line, &areas)
                 .map_err(|_| invalid("Manual breaks must be inside the worksheet after the first row or column."))?;
             if rows {
                 current.row_breaks = updated;

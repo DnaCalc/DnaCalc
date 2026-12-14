@@ -1302,6 +1302,7 @@ mod tests {
                 margins: [0.; 6],
                 scale: 0.1,
                 pages: vec![page],
+                breaks: Default::default(),
             },
             cells: Vec::new(),
             charts: Vec::new(),

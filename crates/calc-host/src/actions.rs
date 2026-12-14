@@ -2448,7 +2448,6 @@ pub(crate) fn prepare_sort_rows_moving(
     if revision != host.revision().get() {
         return Err("The workbook changed before sorting; select the range again".into());
     }
-    crate::check_destination(host, area, crate::PasteMode::All).map_err(|e| e.to_string())?;
     if keys.is_empty() || keys.len() > 32 {
         return Err("Choose 1 to 32 sort keys".into());
     }
@@ -2470,6 +2469,9 @@ pub(crate) fn prepare_sort_rows_moving(
         area.last(),
     )
     .unwrap();
+    // The header never receives a copied row. A header array can extend past
+    // the selected columns, but no array may straddle the top of the data.
+    crate::check_destination(host, data, crate::PasteMode::All).map_err(|e| e.to_string())?;
     let block_height = check_sorted_merges(host, data, keys)?;
     for table in host
         .model()

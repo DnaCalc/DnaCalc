@@ -83,10 +83,12 @@ pub struct PrintPlan {
     pub margins: [f64; 6],
     pub scale: f64,
     pub pages: Vec<PrintPage>,
+    /// Cuts within each print area. Gaps between separate ranges are not breaks.
+    pub breaks: PlanBreaks,
 }
 /// A plan's page breaks as Excel lists them (`Worksheet.HPageBreaks` and `VPageBreaks`): the first row, or the
 /// first column, of every page after the first in that direction, with whether the break is a stored manual one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanBreaks {
     /// `(first row of the next page, manual)`, in row order.
     pub rows: Vec<(u32, bool)>,
@@ -94,36 +96,9 @@ pub struct PlanBreaks {
     pub columns: Vec<(u32, bool)>,
 }
 impl PrintPlan {
-    /// The breaks between this plan's pages. A print area of several ranges gives the breaks of each range, merged.
-    /// The positions of the automatic ones follow the UI27 and UI30 device sizes, NOT an Excel break list (assumed
-    /// until the PB1 macro of ~/codex-runs/eng13 is answered); the manual ones are the stored breaks.
+    /// The breaks between pages, combined across the sheet's print areas.
     pub fn breaks(&self) -> PlanBreaks {
-        let mut rows: BTreeMap<u32, bool> = BTreeMap::new();
-        let mut columns: BTreeMap<u32, bool> = BTreeMap::new();
-        let first_row = self.pages.iter().map(|p| p.body.0.2).min().unwrap_or(0);
-        let first_column = self.pages.iter().map(|p| p.body.0.3).min().unwrap_or(0);
-        for page in &self.pages {
-            let (top, left) = (page.body.0.2, page.body.0.3);
-            if top > first_row {
-                // The page above this one ends in a manual break when it says so: the same cut, either way.
-                let manual = self.pages.iter().any(|above| {
-                    above.body.1.2 + 1 == top && above.body.0.3 == left && above.manual_bottom
-                });
-                let entry = rows.entry(top).or_insert(false);
-                *entry |= manual;
-            }
-            if left > first_column {
-                let manual = self.pages.iter().any(|before| {
-                    before.body.1.3 + 1 == left && before.body.0.2 == top && before.manual_right
-                });
-                let entry = columns.entry(left).or_insert(false);
-                *entry |= manual;
-            }
-        }
-        PlanBreaks {
-            rows: rows.into_iter().collect(),
-            columns: columns.into_iter().collect(),
-        }
+        self.breaks.clone()
     }
 
     /// The lines the PB1 macro records for a case, from this plan: `tag  pages  n` and `tag  H|V  i  address  type`

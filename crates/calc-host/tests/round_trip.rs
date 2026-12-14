@@ -14869,6 +14869,65 @@ fn dc_971p_64__sort_skips_fully_hidden_merge_and_array_blocks_but_never_splits_t
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_leaves_wide_array_headers_above_merged_data_untouched() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
+    for legacy in [true, false] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        let header = if legacy {
+            let CellInput::Formula(formula) = formula("10*{1,2,3}") else { unreachable!() };
+            book.dispatch(SkinIntent::Edit {
+                edits: vec![CellEdit::SetArray {
+                    array: ArrayFormula::new(area("A1", "C1"), ArrayKind::Legacy),
+                    formula,
+                }],
+            })
+        } else {
+            enter(&mut book, at(sheet, "A1"), "=10*{1,2,3}")
+        };
+        assert!(header.accepted(), "{header:?}");
+        for (addr, text) in [("A2", "3"), ("A3", "1"), ("A4", "2")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let merged = book.dispatch(SkinIntent::Command(W::MergeCells {
+            areas: vec![area("A2", "B4")], across: true,
+        }));
+        assert!(merged.accepted(), "{merged:?}");
+        let sort = |book: &mut HostSession, header| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", "B4"),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header,
+            revision: book.host().revision().get(),
+        }));
+        let before = book.host().revision();
+        assert!(!sort(&mut book, false).accepted());
+        assert_eq!(book.host().revision(), before);
+        let sorted = sort(&mut book, true);
+        assert!(sorted.accepted(), "legacy={legacy} {sorted:?}");
+        let check = |host: &calc_host::HostState, sheet, order: [&str; 3]| {
+            assert_eq!(host.merged_areas(sheet).len(), 3);
+            for (addr, text) in ["A2", "A3", "A4"].into_iter().zip(order) {
+                assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+            }
+            assert_eq!(calculated(host, at(sheet, "C1")), Some(CalcValue::number(30.)));
+            let owner = host.model().definitions().array_containing(at(sheet, "A1")).unwrap();
+            assert_eq!(owner.kind() == ArrayKind::Legacy, legacy);
+        };
+        check(book.host(), sheet, ["1", "2", "3"]);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), sheet, ["3", "1", "2"]);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, reopened.sheets()[0].id(), ["1", "2", "3"]);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
