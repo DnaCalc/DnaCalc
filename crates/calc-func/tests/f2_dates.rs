@@ -898,6 +898,24 @@ fn numbervalue_time_with_captured_separators() {
     }
 }
 
+/// Excel 20625 (dc-3k5n). A Unicode space used as a group
+/// separator survives on the fractional side and invalidates the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_group_space_after_the_decimal() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    error(read("12\u{a0}34", "123", "\u{a0}"), Value);
+    for group in ["\u{a0}", "\u{2009}", "\u{200b}", "\u{2060}"] {
+        exact(read(&format!("4{group}.02"), ".", group), 4.02);
+        error(read(&format!("4.0{group}2"), ".", group), Value);
+        error(read(&format!("4,02{group}%"), ",", group), Value);
+    }
+    for group in [" ", "\t"] {
+        exact(read(&format!("4.0{group}2"), ".", group), 4.02);
+    }
+}
+
 /// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
 /// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
 /// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.

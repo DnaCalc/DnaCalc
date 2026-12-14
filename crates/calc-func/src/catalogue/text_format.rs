@@ -767,11 +767,20 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // separators (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" for U+00A0, U+1680,
     // U+2002, U+2003, U+2007, U+2009, U+2028, U+202F, U+205F, U+3000, U+0085, VT, FF, U+00AD,
     // U+180E, U+200B, U+200C and U+FEFF is #VALUE!, and 12.34 with c as the decimal separator).
+    // A group character is removed only before the explicit decimal.
+    // After it a Unicode space or control survives as invalid text, even
+    // without a locale profile (Excel 20625, dc-3k5n).
+    let mut before_decimal = true;
     if text.to_string_lossy().chars().any(|ch| {
-        !k::numbervalue_ignores(ch)
+        if k::numbervalue_ignores(ch) {
+            return false;
+        }
+        if Some(ch) == decimal {
+            before_decimal = false;
+            return false;
+        }
+        !(before_decimal && Some(ch) == group)
             && (ch.is_whitespace() || ch.is_control() || is_format_character(ch))
-            && Some(ch) != decimal
-            && Some(ch) != group
     }) {
         return fail(WorksheetErrorCode::Value);
     }
