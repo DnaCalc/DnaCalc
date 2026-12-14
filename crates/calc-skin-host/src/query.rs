@@ -51,12 +51,13 @@ pub(crate) fn chart_image(
     let chart = state.session().host().chart_named(sheet.id(), name)
         .ok_or_else(|| invalid("Source missing"))?;
     let previous = bound.and_then(|bound| crate::comparison::chart(state, bound, object));
-    render_chart_image(&chart, previous, meter)
+    render_chart_image(&chart, previous, false, meter)
 }
 
 pub(crate) fn render_chart_image(
     chart: &calc_host::ChartView,
     previous: Option<&calc_host::ChartView>,
+    printing: bool,
     meter: &mut QueryWork,
 ) -> Result<ChartImage, Refusal> {
     use base64::Engine as _;
@@ -76,6 +77,9 @@ pub(crate) fn render_chart_image(
     };
     let compares_baseline = overlay.is_some();
     let svg = overlay.unwrap_or_else(|| calc_chart_render::chart_svg(chart, 640.0, 360.0));
+    if printing && (uses_saved_values || svg.contains("data-dnacalc=\"chart-notice\"")) {
+        return Err(unavailable("dc-971p.57", "Printing charts with saved data or unsupported plots"));
+    }
     let prefix = "data:image/svg+xml;base64,";
     meter.charge_payload(prefix.len() as u64 + (svg.len().div_ceil(3) as u64) * 4)?;
     let data = base64::engine::general_purpose::STANDARD.encode(svg);
@@ -1245,7 +1249,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::OutputCandidates::encode(&structure::outputs(state, scope, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
-            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, &mut meter)?)?
+            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, false, &mut meter)?)?
         }
         WorkbookQuery::ChartImage { object, comparison } => {
             if let Some(bound) = comparison && &bound_source(state, bound)? != object {
@@ -1656,8 +1660,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::PrintPreview { sheet } | WorkbookQuery::PrintIgnoringArea { sheet }
         | WorkbookQuery::PrintSelection { sheet, .. } => {
             let id = checked_sheet(host, *sheet)?;
-            let objects = crate::objects::worksheet_objects(host, *sheet, &mut meter)?;
-            if objects.unread_charts + objects.unread_drawings > 0 || !objects.charts.is_empty()
+            host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
+            let objects = crate::objects::worksheet_objects(host, *sheet, true, &mut meter)?;
+            if !objects.charts.is_empty() && host.display_objects() != calc_host::DisplayObjects::All {
+                return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder chart display"));
+            }
+            if objects.unread_charts + objects.unread_drawings > 0
                 || !objects.drawings.is_empty() || !objects.controls.is_empty() || !objects.sparklines.is_empty()
             {
                 return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
@@ -1667,7 +1675,8 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, budget)?)?
+            let charts = objects.charts.into_iter().map(|chart| (chart.frame, chart.image)).collect();
+            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, charts, budget)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -1737,6 +1746,7 @@ fn print_preview(
     host: &HostState,
     id: calc_host::value::SheetId,
     scope: PrintScope<'_>,
+    charts: Vec<(ObjectFrame, ChartImage)>,
     budget: Budget,
 ) -> Result<WorksheetPrint, Refusal> {
     if state.session().has_pending_calculation() {
@@ -1769,6 +1779,7 @@ fn print_preview(
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     Ok(WorksheetPrint {
+        charts,
         geometry: geometry_with_plan(host, id, Some(&plan)),
         plan,
         settings,

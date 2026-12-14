@@ -2960,6 +2960,11 @@ pub(crate) fn sort_formula_references_supported(
             {
                 reference_operator = true;
             }
+            // Percent consumes a scalar value. Unlike the postfix spill operator,
+            // it does not turn a fixed qualified operand into a range reference.
+            SyntaxKind::PostfixExpr
+                if matches!(node.children(), [SyntaxChild::Node(_), SyntaxChild::Token(op)]
+                    if op.kind() == calc_fml::syntax::TokenKind::Percent) => {}
             SyntaxKind::RangeExpr
             | SyntaxKind::TrimRangeExpr
             | SyntaxKind::IntersectionExpr

@@ -356,6 +356,9 @@ pub enum WorkbookQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
     pub plan: crate::print::PrintPlan,
+    /// One image per visible chart, clipped to each printed region by the view.
+    #[serde(default)]
+    pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,

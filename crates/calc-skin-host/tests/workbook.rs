@@ -5730,6 +5730,59 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
+    use calc_host::{Points, SkinIntent, WorkbookCommand as W};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let data = Area(at(1, 1), at(3, 2));
+    operator.commit(batch(1, vec![
+        enter(at(1, 1), "Batch"), enter(at(1, 2), "Units"),
+        enter(at(2, 1), "North"), enter(at(2, 2), "=2+2"),
+        enter(at(3, 1), "South"), enter(at(3, 2), "9"),
+    ])).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let created = session.dispatch(SkinIntent::Command(W::ChartCreate {
+            revision: session.host().revision().get(),
+            area: data.area().unwrap(),
+            kind: "column".into(), rows: false, headers: true, categories: true,
+        }));
+        assert!(created.accepted(), "{created:?}");
+        let chart = &session.host().model().definitions().charts(sheet.id())[0];
+        let placed = session.dispatch(SkinIntent::Command(W::ChartFrame {
+            sheet: sheet.id(), revision: session.host().revision().get(),
+            part: chart.part.clone(), name: None,
+            place: Some([360., 15., 240., 150.].map(Points::new)),
+        }));
+        assert!(placed.accepted(), "{placed:?}");
+    });
+    while host.advance() {}
+    let before = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let objects = read_objects(&operator, sheet);
+    assert_eq!(objects.charts.len(), 1);
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    let chart = &objects.charts[0];
+    assert!(!chart.image.uses_saved_values);
+    assert_eq!(preview.charts, [(chart.frame, chart.image.clone())]);
+    let selected = ask(&operator, query::PrintSelectionOf { sheet, areas: vec![data] });
+    assert_eq!(selected.plan.pages.len(), 1);
+    assert_eq!(selected.plan.pages[0].body, data);
+    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), Budget { nodes: 0, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) });
+    assert_eq!(preview.plan, plan);
+    assert_eq!(plan.pages.len(), 2);
+    assert!(plan.pages.last().unwrap().body.1.3 > 2);
+    assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before.model);
+    host.with_session(SelectionCause::Open, |session| {
+        session.set_display_objects(calc_host::DisplayObjects::Hidden);
+    });
+    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area() {
     let (host, sheet) = workbook();
     let operator = port(&host);

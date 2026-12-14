@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 pub(crate) fn worksheet_objects(
     host: &HostState,
     sheet: Sheet,
+    printing: bool,
     meter: &mut QueryWork,
 ) -> Result<WorksheetObjects, Refusal> {
     let id = checked_sheet(host, sheet)?;
@@ -32,7 +33,7 @@ pub(crate) fn worksheet_objects(
     let charts = views
         .into_iter()
         .map(|chart| {
-            let image = render_chart_image(&chart, None, meter)?;
+            let image = render_chart_image(&chart, None, printing, meter)?;
             let plots = chart
                 .plots
                 .into_iter()

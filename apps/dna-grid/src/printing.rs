@@ -186,10 +186,37 @@ fn region(
     doc: &WorksheetPrint,
     region: &PrintRegion,
     cells: &BTreeMap<Key, &WorkbookCell>,
+    pending: RwSignal<usize>,
+    failed: RwSignal<bool>,
 ) -> impl IntoView + use<> {
     let layout = worksheet_metrics(&doc.geometry);
     let first = region.area.0;
     let last = region.area.1;
+    // The grid and printer share the same chart image and sheet coordinates.
+    // Clip the frame to the source cells of each region, before page scaling.
+    let charts = (!doc.charts.is_empty()).then(|| {
+        let images = doc.charts.iter().filter_map(|(frame, image)| {
+            let (x, y, width, height) = super::objects::frame(*frame, &layout, 1.);
+            let left = x - layout.col_start(first.3);
+            let top = y - layout.row_start(first.2);
+            if width <= 0. || height <= 0. || left >= region.width || top >= region.height
+                || left + width <= 0. || top + height <= 0.
+            {
+                return None;
+            }
+            pending.update(|count| *count += 1);
+            Some(view! {
+                <img data-print-chart=image.label.clone() alt=image.label.clone()
+                    style:position="absolute" style:left=px(left) style:top=px(top)
+                    style:width=px(width) style:height=px(height)
+                    on:load=move |_| { pending.try_update(|count| *count -= 1); }
+                    on:error=move |_| { failed.try_set(true); }
+                    src=image.data_url.clone() />
+            })
+        }).collect_view();
+        view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
+            style:width=px(region.width) style:height=px(region.height)>{images}</div> }
+    });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)
         .map(|r| (r, 0))
@@ -270,6 +297,7 @@ fn region(
         <table class:dna-sheet-gridlines-hidden=!grid style:width=px(region.width)>
             <colgroup>{widths}</colgroup><tbody>{rows}</tbody>
         </table>
+        {charts}
     </div> }
 }
 
@@ -352,8 +380,11 @@ pub fn mount(session: Session) -> impl IntoView {
         let from = RwSignal::new(String::new());
         let to = RwSignal::new(String::new());
         let pages = Memo::new(move |_| page_range(&from.get(), &to.get(), count));
+        let pending = RwSignal::new(0usize);
+        let failed = RwSignal::new(false);
+        let ready = Memo::new(move |_| pages.get().is_some() && pending.get() == 0 && !failed.get());
         let sheets = plan.pages.iter().enumerate().map(|(index,page)| {
-            let regions = page.regions.iter().map(|r|region(&doc,r,&cells)).collect_view();
+            let regions = page.regions.iter().map(|r|region(&doc,r,&cells,pending,failed)).collect_view();
             view! { <article class="dna-print-paper" data-print-page=page.number
                 hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
@@ -376,8 +407,8 @@ pub fn mount(session: Session) -> impl IntoView {
                 }>
                 <div class="dna-print-actions">
                     <button node_ref=close on:click=move |_| {cancel(session);}>"Close preview"</button>
-                    <button data-dnacalc="classic-print" disabled=move || pages.get().is_none() on:click=move |_| {
-                        if pages.get_untracked().is_some() && session.stamp()==Some(stamp) && window().print().is_err() {
+                    <button data-dnacalc="classic-print" disabled=move || !ready.get() on:click=move |_| {
+                        if ready.get_untracked() && session.stamp()==Some(stamp) && window().print().is_err() {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
@@ -403,6 +434,11 @@ pub fn mount(session: Session) -> impl IntoView {
                         placeholder=count.to_string() on:input=move |ev| to.set(event_target_value(&ev))/></label>
                     <span role="status">{move || pages.get().is_none()
                         .then(|| format!("Choose pages from 1 to {count} in ascending order."))}</span>
+                    <span role="status">{move || if failed.get() {
+                        Some("A chart could not be loaded. Close the preview and try again.")
+                    } else {
+                        (pending.get() > 0).then_some("Loading charts…")
+                    }}</span>
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}
                 </div>
