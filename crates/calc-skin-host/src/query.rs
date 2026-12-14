@@ -1659,23 +1659,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::PrintPreview { sheet } | WorkbookQuery::PrintIgnoringArea { sheet }
         | WorkbookQuery::PrintSelection { sheet, .. } => {
-            let id = checked_sheet(host, *sheet)?;
-            host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-            let objects = crate::objects::worksheet_objects(host, *sheet, true, &mut meter)?;
-            if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
-                return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
-            }
-            if objects.unread_charts + objects.unread_drawings > 0
-                || !objects.controls.is_empty() || !objects.sparklines.is_empty()
-            {
-                return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
-            }
             let selected = match query {
                 WorkbookQuery::PrintSelection { areas, .. } => PrintScope::Selection(areas),
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, objects, budget)?)?
+            query::PrintPreviewOf::encode(&print_preview(state, host, *sheet, selected, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -1738,30 +1727,50 @@ fn print_plan(
     .map_err(|reason| Refusal::Excel { reason })
 }
 
-/// Apply the same admission policy as the worker's print preview. Held values
-/// need a visible warning. Never silently print an incomplete or stale projection.
+/// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     state: &State,
     host: &HostState,
-    id: calc_host::value::SheetId,
+    sheet: Sheet,
     scope: PrintScope<'_>,
-    objects: WorksheetObjects,
-    budget: Budget,
+    meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
+    let id = checked_sheet(host, sheet)?;
     if state.session().has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
     let settings = calc_host::print_plan::page_settings(host, id);
-    if settings.flag("pageSetup", "draft", false)
-        || settings.get("pageSetup", "cellComments").is_some_and(|mode| mode != "none")
-    {
-        return Err(unavailable("dc-971p.57", "Draft or comment printing"));
+    if settings.get("pageSetup", "cellComments").is_some_and(|mode| mode != "none") {
+        return Err(unavailable("dc-971p.57", "Comment printing"));
     }
+    // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
+    // picture and grouped chart. Do not fetch or render images for those pages.
+    let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {
+        if !host.model().definitions().sparklines(id).is_empty()
+            || host.loaded().sheet(id).is_some_and(|source| !source.shapes().controls.is_empty())
+        {
+            return Err(unavailable("dc-971p.57", "Draft printing with sparklines or controls"));
+        }
+        (Vec::new(), Vec::new())
+    } else {
+        host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
+        let objects = crate::objects::worksheet_objects(host, sheet, true, meter)?;
+        if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
+            return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
+        }
+        if objects.unread_charts + objects.unread_drawings > 0
+            || !objects.controls.is_empty() || !objects.sparklines.is_empty()
+        {
+            return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
+        }
+        (objects.charts, objects.drawings)
+    };
+    let budget = meter.limit;
     let plan = print_plan(host, id, scope)?;
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let mut pictures = Vec::new();
-    for drawing in objects.drawings {
+    for drawing in drawings {
         let unsupported = || unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name));
         if drawing.kind != DrawingKind::Picture {
             return Err(unsupported());
@@ -1800,7 +1809,7 @@ fn print_preview(
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     Ok(WorksheetPrint {
-        charts: objects.charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
+        charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures,
         geometry,
         plan,

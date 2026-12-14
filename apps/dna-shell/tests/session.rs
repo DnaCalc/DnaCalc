@@ -4229,6 +4229,45 @@ fn classic_chart_selection_keeps_the_active_cell_and_model() {
     assert_eq!(session.stamp().unwrap().model, model);
 }
 
+/// Native-only: runs the Classic keymap and object commands on a workbook with charts.
+#[test]
+fn classic_merge_returns_from_object_selection_to_the_whole_cell() {
+    use calc_skin::{SourceRef, grid::Area};
+    let page = Page::open();
+    let session = page.session;
+    session.open(
+        "Charts.xlsx".into(),
+        include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec(),
+    );
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let active = Key(sheet.0, sheet.1, 15, 2);
+    let merged = SourceRef::Cells { sheet, areas: vec![Area(active, Key(sheet.0, sheet.1, 16, 4))] };
+    session.navigate(calc_skin::Target::Source(merged.clone()));
+    page.settle();
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    for escape in [true, false] {
+        assert!(page.press("Ctrl+Alt+5", Focus::Stage));
+        assert_eq!(session.mode(), InputMode::Object);
+        if escape {
+            assert!(page.press("Escape", Focus::Stage));
+        } else {
+            let chart = session.selection().unwrap().target;
+            session.run(&dna_kit::Invocation {
+                command: dna_kit::commands::CommandId::new("grid.select-object"),
+                args: serde_json::json!((chart, true)),
+            }).unwrap();
+            page.settle();
+        }
+        assert_eq!(session.mode(), InputMode::Ready);
+        assert_eq!(session.active(), Some(active));
+        assert_eq!(session.selection().unwrap().target, merged);
+        assert_eq!(session.stamp().unwrap().model, model);
+    }
+}
+
 /// Native-only: drives the chart shortcut and AltGr through the live Classic keymap.
 #[test]
 fn classic_object_shortcut_respects_altgr_and_keeps_the_selected_cell() {

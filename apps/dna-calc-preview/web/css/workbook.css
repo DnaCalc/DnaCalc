@@ -945,6 +945,7 @@
     background: white;
     box-shadow: 0 2px 6px #0003;
 }
+.dna-print-monochrome { --dna-ink: black; --dna-line: #ddd; }
 .dna-print-body { position: absolute; transform-origin: top left; }
 .dna-print-region { position: absolute; }
 .dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }

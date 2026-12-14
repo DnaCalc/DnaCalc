@@ -842,6 +842,12 @@ impl Session {
         });
     }
 
+    /// Follow a worksheet address through the host, including a merged cell
+    /// on another sheet whose geometry the current view does not have.
+    pub fn navigate_cell(self, at: Key) {
+        self.navigate(Target::Source(dna_skin_runtime::client::cell_source(at)));
+    }
+
     pub fn navigate(self, target: Target) {
         self.update(|client| {
             client.navigate(target);

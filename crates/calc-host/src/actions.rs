@@ -2780,7 +2780,19 @@ pub(crate) fn prepare_sort_rows_moving(
                 _ => None,
             }
         }).collect();
-        if let Some(key) = hidden_text_sort_key(&hidden_labels, count, 8192 - length, &sequence, &xmatch) {
+        let encode = |positions: &BTreeSet<u32>| {
+            hidden_row_sort_key(positions, count, 8192 - length, &sequence, &xmatch)
+        };
+        // A single hidden spill may alternate text with thousands of numbers.
+        // If the text positions do not fit, isolating all fixed rows has the
+        // same effect on visible rows and can take just two boundaries.
+        let key = encode(&hidden_labels).or_else(|| {
+            if hidden_labels.is_empty() || hidden_labels.len() == fixed_rows.len() {
+                return None;
+            }
+            encode(&fixed_rows.iter().map(|row| row - first + 1).collect())
+        });
+        if let Some(key) = key {
             formula.insert_str(first_key, &key);
         }
     }
@@ -2873,9 +2885,9 @@ pub(crate) fn prepare_sort_rows_moving(
     Ok((edits, rows))
 }
 
-/// Give hidden text rows distinct numeric keys, with zero for every other row.
+/// Give the specified hidden rows distinct numeric keys, with zero for every other row.
 /// Positions are one-based relative to the data, excluding any header.
-fn hidden_text_sort_key(
+fn hidden_row_sort_key(
     hidden: &BTreeSet<u32>,
     count: u32,
     remaining: usize,

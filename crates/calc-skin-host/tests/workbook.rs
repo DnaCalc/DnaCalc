@@ -5763,6 +5763,45 @@ fn classic_print_selection_includes_cropped_pictures_and_refuses_unrenderable_me
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_draft_omits_graphics_but_keeps_cells_budgets_and_page_setup() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let selected = Area(at(16, 6), at(31, 9));
+    let request = query::PrintSelectionOf { sheet, areas: vec![selected] };
+    operator.commit(batch(1, vec![enter(selected.0, "=6*7")])).unwrap();
+    let normal = ask(&operator, request.clone());
+    assert_eq!(normal.pictures.len(), 3);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let setup = |id, settings| operator.commit(revised(id, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(settings),
+    })).unwrap();
+    setup(2, PageSettings { draft_quality: Some(true), ..Default::default() });
+    let before = stamp();
+    let draft = ask(&operator, request.clone());
+    assert!(draft.settings.flag("pageSetup", "draft", false));
+    assert_eq!(draft.plan, normal.plan);
+    assert!(draft.pictures.is_empty() && draft.charts.is_empty());
+    assert!(draft.cells.cells.iter().any(|cell| cell.at == selected.0 && cell.text == "42"));
+    assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    assert_eq!(stamp().model, before.model);
+    // A bare metafile needs no renderer on a draft page.
+    let emf = query::PrintSelectionOf { sheet, areas: vec![Area(at(26, 18), at(31, 21))] };
+    assert!(ask(&operator, emf.clone()).pictures.is_empty());
+    setup(3, PageSettings { comments: Some(PrintComments::AtEndOfSheet), ..Default::default() });
+    assert!(matches!(operator.ask(request.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    operator.run(Operation::Undo).unwrap();
+    assert!(ask(&operator, request.clone()).pictures.is_empty());
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request).pictures, normal.pictures);
+    assert!(matches!(operator.ask(emf.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
     use calc_host::{Points, SkinIntent, WorkbookCommand as W};
     let (host, sheet) = workbook();

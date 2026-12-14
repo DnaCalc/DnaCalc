@@ -35,7 +35,7 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
         names.push(name);
     }
     let Some(target) = object_selection(sheet, names) else {
-        session.select_cell(active);
+        session.navigate_cell(active);
         return Ok(());
     };
     session.select(Selection {

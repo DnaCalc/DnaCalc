@@ -279,7 +279,7 @@ fn arrows(
                         <div class="dna-sheet-trace-worksheet" data-dnacalc="trace-worksheet"
                             role="img" aria-label=label.clone() title=label data-worksheet=sheet
                             style:left=format!("{}px", position.x) style:top=format!("{}px", position.y)
-                            on:dblclick=move |_| session.select_cell(remote)>
+                            on:dblclick=move |_| session.navigate_cell(remote)>
                         </div>
                     }
                 });
@@ -296,7 +296,7 @@ fn arrows(
                                 let other = line.worksheet.map(|(at, _)| at).unwrap_or_else(|| {
                                     if f64::from(event.offset_x()) < line.length / 4.0 { line.to } else { line.from }
                                 });
-                                session.select_cell(other);
+                                session.navigate_cell(other);
                             }/>
                     </div>
                     {worksheet}

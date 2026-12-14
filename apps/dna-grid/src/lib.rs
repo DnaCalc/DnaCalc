@@ -318,6 +318,10 @@ fn rgb_css([red, green, blue]: [u8; 3]) -> String {
 }
 
 fn border_css(border: CellBorder) -> String {
+    border_css_with(border, rgb_css)
+}
+
+fn border_css_with(border: CellBorder, color_css: impl FnOnce([u8; 3]) -> String) -> String {
     let (width, line, rgb) = match border {
         CellBorder::Automatic => (1, "solid", None),
         CellBorder::Rgb(rgb) => (1, "solid", Some(rgb)),
@@ -326,7 +330,7 @@ fn border_css(border: CellBorder) -> String {
     };
     let color = rgb.map_or_else(
         || "var(--dna-ink)".into(),
-        rgb_css,
+        color_css,
     );
     format!("{width}px {line} {color}")
 }

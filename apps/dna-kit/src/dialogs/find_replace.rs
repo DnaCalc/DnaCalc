@@ -227,12 +227,6 @@ fn say_failure(session: Session, reason: Refusal) {
     }
 }
 
-// Use the same navigation as Go To. A hit on a merge anchor selects the
-// complete rectangle so the Merge & Center toggle can split it again.
-fn select_match(session: Session, at: Key) {
-    session.navigate(calc_skin::Target::Source(dna_skin_runtime::client::cell_source(at)));
-}
-
 fn search(session: Session, target: Target, options: FindOptions, id: FieldId, replacement: Option<String>) {
     let found = session.local::<Found>();
     let order = options.order;
@@ -273,14 +267,14 @@ fn search(session: Session, target: Target, options: FindOptions, id: FieldId, r
                 }),
                 move || {
                     if let Some(next) = next.filter(|next| *next != target.active) {
-                        select_match(session, next);
+                        session.navigate_cell(next);
                     }
                 },
             );
             return;
         }
         if let Some(next) = next {
-            select_match(session, next);
+            session.navigate_cell(next);
         }
     });
 }
@@ -299,7 +293,7 @@ fn custom(session: Session, id: FieldId) -> AnyView {
                     <tr>
                         <td>{cell.sheet}</td>
                         <td>
-                            <button type="button" data-dnacalc="find-result" on:click=move |_| select_match(session, at)>
+                            <button type="button" data-dnacalc="find-result" on:click=move |_| session.navigate_cell(at)>
                                 {cell.cell}
                             </button>
                         </td>

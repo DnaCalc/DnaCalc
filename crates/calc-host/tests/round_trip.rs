@@ -14887,19 +14887,37 @@ fn dc_971p_64__sort_does_not_collate_hidden_merge_or_array_labels() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_a_large_hidden_text_spill() {
+    // Listing the hidden positions individually would exceed the formula limit.
+    check_sort_around_hidden_spill(2100, r#"=IF(SEQUENCE(2100)=1,"é゠","Other")"#, false);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_a_hidden_spill_with_alternating_text_and_numbers() {
+    // The text positions, their complement and their run boundaries are all
+    // too long to enumerate, but the spill occupies one hidden block.
+    check_sort_around_hidden_spill(4201,
+        r#"=IF(MOD(SEQUENCE(4201),2)=0,42,IF(SEQUENCE(4201)=1,"é゠","Other"))"#, true);
+}
+
+fn check_sort_around_hidden_spill(count: u32, input: &str, mixed: bool) {
     use calc_host::{SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
-    // Listing the hidden positions individually would exceed the formula limit.
-    for (addr, text) in [("A1", "West"), ("A2102", "East"), ("A2", r#"=IF(SEQUENCE(2100)=1,"é゠","Other")"#)] {
+    let end = format!("A{}", count + 1);
+    let last = format!("A{}", count + 2);
+    for (addr, text) in [("A1", "West"), (last.as_str(), "East"), ("A2", input)] {
         assert!(enter(&mut book, at(sheet, addr), text).accepted());
     }
-    let check = |host: &calc_host::HostState, sheet, first, last| {
-        for (addr, value) in [("A1", first), ("A2102", last)] {
+    let check = |host: &calc_host::HostState, sheet, first, final_label| {
+        for (addr, value) in [("A1", first), (last.as_str(), final_label)] {
             assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(value).unwrap().as_ref());
         }
-        for (addr, text) in [("A2", "é゠"), ("A2101", "Other")] {
+        for (addr, text) in [("A2", "é゠"), (end.as_str(), "Other")] {
             assert_eq!(calculated(host, at(sheet, addr)).unwrap().as_text().unwrap().to_string_lossy(), text);
+        }
+        if mixed {
+            assert_eq!(calculated(host, at(sheet, "A3")).unwrap().as_number(), Some(42.));
         }
     };
     check(book.host(), sheet, "West", "East");
@@ -14907,16 +14925,16 @@ fn dc_971p_64__sort_around_a_large_hidden_text_spill() {
         sheet, rows: true, first: 2, count, size_bits: None, hidden: Some(true),
     }));
     let sort = |book: &mut HostSession| book.dispatch(SkinIntent::Command(W::SortRows {
-        area: GridArea::new(at(sheet, "A1"), at(sheet, "A2102")).unwrap(),
+        area: GridArea::new(at(sheet, "A1"), at(sheet, &last)).unwrap(),
         keys: vec![SortKey { column: 1, descending: false }],
         header: false,
         revision: book.host().revision().get(),
     }));
-    assert!(hide(&mut book, 2099).accepted());
+    assert!(hide(&mut book, count - 1).accepted());
     let before = book.host().revision();
     assert!(!sort(&mut book).accepted());
     assert_eq!(book.host().revision(), before);
-    assert!(hide(&mut book, 2100).accepted());
+    assert!(hide(&mut book, count).accepted());
     let sorted = sort(&mut book);
     assert!(sorted.accepted(), "{sorted:?}");
     check(book.host(), sheet, "East", "West");

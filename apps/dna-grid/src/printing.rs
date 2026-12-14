@@ -1,5 +1,5 @@
 //! Classic prints a bounded worksheet snapshot through the same page plan as Page Break Preview.
-use super::{alignment, border_css, merged, rgb_css, worksheet_metrics};
+use super::{alignment, border_css_with, merged, rgb_css, worksheet_metrics};
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::print::{
     HeaderContext, HeaderRun, PrintPage, PrintRegion, header_runs, page_header,
@@ -142,6 +142,27 @@ fn runs(
     )
 }
 
+// A page-wide CSS filter turns even plain text into a bitmap in Firefox
+// PDFs. Apply the grayscale weights to ink and fills, filtering only images.
+fn print_color(rgb: [u8; 3], monochrome: bool) -> String {
+    if !monochrome {
+        return rgb_css(rgb);
+    }
+    let [red, green, blue] = rgb.map(f64::from);
+    let gray = (0.2126 * red + 0.7152 * green + 0.0722 * blue).round() as u8;
+    rgb_css([gray; 3])
+}
+
+fn header_color(color: String, monochrome: bool) -> String {
+    if monochrome && let Some(hex) = color.strip_prefix('#')
+        && let Ok(value) = u32::from_str_radix(hex, 16)
+    {
+        let [_, r, g, b] = value.to_be_bytes();
+        return print_color([r, g, b], true);
+    }
+    color
+}
+
 fn header(
     doc: &WorksheetPrint,
     page: &PrintPage,
@@ -161,12 +182,13 @@ fn header(
     } else {
         [67.2; 2]
     };
+    let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
     let sections = runs(doc,page,index,footer,date,time).expect("validated before publishing preview")
         .into_iter().map(|section| {
             let text = section.into_iter().map(|run| view! {
                 <span style:font-family=run.font style:font-size=format!("{}pt",run.points*scale)
                     style:font-weight=run.bold.then_some("bold") style:font-style=run.italic.then_some("italic")
-                    style:color=run.color style:vertical-align=match run.script { 1=>"super", -1=>"sub", _=>"baseline" }
+                    style:color=header_color(run.color,monochrome) style:vertical-align=match run.script { 1=>"super", -1=>"sub", _=>"baseline" }
                     style:text-decoration-style=(run.underline==2).then_some("double")
                     style:text-decoration-line=match (run.underline>0,run.strike) {
                         (true,true)=>"underline line-through",(true,false)=>"underline",(false,true)=>"line-through",_=>"none"
@@ -189,6 +211,9 @@ fn region(
     pending: RwSignal<usize>,
     failed: RwSignal<bool>,
 ) -> impl IntoView + use<> {
+    let monochrome = doc.settings.flag("pageSetup", "blackAndWhite", false);
+    let rgb = |value| print_color(value, monochrome);
+    let border = |edge| border_css_with(edge, rgb);
     let layout = worksheet_metrics(&doc.geometry);
     let first = region.area.0;
     let last = region.area.1;
@@ -235,7 +260,8 @@ fn region(
             })
         }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
-            style:width=px(region.width) style:height=px(region.height)>{charts}{pictures}</div> }
+            style:width=px(region.width) style:height=px(region.height)
+            style:filter=monochrome.then_some("grayscale(1)")>{charts}{pictures}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)
@@ -308,9 +334,9 @@ fn region(
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
             } else { text.into_any() };
             Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
-                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cell.and_then(|c|c.conditional_fill).map(rgb_css))
-                style:border-top=edges.top.map(border_css) style:border-left=edges.left.map(border_css)
-                style:border-right=edges.right.map(border_css) style:border-bottom=edges.bottom.map(border_css)
+                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cell.and_then(|c|c.conditional_fill).map(rgb))
+                style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
+                style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
             >{entry}</td>})
         }).collect_view();
         view! { <tr style:height=px(layout.height(row)) style=("--dna-sheet-row",px(layout.height(row)))>{values}</tr> }
@@ -411,7 +437,7 @@ pub fn mount(session: Session) -> impl IntoView {
             view! { <article class="dna-print-paper" data-print-page=page.number
                 hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
-                style:filter=doc.settings.flag("pageSetup","blackAndWhite",false).then_some("grayscale(1)")>
+                class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
                 {header(&doc,page,index,false,&date,&time)}
                 <div class="dna-print-body" style:left=px(page.offset_x) style:top=px(page.offset_y)
                     style:transform=format!("scale({})",plan.scale)>{regions}</div>
@@ -462,6 +488,9 @@ pub fn mount(session: Session) -> impl IntoView {
                     } else {
                         (pending.get() > 0).then_some("Loading images…")
                     }}</span>
+                    {doc.settings.flag("pageSetup", "draft", false).then(|| view! {
+                        <span data-dnacalc="print-draft">"Draft omits worksheet graphics. Choose printer quality in the print dialog."</span>
+                    })}
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}
                 </div>
@@ -473,7 +502,22 @@ pub fn mount(session: Session) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::page_range;
+    use super::{header_color, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn monochrome_ink_keeps_black_and_white_and_converts_header_and_cell_rgb() {
+        for (rgb, gray) in [
+            ([0, 0, 0], "#000000"), ([255, 255, 255], "#ffffff"), ([255, 0, 0], "#363636"),
+            ([0, 255, 0], "#b6b6b6"), ([0, 0, 255], "#121212"),
+        ] {
+            let color = super::rgb_css(rgb);
+            assert_eq!(print_color(rgb, false), color);
+            assert_eq!(header_color(color.clone(), false), color);
+            assert_eq!(print_color(rgb, true), gray);
+            assert_eq!(header_color(color, true), gray);
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
