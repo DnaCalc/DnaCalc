@@ -1025,7 +1025,15 @@ impl WorkbookPort for Connection {
             }
             Target::ExtendToBoundary(boundary) => {
                 let active = state.selection.active.ok_or_else(|| invalid("No worksheet cell is selected"))?;
-                let to = calc_host::sheet_boundary(state.session().host(), active, boundary)
+                // A row boundary moves the free corner horizontally. Keep the
+                // rows already selected, including the far edge of a merge.
+                let from = match (boundary, state.selection.areas.as_slice()) {
+                    (SheetBoundary::RowStart | SheetBoundary::RowEnd, [selected]) => {
+                        cell(Area::of(*selected).opposite(Key::of(active)))?
+                    }
+                    _ => active,
+                };
+                let to = calc_host::sheet_boundary(state.session().host(), from, boundary)
                     .ok_or_else(|| invalid("Navigation destination is outside the worksheet"))?;
                 let area = GridArea::new(active, to).expect("navigation stays on the source worksheet");
                 (batch::source_area(area), Some(Key::of(active)))

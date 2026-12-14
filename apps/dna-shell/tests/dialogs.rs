@@ -3245,3 +3245,106 @@ fn page_setup_preview_adjusts_the_print_percentage_independently_of_fit_mode() {
     page.settle();
     assert_eq!(plan(), adjusted);
 }
+
+/// Native-only: uses Classic worksheet navigation, Merge & Center and Undo.
+#[test]
+fn classic_merge_shift_home_keeps_the_vertical_extension_and_reaches_the_far_merge() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 4, 5, "=6*7");
+    let above = select(&page, (2, 1), (3, 2));
+    key_tip(&page, &["h", "m", "m"]);
+    let below = select(&page, (6, 1), (7, 2));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (4, 5), (5, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    let before = session.stamp().unwrap().model;
+    for (step, expected) in [
+        ("Shift+ArrowUp", Area(above.0, right.1)),
+        ("Shift+ArrowDown", Area(page.at(4, 1), page.at(7, 6))),
+    ] {
+        assert!(page.press(step, Focus::Stage));
+        assert!(page.press("Shift+Home", Focus::Stage));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![expected],
+        }, "{step}");
+        assert_eq!(session.active(), Some(right.0));
+        assert_eq!(session.entry(), "=6*7");
+        assert!(page.press("Shift+Backspace", Focus::Stage));
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    key_tip(&page, &["h", "m", "c"]);
+    let merges = geometry(&page).merges;
+    assert_eq!(merges.len(), 2);
+    assert!(merges.contains(&above) && merges.contains(&below));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&right));
+}
+
+/// Native-only: uses Classic preview, Page Setup, history and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_fits_custom_page_counts_and_leaves_blank_axes_free() {
+    use dna_grid::printing::{cancel, set_print_fit, set_scaling};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:X30".into()));
+    set(&page, "breaks.columns", Value::Text("3".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let plan = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+    };
+    let original = plan();
+    assert!(original.breaks.columns.contains(&(3, true)));
+    assert!(set_print_fit(session, "2", "1").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    for invalid in ["0", "-1", "1.5", "201", "32768", "x"] {
+        assert!(set_print_fit(session, invalid, "1").is_err());
+        assert!(set_print_fit(session, "1", invalid).is_err());
+    }
+    assert_eq!(session.stamp().unwrap().model, before);
+    set_print_fit(session, "2", "1").unwrap();
+    page.settle();
+    let fitted = plan();
+    assert_eq!(fitted.pages.len(), 2);
+    assert!(fitted.scale < 1.);
+    assert_eq!(fitted.breaks.columns.len(), 1);
+    assert!(!fitted.breaks.columns[0].1);
+    let revision = session.stamp().unwrap().model;
+    set_print_fit(session, " 2 ", "1").unwrap();
+    assert_eq!(session.stamp().unwrap().model, revision);
+    set_print_fit(session, "", "1").unwrap();
+    page.settle();
+    assert_eq!(plan().scale, 1.);
+    assert!(plan().pages.len() > 2);
+    let revision = session.stamp().unwrap().model;
+    set_scaling(session, "rows").unwrap();
+    assert_eq!(session.stamp().unwrap().model, revision);
+    set_print_fit(session, "2", "").unwrap();
+    page.settle();
+    assert_eq!(plan(), fitted);
+    assert!(cancel(session));
+    let state = open(&page, dna_kit::dialogs::page_setup::OPEN);
+    assert_eq!(state.choice("page.scaling"), Some("fit"));
+    assert_eq!((state.text("page.wide"), state.text("page.tall")), ("2", ""));
+    assert!(dialog::close(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan().scale, 1.);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), fitted);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Fit.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(plan(), fitted);
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    set_scaling(session, "none").unwrap();
+    page.settle();
+    assert_eq!(plan(), original);
+}
