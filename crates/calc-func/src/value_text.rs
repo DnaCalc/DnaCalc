@@ -437,11 +437,6 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
         return Err(Unread::Rejected);
     }
     let scale = exponent - fraction_digits - if percent { 2 } else { 0 };
-    // W111 percent-bounds: a zero coefficient still validates the percent-adjusted
-    // exponent. decimal()'s zero fast return otherwise bypasses this admission rule.
-    if percent && digits.bytes().all(|digit| digit == b'0') && !(-308..=308).contains(&scale) {
-        return Err(Unread::Rejected);
-    }
     let mut value = decimal(&digits, scale).ok_or(Unread::Rejected)?;
     if let Some((_, _, q)) = mixed {
         // Scale the fraction separately. "12 7/32 %" differs by a bit
@@ -457,15 +452,18 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
 /// text reading rejects it.
 pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
     let trimmed = digits.trim_start_matches('0');
+    // Excel 20625 (dc-3k5n) checks the decimal position even for zero.
+    // With no significant digits it is the exponent less the fractional
+    // places and any percent adjustment, also in "(0.0e310)" and "R0e309".
+    let position = scale.checked_add(trimmed.len() as i64)?;
+    if !(-308..=308).contains(&position) {
+        return None;
+    }
     if trimmed.is_empty() {
         return Some(0.0);
     }
     let kept = &trimmed[..trimmed.len().min(15)];
     let dropped = (trimmed.len() - kept.len()) as i64;
-    let position = scale + trimmed.len() as i64;
-    if !(-308..=308).contains(&position) {
-        return None;
-    }
     // Excel scales the (at most 15) kept digits in the x87 registers with its table of powers of
     // ten, one hexadecimal digit of the exponent at a time, each product at precision 64, and
     // stores once; a single correctly rounded conversion differs near midpoints (Excel 20527: 15

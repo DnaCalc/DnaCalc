@@ -939,6 +939,28 @@ fn coercion_of_ethiopic_units() {
     }
 }
 
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A zero coefficient still
+/// has a decimal position, including in currency and accounting text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn zero_amounts_must_have_a_readable_decimal_position() {
+    let e = host();
+    for (inside, outside) in [
+        ("R0e-308", "R0e-309"),
+        ("R0e308", "R0e309"),
+        ("(0.0e-307)", "(0.0e-308)"),
+        ("(0.0e309)", "(0.0e310)"),
+        ("00.00e310€", "00.00e311€"),
+        ("0.0e311%", "0.0e312%"),
+    ] {
+        for function in ["VALUE", "ABS", "YEAR"] {
+            let expected = if function == "YEAR" { 1900.0 } else { 0.0 };
+            exact(c(&e, function, vec![t(inside)]), expected);
+            error(c(&e, function, vec![t(outside)]), Value);
+        }
+    }
+}
+
 /// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A space after leading zeros
 /// can introduce a fraction, but grouping needs a significant digit.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
