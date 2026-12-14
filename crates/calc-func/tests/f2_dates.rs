@@ -1279,6 +1279,43 @@ fn date_text_rounds_the_combined_serial_before_extracting_time() {
     }
 }
 
+/// Excel 20625 en-ZA, dc-3k5n. A leading blank shifts the fields of
+/// a named date in numeric arguments, including non-ASCII digits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fields_in_number_arguments() {
+    let env = host();
+    for (input, bits) in [
+        (" 16, Jan", 0x40e6_7ac0_0000_0000),
+        (" ०५, Feb १:००", 0x40e2_0701_c71c_71c7),
+        (" 16 Jan 1:00/", 0x40e2_0481_c71c_71c7),
+        (" 5 Feb 1:00 1234", 0x40e2_07fb_6c16_c16c),
+        (" 5 Feb 1:00 pm 5", 0x4147_098b_94e5_73ad),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 16,Jan", " 5--Feb 1:00", " 5 Feb 1:00 0099", " 5 Feb 12:34:56 60", " 5 Feb 1:00//"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" 16, Jan")]), Value);
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. A comma followed by a space ends a
+/// time. With no preceding date the next fields supply the date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn comma_after_time_in_date_text() {
+    let env = host();
+    for input in ["1:00, 2001/01/16", "2001/01/16 1:00 , ", "2001/01/16 1:00:00, 1 2 3"] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(0x40e2_0561_5555_5555));
+    }
+    exact(c(&env, "VALUE", vec![t("1:00.5/")]), f64::from_bits(0x3f46_f1f7_a803_08b9));
+    exact(c(&env, "VALUE", vec![t("16 Jan 2001 1:00 pm 60")]), f64::from_bits(0x40e2_0571_5555_5555));
+    for input in ["1:00,", "1:00, 1", "2001/01/16 1:00:00, 1 2 3 4", "2001/01/16 1:00, 12:00"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
 /// dc-iuwct.44 (Excel 16.0.20527 en-ZA, 52/53 + 17/17 + 10/10 frozen predictions):
 /// year-less date text resolves against the calculation clock's year (same clock source as
 /// TODAY/NOW) in VALUE, DATEVALUE, NUMBERVALUE, date functions, and arithmetic coercion,
