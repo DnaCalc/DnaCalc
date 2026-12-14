@@ -3007,19 +3007,25 @@ pub(crate) fn sort_formula_references_supported(
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
     while let Some((node, mut reference_operator)) = nodes.pop() {
-        // A range endpoint can be a call. INDEX and OFFSET take a reference
-        // first, then values. IF and CHOOSE take a value first, then possible
-        // references. Check every branch, including those not currently chosen.
+        // A range endpoint can be a call. Keep reference checks on every
+        // possible source, including unchosen branches. Value arguments
+        // still undergo the normal qualifier, nested range and spill checks.
         if reference_operator && node.kind() == SyntaxKind::CallExpr
             && let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children()
             && args.kind() == SyntaxKind::ArgumentList
         {
-            let name = name.text();
-            let reference_first = name.eq_ignore_ascii_case("INDEX") || name.eq_ignore_ascii_case("OFFSET");
-            if reference_first || name.eq_ignore_ascii_case("IF") || name.eq_ignore_ascii_case("CHOOSE") {
-                nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, (i == 0) == reference_first)));
-                continue;
-            }
+            let source: fn(usize) -> bool = match name.text().to_ascii_uppercase().as_str() {
+                "INDEX" | "OFFSET" => |i| i == 0,
+                "IF" | "CHOOSE" => |i| i != 0,
+                // Both the address text and the optional A1 flag are values.
+                "INDIRECT" => |_| false,
+                // Only relax the search key. Keep the return and fallback
+                // arguments protected even when the lookup succeeds.
+                "XLOOKUP" | "_XLFN.XLOOKUP" => |i| i != 0,
+                _ => |_| true,
+            };
+            nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, source(i))));
+            continue;
         }
         match node.kind() {
             SyntaxKind::SheetSpan3DReferenceExpr => return false,

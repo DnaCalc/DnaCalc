@@ -400,6 +400,20 @@ fn page_range(from: &str, to: &str, count: usize) -> Option<std::ops::RangeInclu
     (1 <= first && first <= last && last <= count).then_some(first..=last)
 }
 
+// The page range uses positions. Give each jump destination its printed
+// number and body too, so a custom first number cannot obscure the position.
+fn page_label(position: usize, number: u32, body: Option<calc_skin::grid::Area>) -> String {
+    let target = match body {
+        Some(area) => address::local_area(area.area().expect("validated print region")),
+        None => "Notes".into(),
+    };
+    if position == number as usize {
+        format!("{position} · {target}")
+    } else {
+        format!("{position} · Page {number} · {target}")
+    }
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -436,6 +450,14 @@ pub fn mount(session: Session) -> impl IntoView {
         let pending = RwSignal::new(0usize);
         let failed = RwSignal::new(false);
         let ready = Memo::new(move |_| pages.get().is_some() && pending.get() == 0 && !failed.get());
+        let paper = (0..count).map(|_| NodeRef::<leptos::html::Article>::new()).collect::<Vec<_>>();
+        let jump_options = (0..count).map(|index| {
+            let position = index + 1;
+            let label = page_label(position, plan.page_number(index), plan.pages.get(index).map(|p| p.body));
+            view! { <option value=position.to_string()
+                disabled=move || !pages.get().is_some_and(|range| range.contains(&position))>{label}</option> }
+        }).collect_view();
+        let zoom = RwSignal::new("100".to_string());
         let mut texts = doc.notes.iter();
         let sheets = (0..count).map(|index| {
             let body = if let Some(page) = plan.pages.get(index) {
@@ -453,7 +475,7 @@ pub fn mount(session: Session) -> impl IntoView {
                 view! { <div class="dna-print-body" style:left=px(plan.margins[0])
                     style:top=px(plan.margins[2])>{notes}</div> }.into_any()
             };
-            view! { <article class="dna-print-paper" data-print-page=plan.page_number(index)
+            view! { <article node_ref=paper[index] class="dna-print-paper" data-print-page=plan.page_number(index)
                 hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
                 class:dna-print-monochrome=doc.settings.flag("pageSetup","blackAndWhite",false)>
@@ -485,6 +507,11 @@ pub fn mount(session: Session) -> impl IntoView {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
+                    <button data-dnacalc="print-setup" disabled=move || session.context().read_only
+                        on:click=move |_| {
+                            cancel(session);
+                            let _ = session.command(dna_kit::dialogs::page_setup::OPEN);
+                        }>"Page Setup…"</button>
                     <select data-dnacalc="print-scope" aria-label="What to print"
                         on:change=move |event| {
                             change_scope(if event_target_value(&event) == "selection" { Scope::Selection } else { Scope::Sheet });
@@ -501,7 +528,28 @@ pub fn mount(session: Session) -> impl IntoView {
                             </button>
                         }
                     })}
-                    <span>{format!("{} · {} pages · {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
+                    <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
+                    <select data-dnacalc="print-jump" aria-label="Go to preview page"
+                        disabled=move || pages.get().is_none()
+                        on:change=move |event| {
+                            let select = event_target::<web_sys::HtmlSelectElement>(&event);
+                            if let Ok(position) = select.value().parse::<usize>()
+                                && pages.get_untracked().is_some_and(|range| range.contains(&position))
+                                && let Some(page) = paper[position - 1].get_untracked()
+                            {
+                                page.scroll_into_view();
+                            }
+                            select.set_value("");
+                        }>
+                        <option value="">"Go to page…"</option>
+                        {jump_options}
+                    </select>
+                    <label>"Preview zoom " <select data-dnacalc="print-zoom"
+                        on:change=move |event| zoom.set(event_target_value(&event))>
+                        {[50, 75, 100, 125, 150, 200].into_iter().map(|value| view! {
+                            <option value=value.to_string() selected=value==100>{format!("{value}%")}</option>
+                        }).collect_view()}
+                    </select></label>
                     <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
                         placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>
                     <label>"to " <input data-dnacalc="print-to" inputmode="numeric" size="3"
@@ -519,7 +567,7 @@ pub fn mount(session: Session) -> impl IntoView {
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}
                 </div>
-                <div class="dna-sheet dna-print-pages">{sheets}</div>
+                <div class="dna-sheet dna-print-pages" style:--preview-zoom=move || format!("{}%", zoom.get())>{sheets}</div>
             </section>
         })
     }
@@ -527,7 +575,17 @@ pub fn mount(session: Session) -> impl IntoView {
 
 #[cfg(test)]
 mod tests {
-    use super::{header_color, page_range, print_color};
+    use super::{header_color, page_label, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn preview_destinations_distinguish_positions_printed_numbers_and_notes() {
+        use calc_skin::grid::{Area, Key};
+        let start = Key(0, 0, 3, 2);
+        assert_eq!(page_label(1, 1, Some(Area(start, start))), "1 · B3");
+        assert_eq!(page_label(2, 5, Some(Area(start, Key(0, 0, 10, 27)))), "2 · Page 5 · B3:AA10");
+        assert_eq!(page_label(3, 6, None), "3 · Page 6 · Notes");
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
