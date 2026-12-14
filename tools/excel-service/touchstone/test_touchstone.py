@@ -3280,6 +3280,22 @@ class CostSizedBatchTests(unittest.TestCase):
         self.assertLessEqual(batch.est_ms, batcher.BULK_BATCH_MS + 20.0)
         self.assertLessEqual(batch.calls, 41)          # 800 ms of estimated work at 20 ms a call
 
+    def test_a_small_fast_batch_lowers_a_stuck_estimate_and_never_raises_one(self):
+        # 2026-12-14: estimates of 0.25 s a call cut batches to 3 calls, below the learning size, so they never fell.
+        b = batcher.Batcher()
+        b.costs["X"] = 250_000.0
+        small = batcher.Batch()
+        small.groups, small.calls = [{"f": "X", "n": 3, "k": "n", "v": []}], 3
+        b.learn(small, 11.0)
+        self.assertLessEqual(b.costs["X"], 11.0 * 1000 / 3)
+        b.add_piece(piece("a", "r1", "X", 5000))
+        self.assertGreater(b.next_batch().calls, 100)
+        b.costs["Y"] = 100.0
+        slow = batcher.Batch()
+        slow.groups, slow.calls = [{"f": "Y", "n": 3, "k": "n", "v": []}], 3
+        b.learn(slow, 900.0)
+        self.assertEqual(b.costs["Y"], 100.0)
+
     def test_learning_from_a_batch_of_one_function_is_direct(self):
         b = batcher.Batcher()
         batch = batcher.Batch()
