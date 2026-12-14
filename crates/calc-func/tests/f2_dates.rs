@@ -920,6 +920,23 @@ fn numbervalue_time_with_captured_separators() {
     }
 }
 
+/// Excel 20625 (dc-3k5n, Touchstone). Distinct supplementary
+/// characters can share the first UTF-16 unit of a separator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_uses_one_utf16_unit_per_separator() {
+    let env = host();
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    error(read("12", "😀", "🙁"), Value);
+    error(read("12", "𝟛", "𝟠"), Value);
+    exact(read("1.25", "😀", "𝟛"), 1.25);
+    error(read("12😀34", "😀", ","), Value);
+    error(read("12😀34", ".", "😀"), Value);
+    exact(read("12४34", "४", ","), 12.34);
+    let bare = CalcEnvironment::dates(DateSystem::System1900);
+    error(c(&bare, "NUMBERVALUE", vec![t("12😀34"), t("."), t("😀")]), Value);
+}
+
 /// Excel 20625 (dc-3k5n). A Unicode space used as a group
 /// separator survives on the fractional side and invalidates the text.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
