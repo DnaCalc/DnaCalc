@@ -1708,6 +1708,9 @@ pub(crate) fn prepare(
     // formats: its style table is the one committed.
     if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
         let formats = state.session().prepare_entry_formats(&typed).map_err(refusal)?;
+        if !edits.iter().any(|edit| matches!(edit, CellEdit::AxisFormat(_))) {
+            edits.extend(crate::cell_format::entry_width(state, &typed, &formats));
+        }
         if !formats.is_empty() {
             // The cells whose format the preview reports, and the page redraws.
             ranges_with_metadata.extend(typed.iter().filter_map(|edit| match edit {

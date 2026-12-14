@@ -106,6 +106,8 @@ mod tests {
                 spill: None,
                 style: 0,
                 borders: Default::default(),
+                alignment: Default::default(),
+                general_number: false,
                 wrap_text: false,
                 font_effects: Default::default(),
                 conditional_fill: None,
