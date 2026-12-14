@@ -660,21 +660,13 @@ pub(crate) fn spaced_date(
         && month_named(&word.to_ascii_lowercase()).is_some()
     {
         let rest = rest.trim_start_matches(' ');
-        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-        let tail = &rest[digits..];
-        let time = tail.trim_start_matches(' ');
-        let marker = time.split([' ', ':', '.', '-', '/']).next()?;
-        if digits == 0
-            || !(time.starts_with(':') || (tail.starts_with(' ') && meridiem(marker).is_some()))
-        {
-            return None;
-        }
+        let (field, time) = number_before_clock(rest)?;
         let context = ReadContext {
             profile: environment.profile.as_ref()?,
             date_system: environment.date_system,
             now: environment.now,
         };
-        let prefix = &body[..body.len() - tail.len()];
+        let prefix = &body[..body.len() - rest.len() + field.len()];
         return spaced_time(time, text.ends_with(' '), environment.date_system, 2, |_| {
             date_of(&tokens(prefix)?, &context)
         });
@@ -701,8 +693,8 @@ pub(crate) fn spaced_date(
         };
         return Some(date_time(&body.replace(", ", " "), &context, false));
     }
-    // Excel 20625 (dc-3k5n). A colon can follow a space-separated
-    // day and month directly (" 7 Mar:11", but not " 7-Mar:11").
+    // Excel 20625 (dc-3k5n). A colon or AM/PM can follow a space-separated
+    // day and month directly (" 7 Mar:11", but not " 7-Mar:11" or " 7-Mar pm").
     // A slash or dash after the month continues the date, so it
     // cannot introduce a shifted time even with surrounding blanks.
     if !tail.starts_with([' ', ':']) {
@@ -710,13 +702,35 @@ pub(crate) fn spaced_date(
     }
     let tail = tail.trim_start_matches(' ');
     if tail.starts_with(['/', '-'])
-        || (tail.starts_with(':') && (separated.is_some() || !body[digits..].starts_with(' ')))
+        || (!tail.starts_with(|c: char| c.is_ascii_digit()) && (separated.is_some() || !body[digits..].starts_with(' ')))
     {
         return None;
+    }
+    // An explicit year completes the date even if the colon has no
+    // following hour (" 8-Mar 2001:") or a marker supplies it instead
+    // (" 8-Mar 2001 pm:01"). It takes one of the nine fields.
+    if let Some((year, time)) = number_before_clock(tail) {
+        return spaced_time(time, text.ends_with(' '), environment.date_system, 3, |_| {
+            let field = (year.parse().map_err(|_| Unread::Rejected)?, year.len());
+            serial_1900(shifted_year(field, environment.now)?, month, day)
+        });
     }
     spaced_time(tail, text.ends_with(' '), environment.date_system, 2, |field| {
         serial_1900(shifted_year(field, environment.now)?, month, day)
     })
+}
+
+/// A space before a colon is optional. A marker needs a separating space.
+fn number_before_clock(text: &str) -> Option<(&str, &str)> {
+    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+    let (field, tail) = text.split_at(digits);
+    let time = tail.trim_start_matches(' ');
+    (digits != 0 && starts_clock(time, tail.starts_with(' '))).then_some((field, time))
+}
+
+fn starts_clock(time: &str, space_before: bool) -> bool {
+    time.starts_with(':')
+        || (space_before && time.split([' ', ':', '.', '-', '/', ',']).next().and_then(meridiem).is_some())
 }
 
 /// Excel 20625 en-ZA (dc-3k5n). After a blank and a slash or dash,
@@ -731,9 +745,7 @@ fn spaced_numeric_date(
     let profile = environment.profile.as_ref().filter(|p| measured_host_reader(p))?;
     let at = body.find(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '/' | '-'))?;
     let (prefix, time) = body.split_at(at);
-    if !time.starts_with(':')
-        && !(prefix.ends_with(' ') && meridiem(time.split([' ', ':', '.', '-', '/']).next()?).is_some())
-    {
+    if !starts_clock(time, prefix.ends_with(' ')) {
         return None;
     }
     let mut date = tokens(prefix.trim_end_matches(' ')).ok()?;
@@ -768,6 +780,23 @@ fn spaced_time(
     }
     let tail = if trailing_blank {
         tail.strip_suffix(',').unwrap_or(tail).trim_end_matches(' ')
+    } else {
+        tail
+    };
+    // Excel 20625 (dc-3k5n). A comma followed by a space separates
+    // extra numeric fields just as a space does. It cannot introduce
+    // another time or a marker (" 7 Jun:12, 3" vs " 7 Jun:12, pm").
+    let normalized;
+    let tail = if tail.contains(',') {
+        for field in tail.split(',').skip(1) {
+            if !field.starts_with(' ') || !field.trim_start_matches(' ').starts_with(|c: char| c.is_ascii_digit())
+                || !field.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'/'))
+            {
+                return Some(Err(Unread::Rejected));
+            }
+        }
+        normalized = tail.replace(',', " ");
+        normalized.as_str()
     } else {
         tail
     };

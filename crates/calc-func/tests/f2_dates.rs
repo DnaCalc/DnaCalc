@@ -1515,6 +1515,55 @@ fn spaced_date_fields_in_number_arguments() {
     error(c(&env, "VALUE", vec![t(" :12:34")]), Value);
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). The year completes the date before
+/// a bare colon or a marker occupying the hour field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_year_before_clock() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for (input, bits) in [
+        (" 8 Mar 1:", 0x40e1_d7aa_aaaa_aaab),
+        (" 8-Mar 2001 :", 0x40e1_d7aa_aaaa_aaab),
+        (" 29 Feb 1900:", 0x4076_4aaa_aaaa_aaab),
+        (" 8 Mar 2001 pm:01", 0x41a5_5676_0f5a_6dfc),
+        (" 8-Mar 2001 am:30.02 04", 0x41a5_5676_0f8a_adc3),
+        (" 8 Mar 1 pm:01 2 3 4", 0x41a5_5676_0f95_b364),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "INT", vec![t(" 29 Feb 1900:")]), -357.0);
+    for input in [
+        " 8-Mar pm", " 8Mar am:01", " 8, Mar pm", " 8 Mar 001:", " 29 Feb 2001:",
+        " 8 Mar 2001 pm:60", " 8 Mar 2001 am:03.4 1 2 3",
+    ] {
+        error(c(&host(), "ABS", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A comma and space separate extra
+/// numeric fields. The field count still includes the year and fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_comma_after_clock() {
+    let env = host();
+    for (input, bits) in [
+        (" 7 Jun pm, 3", 0x41a5_56be_1b96_6666),
+        (" 7 Jun:12, 3", 0x40e6_8c90_1111_1111),
+        (" Jun 7 pm:01.2 , 03, 04", 0x41a5_56be_1b95_b3d9),
+        (" /2004/1 7 pm, 3, 4", 0x41a5_567e_2596_6666),
+        (" 7-Jun 04:12:34.5, 3", 0x40e2_a030_c1ec_bbcf),
+        (" 7-Jun 04:12, 3, 4, 5, 6", 0x40e2_a030_1111_1111),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [
+        " 7 Jun pm,3", " 7 Jun pm, 001", " 7 Jun pm, , 3", " 7 Jun:12, pm",
+        " 7 Jun:12, 1:02", " 7-Jun 04:12:34, 3, 4, 5, 6",
+    ] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+}
+
 /// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the time
 /// after a month name and a day or year in an arithmetic argument.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
