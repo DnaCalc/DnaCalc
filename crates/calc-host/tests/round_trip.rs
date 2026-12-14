@@ -14977,6 +14977,53 @@ fn dc_971p_64__sort_keeps_a_blocked_spill_only_when_its_whole_footprint_is_fixed
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_a_stationary_blocked_spill_keeps_the_blocker() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    for (blocker, formula) in [("C2", "=A1*{1,2}"), ("C3", "=A1*{1,2;3,4}")] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        for (addr, text) in [("A1", "4"), ("A2", "2"), ("A3", "3"), ("A4", "1"), (blocker, "7"), ("B2", formula)] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: GridArea::new(at(sheet, "A1"), at(sheet, last)).unwrap(),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+        }));
+        let check = |host: &calc_host::HostState, sheet, first: f64| {
+            let key = |addr| at(sheet, addr);
+            assert_eq!(host.blocked_spill_area(key("B2")), Some(GridArea::new(key("B2"), key(blocker)).unwrap()));
+            assert_eq!(host.model().cell(key(blocker)), Some(&number(7.)));
+            for (addr, value) in [("A1", first), ("A2", 2.), ("A3", 3.), ("A4", 5. - first)] {
+                assert_eq!(host.model().cell(key(addr)), Some(&number(value)));
+            }
+        };
+        let before = book.host().revision();
+        for last in ["B4", "C3"] {
+            assert!(!sort(&mut book, last).accepted(), "partial or displaced spill at {last}");
+            assert_eq!(book.host().revision(), before);
+            check(book.host(), sheet, 4.);
+        }
+        let sorted = sort(&mut book, "C4");
+        assert!(sorted.accepted(), "{blocker}: {sorted:?}");
+        check(book.host(), sheet, 1.);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), sheet, 4.);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), sheet, 1.);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, reopened.sheets()[0].id(), 1.);
+        assert!(enter(&mut book, at(sheet, blocker), "").accepted());
+        assert_eq!(calculated(book.host(), at(sheet, blocker)), Some(CalcValue::number(if blocker == "C2" { 2. } else { 4. })));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {

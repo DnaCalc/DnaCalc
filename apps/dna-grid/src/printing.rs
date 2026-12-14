@@ -16,26 +16,33 @@ use std::sync::Arc;
 pub const OPEN: &str = "classic.print-preview";
 pub const SELECTION: &str = "classic.print-selection";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Sheet,
+    IgnoreArea,
+    Selection,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Preview {
     generation: RwSignal<u64>,
-    document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, bool)>>,
+    document: RwSignal<Option<(Stamp, Arc<WorksheetPrint>, Scope)>>,
 }
 
 pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
     [
         ViewCommand::new(view, OPEN, "Print…", &["Ctrl+P"], move |_| {
-            open(session, false)
+            open(session, Scope::Sheet)
         })
         .when("mode:ready"),
         ViewCommand::new(view, SELECTION, "Print Selection…", &[], move |_| {
-            open(session, true)
+            open(session, Scope::Selection)
         })
         .when("mode:ready"),
     ]
 }
 
-fn open(session: Session, selection: bool) -> Result<(), String> {
+fn open(session: Session, scope: Scope) -> Result<(), String> {
     let preview = session.local::<Preview>();
     let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
     let sheet = Sheet(book, generation);
@@ -48,10 +55,13 @@ fn open(session: Session, selection: bool) -> Result<(), String> {
         millis: 5000,
         ..dna_kit::PAGE_BUDGET
     };
-    let selected = selection.then(|| super::selected_areas(session));
+    let selected = (scope == Scope::Selection).then(|| super::selected_areas(session));
     if selected.as_ref().is_some_and(Vec::is_empty) {
         return Err("Select worksheet cells to print.".into());
     }
+    // Discard the previous pages and bounds before switching scope. Never
+    // leave the old Print button live if the new request fails or is pending.
+    preview.document.set(None);
     let requested = selected.clone();
     let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
         if preview.generation.get_untracked() != ticket
@@ -81,7 +91,7 @@ fn open(session: Session, selection: bool) -> Result<(), String> {
                 }
                 preview
                     .document
-                    .set(Some((stamp, Arc::new(document), selection)));
+                    .set(Some((stamp, Arc::new(document), scope)));
             }
             Ok(_) => session.refuse(Refusal::Invalid {
                 reason: "The print preview is incomplete. Refresh it before printing.".into(),
@@ -91,6 +101,8 @@ fn open(session: Session, selection: bool) -> Result<(), String> {
     };
     if let Some(areas) = selected {
         session.ask_once_with_budget(query::PrintSelectionOf { sheet, areas }, budget, complete);
+    } else if scope == Scope::IgnoreArea {
+        session.ask_once_with_budget(query::PrintIgnoringAreaOf { sheet }, budget, complete);
     } else {
         session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, complete);
     }
@@ -310,7 +322,7 @@ fn page_range(from: &str, to: &str, count: usize) -> Option<std::ops::RangeInclu
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
-        let (stamp, doc, selection) = preview.document.get()?;
+        let (stamp, doc, scope) = preview.document.get()?;
         if session.stamp() != Some(stamp) {
             return None;
         }
@@ -369,7 +381,21 @@ pub fn mount(session: Session) -> impl IntoView {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
-                    {selection.then_some("Print Selection")}
+                    {(scope == Scope::Selection).then_some("Print Selection")}
+                    {(scope != Scope::Selection).then(|| {
+                        let ignoring = scope == Scope::IgnoreArea;
+                        view! {
+                            <button data-dnacalc="print-ignore-area" aria-pressed=ignoring.to_string()
+                                on:click=move |_| {
+                                    let next = if ignoring { Scope::Sheet } else { Scope::IgnoreArea };
+                                    if let Err(reason) = open(session, next) {
+                                        session.refuse(Refusal::Invalid { reason });
+                                    }
+                                }>
+                                {if ignoring { "Use Print Area" } else { "Ignore Print Area" }}
+                            </button>
+                        }
+                    })}
                     <span>{format!("{} · {} pages · {:.0}%",doc.sheet,plan.pages.len(),plan.scale*100.)}</span>
                     <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
                         placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>

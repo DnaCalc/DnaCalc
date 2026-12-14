@@ -284,6 +284,10 @@ query!(
     /// The print plan with the grid's display values and settings at the same revision.
     PrintPreviewOf { sheet: Sheet } => crate::WorksheetPrint, |q: &PrintPreviewOf| WorkbookQuery::PrintPreview { sheet: q.sheet });
 query!(
+    /// Use the sheet's normal print extent without applying the saved Print_Area.
+    PrintIgnoringAreaOf { sheet: Sheet } => crate::WorksheetPrint,
+    |q: &PrintIgnoringAreaOf| WorkbookQuery::PrintIgnoringArea { sheet: q.sheet });
+query!(
     /// A preview for these cell areas, leaving the worksheet's saved print area unchanged.
     PrintSelectionOf { sheet: Sheet, areas: Vec<Area> } => crate::WorksheetPrint,
     |q: &PrintSelectionOf| WorkbookQuery::PrintSelection { sheet: q.sheet, areas: q.areas.clone() });

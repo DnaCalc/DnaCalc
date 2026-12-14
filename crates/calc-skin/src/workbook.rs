@@ -343,6 +343,9 @@ pub enum WorkbookQuery {
     PrintPreview {
         sheet: Sheet,
     },
+    PrintIgnoringArea {
+        sheet: Sheet,
+    },
     PrintSelection {
         sheet: Sheet,
         areas: Vec<Area>,

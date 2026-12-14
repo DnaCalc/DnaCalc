@@ -5777,8 +5777,24 @@ fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area()
         assert!(operator.ask(query::PrintSelectionOf { sheet, areas }.request(), BUDGET).is_err());
     }
     assert_eq!(stamp(), before);
-    assert_eq!(ask(&operator, request), saved);
+    assert_eq!(ask(&operator, request.clone()), saved);
     let whole = ask(&operator, query::PrintPreviewOf { sheet });
     assert_eq!(whole.plan.pages.len(), 1);
     assert_eq!(whole.plan.pages[0].body, Area(at(1, 1), at(2, 1)));
+
+    // Ignore Print Area substitutes the normal sheet extent, including cells
+    // outside both the selection and the stored area. Breaks and titles stay.
+    let ignore = query::PrintIgnoringAreaOf { sheet };
+    let full = ask(&operator, ignore.clone());
+    assert_eq!(full.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
+        Area(at(1, 1), at(4, 5)), Area(at(5, 1), at(9, 5)),
+    ]);
+    assert_eq!(full.plan.pages[1].regions[0].area, Area(at(1, 1), at(1, 5)));
+    for (key, value) in [(at(1, 1), "Outside"), (at(6, 3), "42"), (at(9, 5), "East")] {
+        assert!(full.cells.cells.iter().any(|c| c.at == key && c.text == value));
+    }
+    assert!(matches!(operator.ask(ignore.request(), tiny), Err(Refusal::OverBudget { .. })));
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, request), saved);
+    assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }), whole);
 }

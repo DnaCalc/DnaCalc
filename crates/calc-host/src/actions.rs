@@ -2576,32 +2576,39 @@ pub(crate) fn prepare_sort_rows_moving(
     }
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
     // Check both authored and live bounds: the two may differ after recalc.
-    // A blocked spill has no row-sized result we can move. It can stay put if
-    // the whole intended range, including any blockers, is inside fixed rows.
-    let contained = |extent: GridArea| data.contains(extent.first()) && data.contains(extent.last());
-    let fixed = |extent: GridArea| {
-        contained(extent)
-            && (extent.first().row()..=extent.last().row()).all(|row| fixed_rows.contains(&row))
-    };
-    if host.model().definitions().arrays_meeting(data).any(|array| {
-        host.engine.blocked_spill_area(array.anchor()).is_some_and(|extent| {
-            !fixed(extent) || host.blocked_spill_area(array.anchor()) != Some(extent)
-        })
-    }) {
-        return Err(unavailable("blocked array formulas outside wholly hidden or filtered rows"));
-    }
-    // A visible multirow owner need not be copied if the calculated order
-    // leaves every member in place. Never split visibility inside the owner.
+    // A visible owner that cannot be copied can still stay put if the
+    // calculated permutation fixes every row. Never split its visibility.
     let mut stationary = BTreeSet::new();
-    let arrays = host.model().definitions().arrays_meeting(data).map(|array| array.area());
-    let spills = host.engine.spills().map(|spill| spill.area());
-    for extent in arrays.chain(spills) {
-        if extent.row_count() > 1 && extent.intersection(data).is_some() && !fixed(extent) {
-            let rows = extent.first().row()..=extent.last().row();
-            if !contained(extent) || fixed_rows.range(rows.clone()).next().is_some() {
-                return Err(unavailable("partly selected or partly hidden array formulas"));
-            }
+    let mut require_stationary = |extent: GridArea| {
+        let rows = extent.first().row()..=extent.last().row();
+        if !data.contains(extent.first()) || !data.contains(extent.last()) {
+            return Err(unavailable("partly selected array formulas"));
+        }
+        let hidden = fixed_rows.range(rows.clone()).count();
+        if hidden == 0 {
             stationary.extend(rows);
+        } else if hidden != extent.row_count() as usize {
+            return Err(unavailable("partly hidden array formulas"));
+        }
+        Ok(())
+    };
+    for array in host.model().definitions().arrays_meeting(data) {
+        if array.area().row_count() > 1 {
+            require_stationary(array.area())?;
+        }
+        // Even a single-row blocked spill needs its entire intended range
+        // (including the blocker) to stay put. Reject stale engine bounds.
+        if let Some(extent) = host.engine.blocked_spill_area(array.anchor()) {
+            if host.blocked_spill_area(array.anchor()) != Some(extent) {
+                return Err(unavailable("blocked array formulas without current results"));
+            }
+            require_stationary(extent)?;
+        }
+    }
+    for spill in host.engine.spills() {
+        let extent = spill.area();
+        if extent.row_count() > 1 && extent.intersection(data).is_some() {
+            require_stationary(extent)?;
         }
     }
     if host
@@ -2810,7 +2817,7 @@ pub(crate) fn prepare_sort_rows_moving(
             continue;
         }
         if stationary.contains(&source_row) || stationary.contains(&target_row) {
-            return Err(unavailable("moving array formulas spanning rows"));
+            return Err(unavailable("moving multirow or blocked array formulas"));
         }
         // A stationary formula is never copied. Its qualified references stay
         // bound at their original address, including in an array or merge.

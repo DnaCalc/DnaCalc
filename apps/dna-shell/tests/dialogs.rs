@@ -1721,3 +1721,35 @@ fn classic_merge_reverse_drag_keeps_the_surviving_cell_active() {
     page.settle();
     check();
 }
+
+/// Native-only: uses Classic Find and Merge commands through the shell's packet carrier.
+#[test]
+fn classic_merge_find_selects_the_whole_merge_without_trapping_find_next() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "North");
+    enter(&page, 5, 1, "North");
+    let merged = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "c"]);
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+F", Focus::Stage));
+    dialog::poll(session);
+    set(&page, "find.what", Value::Text("North".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let check = || {
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![merged] });
+    };
+    check();
+    assert!(dialog::close(session));
+    assert!(page.press("Shift+F4", Focus::Stage));
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(5, 1)));
+    assert!(page.press("Shift+F4", Focus::Stage));
+    page.settle();
+    check();
+    key_tip(&page, &["h", "m", "c"]);
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(session.entry(), "North");
+}
