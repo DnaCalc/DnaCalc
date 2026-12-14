@@ -72,6 +72,7 @@ pub(crate) fn worksheet_objects(
     let drawings = host
         .shapes(id)
         .iter()
+        .filter(|shape| !printing || (shape.prints && !shape.hidden))
         .map(|shape| drawing(host, sheet, shape, meter))
         .collect::<Result<_, _>>()?;
 

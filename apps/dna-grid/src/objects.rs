@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{
-    Batch, Budget, Change, DrawingKind, ModelChange, ObjectCorner, ObjectFrame, RawValue, Selection, SourceRef,
+    Batch, Budget, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, RawValue, Selection, SourceRef,
     WorksheetObjects, query,
 };
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
@@ -128,32 +128,8 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
     Ok(())
 }
 
-pub(super) fn frame(rectangle: ObjectFrame, layout: &GridMetrics, column_scale: f64) -> (f64, f64, f64, f64) {
-    let corner = |corner: ObjectCorner| {
-        (
-            layout.col_start(corner.cell.3) * column_scale + corner.dx * layout.scale,
-            layout.row_start(corner.cell.2) + corner.dy * layout.scale,
-        )
-    };
-    match rectangle {
-        ObjectFrame::Cells { from, to } => {
-            let (x, y) = corner(from);
-            let (right, bottom) = corner(to);
-            (x, y, right - x, bottom - y)
-        }
-        ObjectFrame::Sized { from, width, height } => {
-            let (x, y) = corner(from);
-            (x, y, width * layout.scale, height * layout.scale)
-        }
-        ObjectFrame::Absolute { x, y, width, height } => {
-            let scale = layout.scale;
-            (x * scale, y * scale, width * scale, height * scale)
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
-struct PictureStyle {
+pub(super) struct PictureStyle {
     crop: [i64; 4],
     degrees: f64,
     flip_horizontal: bool,
@@ -236,6 +212,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
         if shape.hidden || shape.kind != DrawingKind::Picture {
             return None;
         }
+        let style = PictureStyle::of(&shape)?;
         let data = shape.picture?;
         let description = data.description.filter(|text| !text.is_empty())
             .unwrap_or_else(|| shape.name.clone());
@@ -246,12 +223,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             title: shape.name,
             visual: Visual::Image {
                 url: data.data_url?,
-                picture: Some(PictureStyle {
-                    crop: data.crop,
-                    degrees: shape.rotation as f64 / 60_000.0,
-                    flip_horizontal: shape.flip_horizontal,
-                    flip_vertical: shape.flip_vertical,
-                }),
+                picture: Some(style),
             },
         })
     })).chain(objects.controls.into_iter().filter_map(|control| {
@@ -270,49 +242,23 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     })).collect()
 }
 
-#[derive(Clone, Copy)]
-struct Rect {
-    x: f64,
-    y: f64,
-    width: f64,
-    height: f64,
-}
-
-impl Rect {
-    fn centered(self, width: f64, height: f64) -> Self {
-        Self {
-            x: self.x + (self.width - width) * 0.5,
-            y: self.y + (self.height - height) * 0.5,
-            width,
-            height,
-        }
-    }
-
-    fn unturned(self, degrees: f64) -> Self {
-        if (45.0..135.0).contains(&degrees.rem_euclid(180.0)) {
-            self.centered(self.height, self.width)
-        } else {
-            self
-        }
-    }
-
-    fn turned_extent(self, degrees: f64) -> Self {
-        let (sin, cos) = degrees.to_radians().sin_cos();
-        self.centered(
-            self.width * cos.abs() + self.height * sin.abs(),
-            self.width * sin.abs() + self.height * cos.abs(),
-        )
-    }
-}
-
 impl PictureStyle {
-    fn transform(self) -> String {
+    pub(super) fn of(shape: &DrawingObject) -> Option<Self> {
+        Some(Self {
+            crop: shape.picture.as_ref()?.crop,
+            degrees: shape.rotation as f64 / 60_000.0,
+            flip_horizontal: shape.flip_horizontal,
+            flip_vertical: shape.flip_vertical,
+        })
+    }
+
+    pub(super) fn transform(self) -> String {
         let horizontal = if self.flip_horizontal { -1 } else { 1 };
         let vertical = if self.flip_vertical { -1 } else { 1 };
         format!("rotate({}deg) scale({horizontal},{vertical})", self.degrees)
     }
 
-    fn crop_box(self) -> [String; 4] {
+    pub(super) fn crop_box(self) -> [String; 4] {
         let [left, top, right, bottom] = self.crop.map(|unit| unit as f64 / 100_000.0);
         let width = (1.0 - left - right).max(0.001);
         let height = (1.0 - top - bottom).max(0.001);
@@ -380,11 +326,11 @@ pub(super) fn layer(
         |index| layout.col_start(index) * column_scale);
     let rows = pane_axes(first.2, last.2, frozen_rows, layout.header_h, |index| layout.row_start(index));
     let objects: Vec<_> = paintable(objects, Sheet(first.0, first.1)).into_iter().filter_map(|object| {
-        let (x, y, width, height) = frame(object.bounds, layout, column_scale);
+        let anchor = object.bounds.rect(layout, column_scale);
+        let calc_skin::ObjectRect { x, y, width, height } = anchor;
         if ![x, y, width, height].iter().all(|value| value.is_finite()) || width <= 0.0 || height <= 0.0 {
             return None;
         }
-        let anchor = Rect { x, y, width, height };
         let degrees = object.visual.picture().map_or(0.0, |picture| picture.degrees);
         let placed = anchor.unturned(degrees);
         Some((object, placed, placed.turned_extent(degrees)))

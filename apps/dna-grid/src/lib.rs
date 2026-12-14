@@ -6,7 +6,7 @@
 //! its motion and its edit keys are commands ([`commands`]) the keymap resolves.
 
 use calc_skin::grid::{Area, Direction, Key, Sheet};
-use calc_skin::metrics::{self, GridMetrics, SheetBands};
+use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, CellWindow, Change, FillDirection,
     FreezeBand, Interest,
@@ -128,25 +128,6 @@ pub fn page_of(at: Key) -> Area {
             (column + PAGE_COLUMNS - 1).min(LAST_COLUMN),
         ),
     )
-}
-
-fn worksheet_metrics(geometry: &WorksheetGeometry) -> GridMetrics {
-    // The outline gutters, as DNA Calc's geometry counts them: one per level of the deepest
-    // group, none while the outline symbols are hidden (dc-1mume).
-    let symbols = geometry.show_outline_symbols != Some(false);
-    let levels = |groups: &[calc_skin::OutlineBand]| {
-        if symbols { groups.iter().map(|group| group.level).max().unwrap_or(0) } else { 0 }
-    };
-    metrics::sheet_metrics(Some(SheetBands {
-        rows: &geometry.rows,
-        columns: &geometry.columns,
-        default_row_height: Some(geometry.default_row_height),
-        default_column_width: Some(geometry.default_column_width),
-        default_digit_px: Some(geometry.default_digit_px),
-        row_outline_levels: levels(&geometry.row_groups),
-        column_outline_levels: levels(&geometry.column_groups),
-        ..Default::default()
-    }))
 }
 
 fn worksheet_display_zoom(zoom: u16) -> f64 {

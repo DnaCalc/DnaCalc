@@ -1662,11 +1662,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let id = checked_sheet(host, *sheet)?;
             host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
             let objects = crate::objects::worksheet_objects(host, *sheet, true, &mut meter)?;
-            if !objects.charts.is_empty() && host.display_objects() != calc_host::DisplayObjects::All {
-                return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder chart display"));
+            if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
+                return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
             }
             if objects.unread_charts + objects.unread_drawings > 0
-                || !objects.drawings.is_empty() || !objects.controls.is_empty() || !objects.sparklines.is_empty()
+                || !objects.controls.is_empty() || !objects.sparklines.is_empty()
             {
                 return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
             }
@@ -1675,8 +1675,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            let charts = objects.charts.into_iter().map(|chart| (chart.frame, chart.image)).collect();
-            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, charts, budget)?)?
+            query::PrintPreviewOf::encode(&print_preview(state, host, id, selected, objects, budget)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -1746,7 +1745,7 @@ fn print_preview(
     host: &HostState,
     id: calc_host::value::SheetId,
     scope: PrintScope<'_>,
-    charts: Vec<(ObjectFrame, ChartImage)>,
+    objects: WorksheetObjects,
     budget: Budget,
 ) -> Result<WorksheetPrint, Refusal> {
     if state.session().has_pending_calculation() {
@@ -1759,6 +1758,28 @@ fn print_preview(
         return Err(unavailable("dc-971p.57", "Draft or comment printing"));
     }
     let plan = print_plan(host, id, scope)?;
+    let geometry = geometry_with_plan(host, id, Some(&plan));
+    let layout = worksheet_metrics(&geometry);
+    let mut pictures = Vec::new();
+    for drawing in objects.drawings {
+        let unsupported = || unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name));
+        if drawing.kind != DrawingKind::Picture {
+            return Err(unsupported());
+        }
+        let degrees = drawing.rotation as f64 / 60_000.;
+        let bounds = drawing.frame.ok_or_else(unsupported)?.rect(&layout, 1.)
+            .unturned(degrees).turned_extent(degrees);
+        // A metafile outside the requested regions need not block Print Selection.
+        if !plan.pages.iter().flat_map(|page| &page.regions).any(|region| bounds.intersects(&layout, region)) {
+            continue;
+        }
+        if drawing.geometry.as_deref() != Some("rect")
+            || drawing.picture.as_ref().and_then(|picture| picture.data_url.as_ref()).is_none()
+        {
+            return Err(unsupported());
+        }
+        pictures.push(drawing);
+    }
     let areas = plan.pages.iter().flat_map(|page| &page.regions)
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
     let page = project_areas(host, &areas, budget)?;
@@ -1779,8 +1800,9 @@ fn print_preview(
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     Ok(WorksheetPrint {
-        charts,
-        geometry: geometry_with_plan(host, id, Some(&plan)),
+        charts: objects.charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
+        pictures,
+        geometry,
         plan,
         settings,
         cells: display_window(state, host, areas, &page, budget),

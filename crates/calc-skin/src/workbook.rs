@@ -359,6 +359,9 @@ pub struct WorksheetPrint {
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
+    /// Printable raster pictures intersecting the page bodies or repeated titles.
+    #[serde(default)]
+    pub pictures: Vec<crate::DrawingObject>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
@@ -1536,4 +1539,25 @@ pub trait WorkbookPort {
     fn commit(&self, batch: Batch) -> Result<Stamp, Refusal>;
     fn run(&self, operation: Operation) -> Result<Stamp, Refusal>;
     fn next_frame(&self) -> Result<Option<Frame>, Refusal>;
+}
+
+/// The grid and print regions use the same worksheet coordinates at 100% zoom.
+pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMetrics {
+    use crate::metrics::{self, SheetBands};
+    // The outline gutters, as DNA Calc's geometry counts them: one per level of the deepest
+    // group, none while the outline symbols are hidden (dc-1mume).
+    let symbols = geometry.show_outline_symbols != Some(false);
+    let levels = |groups: &[crate::OutlineBand]| {
+        if symbols { groups.iter().map(|group| group.level).max().unwrap_or(0) } else { 0 }
+    };
+    metrics::sheet_metrics(Some(SheetBands {
+        rows: &geometry.rows,
+        columns: &geometry.columns,
+        default_row_height: Some(geometry.default_row_height),
+        default_column_width: Some(geometry.default_column_width),
+        default_digit_px: Some(geometry.default_digit_px),
+        row_outline_levels: levels(&geometry.row_groups),
+        column_outline_levels: levels(&geometry.column_groups),
+        ..Default::default()
+    }))
 }

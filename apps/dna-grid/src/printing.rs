@@ -192,30 +192,50 @@ fn region(
     let layout = worksheet_metrics(&doc.geometry);
     let first = region.area.0;
     let last = region.area.1;
-    // The grid and printer share the same chart image and sheet coordinates.
-    // Clip the frame to the source cells of each region, before page scaling.
-    let charts = (!doc.charts.is_empty()).then(|| {
-        let images = doc.charts.iter().filter_map(|(frame, image)| {
-            let (x, y, width, height) = super::objects::frame(*frame, &layout, 1.);
-            let left = x - layout.col_start(first.3);
-            let top = y - layout.row_start(first.2);
-            if width <= 0. || height <= 0. || left >= region.width || top >= region.height
-                || left + width <= 0. || top + height <= 0.
-            {
+    // Use worksheet coordinates for each fragment before page scaling.
+    let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty()).then(|| {
+        let left = |x| px(x - layout.col_start(first.3));
+        let top = |y| px(y - layout.row_start(first.2));
+        let charts = doc.charts.iter().filter_map(|(frame, image)| {
+            let rect = frame.rect(&layout, 1.);
+            if !rect.intersects(&layout, region) {
                 return None;
             }
             pending.update(|count| *count += 1);
             Some(view! {
                 <img data-print-chart=image.label.clone() alt=image.label.clone()
-                    style:position="absolute" style:left=px(left) style:top=px(top)
-                    style:width=px(width) style:height=px(height)
+                    style:position="absolute" style:left=left(rect.x) style:top=top(rect.y)
+                    style:width=px(rect.width) style:height=px(rect.height)
                     on:load=move |_| { pending.try_update(|count| *count -= 1); }
                     on:error=move |_| { failed.try_set(true); }
                     src=image.data_url.clone() />
             })
         }).collect_view();
+        let pictures = doc.pictures.iter().filter_map(|drawing| {
+            let style = super::objects::PictureStyle::of(drawing)?;
+            let degrees = drawing.rotation as f64 / 60_000.;
+            let rect = drawing.frame?.rect(&layout, 1.).unturned(degrees);
+            if !rect.turned_extent(degrees).intersects(&layout, region) {
+                return None;
+            }
+            let image = drawing.picture.as_ref()?;
+            let src = image.data_url.clone()?;
+            let [x, y, width, height] = style.crop_box();
+            pending.update(|count| *count += 1);
+            Some(view! {
+                <div data-print-picture=drawing.name.clone() style:position="absolute" style:overflow="hidden"
+                    style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
+                    style:transform=style.transform()>
+                    <img alt=image.description.clone().unwrap_or_else(|| drawing.name.clone())
+                        style:position="absolute" style:left=x style:top=y style:width=width style:height=height
+                        on:load=move |_| { pending.try_update(|count| *count -= 1); }
+                        on:error=move |_| { failed.try_set(true); }
+                        src=src />
+                </div>
+            })
+        }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
-            style:width=px(region.width) style:height=px(region.height)>{images}</div> }
+            style:width=px(region.width) style:height=px(region.height)>{charts}{pictures}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)
@@ -297,7 +317,7 @@ fn region(
         <table class:dna-sheet-gridlines-hidden=!grid style:width=px(region.width)>
             <colgroup>{widths}</colgroup><tbody>{rows}</tbody>
         </table>
-        {charts}
+        {drawings}
     </div> }
 }
 
@@ -435,9 +455,9 @@ pub fn mount(session: Session) -> impl IntoView {
                     <span role="status">{move || pages.get().is_none()
                         .then(|| format!("Choose pages from 1 to {count} in ascending order."))}</span>
                     <span role="status">{move || if failed.get() {
-                        Some("A chart could not be loaded. Close the preview and try again.")
+                        Some("An image could not be loaded. Close the preview and try again.")
                     } else {
-                        (pending.get() > 0).then_some("Loading charts…")
+                        (pending.get() > 0).then_some("Loading images…")
                     }}</span>
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}

@@ -5730,6 +5730,39 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_selection_includes_cropped_pictures_and_refuses_unrenderable_media_in_scope() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = |area| query::PrintSelectionOf { sheet, areas: vec![area] };
+    let before = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let selected = Area(at(16, 6), at(31, 9));
+    let preview = ask(&operator, request(selected));
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.pages[0].body, selected);
+    let objects = read_objects(&operator, sheet);
+    let picture = |name| objects.drawings.iter().find(|drawing| drawing.name == name).unwrap().clone();
+    // Rotating the picture at J24 brings its left corner across the I/J boundary.
+    assert_eq!(preview.pictures, [picture("Pic PNG"), picture("Pic PNG crop"), picture("Pic PNG rot 30 outlined")]);
+    let clipped = ask(&operator, request(Area(at(16, 6), at(31, 8))));
+    assert_eq!(clipped.pictures, [picture("Pic PNG"), picture("Pic PNG crop")]);
+    let rotated = ask(&operator, request(Area(at(34, 15), at(43, 16))));
+    assert_eq!(rotated.pictures, [picture("Pic PNG rot 90 crop")]);
+    let plain = ask(&operator, request(Area(at(1, 1), at(15, 9))));
+    assert!(plain.pictures.is_empty());
+    let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) });
+    assert!(plan.pages.iter().any(|page| page.body.1.2 >= 43));
+    assert!(plan.pages.iter().any(|page| page.body.1.3 >= 21));
+    // The full drawing includes bare metafiles Classic cannot render.
+    for query in [query::PrintPreviewOf { sheet }.request(), request(Area(at(26, 18), at(31, 21))).request()] {
+        assert!(matches!(operator.ask(query, BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    }
+    assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before.model);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
     use calc_host::{Points, SkinIntent, WorkbookCommand as W};
     let (host, sheet) = workbook();

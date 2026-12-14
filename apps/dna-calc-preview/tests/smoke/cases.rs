@@ -12110,6 +12110,80 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic right-click selects the entire merged cell for the next command",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-center']"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.format-cells']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Value("formula-bar", "=6*7")),
+            Action::Click("[data-command='classic.merge-center']"),
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::Drag("[data-cell=A1]", "[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.format-cells']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A1"),
+            Check::Attr("[data-cell=A1]", "aria-selected", "true"),
+            Check::Attr("[data-cell=B2]", "aria-selected", "true"),
+            Check::Text("[data-cell=B2]", "42"),
+        ],
+    },
+    Case {
+        name: "Classic prints selected raster pictures with the worksheet crop",
+        actions: &[
+            Action::Window(1280, 1000),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "pictures-paint.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Into("name-box", "F16:I31"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "F16")),
+            Action::Click("[data-command='classic.print-selection']"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+            Action::Wait(Check::Count("[data-print-picture]", 3)),
+            Action::Wait(Check::Js("the rotated picture crosses into column I", r#"
+                (() => {
+                    const frame = document.querySelector("[data-print-picture='Pic PNG rot 30 outlined']");
+                    const edge = frame?.parentElement.getBoundingClientRect().right;
+                    const rect = frame?.getBoundingClientRect();
+                    return rect?.left < edge && rect.right > edge && getComputedStyle(frame.parentElement).overflow === "hidden";
+                })()"#)),
+            Action::Wait(Check::Js("print uses the loaded grid picture, cropped to the frame", r#"
+                (() => {
+                    const frame = document.querySelector("[data-print-picture='Pic PNG crop']");
+                    const grid = document.querySelector("[data-worksheet-picture='Pic PNG crop'] img");
+                    const img = frame?.querySelector("img");
+                    return img?.naturalWidth > 0 && img.src === grid?.src && img.offsetWidth === frame.clientWidth*2
+                        && img.offsetHeight === frame.clientHeight*2 && getComputedStyle(frame).overflow === "hidden"
+                        && !document.querySelector("[data-dnacalc=classic-print]").disabled;
+                })()"#)),
+            Action::CapturePrintPdf("classic-print-pictures.b64"),
+        ],
+        checks: &[
+            Check::Rendered("[data-print-picture='Pic PNG'] img", true),
+            Check::Absent("[data-print-picture='Pic JPEG']"),
+            Check::Js("picture preview leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -15114,6 +15188,8 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_PICTURES: 1,
+    MERGE_MENU: 1,
     PRINT_CHARTS: 1,
     SORT_PERCENT: 1,
     MERGE_SPECIAL: 1,
@@ -17486,6 +17562,20 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-charts",
         start: PRINT_CHARTS,
+        end: MERGE_MENU,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-menu",
+        start: MERGE_MENU,
+        end: PRINT_PICTURES,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-pictures",
+        start: PRINT_PICTURES,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

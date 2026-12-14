@@ -73,17 +73,22 @@ pub fn print_areas(
         return crate::print_references(host, sheet, print_area);
     }
     let (mut bottom, mut right) = extent;
-    // Include visible chart frames even when the data ends earlier. Read
-    // anchors only, so break queries need neither a render nor a calculation.
-    let mut charts = host.model().definitions().charts(sheet).iter().filter(|c| !c.hidden).peekable();
-    if charts.peek().is_some() {
+    // Chart and picture anchors can extend beyond the last populated cell.
+    // Read only the frames so break queries need no rendering or calculation.
+    let charts = host.model().definitions().charts(sheet).iter()
+        .filter(|c| !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
+    let pictures = host.shapes(sheet).iter()
+        .filter(|s| s.kind == crate::ShapeKind::Picture && s.prints && !s.hidden)
+        .map(|s| (&s.anchor, s.edit_as.as_deref()));
+    let mut frames = charts.chain(pictures).peekable();
+    if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
         let corner = |point: crate::ChartCorner| (
             metrics.col_start(point.cell.column()) + point.dx,
             metrics.row_start(point.cell.row()) + point.dy,
         );
-        for chart in charts {
-            let Some(place) = host.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref()) else {
+        for (anchor, edit_as) in frames {
+            let Some(place) = host.frame_place(sheet, anchor, edit_as) else {
                 continue;
             };
             let (x, y) = match place {

@@ -2780,10 +2780,28 @@ pub(crate) fn prepare_sort_rows_moving(
                 _ => None,
             }
         }).collect();
-        if !hidden_labels.is_empty() && hidden_labels.len() * 2 + length <= 8192 {
-            let positions = hidden_labels.into_iter().map(|n| n.to_string()).collect::<Vec<_>>().join(";");
-            let key = format!(",IFERROR({xmatch}({sequence}({count}),{{{positions}}},0,2),0),1");
-            if length + key.len() <= 8192 {
+        let remaining = 8192 - length;
+        let positions = |rows: &BTreeSet<u32>| rows.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+        let key = if !hidden_labels.is_empty() && hidden_labels.len() * 2 <= remaining {
+            let list = positions(&hidden_labels);
+            format!(",IFERROR({xmatch}({sequence}({count}),{{{list}}},0,2),0),1")
+        } else {
+            String::new()
+        };
+        if !key.is_empty() && key.len() <= remaining {
+            formula.insert_str(first_key, &key);
+        } else if !hidden_labels.is_empty() && (count as usize - hidden_labels.len()) * 2 <= remaining {
+            // A long hidden spill may exceed the formula limit. List the
+            // complement instead, assigning zero to every listed position
+            // and its own ordinal to each excluded row.
+            let others = (1..=count).filter(|n| !hidden_labels.contains(n)).collect();
+            let key = if hidden_labels.len() == count as usize {
+                format!(",{sequence}({count}),1")
+            } else {
+                let list = positions(&others);
+                format!(",IF(ISNUMBER({xmatch}({sequence}({count}),{{{list}}},0,2)),0,{sequence}({count})),1")
+            };
+            if key.len() <= remaining {
                 formula.insert_str(first_key, &key);
             }
         }

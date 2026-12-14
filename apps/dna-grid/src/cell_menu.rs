@@ -106,7 +106,10 @@ pub(super) fn on_context(session: Session, event: &MouseEvent) {
         return;
     };
     if !super::contains_cell(&super::selected_areas(session), at) {
-        session.select_cell(at);
+        let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() else {
+            return;
+        };
+        super::select_cell_or_merge(session, at, &geometry.body.merges);
     }
     if open(session, event.client_x(), event.client_y()).is_ok() {
         event.prevent_default();
