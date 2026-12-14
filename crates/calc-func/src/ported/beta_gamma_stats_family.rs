@@ -346,8 +346,16 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         if !correction.is_finite() || correction.abs() <= tolerance {
             return Ok(Some(best_x));
         }
-        if last_correction != 0.0 && correction * last_correction <= 0.0 {
+        // Test the residual against the previous Newton correction before dividing
+        // this residual by the density. Their stored product can flush to zero even
+        // when successive corrections have the same sign. This also tightens the
+        // step limit on a flat CDF (dc-n4jwx, Excel 16.0.20625.20206).
+        if last_correction != 0.0 && flush_subnormal(excel_x87_mul(df, last_correction)) <= 0.0 {
             step_limit = last_adjustment.abs().max(1e-300);
+            // AS 109 tests both the full correction and the bound on the next step.
+            if step_limit <= tolerance {
+                return Ok(Some(best_x));
+            }
         }
         last_correction = correction;
         let mut factor = 1.0;
@@ -2527,7 +2535,12 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn beta_inverse_iteration_limit_and_stalled_step_match_excel() {
         // Excel 16.0.20625 through Touchstone (dc-j9k.676, dc-j9k.678): None is #NUM!.
-        let rows: [(f64, f64, f64, Option<u64>); 13] = [
+        let rows: [(f64, f64, f64, Option<u64>); 16] = [
+            // dc-n4jwx. The sign product rounds to zero or flushes as a subnormal.
+            (3.7e-255, 2.25, 1.35, Some(0x28706d5cc886aadd)),
+            (7.249828853847344e-229, 4.468952406976675, 49.74621756609805, Some(0x350fd1f6cf6176e5)),
+            // A damped step brings the bound below the stopping threshold.
+            (8.49543197218081e-229, 1.7051659437529711, 42.44165373708477, Some(0x23d8d7a048e2c9f0)),
             (1e-228, 30.9, 1e-10, Some(0x3e7a6d3a25bbfa11)),
             (1e-229, 30.9, 1e-10, None),
             (1e-250, 5.0, 1e-10, Some(0x360021bec6dfb1e6)),

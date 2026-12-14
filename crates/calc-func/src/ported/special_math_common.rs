@@ -1989,9 +1989,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                         a0,
                         b0,
                         x0,
-                        y0,
-                        n,
-                        excel_ln_beta(b0, a0),
+                        w,
                         excel_ln_beta(a0, b0),
                     );
                 } else {
@@ -4233,10 +4231,14 @@ mod tests {
             ("BETADIST", &[N(0x3fe2ca1fddacb11e), N(0x4094c32e14661e63), N(0x3ff56b02943a5351)], 0x0057533d50aee442),
             ("BETADIST", &[N(0x3fe2a3892b80acd6), N(0x4094a1db10a256ce), N(0x3ffea57e05823df6)], 0x001ab5f4dc4e8ba1),
             ("BETADIST", &[N(0x3fe10fe27e53a7d7), N(0x4091a38b5ea5533b), N(0x3ffd8dcbaa1a65cf)], 0x00670cdf480e655a),
-            // Rows next to the bup exponent's rounding midpoint (seed 1212705), which the exactly rounded
-            // sum of the stored terms misses: the sum is extended, `ln(sum)` unstored.
+            // Rows next to the bup exponent's rounding midpoint (seed 1212705).
             ("BETADIST", &[N(0x3fe63c2d7a65936b), N(0x409e619e6d4b82fb), N(0x400b88ed40aa0c47)], 0x0168227315f8ab17),
             ("BETADIST", &[N(0x3fde0ff838dd54ae), N(0x408d2f85ccb65d6e), N(0x4001b3d8d4a637a2)], 0x00f86eb3b139f48c),
+            // Excel 16.0.20625.20206, dc-a5vur. LN of the stored bup differs from a sum of logs
+            // for both the single-term recurrence and longer sums.
+            ("BETADIST", &[N(0x3fe61190734dcc54), N(0x409d933b64c2d2d3), N(0x3ff4f14d9e5bd30f)], 0x00b3d9e944c66c31),
+            ("BETADIST", &[N(0x3fe114db58426e82), N(0x4091b120da0433ff), N(0x4006d6f721659020)], 0x00d71a1616ca695a),
+            ("BETADIST", &[N(0x3fc2025320cd64ba), N(0x4076b0191f0c78ce), N(0x401701c5febfc45f)], 0x01d09416102f4bee),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);

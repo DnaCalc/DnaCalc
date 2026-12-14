@@ -352,6 +352,15 @@ pub fn coupdays_kernel(
                 coupon_date_before_maturity(next, 1, false).ok_or(WorksheetErrorCode::Num)?;
             let start =
                 coupon_date_before_maturity(next, 1, true).ok_or(WorksheetErrorCode::Num)?;
+            // At the 1900 calendar origin, a settlement on a coupon at serial zero
+            // measures the period ending there (dc-j9k.750, dc-e5xly). Step from the
+            // same month-end anchor to keep 31 Dec 1899 distinct from day 0 of January.
+            // Ordinary coupon dates still measure the period starting at settlement.
+            if ctx.settlement == 0 && start == 0 {
+                let prior =
+                    coupon_date_before_maturity(next, 2, true).ok_or(WorksheetErrorCode::Num)?;
+                return Ok(calendar_period_days(prior, start));
+            }
             // The period holds the settlement when its month-end start does: a settlement on
             // the 30th before a 31st start belongs to the period before (Excel 16.0.20625,
             // dc-e5xly: COUPDAYS(1432147, 1480724, 4, 1) is 92, Oct 31 5820 to Jan 31 5821).
@@ -607,6 +616,27 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn coupdays_settlement_before_a_month_end_start_is_in_the_period_before() {
         assert_eq!(coupdays_kernel(1432147.0, 1480724.0, 4.0, Some(1.0)), Ok(92.0));
+    }
+
+    /// Touchstone, Excel 16.0.20625.20206. Quarterly steps from June clamp to
+    /// March 30, while a March 31 maturity preserves the December month end.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupdays_actual_period_at_the_1900_origin() {
+        for (settlement, maturity, frequency, days) in [
+            (0.0, 91.0, 4.0, 92.0),
+            (0.0, 182.0, 4.0, 90.0),
+            (0.0, 182.0, 2.0, 184.0),
+            (0.0, 35976.0, 2.0, 184.0),
+            (0.0, 2958465.0, 2.0, 184.0),
+            (1.0, 35976.0, 2.0, 181.0),
+        ] {
+            assert_eq!(
+                coupdays_kernel(settlement, maturity, frequency, Some(1.0)),
+                Ok(days),
+                "COUPDAYS({settlement}, {maturity}, {frequency}, 1)"
+            );
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
