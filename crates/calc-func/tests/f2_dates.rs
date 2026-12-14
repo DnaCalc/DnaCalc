@@ -1515,6 +1515,37 @@ fn spaced_date_fields_in_number_arguments() {
     error(c(&env, "VALUE", vec![t(" :12:34")]), Value);
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the time
+/// after a month name and a day or year in an arithmetic argument.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_month_before_number() {
+    let env = host();
+    for (input, bits) in [
+        (" Jan 16:", 0x40e6_46aa_aaaa_aaab),
+        (" SEPT 1900:", 0x4065_7555_5555_5556),
+        (" May 4 pm-14", 0x41a5_56bd_d79a_4fa5),
+        (" May 4 pm/14", 0x41a5_56bd_d79a_4fa5),
+        (" May 4 pm:14", 0x41a5_56bd_d75f_0d46),
+        (" 3 Jan pm:14 11", 0x41a5_56bc_e59a_6055),
+        (" 3 Jan pm:14.4", 0x41a5_56bc_e59a_55b6),
+        (" Jan 16:12:34", 0x40e6_7acd_0d46_29b8),
+        (" Jan 16 PM", 0x41a5_56bc_f1b1_c71c),
+        (" Jan 16 AM 1", 0x41a5_56bc_ff80_5b06),
+        (" May 4:01:02.30", 0x40e6_8841_638e_38e4),
+        (" Feb 29:00", 0x40e7_04e1_c71c_71c7),
+        (" Jan 0:00", 0x40e1_d4e1_c71c_71c7),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" Jan 16", " Jan 16 12:34", " Jan-16:12", " Jan16 PM", " May 4:24:60", " May 4 pm:60"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    let no_clock = CalcEnvironment { now: None, ..env };
+    refused(c(&no_clock, "ABS", vec![t(" Jan 16:12:34")]));
+    exact(c(&no_clock, "ABS", vec![t(" Jan 2001:00")]), f64::from_bits(0x40e2_02a1_c71c_71c7));
+}
+
 /// Excel 20625 (dc-3k5n). After the leading blank and named date
 /// the first colon field is a year, followed by hours and minutes.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
