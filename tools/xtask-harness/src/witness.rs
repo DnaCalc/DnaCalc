@@ -119,7 +119,7 @@ const MINVERSE_REPLAY: &str = "migration/evidence/dc-1943-minverse-replay.json.g
 const UNIQUE_RECAPTURE: &str = "migration/evidence/dc-ymjf-2-10-unique-recapture.json.gz";
 const UNIQUE_SCALAR_CAPTURE: &str = "readings/excel-20527/bank2-answers-unique-spill.json";
 const WRAPCOLS_RECAPTURE: &str = "migration/evidence/dc-iuwct-43-wrapcols-recapture.json";
-const WRAPCOLS_SPILLS: &str = "migration/evidence/dc-mlhgn-wrapcols-spills.json";
+const STUDY_SPILLS: &str = "migration/evidence/dc-mlhgn-spills.json";
 const WRAPCOLS_UNREAD_SOURCE: &str = "readings/excel-20527/admit3-answers-wrapcols-range-mixed.json";
 const BINOM_REPLAY: &str = "migration/evidence/dc-1943-binom-replay.json.gz";
 const LEDGER: &str = "function-lane/ledgers/EXCEL_PARITY_LEDGER.csv";
@@ -2200,7 +2200,7 @@ fn decode_study_bank(bytes: &[u8], name: &str) -> Result<StudyBank, String> {
     Ok(doc)
 }
 
-/// The sweep asked for scalar anchors of these spills. Match the recapture
+/// The sweep and fuzz runs recorded scalar anchors of these spills. Match the recapture
 /// by source and locator and require the echoed arguments and both readings
 /// of the anchor to agree before judging the whole array (dc-mlhgn).
 fn verify_study_spill(original: &StudyReading, spill: &StudyReading) -> Result<(), String> {
@@ -2225,11 +2225,19 @@ fn verify_study_spill(original: &StudyReading, spill: &StudyReading) -> Result<(
     Ok(())
 }
 
-fn wrapcols_spills() -> Result<StudyBank, String> {
-    decode_study_bank(
-        include_bytes!("../../../migration/evidence/dc-mlhgn-wrapcols-spills.json"),
-        WRAPCOLS_SPILLS,
-    )
+fn study_spills(lane: &str, only: Option<&str>) -> Result<StudyBank, String> {
+    let mut set = decode_study_bank(
+        include_bytes!("../../../migration/evidence/dc-mlhgn-spills.json"),
+        STUDY_SPILLS,
+    )?;
+    // The source is qualified by lane. Locators can repeat across
+    // different source files even within a single fuzz run.
+    let prefix = format!("{lane}/");
+    set.rows.retain(|row| {
+        only.is_none_or(|f| f == row.function)
+            && row.provenance.get("original_source").and_then(Value::as_str).is_some_and(|s| s.starts_with(&prefix))
+    });
+    Ok(set)
 }
 
 fn load_discrepancies(
@@ -2247,8 +2255,9 @@ fn load_discrepancies(
     let (mut retained, mut other_cpu) = (0, 0);
     for bank in study_banks(checkout, DISCREPANCIES, DISCREPANCIES_DIR)? {
         let (rel, doc) = bank?;
-        let mut spills = if doc.lane == "sweep" && !intel && only.is_none_or(|f| f == "WRAPCOLS") {
-            Some(wrapcols_spills()?)
+        let mut spills = if !intel && matches!(doc.lane.as_str(), "sweep" | "fz1") {
+            let set = study_spills(&doc.lane, only)?;
+            (!set.rows.is_empty()).then_some(set)
         } else {
             None
         };
@@ -2263,12 +2272,14 @@ fn load_discrepancies(
             }
             let id = format!("{} {}", row.source, row.locator);
             let (row, invocation, checkout, path) = if let Some(set) = &mut spills
-                && let Some(i) = set.rows.iter().position(|s| s.locator == row.locator)
+                && let Some(i) = set.rows.iter().position(|s| {
+                    s.locator == row.locator && s.provenance["original_source"] == row.source
+                })
             {
                 let spill = set.rows.swap_remove(i);
                 verify_study_spill(&row, &spill)?;
                 let invocation = spill.decode_invocation(&set.lane)?;
-                (spill, invocation, "DnaCalc", WRAPCOLS_SPILLS)
+                (spill, invocation, "DnaCalc", STUDY_SPILLS)
             } else {
                 let invocation = row.decode_invocation(&doc.lane)?;
                 (row, invocation, CHECKOUT, rel.as_str())
@@ -2317,10 +2328,10 @@ fn load_discrepancies(
         banks.files_read += usize::from(!sources.is_empty());
         if let Some(set) = spills {
             if !set.rows.is_empty() {
-                return Err(format!("{rel}: missing original spill readings for {WRAPCOLS_SPILLS}"));
+                return Err(format!("{rel}: missing original spill readings for {STUDY_SPILLS}"));
             }
             banks.files_read += 1;
-            banks.import_notes.push(format!("verified full WRAPCOLS spills from {WRAPCOLS_SPILLS}"));
+            banks.import_notes.push(format!("verified full {} spills from {STUDY_SPILLS}", doc.lane));
         }
     }
     banks.import_notes.push(format!(
@@ -5828,7 +5839,7 @@ mod tests {
 
     #[test]
     fn wrapcols_sweep_requires_the_original_anchor_and_every_spill_cell() {
-        let set = wrapcols_spills().unwrap();
+        let set = study_spills("sweep", Some("WRAPCOLS")).unwrap();
         assert_eq!(set.rows.len(), 3);
         for spill in set.rows {
             let mut original = spill.clone();
@@ -5851,6 +5862,34 @@ mod tests {
             original.expected_bits = "0xc08bb8daceb0c3c3".into();
             original.args[0][1][0] = "0x406e46bfb0fa9d99".into();
             assert!(verify_study_spill(&original, &spill).is_err());
+        }
+    }
+
+    #[test]
+    fn index_scalar_anchors_require_the_entire_excel_column() {
+        for (lane, count) in [("fz1", 5), ("sweep", 1)] {
+            let set = study_spills(lane, Some("INDEX")).unwrap();
+            assert_eq!(set.rows.len(), count);
+            for spill in set.rows {
+                let mut original = spill.clone();
+                original.source = spill.provenance["original_source"].as_str().unwrap().into();
+                original.expected_bits = spill.args[0][0][0].as_str().unwrap().into();
+                verify_study_spill(&original, &spill).unwrap();
+                let context = spill.decode_invocation(&set.lane).unwrap();
+                let actual = calculate_with_context("INDEX", &spill.args, None, context.as_ref(), true);
+                assert_eq!(actual, spill.expected_bits);
+                let result = decode_result(&actual).unwrap();
+                let column = result.as_array().unwrap();
+                let inputs = spill.args[0].as_array().unwrap();
+                assert_eq!((column.shape().rows, column.shape().cols), (inputs.len(), 1));
+                for (i, input) in inputs.iter().enumerate() {
+                    assert_eq!(encode_result(column.get(i, 0).unwrap()).unwrap(), input[0]);
+                }
+
+                // Blocked spills have no scalar observation of the first cell.
+                original.expected_bits = "error:Spill".into();
+                assert!(verify_study_spill(&original, &spill).is_err());
+            }
         }
     }
 

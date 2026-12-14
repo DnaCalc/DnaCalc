@@ -1,0 +1,385 @@
+{
+  "format": "dnacalc-study-bank/1",
+  "lane": "fb1",
+  "bead": "dc-mlhgn",
+  "method": "Touchstone WRAPCOLS and INDEX with shape=array and echoed inputs. Each scalar anchor was separately checked with one call per request. Arguments below are the echoed Value2 bits.",
+  "rows": [
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00001",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0000.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062000000000000"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:16.727926+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    },
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00002",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0001.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062000000000004"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:16.968475+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    },
+    {
+      "function": "WRAPCOLS",
+      "source": "fb1/wrap2.reply",
+      "locator": "sweep-WRAPCOLS-00003",
+      "original_source": "sweep/bank-rows/WRAPCOLS-14889038551757258152-00000001-0001.json",
+      "args": [
+        [
+          [
+            "0xc08bb8daceb0c3c3"
+          ],
+          [
+            "0x406e46bfb0fa9d98"
+          ]
+        ],
+        "0x4062049ba5e353f7"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":2,\"columns\":1,\"cells\":[{\"number\":\"c08bb8daceb0c3c3\"},{\"number\":\"406e46bfb0fa9d98\"}]}}",
+      "scalar_anchor": "0xc08bb8daceb0c3c3",
+      "scalar_timestamp": "2026-12-14T15:19:17.157160+00:00",
+      "timestamp": "2026-12-14T15:19:02.527683+00:00",
+      "env_id": "ef66ec814bfc",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      }
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 13",
+      "locator": "fz1-INDEX-00027",
+      "original_source": "fz1/bank-rows/INDEX-11411703271029507664-00000001-0003.json",
+      "args": [
+        [
+          [
+            "0x7fefffffffffffff"
+          ],
+          [
+            "0xc202a05f20000000"
+          ],
+          [
+            "0x3f847ae147ae147b"
+          ],
+          [
+            "0x3ff0000000000000"
+          ]
+        ],
+        "0x8071fa182c40c60b"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":4,\"columns\":1,\"cells\":[{\"number\":\"7fefffffffffffff\"},{\"number\":\"c202a05f20000000\"},{\"number\":\"3f847ae147ae147b\"},{\"number\":\"3ff0000000000000\"}]}}",
+      "scalar_anchor": "0x7fefffffffffffff",
+      "scalar_timestamp": "2026-12-14T16:38:36.302428+00:00",
+      "scalar_source": "fb1/anchor5-13.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 18",
+      "locator": "fz1-INDEX-00026",
+      "original_source": "fz1/bank-rows/INDEX-11411703271029507664-00000001-0006.json",
+      "args": [
+        [
+          [
+            "0x7fefffffffffffff"
+          ],
+          [
+            "0xc212a05f20000000"
+          ],
+          [
+            "0x3f847ae147ae147b"
+          ],
+          [
+            "0x3ff0000000000000"
+          ]
+        ],
+        "0x8021fa182c40c60b"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":4,\"columns\":1,\"cells\":[{\"number\":\"7fefffffffffffff\"},{\"number\":\"c212a05f20000000\"},{\"number\":\"3f847ae147ae147b\"},{\"number\":\"3ff0000000000000\"}]}}",
+      "scalar_anchor": "0x7fefffffffffffff",
+      "scalar_timestamp": "2026-12-14T16:38:36.514394+00:00",
+      "scalar_source": "fb1/anchor5-18.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 22",
+      "locator": "fz1-INDEX-00018",
+      "original_source": "fz1/bank-rows/INDEX-11411703271029507664-00000001-0003.json",
+      "args": [
+        [
+          [
+            "0xab2bff2ee48e0530"
+          ],
+          [
+            "0x4000000000000000"
+          ],
+          [
+            "0x4202a05f20000000"
+          ],
+          [
+            "0x42029b9a6c000000"
+          ],
+          [
+            "0x7fefffffffffffff"
+          ],
+          [
+            "0x0010000000000000"
+          ],
+          [
+            "0x433fffffffffffff"
+          ]
+        ],
+        "0xbd719799812dea11"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":7,\"columns\":1,\"cells\":[{\"number\":\"ab2bff2ee48e0530\"},{\"number\":\"4000000000000000\"},{\"number\":\"4202a05f20000000\"},{\"number\":\"42029b9a6c000000\"},{\"number\":\"7fefffffffffffff\"},{\"number\":\"0010000000000000\"},{\"number\":\"433fffffffffffff\"}]}}",
+      "scalar_anchor": "0xab2bff2ee48e0530",
+      "scalar_timestamp": "2026-12-14T16:38:36.708592+00:00",
+      "scalar_source": "fb1/anchor5-22.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 29",
+      "locator": "fz1-INDEX-00024",
+      "original_source": "fz1/bank-rows/INDEX-11411703271029507664-00000001-0006.json",
+      "args": [
+        [
+          [
+            "0xab2bff2ee48e0530"
+          ],
+          [
+            "0x4000000000000000"
+          ],
+          [
+            "0x4202a05f20000000"
+          ],
+          [
+            "0x4202a05f20000000"
+          ],
+          [
+            "0x7fefffffffffffff"
+          ],
+          [
+            "0x0010000000000000"
+          ],
+          [
+            "0x433fffffffffffff"
+          ]
+        ],
+        "0xbd719799812dea0f"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":7,\"columns\":1,\"cells\":[{\"number\":\"ab2bff2ee48e0530\"},{\"number\":\"4000000000000000\"},{\"number\":\"4202a05f20000000\"},{\"number\":\"4202a05f20000000\"},{\"number\":\"7fefffffffffffff\"},{\"number\":\"0010000000000000\"},{\"number\":\"433fffffffffffff\"}]}}",
+      "scalar_anchor": "0xab2bff2ee48e0530",
+      "scalar_timestamp": "2026-12-14T16:38:36.911955+00:00",
+      "scalar_source": "fb1/anchor5-29.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 51",
+      "locator": "sweep-INDEX-00030",
+      "original_source": "sweep/bank-rows/INDEX-11411703271029507664-00000001-0003.json",
+      "args": [
+        [
+          [
+            "0xc0789fb6be3f8b10"
+          ],
+          [
+            "0xc075875762d8b4e3"
+          ],
+          [
+            "0xc0340741b86d8860"
+          ],
+          [
+            "0x40655ac4e8bf48c0"
+          ]
+        ],
+        "0x8010000000000003"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":4,\"columns\":1,\"cells\":[{\"number\":\"c0789fb6be3f8b10\"},{\"number\":\"c075875762d8b4e3\"},{\"number\":\"c0340741b86d8860\"},{\"number\":\"40655ac4e8bf48c0\"}]}}",
+      "scalar_anchor": "0xc0789fb6be3f8b10",
+      "scalar_timestamp": "2026-12-14T16:38:37.125013+00:00",
+      "scalar_source": "fb1/anchor5-51.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    },
+    {
+      "function": "INDEX",
+      "source": "fb1/spillindex4.reply row 57",
+      "locator": "fz1-INDEX-00002",
+      "original_source": "fz1/bank-rows/INDEX-11411703271029507664-00000001-0007.json",
+      "args": [
+        [
+          [
+            "0xc202a05f20000000"
+          ],
+          [
+            "0x3d719799812dea11"
+          ],
+          [
+            "0x8031fa182c40c60d"
+          ],
+          [
+            "0xc340000000000000"
+          ],
+          [
+            "0x4024000000000000"
+          ],
+          [
+            "0x0031fa182c40c60d"
+          ]
+        ],
+        "0xbd719799812dea11",
+        "0x3fe0000000000000"
+      ],
+      "expected_bits": "array:{\"array\":{\"rows\":6,\"columns\":1,\"cells\":[{\"number\":\"c202a05f20000000\"},{\"number\":\"3d719799812dea11\"},{\"number\":\"8031fa182c40c60d\"},{\"number\":\"c340000000000000\"},{\"number\":\"4024000000000000\"},{\"number\":\"0031fa182c40c60d\"}]}}",
+      "scalar_anchor": "0xc202a05f20000000",
+      "scalar_timestamp": "2026-12-14T16:38:37.319492+00:00",
+      "scalar_source": "fb1/anchor5-57.reply",
+      "timestamp": "2026-12-14T16:27:38.189483+00:00",
+      "env_id": "ef66ec814bfc",
+      "bitness": "64-bit",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "excel_build": "16.0.20625.20206",
+      "invocation": {
+        "cell_layout": "touchstone/1-bulk",
+        "compatibility_version": "2",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "input_transport": "cell_value2_bulk",
+        "thousands_separator": "\u00a0"
+      },
+      "platform": "Windows"
+    }
+  ],
+  "sha256": {
+    "wrap2.reply": "796357e0395b932e125506d408875c8f6d8aeed5357a0f75e9dd909b7c6e218b",
+    "wrap2selection.reply": "171fda92646a4db371a260462fb491160192f2a84b0702c8f0ae28c12c88ba43"
+  }
+}
