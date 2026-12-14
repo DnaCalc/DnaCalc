@@ -2599,9 +2599,12 @@ pub(crate) fn prepare_sort_rows_moving(
         if from != start || to != end {
             return Err(unavailable("partial outline groups"));
         }
-        if group.collapsed || hidden != 0 {
-            return Err(unavailable("partly hidden or collapsed outline groups"));
+        if group.collapsed {
+            return Err(unavailable("collapsed outline groups"));
         }
+        // In an expanded group the hidden rows already map to themselves.
+        // Check every remaining detail and the summary against the actual
+        // permutation, including covered rows of a visible merge.
         outlined.extend(start..=end);
     }
     // Keep the partial-group refusal unless there are at least two visible

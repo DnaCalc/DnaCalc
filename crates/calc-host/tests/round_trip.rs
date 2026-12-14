@@ -14791,16 +14791,22 @@ fn dc_971p_64__sort_moves_vertical_merge_tiles_as_whole_blocks() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_vertical_tiles_around_stationary_detail_and_summary_rows() {
-    check_sort_around_stationary_tiles(false);
+    check_sort_around_stationary_tiles(false, true);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_vertical_tiles_around_a_stationary_merge_with_a_hidden_covered_row() {
-    check_sort_around_stationary_tiles(true);
+    check_sort_around_stationary_tiles(true, false);
 }
 
-fn check_sort_around_stationary_tiles(hidden: bool) {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_a_stationary_expanded_group_with_a_hidden_covered_row() {
+    check_sort_around_stationary_tiles(true, true);
+}
+
+fn check_sort_around_stationary_tiles(hidden: bool, grouped: bool) {
     use calc_host::{Axis, OutlineChange, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
@@ -14814,15 +14820,17 @@ fn check_sort_around_stationary_tiles(hidden: bool) {
         }
     }
     assert!(book.dispatch(SkinIntent::Command(W::MergeCells { areas: merges, across: false })).accepted());
-    let setup = if hidden {
-        W::AxisFormat { sheet, rows: true, first: 4, count: 1, size_bits: None, hidden: Some(true) }
-    } else {
-        W::Outline {
+    if grouped {
+        assert!(book.dispatch(SkinIntent::Command(W::Outline {
             sheet, rows: true, revision: book.host().revision().get(),
             change: OutlineChange::Group { first: 3, last: 5 },
-        }
-    };
-    assert!(book.dispatch(SkinIntent::Command(setup)).accepted());
+        })).accepted());
+    }
+    if hidden {
+        assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+            sheet, rows: true, first: 4, count: 1, size_bits: None, hidden: Some(true),
+        })).accepted());
+    }
     let sort = |book: &mut HostSession, descending| book.dispatch(SkinIntent::Command(W::SortRows {
         area: area("A1", "B8"), keys: vec![SortKey { column: 1, descending }],
         header: false, revision: book.host().revision().get(),
@@ -14831,15 +14839,18 @@ fn check_sort_around_stationary_tiles(hidden: bool) {
         let sheet = host.sheets()[0].id();
         let layout = host.model().definitions().visible_axis_layouts();
         let groups = layout.outline_groups(sheet, Axis::Rows);
-        if hidden {
+        if grouped {
+            assert_eq!(groups.len(), 1);
+            assert_eq!((groups[0].first, groups[0].last, groups[0].summary), (3, 5, 6));
+            assert!(!groups[0].collapsed);
+        } else {
             assert!(groups.is_empty());
+        }
+        if hidden {
             let geometry = host.sheet_geometry(sheet).unwrap();
             for row in 1..=8 {
                 assert_eq!(geometry.rows.get(&row).is_some_and(|format| format.hidden), row == 4);
             }
-        } else {
-            assert_eq!(groups.len(), 1);
-            assert_eq!((groups[0].first, groups[0].last, groups[0].summary), (3, 5, 6));
         }
         let tiles = host.merged_areas(sheet);
         assert_eq!(tiles.len(), 8);
@@ -14858,7 +14869,7 @@ fn check_sort_around_stationary_tiles(hidden: bool) {
     let before = book.host().revision();
     let moving = sort(&mut book, true);
     assert!(!moving.accepted());
-    assert!(moving.error.unwrap().to_string().contains(if hidden { "merged" } else { "outline" }));
+    assert!(moving.error.unwrap().to_string().contains(if grouped { "outline" } else { "merged" }));
     assert_eq!(book.host().revision(), before);
     check(book.host(), false);
     let sorted = sort(&mut book, false);
@@ -15825,6 +15836,18 @@ fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
+    check_sort_around_complete_outline(None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_expanded_outline_with_hidden_detail_or_summary_in_merges_and_arrays() {
+    for row in [2, 4] {
+        check_sort_around_complete_outline(Some(row));
+    }
+}
+
+fn check_sort_around_complete_outline(hidden_row: Option<u32>) {
     use calc_host::{ArrayFormula, ArrayKind, Axis, OutlineChange, SortKey, WorkbookCommand as W};
     for kind in ["merge", "legacy", "dynamic"] {
         let mut book = session(&calc_host::blank_package());
@@ -15854,6 +15877,11 @@ fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
             sheet, rows: true, revision: book.host().revision().get(),
             change: OutlineChange::Group { first: 2, last: 3 },
         })).accepted());
+        if let Some(first) = hidden_row {
+            assert!(book.dispatch(SkinIntent::Command(W::AxisFormat {
+                sheet, rows: true, first, count: 1, size_bits: None, hidden: Some(true),
+            })).accepted());
+        }
         let check = |host: &calc_host::HostState, row| {
             let sheet = host.sheets()[0].id();
             let cell = |col, row| at(sheet, &format!("{col}{row}"));
@@ -15862,6 +15890,11 @@ fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
             assert_eq!(groups.len(), 1);
             let group = &groups[0];
             assert_eq!((group.first, group.last, group.summary), (2, 3, 4));
+            assert!(!group.collapsed);
+            let geometry = host.sheet_geometry(sheet).unwrap();
+            for r in 1..=5 {
+                assert_eq!(geometry.rows.get(&r).is_some_and(|format| format.hidden), Some(r) == hidden_row);
+            }
             for r in 2..=4 {
                 assert_eq!(host.model().cell(cell("A", r)), Some(&number(f64::from(r))));
             }
@@ -15882,17 +15915,19 @@ fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
             keys: vec![SortKey { column: 1, descending }],
             header: false, revision: book.host().revision().get(),
         }));
-        // A collapsed group stays guarded even when the visible summary would not move.
-        assert!(book.dispatch(SkinIntent::Command(W::Outline {
-            sheet, rows: true, revision: book.host().revision().get(),
-            change: OutlineChange::ShowLevel(1),
-        })).accepted());
-        let collapsed = book.host().revision();
-        let hidden = sort(&mut book, "D5", false);
-        assert!(!hidden.accepted());
-        assert!(hidden.error.unwrap().to_string().contains("outline"));
-        assert_eq!(book.host().revision(), collapsed);
-        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        if hidden_row.is_none() {
+            // A collapsed group stays guarded even when the visible summary would not move.
+            assert!(book.dispatch(SkinIntent::Command(W::Outline {
+                sheet, rows: true, revision: book.host().revision().get(),
+                change: OutlineChange::ShowLevel(1),
+            })).accepted());
+            let collapsed = book.host().revision();
+            let hidden = sort(&mut book, "D5", false);
+            assert!(!hidden.accepted());
+            assert!(hidden.error.unwrap().to_string().contains("outline"));
+            assert_eq!(book.host().revision(), collapsed);
+            assert!(book.dispatch(SkinIntent::Undo).accepted());
+        }
         check(book.host(), 1);
         let before = book.host().revision();
         for (last, descending) in [("D3", false), ("D4", false), ("D5", true)] {

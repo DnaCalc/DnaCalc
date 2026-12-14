@@ -541,6 +541,19 @@ pub fn fit_pages(text: &str) -> Result<Option<u16>, String> {
     }
 }
 
+/// Parse inches in the order used by the print plan.
+pub fn print_margins([left, right, top, bottom, header, footer]: [&str; 6]) -> Result<PageMargins, String> {
+    let parse = |text: &str| {
+        text.trim().parse::<f64>().ok()
+            .filter(|inches| inches.is_finite() && (0.0..=100.0).contains(inches))
+            .ok_or("Enter each margin as a number of inches from 0 to 100.")
+    };
+    Ok(PageMargins {
+        left: parse(left)?, right: parse(right)?, top: parse(top)?,
+        bottom: parse(bottom)?, header: parse(header)?, footer: parse(footer)?,
+    })
+}
+
 /// The change the dialog's fields make: every setting that no longer holds what it opened with.
 pub fn settings(state: &State) -> Result<PageSettings, String> {
     let mut change = PageSettings::default();
@@ -574,23 +587,11 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         });
     }
     if MARGINS.iter().any(|(id, _)| state.changed(id)) {
-        let margin = |id: &str| {
-            state
-                .text(id)
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|inches| inches.is_finite() && (0.0..=100.0).contains(inches))
-                .ok_or("Enter each margin as a number of inches from 0 to 100.")
-        };
-        change.margins = Some(PageMargins {
-            top: margin("margins.top")?,
-            bottom: margin("margins.bottom")?,
-            left: margin("margins.left")?,
-            right: margin("margins.right")?,
-            header: margin("margins.header")?,
-            footer: margin("margins.footer")?,
-        });
+        change.margins = Some(print_margins([
+            state.text("margins.left"), state.text("margins.right"),
+            state.text("margins.top"), state.text("margins.bottom"),
+            state.text("margins.header"), state.text("margins.footer"),
+        ])?);
     }
     change.center_horizontally = flag("margins.horizontally");
     change.center_vertically = flag("margins.vertically");

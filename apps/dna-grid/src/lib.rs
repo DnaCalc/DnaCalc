@@ -515,7 +515,7 @@ fn extend_selection(session: Session, at: Key) {
     select_areas(session, added.0, areas);
 }
 
-fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, merges: &[Area], extend: bool) {
+fn move_added_range(session: Session, active: Key, update: impl FnOnce(&mut AdditionalRange)) {
     let pending = session.local::<AddSelection>().0;
     let mut range = pending.get_untracked().filter(|range| range.anchor == active)
         .unwrap_or_else(|| AdditionalRange {
@@ -523,15 +523,7 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
             anchor: active,
             cursor: active,
         });
-    if extend {
-        // A merge away from the cursor may have expanded the added rectangle.
-        // Shift its visible edge just as for a single selection.
-        let selected = selection_rectangle(session, range.anchor, range.cursor);
-        range.cursor = shift_corner(selected, range.anchor, direction, layout, merges);
-    } else {
-        range.cursor = next_cell(range.cursor, direction, layout, merges);
-        range.anchor = merge_at(merges, range.cursor).map_or(range.cursor, |area| area.0);
-    }
+    update(&mut range);
     let next = selection_rectangle(session, range.anchor, range.cursor);
     let Some(areas) = add_disjoint_rectangle(session, range.previous.clone(), next) else {
         return;
@@ -539,6 +531,51 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
     let anchor = range.anchor;
     pending.set(Some(range));
     select_areas(session, anchor, areas);
+}
+
+fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, merges: &[Area], extend: bool) {
+    move_added_range(session, active, |range| {
+        if extend {
+            // A merge away from the cursor may have expanded the added rectangle.
+            // Shift its visible edge just as for a single selection.
+            let selected = selection_rectangle(session, range.anchor, range.cursor);
+            range.cursor = shift_corner(selected, range.anchor, direction, layout, merges);
+        } else {
+            range.cursor = next_cell(range.cursor, direction, layout, merges);
+            range.anchor = merge_at(merges, range.cursor).map_or(range.cursor, |area| area.0);
+        }
+    });
+}
+
+fn add_selection_home(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
+    if !matches!(destination, SheetBoundary::RowStart | SheetBoundary::SheetStart) {
+        refuse_selection(session, "Used range boundaries in Add to Selection mode");
+        return Ok(());
+    }
+    let active = session.active().ok_or("No cell is selected.")?;
+    let geometry = match session.worksheet_geometry() {
+        Live::Ready(answer) => answer.body,
+        Live::Refused(reason) => {
+            session.refuse(reason);
+            return Ok(());
+        }
+        _ => return Err("The worksheet is still loading.".into()),
+    };
+    move_added_range(session, active, |range| {
+        // Keep the free corner's row when extending, just as Shift+Arrow
+        // does. Home alone starts a new rectangle on the cursor's row.
+        if extend {
+            range.cursor = selection_rectangle(session, range.anchor, range.cursor).opposite(range.anchor);
+        }
+        range.cursor.3 = geometry.frozen_columns + 1;
+        if destination == SheetBoundary::SheetStart {
+            range.cursor.2 = geometry.frozen_rows + 1;
+        }
+        if !extend {
+            range.anchor = merge_at(&geometry.merges, range.cursor).map_or(range.cursor, |area| area.0);
+        }
+    });
+    Ok(())
 }
 
 fn add_disjoint_rectangle(session: Session, mut areas: Vec<Area>, next: Area) -> Option<Vec<Area>> {
@@ -868,14 +905,13 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[chord], move |_| {
             tab_run.set_value(None);
             let end = session.consume_end_mode();
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
             let destination = match (destination, end) {
                 (SheetBoundary::RowStart, true) => SheetBoundary::UsedEnd,
                 (destination, _) => destination,
             };
+            if session.adding_selection() {
+                return add_selection_home(session, destination, extend);
+            }
             session.navigate(if extend || session.extending_selection() {
                 Target::ExtendToBoundary(destination)
             } else {

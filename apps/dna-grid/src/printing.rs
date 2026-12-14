@@ -5,11 +5,11 @@ use calc_skin::print::{
     HeaderContext, HeaderRun, MAX_PRINT_PAGES, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
-    Coverage, HorizontalAlignment as H, ModelChange, PageOrder, PageOrientation, PageScaling, PageSettings,
+    Coverage, HorizontalAlignment as H, ModelChange, PageMargins, PageOrder, PageOrientation, PageScaling, PageSettings,
     PrintComments, PrintErrors, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
-use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, fit_pages, print_error_id, print_error_mode, print_percentage};
+use dna_kit::dialogs::page_setup::{PAPERS, PRINT_ERRORS, fit_pages, print_error_id, print_error_mode, print_margins, print_percentage};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use std::collections::BTreeMap;
@@ -205,6 +205,31 @@ pub fn set_print_fit(session: Session, width: &str, height: &str) -> Result<(), 
         return Err(format!("Print preview supports fit targets up to {MAX_PRINT_PAGES} pages."));
     }
     change_scaling(session, "Fit to pages", PageScaling::FitTo { wide, tall })
+}
+
+fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
+    let normal = PageMargins::NORMAL;
+    let inches = |name, default| settings.number("pageMargins", name, default);
+    PageMargins {
+        left: inches("left", normal.left), right: inches("right", normal.right),
+        top: inches("top", normal.top), bottom: inches("bottom", normal.bottom),
+        header: inches("header", normal.header), footer: inches("footer", normal.footer),
+    }
+}
+
+pub fn set_print_margins(session: Session, fields: [&str; 6]) -> Result<(), String> {
+    let margins = print_margins(fields)?;
+    let preview = session.local::<Preview>();
+    // Keep an invalid edit in the form. Committing it first would leave
+    // the worksheet without a printable page and close the preview.
+    if preview.document.with_untracked(|current| current.as_ref().is_some_and(|(_, doc, _)| {
+        doc.plan.paper_width - margins.left * 96. - margins.right * 96. <= 0.
+            || doc.plan.paper_height - margins.top * 96. - margins.bottom * 96. <= 0.
+    })) {
+        return Err("The margins leave no printable area on this paper.".into());
+    }
+    let patch = PageSettings { margins: Some(margins), ..Default::default() };
+    change_setup(session, "Change print margins", patch, |settings| current_margins(settings) == margins)
 }
 
 pub fn set_orientation(session: Session, id: &str) -> Result<(), String> {
@@ -741,6 +766,44 @@ fn scaling_forms(session: Session, settings: &calc_skin::print::PageSettings) ->
     }
 }
 
+fn margin_form(session: Session, current: PageMargins) -> impl IntoView {
+    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+    let error = RwSignal::new(String::new());
+    let inputs = [(); 6].map(|_| NodeRef::<leptos::html::Input>::new());
+    let values = |m: PageMargins| [m.left, m.right, m.top, m.bottom, m.header, m.footer];
+    let fields = ["Left", "Right", "Top", "Bottom", "Header", "Footer"]
+        .into_iter().zip(inputs).zip(values(current)).map(|((name, input), value)| {
+            view! {
+                <label>{name}" "<input node_ref=input data-dnacalc=format!("print-margin-{}", name.to_lowercase())
+                    type="number" min="0" max="100" step="any" required disabled=disabled value=value.to_string()/></label>
+            }
+        }).collect_view();
+    view! {
+        <details class="dna-print-margin-editor">
+            <summary data-dnacalc="print-edit-margins">"Custom margins (inches)"</summary>
+            <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
+                event.prevent_default();
+                let text = inputs.map(|input| input.get_untracked().map(|field| field.value()).unwrap_or_default());
+                if let Err(reason) = set_print_margins(session, text.each_ref().map(String::as_str)) {
+                    error.set(reason);
+                }
+            }>
+                {fields}
+                <button type="button" data-dnacalc="print-normal-margins" disabled=disabled on:click=move |_| {
+                    error.set(String::new());
+                    for (input, value) in inputs.into_iter().zip(values(PageMargins::NORMAL)) {
+                        if let Some(field) = input.get_untracked() {
+                            field.set_value(&value.to_string());
+                        }
+                    }
+                }>"Use Normal margins"</button>
+                <button type="submit" data-dnacalc="print-apply-margins" disabled=disabled>"Apply margins"</button>
+            </form>
+            <span data-dnacalc="print-margin-error" role="alert">{move || error.get()}</span>
+        </details>
+    }
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -877,6 +940,7 @@ pub fn mount(session: Session) -> impl IntoView {
                         preset.map(String::from), "Custom Scaling",
                         SCALING.into_iter().map(|(id, label, _)| (id.into(), label)), set_scaling)}
                     {scaling_forms(session, &doc.settings)}
+                    {margin_form(session, current_margins(&doc.settings))}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}

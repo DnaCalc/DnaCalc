@@ -3348,3 +3348,129 @@ fn page_setup_preview_fits_custom_page_counts_and_leaves_blank_axes_free() {
     page.settle();
     assert_eq!(plan(), original);
 }
+
+/// Native-only: uses Classic Add to Selection and the workbook command table.
+#[test]
+fn classic_merge_add_selection_home_keeps_the_previous_range_and_the_free_corner() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 4, 5, "=6*7");
+    let left = select(&page, (2, 1), (3, 2));
+    key_tip(&page, &["h", "m", "m"]);
+    let right = select(&page, (4, 5), (5, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    let previous = select(&page, (4, 7), (4, 7));
+    let before = session.stamp().unwrap().model;
+    let check = |active, area| {
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+            sheet: page.sheet, areas: vec![previous, area],
+        });
+        assert_eq!(session.active(), Some(active));
+    };
+    for key in ["Shift+F8", "ArrowLeft", "Shift+ArrowUp", "Shift+Home"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    check(right.0, Area(left.0, right.1));
+    assert_eq!(session.entry(), "=6*7");
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    check(right.0, Area(page.at(2, 3), right.1));
+    assert!(page.press("Home", Focus::Stage));
+    check(left.0, left);
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert!(page.press("Shift+Backspace", Focus::Stage));
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(geometry(&page).merges, [right]);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert!(geometry(&page).merges.contains(&left));
+}
+
+/// Native-only: uses Classic Add to Selection and the frozen worksheet view.
+#[test]
+fn classic_merge_add_selection_ctrl_home_uses_the_unfrozen_origin() {
+    let page = Page::open();
+    let session = page.session;
+    let left = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    session.command("grid.freeze-panes").unwrap();
+    page.settle();
+    let layout = geometry(&page);
+    assert_eq!((layout.frozen_rows, layout.frozen_columns), (1, 1));
+    let right = select(&page, (5, 5), (6, 6));
+    key_tip(&page, &["h", "m", "c"]);
+    let previous = select(&page, (5, 7), (5, 7));
+    for key in ["Shift+F8", "ArrowLeft", "Ctrl+Shift+Home"] {
+        assert!(page.press(key, Focus::Stage), "{key}");
+    }
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, Area(left.0, right.1)],
+    });
+    assert_eq!(session.active(), Some(right.0));
+    assert!(page.press("Ctrl+Home", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
+        sheet: page.sheet, areas: vec![previous, left],
+    });
+    assert_eq!(session.active(), Some(left.0));
+}
+
+/// Native-only: uses Classic print preview, history and an XLSX save and reopen.
+#[test]
+fn page_setup_preview_applies_six_margins_together_and_checks_the_paper_size() {
+    use dna_grid::printing::{cancel, set_print_margins};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:J30".into()));
+    set(&page, "margins.header", Value::Text("0.3125".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let plan = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+    };
+    let original = plan();
+    assert_eq!(original.pages.len(), 2);
+    let custom = [" 0.375 ", "0.25", "1.25", "0.75", "0.3125", "0.25"];
+    assert!(set_print_margins(session, custom).is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let before = session.stamp().unwrap().model;
+    for (index, invalid) in [(0, "8.25"), (1, "9"), (2, "11"), (3, "10"), (4, "-1"), (5, "101"), (4, "NaN"), (5, "")] {
+        let mut fields = custom;
+        fields[index] = invalid;
+        assert!(set_print_margins(session, fields).is_err());
+        assert_eq!(session.stamp().unwrap().model, before);
+    }
+    // Half-inch sides still leave column J on a second page at the
+    // workbook's printer metrics. The narrower pair fits all ten columns.
+    set_print_margins(session, ["0.5", "0.5", "1.25", "0.75", "0.3125", "0.25"]).unwrap();
+    page.settle();
+    let half = plan();
+    assert_eq!(half.pages.len(), 2);
+    assert_eq!(half.breaks.columns, [(10, false)]);
+    assert_eq!(half.margins, [48., 48., 120., 72., 30., 24.]);
+    set_print_margins(session, custom).unwrap();
+    page.settle();
+    let adjusted = plan();
+    assert_eq!(adjusted.pages.len(), 1, "{adjusted:?}");
+    assert_eq!(adjusted.margins, [36., 24., 120., 72., 30., 24.]);
+    let changed = session.stamp().unwrap().model;
+    set_print_margins(session, custom).unwrap();
+    assert_eq!(session.stamp().unwrap().model, changed);
+    assert!(cancel(session));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan(), half);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan(), original);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), half);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), adjusted);
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Margins.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(plan(), adjusted);
+}
