@@ -10,6 +10,22 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// dc-tvlcf, Excel 16.0.20625.20206. A subnormal scaled offset becomes
+/// zero before adding the lower bound. Cancellation in that addition can
+/// still produce the smallest subnormal of either sign.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_preserves_subnormal_translation_results() {
+    let min = f64::MIN_POSITIVE;
+    for name in ["BETA.INV", "BETAINV"] {
+        let eval = |p, width: f64| call(name, vec![n(p), n(1.0), n(1.0), n(-width), n(width)]);
+        exact(eval(0.49, min), -min);
+        exact(eval(0.5, min), 0.0);
+        exact(eval(0.5_f64.next_up(), min), f64::from_bits(1));
+        exact(eval(0.5_f64.next_down(), 2.0 * min), -f64::from_bits(1));
+    }
+}
+
 /// Excel 20527 returns the final interior word on either side of an exhausted
 /// search in the upper tail. Both spellings also publish the overflowing
 /// cube's zero-density midpoint.

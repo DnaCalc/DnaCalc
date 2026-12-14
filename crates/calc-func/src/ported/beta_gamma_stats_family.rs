@@ -91,7 +91,28 @@ fn beta_dist_at(
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
+    // Excel 16.0.20625 (dc-tvlcf) decides the CDF at an actual endpoint before
+    // dividing by the interval width. The density still needs that divisor.
+    if cumulative {
+        if x == lower {
+            return Ok(0.0);
+        }
+        if x == upper {
+            return Ok(1.0);
+        }
+    } else if (x == 0.0 && alpha <= 1.0) || (x == 1.0 && beta <= 1.0) {
+        // dc-9p5a6: this test is on the literal x, even inside a scaled interval.
+        return Err(WorksheetErrorCode::Num);
+    }
     let width = excel_x87_sub(upper, lower);
+    // Both a subnormal and an overflowed stored divisor give #DIV/0!.
+    // For an interior CDF the overflowing shape sum takes precedence.
+    if !width.is_normal() {
+        if cumulative && !excel_x87_add(alpha, beta).is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
+        return Err(WorksheetErrorCode::Div0);
+    }
     // Excel 16.0.20625 (fc5, dc-o7sw8): the stored scaled coordinate flushes when subnormal, and the
     // cumulative and the density are then 0 (a bound's value).
     // The inverse's own search calls this on the unit interval, where its subnormal coordinates are
@@ -102,8 +123,7 @@ fn beta_dist_at(
     if cumulative {
         // Excel 16.0.20625 (dc-hq2ec): a stored shape sum that overflows gives
         // #NUM! when scaling sends an interior input to either endpoint.
-        let scaled_to_bound = (z == 0.0 && x != lower) || (z == 1.0 && x != upper);
-        if scaled_to_bound && !excel_x87_add(alpha, beta).is_finite() {
+        if (z == 0.0 || z == 1.0) && !excel_x87_add(alpha, beta).is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
         // Excel's continued-fraction arm returns NUM when the larger shape
@@ -123,12 +143,6 @@ fn beta_dist_at(
         } else {
             Err(WorksheetErrorCode::Num)
         };
-    }
-    // Excel 16.0.20625 (dc-9p5a6, 1,437 calls): the density is #NUM! where the argument x is literally 0
-    // and alpha <= 1, or literally 1 and beta <= 1, wherever x lies in [lower, upper]; at a bound it
-    // is otherwise 0 for every shape.
-    if (x == 0.0 && alpha <= 1.0) || (x == 1.0 && beta <= 1.0) {
-        return Err(WorksheetErrorCode::Num);
     }
     if z > 0.0 && z < 1.0 {
         let pdf = crate::ported::discrete_dist::beta_density_checked(z, alpha, beta)?;
@@ -409,16 +423,17 @@ pub(crate) fn beta_inv_kernel(
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
     let z = beta_inv_unit_root(probability, alpha, beta)?;
-    Ok(flush_subnormal(excel_x87_add(
-        lower,
-        excel_x87_mul(z, excel_x87_sub(upper, lower)),
-    )))
+    // Only the stored product flushes. A subnormal root can scale up to a
+    // normal offset, and cancellation in the final sum can leave a subnormal
+    // answer of either sign (dc-tvlcf, Touchstone Excel 16.0.20625).
+    let offset = flush_subnormal(excel_x87_mul(z, excel_x87_sub(upper, lower)));
+    Ok(excel_x87_add(lower, offset))
 }
 
 /// The beta quantile on the unit interval as Excel holds it before the bounds are applied.
 ///
 /// Excel 16.0.20625 (dc-6wdee, lane fbl2): a root below the normal range is kept as the stored
-/// subnormal; only the published answer is flushed. BETA.INV(1e-298, 1, 1e10, 0, 2^100) is
+/// subnormal until the bounds are applied. BETA.INV(1e-298, 1, 1e10, 0, 2^100) is
 /// `1e-308 * 2^100` and with the upper bound 1 it is 0; at a root of 1e-320 the scaled answer carries
 /// the subnormal's own rounding (2,024 units of 2^-1074). F.INV reads the same unflushed root.
 pub(crate) fn beta_inv_unit_root(probability: f64, alpha: f64, beta: f64) -> Result<f64, WorksheetErrorCode> {
@@ -1502,6 +1517,43 @@ mod tests {
             assert_eq!(gamma_inv_kernel(0.9956675931736523, shape, scale), Err(WorksheetErrorCode::Num));
             assert!(gamma_inv_kernel(0.9980675931736522, shape, scale).is_ok());
         }
+    }
+
+    /// dc-tvlcf, Touchstone Excel 16.0.20625.20206. The same divisor check
+    /// applies when the subtraction overflows and when it gives a subnormal.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_interval_divisor_and_error_order() {
+        let m = f64::MAX;
+        let n = f64::MIN_POSITIVE;
+        let div = Err(WorksheetErrorCode::Div0);
+        let num = Err(WorksheetErrorCode::Num);
+        for (lo, x, hi) in [(-m, 0.0, m), (n, 1.25 * n, 1.5 * n)] {
+            assert_eq!(beta_dist_worksheet(lo, 2.0, 3.0, true, lo, hi), Ok(0.0));
+            assert_eq!(beta_dist_worksheet(hi, 2.0, 3.0, true, lo, hi), Ok(1.0));
+            assert_eq!(beta_dist_worksheet(x, 2.0, 3.0, true, lo, hi), div);
+            assert_eq!(beta_dist_kernel(x, 2.0, 3.0, true, lo, hi), div);
+            assert_eq!(beta_dist_worksheet(lo, 2.0, 3.0, false, lo, hi), div);
+            assert_eq!(beta_dist_worksheet(x, m, m, true, lo, hi), num);
+        }
+        assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, false, -m, m), num);
+        // A normal width admits a subnormal numerator.
+        assert_eq!(beta_dist_worksheet(1.5 * n, 1.0, 1.0, true, n, 2.0 * n), Ok(0.5));
+        // The x87 sum of MAX and 2^970 - 2^959 rounds onto the overflow midpoint.
+        let edge = f64::from_bits(0x7c8f_fc00_0000_0000);
+        assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge.next_down()), Ok(1.0));
+        assert_eq!(beta_dist_worksheet(0.0, 1.0, 1.0, true, -m, edge), div);
+    }
+
+    /// dc-tvlcf. On [n, 5n] these adjacent probabilities straddle the
+    /// normal product boundary for the uniform quantile.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn beta_inverse_flushes_the_offset_before_translation() {
+        let n = f64::MIN_POSITIVE;
+        assert_eq!(beta_inv_kernel(0.25_f64.next_down(), 1.0, 1.0, n, 5.0 * n), Ok(n));
+        assert_eq!(beta_inv_kernel(0.25, 1.0, 1.0, n, 5.0 * n), Ok(2.0 * n));
+        assert_eq!(beta_inv_kernel(0.25, 1.0, 1.0, -3.0 * n, -n), Ok(-3.0 * n));
     }
 
     /// Excel 20625 gives 0 for the density at a bound where a unit shape meets the log of 0 (dc-9hu49).

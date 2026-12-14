@@ -1294,14 +1294,8 @@ pub fn mirr(
     if reinvest_base == 0.0 {
         return Err(FinancialError::Div0);
     }
-    // The one measured scaled-compounding row (finance rate just below -1, reinvestment just
-    // above, 16 flows) keeps a finite result past a sum that overflows at time zero.
-    let scaled_positive = finance_rate == (-1.0_f64).next_down()
-        && reinvest_rate == (-1.0_f64).next_up()
-        && cashflows.len() == 16;
     let positive_time_zero = reinvest.total;
     let growth = reinvest.terminal_power;
-    let positive_npv = financial_daz(excel_x87_div(positive_time_zero, reinvest_base));
     let finance_pv = financial_daz(finance_discount.total);
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);
@@ -1313,22 +1307,9 @@ pub fn mirr(
     if !compounded.is_finite() {
         return Err(FinancialError::Num);
     }
-    let grown_positive = if scaled_positive && !positive_npv.is_finite() {
-        // The normalization overflows, but Excel retains the finite result
-        // after compounding. Accumulate those positive terms at their final
-        // time scale, keeping the stored multiply and add stages.
-        let mut total = 0.0;
-        let mut power = 1.0;
-        for value in cashflows.iter().rev() {
-            if *value > 0.0 {
-                total = excel_x87_add(total, excel_x87_mul(*value, power));
-            }
-            power = excel_x87_mul(power, reinvest_base);
-        }
-        -total
-    } else {
-        -financial_daz(excel_x87_div(compounded, reinvest_base))
-    };
+    // Keep the forward sum even when dividing it before compounding would
+    // overflow. Reversing the flow order changes the low bits (dc-gh2kb).
+    let grown_positive = -financial_daz(excel_x87_div(compounded, reinvest_base));
     let ratio = financial_daz(excel_x87_div(grown_positive, finance_pv));
     let periods = cashflows.len() - 1;
     let negative = ratio < 0.0;

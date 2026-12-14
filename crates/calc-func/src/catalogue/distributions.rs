@@ -41,7 +41,7 @@ fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let beta = num_with_subnormal(site, a, 2)?;
     let lower = if given(a, 3) { num(site, a, 3)? } else { 0.0 };
     let upper = if given(a, 4) { num(site, a, 4)? } else { 1.0 };
-    out(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
+    out_with_subnormal(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
 }
 
 /// Argument `index`'s numbers by the aggregate rule.
