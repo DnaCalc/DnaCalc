@@ -852,6 +852,25 @@ fn numbervalue_percent_underflow() {
     exact(read("R2.2e-306%"), 0.0);
 }
 
+/// Excel 20625 (dc-3k5n). A leading percent changes the decimal
+/// position before the exponent range check. A trailing one scales
+/// the stored value. Neither needs a date or currency profile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_prefix_percent_with_explicit_separators() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    exact(read("%12e3", ".", ","), 120.0);
+    exact(read("%12e3", "_", "e"), 1.23);
+    exact(read("%12e3", "e", "_"), 0.123);
+    exact(read("-%3.51", "x", "-"), f64::from_bits(0x3fa1_f8a0_902d_e00d));
+    exact(read("%2e309", ".", ","), f64::from_bits(0x7fbc_7b1f_3cac_7433));
+    error(read("%2e310", ".", ","), Value);
+    for s in ["-%1.247123456789129%", "%-1.247123456789129%"] {
+        exact(read(s, ".", ","), f64::from_bits(0xbf20_58a6_e467_018e));
+    }
+}
+
 /// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
 /// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
 /// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
@@ -1370,6 +1389,29 @@ fn spaced_date_extended_time_fields() {
     for input in ["12:099", "12:10000", "12:24:100", "12:100:60", "12:03:04:100", "1:24 pm", "1:23 pm 60"] {
         error(c(&env, "ABS", vec![t(&format!(" 16 Apr {input}"))]), Value);
     }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A colon after a space-separated
+/// day and month leaves the year empty. Spaces around colons do
+/// not use another field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_time_separators() {
+    let env = host();
+    for (input, bits) in [
+        (" 6 Nov:", 0x40e6_6b6a_aaaa_aaab),
+        (" 6 Nov:23:45", 0x40e6_9f9b_f684_bda1),
+        (" 6 Nov : 1 : 2 . 5", 0x40e6_9f81_612f_684c),
+        (" 6 Nov:1:2 3", 0x40e6_9f81_60fe_dcbb),
+        (" 6 Nov:1 pm", 0x4147_1bea_0b68_4bda),
+        (" 28Feb 01 : 02", 0x40e2_09e4_71c7_1c72),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 7Mar :11", " 7-Mar:11", " 17 Aug -1:23", " 17 Aug / 1:23", " 17 Aug 1::23", " 6 Nov:24:60"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    refused(c(&CalcEnvironment { now: None, ..env }, "ABS", vec![t(" 6 Nov:23:45")]));
 }
 
 /// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A slash or dash can

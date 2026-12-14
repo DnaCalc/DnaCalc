@@ -639,7 +639,25 @@ pub(crate) fn spaced_date(
         };
         return Some(date_time(&body.replace(", ", " "), &context, false));
     }
-    let tail = tail.strip_prefix(' ')?;
+    // Excel 20625 (dc-3k5n). A colon can follow a space-separated
+    // day and month directly (" 7 Mar:11", but not " 7-Mar:11").
+    // A slash or dash after the month continues the date, so it
+    // cannot introduce a shifted time even with surrounding blanks.
+    if !tail.starts_with([' ', ':']) {
+        return None;
+    }
+    let tail = tail.trim_start_matches(' ');
+    if tail.starts_with(['/', '-'])
+        || (tail.starts_with(':') && (separated.is_some() || !body[digits..].starts_with(' ')))
+    {
+        return None;
+    }
+    // As in tokens(), spaces adjoining a colon belong to it.
+    let joined = tail.split(':').map(|s| s.trim_matches(' ')).collect::<Vec<_>>().join(":");
+    let tail = joined.as_str();
+    if tail.contains("::") {
+        return Some(Err(Unread::Rejected));
+    }
     let tail = if text.ends_with(' ') {
         tail.strip_suffix(',').unwrap_or(tail).trim_end_matches(' ')
     } else {
@@ -661,7 +679,7 @@ pub(crate) fn spaced_date(
             return Some(Err(Unread::Rejected));
         }
     }
-    if !time.contains(':') && !time.split(' ').any(|word| meridiem(word).is_some()) {
+    if tail != ":" && !time.contains(':') && !time.split(' ').any(|word| meridiem(word).is_some()) {
         return None;
     }
     if environment.date_system != DateSystem::System1900 {
@@ -752,7 +770,11 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
         .collect();
     let numbers = |part: &str| -> Option<Vec<(i64, usize)>> {
         part.split(':')
-            .map(|field| {
+            .enumerate()
+            .map(|(index, field)| {
+                if index == 0 && field.is_empty() {
+                    return Some((0, 0)); // No year before the first colon.
+                }
                 (!field.is_empty() && field.bytes().all(|b| b.is_ascii_digit()))
                     .then(|| (field.parse().unwrap_or(i64::MAX), field.len()))
             })
@@ -830,13 +852,15 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 _ => return Err(Unread::Rejected),
             };
             check_shifted_time(hours, minutes, seconds)?;
-            let year = shifted_year(fields[0])?;
+            let year = shifted_year(fields[0], now)?;
             let date = serial_1900(year, month, day)?;
             let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
             return Ok(total as f64 / 86_400.0);
         }
     }
     let (fields, marked) = match parts {
+        // A bare colon leaves even the hour empty, so it holds -10000.
+        [] if tail.is_empty() => (Vec::new(), None),
         [only] => match meridiem(only) {
             Some(value) => (Vec::new(), Some(value)),
             None => (numbers(only).filter(|f| f.len() >= 2).ok_or(Unread::NotModelled)?, None),
@@ -864,7 +888,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     }
     let year = match fields.first() {
         None => clock_year(now)?,
-        Some(&field) => shifted_year(field)?,
+        Some(&field) => shifted_year(field, now)?,
     };
     let mut slots: Vec<i64> = fields.iter().skip(1).map(|&(value, _)| value).collect();
     slots.extend(marked);
@@ -926,11 +950,7 @@ fn shifted_fraction(
     };
     let seconds = value(digits);
     check_shifted_time(hours, minutes, seconds)?;
-    let year = if fields[0].is_empty() {
-        clock_year(now)?
-    } else {
-        shifted_year((value(fields[0]), fields[0].len()))?
-    };
+    let year = shifted_year((value(fields[0]), fields[0].len()), now)?;
     let date = serial_1900(year, month, day)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
@@ -942,9 +962,10 @@ fn shifted_fraction(
 }
 
 /// The year a [`shifted_spaced_date`]'s first field names: two digits or one in 1930..=2029, four
-/// as written; three or more than four are #VALUE!.
-fn shifted_year((year, len): (i64, usize)) -> Result<i64, Unread> {
+/// as written, empty for the clock year; three or more than four are #VALUE!.
+fn shifted_year((year, len): (i64, usize), now: Option<f64>) -> Result<i64, Unread> {
     match len {
+        0 => clock_year(now),
         1 | 2 if year < 30 => Ok(2000 + year),
         1 | 2 => Ok(1900 + year),
         4 => Ok(year),
