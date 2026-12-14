@@ -356,6 +356,9 @@ pub enum WorkbookQuery {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
     pub plan: crate::print::PrintPlan,
+    /// Saved whole-row and whole-column bands, even when no page repeats them.
+    #[serde(default)]
+    pub print_titles: String,
     /// Text of legacy notes in the printed areas, in the plan's page order.
     #[serde(default)]
     pub notes: Vec<String>,

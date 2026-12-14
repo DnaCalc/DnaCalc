@@ -10,7 +10,8 @@ use calc_skin::{
     WorksheetPrint, address, query,
 };
 use dna_kit::dialogs::page_setup::{
-    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, manual_break_lines, print_error_id, print_error_mode, print_margins, print_percentage,
+    PAPERS, PRINT_ERRORS, first_page_number, fit_pages, join_title_bands, manual_break_lines,
+    print_error_id, print_error_mode, print_margins, print_percentage, title_bands,
 };
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -323,6 +324,54 @@ pub fn set_print_breaks(session: Session, rows: &str, columns: &str) -> Result<(
     };
     let unchanged = patch.row_breaks.is_none() && patch.column_breaks.is_none();
     change_setup(session, "Change manual page breaks", patch, |_| unchanged)
+}
+
+// A title field takes a single whole-axis band. Check it before closing
+// the current preview, and compare the same absolute spelling as Page Setup.
+fn title_band(text: &str, rows: bool) -> Result<String, &'static str> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(String::new());
+    }
+    let invalid = if rows {
+        "Enter one row range such as $1:$2, or leave it blank."
+    } else {
+        "Enter one column range such as $A:$B, or leave it blank."
+    };
+    let endpoint = |part: &str| {
+        let part = part.trim();
+        let bare = part.strip_prefix('$').unwrap_or(part);
+        if rows && bare.bytes().all(|b| b.is_ascii_digit()) {
+            address::parse_address(&format!("A{bare}")).map(|(row, _)| row)
+        } else if !rows && bare.bytes().all(|b| b.is_ascii_alphabetic()) {
+            address::parse_address(&format!("{bare}1")).map(|(_, col)| col)
+        } else {
+            None
+        }
+    };
+    let (a, b) = text.split_once(':').ok_or(invalid)?;
+    let first = endpoint(a).ok_or(invalid)?;
+    let last = endpoint(b).ok_or(invalid)?;
+    let limit = if rows { super::LAST_ROW } else { super::LAST_COLUMN };
+    if first > last || (first == 1 && last == limit) {
+        return Err(invalid);
+    }
+    Ok(if rows {
+        format!("${first}:${last}")
+    } else {
+        format!("${}:${}", address::column_letters(first), address::column_letters(last))
+    })
+}
+
+/// Replace both repeated bands in a single worksheet edit.
+pub fn set_print_titles(session: Session, rows: &str, columns: &str) -> Result<(), String> {
+    let rows = title_band(rows, true)?;
+    let columns = title_band(columns, false)?;
+    let (_, doc, _) = session.local::<Preview>().document.get_untracked()
+        .ok_or("Open a print preview before changing Page Setup.")?;
+    let patch = PageSettings { print_titles: Some(join_title_bands(&rows, &columns)), ..Default::default() };
+    let unchanged = title_bands(&doc.print_titles) == [rows, columns];
+    change_setup(session, "Change print titles", patch, |_| unchanged)
 }
 
 fn current_margins(settings: &calc_skin::print::PageSettings) -> PageMargins {
@@ -954,37 +1003,55 @@ fn header_form(session: Session, settings: &calc_skin::print::PageSettings) -> i
     }
 }
 
-fn break_form(session: Session, settings: &calc_skin::print::PageSettings) -> impl IntoView + use<> {
-    let disabled = move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
+enum SheetBands<'a> {
+    Titles(&'a str),
+    Breaks(&'a calc_skin::print::PageSettings),
+}
+
+fn band_form(session: Session, bands: SheetBands<'_>) -> impl IntoView + use<> {
     let error = RwSignal::new(String::new());
     let rows = NodeRef::<leptos::html::Input>::new();
     let columns = NodeRef::<leptos::html::Input>::new();
-    let text = |lines: &[_], limit| {
-        stored_breaks(lines, limit).map(|numbers| numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
+    let apply: fn(Session, &str, &str) -> Result<(), String>;
+    let (name, label, button, row_label, col_label, help, [row_text, col_text]) = match bands {
+        SheetBands::Titles(saved) => {
+            apply = set_print_titles;
+            ("title", "Repeat rows and columns", "Apply print titles", "Rows to repeat at top ", "Columns to repeat at left ",
+                "Enter ranges such as $1:$2 and $A:$B. Clear a box to stop repeating that band.",
+                title_bands(saved).map(Ok))
+        }
+        SheetBands::Breaks(settings) => {
+            apply = set_print_breaks;
+            let text = |lines: &[_], limit| {
+                stored_breaks(lines, limit).map(|numbers| numbers.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))
+            };
+            ("break", "Manual page breaks", "Apply page breaks", "Before rows ", "Before columns ",
+                "Enter worksheet numbers separated by commas. Clear a box to remove those breaks.",
+                [text(&settings.row_breaks, super::LAST_ROW), text(&settings.column_breaks, super::LAST_COLUMN)])
+        }
     };
-    let row_text = text(&settings.row_breaks, super::LAST_ROW);
-    let col_text = text(&settings.column_breaks, super::LAST_COLUMN);
+    let fitted = matches!(bands, SheetBands::Breaks(settings) if fit_targets(settings).is_some());
     let invalid = row_text.as_ref().err().or(col_text.as_ref().err()).copied();
-    let disabled = move || invalid.is_some() || disabled();
+    let disabled = move || invalid.is_some() || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle);
     view! {
         <details class="dna-print-options">
-            <summary data-dnacalc="print-edit-breaks">"Manual page breaks"</summary>
+            <summary data-dnacalc=format!("print-edit-{name}s")>{label}</summary>
             <form on:input=move |_| error.set(String::new()) on:submit=move |event| {
                 event.prevent_default();
                 if let (Some(rows), Some(columns)) = (rows.get_untracked(), columns.get_untracked())
-                    && let Err(reason) = set_print_breaks(session, &rows.value(), &columns.value())
+                    && let Err(reason) = apply(session, &rows.value(), &columns.value())
                 {
                     error.set(reason);
                 }
             }>
-                <label>"Before rows "<input node_ref=rows data-dnacalc="print-break-rows" disabled=disabled
+                <label>{row_label}<input node_ref=rows data-dnacalc=format!("print-{name}-rows") disabled=disabled
                     value=row_text.unwrap_or_default() /></label>
-                <label>"Before columns "<input node_ref=columns data-dnacalc="print-break-columns" disabled=disabled
+                <label>{col_label}<input node_ref=columns data-dnacalc=format!("print-{name}-columns") disabled=disabled
                     value=col_text.unwrap_or_default() /></label>
-                <span>"Enter worksheet numbers separated by commas. Clear a box to remove those breaks."</span>
-                {fit_targets(settings).is_some().then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
-                <button type="submit" data-dnacalc="print-apply-breaks" disabled=disabled>"Apply page breaks"</button>
-                <span data-dnacalc="print-breaks-error" role="alert">{move || invalid.map(String::from).unwrap_or_else(|| error.get())}</span>
+                <span>{help}</span>
+                {fitted.then_some("Fit to ignores manual breaks. Choose No Scaling or a percentage to use them.")}
+                <button type="submit" data-dnacalc=format!("print-apply-{name}s") disabled=disabled>{button}</button>
+                <span data-dnacalc=format!("print-{name}s-error") role="alert">{move || invalid.map(String::from).unwrap_or_else(|| error.get())}</span>
             </form>
         </details>
     }
@@ -1172,7 +1239,8 @@ pub fn mount(session: Session) -> impl IntoView {
                     {margin_form(session, current_margins(&doc.settings))}
                     {numbering_form(session, &doc.settings)}
                     {header_form(session, &doc.settings)}
-                    {break_form(session, &doc.settings)}
+                    {band_form(session, SheetBands::Titles(&doc.print_titles))}
+                    {band_form(session, SheetBands::Breaks(&doc.settings))}
                     {setup_choice(session, "print-order", "Page order",
                         Some(current_page_order(&doc.settings).into()), "",
                         PAGE_ORDERS.into_iter().map(|(id, label, _)| (id.into(), label)), set_page_order)}
@@ -1245,6 +1313,19 @@ pub fn mount(session: Session) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::{header_color, page_label, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn preview_recognizes_saved_title_bands_in_either_order_and_normalizes_input() {
+        let [rows, cols] = super::title_bands("$AA:$XFD,$4:$1048576");
+        assert_eq!(super::title_band(" 4 : $1048576 ", true).unwrap(), rows);
+        assert_eq!(super::title_band("aa : $xfd", false).unwrap(), cols);
+        assert_eq!(super::join_title_bands(&rows, &cols), "$4:$1048576,$AA:$XFD");
+        for bad in ["$1:$2:$3", "A1:B2", "1A:2B", "$:$", "Sheet1!1:2", "1:2,3:4"] {
+            assert!(super::title_band(bad, true).is_err());
+            assert!(super::title_band(bad, false).is_err());
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
