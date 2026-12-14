@@ -36,7 +36,7 @@
 
 use crate::ported::excel_numeric::{
     excel_deviance_series, excel_exp, excel_exp_compensated, excel_exp_running,
-    excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times, excel_sqrt_staged,
+    excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
     excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
     gammaln_excel,
 };
@@ -161,9 +161,13 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n, n - x))
 }
 
-/// The beta density at `0 < x < 1`, as BETA.DIST(x, a, b, FALSE) gives it on the unit interval and
-/// as the cumulative's recurrence arm uses it (dc-6332.8, Excel 16.0.20527; 100 random `x` per
-/// shape pair unless said otherwise, `docs/research/beta-family-2026-11-12.md`):
+/// Density at the coordinate selected by the caller. The worksheet and
+/// Newton iteration supply x directly. The incomplete beta can instead
+/// supply the opposite coordinate and exchange the shapes (dc-v6m2c).
+/// Loader's exponent can propagate #DIV/0! or #NUM! (dc-j9k.571, dc-j9k.572).
+///
+/// The counts below are from dc-6332.8, Excel 16.0.20527, with 100 random
+/// x per shape pair (docs/research/beta-family-2026-11-12.md).
 ///
 /// - Both shapes above 1: the binomial mass of `a - 1` successes in `a + b - 2` trials, its stored
 ///   exponent and running normalizer, with one more running term, `-LN(a + b - 1)`: all rows at
@@ -172,30 +176,7 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
 ///   stored `(a - 1) LN(x)`, with the running term `-LN(b)` or `-LN(a)`: all rows at 18 shapes.
 /// - A shape below 1: `exp((a - 1) LN(x) + (b - 1) ln(1 - x) - ln B)`, the first product stored,
 ///   the second by the internal logarithm, `ln B` from [`excel_ln_beta`], as running terms.
-pub(crate) fn beta_density(x: f64, a: f64, b: f64) -> Option<f64> {
-    beta_density_at(x, excel_x87_sub(1.0, x), a, b)
-}
-
 pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
-    beta_density_at_checked(x, excel_x87_sub(1.0, x), a, b)
-}
-
-/// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
-/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
-/// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
-/// (`(a - 1) log1p(-y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
-/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact). The reflected
-/// `log1p(-y)` is a stored binary64 logarithm then multiplied ([`excel_log1p`]), not the atanh
-/// series of `excel_log1p_times` that the `x <= 0.99` call keeps
-/// (dc-beta-density-reflected-log1p-8x8s8).
-pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
-    beta_density_at_checked(x, y, a, b).ok()
-}
-
-/// Checked variant of [`beta_density_at`] propagating intermediate `#DIV/0!` (series sum overflow)
-/// and `#NUM!` (deviance or `a + b` overflow) from Loader's binomial saddle-point exponent
-/// (Excel 16.0 b20625, dc-j9k.571 and dc-j9k.572).
-pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     if a == 1.0 {
         return Ok(excel_exp_running(
             excel_log1p_times(excel_x87_sub(b, 1.0), -x),
@@ -210,17 +191,10 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     }
     if a < 1.0 || b < 1.0 {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-        let (t1, log_y_term) = if x > 0.99 {
-            (
-                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log1p(-y)),
-                excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
-            )
-        } else {
-            (
-                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
-                excel_log1p_times(excel_x87_sub(b, 1.0), -x),
-            )
-        };
+        // Even next to one, the first logarithm is worksheet LN(x).
+        // Forming it from the complement can change the last bit near a tie.
+        let t1 = excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x));
+        let log_y_term = excel_log1p_times(excel_x87_sub(b, 1.0), -x);
         // dc-defbz. Store the sum of the log terms, then subtract ln_beta.
         // Apply EXP to the combined rounding error. At 2^-53 + 2^-64
         // the x87 addition of 1 rounds twice to 1, while EXP gives 1 + 2^-52.
@@ -239,6 +213,7 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     // complement. Nonintegral beta shapes can put n - k on an x87 tie.
     // The final logarithm uses the stored shape sum again.
     let remaining = excel_x87_sub(n, k);
+    let y = excel_x87_sub(1.0, x);
     let exponent = binom_exponent_checked(k, n, remaining, x, y)?;
     let normalizer = binom_normalizer(k, n, remaining);
     Ok(excel_exp_running(
@@ -1151,22 +1126,17 @@ mod tests {
             (0.25, 0.5, 20.45, 0x3f934ae2696443d9),
         ];
         for (x, a, b, excel) in rows {
-            let density = beta_density(x, a, b).unwrap();
+            let density = beta_density_checked(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, FALSE)");
         }
     }
 
-    /// Above `x = 0.99` with a shape below 1 the density's `(a - 1) ln(1 - x)` is the stored
-    /// binary64 `log1p(-y)` times `a - 1`, stored: Excel 16.0.20625 through Touchstone
-    /// (dc-beta-density-reflected-log1p-8x8s8, lane fxd1, 2026-12-12) on 2,484 random rows where
-    /// the forms of that term differ (x in 0.99 .. 1 - 1e-9, a or b below 1): this form 2,484, the
-    /// atanh series with stored quotient and sum 1,341, the quotient kept in the register 2,006.
-    /// The first two rows are crb2's recorded rows (a = 77449.5, both one ulp high before), the
-    /// other four fresh rows of that ask (before +2, -1, -1 and +5 ulp). The same form on the
-    /// `x <= 0.99` call loses 488 FDIST and 95 BETA.DIST bank rows.
+    /// Touchstone 16.0.20625, dc-beta-density-reflected-log1p-8x8s8.
+    /// These six rows separate the stored logarithm from the atanh series.
+    /// The midpoint cases in dc-v6m2c identify that logarithm as LN(x).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn beta_density_reflected_log1p_is_a_stored_logarithm() {
+    fn beta_density_above_099_uses_a_stored_logarithm() {
         #[rustfmt::skip]
         let rows: &[(u64, u64, u64, u64)] = &[
             (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c95, 0x40d9c0ed092d8e30),
@@ -1178,7 +1148,7 @@ mod tests {
         ];
         for &(x, a, b, excel) in rows {
             let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
-            let density = beta_density(x, a, b).unwrap();
+            let density = beta_density_checked(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x:e}, {a:e}, {b:e}, FALSE)");
         }
     }

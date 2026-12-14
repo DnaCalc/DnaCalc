@@ -1308,6 +1308,19 @@ fn bratio_bpser(a: f64, b: f64, x: f64) -> f64 {
     crate::ported::excel_numeric::excel_beta_power_series(a, b, x, excel_ln_beta(a, b))
 }
 
+/// The recurrence and continued fraction select the density on the same
+/// side (dc-v6m2c, dc-m0wqw). Near one, subtracting x from one can lose
+/// bits of the caller's y. Exchange the shapes as well as the coordinates
+/// so the small argument enters LN in the fractional-shape recurrence.
+fn bratio_density(x: f64, y: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::discrete_dist::beta_density_checked;
+    if x > 0.99 {
+        beta_density_checked(y, b, a)
+    } else {
+        beta_density_checked(x, a, b)
+    }
+}
+
 /// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer.
 fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
     use crate::ported::excel_numeric::excel_x87_mul;
@@ -1326,7 +1339,8 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
             d = crate::ported::excel_numeric::excel_exp(-t);
         }
     }
-    let bp = match crate::ported::discrete_dist::beta_density_at(x, y, a, b)
+    let bp = match bratio_density(x, y, a, b)
+        .ok()
         .filter(|density| density.is_finite())
     {
         // Excel's own form has no scaling by exp(mu).
@@ -1616,11 +1630,7 @@ fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, Worksheet
     // directly (dc-j9k.571, dc-j9k.572); when the density itself overflows to +Inf or is NaN for
     // absorbed shapes above 0.99, retain the scaled beta prefactor.
     use crate::ported::excel_numeric::excel_x87_mul;
-    let density = if x > 0.99 {
-        crate::ported::discrete_dist::beta_density_checked(y, b, a)?
-    } else {
-        crate::ported::discrete_dist::beta_density_checked(x, a, b)?
-    };
+    let density = bratio_density(x, y, a, b)?;
     let raw_bf = excel_x87_mul(excel_x87_mul(x, y), density);
     let bf = if raw_bf.is_finite() {
         raw_bf

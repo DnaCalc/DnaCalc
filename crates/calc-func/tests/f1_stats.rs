@@ -111,7 +111,7 @@ fn beta_density_exponentiates_the_dropped_terms_below_one() {
         ),
         f64::from_bits(0x4004_a85c_682e_bb08),
     );
-    // Above 0.99 the first log term uses the reflected coordinate.
+    // Check the correction with the first coordinate close to one.
     exact(
         density(
             f64::from_bits(0x3fef_fbe1_4013_3af1),
@@ -120,6 +120,56 @@ fn beta_density_exponentiates_the_dropped_terms_below_one() {
         ),
         f64::from_bits(0x402b_8606_faba_7def),
     );
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-v6m2c. In the first two
+/// cases LN(x) moves the density one ulp in opposite directions compared
+/// with a polynomial for log1p(x - 1). In the last two cases LN(x)
+/// itself differs from the once-rounded real logarithm.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_uses_worksheet_ln_near_one() {
+    for (x, expected) in [
+        (0x3fef_b802_8791_64c2, 0x402f_8277_af3d_217c),
+        (0x3fef_f7df_f827_3a23, 0x4048_c50f_94b7_f6b7),
+        (0x3fef_d311_ccee_53e6, 0x4034_6991_2eb6_9b05),
+    ] {
+        exact(
+            call("BETA.DIST", vec![n(f64::from_bits(x)), n(8.0), n(0.5), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
+/// dc-v6m2c. The finite shift uses the density at the supplied small
+/// coordinate. The first row distinguishes the logarithm series from
+/// both LN of the rounded complement and the log1p polynomial. The
+/// second keeps a bit that subtracting the complement from one loses.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_shift_uses_the_density_at_the_small_coordinate() {
+    for (x, a, beta, expected) in [
+        (0x3f84_01a2_487f_debd, 0x3fb8_3973_e5a1_890a, 0x4022_3bcb_b10b_9745, 0x3fea_6387_6cd6_4b67),
+        (0x3f80_998f_5e99_a5a8, 0x3fb4_12e8_e0bb_d658, 0x4022_33ea_2ddb_caf2, 0x3fea_ec36_0cb5_678f),
+        // At the first coordinate the complement rounds to 0.99.
+        // At its predecessor the complement is the next double up.
+        (0x3f84_7ae1_47ae_1460, 0x3fc3_84bb_c52a_87f0, 0x402d_3c5f_1e43_572c, 0x3fe9_0b72_3613_18f2),
+        (0x3f84_7ae1_47ae_145f, 0x3fc3_84bb_c52a_87f0, 0x402d_3c5f_1e43_572c, 0x3fe9_0b72_3613_18ee),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(f64::from_bits(a)), n(f64::from_bits(beta))];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+
+    // In the inverse, one step of the reflected iterate near one
+    // spans 64 representable values at the returned coordinate.
+    for name in ["BETAINV", "BETA.INV"] {
+        let p = f64::from_bits(0x3fe9_d478_8de2_7ac3);
+        let a = f64::from_bits(0x3fbb_1c3a_56e9_9890);
+        let beta = f64::from_bits(0x4026_f71f_09bb_bfc8);
+        exact(call(name, vec![n(p), n(a), n(beta)]), f64::from_bits(0x3f80_1cbd_0dca_4fc0));
+    }
 }
 
 /// dc-defbz. The density correction reaches the cumulative recurrence
