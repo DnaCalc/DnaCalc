@@ -15427,6 +15427,101 @@ fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_complete_stationary_outline_in_merges_and_arrays() {
+    use calc_host::{ArrayFormula, ArrayKind, Axis, OutlineChange, SortKey, WorkbookCommand as W};
+    for kind in ["merge", "legacy", "dynamic"] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        for (addr, text) in [("A1", "5"), ("A2", "2"), ("A3", "3"), ("A4", "4"), ("A5", "1")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let setup = match kind {
+            "merge" => {
+                assert!(enter(&mut book, at(sheet, "C1"), "=A1*2").accepted());
+                book.dispatch(SkinIntent::Command(W::MergeCells {
+                    areas: vec![area("A1", "B5"), area("C1", "D5")],
+                    across: true,
+                }))
+            }
+            "legacy" => {
+                let CellInput::Formula(formula) = formula("A1*{2,3}") else { unreachable!() };
+                book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                    array: ArrayFormula::new(area("C1", "D1"), ArrayKind::Legacy), formula,
+                }] })
+            }
+            _ => enter(&mut book, at(sheet, "C1"), "=A1*{2,3}"),
+        };
+        assert!(setup.accepted(), "{kind} {setup:?}");
+        assert!(book.dispatch(SkinIntent::Command(W::Outline {
+            sheet, rows: true, revision: book.host().revision().get(),
+            change: OutlineChange::Group { first: 2, last: 3 },
+        })).accepted());
+        let check = |host: &calc_host::HostState, row| {
+            let sheet = host.sheets()[0].id();
+            let cell = |col, row| at(sheet, &format!("{col}{row}"));
+            let layout = host.model().definitions().visible_axis_layouts();
+            let groups = layout.outline_groups(sheet, Axis::Rows);
+            assert_eq!(groups.len(), 1);
+            let group = &groups[0];
+            assert_eq!((group.first, group.last, group.summary), (2, 3, 4));
+            for r in 2..=4 {
+                assert_eq!(host.model().cell(cell("A", r)), Some(&number(f64::from(r))));
+            }
+            assert_eq!(host.model().cell(cell("A", row)), Some(&number(5.)));
+            assert_eq!(host.model().cell(cell("A", 6 - row)), Some(&number(1.)));
+            assert_eq!(calculated(host, cell("C", row)), Some(CalcValue::number(10.)));
+            assert_eq!(host.model().cell(cell("C", 6 - row)), None);
+            if kind == "merge" {
+                assert_eq!(host.merged_areas(sheet).len(), 10);
+            } else {
+                let owner = host.model().definitions().array_containing(cell("C", row)).unwrap();
+                assert_eq!(owner.kind() == ArrayKind::Legacy, kind == "legacy");
+                assert_eq!(calculated(host, cell("D", row)), Some(CalcValue::number(15.)));
+            }
+        };
+        let sort = |book: &mut HostSession, last, descending| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", last),
+            keys: vec![SortKey { column: 1, descending }],
+            header: false, revision: book.host().revision().get(),
+        }));
+        // A collapsed group stays guarded even when the visible summary would not move.
+        assert!(book.dispatch(SkinIntent::Command(W::Outline {
+            sheet, rows: true, revision: book.host().revision().get(),
+            change: OutlineChange::ShowLevel(1),
+        })).accepted());
+        let collapsed = book.host().revision();
+        let hidden = sort(&mut book, "D5", false);
+        assert!(!hidden.accepted());
+        assert!(hidden.error.unwrap().to_string().contains("outline"));
+        assert_eq!(book.host().revision(), collapsed);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), 1);
+        let before = book.host().revision();
+        for (last, descending) in [("D3", false), ("D4", false), ("D5", true)] {
+            let result = sort(&mut book, last, descending);
+            assert!(!result.accepted(), "{kind} {last} {descending}");
+            assert!(result.error.unwrap().to_string().contains("outline"));
+            assert_eq!(book.host().revision(), before);
+            check(book.host(), 1);
+        }
+        let sorted = sort(&mut book, "D5", false);
+        assert!(sorted.accepted(), "{kind} {sorted:?}");
+        check(book.host(), 5);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), 1);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), 5);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, 5);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
     use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
     for legacy in [true, false] {

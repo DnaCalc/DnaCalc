@@ -5,7 +5,7 @@ use calc_skin::print::{
     HeaderContext, HeaderRun, PrintRegion, header_runs, page_header,
 };
 use calc_skin::{
-    Coverage, HorizontalAlignment as H, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
+    Coverage, HorizontalAlignment as H, ModelChange, PageScaling, PageSettings, RawValue, Refusal, Stamp, ViewId, WorkbookCell,
     WorksheetPrint, address, query,
 };
 use dna_kit::{Session, ViewCommand};
@@ -43,10 +43,16 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
 }
 
 fn open(session: Session, scope: Scope) -> Result<(), String> {
+    let stamp = session.stamp().ok_or("Open a workbook to print.")?;
+    open_at(session, scope, stamp)
+}
+
+// A Page Setup commit can be acknowledged before its revision reaches
+// the view. Request that revision and check it again on delivery.
+fn open_at(session: Session, scope: Scope, stamp: Stamp) -> Result<(), String> {
     let preview = session.local::<Preview>();
     let Key(book, generation, _, _) = session.active().ok_or("Select a worksheet to print.")?;
     let sheet = Sheet(book, generation);
-    let stamp = session.stamp().ok_or("Open a workbook to print.")?;
     let ticket = preview.generation.get_untracked().wrapping_add(1);
     preview.generation.set(ticket);
     let budget = calc_skin::Budget {
@@ -63,9 +69,14 @@ fn open(session: Session, scope: Scope) -> Result<(), String> {
         return Err("Select worksheet cells to print.".into());
     }
     let requested = selected.clone();
+    // The carrier may return the preview before the matching frame. In
+    // that case store it under the accepted stamp. The view and Print
+    // button both require that exact stamp before it can be used.
+    let sending = session.stamp();
     let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
+        let current = session.stamp();
         if preview.generation.get_untracked() != ticket
-            || session.stamp() != Some(stamp)
+            || (current != Some(stamp) && current != sending)
             || session.active().map(|k| Sheet(k.0, k.1)) != Some(sheet)
             || requested.is_some_and(|areas| super::selected_areas(session) != areas)
         {
@@ -111,6 +122,71 @@ fn open(session: Session, scope: Scope) -> Result<(), String> {
     } else {
         session.ask_once_with_budget(query::PrintPreviewOf { sheet }, budget, complete);
     }
+    Ok(())
+}
+
+const SCALING: [(&str, &str, PageScaling); 4] = [
+    ("none", "No Scaling", PageScaling::AdjustTo(100)),
+    ("sheet", "Fit Sheet on One Page", PageScaling::FitTo { wide: Some(1), tall: Some(1) }),
+    ("columns", "Fit All Columns on One Page", PageScaling::FitTo { wide: Some(1), tall: None }),
+    ("rows", "Fit All Rows on One Page", PageScaling::FitTo { wide: None, tall: Some(1) }),
+];
+
+// Compare the saved mode, not the computed scale. A small fitted sheet
+// can print at 100% and still ignore manual page breaks.
+fn current_scaling(settings: &calc_skin::print::PageSettings) -> Option<&'static str> {
+    let fit = settings.flag("pageSetUpPr", "fitToPage", false);
+    SCALING.iter().find_map(|&(id, _, scaling)| {
+        let matches = match scaling {
+            PageScaling::AdjustTo(percent) => !fit && settings.number("pageSetup", "scale", 100.) == f64::from(percent),
+            PageScaling::FitTo { wide, tall } => fit
+                && settings.number("pageSetup", "fitToWidth", 1.) == f64::from(wide.unwrap_or(0))
+                && settings.number("pageSetup", "fitToHeight", 1.) == f64::from(tall.unwrap_or(0)),
+        };
+        matches.then_some(id)
+    })
+}
+
+/// Change the sheet scaling from an open preview and request its new pages.
+pub fn set_scaling(session: Session, id: &str) -> Result<(), String> {
+    let preview = session.local::<Preview>();
+    let (stamp, scope, sheet, current) = preview.document.with_untracked(|current| {
+        let (stamp, doc, scope) = current.as_ref()?;
+        let key = doc.plan.pages.first()?.body.0;
+        Some((*stamp, *scope, Sheet(key.0, key.1), current_scaling(&doc.settings)))
+    }).ok_or("Open a print preview before changing the sheet scaling.")?;
+    let Some(&(_, label, scaling)) = SCALING.iter().find(|&&(key, _, _)| key == id) else {
+        return Err("Choose a print scaling option.".into());
+    };
+    if session.stamp() != Some(stamp) || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle) {
+        return Err("Refresh the preview before changing the sheet scaling.".into());
+    }
+    let target = dna_kit::dialog::Target::selection(session)?;
+    if target.sheet != sheet {
+        return Err("Refresh the preview after switching worksheets.".into());
+    }
+    if current == Some(id) {
+        return Ok(());
+    }
+    let batch = target.batch(label, ModelChange::PageSetup {
+        sheet: target.sheet,
+        settings: Box::new(PageSettings { scaling: Some(scaling), ..Default::default() }),
+    });
+    // The old print button and page limits no longer describe the requested pages.
+    cancel(session);
+    let ticket = preview.generation.get_untracked();
+    let view = session.view();
+    session.submit_then_with_stamp(batch, move |accepted| {
+        if preview.generation.get_untracked() == ticket && session.view() == view
+            && accepted.workbook == stamp.workbook
+            && session.stamp().is_some_and(|current| current == stamp || current == accepted)
+            && session.active().map(|k| Sheet(k.0, k.1)) == Some(target.sheet)
+            && (scope != Scope::Selection || super::selected_areas(session) == target.areas)
+            && let Err(reason) = open_at(session, scope, accepted)
+        {
+            session.refuse(Refusal::Invalid { reason });
+        }
+    });
     Ok(())
 }
 
@@ -493,6 +569,7 @@ pub fn mount(session: Session) -> impl IntoView {
                 </div>
             </article> }
         }).collect_view();
+        let preset = current_scaling(&doc.settings);
         let selection_available = !untrack(|| super::selected_areas(session)).is_empty();
         let change_scope = move |next| {
             if let Err(reason) = open(session, next) {
@@ -538,6 +615,21 @@ pub fn mount(session: Session) -> impl IntoView {
                         }
                     })}
                     <span>{format!("{} · {} pages · Print scale {:.0}%",doc.sheet,count,plan.scale*100.)}</span>
+                    <select data-dnacalc="print-scaling" aria-label="Change sheet scaling"
+                        disabled=move || session.context().read_only || !matches!(session.seam(), dna_kit::Seam::Idle)
+                        on:change=move |event| {
+                            let select = event_target::<web_sys::HtmlSelectElement>(&event);
+                            let id = select.value();
+                            if let Err(reason) = set_scaling(session, &id) {
+                                select.set_value(preset.unwrap_or(""));
+                                session.refuse(Refusal::Invalid { reason });
+                            }
+                        }>
+                        <option value="" disabled selected=preset.is_none()>"Custom Scaling"</option>
+                        {SCALING.into_iter().map(|(id, label, _)| view! {
+                            <option value=id selected=preset==Some(id)>{label}</option>
+                        }).collect_view()}
+                    </select>
                     <select data-dnacalc="print-jump" aria-label="Go to preview page"
                         disabled=move || pages.get().is_none()
                         on:change=move |event| {
@@ -588,6 +680,29 @@ pub fn mount(session: Session) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::{header_color, page_label, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn scaling_choices_distinguish_custom_settings_from_the_active_preset() {
+        use super::current_scaling;
+        let mut settings = calc_skin::print::PageSettings::default();
+        assert_eq!(current_scaling(&settings), Some("none"));
+        let set = |settings: &mut calc_skin::print::PageSettings, section: &str, name: &str, value: &str| {
+            settings.sections.entry(section.into()).or_default().insert(name.into(), value.into());
+        };
+        set(&mut settings, "pageSetup", "scale", "75");
+        assert_eq!(current_scaling(&settings), None);
+        set(&mut settings, "pageSetUpPr", "fitToPage", "true");
+        assert_eq!(current_scaling(&settings), Some("sheet"));
+        for (wide, tall, preset) in [
+            ("0", "1", Some("rows")), ("1", "0", Some("columns")),
+            ("2", "1", None), ("0", "0", None),
+        ] {
+            set(&mut settings, "pageSetup", "fitToWidth", wide);
+            set(&mut settings, "pageSetup", "fitToHeight", tall);
+            assert_eq!(current_scaling(&settings), preset);
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

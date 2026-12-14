@@ -249,10 +249,23 @@ pub(crate) fn prepare(
             }) {
                 return Err(unavailable(OWNER, "Format Cells: borders on selected areas that touch"));
             }
-            let affected = calc_host::border_affected_areas(*area, None);
+            // Format Cells writes a facing edge only for a changed outside
+            // border. An inside line never touches an adjacent merged cell.
+            let mut affected = vec![*area];
+            for (side, change) in [
+                (BorderSide::Left, &borders.left),
+                (BorderSide::Right, &borders.right),
+                (BorderSide::Top, &borders.top),
+                (BorderSide::Bottom, &borders.bottom),
+            ] {
+                if change.is_some() {
+                    let strips = calc_host::border_affected_areas(*area, Some(side));
+                    affected.extend(strips.into_iter().filter(|strip| area.intersection(*strip).is_none()));
+                }
+            }
             // Inside lines may cross a merge that this same edit removes.
             // Otherwise they can only separate complete rows or columns
-            // of merges. Partial and neighbouring merges still refuse.
+            // of merges. Partial and affected neighbouring merges still refuse.
             check_border_merges(host, *area, &affected, |merge| {
                 let separates = (borders.inside_horizontal.is_none() || merge.row_count() == 1)
                     && (borders.inside_vertical.is_none() || merge.column_count() == 1);

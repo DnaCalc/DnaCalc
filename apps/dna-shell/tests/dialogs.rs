@@ -827,6 +827,55 @@ fn page_setup_scopes_manual_breaks_to_the_print_area_that_starts_at_column_a() {
     assert_eq!(preview().plan, print.plan);
 }
 
+/// Native-only: drives the preview and Page Setup through the shell's packet carrier.
+#[test]
+fn page_setup_preview_scaling_replans_and_undo_restores_manual_breaks() {
+    use calc_skin::PageScaling;
+    use dna_grid::printing::{cancel, set_scaling};
+    let page = Page::open();
+    let session = page.session;
+    open(&page, dna_kit::dialogs::page_setup::OPEN);
+    set(&page, "sheet.area", Value::Text("A1:R60".into()));
+    set(&page, "breaks.rows", Value::Text("31".into()));
+    set(&page, "breaks.columns", Value::Text("10".into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let plan = || {
+        let request = query::PrintPreviewOf { sheet: page.sheet };
+        query::PrintPreviewOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body.plan
+    };
+    let original = plan();
+    assert_eq!(original.breaks.rows, [(31, true)]);
+    assert_eq!(original.breaks.columns, [(10, true)]);
+    assert!(set_scaling(session, "sheet").is_err());
+    assert!(page.press("Ctrl+P", Focus::Stage));
+    let initial = session.stamp().unwrap().model;
+    set_scaling(session, "none").unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, initial, "already at 100%");
+    for (id, scaling, pages) in [
+        ("rows", PageScaling::FitTo { wide: None, tall: Some(1) }, 2),
+        ("columns", PageScaling::FitTo { wide: Some(1), tall: None }, 1),
+        ("sheet", PageScaling::FitTo { wide: Some(1), tall: Some(1) }, 1),
+        ("none", PageScaling::AdjustTo(100), 4),
+    ] {
+        let before = session.stamp().unwrap().model;
+        set_scaling(session, id).unwrap_or_else(|error| panic!("{id} {error} {}", session.notice()));
+        page.settle();
+        assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+        let request = query::PageSetupOf { sheet: page.sheet };
+        let settings = query::PageSetupOf::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(settings.scaling, Some(scaling));
+        assert_eq!(plan().pages.len(), pages, "{id}");
+    }
+    assert!(cancel(session));
+    assert_eq!(plan(), original);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(plan().pages.len(), 1);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    assert_eq!(plan(), original);
+}
+
 /// Native-only: uses the shell carrier to compare the live grid with the host's print document.
 #[test]
 fn page_setup_manual_breaks_and_page_specific_headings_share_the_preview_plan() {
@@ -2031,6 +2080,49 @@ fn classic_merge_format_cells_can_unmerge_and_add_inside_borders_in_one_edit() {
     check(true);
     assert!(page.press("Ctrl+y", Focus::Stage));
     check(false);
+}
+
+/// Native-only: uses the Classic shell and the workbook service.
+#[test]
+fn classic_merge_format_cells_protects_only_neighbours_on_changed_sides() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 4, "=6*7");
+    let neighbour = select(&page, (2, 4), (3, 5));
+    key_tip(&page, &["h", "m", "m"]);
+    let area = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "a"]);
+    let merges = geometry(&page).merges;
+    assert_eq!(merges.len(), 3);
+    let apply = |side| {
+        assert!(page.press("Ctrl+1", Focus::Stage));
+        dialog::poll(session);
+        dialog::show(session, "border");
+        set(&page, "border.style", Value::Choice(Some("double".into())));
+        dialog::press(session, "border.inside-horizontal");
+        dialog::press(session, side);
+        dialog::accept(session).unwrap();
+        page.settle();
+    };
+    let check = |line| {
+        let edges = format_of(&page, area).common.borders;
+        let expected = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        assert_eq!([edges.left, edges.inside_horizontal], [expected; 2]);
+        assert_eq!(edges.right, Some(EdgeStroke::NONE));
+        assert_eq!(format_of(&page, neighbour).common.borders.left, Some(EdgeStroke::NONE));
+        assert_eq!(geometry(&page).merges, merges);
+        assert_eq!(page.shown(neighbour.0), "42");
+    };
+    let before = session.stamp().unwrap().model;
+    apply("border.right");
+    assert_eq!(session.stamp().unwrap().model, before);
+    check(BorderLine::None);
+    apply("border.left");
+    check(BorderLine::Double);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(BorderLine::None);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check(BorderLine::Double);
 }
 
 /// Native-only: drives Format Cells and workbook history through the Classic shell.

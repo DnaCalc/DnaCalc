@@ -2514,19 +2514,6 @@ pub(crate) fn prepare_sort_rows_moving(
             ));
         }
     }
-    if host
-        .model()
-        .definitions()
-        .axis_layouts()
-        .outline_groups(area.sheet(), Axis::Rows)
-        .iter()
-        .any(|group| {
-            group.first.min(group.summary) <= data.last().row()
-                && group.last.max(group.summary) >= data.first().row()
-        })
-    {
-        return Err(unavailable("outline groups or their summary rows"));
-    }
     // Excel Data Sort leaves hidden rows in place. Outline groups have separate rules.
     let mut fixed_rows: BTreeSet<u32> = host
         .model()
@@ -2573,6 +2560,31 @@ pub(crate) fn prepare_sort_rows_moving(
                 return Err(unavailable("merged blocks with only some rows hidden or filtered"));
             }
         }
+    }
+    // A complete visible outline needs no block move or metadata rewrite
+    // when the stable permutation fixes every detail and summary row. Do
+    // not exclude these rows from ordering: that could hide a group move.
+    let mut outlined = BTreeSet::new();
+    for group in host
+        .model()
+        .definitions()
+        .axis_layouts()
+        .outline_groups(area.sheet(), Axis::Rows)
+    {
+        let start = group.first.min(group.summary);
+        let end = group.last.max(group.summary);
+        if start > data.last().row() || end < first {
+            continue;
+        }
+        if start < first
+            || end > data.last().row()
+            || block_height != 1
+            || group.collapsed
+            || fixed_rows.range(start..=end).next().is_some()
+        {
+            return Err(unavailable("partial, hidden or vertically merged outline groups"));
+        }
+        outlined.extend(start..=end);
     }
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
     // Check both authored and live bounds: the two may differ after recalc.
@@ -2846,6 +2858,9 @@ pub(crate) fn prepare_sort_rows_moving(
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
+        }
+        if outlined.contains(&source_row) || outlined.contains(&target_row) {
+            return Err(unavailable("moving outline groups or their summary rows"));
         }
         if stationary.contains(&source_row) || stationary.contains(&target_row) {
             return Err(unavailable("moving multirow or blocked array formulas"));
