@@ -3007,17 +3007,19 @@ pub(crate) fn sort_formula_references_supported(
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
     while let Some((node, mut reference_operator)) = nodes.pop() {
-        // Only the first argument of INDEX or OFFSET supplies the reference.
-        // In A1:OFFSET(A1,0,Rates!A$1) the column offset consumes a value.
-        // Check each numeric argument for nested reference operators,
-        // relative qualifiers and spill references in its own right.
+        // A range endpoint can be a call. INDEX and OFFSET take a reference
+        // first, then values. IF and CHOOSE take a value first, then possible
+        // references. Check every branch, including those not currently chosen.
         if reference_operator && node.kind() == SyntaxKind::CallExpr
             && let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children()
-            && (name.text().eq_ignore_ascii_case("INDEX") || name.text().eq_ignore_ascii_case("OFFSET"))
             && args.kind() == SyntaxKind::ArgumentList
         {
-            nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, i == 0)));
-            continue;
+            let name = name.text();
+            let reference_first = name.eq_ignore_ascii_case("INDEX") || name.eq_ignore_ascii_case("OFFSET");
+            if reference_first || name.eq_ignore_ascii_case("IF") || name.eq_ignore_ascii_case("CHOOSE") {
+                nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, (i == 0) == reference_first)));
+                continue;
+            }
         }
         match node.kind() {
             SyntaxKind::SheetSpan3DReferenceExpr => return false,

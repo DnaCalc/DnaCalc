@@ -5735,10 +5735,10 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_titles() {
-    for (bytes, column, row) in [
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4),
+    for (bytes, column, row, omitted_in_draft) in [
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true),
     ] {
         let (host, sheet) = object_fixture(bytes);
         let operator = port(&host);
@@ -5774,6 +5774,28 @@ fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_tit
         assert_eq!(plan.pages[0].regions[0].area, overlap);
         refused(request(vec![below]).request());
         assert_eq!(stamp(), before);
+
+        if !omitted_in_draft {
+            // The same scope applies to Draft. These controls and sparklines
+            // are still unsupported when they appear in a body or title.
+            let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
+            operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
+            let preview = ask(&operator, query::PrintPreviewOf { sheet });
+            assert!(preview.settings.flag("pageSetup", "draft", false));
+            assert_eq!(preview.plan, saved.plan);
+            let selected = Area(at(35, 1), at(35, 1));
+            assert_eq!(ask(&operator, request(vec![selected])).plan.pages[0].body, selected);
+            refused(request(vec![below]).request());
+            // Clear titles before testing the body and the full worksheet.
+            let no_titles = PageSettings { print_titles: Some(String::new()), ..Default::default() };
+            operator.commit(revised(3, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(no_titles) })).unwrap();
+            assert_eq!(ask(&operator, request(vec![plain])).plan.pages[0].body, plain);
+            refused(request(vec![plain, overlap]).request());
+            refused(query::PrintIgnoringAreaOf { sheet }.request());
+            operator.run(Operation::Undo).unwrap();
+            operator.run(Operation::Undo).unwrap();
+            assert!(!ask(&operator, query::PrintPreviewOf { sheet }).settings.flag("pageSetup", "draft", false));
+        }
         operator.run(Operation::Undo).unwrap();
         refused(query::PrintPreviewOf { sheet }.request());
     }

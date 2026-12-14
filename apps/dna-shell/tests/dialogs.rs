@@ -1996,6 +1996,50 @@ fn page_setup_print_titles_repeats_selected_rows_and_columns_on_each_body_page()
     assert_eq!(again.text("sheet.area"), "$D$4:$F$7");
 }
 
+/// Native-only: drives Classic Merge Across, border commands and Format Cells through the shell.
+#[test]
+fn classic_merge_across_accepts_an_outline_around_complete_rows() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "West");
+    enter(&page, 3, 2, "=6*7");
+    let area = select(&page, (2, 2), (3, 4));
+    key_tip(&page, &["h", "m", "a"]);
+    let rows = [Area(area.0, page.at(2, 4)), Area(page.at(3, 2), area.1)];
+    let outline = |line| {
+        let edges = format_of(&page, area).common.borders;
+        let edge = Some(EdgeStroke { line, color: FormatColor::Automatic });
+        assert_eq!([edges.top, edges.right, edges.bottom, edges.left], [edge; 4]);
+        assert_eq!([edges.inside_horizontal, edges.inside_vertical], [Some(EdgeStroke::NONE); 2]);
+        assert_eq!(page.shown(rows[0].0), "West");
+        assert_eq!(page.shown(rows[1].0), "42");
+    };
+    assert_eq!(geometry(&page).merges, rows);
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    outline(BorderLine::Thin);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    outline(BorderLine::None);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    outline(BorderLine::Thin);
+    key_tip(&page, &["h", "b", "n"]);
+    outline(BorderLine::None);
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("double".into())));
+    assert_eq!(dialog::key(session, &key("o", true, false), DialogFocus::Frame), KeyAction::Press("border.preset-outline"));
+    dialog::accept(session).unwrap();
+    page.settle();
+    outline(BorderLine::Double);
+    assert_eq!(geometry(&page).merges, rows);
+    let unchanged = session.stamp().unwrap().model;
+    key_tip(&page, &["h", "b", "a"]);
+    assert_eq!(session.stamp().unwrap().model, unchanged);
+    key_tip(&page, &["h", "m", "u"]);
+    assert!(geometry(&page).merges.is_empty());
+    outline(BorderLine::Double);
+}
+
 /// Native-only: uses Classic commands, Format Cells and an XLSX save and reopen.
 #[test]
 fn classic_merge_outline_survives_undo_reopen_and_unmerge() {

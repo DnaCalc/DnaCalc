@@ -55,13 +55,13 @@ fn open(session: Session, scope: Scope) -> Result<(), String> {
         millis: 5000,
         ..dna_kit::PAGE_BUDGET
     };
+    // Discard the previous pages and bounds before switching scope. Never
+    // leave the old Print button live if the new request fails or is pending.
+    preview.document.set(None);
     let selected = (scope == Scope::Selection).then(|| super::selected_areas(session));
     if selected.as_ref().is_some_and(Vec::is_empty) {
         return Err("Select worksheet cells to print.".into());
     }
-    // Discard the previous pages and bounds before switching scope. Never
-    // leave the old Print button live if the new request fails or is pending.
-    preview.document.set(None);
     let requested = selected.clone();
     let complete = move |result: Result<calc_skin::Answer<WorksheetPrint>, Refusal>| {
         if preview.generation.get_untracked() != ticket
@@ -462,6 +462,12 @@ pub fn mount(session: Session) -> impl IntoView {
                 {header(&doc,index,true,&date,&time)}
             </article> }
         }).collect_view();
+        let selection_available = !untrack(|| super::selected_areas(session)).is_empty();
+        let change_scope = move |next| {
+            if let Err(reason) = open(session, next) {
+                session.refuse(Refusal::Invalid { reason });
+            }
+        };
         let close = NodeRef::<leptos::html::Button>::new();
         close.on_load(|button| {
             let _ = button.focus();
@@ -479,17 +485,18 @@ pub fn mount(session: Session) -> impl IntoView {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
-                    {(scope == Scope::Selection).then_some("Print Selection")}
+                    <select data-dnacalc="print-scope" aria-label="What to print"
+                        on:change=move |event| {
+                            change_scope(if event_target_value(&event) == "selection" { Scope::Selection } else { Scope::Sheet });
+                        }>
+                        <option value="sheet" selected=scope != Scope::Selection>"Print Active Sheet"</option>
+                        <option value="selection" selected=scope == Scope::Selection disabled=!selection_available>"Print Selection"</option>
+                    </select>
                     {(scope != Scope::Selection).then(|| {
                         let ignoring = scope == Scope::IgnoreArea;
                         view! {
                             <button data-dnacalc="print-ignore-area" aria-pressed=ignoring.to_string()
-                                on:click=move |_| {
-                                    let next = if ignoring { Scope::Sheet } else { Scope::IgnoreArea };
-                                    if let Err(reason) = open(session, next) {
-                                        session.refuse(Refusal::Invalid { reason });
-                                    }
-                                }>
+                                on:click=move |_| change_scope(if ignoring { Scope::Sheet } else { Scope::IgnoreArea })>
                                 {if ignoring { "Use Print Area" } else { "Ignore Print Area" }}
                             </button>
                         }

@@ -12521,6 +12521,79 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic outlines both rows of Merge Across together and retains the outline on Unmerge",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "West\u{e007}=6*7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "42")),
+            Action::Drag("[data-cell=B2]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-across']"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::Keys("grid", "\u{e03a}hbt"),
+            Action::Wait(Check::Js("both merged rows share a single thick outline", r#"
+                (() => {
+                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
+                    return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
+                        && cell('B2').borderRightWidth === '3px' && cell('B2').borderBottomWidth !== '3px'
+                        && cell('B3').borderRightWidth === '3px' && cell('B3').borderBottomWidth === '3px';
+                })()"#)),
+            Action::Click("[data-command='classic.unmerge-cells']"),
+            Action::Wait(Check::Rendered("[data-cell=D3]", true)),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "West"),
+            Check::Text("[data-cell=B3]", "42"),
+            Check::Js("D3 retains the lower right corner", r#"
+                (() => {
+                    const corner = getComputedStyle(document.querySelector('[data-cell=D3]'));
+                    return corner.borderRightWidth === '3px' && corner.borderBottomWidth === '3px';
+                })()"#),
+        ],
+    },
+    sort_fixed_array_case!("Classic Data Sort moves a local range with a fixed CHOOSE selector on another sheet",
+        "1", "=SUM(A1:CHOOSE(Sheet1!A$1,A1,B1))/4*{1,2}", "=SUM(A2:CHOOSE(Sheet1!A$1,A2,B2))/4*{1,2}"),
+    sort_fixed_array_case!("Classic Data Sort moves a local range with a fixed IF condition on another sheet",
+        "1", "=SUM(A1:IF(Sheet1!A$1,A1,B1))/4*{1,2}", "=SUM(A2:IF(Sheet1!A$1,A2,B2))/4*{1,2}"),
+    Case {
+        name: "Classic Draft preview switches between the saved print area and selection beside sparklines",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/sparklines.xlsx"),
+            Action::Wait(Check::Text("[data-cell=F1]", "Spark")),
+            Action::Keys("grid", "\u{e03a}pi"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='sheet.area']", "A1:E8"),
+            Action::Click("[data-field='sheet.draft']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Drag("[data-cell=A2]", "[data-cell=C4]"),
+            Action::Wait(Check::Attr("[data-cell=C4]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page] td", 40)),
+            Action::Wait(Check::Value("print-scope", "sheet")),
+            Action::Into("print-from", "2"),
+            Action::Wait(Check::Count("[data-print-page]:not([hidden])", 0)),
+            Action::Choose("print-scope", "selection"),
+            Action::Wait(Check::Count("[data-print-page]:not([hidden]) td", 9)),
+            Action::Wait(Check::Value("print-from", "")),
+            Action::Wait(Check::Absent("[data-dnacalc='print-ignore-area']")),
+            Action::Choose("print-scope", "sheet"),
+            Action::Wait(Check::Count("[data-print-page] td", 40)),
+            Action::Wait(Check::Text("[data-print-page] td", "Data")),
+            Action::Wait(Check::Rendered("[data-dnacalc='print-ignore-area']", true)),
+            Action::Choose("print-scope", "selection"),
+            Action::Wait(Check::Count("[data-print-page] td", 9)),
+            Action::CapturePrintPdf("classic-print-scope.b64"),
+        ],
+        checks: &[
+            Check::Value("print-scope", "selection"),
+            Check::Rendered("[data-dnacalc='print-draft']", true),
+            Check::Text("[data-print-page] tr:last-child td:nth-child(2)", "-2"),
+            Check::Js("scope changes leave Page Setup unchanged", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -15525,6 +15598,10 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    PRINT_SCOPE: 1,
+    SORT_CONDITION: 1,
+    SORT_CHOICE: 1,
+    MERGE_ACROSS_OUTLINE: 1,
     PRINT_DATA: 1,
     SORT_OFFSET: 1,
     MERGE_REOPEN: 1,
@@ -18001,6 +18078,34 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-print-data",
         start: PRINT_DATA,
+        end: MERGE_ACROSS_OUTLINE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-merge-across-outline",
+        start: MERGE_ACROSS_OUTLINE,
+        end: SORT_CHOICE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-choice",
+        start: SORT_CHOICE,
+        end: SORT_CONDITION,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-sort-condition",
+        start: SORT_CONDITION,
+        end: PRINT_SCOPE,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-print-scope",
+        start: PRINT_SCOPE,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

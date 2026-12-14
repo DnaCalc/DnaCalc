@@ -1768,26 +1768,20 @@ fn print_preview(
         }));
         geometry.default_column_width = defaults.col_width / digit;
     }
+    let layout = worksheet_metrics(&geometry);
+    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
+    regions.check_controls_and_sparklines(host, sheet, meter)?;
     // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
     // picture and grouped chart. Do not fetch or render images for those pages.
     let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {
-        if !host.model().definitions().sparklines(id).is_empty()
-            || host.loaded().sheet(id).is_some_and(|source| !source.shapes().controls.is_empty())
-        {
-            return Err(unavailable("dc-971p.57", "Draft printing with sparklines or controls"));
-        }
         (Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
-        let layout = worksheet_metrics(&geometry);
-        let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
         let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
         if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
             return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
         }
-        if objects.unread_charts + objects.unread_drawings > 0
-            || !objects.controls.is_empty() || !objects.sparklines.is_empty()
-        {
+        if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
         (objects.charts, objects.drawings)

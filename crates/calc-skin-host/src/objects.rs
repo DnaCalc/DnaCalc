@@ -19,6 +19,38 @@ pub(crate) struct PrintRegions<'a> {
 }
 
 impl PrintRegions<'_> {
+    /// Draft and normal output both need the locations, never the linked
+    /// control values or sparkline data. Unknown locations stay in scope.
+    pub(crate) fn check_controls_and_sparklines(
+        &self,
+        host: &HostState,
+        sheet: Sheet,
+        meter: &mut QueryWork,
+    ) -> Result<(), Refusal> {
+        let id = sheet.id();
+        let definitions = host.model().definitions();
+        for control in definitions.controls(id) {
+            meter.work(0, 1, 0)?;
+            if !control.hidden && (!self.explicit || host.frame_place(id, &control.anchor, None)
+                .is_none_or(|place| self.intersects(place, 0)))
+            {
+                return Err(crate::unavailable("dc-971p.57", "Printing worksheet controls"));
+            }
+        }
+        for line in definitions.sparklines(id).iter().flat_map(|group| &group.sparklines) {
+            meter.work(0, 1, 0)?;
+            let Some(cell) = host.sparkline_cell(id, &line.cell) else {
+                return Err(crate::unavailable("dc-971p.57", "Printing with unresolved sparkline locations"));
+            };
+            if !self.explicit || self.plan.pages.iter().flat_map(|page| &page.regions)
+                .any(|region| region.area.area().is_some_and(|area| area.contains(cell)))
+            {
+                return Err(crate::unavailable("dc-971p.57", "Printing worksheet sparklines"));
+            }
+        }
+        Ok(())
+    }
+
     fn intersects(&self, place: ChartPlace, rotation: i64) -> bool {
         let degrees = rotation as f64 / 60_000.;
         let bounds = frame(place).rect(self.layout, 1.).unturned(degrees).turned_extent(degrees);
@@ -41,13 +73,7 @@ pub(crate) fn worksheet_objects(
     let unread_drawings = loaded.map_or(0, |sheet| sheet.shapes().unread);
     let definitions = host.model().definitions();
     let chart_count = definitions.charts(id).len();
-    let sparkline_count = definitions
-        .sparklines(id)
-        .iter()
-        .map(|group| group.sparklines.len())
-        .sum::<usize>();
-    let control_count = loaded.map_or(0, |sheet| sheet.shapes().controls.len());
-    meter.work(0, (chart_count + sparkline_count + control_count) as u64, 0)?;
+    meter.work(0, chart_count as u64, 0)?;
 
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = host.charts(id);
@@ -107,11 +133,16 @@ pub(crate) fn worksheet_objects(
         drawings.push(drawing(host, sheet, shape, meter)?);
     }
 
+    // Print preview has already checked these objects against all page regions.
+    if print.is_some() {
+        return Ok(WorksheetObjects {
+            charts, drawings, sparklines: Vec::new(), controls: Vec::new(), unread_charts, unread_drawings,
+        });
+    }
+    let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
+    meter.work(0, (sparkline_count + definitions.controls(id).len()) as u64, 0)?;
     let mut sparklines = Vec::new();
     for (group, views) in host.sparklines(id) {
-        if print.is_some() && views.len() != group.sparklines.len() {
-            return Err(crate::unavailable("dc-971p.57", "Printing with unresolved sparkline locations"));
-        }
         let kind = group.kind.as_deref().unwrap_or("line");
         let color = group
             .colour("colorSeries")
@@ -121,11 +152,6 @@ pub(crate) fn worksheet_objects(
                 LookColor::Indexed(index) => ObjectColor::Indexed(index),
             });
         for line in views {
-            if restricted.is_some_and(|regions| !regions.plan.pages.iter().flat_map(|page| &page.regions)
-                .any(|region| region.area.area().is_some_and(|area| area.contains(line.cell))))
-            {
-                continue;
-            }
             meter.work((line.values.len() + line.dates.len()) as u64, 0, 0)?;
             sparklines.push(SparklineObject {
                 at: Key::of(line.cell),
@@ -145,10 +171,6 @@ pub(crate) fn worksheet_objects(
     let controls = host
         .form_controls(id)
         .into_iter()
-        .filter(|view| restricted.is_none_or(|regions| {
-            host.frame_place(id, &view.control.anchor, None)
-                .is_none_or(|place| regions.intersects(place, 0))
-        }))
         .map(|view| {
             let control = view.control;
             let linked_cell = links.get(&control.id).copied();
