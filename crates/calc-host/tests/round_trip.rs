@@ -15041,6 +15041,64 @@ fn dc_971p_64__sort_checks_qualified_references_only_in_rows_that_move() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_a_stationary_visible_multirow_array() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand as W};
+    for legacy in [true, false] {
+        let mut book = session(&calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let area = |a, b| GridArea::new(at(sheet, a), at(sheet, b)).unwrap();
+        for (addr, text) in [("A1", "4"), ("A2", "2"), ("A3", "3"), ("A4", "1")] {
+            assert!(enter(&mut book, at(sheet, addr), text).accepted());
+        }
+        let setup = if legacy {
+            let CellInput::Formula(formula) = formula("A1*{1,2;3,4}") else { unreachable!() };
+            book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::SetArray {
+                array: ArrayFormula::new(area("B2", "C3"), ArrayKind::Legacy), formula,
+            }] })
+        } else {
+            enter(&mut book, at(sheet, "B2"), "=A1*{1,2;3,4}")
+        };
+        assert!(setup.accepted(), "{setup:?}");
+        let sort = |book: &mut HostSession, last| book.dispatch(SkinIntent::Command(W::SortRows {
+            area: area("A1", last),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+        }));
+        let check = |host: &calc_host::HostState, sheet, first: f64| {
+            let key = |addr| at(sheet, addr);
+            for (addr, value) in [("A1", first), ("A2", 2.), ("A3", 3.), ("A4", 5. - first)] {
+                assert_eq!(host.model().cell(key(addr)), Some(&number(value)));
+            }
+            let owner = host.model().definitions().array_containing(key("B2")).unwrap();
+            assert_eq!(owner.kind() == ArrayKind::Legacy, legacy);
+            for (addr, factor) in [("B2", 1.), ("C2", 2.), ("B3", 3.), ("C3", 4.)] {
+                assert_eq!(calculated(host, key(addr)), Some(CalcValue::number(first * factor)), "{addr}");
+            }
+        };
+        let before = book.host().revision();
+        for last in ["B4", "C3"] {
+            assert!(!sort(&mut book, last).accepted(), "partial or displaced array at {last}");
+            assert_eq!(book.host().revision(), before);
+            check(book.host(), sheet, 4.);
+        }
+        let sorted = sort(&mut book, "C4");
+        assert!(sorted.accepted(), "legacy={legacy} {sorted:?}");
+        check(book.host(), sheet, 1.);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), sheet, 4.);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), sheet, 1.);
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let mut reopened = open(&bytes);
+        settle(&mut reopened);
+        check(&reopened, reopened.sheets()[0].id(), 1.);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_keeps_manually_hidden_rows_in_place() {
     use calc_host::{SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());

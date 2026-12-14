@@ -1858,10 +1858,11 @@ impl HostSession {
                 history => {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
+                    let selection = history.as_ref().and_then(|_| self.selection_after_merge(&edits));
                     let done = self.edit_with_history(
                         edits,
                         None,
-                        None,
+                        selection,
                         history.and_then(SkinHistory::single),
                         &mut receipt,
                     );
@@ -2956,6 +2957,22 @@ impl HostSession {
                 .map_err(IntentError::Command)?;
         }
         Ok(())
+    }
+
+    // A reverse drag can start in a cell the merge covers. Record the
+    // surviving anchor in the same history step so Redo selects it too.
+    fn selection_after_merge(&self, edits: &[CellEdit]) -> Option<Selection> {
+        let (sheet, merges) = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::Merges { sheet, areas } => Some((*sheet, areas)),
+            _ => None,
+        })?;
+        let mut selection = self.selection();
+        let active = selection.active.filter(|at| at.sheet() == sheet)?;
+        selection.active = Some(merges.iter().find(|area| area.contains(active))?.first());
+        for area in &mut selection.areas {
+            *area = calc_session_types::grid::expand_for_merges(*area, merges.iter().copied());
+        }
+        Some(selection)
     }
 
     fn edit_with_history(

@@ -289,6 +289,24 @@ fn paper_rule(width: f64, height: f64) -> Option<()> {
     Some(())
 }
 
+// These are positions in the preview, independent of the worksheet's
+// first page number. Leave the authored headers and total page count intact.
+fn page_range(from: &str, to: &str, count: usize) -> Option<std::ops::RangeInclusive<usize>> {
+    let bound = |text: &str, default| {
+        let text = text.trim();
+        if text.is_empty() {
+            Some(default)
+        } else if text.bytes().all(|b| b.is_ascii_digit()) {
+            text.parse::<usize>().ok()
+        } else {
+            None
+        }
+    };
+    let first = bound(from, 1)?;
+    let last = bound(to, count)?;
+    (1 <= first && first <= last && last <= count).then_some(first..=last)
+}
+
 pub fn mount(session: Session) -> impl IntoView {
     let preview = session.local::<Preview>();
     move || {
@@ -318,9 +336,14 @@ pub fn mount(session: Session) -> impl IntoView {
             .to_locale_time_string("default")
             .as_string()
             .unwrap_or_default();
+        let count = plan.pages.len();
+        let from = RwSignal::new(String::new());
+        let to = RwSignal::new(String::new());
+        let pages = Memo::new(move |_| page_range(&from.get(), &to.get(), count));
         let sheets = plan.pages.iter().enumerate().map(|(index,page)| {
             let regions = page.regions.iter().map(|r|region(&doc,r,&cells)).collect_view();
             view! { <article class="dna-print-paper" data-print-page=page.number
+                hidden=move || !pages.get().is_some_and(|range| range.contains(&(index + 1)))
                 style:width=px(plan.paper_width) style:height=px(plan.paper_height)
                 style:filter=doc.settings.flag("pageSetup","blackAndWhite",false).then_some("grayscale(1)")>
                 {header(&doc,page,index,false,&date,&time)}
@@ -341,18 +364,41 @@ pub fn mount(session: Session) -> impl IntoView {
                 }>
                 <div class="dna-print-actions">
                     <button node_ref=close on:click=move |_| {cancel(session);}>"Close preview"</button>
-                    <button data-dnacalc="classic-print" on:click=move |_| {
-                        if session.stamp()==Some(stamp) && window().print().is_err() {
+                    <button data-dnacalc="classic-print" disabled=move || pages.get().is_none() on:click=move |_| {
+                        if pages.get_untracked().is_some() && session.stamp()==Some(stamp) && window().print().is_err() {
                             session.refuse(Refusal::NotAvailableHere { capability:calc_skin::Capability::Printing,route:None });
                         }
                     }>"Print…"</button>
                     {selection.then_some("Print Selection")}
                     <span>{format!("{} · {} pages · {:.0}%",doc.sheet,plan.pages.len(),plan.scale*100.)}</span>
+                    <label>"Pages from " <input data-dnacalc="print-from" inputmode="numeric" size="3"
+                        placeholder="1" on:input=move |ev| from.set(event_target_value(&ev))/></label>
+                    <label>"to " <input data-dnacalc="print-to" inputmode="numeric" size="3"
+                        placeholder=count.to_string() on:input=move |ev| to.set(event_target_value(&ev))/></label>
+                    <span role="status">{move || pages.get().is_none()
+                        .then(|| format!("Choose pages from 1 to {count} in ascending order."))}</span>
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}
                 </div>
                 <div class="dna-sheet dna-print-pages">{sheets}</div>
             </section>
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::page_range;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn preview_page_bounds_are_inclusive_and_blank_means_no_limit() {
+        assert_eq!(page_range("", "", 4), Some(1..=4));
+        assert_eq!(page_range(" 2 ", "", 4), Some(2..=4));
+        assert_eq!(page_range("", "3", 4), Some(1..=3));
+        assert_eq!(page_range("4", "4", 4), Some(4..=4));
+        for (from, to) in [("0", ""), ("3", "2"), ("", "5"), ("x", ""), ("", "1.5"), ("-1", "3")] {
+            assert_eq!(page_range(from, to, 4), None);
+        }
     }
 }

@@ -1551,6 +1551,8 @@ fn classic_merge_center_formats_the_whole_expanded_rectangle() {
     page.settle();
     let expanded = Area(page.at(2, 2), page.at(4, 4));
     assert_eq!(geometry(&page).merges, vec![expanded]);
+    assert_eq!(session.active(), Some(expanded.0));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![expanded] });
     assert_eq!(page.shown(expanded.0), "North");
     assert_eq!(page.shown(page.at(4, 2)), "");
     assert_eq!(format_of(&page, expanded).common.horizontal, Some(HorizontalAlignment::Center));
@@ -1684,4 +1686,38 @@ fn classic_merge_go_to_a_covered_address_selects_the_anchor_and_the_whole_rectan
     assert_eq!(session.selection().unwrap().target, SourceRef::Cells {
         sheet: page.sheet, areas: vec![Area(page.at(1, 1), merged.1)],
     });
+}
+
+/// Native-only: uses the Classic session and workbook service.
+#[test]
+fn classic_merge_reverse_drag_keeps_the_surviving_cell_active() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 2, "=6*7");
+    enter(&page, 3, 4, "East");
+    let merged = select(&page, (2, 2), (3, 4));
+    let mut selection = session.selection().unwrap();
+    selection.active = Some(merged.1);
+    session.select(selection);
+    page.settle();
+    assert_eq!(session.entry(), "East");
+    key_tip(&page, &["h", "m", "c"]);
+    assert_eq!(dialog::open(session), Some("merge-warning"));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let check = || {
+        assert_eq!(geometry(&page).merges, vec![merged]);
+        assert_eq!(session.active(), Some(merged.0));
+        assert_eq!(session.entry(), "=6*7");
+        assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![merged] });
+    };
+    check();
+    session.command("edit.undo").unwrap();
+    page.settle();
+    assert!(geometry(&page).merges.is_empty());
+    assert_eq!(session.active(), Some(merged.1));
+    assert_eq!(session.entry(), "East");
+    session.command("edit.redo").unwrap();
+    page.settle();
+    check();
 }

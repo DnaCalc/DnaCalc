@@ -2583,19 +2583,26 @@ pub(crate) fn prepare_sort_rows_moving(
         contained(extent)
             && (extent.first().row()..=extent.last().row()).all(|row| fixed_rows.contains(&row))
     };
-    let crosses_row = |extent: GridArea| {
-        extent.intersection(data).is_some()
-            && (!contained(extent) || (extent.row_count() > 1 && !fixed(extent)))
-    };
     if host.model().definitions().arrays_meeting(data).any(|array| {
-        crosses_row(array.area())
-            || host.engine.blocked_spill_area(array.anchor()).is_some_and(|extent| {
-                !fixed(extent) || host.blocked_spill_area(array.anchor()) != Some(extent)
-            })
-    }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
-        return Err(unavailable(
-            "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",
-        ));
+        host.engine.blocked_spill_area(array.anchor()).is_some_and(|extent| {
+            !fixed(extent) || host.blocked_spill_area(array.anchor()) != Some(extent)
+        })
+    }) {
+        return Err(unavailable("blocked array formulas outside wholly hidden or filtered rows"));
+    }
+    // A visible multirow owner need not be copied if the calculated order
+    // leaves every member in place. Never split visibility inside the owner.
+    let mut stationary = BTreeSet::new();
+    let arrays = host.model().definitions().arrays_meeting(data).map(|array| array.area());
+    let spills = host.engine.spills().map(|spill| spill.area());
+    for extent in arrays.chain(spills) {
+        if extent.row_count() > 1 && extent.intersection(data).is_some() && !fixed(extent) {
+            let rows = extent.first().row()..=extent.last().row();
+            if !contained(extent) || fixed_rows.range(rows.clone()).next().is_some() {
+                return Err(unavailable("partly selected or partly hidden array formulas"));
+            }
+            stationary.extend(rows);
+        }
     }
     if host
         .model()
@@ -2801,6 +2808,9 @@ pub(crate) fn prepare_sort_rows_moving(
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
+        }
+        if stationary.contains(&source_row) || stationary.contains(&target_row) {
+            return Err(unavailable("moving array formulas spanning rows"));
         }
         // A stationary formula is never copied. Its qualified references stay
         // bound at their original address, including in an array or merge.

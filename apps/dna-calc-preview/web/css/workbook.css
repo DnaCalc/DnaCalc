@@ -972,5 +972,5 @@
     }
     .dna-print-actions { display: none; }
     .dna-print-paper { margin: 0; box-shadow: none; break-inside: avoid; }
-    .dna-print-paper + .dna-print-paper { break-before: page; }
+    .dna-print-paper:not([hidden]) + .dna-print-paper:not([hidden]) { break-before: page; }
 }
