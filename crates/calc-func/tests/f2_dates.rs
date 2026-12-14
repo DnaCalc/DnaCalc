@@ -837,6 +837,21 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
     }
 }
 
+/// Excel 20625 (dc-3k5n) publishes zero below the normal range after
+/// percent scaling, including amounts read through the host grammar.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_percent_underflow() {
+    let env = host();
+    let read = |s: &str| c(&env, "NUMBERVALUE", vec![t(s), t("."), t(",")]);
+    exact(read("2.22507385850720e-306%"), 0.0);
+    exact(read("2.22507385850721e-306%"), f64::from_bits(0x0010_0000_0000_0011));
+    exact(read("-2.22507385850719e-306%"), 0.0);
+    exact(read("1e-305%%"), 0.0);
+    exact(read("(2.2e-306)%"), 0.0);
+    exact(read("R2.2e-306%"), 0.0);
+}
+
 /// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
 /// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
 /// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
@@ -1331,6 +1346,30 @@ fn spaced_date_fields_in_number_arguments() {
         error(c(&env, "ABS", vec![t(input)]), Value);
     }
     error(c(&env, "VALUE", vec![t(" :12:34")]), Value);
+}
+
+/// Excel 20625 (dc-3k5n). After the leading blank and named date
+/// the first colon field is a year, followed by hours and minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_extended_time_fields() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Apr 12:100", 0x40e4_0687_1c71_c71c),
+        (" 16 Apr 12:0100", 0x40e4_0687_1c71_c71c),
+        (" 16 Apr 12:100:02", 0x40e4_0761_ac90_1e57),
+        (" 16 Apr 12:03:100", 0x40e4_06e2_84bd_a12f),
+        (" 16 Apr 12:03:100 5", 0x40e4_06e6_395c_eb24),
+        (" 16 Apr 12:100:02.5", 0x40e4_0765_612f_684c),
+        (" 16 Apr 1:13 pm", 0x4147_09ae_cb68_4bda),
+        (" 16 Apr 1:23 am", 0x4147_09af_00a6_dfc3),
+        (" 16 Apr 1:23 pm 5", 0x4147_09af_0f90_1e57),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["12:099", "12:10000", "12:24:100", "12:100:60", "12:03:04:100", "1:24 pm", "1:23 pm 60"] {
+        error(c(&env, "ABS", vec![t(&format!(" 16 Apr {input}"))]), Value);
+    }
 }
 
 /// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A slash or dash can

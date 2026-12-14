@@ -709,10 +709,17 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
         }
         _ => return Err(Unread::Rejected),
     };
+    check_shifted_time(hours, minutes, seconds)?;
+    Ok((hours * 3600 + minutes * 60 + seconds) as f64 / 86_400.0)
+}
+
+/// One shifted field may exceed its ordinary range. An AM/PM marker
+/// already uses that allowance (Excel 20625, dc-3k5n).
+fn check_shifted_time(hours: i64, minutes: i64, seconds: i64) -> Result<(), Unread> {
     if [hours >= 24, minutes >= 60, seconds >= 60].into_iter().filter(|&over| over).count() > 1 {
         return Err(Unread::Rejected);
     }
-    Ok((hours * 3600 + minutes * 60 + seconds) as f64 / 86_400.0)
+    Ok(())
 }
 
 /// What coercion makes of a day and a month name after a leading space followed by a time or an
@@ -724,8 +731,8 @@ fn shifted_clock(clock: &str) -> Result<f64, Unread> {
 /// field as minus 22 (am) or minus 21 (pm, p) in 32 unsigned bits (as a month name in a time's
 /// minutes, [`time_at`]), and the field after the last one given holds -10000 (" 3 jan 12:00" is
 /// 3 Jan 2012 less 10000 minutes, " 3 jan 12:00:30" 3 Jan 2012 0:30 less 10000 seconds). Without a
-/// year the date is in this year. With a marker the hours are at most 12 (" 3 jan 1:30 pm" is
-/// #VALUE!). Other shapes stay not modelled.
+/// year the date is in this year. With a marker in the minutes the hours must be below 24
+/// (" 16 Apr 1:23 pm" reads, " 16 Apr 1:24 pm" is #VALUE!).
 fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Result<f64, Unread> {
     // After the month a hyphen or a slash before a digit or a space separates as a space does
     // (" 3 jan 12:00-5" reads as " 3 jan 12:00 5"), spaces count once (" 3 jan  12:00.5"), and an
@@ -814,17 +821,15 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
                 return Err(Unread::Rejected);
             }
             let fields = numbers(&time).ok_or(Unread::Rejected)?;
-            if fields.iter().skip(1).any(|&(_, len)| len > 2) {
-                return Err(Unread::NotModelled);
+            if fields.iter().skip(1).any(|&(n, len)| !time_field(n, len)) {
+                return Err(Unread::Rejected);
             }
             let (hours, minutes, seconds) = match fields.as_slice() {
                 [_, (hours, _)] => (*hours, number, 0),
                 [_, (hours, _), (minutes, _)] => (*hours, *minutes, number),
-                _ => return Err(Unread::NotModelled),
+                _ => return Err(Unread::Rejected),
             };
-            if [hours >= 24, minutes >= 60, seconds >= 60].into_iter().filter(|&over| over).count() > 1 {
-                return Err(Unread::Rejected);
-            }
+            check_shifted_time(hours, minutes, seconds)?;
             let year = shifted_year(fields[0])?;
             let date = serial_1900(year, month, day)?;
             let total = date * 86_400 + hours * 3_600 + minutes * 60 + seconds;
@@ -847,15 +852,15 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
             };
             let time = first;
             let fields = numbers(time).filter(|f| f.len() <= 2).ok_or(Unread::Rejected)?;
-            if fields.get(1).is_some_and(|&(hours, _)| hours > 12) {
-                return Err(Unread::Rejected);
-            }
             (fields, Some(value))
         }
         _ => return Err(Unread::NotModelled),
     };
-    if fields.len() > 3 || fields.iter().skip(1).any(|&(_, len)| len > 2) {
-        return Err(Unread::NotModelled);
+    // The leading blank shifts the year into the first field. The
+    // remaining fields follow the usual time rules, including a
+    // single extended hour or minute (Excel 20625, dc-3k5n).
+    if fields.len() > 3 || fields.iter().skip(1).any(|&(n, len)| !time_field(n, len)) {
+        return Err(Unread::Rejected);
     }
     let year = match fields.first() {
         None => clock_year(now)?,
@@ -864,10 +869,6 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
     let mut slots: Vec<i64> = fields.iter().skip(1).map(|&(value, _)| value).collect();
     slots.extend(marked);
     if let Some(value) = after_marker {
-        // The marker already overflows its field.
-        if value >= 60 {
-            return Err(Unread::Rejected);
-        }
         slots.push(value);
         slots.resize(3, 0);
     }
@@ -875,6 +876,7 @@ fn shifted_spaced_date(tail: &str, day: i64, month: i64, now: Option<f64>) -> Re
         slots.push(-10_000);
     }
     slots.resize(3, 0);
+    check_shifted_time(slots[0], slots[1], slots[2])?;
     let date = serial_1900(year, month, day)?;
     let seconds = date * 86_400 + slots[0] * 3_600 + slots[1] * 60 + slots[2];
     Ok(seconds as f64 / 86_400.0)
@@ -895,7 +897,7 @@ fn extra_time_field(text: &str) -> Result<i64, Unread> {
 /// without a field holding -10000 and without a range check on the serial. A `follow` number adds
 /// that many units of the fraction's last digit. An empty first field is this year
 /// (" 3 jan :00.5"); another empty field, a fourth field, a second dot, a first field of three or
-/// more than four digits, a later field of more than two, or an AM/PM marker after the fraction
+/// more than four digits, an invalid time field, or an AM/PM marker after the fraction
 /// are #VALUE!, and so are two fields beyond their range (hours from 24, minutes or seconds from
 /// 60), as for a time ([`time_at`]).
 fn shifted_fraction(
@@ -910,10 +912,7 @@ fn shifted_fraction(
         return Err(Unread::Rejected);
     }
     let fields: Vec<&str> = clock.split(':').collect();
-    if fields.len() > 3
-        || fields[1..].iter().any(|f| f.is_empty() || f.len() > 2)
-        || !fields.iter().all(|f| f.bytes().all(|b| b.is_ascii_digit()))
-    {
+    if !fields[0].bytes().all(|b| b.is_ascii_digit()) {
         return Err(Unread::Rejected);
     }
     if digits.len() > 18 {
@@ -921,14 +920,12 @@ fn shifted_fraction(
     }
     let value = |f: &str| f.parse::<i64>().unwrap_or(0);
     let (hours, minutes) = match fields.as_slice() {
-        [_, minutes] => (0, value(minutes)),
-        [_, hours, minutes] => (value(hours), value(minutes)),
+        [_, minutes] => (0, extra_time_field(minutes)?),
+        [_, hours, minutes] => (extra_time_field(hours)?, extra_time_field(minutes)?),
         _ => return Err(Unread::Rejected),
     };
     let seconds = value(digits);
-    if [hours >= 24, minutes >= 60, seconds >= 60].iter().filter(|&&over| over).count() >= 2 {
-        return Err(Unread::Rejected);
-    }
+    check_shifted_time(hours, minutes, seconds)?;
     let year = if fields[0].is_empty() {
         clock_year(now)?
     } else {

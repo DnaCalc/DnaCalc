@@ -1450,7 +1450,9 @@ pub(crate) fn numbervalue_percent(mut value: f64, percent_count: u32) -> f64 {
     for _ in 0..percent_count {
         value /= 100.0;
     }
-    value
+    // Excel 20625 (dc-3k5n) publishes a subnormal scaled amount as
+    // zero, just as it does when reading the decimal coefficient.
+    if value.is_subnormal() { 0.0 } else { value }
 }
 
 // --- TEXTBEFORE and TEXTAFTER (text_delim_family.rs) -------------------------------------------
