@@ -15010,6 +15010,57 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic fits numbers across blank aligned cells in the grid and print preview",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=C1]"),
+            Action::Keys("grid", "Stop\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C1]", "Stop")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "=1234.5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "1234.5")),
+            Action::Keys("grid", "=123456789012345\u{e007}"),
+            Action::Wait(Check::TextContains("[data-cell=A2]", "1")),
+            Action::Drag("[data-cell=A1]", "[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='number.category']", "Custom"),
+            Action::Into("[data-field='number.code']", "$#,##0.0000000000"),
+            Action::Click("[data-dialog-tab='alignment']"),
+            Action::Choose("[data-field='align.horizontal']", "center-across"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+            Action::Wait(Check::Text("[data-cell=A1]", "$1,234.5000000000")),
+            Action::Wait(Check::Js("only the longer number needs hashes",
+                r#"(/^#+$/).test(document.querySelector('[data-cell=A2]').textContent)"#)),
+            Action::Wait(Check::Js("the first amount stops at the occupied neighbour",
+                r#"(() => {
+                    const box = c => document.querySelector(c).getBoundingClientRect();
+                    const amount = box('[data-cell=A1] .dna-across-text');
+                    return amount.right <= box('[data-cell=C1]').left && amount.right > box('[data-cell=B1]').left &&
+                        box('[data-cell=A2] .dna-across-text').right > box('[data-cell=C2]').left;
+                })()"#)),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::Value("name-box", "B1")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Value("formula-bar", "=123456789012345")),
+            Action::KeyChord("\u{e009}", "p"),
+            Action::Wait(Check::Count("[data-print-page] td", 6)),
+            Action::Wait(Check::Text("[data-print-page] td", "$1,234.5000000000")),
+            Action::Wait(Check::Js("preview fits the longer number to the three-cell run",
+                r#"(() => {
+                    const hashes = document.querySelector('[data-print-page] tr:last-child td');
+                    return /^#+$/.test(hashes.textContent) && hashes.textContent === document.querySelector('[data-cell=A2]').textContent;
+                })()"#)),
+            Action::CapturePrintPdf("classic-across-print.b64"),
+        ],
+        checks: &[
+            Check::Text("[data-print-page] tr:first-child td:last-child", "Stop"),
+            Check::Count("[data-print-page] .dna-across-text", 2),
+        ],
+    },
+    Case {
         name: "Classic Manual stale formatting follows Calculation Options and clears on F9",
         actions: &[
             Action::WritePlainSession("Book1.xlsx", "A1+A2"),
@@ -18016,6 +18067,7 @@ macro_rules! classic_group_starts {
 
 classic_group_starts!(DIALOGS;
     STALE_DRAW: 1,
+    ACROSS_PRINT: 1,
     SHRINK_PRINT: 1,
     MERGE_NO_BORDERS: 1,
     PRINT_SELECTED_BREAKS: 1,
@@ -21052,6 +21104,13 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-shrink-print",
         start: SHRINK_PRINT,
+        end: ACROSS_PRINT,
+        core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-across-print",
+        start: ACROSS_PRINT,
         end: STALE_DRAW,
         core: 1,
         setup: &[],

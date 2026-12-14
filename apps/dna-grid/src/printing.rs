@@ -807,11 +807,6 @@ fn region(
                 at.2 >= first.2 && at.3 >= first.3 && layout.height(at.2) > 0. && layout.width(at.3) > 0.
             });
             let indent = (align.indent>0).then(||format!("{}ch",u32::from(align.indent)*3));
-            let classes = [
-                alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
-                if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
-                if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
-            ].concat();
             let text = cell.map(|c| {
                 if matches!(c.shown.value,RawValue::Error(_)) {
                     match errors {
@@ -823,11 +818,20 @@ fn region(
                 }
                 c.text.clone()
             }).unwrap_or_default();
+            let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
+                alignment::across_width(key, &cols, cells, &slots, |c| layout.width(c))
+            } else { 0. };
+            let classes = [
+                alignment::horizontal_class(horizontal),alignment::vertical_class(align.vertical),
+                if across > 0. {"dna-extend-across "} else {""},
+                if font.bold {"dna-font-bold "} else {""},if font.italic {"dna-font-italic "} else {""},
+                if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
+            ].concat();
             let shrink = align.shrink && piece.is_none();
-            let entry = if let Some(c) = cell && !text.is_empty()
-                && (matches!(c.shown.value,RawValue::Number{..}) || horizontal==H::Fill || shrink)
-            {
-                let general = matches!(c.shown.value,RawValue::Number{..}).then_some(c.general_number);
+            let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| c.general_number);
+            let entry = if across > 0. {
+                alignment::across_text(text, general, across, false, None)
+            } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {
                 alignment::fitted(text,general,horizontal==H::Fill,shrink,false,None)
             } else if cell.is_some_and(|c|c.wrap_text) || matches!(horizontal,H::Justify|H::Distributed) {
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
