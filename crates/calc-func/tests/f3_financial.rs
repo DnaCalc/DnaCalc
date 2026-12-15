@@ -3868,6 +3868,37 @@ fn fv_and_rate_round_the_principal_product_before_flushing() {
     error(rate(principal, -f64::MIN_POSITIVE), Div0);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-tbzeb. This fractional power
+/// gives the same subnormal as the beta inverse proposal. The product
+/// with the larger principal rounds up to the smallest normal through
+/// x87, changing the direction of RATE's first step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_keep_subnormal_growth_until_the_principal_product() {
+    let periods = f64::from_bits(0x408f_f3bd_9889_5194);
+    let principal = f64::from_bits(0x3ff6_1fe2_65d3_4b96);
+    exact(
+        call("POWER", vec![n(0.5), n(periods)]),
+        f64::from_bits(0x000b_9223_bad8_b858),
+    );
+    for (pv, balance, rate) in [
+        (principal.next_down(), 0.0, 0xbfdf_ef9d_b22d_0e56),
+        (principal, -f64::MIN_POSITIVE, 0xbfe0_0831_26e9_78d5),
+    ] {
+        exact(
+            call("FV", vec![n(-0.5), n(periods), n(0.0), n(pv), n(0.0)]),
+            balance,
+        );
+        exact(
+            call(
+                "RATE",
+                vec![n(periods), n(0.0), n(pv), n(0.0), n(0.0), n(-0.5)],
+            ),
+            f64::from_bits(rate),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-27lhn. For one period the
 /// stored growth minus one is 1 or -1/4. Dividing by the guess gives
 /// a number just above 1 + 2^-53. It rounds to that midpoint at x87
@@ -4678,6 +4709,31 @@ fn mirr_rounds_the_compounded_receipt_before_flushing() {
     ] {
         let flows = arr(vec![vec![amount, -f64::MIN_POSITIVE]]);
         exact(call("MIRR", vec![flows, n(0.0), n(rate)]), expected);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-tbzeb. Both exact discounted
+/// receipts fall below the midpoint just under the smallest normal.
+/// Only the first reaches the midpoint at x87 precision. Its binary64
+/// store rounds up to the even word and the receipt survives.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_discounted_receipt_before_flushing() {
+    let first = f64::from_bits(0x000f_ff00_0fff_0010);
+    let unit = f64::MIN_POSITIVE;
+    for (receipt, rate, expected) in [
+        (
+            first,
+            0xbf2f_fe00_1ffd_f000,
+            f64::from_bits(0x3fda_7cd1_cce0_2134),
+        ),
+        (first.next_down(), 0xbf2f_fe00_1ffe_1000, -1.0),
+    ] {
+        let flows = arr(vec![vec![unit, receipt, -unit]]);
+        exact(
+            call("MIRR", vec![flows, n(0.0), n(f64::from_bits(rate))]),
+            expected,
+        );
     }
 }
 

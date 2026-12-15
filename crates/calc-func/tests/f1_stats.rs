@@ -1437,6 +1437,48 @@ fn beta_recurrence_rounds_the_first_product_before_flushing() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-tbzeb. Rounding a * LN(bx)
+/// through x87 precision puts EXP one word above 0.7. The twenty-step
+/// shift loses its seed because x/b is subnormal. Increasing x by one
+/// word restores the seed. Increasing a instead selects the power series.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_series_decision_rounds_the_exponent_before_exp() {
+    let x = f64::from_bits(0x003f_8636_beac_36d5);
+    let a = f64::from_bits(0x3f40_9865_0bed_5d88);
+    let beta = f64::from_bits(0x401f_8636_beac_36d6);
+    for (point, alpha, shape, expected) in [
+        (x, a, beta, 0x3fe6_6bb1_d04c_4af3),
+        (x, a, beta + 20.0, 0x3fe6_6bb1_d04c_4af3),
+        (x.next_up(), a, beta, 0x3fe6_67e3_24ae_16e8),
+        (x, a.next_up(), beta, 0x3fe6_67e3_24ae_16e9),
+    ] {
+        let mut args = vec![n(point), n(alpha), n(shape)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-tbzeb. Adjacent beta values give the same subnormal x. Its
+/// product with the lower beta flushes in the CDF. At the next
+/// beta the product rounds up to the smallest normal through x87.
+/// Scaling by 2^1022 exposes the root before the final product flush.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_checks_the_product_with_the_subnormal_proposal() {
+    let p = f64::from_bits(0x3e94_26ae_9d61_0f48);
+    let a = f64::from_bits(0x3f95_b6fa_19cb_cc8c);
+    let beta = f64::from_bits(0x3ff6_1fe2_65d3_4b96);
+    let upper = 1.0 / f64::MIN_POSITIVE;
+    for name in ["BETAINV", "BETA.INV"] {
+        let scaled = |shape| call(name, vec![n(p), n(a), n(shape), n(0.0), n(upper)]);
+        error(scaled(beta.next_down()), Num);
+        exact(scaled(beta), f64::from_bits(0x3fe7_2447_75b1_70b0));
+        exact(call(name, vec![n(p), n(a), n(beta)]), 0.0);
+    }
+}
+
 /// Excel 20527 flushes the beta recurrence's subnormal density product.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
