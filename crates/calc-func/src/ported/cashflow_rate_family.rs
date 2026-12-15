@@ -723,7 +723,7 @@ fn xnpv_for_xirr(
     }
     let anchor = dates[0];
     let mut total = 0.0;
-    for (&value, &date) in values.iter().zip(dates.iter()) {
+    for (&value, &date) in values[1..].iter().zip(&dates[1..]) {
         let years = (date - anchor) as f64 / 365.0;
         let pow = if years == 0.0 {
             1.0
@@ -742,24 +742,22 @@ fn xnpv_for_xirr(
             return Err(WorksheetErrorCode::Num);
         }
     }
-    Ok(total)
+    let net = excel_x87_add(values[0], total);
+    if !net.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    Ok(net)
 }
 
-/// Worksheet `XIRR` — unified 1990s bracket + dyadic bisection solver (`cb28` + `nl29`,
-/// verified across live Excel 16.0.20527/20625 witnesses, `w087`, and sweep `00000010`):
+/// Worksheet XIRR. Excel 16.0.20625 (dc-09wpx) discounts the later cash
+/// flows in input order and adds the first flow last. The undiscounted
+/// sum of the later flows alone determines whether to reverse a positive
+/// guess. Adding the first flow and subtracting it again loses information
+/// when two much larger later flows cancel.
 ///
-/// * `guess == 0.0` maps to `1e-5`; `!g.is_finite() || g <= -1.0` returns `#NUM!`.
-/// * Evaluates `f(0)` and `f(g)` using `xnpv_for_xirr` (x87 add/div + full `power_kernel`,
-///   no `r <= 0` guard, allows `dates[i] < dates[0]` unlike `XNPV`).
-/// * Bracketing shares a 100-evaluation budget (`exp_cnt + bis_cnt <= 98` after `f(0)` and `f(g)`):
-///   - `g > 0 && values[0] * f(0) < 0`: double `b *= 2.0` while `fa * fb > 0`.
-///   - `g > 0 && values[0] * f(0) >= 0`: if `|f(0) - values[0]| < |values[0]|`, flip to negative
-///     search (`b = -g`, `exp_cnt = 1`, halving toward `-1`; `-g <= -1` yields `#NUM!`);
-///     otherwise skip expansion with `(0, g, fg)` (producing `g * 2^-k`, e.g. `0.1 * 2^-25`).
-///   - `-1 < g < 0`: halve `b = 0.5 * (b - 1.0)` while `fa * fb > 0` (no `+0.1` fallback).
-/// * Bisection tracks only `b_pos = fb > 0.0` without sorting `(a, b)` or early `fm == 0` exit,
-///   halving `m = x87_add(a, 0.5 * x87_sub(b, a))` until `w <= 1e-8 * (1 + 2 * |m|)` and
-///   (`m > 0` or `|fm| <= 2e-8 * |values[0]|`).
+/// The search has 100 evaluations, including the initial endpoint. The
+/// upper bound takes zero residuals as well as residuals with the sign of
+/// the first flow. An exact endpoint is still bisected (dc-j9k.667/668).
 pub(crate) fn xirr_kernel(
     values: &[f64],
     dates: &[i64],
@@ -773,69 +771,37 @@ pub(crate) fn xirr_kernel(
     if !g.is_finite() || g <= -1.0 {
         return Err(WorksheetErrorCode::Num);
     }
-    let f = |r: f64| xnpv_for_xirr(r, values, dates);
-    // Excel 16.0.20625 (lt2, dc-6hlvj; 48 Touchstone probes): the expansion toward -1 ends once
-    // 1 + b is at most sqrt(DBL_EPSILON) = 2^-26 and returns b when the net value there is within
-    // the bisection's tolerance (with every date equal the net value is the flow sum).
-    let settled_near_minus_one =
-        |b: f64, fb: f64| b + 1.0 <= 2.0_f64.powi(-26) && fb.abs() <= 2e-8 * values[0].abs();
-    let f0 = f(0.0)?;
-    let fg = f(g)?;
-    let (mut a, mut b, mut fb, mut exp_cnt) = (0.0, g, fg, 0usize);
-    if g > 0.0 {
-        if values[0] * fg < 0.0 {
-            while fb * values[0] < 0.0 {
-                if exp_cnt >= 98 {
-                    return Err(WorksheetErrorCode::Num);
-                }
-                a = b;
-                b *= 2.0;
-                fb = f(b)?;
-                exp_cnt += 1;
-            }
-        } else if values[0] * f0 >= 0.0 && (f0 - values[0]).abs() < values[0].abs() {
-            b = -g;
-            fb = f(b)?;
-            exp_cnt = 1;
-            while fb * values[0] > 0.0 {
-                if exp_cnt >= 98 {
-                    return Err(WorksheetErrorCode::Num);
-                }
-                a = b;
-                b = 0.5 * (b - 1.0);
-                fb = f(b)?;
-                exp_cnt += 1;
-                if settled_near_minus_one(b, fb) {
-                    return Ok(b);
-                }
-            }
-        }
-    } else if fg == 0.0 {
-        // Excel 16.0.20625 (dc-j9k.667/668): a negative guess whose net value is exactly zero
-        // starts the bisection on [-1, guess]; no expansion toward -1 runs.
-        a = -1.0;
-    } else {
-        while fb * values[0] > 0.0 {
-            if exp_cnt >= 98 {
-                return Err(WorksheetErrorCode::Num);
-            }
-            a = b;
-            b = 0.5 * (b - 1.0);
-            fb = f(b)?;
-            exp_cnt += 1;
-            if settled_near_minus_one(b, fb) {
-                return Ok(b);
-            }
-        }
-    }
-    let b_pos = fb > 0.0;
-    for bis_cnt in 1usize.. {
-        if exp_cnt + bis_cnt > 98 {
+    let later = values[1..].iter().fold(0.0, |sum, &v| excel_x87_add(sum, v));
+    let mut upper = if g > 0.0 && later.abs() < values[0].abs() { -g } else { g };
+    let mut lower = 0.0;
+    // Multiplying to compare signs can underflow even for normal flows.
+    let opposite = |net: f64| (net < 0.0 && values[0] > 0.0) || (net > 0.0 && values[0] < 0.0);
+    let mut remaining = 100;
+    let mut evaluate = |rate| {
+        if remaining == 0 {
             return Err(WorksheetErrorCode::Num);
         }
-        let w = (b - a).abs();
-        let m = excel_x87_add(a, 0.5 * excel_x87_sub(b, a));
-        let fm = f(m)?;
+        remaining -= 1;
+        xnpv_for_xirr(rate, values, dates)
+    };
+    if upper < 0.0 {
+        if opposite(evaluate(upper)?) {
+            lower = upper;
+            upper = 0.0;
+        } else {
+            lower = -1.0;
+        }
+    } else {
+        // Doubling moves only the upper bound. The first midpoint can
+        // already satisfy the width test for a tiny initial guess.
+        while opposite(evaluate(upper)?) {
+            upper *= 2.0;
+        }
+    }
+    loop {
+        let w = excel_x87_sub(upper, lower);
+        let m = excel_x87_sub(upper, 0.5 * w);
+        let fm = evaluate(m)?;
         let tol = 1e-8 * (1.0 + 2.0 * m.abs());
         // A midpoint of exactly 0, which a bisection from a tiny negative guess reaches once
         // its interval underflows, is not an answer unless its net value is within tolerance:
@@ -845,13 +811,12 @@ pub(crate) fn xirr_kernel(
         if w <= tol && (m > 0.0 || fm.abs() <= 2e-8 * values[0].abs()) {
             return Ok(m);
         }
-        if fm == 0.0 || (fm > 0.0) == b_pos {
-            b = m;
+        if opposite(fm) {
+            lower = m;
         } else {
-            a = m;
+            upper = m;
         }
     }
-    unreachable!()
 }
 
 pub fn map_cashflow_rate_error_to_ws(error: &CashflowRateEvalError) -> WorksheetErrorCode {

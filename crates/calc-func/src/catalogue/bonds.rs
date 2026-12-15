@@ -242,7 +242,9 @@ ported_shared_family! {
         let basis = validated_bond_basis(s, a, 5)?;
         let (settlement, maturity, issue) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?);
         let (rate, yield_rate) = (num_without_logical(s, a, 3)?, num_without_logical(s, a, 4)?);
-        bond_out(s, bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis)))
+        // The final subtraction can publish a subnormal price (dc-2bxg7).
+        let price = bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis));
+        super::kit::out_with_subnormal(s, price.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
     }
     6 yieldmat_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 5)?;

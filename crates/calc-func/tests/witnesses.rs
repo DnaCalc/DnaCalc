@@ -2654,3 +2654,9 @@ fn chi_square_tails_use_stored_ratios_between_temme_terms() {
         include_bytes!("fixtures/fb1-CHIDIST.json"),
     ]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xirr_later_flow_sum_and_bisection_endpoints() {
+    check_excel_differences(&[include_bytes!("fixtures/fb1-XIRR.json").as_slice()]);
+}

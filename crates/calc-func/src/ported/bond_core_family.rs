@@ -441,15 +441,21 @@ pub fn pricemat_kernel(
     let dim = days_between_num(issue, maturity, basis_)?;
     let a = days_between_num(issue, settlement, basis_)?;
     let dsm = excel_x87_sub(dim, a);
-    // As in ACCRINTM, an overflowing interest amount contributes zero.
-    // Excel checks the two spans separately before adding the principal.
+    // Excel 16.0.20625 stores the fractional rate before applying the
+    // principal. A subnormal product contributes zero even if multiplying
+    // by 100 would bring it back into range. An overflow contributes zero
+    // independently on the two interest spans and the discount span.
+    let product = |days, rate| {
+        let amount = excel_x87_mul(excel_x87_div(days, b), rate);
+        if amount.is_normal() { amount } else { 0.0 }
+    };
     let interest = |days| {
-        let amount = excel_x87_mul(excel_x87_mul(excel_x87_div(days, b), rate_), 100.0);
+        let amount = excel_x87_mul(product(days, rate_), 100.0);
         if amount.is_finite() { amount } else { 0.0 }
     };
     let future = excel_x87_add(100.0, interest(dim));
     let accrued = interest(a);
-    let den = excel_x87_add(1.0, excel_x87_mul(excel_x87_div(dsm, b), yld));
+    let den = excel_x87_add(1.0, product(dsm, yld));
     if den <= 0.0 {
         return Err(derr(WorksheetErrorCode::Num));
     }
