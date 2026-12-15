@@ -1164,26 +1164,18 @@ fn prepare(
         }
         positions.push(position);
     }
-    let mut extra_leading = 0;
-    let mut trailing = 0;
     let copies = if regular_run && first_huge { pairs.partition_point(|p| p.0 == times[0]) } else { 0 };
-    if copies > 1 || (copies == 1 && tail > 0) {
-        // Walk backwards from the first interior time. If the mark is
-        // still an oversized gap above the first time, the next copy
-        // needs one more slot. An infinite projection leaves no anchor
-        // for any subsequent copy (fb1 round19, multi19 and perm18).
-        let steps = ((intervals[0] / step) + 0.5).floor();
-        let first = times[1] - steps * step;
-        if tail > 0 && (copies == tail || first == times[0]) {
+    let project_first = |from: f64| from - ((from - times[0]) / step + 0.5).floor() * step;
+    let mut trailing = 0;
+    if tail > 0 && copies > 0 {
+        let first = project_first(times[1]);
+        if copies == tail || first == times[0] {
             // The final time is the projected start, or the final gap
             // consumes the entire span. Either leaves zero duration.
             return fail(WorksheetErrorCode::Div0);
         }
         if !first.is_finite() {
             trailing = tail;
-            extra_leading = copies - trailing - 1;
-        } else if copies > 1 && oversized_gap(((first - times[0]) / step).round()) {
-            extra_leading = 1;
         }
     }
     let mark = if trailing > 0 {
@@ -1197,6 +1189,36 @@ fn prepare(
     } else {
         None
     };
+    let mut extra_leading = 0;
+    let mut leading_missing = 0;
+    let mut leading_mark = None;
+    if copies > 1 {
+        // Count back from the returned mark across both end gaps.
+        // When the right end absorbs the whole interior, project
+        // from that mark itself (fb1 bound19 and both20).
+        let anchor = mark.map_or(times[1], |m| {
+            let interior = positions[positions.len() - 2] - positions[1];
+            m - interior as f64 * step
+        });
+        let first = project_first(anchor);
+        if !first.is_finite() {
+            // An infinite projection leaves no anchor for subsequent
+            // copies (fb1 round19, multi19 and perm18).
+            extra_leading = copies - trailing - 1;
+        } else if times[0] < first - 0.5 * step {
+            // Test the half-step boundaries at the projected mark and
+            // its neighbour before dividing. At -2^53 a half step can
+            // round back to the mark itself (fb1 round20 and edge20).
+            // Beyond the adjacent slot, use the whole distance unless
+            // the step count overflows the index, as for the end gaps.
+            let gap = ((first - times[0]) / step + 0.5).floor();
+            if times[0] < first - step - 0.5 * step && !oversized_gap(gap) {
+                leading_missing = (gap as usize).saturating_sub(1);
+            }
+            leading_mark = Some(first);
+            extra_leading = 1;
+        }
+    }
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
     // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
@@ -1239,8 +1261,12 @@ fn prepare(
         }
     }
     let last_position = *positions.last().unwrap();
-    let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
-    let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
+    // A finite separation contributes one more observation and the
+    // intervening empty slots to the 30% check (fb1 count20). Keep
+    // the distinct timeline for an infinite projection (fb1 multi19).
+    let separated = usize::from(leading_mark.is_some());
+    let count = last_position.checked_add(1 + leading_missing + separated).ok_or_else(|| unfinished(site))?;
+    let observed = 1 + separated + positions.windows(2).filter(|p| p[0] != p[1]).count();
     if observed < 2 {
         return fail(WorksheetErrorCode::Num);
     }
@@ -1253,8 +1279,7 @@ fn prepare(
         Some(grid) => times[grid.last],
         None => times[positions.partition_point(|&position| position < last_position)],
     };
-    // Check missing periods on the distinct timeline, before separating
-    // repeated observations. They cannot fill a gap elsewhere (fb1 multi19).
+    // Apply the projected slots to the individual readings before aggregation.
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
     let mut pairs: Vec<_> = pairs
@@ -1277,7 +1302,7 @@ fn prepare(
         // The last copy is nearest to the interior in the backwards walk.
         let first_split = copies - trailing - extra_leading;
         for (i, pair) in pairs[first_split..].iter_mut().enumerate() {
-            pair.0 += (i + 1).min(extra_leading);
+            pair.0 += leading_missing + (i + 1).min(extra_leading);
         }
     }
     let mut positions = Vec::with_capacity(observed);
@@ -1337,16 +1362,19 @@ fn prepare(
         let start = completed.len();
         completed.resize(start + gap - 1, 0.0);
         if completion != 0.0 && gap > 1 {
-            // The extra calendar slot and a calendar selected by a
-            // histogram bin interpolate by period, even when the dates
-            // are uneven (fb1 edge14l and quartertail18).
-            // Separated copies are consecutive, so every gap here
-            // follows the extra leading slots.
-            let endpoints = grid
-                .as_ref()
-                .filter(|_| i != 0 || !extra_first)
-                .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
-                .map(|g| (g.times[i - extra_leading], g.times[i + 1 - extra_leading]));
+            let endpoints = if i < extra_leading {
+                // Fill from the projected date. At this magnitude
+                // subtracting one step can leave it unchanged (fb1 fillcheck20).
+                leading_mark.map(|mark| (times[0], mark))
+            } else {
+                // The extra calendar slot and a calendar selected by a
+                // histogram bin interpolate by period, even when the dates
+                // are uneven (fb1 edge14l and quartertail18).
+                grid.as_ref()
+                    .filter(|_| i != 0 || !extra_first)
+                    .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
+                    .map(|g| (g.times[i - extra_leading], g.times[i + 1 - extra_leading]))
+            };
             let mut time = endpoints.map_or(0.0, |(_, next)| next);
             // Count back one step at a time. Storing each subtraction matters
             // when two or more slots need filling (Excel 16.0.20625).
