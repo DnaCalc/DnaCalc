@@ -7381,21 +7381,33 @@ fn evaluate_unstamped(
             });
             let mut host =
                 WorkbookReader::new(view, &uncomputed).with_iterative_reads(iteration_watch);
-            // Excel 20625 (dc-mlhgn). An authored cell in the output
-            // area blocks a reference spill independently of its source.
-            // Waiting for a source formula that reads the anchor would
-            // create a circular wait. Keep the reservation for placement.
+            // Excel 20625 (dc-mlhgn). A grid edge, an authored cell or
+            // another spill can block a reference independently of its
+            // source. Reading that source first can make a circular wait.
+            // Only a definite blockage settles placement at this point.
             let blocked = |source: GridArea| {
                 let shape = calc_value::ArrayShape {
                     rows: source.row_count() as usize,
                     cols: source.column_count() as usize,
                 };
-                let (extent, fits) = spill::extent_of(formula, shape);
-                if fits && authored_spill_blocker(inputs, formula, extent) {
-                    local.blocked_reference.set(Some(extent));
-                    return true;
+                let (extent, placement) = spill_placement(view, node, formula, shape);
+                match placement {
+                    Collision::Blocked => {
+                        local.blocked_reference.set(Some(extent));
+                        true
+                    }
+                    // A previous spill might shrink. Stop before the
+                    // source read and defer to its owner just as a
+                    // missing input would. No result or reservation is
+                    // published until the next attempt checks again.
+                    Collision::Waits { on, cell } if local.boundary_read.get().is_none() => {
+                        if uncomputed.get().is_none() {
+                            uncomputed.set(Some((cell, on)));
+                        }
+                        true
+                    }
+                    _ => false,
                 }
-                false
             };
             let mut services = FormulaEvaluationContext::new(
                 calculation.mode(),
@@ -7898,11 +7910,8 @@ fn array_outcome(
                     array.get(0, 0).expect("a non-empty array"),
                 )));
             }
-            let (extent, fits) = spill::extent_of(anchor, array.shape());
-            if !fits {
-                return Ok(SpillOutcome::Blocked { extent });
-            }
-            match collision(view, node, anchor, extent) {
+            let (extent, placement) = spill_placement(view, node, anchor, array.shape());
+            match placement {
                 Collision::Free => Ok(SpillOutcome::Fills(spill::spill_of(extent, &array))),
                 Collision::Blocked => Ok(SpillOutcome::Blocked { extent }),
                 Collision::Waits { on, cell } => Err(Placed::Waits { on, cell }),
@@ -7930,8 +7939,20 @@ enum Collision {
     Unknown,
 }
 
-fn authored_spill_blocker(inputs: &ModelRoot, anchor: CellKey, extent: GridArea) -> bool {
-    inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor)
+/// The attempted extent is clipped to the grid even for a blocked spill.
+fn spill_placement(
+    view: RecalcView<'_>,
+    node: NodeId,
+    anchor: CellKey,
+    shape: calc_value::ArrayShape,
+) -> (GridArea, Collision) {
+    let (extent, fits) = spill::extent_of(anchor, shape);
+    let placement = if fits {
+        collision(view, node, anchor, extent)
+    } else {
+        Collision::Blocked
+    };
+    (extent, placement)
 }
 
 /// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
@@ -7950,7 +7971,7 @@ fn collision(view: RecalcView<'_>, node: NodeId, anchor: CellKey, extent: GridAr
     {
         return Collision::Blocked;
     }
-    if authored_spill_blocker(inputs, anchor, extent) {
+    if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();

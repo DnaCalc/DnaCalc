@@ -835,6 +835,78 @@ fn dc_mlhgn__whole_columns_are_built_and_placed() {
     }
 }
 
+fn assert_calculated_spill_error(session: &HostSession, anchor: CellKey, formula: &str) {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
+    let result = page.cells()[0].value();
+    assert!(
+        matches!(result, ProjectedValue::Calculated { value, calculation }
+            if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
+                && !calculation.held_by_circular_rule()),
+        "{formula} at {anchor:?}: {result:?}"
+    );
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). A source that reads the anchor
+/// cannot change whether the final reference extends beyond the grid.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__an_oversized_reference_does_not_wait_for_its_source() {
+    for (row, column, source_row, source_column, reader, formula) in [
+        (3, 16_383, 1, 3, "=IFERROR(XFC3+101,-17)", "=OFFSET(A1,0,0,1,4)"),
+        (1_048_575, 6, 3, 1, "=IFERROR(F1048575+101,-17)", "=INDEX(A1:A4,0)"),
+        (2, 16_384, 2, 2, "=IFERROR(XFD2+101,-17)", "=A1:B3"),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let anchor = at(row, column);
+        let source = at(source_row, source_column);
+        for (cell, text) in [(at(1, 1), "9"), (source, reader), (anchor, formula)] {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: cell, text: text.to_owned() }).accepted());
+        }
+        assert_calculated_spill_error(&session, anchor, formula);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        assert_calculated_spill_error(&session, anchor, formula);
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). D5 spills across F5, so
+/// the reference at F3 is blocked even though F5 has no authored cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let anchor = at(3, 6);
+    let formula = "=INDEX(A1:A4,0)";
+    let enter = |session: &mut HostSession, at, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+    };
+    enter(&mut session, at(1, 1), "27");
+    enter(&mut session, at(3, 1), "=IFERROR(F3+3,-9)");
+    enter(&mut session, at(5, 4), "=SEQUENCE(1,3)");
+    enter(&mut session, anchor, formula);
+    assert_calculated_spill_error(&session, anchor, formula);
+    assert_eq!(shown(&session, at(5, 6)), "3");
+    // Break the cycle and shorten D5's spill. F3 must now fill F5.
+    enter(&mut session, at(3, 1), "=IFERROR(A1+3,-9)");
+    assert_calculated_spill_error(&session, anchor, formula);
+    enter(&mut session, at(5, 4), "=SEQUENCE(1,2)");
+    assert_eq!(shown(&session, anchor), "27");
+    assert_eq!(shown(&session, at(5, 6)), "30");
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). A3 needs F3's result, but
 /// F3 can establish that its range will not fit without reading A3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -857,14 +929,7 @@ fn dc_mlhgn__blocked_reference_does_not_wait_for_its_source() {
             enter(&mut session, cell, text);
         }
         let check = |session: &HostSession| {
-            let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
-            let result = page.cells()[0].value();
-            assert!(
-                matches!(result, ProjectedValue::Calculated { value, calculation }
-                    if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
-                        && !calculation.held_by_circular_rule()),
-                "{formula} with F6 occupied: {result:?}"
-            );
+            assert_calculated_spill_error(session, anchor, formula);
             assert_eq!(session.host().blocked_spill_area(anchor).map(|a| a.last()), Some(at(6, 6)));
         };
         check(&session);
