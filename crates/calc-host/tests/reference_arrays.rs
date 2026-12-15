@@ -907,32 +907,133 @@ fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
     assert_eq!(shown(&session, at(5, 6)), "30");
 }
 
+fn manual_entry_cases() -> impl Iterator<Item = &'static str> + Clone {
+    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-entry.tsv");
+    std::str::from_utf8(data)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+}
+
+fn open_manual() -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Manual),
+            ..HostOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+fn check_manual_value(session: &HostSession, line: &str, key: CellKey, expected: &str, held: bool) {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![key] }).unwrap();
+    let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
+        panic!("{line} {key:?}")
+    };
+    assert_eq!(
+        value.as_number().map(f64::to_bits),
+        Some(expected.parse::<f64>().unwrap().to_bits()),
+        "{line} {key:?}"
+    );
+    assert_eq!(calculation.held_by_circular_rule(), held, "{line} {key:?}");
+}
+
+/// K2 makes B2 read its previous spill or a blank it is about to fill.
+/// A read of the previous spill leaves the old cells in place even when
+/// the new result would be shorter or obstructed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__manual_edit_reads_the_previous_spill() {
+    let rows = manual_entry_cases().filter_map(|line| line.strip_prefix("prior\t"));
+    assert_eq!(rows.clone().count(), 123);
+    for line in rows {
+        let mut fields = line.split('\t');
+        let blocker = fields.next().unwrap();
+        let first = fields.next().unwrap() == "first";
+        let formula = fields.next().unwrap();
+        let spill = fields.next().unwrap().split(',').collect::<Vec<_>>();
+        let mut session = open_manual();
+        // The volatile NOW control multiplies the clock by zero.
+        session.set_clock(Some(46371.0));
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let mut enter = |at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted(),
+                "{line}"
+            );
+        };
+        for r in 1..=4 {
+            enter(at(r, 4), &(40 + r).to_string());
+            enter(at(r, 1), &(70 + r).to_string());
+        }
+        let readers = match blocker {
+            "blank" => [
+                "IF(ISBLANK(B4),11,12)",
+                "IF(ISNUMBER(B4),13,14)",
+                "B4+15",
+                "SUM(B4:B5)+16",
+                "B2+B4+17",
+            ],
+            _ => {
+                if blocker != "-" {
+                    enter(at(5, 2), blocker);
+                }
+                ["ROWS(B2#)", "B2", "B3", "B4", "SUM(B2#)"]
+            }
+        };
+        let anchor = at(2, 2);
+        enter(anchor, formula);
+        if first {
+            enter(at(2, 11), "=1");
+        }
+        for (r, term) in (1..).zip(readers) {
+            enter(at(r, 5), &format!("=IFERROR({term},-100)+K2*100"));
+        }
+        if !first {
+            enter(at(2, 11), "=1");
+        }
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        let area = session.host().spill_area(anchor).expect(line);
+        assert_eq!(
+            (area.row_count(), area.column_count()),
+            (spill.len() as u32, 1),
+            "{line}"
+        );
+        for (r, n) in (2..).zip(spill) {
+            check_manual_value(&session, line, at(r, 2), n, true);
+        }
+        for r in 1..=5 {
+            check_manual_value(
+                &session,
+                line,
+                at(r, 5),
+                fields.next().unwrap(),
+                r != 4 || area.contains(at(4, 2)),
+            );
+        }
+        assert!(fields.next().is_none());
+    }
+}
+
 /// Excel 20625, Touchstone. A Manual entry reads its own value once as
 /// numeric zero. K2 changes before or after entry, but before CalculateFull.
 /// The scalar extent can be read independently of the circular value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_mlhgn__manual_entry_holds_the_first_self_read() {
-    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-entry.tsv");
-    let cases = std::str::from_utf8(data)
-        .unwrap()
-        .lines()
-        .filter(|line| !line.starts_with('#'));
+    let cases = manual_entry_cases().filter(|line| !line.starts_with("prior\t"));
     let (deferred, entries): (Vec<_>, Vec<_>) =
         cases.partition(|line| line.starts_with("deferred\t"));
     assert_eq!(entries.len(), 79);
     assert_eq!(deferred.len(), 4);
-    let open_manual = || {
-        HostSession::open(
-            Arc::new(MemorySource::new(calc_host::blank_package())),
-            &OpenPolicy::default(),
-            HostOptions {
-                calc_mode: Some(CalcMode::Manual),
-                ..HostOptions::default()
-            },
-        )
-        .unwrap()
-    };
     // A batch Edit, unlike EnterCell, leaves the first evaluation to
     // the workbook command. A self-read still sees zero on that pass.
     for line in deferred {
@@ -1044,25 +1145,13 @@ fn dc_mlhgn__manual_entry_holds_the_first_self_read() {
             (height, width),
             "{line}"
         );
-        let check = |key, expected: &str, held| {
-            let page = project(session.host(), &ProjectionRequest { cells: vec![key] }).unwrap();
-            let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
-                panic!("{line} {key:?}")
-            };
-            assert_eq!(
-                value.as_number().map(f64::to_bits),
-                Some(expected.parse::<f64>().unwrap().to_bits()),
-                "{line} {key:?}"
-            );
-            assert_eq!(calculation.held_by_circular_rule(), held, "{line} {key:?}");
-        };
         for (row, cells) in (2..).zip(values.split(',')) {
             for (col, n) in (2..).zip(cells.split(' ')) {
-                check(at(row, col), n, held);
+                check_manual_value(&session, line, at(row, col), n, held);
             }
         }
         for (&(key, _, held), n) in probes.iter().zip(readers) {
-            check(key, n, held);
+            check_manual_value(&session, line, key, n, held);
         }
     }
 }

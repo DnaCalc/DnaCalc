@@ -1381,6 +1381,7 @@ pub(crate) struct WorkbookReader<'a> {
     external: Cell<bool>,
     denial: Cell<Option<calc_fml::ReadDenial>>,
     pub(crate) spill_anchor_read: Option<&'a Cell<bool>>,
+    pub(crate) prior_blank_read: Option<&'a Cell<bool>>,
     pub(crate) manual_entry: bool,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
 }
@@ -1397,6 +1398,7 @@ impl<'a> WorkbookReader<'a> {
             external: Cell::new(false),
             denial: Cell::new(None),
             spill_anchor_read: None,
+            prior_blank_read: None,
             manual_entry: false,
             iterative: None,
         }
@@ -1839,6 +1841,20 @@ impl<'a> WorkbookReader<'a> {
         }
         match view.spill_at(at) {
             Ok(Some(spill)) => {
+                // Excel 20625 (dc-mlhgn). When expansion first creates a
+                // circular spill, a reader of a newly covered cell can
+                // still evaluate against the blank before placement. This
+                // display cannot certify a read of the new spill.
+                if let Some(read) = self.prior_blank_read
+                    && let Some((kept, _)) = view.kept
+                    && let Some(node) = view.state.node_at(spill.anchor())
+                    && kept.contains(&node)
+                    && !view.state.entered.contains(&node)
+                    && view.state.spills.covering(at).is_none()
+                {
+                    read.set(true);
+                    return Overlay::Blank;
+                }
                 // A child carries its producer's qualifications just like an anchor read.
                 let _ = self.formula_value(spill.anchor());
                 return Overlay::Value(spill.value_at(at));

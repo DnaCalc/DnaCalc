@@ -629,8 +629,10 @@ pub(crate) struct EvalLocal {
     kept_read: Cell<bool>,
     /// A provisional read of this formula's own anchor during entry or spill placement.
     spill_anchor_read: Cell<bool>,
-    /// A final range whose output is blocked before its source values are needed.
-    blocked_reference: Cell<Option<GridArea>>,
+    /// A cell still blank before a circular spill expanded over it.
+    prior_blank_read: Cell<bool>,
+    /// Destination and source of a final reference blocked before its values are read.
+    blocked_reference: Cell<Option<(GridArea, GridArea)>>,
     /// What a pending read means for the final reference's destination.
     reference_wait: Cell<ReferenceWait>,
 }
@@ -710,14 +712,17 @@ pub(crate) struct EvalShared<'a> {
 }
 
 impl<'a> EvalShared<'a> {
+    fn manual_workbook(&self) -> bool {
+        matches!(self.scope, CalcScope::Workbook)
+            && self.workbook_facts.and_then(|facts| facts.calculation_mode())
+                == Some(calc_fml::CalculationMode::Manual)
+    }
+
     /// An edit can leave a newly authored Manual formula unevaluated
     /// until the workbook command. Its first self-read still sees zero.
     fn manual_entry(&self, state: &EngineState, node: NodeId) -> bool {
         state.entered.contains(&node)
-            && (self.selection == EvalSelection::FormulaEntry
-                || matches!(self.scope, CalcScope::Workbook)
-                    && self.workbook_facts.and_then(|facts| facts.calculation_mode())
-                        == Some(calc_fml::CalculationMode::Manual))
+            && (self.selection == EvalSelection::FormulaEntry || self.manual_workbook())
     }
 
     fn uses_displayed_precision(&self) -> bool {
@@ -2426,7 +2431,7 @@ fn apply(
             observer.deferred(live_anchor(state, node), cell);
             defer(state, inputs, work, node, on);
         }
-        Ok(Attempt::EntryHold(done)) => {
+        Ok(Attempt::EvaluatedHold(done)) => {
             work.kept.insert(node);
             work.add_cyclic(state, [node]);
             stage(state, inputs, work, node, done);
@@ -6728,8 +6733,8 @@ enum Attempt {
     },
     /// The result to stage.
     Done(Done),
-    /// Manual entry evaluated a self-read once. Retain the display without certifying it.
-    EntryHold(Done),
+    /// A circular read yielded a provisional display. Retain it without certifying it.
+    EvaluatedHold(Done),
     /// The evaluation read `cell`, which `on` calculates and this recalculation has yet to
     /// evaluate: it is discarded, and the node waits for `on`.
     Waits {
@@ -6909,6 +6914,7 @@ fn evaluate_with(
         local.boundary_used.set(false);
         local.kept_read.set(false);
         local.spill_anchor_read.set(false);
+        local.prior_blank_read.set(false);
         local.blocked_reference.set(None);
         local.current_node.set(Some(node));
     } else {
@@ -7414,6 +7420,13 @@ fn evaluate_unstamped(
         .with_batch(batch)
         .with_iterative_reads(iteration_watch);
     let manual_entry = shared.manual_entry(state, node);
+    if shared.kept.is_some_and(|kept| !kept.is_empty())
+        && shared.manual_workbook()
+        && !instance.plan().has_user_calls()
+        && matches!(role, ArrayRole::Cell | ArrayRole::Spill)
+    {
+        cells.prior_blank_read = Some(&local.prior_blank_read);
+    }
     if (role == ArrayRole::Spill || (role == ArrayRole::Cell && manual_entry))
         && shared.kept.is_some()
         && !instance.plan().has_user_calls()
@@ -7490,7 +7503,7 @@ fn evaluate_unstamped(
                         false
                     }
                     Collision::Blocked => {
-                        local.blocked_reference.set(Some(extent));
+                        local.blocked_reference.set(Some((extent, source)));
                         true
                     }
                     Collision::Waits { on, cell } if local.boundary_read.get().is_none() => {
@@ -7819,8 +7832,37 @@ fn place_value(
             return Ok(Attempt::Suspended);
         }
     }
-    let placement = match local.blocked_reference.take() {
-        Some(extent) => Ok(SpillOutcome::Blocked { extent }),
+    // Excel 20625 (dc-mlhgn). On a Manual workbook calculation a value
+    // read of the previous spill closes a cycle before the new result can
+    // replace it, even if the new result is scalar or would be blocked.
+    // A final reference can reach the placement check without reading
+    // its source. Its selected area still identifies this dependency.
+    let reads_values = |extent| {
+        local.value_reads.iter().any(|(request, area)| {
+            request.facets == calc_fml::ObservableFacets::Value
+                && crate::read::areas_meet(*area, extent)
+        })
+    };
+    let blocked_reference = local.blocked_reference.take();
+    if role == ArrayRole::Spill
+        && shared.kept.is_some()
+        && !state.entered.contains(&node)
+        && let Some(previous) = state.spills.get(formula)
+        && shared.manual_workbook()
+        && matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _))
+            if !instance.plan().has_user_calls())
+        && (local.spill_anchor_read.get()
+            || reads_values(previous.area())
+            || blocked_reference
+                .is_some_and(|(_, source)| crate::read::areas_meet(source, previous.area())))
+    {
+        return Ok(Attempt::Waits {
+            on: node,
+            cell: formula,
+        });
+    }
+    let placement = match blocked_reference {
+        Some((extent, _)) => Ok(SpillOutcome::Blocked { extent }),
         None => array_outcome(
             shared.view(state, inputs, local),
             shared.waits_on,
@@ -7850,8 +7892,8 @@ fn place_value(
     };
     // Excel 20625 (dc-mlhgn). Manual entry uses the provisional zero even
     // for a scalar. Later commands that meet the cycle keep the entry
-    // result. A definite obstruction still takes precedence over a read.
-    let mut entry_hold = false;
+    // result. On initial placement a definite obstruction takes precedence.
+    let mut evaluated_hold = local.prior_blank_read.get();
     if shared.kept.is_some()
         && !matches!(outcome, SpillOutcome::Blocked { .. })
         && (local.spill_anchor_read.get() || matches!(outcome, SpillOutcome::Fills(_)))
@@ -7870,14 +7912,20 @@ fn place_value(
             };
             matches!(state.bindings.get(&node), Some(Binding::Placed(instance, ArrayRole::Spill))
                 if !instance.plan().has_user_calls())
-                && local.value_reads.iter().any(|(request, area)| {
-                    request.facets == calc_fml::ObservableFacets::Value
-                        && crate::read::areas_meet(*area, spill.area())
-                })
+                && reads_values(spill.area())
         };
-        if local.spill_anchor_read.get() || (manual_entry || was_held) && reads_child() {
-            if manual_entry {
-                entry_hold = true;
+        // A nonvolatile formula can finish once against the blanks it
+        // covers for the first time. A volatile spill goes through sizing
+        // again before its readers use the new values.
+        let expanding = !entered
+            && !local.spill_anchor_read.get()
+            && !was_held
+            && shared.manual_workbook()
+            && !state.volatile.contains(&node)
+            && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { .. }));
+        if local.spill_anchor_read.get() || (manual_entry || was_held || expanding) && reads_child() {
+            if manual_entry || expanding {
+                evaluated_hold = true;
             } else if was_held || matches!(outcome, SpillOutcome::Scalar(_)) {
                 return Ok(Attempt::Waits {
                     on: node,
@@ -7912,7 +7960,7 @@ fn place_value(
     let result = match published {
         Ok(value) => FormulaResult::Calculated {
             value,
-            calculation: if entry_hold {
+            calculation: if evaluated_hold {
                 calculation.with_circular_rule()
             } else {
                 calculation
@@ -7936,8 +7984,8 @@ fn place_value(
         blocked,
         dynamic,
     };
-    Ok(if entry_hold {
-        Attempt::EntryHold(done)
+    Ok(if evaluated_hold {
+        Attempt::EvaluatedHold(done)
     } else {
         Attempt::Done(done)
     })
