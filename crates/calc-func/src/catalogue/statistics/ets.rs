@@ -815,6 +815,53 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     fail(WorksheetErrorCode::Num)
 }
 
+fn place_distant_ends(times: &[f64], intervals: &[f64], step: f64, positions: &mut [usize]) -> Step<()> {
+    // With oversized gaps at both ends, walk the final gap forward and
+    // back in binary64. The penultimate mark may move even if the final
+    // timestamp is represented exactly. When the gap spans zero, even
+    // the forward sum can lose bits (dc-d53zp, fb1 neg15 and near15).
+    let end = times.len() - 1;
+    let last = times[end];
+    let previous = times[end - 1];
+    let final_gap = intervals[end - 1];
+    let forward = previous + final_gap;
+    let mark = forward - final_gap;
+    // For same-sign endpoints require the forward walk to reach the
+    // last reading. Keep irregular runs unless all of their interior
+    // times collapse into the slot at zero (fb1 huge14e and huge14g).
+    if !mark.is_finite() || (final_gap < last && forward != last) {
+        return Ok(());
+    }
+    let collapsed = times[1] >= 0.0 && mark == 0.0;
+    if !collapsed && (mark == previous || !intervals[1..end - 1].iter().all(|&d| close_intervals(d, step))) {
+        return Ok(());
+    }
+    // Count backwards to the first interior time. On a half step
+    // the later slot wins, so -0.5 belongs to zero and -0.51 does not.
+    let steps = ((mark - times[1]) / step - 0.5).ceil().max(0.0);
+    // The two ends and first interior observation take three slots.
+    // Even with no collisions, at least 70% of the grid must be occupied.
+    if (steps + 3.0) * 7.0 > times.len() as f64 * 10.0 {
+        return fail(WorksheetErrorCode::Num);
+    }
+    // STAT 7 pulse probes put missing slots before this mark.
+    // If it moves earlier, the displaced tail shares its slot.
+    let penultimate = steps as usize + 1;
+    for slot in &mut positions[1..end - 1] {
+        *slot = (*slot).min(penultimate);
+    }
+    // With at least one empty slot, a mark exactly halfway between
+    // slots also puts the last two readings before the gap together.
+    // STAT 7 with zero completion gives each half the response of the
+    // earlier slot (fb1 tied15). Count this collision as missing below.
+    if end >= 4 && penultimate > end - 1 && ((mark - previous) / step).fract() == 0.5 {
+        positions[end - 2] = positions[end - 3];
+    }
+    positions[end - 1] = penultimate;
+    positions[end] = penultimate + 1;
+    Ok(())
+}
+
 fn prepare(
     site: &Site<'_>,
     y: Vec<f64>,
@@ -953,14 +1000,8 @@ fn prepare(
         }
         positions.push(position);
     }
-    // Count back from the final reading. If subtracting its gap
-    // leaves zero, a nonnegative interior run has only one slot.
-    // STAT 7 on a unit pulse at each observation gives equal weights
-    // throughout the run, including duplicates (fb1 huge14e and g).
-    if distant_ends && times[1] >= 0.0 && final_gap == times[times.len() - 1] {
-        let end = positions.len() - 1;
-        positions[1..end].fill(1);
-        positions[end] = 2;
+    if distant_ends {
+        place_distant_ends(&times, &intervals, step, &mut positions)?;
     }
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
