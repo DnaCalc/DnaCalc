@@ -3013,6 +3013,10 @@ fn detect_period(y: &[f64]) -> usize {
     let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
+    // A window needs five lags for two three-point fits sharing a split.
+    // Record its interior maximum even when the fitted slopes fail. A
+    // narrower window at a higher frequency can corroborate that peak.
+    let mut wide_peaks = Vec::new();
     // Keep interior crests even when the bin cannot nominate them
     // directly. A later, shorter window can end at the same lag.
     let mut interior_crests = Vec::new();
@@ -3046,25 +3050,42 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let mut full_window_peak = 0;
         let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
-        if right < left + 4 {
+        let narrow = right < left + 4;
+        if narrow {
             if p_bin == 3 {
                 (pk, hill) = (3, true);
-            } else if p_bin == 4 {
-                (pk, hill) = (argmax_slice(&u, left, b.max(4).min(n - 1)), true);
+            } else if p_bin <= MAX_SHORT_PERIOD {
+                // The two extension lags are for fitting. In a short
+                // window [4, 5, 6, 7] they cannot nominate six instead
+                // of five. Five still needs a declining tail below.
+                (pk, hill) = (argmax_slice(&u, left, b.max(p_bin).min(n - 1)), true);
             } else {
                 let pk_lr = argmax_slice(&u, left, right);
-                if pk_lr > 1 && pk_lr + 1 < n && u[pk_lr] > u[pk_lr - 1] && u[pk_lr] > u[pk_lr + 1]
-                {
+                // Without both flanks a long peak needs another window
+                // or a qualifying peak at half the lag. Otherwise try
+                // the full doubled window below (dc-fl2j2).
+                let half = pk_lr / 2;
+                let supported = pk_lr <= MAX_SHORT_PERIOD
+                    || wide_peaks.contains(&pk_lr)
+                    || (pk_lr % 2 == 0 && qualifies(half) && is_peak(half));
+                if supported && is_peak(pk_lr) {
                     (pk, hill) = (pk_lr, true);
                 }
             }
         } else {
+            let peak = argmax_slice(&u, left, right);
+            if peak > MAX_SHORT_PERIOD && (left + 1..right).contains(&peak) {
+                push_unique(&mut wide_peaks, peak);
+            }
             (hill, best_t, valley) = check_hill(a, b, left, right);
             if hill {
-                let hi_p = if p_bin <= 4 { b.max(p_bin).min(n - 1) } else { right };
-                pk = argmax_slice(&u, left, hi_p);
+                pk = if p_bin <= 4 {
+                    argmax_slice(&u, left, b.max(p_bin).min(n - 1))
+                } else {
+                    peak
+                };
                 if p_bin == 4 {
-                    full_window_peak = argmax_slice(&u, left, right);
+                    full_window_peak = peak;
                 }
             } else if p_bin <= 5 {
                 // Keep the crest of the full window. After trimming one
@@ -3072,16 +3093,14 @@ fn detect_period(y: &[f64]) -> usize {
                 // two segments of at least three points.
                 // This recovers the lag-four hills of dc-j9k.839 without
                 // hiding a stronger crest at the last lag.
-                let pk_try = argmax_slice(&u, left, right);
-                if (pk_try == 4 || pk_try == 5)
-                    && pk_try < right
-                    && u[pk_try] > u[pk_try - 1]
-                    && u[pk_try] > u[pk_try + 1]
+                if matches!(peak, 4 | 5)
+                    && peak < right
+                    && is_peak(peak)
                     && (right - 1 < left + 4
                         || check_hill(a, b.saturating_sub(1), left, right - 1).0
                         || (b >= left + 4 && check_hill(a, b - 2, left, b).0))
                 {
-                    (pk, hill) = (pk_try, true);
+                    (pk, hill) = (peak, true);
                 }
             }
         }
@@ -3125,7 +3144,7 @@ fn detect_period(y: &[f64]) -> usize {
                 {
                     continue;
                 }
-                if cand == MAX_SHORT_PERIOD && !is_peak(cand) {
+                if cand == MAX_SHORT_PERIOD && !narrow && !is_peak(cand) {
                     continue;
                 }
                 let mut t_ok = if cand >= 6 {
