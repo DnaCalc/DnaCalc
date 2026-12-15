@@ -397,7 +397,10 @@ pub fn norm_inv_kernel(p: f64, mean: f64, sigma: f64) -> Result<f64, WorksheetEr
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
-    Ok(excel_x87_add(mean, excel_x87_mul(sigma, inverse_standard_normal(p)?)))
+    // The scaled deviation underflows before addition. Cancellation with
+    // the mean can still produce a subnormal worksheet result (dc-3oh8n).
+    let deviation = excel_x87_mul(sigma, inverse_standard_normal(p)?);
+    Ok(excel_x87_add(mean, crate::ported::real_policy::excel_underflow_to_zero(deviation)))
 }
 
 pub fn lognorm_dist_kernel(

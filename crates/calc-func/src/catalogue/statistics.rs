@@ -404,6 +404,9 @@ ported_shared_family! {
     4 harmean |s, a, sv| {
         direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
+        // Both divisions can underflow independently. A zero reciprocal
+        // still contributes to the sample count (dc-o0ydn).
+        let flush = k::real_policy::excel_underflow_to_zero;
         let mut reciprocal_sum = 0.0;
         for v in &values {
             if *v <= 0.0 {
@@ -411,7 +414,7 @@ ported_shared_family! {
             }
             reciprocal_sum = k::excel_numeric::excel_x87_add(
                 reciprocal_sum,
-                k::excel_numeric::excel_x87_recip(*v),
+                flush(k::excel_numeric::excel_x87_recip(*v)),
             );
         }
         if values.is_empty() {
@@ -420,7 +423,10 @@ ported_shared_family! {
         if !reciprocal_sum.is_finite() {
             return fail(WorksheetErrorCode::Num);
         }
-        let average = k::excel_numeric::excel_x87_div(reciprocal_sum, values.len() as f64);
+        let average = flush(k::excel_numeric::excel_x87_div(reciprocal_sum, values.len() as f64));
+        if average == 0.0 {
+            return fail(WorksheetErrorCode::Div0);
+        }
         s.number(k::excel_numeric::excel_x87_recip(average))
     }
     5 median |s, a, sv| {

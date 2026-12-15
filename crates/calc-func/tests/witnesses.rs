@@ -2469,6 +2469,16 @@ fn student_t_density_and_tail_arguments() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn harmonic_reciprocals_and_inverse_normal_scale() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-HARMEAN.json"),
+        include_bytes!("fixtures/fb1-NORM.INV.json"),
+        include_bytes!("fixtures/fb1-NORMINV.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
