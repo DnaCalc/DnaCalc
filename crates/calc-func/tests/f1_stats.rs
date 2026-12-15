@@ -419,6 +419,47 @@ fn beta_inverse_uses_the_same_side_of_the_mean_as_the_cdf() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-mgiyp. For lower bound
+/// -(2^-53 + 2^-64), the width rounds to a midpoint in x87 and
+/// then to one. The coordinate is one word above 0.7 and the gamma
+/// tail and shift both drop out. Increasing the width by moving the
+/// lower bound one word takes the coordinate to the series at 0.7.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_interval_width_selects_the_rescaled_series() {
+    let alpha = f64::from_bits(0x409d_7446_cbea_a078);
+    let beta = 1.0 + 2.0 * f64::EPSILON;
+    let lower = f64::from_bits(0xbca0_0200_0000_0000);
+    let series = f64::from_bits(0x034f_ddf6_39a6_6952);
+    for (bound, expected) in [(lower, 0.0), (lower.next_down(), series)] {
+        let mut args = vec![n(0.7), n(alpha), n(beta), n(bound), n(1.0)];
+        exact(call("BETADIST", args.clone()), expected);
+        args.insert(3, b(true));
+        exact(call("BETA.DIST", args), expected);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-mgiyp. Translate by the
+/// negative of the unit root. The first width stores as one, giving
+/// exact cancellation. At the next root it stores as 1 + 2^-52,
+/// leaving one unit of the root's last place.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_stores_the_interval_width_before_translation() {
+    let p = f64::from_bits(0x3d33_726d_ffff_ff43);
+    let x = f64::from_bits(0x3ca0_0200_0000_0000);
+    for name in ["BETAINV", "BETA.INV"] {
+        for (probability, root, expected) in
+            [(p, x, 0.0), (p.next_up(), x.next_up(), 2.0_f64.powi(-105))]
+        {
+            let mut args = vec![n(probability), n(1.0), n(622.0)];
+            exact(call(name, args.clone()), root);
+            args.extend([n(-root), n(1.0)]);
+            exact(call(name, args), expected);
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-666py. The exact product
 /// alpha * LN(x) lies just below a binary64 midpoint. Rounding it
 /// through x87 lands on the midpoint, then stores LN(0.9). Equality

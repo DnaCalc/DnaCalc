@@ -4231,6 +4231,26 @@ fn rate_accepts_balance_equality_after_the_last_step() {
     error(rate(principal.next_up()), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-mgiyp. At zero rate
+/// 1 + payment rounds to a midpoint in x87, then stores as one.
+/// One word higher in payment leaves a positive balance and sends
+/// the second guess down to -0.001. The next two secants give
+/// -2^-52 and a rate four words below -2^-53.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
+    let payment = f64::from_bits(0x3ca0_0200_0000_0000);
+    let fv = |p| call("FV", vec![n(0.0), n(1.0), n(p), n(1.0), n(0.0)]);
+    let rate = |p| call("RATE", vec![n(1.0), n(p), n(1.0), n(-1.0), n(0.0), n(0.0)]);
+    exact(fv(payment), -1.0);
+    exact(fv(payment.next_up()), -1.0 - f64::EPSILON);
+    exact(rate(payment), 0.0);
+    exact(
+        rate(payment.next_up()),
+        f64::from_bits(0xbca0_0000_0000_0004),
+    );
+}
+
 /// Excel20527 adjacent words isolate RATE's three post-budget checks (fix1 batch4 service packets).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -4808,6 +4828,22 @@ fn mirr_rounds_the_third_reinvestment_product_through_x87() {
     let mirr = |rate| call("MIRR", vec![flows.clone(), n(0.0), n(f64::from_bits(rate))]);
     exact(mirr(0x3fd5_3a48_4b17_4d28), -f64::EPSILON / 2.0);
     exact(mirr(0xbfda_3afe_fe8a_b3c8), 0.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-mgiyp. At zero rates
+/// the stored sum of the first two amounts is one or its successor.
+/// Swapping the signs puts that sum in the denominator. In either
+/// stream the smaller ratio has a square root one word below one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_both_streams_before_the_square_root() {
+    let tiny = f64::from_bits(0x3ca0_0200_0000_0000);
+    let mirr = |flows| call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]);
+    let outlay = -1.0 - f64::EPSILON;
+    exact(mirr(vec![1.0, tiny, outlay]), -f64::EPSILON / 2.0);
+    exact(mirr(vec![1.0, tiny.next_up(), outlay]), 0.0);
+    exact(mirr(vec![-1.0, -tiny, 1.0]), 0.0);
+    exact(mirr(vec![-1.0, -tiny.next_up(), 1.0]), -f64::EPSILON / 2.0);
 }
 
 /// Touchstone Excel 16.0.20625.20108, dc-ypa4. With zero rates the
@@ -6025,6 +6061,23 @@ fn coupdays_clamped_february_before_a_leap_year() {
     exact(days(2_956_607.0, 4.0), 91.0);
     exact(days(2_956_608.0, 4.0), 90.0);
     exact(days(2_956_973.0, 4.0), 92.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-mgiyp. The November
+/// coupon clamps the day to 30. On May 30 the period ends on the
+/// adjusted May 31 and starts at the previous November end. Only
+/// in 1900 is that start clipped to serial zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
+    let days = |s| dated("COUPDAYS", vec![n(s), n(2_958_251.0), n(2.0), n(1.0)]);
+    // May 29, 30 and 31 in 1900 and 9998, with maturity in May 9999.
+    exact(days(150.0), 181.0);
+    exact(days(151.0), 152.0);
+    exact(days(152.0), 183.0);
+    exact(days(2_957_884.0), 181.0);
+    exact(days(2_957_885.0), 182.0);
+    exact(days(2_957_886.0), 183.0);
 }
 
 /// Excel 20430 (dc-j9k.369, relay 2026-11-25, 225-row grid): COUPDAYS with Actual/Actual counts a
