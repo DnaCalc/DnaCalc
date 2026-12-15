@@ -319,7 +319,8 @@ fn total(site: &Site<'_>, plan: &Plan, services: &mut EvalServices<'_>) -> Step<
         }
         Ok(())
     })?;
-    site.number(total)
+    // SUMIF and SUMIFS keep a subnormal cancellation, as SUM does (dc-jkw0c).
+    super::kit::out_with_subnormal(site, Ok(total))
 }
 
 fn mean(site: &Site<'_>, plan: &Plan, services: &mut EvalServices<'_>) -> Step<CalcValue> {
@@ -334,7 +335,7 @@ fn mean(site: &Site<'_>, plan: &Plan, services: &mut EvalServices<'_>) -> Step<C
         Ok(())
     })?;
     // A count is below 2^53, so it converts to binary64 exactly.
-    site.number(site.divide(total, counted as f64)?)
+    super::kit::out_flushing_subnormal(site, Ok(site.divide(total, counted as f64)?))
 }
 
 fn extreme(

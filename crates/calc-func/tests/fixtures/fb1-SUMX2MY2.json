@@ -2,13 +2,28 @@
   "format": "dnacalc-witness-set/1",
   "lane": "fb1",
   "function": "SUMX2MY2",
-  "selection": "Touchstone via fb1. Only paired sample differences at bc80dfb7f.",
+  "selection": "Touchstone via fb1. Only paired sample differences at bc80dfb7f. Also deep refusal differences at c22d504de.",
   "readings": [
-    {"id":"r0","lane":"fb1","source":"fb1/deep/pairs-SUMX2MY2.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T08:54:56.141912+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+    {"id":"r0","lane":"fb1","source":"fb1/deep/pairs-SUMX2MY2.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T08:54:56.141912+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/old15-SUMX2MY2.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:32:21.495914+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}},
+    {"id":"r2","lane":"fb1","source":"fb1/deep/edges150-SUMX2MY2.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:33:41.050418+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}}
   ],
   "witnesses": [
     {"id":"fb1-pairs-SUMX2MY2-45","args":[{"range":[["0x3ff0000000000000"],[null]]},{"range":[[null],["0x4000000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r0"},
     {"id":"fb1-pairs-SUMX2MY2-61","args":[{"range":[["0x3ff0000000000000"],["a"]]},{"range":[["b"],["0x4000000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r0"},
-    {"id":"fb1-pairs-SUMX2MY2-77","args":[{"range":[["0x3ff0000000000000"],[true]]},{"range":[[false],["0x4000000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r0"}
+    {"id":"fb1-pairs-SUMX2MY2-77","args":[{"range":[["0x3ff0000000000000"],[true]]},{"range":[[false],["0x4000000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-old15-SUMX2MY2-0","args":[{"range":[["0x9ff573d68f903ea2"],["0x7fe1ccf385ebc8a0"],["0x0010000000000000"],[null]]},{"range":[["0x200016e0ebac2efa"],[null],[null],["0x3ff0000000000000"]]}],"expected_bits":"0x80102de28e3a4bda","reading":"r1"},
+    {"id":"fb1-old15-SUMX2MY2-1","args":[{"range":[["0x1fc1297872d9cbb5"]]},{"range":[["0x0030000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r1"},
+    {"id":"fb1-old15-SUMX2MY2-2","args":[{"range":[[null],["abc"],["0x8010000000000000"],["0x1ff573d68f903ea2"]]},{"range":[["0x7fefffffffffffff"],["0x3ff0000000000000"],[null],["0x9fc1297872d9cbb5"]]}],"expected_bits":"0x0000000000000000","reading":"r1"},
+    {"id":"fb1-edges150-SUMX2MY2-1","args":[{"range":[["0x0000000000000000"]]},{"range":[["0x1ff0000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-13","args":[{"range":[["0x1ff0000000000000"]]},{"range":[["0x2000000000000000"]]}],"expected_bits":"0x8010000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-15","args":[{"range":[["0x1ff0000000000000"]]},{"range":[["0x2004000000000000"]]}],"expected_bits":"0x8019000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-41","args":[{"range":[["0x2000000000000000"]]},{"range":[["0x2000000000000001"]]}],"expected_bits":"0x8000000000000002","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-74","args":[{"range":[["0x0000000000000000"],["0x0000000000000000"]]},{"range":[["0x1ff8000000000000"],["0x1ff8000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-101","args":[{"range":[["0x1fffffffffffffff"],["0x1fffffffffffffff"]]},{"range":[["0x1ff8000000000000"],["0x1ff8000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-103","args":[{"range":[["0x1fffffffffffffff"],["0x1fffffffffffffff"]]},{"range":[["0x2000000000000000"],["0x2000000000000000"]]}],"expected_bits":"0x8020000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-105","args":[{"range":[["0x1fffffffffffffff"],["0x1fffffffffffffff"]]},{"range":[["0x2004000000000000"],["0x2004000000000000"]]}],"expected_bits":"0x8029000000000000","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-113","args":[{"range":[["0x2000000000000000"],["0x2000000000000000"]]},{"range":[["0x2000000000000001"],["0x2000000000000001"]]}],"expected_bits":"0x8000000000000004","reading":"r2"},
+    {"id":"fb1-edges150-SUMX2MY2-145","args":[{"range":[["0x0000000000000000"],["0x0000000000000000"],["0x0000000000000000"],["0x0000000000000000"]]},{"range":[["0x1ff0000000000000"],["0x1ff0000000000000"],["0x1ff0000000000000"],["0x1ff0000000000000"]]}],"expected_bits":"0x0000000000000000","reading":"r2"}
   ]
 }

@@ -346,7 +346,8 @@ ported_shared_family! {
         reject_logical(&a[0])?;
         let lower = num(s, a, 0)?;
         let upper = if a.len() > 1 { Some(super::kit::num_without_logical(s, a, 1)?) } else { None };
-        out(s, sd::erf_kernel(lower, upper))
+        // The difference between nearby endpoints can be subnormal (dc-jkw0c).
+        out_with_subnormal(s, sd::erf_kernel(lower, upper))
     }
     91 erf_precise |s, a, sv| {
         reject_logical(&a[0])?;

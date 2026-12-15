@@ -293,12 +293,12 @@ ported_shared_family! {
         // Excel 16.0.20625 (fz9; 6,000 random rows each, 6,000 exact against 5,993 plain for SUMX2MY2 and 5,997 plain for SUMX2PY2): each square, the difference
         // and the running sum are x87 double-rounded.
         sum_pairwise(s, a, sv, |x, y| {
-            k::excel_numeric::excel_x87_sub(k::excel_numeric::excel_x87_mul(x, x), k::excel_numeric::excel_x87_mul(y, y))
+            k::excel_numeric::excel_x87_sub(stored_square(x), stored_square(y))
         }, true)
     }
     47 sumx2py2 |s, a, sv| {
         sum_pairwise(s, a, sv, |x, y| {
-            k::excel_numeric::excel_x87_add(k::excel_numeric::excel_x87_mul(x, x), k::excel_numeric::excel_x87_mul(y, y))
+            k::excel_numeric::excel_x87_add(stored_square(x), stored_square(y))
         }, true)
     }
     48 sumxmy2 |s, a, sv| {
@@ -306,7 +306,7 @@ ported_shared_family! {
         // square and the running sum are each stored through the x87 double rounding.
         sum_pairwise(s, a, sv, |x, y| {
             let d = k::excel_numeric::excel_x87_sub(x, y);
-            k::excel_numeric::excel_x87_mul(d, d)
+            stored_square(d)
         }, true)
     }
     49 mdeterm |s, a, sv| {
@@ -390,6 +390,13 @@ fn integer_groups(
     Ok(numbers.into_iter().map(|n| n.trunc() as i64).collect())
 }
 
+/// The three SUMX functions flush each subnormal square. Subtracting
+/// two normal squares can still give a subnormal result (dc-jkw0c).
+fn stored_square(value: f64) -> f64 {
+    let square = k::excel_numeric::excel_x87_mul(value, value);
+    if square.is_subnormal() { 0.0 } else { square }
+}
+
 /// SUMX2MY2, SUMX2PY2 and SUMXMY2: `term` summed over the positions where both arguments hold a
 /// number. An argument without numbers gives #DIV/0!, but disjoint numeric
 /// positions give the empty sum, zero (dc-kjhp9).
@@ -425,7 +432,7 @@ fn sum_pairwise(
             sum = if staged_sum { k::excel_numeric::excel_x87_add(sum, term(*x, *y)) } else { sum + term(*x, *y) };
         }
     }
-    site.number(sum)
+    out_with_subnormal(site, Ok(sum))
 }
 
 /// An argument's shape (rows, columns) and its cells' numbers.

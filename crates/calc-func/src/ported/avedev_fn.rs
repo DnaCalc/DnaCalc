@@ -10,11 +10,17 @@ pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
     // moves the cancellation away from the last addition (dc-xkccw).
     let left = prefix.iter().copied().fold(0.0, excel_x87_add);
     let sum = crate::adjust_final_sum(left, excel_x87_add(left, last));
-    let mean = sum / n;
+    // Both divisions flush subnormal quotients (dc-jkw0c). In particular
+    // [0, MIN_POSITIVE, -2*MIN_POSITIVE] is centred on zero.
+    let divide = |total: f64| {
+        let quotient = total / n;
+        if quotient.is_subnormal() { 0.0 } else { quotient }
+    };
+    let mean = divide(sum);
     let deviations = values
         .iter()
         .fold(0.0, |sum, v| excel_x87_add(sum, excel_x87_sub(*v, mean).abs()));
-    Some(deviations / n)
+    Some(divide(deviations))
 }
 
 #[cfg(test)]

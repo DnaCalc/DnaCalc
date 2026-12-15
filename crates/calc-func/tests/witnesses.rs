@@ -2569,6 +2569,11 @@ fn regression_predictor_sums_reflector_range_and_constant_only_fits() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn stored_arithmetic_in_aggregates_intervals_and_short_bills() {
     check_excel_differences(&[
+        include_bytes!("fixtures/fb1-PERCENTOF.json"),
+        include_bytes!("fixtures/fb1-SUMIF.json"),
+        include_bytes!("fixtures/fb1-SUMIFS.json"),
+        include_bytes!("fixtures/fb1-AVERAGEIF.json"),
+        include_bytes!("fixtures/fb1-AVERAGEIFS.json"),
         include_bytes!("fixtures/fb1-AVEDEV.json"),
         include_bytes!("fixtures/fb1-ERF.json"),
         include_bytes!("fixtures/fb1-RSQ.json"),

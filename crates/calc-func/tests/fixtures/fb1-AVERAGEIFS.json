@@ -1,0 +1,15 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "AVERAGEIFS",
+  "selection": "Touchstone via fb1. Only deep refusal differences at c22d504de.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/old15-AVERAGEIFS.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:32:12.209910+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/edges150-AVERAGEIFS.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:33:09.444785+00:00","env_id":"48e727ac04c5","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}}
+  ],
+  "witnesses": [
+    {"id":"fb1-old15-AVERAGEIFS-1","args":[{"range":[["0x00159283684dba77","0x8010000000000001",{"error":"Ref"},"0xffd5555555555555","0x1fc1297872d9cbb5","0x0031fa182c40c60d","0xffd55c576d815726","0x3ff0000000000000","0x0000000000000000","0x3fb999999999999a","0x0031fa182c40c60d","0x3fd3333333333333","0x3fd3333333333333"]]},{"range":[["0xc341c37937e08000","0x0010000000000001","0x7fd005419221015d","0xc33fffffffffffff","0xc340000000000001","0x8028000000000000","0x0000000000000000","0x408b273a57a3750c","0x40494ccccccccccd",true,"-","0xbfc999999999999a","0xc0d6d4c6a6684e40"]]},">=0",{"range":[["0xc340000000000000","0x3ff2dd2f1a9fbe77","0xc06f8bd23a3bec50","0x7fd005419221015d","0x7fdfffffffffffff","0xffe005419221015d",{"error":"Null"},"0x9fc1297872d9cbb5","0x40d88c3000000000","0x3fc999999999999a","0x0000000000000000","0x0018000000000000","FALSE"]]},">1E-307"],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-edges150-AVERAGEIFS-1","args":[{"range":[["0x0000000000000000"],["0x0010000000000000"]]},{"range":[["0x3ff0000000000000"],["0x3ff0000000000000"]]},"0x3ff0000000000000"],"expected_bits":"0x0000000000000000","reading":"r1"},
+    {"id":"fb1-edges150-AVERAGEIFS-29","args":[{"range":[["0x0018000000000000"],["0x8020000000000000"]]},{"range":[["0x3ff0000000000000"],["0x3ff0000000000000"]]},"0x3ff0000000000000"],"expected_bits":"0x0000000000000000","reading":"r1"}
+  ]
+}

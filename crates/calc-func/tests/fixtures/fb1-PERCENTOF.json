@@ -1,0 +1,16 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "PERCENTOF",
+  "selection": "Touchstone via fb1. Only deep refusal differences at c22d504de.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/old15-PERCENTOF.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:32:17.224198+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/pct150-PERCENTOF.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T15:35:36.909992+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":",","capture_date":"2026-12-15"}}
+  ],
+  "witnesses": [
+    {"id":"fb1-old15-PERCENTOF-0","args":[[["0x0000000000000000"],["0x8010000000000000"]],[["0x8031fa182c40c60d"],["0x3e7ad7f29abcaf48"],["0x4202a05f20000000"],["0xbff0000000000000"],["0x3f50624dd2f1a9fc"]]],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-old15-PERCENTOF-14","args":[[["0xbf847ae147ae147b"],["0x0000000000000000"],["0x3e7ad7f29abcaf48"],["0x3e7ad7f29abcaf48"]],[["0xffefffffffffffff"],["0x433fffffffffffff"],["0x7e37e43c8800759c"],["0x3fb999999999999a"],["0x4340000000000000"],["0x2b2bff2ee48e0530"],["0x4202a05f20000000"]]],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-pct150-PERCENTOF-0","args":["0x0010000000000000","0x3ff0000000000001"],"expected_bits":"0x0000000000000000","reading":"r1"},
+    {"id":"fb1-pct150-PERCENTOF-80","args":["0x0060000000000000","0x4040000000000001"],"expected_bits":"0x0000000000000000","reading":"r1"}
+  ]
+}
