@@ -1,0 +1,17 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "SKEW",
+  "selection": "Touchstone via fb1. Only prior differences verified at af3cee7c1.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/moment9-SKEW.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:41:10.102072+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-moment9-SKEW-0","args":[[["0xc076800000000000"],["0x4000000000000000"],["0x3ddb7cdfd9d7bdbb"],["0xbf1a36e2eb1c432d"],["0x3ff0000000000000"],["0xbd719799812dea11"]],[["0xbf1a36e2eb1c432d"],["0x3f50624dd2f1a9fc"],["0x433fffffffffffff"]],[["0xbe7ad7f29abcaf48"],["0x0010000000000000"],["0x3d719799812dea11"],["0xbddb7cdfd9d7bdbb"],["0xbff0000000000000"],["0x3fb999999999999a"],["0x3fe0000000000000"]],[["0xd4b249ad2594c37d"],["0xd4b249ad2594c37d"],["0x3f847ae147ae147b"],["0x4000000000000000"],["0x2b2bff2ee48e0530"],["0x3fb999999999999a"],["0x54b249ad2594c37d"]],[["0x0000000000000000"],["0x3fb999999999999a"],["0x0031fa182c40c60d"]],[["0xc340000000000000"],["0x4076800000000000"],["0x3f50624dd2f1a9fc"]],[["0xbf50624dd2f1a9fc"],["0x4340000000000000"],["0x54b249ad2594c37d"],["0x3e7ad7f29abcaf48"],["0xbf847ae147ae147b"]]],"expected_bits":"0x805f59f56b47bbd2","reading":"r0"},
+    {"id":"fb1-moment9-SKEW-1","args":[[["0x4f10000000000000"],["0xcf10000000000000"],["0x3953b51781844ccc"],["0xb93dce25afb9b8a8"],["0x3933247fe99a11d8"],["0xb90e2fa628d92c80"],["0xb9afb413bc8042e4"]]],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-moment9-SKEW-2","args":[[["0x5c20000000000000"],["0xdc20000000000000"],["0x46ae28c42554e4f0"],["0x4644137474515870"]]],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-moment9-SKEW-4","args":[[["0x5e60000000000000"],["0xde60000000000000"],["0xc89f10f9de3f3a80"],["0xc8a20dc355531294"]]],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-moment9-SKEW-13","args":[[["0x4fd0000000000000"],["0xcfd0000000000000"],["0xba37d9c690558272"],["0x39f0a3982aa020c0"],["0xba7b76ddb853a440"],["0x3ab27361dc019064"],["0xba5b1c1d5e5f019b"],["0x39f3d3c1b092995c"],["0x3a645f25e92f4ae0"]]],"expected_bits":"0x00967b380a3d53c4","reading":"r0"},
+    {"id":"fb1-moment9-SKEW-15","args":[[["0x52d0000000000000"],["0xd2d0000000000000"],["0x3d44c6d030ea9418"],["0xbd4a0718c8d6d17c"],["0x3d476835a0942c7c"],["0x3d92d770b86548a8"]]],"expected_bits":"0x00319bd58560a08f","reading":"r0"}
+  ]
+}

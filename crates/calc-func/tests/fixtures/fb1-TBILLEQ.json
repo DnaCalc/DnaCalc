@@ -1,0 +1,14 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "TBILLEQ",
+  "selection": "Touchstone via fb1. Only prior differences verified at af3cee7c1.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/double9-TBILLEQ.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:39:47.548478+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-double9-TBILLEQ-0","args":["0x0000000000000000","0x3ff0000000000000","0x3fd707cb484b5c4e"],"expected_bits":"0x3fd75fa949af2080","reading":"r0"},
+    {"id":"fb1-double9-TBILLEQ-1","args":["0x404e800000000000","0x4066e00000000000","0x3fedf4321ba8d62e"],"expected_bits":"0x3ff63d6a038ef350","reading":"r0"},
+    {"id":"fb1-double9-TBILLEQ-2","args":["0x0000000000000000","0x4000000000000000","0x3fabb6ca1a4157ff"],"expected_bits":"0x3fac1b7df43bc418","reading":"r0"}
+  ]
+}

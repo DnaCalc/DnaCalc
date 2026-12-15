@@ -2556,6 +2556,19 @@ fn regression_predictor_sums_reflector_range_and_constant_only_fits() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn stored_arithmetic_in_aggregates_intervals_and_short_bills() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-AVEDEV.json"),
+        include_bytes!("fixtures/fb1-ERF.json"),
+        include_bytes!("fixtures/fb1-RSQ.json"),
+        include_bytes!("fixtures/fb1-SKEW.json"),
+        include_bytes!("fixtures/fb1-SKEW.P.json"),
+        include_bytes!("fixtures/fb1-TBILLEQ.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

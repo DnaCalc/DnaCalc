@@ -74,6 +74,17 @@ pub(crate) fn kurt_kernel(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
+// A pair of opposite large observations can cancel exactly, leaving only
+// the small observations' cubes. Excel drops each subnormal cube before
+// adding it, then flushes the final product or quotient too (dc-n05z9).
+fn standardized_cubes(values: &[f64], avg: f64, deviation: f64) -> f64 {
+    use super::paired_stats_common::{div, mul};
+    values.iter().fold(0.0, |sum, &value| {
+        let z = div(sub(value, avg), deviation);
+        add(sum, mul(mul(z, z), z))
+    })
+}
+
 pub(crate) fn skew_kernel(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     if values.len() < 3 {
         return Err(WorksheetErrorCode::Div0);
@@ -82,13 +93,10 @@ pub(crate) fn skew_kernel(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     let n = values.len() as f64;
     let deviation =
         crate::ported::excel_numeric::excel_sqrt_staged(moment_variance(sumsq, n - 1.0, overflowed)?);
-    let cubes = values.iter().fold(0.0, |sum, &value| {
-        let z = div(sub(value, avg), deviation);
-        add(sum, mul(mul(z, z), z))
-    });
+    let cubes = standardized_cubes(values, avg, deviation);
     // F1 (dc-8dq): the factor n/((n-1)(n-2)) first, then times the sum, as Excel's SKEW gives
     // SKEW(1,2,3,5) (the catalogue oracle's capture); n*sum/((n-1)(n-2)) is one ulp above it.
-    let result = mul(div(n, mul(n - 1.0, n - 2.0)), cubes);
+    let result = super::paired_stats_common::mul(div(n, mul(n - 1.0, n - 2.0)), cubes);
     if result.is_finite() {
         Ok(result)
     } else {
@@ -105,11 +113,8 @@ pub(crate) fn skew_p_kernel(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     let n = values.len() as f64;
     let deviation =
         crate::ported::excel_numeric::excel_sqrt_staged(moment_variance(sumsq, n, overflowed)?);
-    let cubes = values.iter().fold(0.0, |sum, &value| {
-        let z = div(sub(value, avg), deviation);
-        add(sum, mul(mul(z, z), z))
-    });
-    let result = div(cubes, n);
+    let cubes = standardized_cubes(values, avg, deviation);
+    let result = super::paired_stats_common::div(cubes, n);
     if result.is_finite() {
         Ok(result)
     } else {
