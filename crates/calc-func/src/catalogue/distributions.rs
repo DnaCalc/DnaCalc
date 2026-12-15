@@ -69,11 +69,11 @@ ported_shared_family! {
     }
     3 norm_inv |s, a, sv| {
         let [p, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_inv_kernel(p, m, sd_))
+        out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     4 norminv |s, a, sv| {
         let [p, m, sd_] = nums::<3>(s, a)?;
-        out(s, nl::norm_inv_kernel(p, m, sd_))
+        out_with_subnormal(s, nl::norm_inv_kernel(p, m, sd_))
     }
     5 norm_s_dist |s, a, sv| {
         let z = num(s, a, 0)?;

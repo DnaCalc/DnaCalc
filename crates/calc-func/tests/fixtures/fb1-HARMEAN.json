@@ -1,0 +1,22 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "HARMEAN",
+  "selection": "Touchstone via fb1. Only underflow differences at e88026181.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/huge-HARMEAN.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:03:28.645737+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/check-HARMEAN.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:04:32.564636+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-huge-HARMEAN-8","args":["0x7fe0000000000000"],"expected_bits":"error:Div0","reading":"r0"},
+    {"id":"fb1-huge-HARMEAN-56","args":["0x7e70000000000000","0x7fe0000000000000"],"expected_bits":"0x7e80000000000000","reading":"r0"},
+    {"id":"fb1-huge-HARMEAN-136","args":["0x7fd0000000000000","0x7fe0000000000000"],"expected_bits":"error:Div0","reading":"r0"},
+    {"id":"fb1-huge-HARMEAN-292","args":["0x7e70000000000000","0x7fd55c576d815726","0x7fd55c576d815726"],"expected_bits":"0x7e88000000000000","reading":"r0"},
+    {"id":"fb1-huge-HARMEAN-332","args":["0x7fc0000000000000","0x7fd55c576d815726","0x7fd55c576d815726"],"expected_bits":"error:Div0","reading":"r0"},
+    {"id":"fb1-check-HARMEAN-3","args":["0x7fe2bb9e3f949b76"],"expected_bits":"error:Div0","reading":"r1"},
+    {"id":"fb1-check-HARMEAN-4","args":["0x7fc96cfc2e3290f8","0x7fdb1d7ca64b4693"],"expected_bits":"error:Div0","reading":"r1"},
+    {"id":"fb1-check-HARMEAN-5","args":["0x7fd90a51b0c8d8f6","0x7fc2ddba814c813e","0x7fdf69c95c95c4d2"],"expected_bits":"error:Div0","reading":"r1"},
+    {"id":"fb1-check-HARMEAN-7","args":["0x7fb44e94989b6554","0x7fb5f5fc5b7a855f","0x7fe819975e5bf7f6"],"expected_bits":"0x7fbfa6ffb6b6594c","reading":"r1"},
+    {"id":"fb1-check-HARMEAN-10","args":["0x7f943e42f30df730","0x7fd0d6a95c37c6f2"],"expected_bits":"0x7fa43e42f30df730","reading":"r1"}
+  ]
+}
