@@ -3,6 +3,7 @@
 //! The inverse follows Excel's route: the AS241 tails and, between them, stored x87 products of
 //! three rational approximations to the inverse error function.
 
+#[cfg(test)]
 use crate::ported::excel_numeric::crt_log;
 use crate::ported::normal_dist_common::{
     FRAC_1_SQRT_2_BITS, GAUSS_TINY_MAX_BITS, erf_approx, stored_normal_z,
@@ -416,18 +417,11 @@ pub fn lognorm_dist_kernel(
     if x <= 0.0 || !x.is_finite() || excel_hi16_zero(x) || excel_hi16_zero(sigma) {
         return Err(WorksheetErrorCode::Num);
     }
-    // Inverse-problem identity, live Excel 16.0 b20228: LOGNORM.DIST(x,μ,σ,TRUE)
-    // == NORM.S.DIST((LN(x)-μ)/σ,TRUE) == NORMSDIST((LN(x)-μ)/σ)
-    // == NORM.DIST(LN(x),μ,σ,TRUE) on 45/45 mixed (x,μ,σ) rows.
-    // The full recorded banks distinguish the internal CRT logarithm at oc3066;
-    // the public LN chain differs there. The earlier 45-row identity still holds.
+    // Excel 16.0.20625: both cumulative names agree with NORM.DIST of
+    // the stored worksheet LN, including oc3066. Setting mean to an adjacent
+    // logarithm and sigma to one ulp exposes the difference from the CRT.
     if cumulative {
-        if sigma.is_subnormal() {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        // Standardised on the x87, each operation stored (dc-ifw3z).
-        let z = crate::ported::excel_numeric::excel_x87_div(crate::ported::excel_numeric::excel_x87_sub(crt_log(x), mean), sigma);
-        return Ok(norm_cdf(z));
+        return norm_dist_kernel(crate::ported::excel_numeric::excel_log(x), mean, sigma, true);
     }
     // The density never multiplies by 1 / x: answers on adjacent x repeat until the stored LN moves.
     // On adjacent means the answers' exponent sits on one grid at a fine offset of minus the stored
