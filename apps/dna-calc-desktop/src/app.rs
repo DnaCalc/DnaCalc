@@ -631,6 +631,13 @@ impl App {
             }
             return self.extra_request(channel, message);
         }
+        // A close acknowledgement can arrive during an add-in's nested message loop.
+        if let Some(ticket) = message.strip_prefix("desktop:close-ready:") {
+            if let Ok(ticket) = ticket.parse() && let Ok(mut carrier) = self.skin.try_borrow_mut() {
+                carrier.close_ready(ticket);
+            }
+            return;
+        }
         // Classic's page asks the program to open or save its file (dc-7e5b6).
         if let Some(command) = message.strip_prefix("desktop:") {
             return self.desktop_command(command);
@@ -1536,8 +1543,9 @@ Open the download page now?"
     // COM client's Application.Quit is not cancelled (dc-4ov5z).
     run_message_loop(
         || {
-            if crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
-                && app.may_quit()
+            if app.finish_pending_close()
+                || (crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
+                    && app.may_quit())
             {
                 app.quit.set(true);
             }

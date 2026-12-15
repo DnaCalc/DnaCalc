@@ -133,7 +133,7 @@ impl TypeAhead {
 
 enum AfterEntry {
     Key(KeyInput),
-    Select(Box<dyn FnOnce()>),
+    Action(Box<dyn FnOnce()>),
     Command(Invocation),
 }
 
@@ -337,7 +337,7 @@ impl Session {
             let Some(next) = input.pending.borrow_mut().pop_front() else { break };
             match next {
                 AfterEntry::Key(key) => { self.key(&key, Focus::Stage); }
-                AfterEntry::Select(select) => select(),
+                AfterEntry::Action(run) => run(),
                 AfterEntry::Command(invocation) => { let _ = self.run(&invocation); }
             }
         }
@@ -1168,14 +1168,26 @@ impl Session {
             || matches!(inner.client.borrow().seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
     }
 
+    fn defer_action<F: FnOnce() + 'static>(self, run: F) -> Result<(), F> {
+        if !self.awaiting_input() {
+            return Err(run);
+        }
+        self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Action(Box::new(run)));
+        Ok(())
+    }
+
     /// Keep a click after Enter in input order, even a click back on the draft cell.
     /// The commit's own navigation runs first, then the click, then any queued keys.
     pub fn defer_grid_click(self, select: impl FnOnce() + 'static) -> bool {
-        if !self.awaiting_input() {
-            return false;
+        self.defer_action(select).is_ok()
+    }
+
+    /// Run a host request after earlier commands and their frames. Like other
+    /// queued input it is cancelled if the edit fails or the workbook changes.
+    pub fn after_input(self, run: impl FnOnce() + 'static) {
+        if let Err(run) = self.defer_action(run) {
+            run();
         }
-        self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Select(Box::new(select)));
-        true
     }
 
     /// Runs a navigation or other follow-up only after the carrier confirms the edit.
@@ -1698,12 +1710,13 @@ impl Session {
     pub fn run(self, invocation: &Invocation) -> Result<(), CommandError> {
         let inner = self.inner();
         use crate::dialogs::format_cells::{OPEN, OPEN_ALIGNMENT, OPEN_FONT, OPEN_NUMBER};
-        // The seam is idle between consecutive font lookups. A click on a
-        // file button must save after all preceding keys, like Ctrl+S or F12.
+        // The seam is idle between consecutive font lookups. File and print
+        // buttons need the same ordering as Ctrl+S, F12 and Ctrl+P.
         if matches!(
             invocation.command.as_str(),
             OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE
                 | "file.save" | "file.save-as" | "file.download-copy"
+                | "classic.print-preview" | "classic.print-selection"
         ) && self.awaiting_input() {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
             return Ok(());

@@ -5,19 +5,51 @@
 //! answering cannot keep the window open.
 use super::App;
 use super::files::TITLE;
+use crate::carrier::CloseStep;
 use calc_platform_desktop::dialogs::{self, Buttons, Pressed};
 
 impl App {
     /// Whether the window may close (its `WM_CLOSE`): `false` keeps it open.
     pub(super) fn may_close(&self) -> bool {
-        self.closes(true)
+        self.request_close(true)
     }
 
     /// `Application.Quit` (dc-4ov5z): with `DisplayAlerts` on, the same question as closing the window,
     /// whose Cancel keeps the program running; with it off, the changes are discarded unasked, as
     /// Excel's `Quit` does.
     pub(super) fn may_quit(&self) -> bool {
-        self.closes(calc_host::automation::HostRuntime::thread_default().display_alerts())
+        self.request_close(calc_host::automation::HostRuntime::thread_default().display_alerts())
+    }
+
+    fn request_close(&self, ask: bool) -> bool {
+        let step = {
+            let Ok(mut carrier) = self.skin.try_borrow_mut() else { return false };
+            carrier.request_close(ask, std::time::Instant::now())
+        };
+        match step {
+            CloseStep::Confirm => self.closes(ask),
+            CloseStep::Wait(ticket) => {
+                self.post(&format!("desktop:close:{ticket}"), None);
+                false
+            }
+            // A second explicit Close after an unresponsive page must still
+            // offer a way out. Never silently save a partially applied command.
+            CloseStep::Unresponsive => {
+                let proceed = !ask || dialogs::message(
+                    self.frame,
+                    TITLE,
+                    "Classic has not confirmed the last commands. Close without saving your changes?",
+                    Buttons::YesNo,
+                    true,
+                ) == Pressed::Yes;
+                proceed && self.closes(false)
+            }
+        }
+    }
+
+    pub(super) fn finish_pending_close(&self) -> bool {
+        let ready = self.skin.borrow_mut().take_ready_close();
+        ready.is_some_and(|ask| self.closes(ask))
     }
 
     /// Whether a COM-started program nobody made visible should end now, its last client having

@@ -88,6 +88,20 @@ pub fn is_skin_handshake(message: &str) -> bool {
 pub struct SkinCarrier {
     primary: Option<WireSession>,
     extras: BTreeMap<u32, WireSession>,
+    close_ticket: u64,
+    closing: Option<PendingClose>,
+}
+
+struct PendingClose {
+    started: Instant,
+    ask: bool,
+    ready: bool,
+}
+
+pub(crate) enum CloseStep {
+    Confirm,
+    Wait(u64),
+    Unresponsive,
 }
 
 impl SkinCarrier {
@@ -98,12 +112,14 @@ impl SkinCarrier {
 
     /// Replaces the primary channel (channel 0) with `session` and clears prior auxiliary workers.
     pub fn set_primary(&mut self, session: WireSession) {
+        self.closing = None;
         self.extras.clear();
         self.primary = Some(session);
     }
 
     /// Clears the primary level-1 channel and auxiliary workers (when a legacy page reconnects).
     pub fn clear_primary(&mut self) {
+        self.closing = None;
         self.primary = None;
         self.extras.clear();
     }
@@ -111,6 +127,33 @@ impl SkinCarrier {
     /// Whether channel 0 is currently a level-1 `calc-skin` session.
     pub fn has_primary(&self) -> bool {
         self.primary.is_some()
+    }
+
+    /// Only Classic has commands waiting in the page between packets. A repeated
+    /// Close may supersede a request cancelled by a failed edit or a view switch.
+    pub(crate) fn request_close(&mut self, ask: bool, now: Instant) -> CloseStep {
+        if !self.has_primary() {
+            return CloseStep::Confirm;
+        }
+        let started = self.closing.take().map_or(now, |previous| previous.started);
+        if now.duration_since(started) >= Duration::from_secs(10) {
+            return CloseStep::Unresponsive;
+        }
+        self.close_ticket = self.close_ticket.wrapping_add(1);
+        self.closing = Some(PendingClose { started, ask, ready: false });
+        CloseStep::Wait(self.close_ticket)
+    }
+
+    pub(crate) fn close_ready(&mut self, ticket: u64) {
+        if ticket == self.close_ticket && let Some(request) = &mut self.closing {
+            request.ready = true;
+        }
+    }
+
+    /// Consume the reply once, outside WebView's message callback. The native
+    /// BeforeClose handler and save dialog can both pump window messages.
+    pub(crate) fn take_ready_close(&mut self) -> Option<bool> {
+        self.closing.take_if(|request| request.ready).map(|request| request.ask)
     }
 
     /// Returns the active primary level-1 session, if any.
@@ -210,6 +253,35 @@ mod tests {
         Budget, Envelope, Interest, Message, Refusal, WorkbookQuery, WorkbookReply,
         WorkbookRequest, WorkbookSummary, decode,
     };
+
+    /// Native-only: a frame close crosses the desktop carrier twice.
+    #[test]
+    fn close_waits_for_the_current_page_and_ignores_late_or_duplicate_replies() {
+        let mut carrier = SkinCarrier::new();
+        let now = Instant::now();
+        assert!(matches!(carrier.request_close(true, now), CloseStep::Confirm));
+        carrier.set_primary(WireSession::open_blank().unwrap());
+        let CloseStep::Wait(first) = carrier.request_close(true, now) else { panic!() };
+        assert_eq!(carrier.take_ready_close(), None);
+        let CloseStep::Wait(second) = carrier.request_close(true, now) else { panic!() };
+        carrier.close_ready(first);
+        assert_eq!(carrier.take_ready_close(), None);
+        carrier.close_ready(second);
+        assert_eq!(carrier.take_ready_close(), Some(true));
+        carrier.close_ready(second);
+        assert_eq!(carrier.take_ready_close(), None);
+        let CloseStep::Wait(third) = carrier.request_close(true, now) else { panic!() };
+        carrier.set_primary(WireSession::open_blank().unwrap());
+        carrier.close_ready(third);
+        assert_eq!(carrier.take_ready_close(), None);
+        let CloseStep::Wait(quit) = carrier.request_close(false, now) else { panic!() };
+        carrier.close_ready(quit);
+        assert_eq!(carrier.take_ready_close(), Some(false));
+        let CloseStep::Wait(lost) = carrier.request_close(true, now) else { panic!() };
+        assert!(matches!(carrier.request_close(true, now + Duration::from_secs(11)), CloseStep::Unresponsive));
+        carrier.close_ready(lost);
+        assert_eq!(carrier.take_ready_close(), None);
+    }
 
     /// Native-only: the regional inputs to Classic's Windows carrier.
     #[test]

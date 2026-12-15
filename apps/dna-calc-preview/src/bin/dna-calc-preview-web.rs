@@ -31,6 +31,24 @@ mod browser {
         js_sys::Reflect::get(&desktop, &JsValue::from_str("command")).ok()?.dyn_into().ok()
     }
 
+    /// Let the native window ask about saving only once earlier worksheet input has taken effect.
+    fn receive_desktop_close(window: &web_sys::Window, state: Session, command: js_sys::Function) -> Result<(), JsValue> {
+        let close = Closure::<dyn FnMut(web_sys::Event)>::new(move |event: web_sys::Event| {
+            let Some(ticket) = js_sys::Reflect::get(&event, &JsValue::from_str("detail")).ok()
+                .and_then(|value| value.as_string()?.parse::<u64>().ok()) else { return };
+            let command = command.clone();
+            state.after_input(move || {
+                let ready = JsValue::from_str(&format!("close-ready:{ticket}"));
+                if let Err(error) = command.call1(&JsValue::NULL, &ready) {
+                    state.refuse(Refusal::Transport(format!("Could not answer the close request: {error:?}")));
+                }
+            });
+        });
+        window.add_event_listener_with_callback("dnacalc-desktop-close", close.as_ref().unchecked_ref())?;
+        close.forget();
+        Ok(())
+    }
+
     /// Opens, in this page, the workbook the program read from the file the person chose in its Open
     /// dialog (the bridge's `dnacalc-desktop-open` event: its name and bytes): the same open, and the
     /// same review of an edited workbook, as the file input's.
@@ -152,6 +170,9 @@ mod browser {
             }).when("mode:ready")]);
             let desktop = desktop_command(&window);
             if let Some(command) = desktop.clone() {
+                if let Err(error) = receive_desktop_close(&window, state, command.clone()) {
+                    state.refuse(Refusal::Transport(format!("{error:?}")));
+                }
                 let ask = move |name: &'static str| -> Result<(), String> {
                     command
                         .call1(&JsValue::NULL, &JsValue::from_str(name))

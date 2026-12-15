@@ -4696,6 +4696,98 @@ fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
     }
 }
 
+fn start_rapid_formats(page: &Page, at: calc_skin::grid::Key) {
+    let session = page.session;
+    session.begin_edit(at, Some("=1234.5".into()));
+    for input in [
+        key("Enter", false, false), key("ArrowUp", false, false),
+        key("b", false, true), key("i", false, true), key("u", false, true), key("5", false, true),
+    ] {
+        assert!(session.key_from_editor(&input, None, (7, 7), |_| {}));
+    }
+    // Click during the second font lookup, when the buttons can already be enabled.
+    while session.stamp().unwrap().model.0 < 2 || !matches!(session.seam(), dna_kit::Seam::Idle) {
+        let request = page.sent.borrow_mut().pop_front().expect("pending edit");
+        session.deliver(page.port.handle(request));
+        while page.host.advance() {}
+        for packet in page.port.next_packets().unwrap() {
+            session.deliver(packet);
+        }
+    }
+    assert_eq!(session.stamp().unwrap().model.0, 2);
+}
+
+/// Native-only: hold back actual workbook packets as a frame close arrives during a font lookup.
+#[test]
+fn close_after_rapid_font_shortcuts_waits_and_does_not_follow_a_view_switch() {
+    for switch in [false, true] {
+        let page = classic_with_us_formats();
+        let session = page.session;
+        let area = select(&page, (5, 2), (5, 2));
+        start_rapid_formats(&page, area.0);
+        let replies = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let close = replies.clone();
+        session.after_input(move || close.borrow_mut().push(session.stamp().unwrap().model.0));
+        assert!(replies.borrow().is_empty());
+        if switch {
+            session.show(calc_skin::ViewId(dna_view_notebook::ID.into()));
+        }
+        page.settle();
+        if switch {
+            assert!(replies.borrow().is_empty());
+        } else {
+            assert_eq!(replies.take(), [5]);
+            assert_eq!(format_of(&page, area).common.strikethrough, Some(true));
+        }
+        // A fresh close on an idle page needs no further workbook traffic.
+        let close = replies.clone();
+        session.after_input(move || close.borrow_mut().push(session.stamp().unwrap().model.0));
+        assert_eq!(replies.take(), [session.stamp().unwrap().model.0]);
+    }
+}
+
+/// Native-only: inspect the actual print requests sent over Classic's packet carrier.
+#[test]
+fn print_after_rapid_font_shortcuts_uses_the_last_format_revision() {
+    use calc_skin::{Message, WorkbookQuery, WorkbookRequest};
+    for command in ["classic.print-preview", "classic.print-selection"] {
+        let page = classic_with_us_formats();
+        let session = page.session;
+        let area = select(&page, (5, 2), (5, 2));
+        start_rapid_formats(&page, area.0);
+        session.command(command).unwrap();
+        let mut printed = Vec::new();
+        loop {
+            let request = page.sent.borrow_mut().pop_front();
+            let Some(request) = request else { break };
+            if let Message::WorkbookRequest(WorkbookRequest::Ask { query, .. }) = &request.envelope.message {
+                match query {
+                    WorkbookQuery::PrintPreview { sheet } => {
+                        assert_eq!(command, "classic.print-preview");
+                        assert_eq!(*sheet, page.sheet);
+                        printed.push(session.stamp().unwrap().model.0);
+                    }
+                    WorkbookQuery::PrintSelection { sheet, areas } => {
+                        assert_eq!(command, "classic.print-selection");
+                        assert_eq!(*sheet, page.sheet);
+                        assert_eq!(areas, &[area]);
+                        printed.push(session.stamp().unwrap().model.0);
+                    }
+                    _ => {}
+                }
+            }
+            session.deliver(page.port.handle(request));
+            while page.host.advance() {}
+            for packet in page.port.next_packets().unwrap() {
+                session.deliver(packet);
+            }
+        }
+        page.settle();
+        assert_eq!(session.stamp().unwrap().model.0, 5);
+        assert_eq!(printed, [5], "{command}");
+    }
+}
+
 /// Native-only: capture the workbook at the point where Classic asks its file carrier to save.
 #[test]
 fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo() {
@@ -4718,23 +4810,7 @@ fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo()
         expected.italic = Some(true);
         expected.underline = Some(calc_skin::UnderlineStyle::Single);
         expected.strikethrough = Some(true);
-        session.begin_edit(at, Some("=1234.5".into()));
-        for input in [
-            key("Enter", false, false), key("ArrowUp", false, false),
-            key("b", false, true), key("i", false, true), key("u", false, true), key("5", false, true),
-        ] {
-            assert!(session.key_from_editor(&input, None, (7, 7), |_| {}));
-        }
-        // Click during the second font lookup, when the buttons can already be enabled.
-        while session.stamp().unwrap().model.0 < 2 || !matches!(session.seam(), dna_kit::Seam::Idle) {
-            let request = page.sent.borrow_mut().pop_front().expect("pending edit");
-            session.deliver(page.port.handle(request));
-            while page.host.advance() {}
-            for packet in page.port.next_packets().unwrap() {
-                session.deliver(packet);
-            }
-        }
-        assert_eq!(session.stamp().unwrap().model.0, 2);
+        start_rapid_formats(&page, at);
         session.command(command).unwrap();
         assert!(session.key(&key("z", false, true), Focus::Stage));
         page.settle();

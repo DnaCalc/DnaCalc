@@ -265,9 +265,15 @@
     // The workbook the person chose in the program's Open dialog: `desktop:open:NAME`, U+0001 and its
     // bytes. The page opens it as it opens a file it read itself.
     var OPEN_MARK = DESKTOP_MARK + "open:";
+    var CLOSE_MARK = DESKTOP_MARK + "close:";
     host.addEventListener("message", function (event) {
       var data = event.data;
-      if (typeof data !== "string" || !data.startsWith(OPEN_MARK)) { return; }
+      if (typeof data !== "string") { return; }
+      if (data.startsWith(CLOSE_MARK)) {
+        window.dispatchEvent(new CustomEvent("dnacalc-desktop-close", { detail: data.slice(CLOSE_MARK.length) }));
+        return;
+      }
+      if (!data.startsWith(OPEN_MARK)) { return; }
       var split = data.indexOf(SEPARATOR);
       if (split < 0) { return; }
       window.dispatchEvent(new CustomEvent("dnacalc-desktop-open", {
