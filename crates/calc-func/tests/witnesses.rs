@@ -2430,6 +2430,34 @@ fn complex_hyperbolic_reciprocals_and_series() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn sample_errors_and_disjoint_numeric_positions() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-CHISQ.TEST.json"),
+        include_bytes!("fixtures/fb1-CHITEST.json"),
+        include_bytes!("fixtures/fb1-SUMXMY2.json"),
+        include_bytes!("fixtures/fb1-SUMX2MY2.json"),
+        include_bytes!("fixtures/fb1-SUMX2PY2.json"),
+        include_bytes!("fixtures/fb1-T.TEST.json"),
+        include_bytes!("fixtures/fb1-TTEST.json"),
+        include_bytes!("fixtures/fb1-F.TEST.json"),
+        include_bytes!("fixtures/fb1-FTEST.json"),
+    ]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn regression_pair_error_order_and_steyx_underflow() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-FORECAST.json"),
+        include_bytes!("fixtures/fb1-FORECAST.LINEAR.json"),
+        include_bytes!("fixtures/fb1-INTERCEPT.json"),
+        include_bytes!("fixtures/fb1-SLOPE.json"),
+        include_bytes!("fixtures/fb1-STEYX.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

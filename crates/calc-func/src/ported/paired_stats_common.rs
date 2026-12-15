@@ -4,13 +4,13 @@ use crate::value::WorksheetErrorCode;
 /// (NUM.SUBNORMAL.PRODUCT-ORDER; dc-tq3mr, Excel 16.0.20625, Touchstone 2026-12-12: SLOPE of
 /// pairs whose deviations multiply below DBL_MIN is 0, COVAR 0, RSQ and CORREL #DIV/0! when a
 /// squared deviation does).
-fn mul(a: f64, b: f64) -> f64 {
+pub(super) fn mul(a: f64, b: f64) -> f64 {
     crate::ported::real_policy::excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_mul(a, b))
 }
 
 /// The x87 quotient stored to binary64, +0 when it falls below DBL_MIN (division by a normal
 /// number, NUM.SUBNORMAL.PRODUCT-ORDER).
-fn div(a: f64, b: f64) -> f64 {
+pub(super) fn div(a: f64, b: f64) -> f64 {
     crate::ported::real_policy::excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_div(a, b))
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

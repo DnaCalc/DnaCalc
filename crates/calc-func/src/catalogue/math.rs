@@ -391,8 +391,8 @@ fn integer_groups(
 }
 
 /// SUMX2MY2, SUMX2PY2 and SUMXMY2: `term` summed over the positions where both arguments hold a
-/// number; arguments of different shapes are #N/A, an error is the result, and no such position
-/// is #DIV/0!.
+/// number. An argument without numbers gives #DIV/0!, but disjoint numeric
+/// positions give the empty sum, zero (dc-kjhp9).
 fn sum_pairwise(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -416,16 +416,14 @@ fn sum_pairwise(
     }
     let left = numeric_cells(site, a, 0, services).map_err(super::kit::paired_cell_error)?;
     let right = numeric_cells(site, a, 1, services).map_err(super::kit::paired_cell_error)?;
-    let mut seen = false;
+    if !left.1.iter().any(Option::is_some) || !right.1.iter().any(Option::is_some) {
+        return fail(WorksheetErrorCode::Div0);
+    }
     let mut sum = 0.0;
     for (x, y) in left.1.iter().zip(&right.1) {
         if let (Some(x), Some(y)) = (x, y) {
-            seen = true;
             sum = if staged_sum { k::excel_numeric::excel_x87_add(sum, term(*x, *y)) } else { sum + term(*x, *y) };
         }
-    }
-    if !seen {
-        return fail(WorksheetErrorCode::Div0);
     }
     site.number(sum)
 }

@@ -12,7 +12,7 @@
 use super::aggregate::Held;
 use super::kit::{
     fail, flag, given, grid, num, num_with_subnormal, numbers, out, out_with_subnormal,
-    reject_logical, validate_paired_singletons,
+    paired_cell_error, reject_logical, validate_paired_singletons,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
@@ -367,18 +367,8 @@ ported_shared_family! {
     101 chitest |s, a, sv| {
         chisq_test_of(s, a, sv)
     }
-    102 f_test |s, a, sv| {
-        validate_paired_singletons(s, a, [0, 1], sv)?;
-        let x = sample(s, a, 0, sv)?;
-        let y = sample(s, a, 1, sv)?;
-        out(s, st::f_test_kernel(&x, &y))
-    }
-    103 ftest |s, a, sv| {
-        validate_paired_singletons(s, a, [0, 1], sv)?;
-        let x = sample(s, a, 0, sv)?;
-        let y = sample(s, a, 1, sv)?;
-        out(s, st::f_test_kernel(&x, &y))
-    }
+    102 f_test |s, a, sv| { f_test_of(s, a, sv) }
+    103 ftest |s, a, sv| { f_test_of(s, a, sv) }
     104 t_test |s, a, sv| {
         t_test_of(s, a, sv)
     }
@@ -387,6 +377,22 @@ ported_shared_family! {
     }
     106 z_test |s, a, sv| { z_test_of(s, a, sv) }
     107 ztest |s, a, sv| { z_test_of(s, a, sv) }
+}
+
+/// Independent samples propagate errors from the entire first range before
+/// the second. Singleton and option checks precede this step (dc-17g7o).
+fn independent_samples(
+    site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>,
+) -> Step<(Vec<f64>, Vec<f64>)> {
+    let x = sample(site, a, 0, sv).map_err(paired_cell_error)?;
+    let y = sample(site, a, 1, sv).map_err(paired_cell_error)?;
+    Ok((x, y))
+}
+
+fn f_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    validate_paired_singletons(site, a, [0, 1], sv)?;
+    let (x, y) = independent_samples(site, a, sv)?;
+    out(site, st::f_test_kernel(&x, &y))
 }
 
 fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
@@ -414,13 +420,24 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
     }
     // Errors first (the actual range before the expected one), then pairs of numbers only; a zero
     // expected value is #DIV/0!, a negative one only enters the statistic.
-    for cell in actual.cells.iter().chain(&expected.cells) {
-        if let CoreRef::Error(code) = cell.core_ref() {
-            return fail(code);
+    // Both samples must contain numbers. When none line up the statistic
+    // stays zero and the right-tail probability is one (dc-kjhp9).
+    let mut both_numeric = true;
+    for sample in [&actual.cells, &expected.cells] {
+        let mut has_number = false;
+        for cell in sample {
+            match cell.core_ref() {
+                CoreRef::Error(code) => return fail(code).map_err(paired_cell_error),
+                CoreRef::Number(_) => has_number = true,
+                _ => {}
+            }
         }
+        both_numeric &= has_number;
+    }
+    if !both_numeric {
+        return fail(WorksheetErrorCode::Div0);
     }
     let mut statistic = 0.0;
-    let mut pairs = 0usize;
     for (x, e) in actual.cells.iter().zip(&expected.cells) {
         let (CoreRef::Number(x), CoreRef::Number(e)) = (x.core_ref(), e.core_ref()) else { continue };
         if e == 0.0 {
@@ -438,10 +455,6 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         if !(square.is_finite() && term.is_finite() && statistic.is_finite()) {
             return fail(WorksheetErrorCode::Num);
         }
-        pairs += 1;
-    }
-    if pairs == 0 {
-        return fail(WorksheetErrorCode::Div0);
     }
     out_with_subnormal(site, cft::chisq_dist_rt_kernel(statistic, df as f64))
 }
@@ -464,12 +477,12 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     }
     let result = match kind {
         1 => {
-            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::Coerce, sv)?;
+            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::Coerce, sv)
+                .map_err(paired_cell_error)?;
             st::t_test_paired_kernel(&pairs, tails)
         }
         2 | 3 => {
-            let x = sample(site, a, 0, sv)?;
-            let y = sample(site, a, 1, sv)?;
+            let (x, y) = independent_samples(site, a, sv)?;
             if kind == 2 {
                 st::t_test_equal_variance_kernel(&x, &y, tails)
             } else {

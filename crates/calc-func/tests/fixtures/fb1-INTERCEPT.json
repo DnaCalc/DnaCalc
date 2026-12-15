@@ -1,0 +1,13 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "INTERCEPT",
+  "selection": "Touchstone via fb1. Only paired sample differences at bc80dfb7f.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/pairs-INTERCEPT.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T08:54:53.375186+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-pairs-INTERCEPT-28","args":[{"range":[[{"error":"Value"}],["0x4008000000000000"],["0x401c000000000000"],["0x4022000000000000"]]},{"range":[[{"error":"Ref"}],["0x4018000000000000"],["0x4020000000000000"],["0x4024000000000000"]]}],"expected_bits":"error:Value","reading":"r0"},
+    {"id":"fb1-pairs-INTERCEPT-41","args":[{"range":[["0x3ff0000000000000"],["0x4008000000000000"],["0x401c000000000000"],[{"error":"Null"}]]},{"range":[["0x4008000000000000"],["0x4018000000000000"],["0x4020000000000000"],[{"error":"NA"}]]}],"expected_bits":"error:Num","reading":"r0"}
+  ]
+}

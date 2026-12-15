@@ -475,7 +475,7 @@ pub(super) fn validate_paired_singletons(
     Ok(())
 }
 
-/// An error read from a cell of a pair's data as the paired statistics and the SUMX..2 family
+/// An error read from a cell of a sample as the paired statistics, F, t and chi-square tests and SUMX..2 family
 /// answer it: #NULL! becomes #NUM!, any other error stays (dc-17g7o, Excel 16.0.20625,
 /// Touchstone 2026-12-12: INTERCEPT, SLOPE, RSQ, PEARSON, CORREL, COVAR, COVARIANCE.P/S, STEYX,
 /// FORECAST.LINEAR and SUMXMY2 over a #NULL! cell or array element are #NUM!, the first error in
@@ -507,18 +507,22 @@ pub(super) fn pairs(
     scalars: PairScalars,
     services: &mut EvalServices<'_>,
 ) -> Step<Vec<(f64, f64)>> {
-    let left = grid(site, arguments, x, services)?;
-    let right = grid(site, arguments, y, services)?;
+    // Regression functions take known_y before known_x. Read errors in formula order
+    // even though their kernels consume (x, y) pairs (dc-r9ddc).
+    let first = x.min(y);
+    let second = x.max(y);
+    let left = grid(site, arguments, first, services)?;
+    let right = grid(site, arguments, second, services)?;
     if left.cells.len() != right.cells.len() {
         return fail(WorksheetErrorCode::NA);
     }
     let mut found = Vec::new();
+    let skip_nonnumeric = matches!(scalars, PairScalars::SkipNonnumeric);
     for (a, b) in left.cells.iter().zip(&right.cells) {
-        let skip_nonnumeric = matches!(scalars, PairScalars::SkipNonnumeric);
-        let a = grid_number(site, x, left.held || skip_nonnumeric, a)?;
-        let b = grid_number(site, y, right.held || skip_nonnumeric, b)?;
+        let a = grid_number(site, first, left.held || skip_nonnumeric, a)?;
+        let b = grid_number(site, second, right.held || skip_nonnumeric, b)?;
         if let (Some(a), Some(b)) = (a, b) {
-            found.push((a, b));
+            found.push(if first == x { (a, b) } else { (b, a) });
         }
     }
     Ok(found)
