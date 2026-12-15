@@ -299,6 +299,18 @@ struct WindowStep {
     width: f64,
 }
 
+const LAST_BIN: f64 = 2999.0;
+
+/// The narrowest power-of-two multiple of the original width that
+/// keeps the local histogram below 2,900 bins (fb1 ref13f).
+fn refinement_width(half_span: f64, finest: f64) -> f64 {
+    let mut width = finest;
+    while half_span / width * 2.0 >= 2900.0 {
+        width *= 2.0;
+    }
+    width
+}
+
 /// The step for four or more intervals
 /// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
 /// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
@@ -311,7 +323,6 @@ struct WindowStep {
 /// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Option<WindowStep> {
-    const LAST_BIN: f64 = 2999.0;
     let span = maximum - minimum;
     let finest = minimum.max(1e-5) / 5.0 / 5.0;
     // At exactly 2999 fine widths Excel still uses the ordinary
@@ -333,10 +344,7 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     while result.at_start {
         let center = result.step;
         let half_span = center / 5.0 * 4.0;
-        let mut width = finest;
-        while half_span / width * 2.0 >= 2900.0 {
-            width *= 2.0;
-        }
+        let width = refinement_width(half_span, finest);
         let count = (half_span / width * 2.0).floor();
         let origin = center - count * (width / 2.0);
         result = histogram_step(intervals, origin, LAST_BIN, width, true)?;
@@ -491,6 +499,27 @@ impl WindowStep {
 /// A whole slot count that cannot be represented by a signed 32-bit index.
 fn oversized_gap(steps: f64) -> bool {
     steps >= 2_147_483_648.0
+}
+
+/// With an oversized gap on each side of a regular run, the shorter
+/// gap must separate from the step in the first bin. Excel 16.0.20625,
+/// fb1 huge14l through r: one coarse histogram and nine refinements,
+/// each spanning two previous widths. With step 1 and a gap of 2^40,
+/// the first failing maximum is 2999 * 29 * 2^85. The first local
+/// width doubles at that value, then each pass divides it by 1024.
+fn separate_end_gaps(intervals: &[f64]) -> bool {
+    let first = intervals[0];
+    let last = intervals[intervals.len() - 1];
+    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
+    let finest = minimum.max(1e-5) / 5.0 / 5.0;
+    let mut width = (last.max(first) - minimum) / LAST_BIN;
+    for _ in 0..9 {
+        if first.min(last) - minimum >= width {
+            return true;
+        }
+        width = refinement_width(width, finest);
+    }
+    first.min(last) - minimum >= width
 }
 
 /// The timeline's step, and how its times are laid on it.
@@ -867,6 +896,19 @@ fn prepare(
             }
         }
     }
+    let final_gap = intervals[intervals.len() - 1];
+    let distant_ends = every_huge_one
+        && huge_gaps == 2
+        && oversized_gap((intervals[0] / step).round())
+        && oversized_gap((final_gap / step).round());
+    if distant_ends && slotting != Slotting::Consecutive {
+        if !separate_end_gaps(&intervals) {
+            return fail(WorksheetErrorCode::Num);
+        }
+        if span.is_finite() && span == final_gap {
+            return fail(WorksheetErrorCode::Div0);
+        }
+    }
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
         if slotting == Slotting::Consecutive {
@@ -910,6 +952,15 @@ fn prepare(
             anchor = times[i + 1];
         }
         positions.push(position);
+    }
+    // Count back from the final reading. If subtracting its gap
+    // leaves zero, a nonnegative interior run has only one slot.
+    // STAT 7 on a unit pulse at each observation gives equal weights
+    // throughout the run, including duplicates (fb1 huge14e and g).
+    if distant_ends && times[1] >= 0.0 && final_gap == times[times.len() - 1] {
+        let end = positions.len() - 1;
+        positions[1..end].fill(1);
+        positions[end] = 2;
     }
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
