@@ -2798,9 +2798,9 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set when no ACF-validated candidate has `p >= 6`. Two long
-///   peaks in the same core can also admit the dominant short period when
-///   the shorter peak came from an extended window or the longer peak
-///   has an isolated bin. Other ties break by
+///   peaks compete on power with the dominant short period. A short
+///   peak from the leading bin paired with a long peak also competes
+///   on power with the spectral period. Other ties break by
 ///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
 /// - If no ACF candidate remains, a longer bin can supply a short interior peak
@@ -3018,6 +3018,7 @@ fn detect_period(y: &[f64]) -> usize {
     // window can end at the same lag.
     let mut interior_crests = Vec::new();
     let mut long_core = None;
+    let mut leading_bin_confirms_short = false;
     let mut left_edge_peak = None;
     let mut first_is_harmonic = false;
     let mut valley_confirms_short = false;
@@ -3201,6 +3202,7 @@ fn detect_period(y: &[f64]) -> usize {
                         }
                     }
                     push_unique(&mut candidates, cand);
+                    leading_bin_confirms_short |= k == top && cand <= MAX_SHORT_PERIOD;
                     separate_bin_confirms_four |= k != top && cand == 4;
                     if cand == 4 && (top + 1..=top + 2).contains(&k) {
                         neighboring_four_bins[k - top - 1] = true;
@@ -3359,7 +3361,11 @@ fn detect_period(y: &[f64]) -> usize {
         let half_cycle = long_core.is_some_and(|(period, bin)| {
             period == 2 * first.min(second) && isolated(bin) && u[period] > u[period / 2]
         });
-        if both_long || (outlier_period == 0 && (half_cycle || adjacent_pair)) {
+        // A short crest in the leading bin's own window competes with
+        // the long crest on power. A neighboring bin alone can nominate
+        // four beside nine or five beside eleven without that comparison.
+        let mixed_pair = leading_bin_confirms_short && first.max(second) > MAX_SHORT_PERIOD;
+        if both_long || mixed_pair || (outlier_period == 0 && (half_cycle || adjacent_pair)) {
             // Compare distances to the represented frequencies. At
             // exactly 2.5 cycles Excel selects bin 3 for 10 in 25,
             // but bin 2 for 16 in 40 and 18 in 45.
@@ -3375,18 +3381,19 @@ fn detect_period(y: &[f64]) -> usize {
             // Scaling the history changes the raw power but cancels from
             // the two powers divided by the detrended sample variance.
             let power_scale = if rescale { 1.0 } else { variance };
-            // The dominant short period competes only against the
-            // other periods. In particular at n=26, four crosses eight
-            // at twice the standardized power of bin three alone.
-            let competing_power = if other == dominant_period {
+            // The leading bin can be a long-period outlier even when
+            // its window peaks at a short lag (six and five at n=34).
+            // Compare only against periods distinct from the spectral one.
+            let spectral = if mixed_pair { dominant_period.max(outlier_period) } else { dominant_period };
+            let competing_power = if other == spectral {
                 winning_power
-            } else if winner == dominant_period {
+            } else if winner == spectral {
                 other_power
             } else {
                 winning_power.max(other_power)
             };
-            if dominant_period != 0 && raw_peak > 2.0 * (competing_power / power_scale) {
-                return dominant_period;
+            if spectral != 0 && raw_peak > 2.0 * (competing_power / power_scale) {
+                return spectral;
             }
             // Overturn the correlation winner only at more than twice its power.
             return if other_power > 2.0 * winning_power { other } else { winner };
