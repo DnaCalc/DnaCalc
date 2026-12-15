@@ -1,0 +1,150 @@
+# Spill Range without VBA: the named LAMBDAs. "Name :=" starts a name; a blank line ends it. build.ps1 adds them to the workbook.
+# k piece kind 0-6, q quarter turns 0-3, x and y the anchor (from 0), b the well as 200 codes (0 empty, else value*7+kind+1).
+# State text: new|seed|piece|score|rows|q|x|y|cursor row|last fall|phase|last sum|well. Phase 1 falling, 2 rows being summed, 3 #SPILL!.
+
+Piece.Kind :=
+LAMBDA(seed,n,LET(
+ i,SEQUENCE(7,,0),
+ w,MOD(SIN(seed*12.9898+INT(n/7)*78.233+i*37.719)*43758.5453,1),
+ INDEX(SORTBY(i,w),MOD(n,7)+1)))
+
+Piece.Y :=
+LAMBDA(k,q,LET(
+ y,--MID(CHOOSE(k+1,"0000","0011","0001","0122","0122","0011","0011"),{1,2,3,4},1),
+ x,--MID(CHOOSE(k+1,"0123","0101","0121","0001","1101","1201","0112"),{1,2,3,4},1),
+ CHOOSE(q+1,y,x,MAX(y)-y,MAX(x)-x)))
+
+Piece.X :=
+LAMBDA(k,q,LET(
+ y,--MID(CHOOSE(k+1,"0000","0011","0001","0122","0122","0011","0011"),{1,2,3,4},1),
+ x,--MID(CHOOSE(k+1,"0123","0101","0121","0001","1101","1201","0112"),{1,2,3,4},1),
+ CHOOSE(q+1,x,MAX(y)-y,MAX(x)-x,y)))
+
+Piece.Formula :=
+LAMBDA(k,q,n,LET(
+ py,Piece.Y(k,q),px,Piece.X(k,q),v,4*n+{1,2,3,4},
+ IF(k=0,IF(q=0,"=SEQUENCE(1,4,"&4*n+1&")",IF(q=1,"=SEQUENCE(4,1,"&4*n+1&")",IF(q=2,"=SEQUENCE(1,4,"&4*n+4&",-1)","=SEQUENCE(4,1,"&4*n+4&",-1)"))),
+ IF(AND(k=1,q=0),"=SEQUENCE(2,2,"&4*n+1&")",
+ "=VSTACK("&TEXTJOIN(",",TRUE,MAP(SEQUENCE(MAX(py)+1,,0),LAMBDA(i,
+  "{"&TEXTJOIN(",",TRUE,MAP(SEQUENCE(1,MAX(px)+1,0),LAMBDA(j,LET(t,SUM((py=i)*(px=j)*v),IF(t=0,"""""",""&t)))))&"}")))&")"))))
+
+Well.Fits :=
+LAMBDA(b,k,q,x,y,LET(
+ py,Piece.Y(k,q)+y,px,Piece.X(k,q)+x,
+ IF(AND(px>=0,px<=9,py<=19),SUM(INDEX(b,py*10+px+1))=0,FALSE)))
+
+Well.Drop :=
+LAMBDA(b,k,q,x,y,LET(
+ deep,VSTACK(b,SEQUENCE(230,,1,0)),
+ hit,INDEX(deep,(Piece.Y(k,q)+y+SEQUENCE(20))*10+Piece.X(k,q)+x+1),
+ XMATCH(TRUE,MMULT(hit,{1;1;1;1})>0)-1))
+
+Piece.Turn :=
+LAMBDA(b,k,q,x,y,LET(
+ p,MOD(q+1,4),
+ m,XMATCH(TRUE,MAP(x+{0,-1,1,-2,2},LAMBDA(z,Well.Fits(b,k,p,z,y)))),
+ IF(ISNA(m),q*100+x,p*100+x+INDEX({0,-1,1,-2,2},m))))
+
+Well.FullRows :=
+LAMBDA(b,BYROW(WRAPROWS(b,10),LAMBDA(w,AND(w>0))))
+
+State.Pack :=
+LAMBDA(new,seed,n,sc,rw,q,x,y,cr,tk,ph,lt,b,
+ TEXTJOIN("|",FALSE,""&new,seed,n,sc,rw,q,x,y,cr,tk,ph,lt,TEXTJOIN(",",FALSE,b)))
+
+State.Spawn :=
+LAMBDA(new,seed,n,sc,rw,cr,tm,lt,b,LET(
+ k,Piece.Kind(seed,n),
+ x,INT((9-MAX(Piece.X(k,0)))/2),
+ State.Pack(new,seed,n,sc,rw,0,x,0,cr,tm,IF(Well.Fits(b,k,0,x,0),1,3),lt,b)))
+
+State.New :=
+LAMBDA(new,tm,State.Spawn(new,INT(MOD(tm,1)*864000),0,0,0,0,tm,"last row: none yet",SEQUENCE(200,,0,0)))
+
+State.Lock :=
+LAMBDA(new,seed,n,sc,rw,k,q,x,y,cr,tm,lt,b,LET(
+ at,(Piece.Y(k,q)+y)*10+Piece.X(k,q)+x+1,
+ bb,b+MMULT(--(SEQUENCE(200)=at),TRANSPOSE((4*n+{1,2,3,4})*7+k+1)),
+ full,Well.FullRows(bb),
+ nf,SUM(--full),
+ IF(nf=0,State.Spawn(new,seed,n+1,sc,rw,cr,tm,lt,bb),LET(
+  w,FILTER(SEQUENCE(20),full),
+  total,SUM(FILTER(INT((WRAPROWS(bb,10)-1)/7),full)),
+  times,CHOOSE(nf,1,3,5,8),
+  refs,IF(MAX(w)-MIN(w)=nf-1,"A"&MIN(w)&":J"&MAX(w),TEXTJOIN(",",TRUE,"A"&w&":J"&w)),
+  State.Pack(new,seed,n,sc+total*(1+INT(rw/8))*times,rw+nf,q,x,y,cr,tm,2,
+   "last: =SUM("&refs&") = "&total&IF(nf>1," ×"&times,""),bb)))))
+
+State.Close :=
+LAMBDA(new,seed,n,sc,rw,cr,tm,lt,b,LET(
+ full,Well.FullRows(b),
+ State.Spawn(new,seed,n+1,sc,rw,cr,tm,lt,VSTACK(SEQUENCE(10*SUM(--full),,0,0),TOCOL(FILTER(WRAPROWS(b,10),NOT(full)))))))
+
+State.Play :=
+LAMBDA(new,seed,n,sc,rw,q,x,y,cr,tk,lt,b,row,col,tm,LET(
+ k,Piece.Kind(seed,n),
+ d,IF(cr=0,0,row-cr),
+ turns,IF(AND(d<0,d>=-3),-d,0),
+ hard,AND(d>0,row>=20),
+ soft,IF(AND(d>0,d<=6,NOT(hard)),d,0),
+ fall,IF(AND(NOT(hard),(tm-tk)*86400000>=MAX(90,700-INT(rw/8)*60)),1,0),
+ t,IF(turns=0,q*100+x,REDUCE(q*100+x,SEQUENCE(turns),LAMBDA(a,i,Piece.Turn(b,k,INT(a/100),MOD(a,100),y)))),
+ qq,INT(t/100),xx,MOD(t,100),way,SIGN(col-1-xx),
+ xn,IF(way=0,xx,REDUCE(xx,SEQUENCE(ABS(col-1-xx)),LAMBDA(a,i,IF(Well.Fits(b,k,qq,a+way,y),a+way,a)))),
+ room,Well.Drop(b,k,qq,xn,y),
+ want,IF(hard,room,soft+fall),
+ yn,y+MIN(want,room),
+ sn,sc+IF(hard,room,MIN(soft,room)),
+ IF(OR(hard,want>room),
+  State.Lock(new,seed,n,sn,rw,k,qq,xn,yn,row,tm,lt,b),
+  State.Pack(new,seed,n,sn,rw,qq,xn,yn,row,IF(fall=1,tm,tk),1,lt,b))))
+
+State.Next :=
+LAMBDA(s,new,row,col,tm,LET(
+ h,TEXTSPLIT(s,"|"),
+ IF(INDEX(h,1)<>""&new,State.New(new,tm),LET(
+  g,LAMBDA(i,--INDEX(h,i)),
+  b,--TEXTSPLIT(INDEX(h,13),,","),
+  ph,g(11),
+  IF(ph=3,s,
+  IF(ph=2,IF((tm-g(10))*86400000<180,s,State.Close(new,g(2),g(3),g(4),g(5),0,tm,INDEX(h,12),b)),
+  IF(col>10,State.Pack(new,g(2),g(3),g(4),g(5),g(6),g(7),g(8),0,tm,1,INDEX(h,12),b),
+  State.Play(new,g(2),g(3),g(4),g(5),g(6),g(7),g(8),g(9),g(10),INDEX(h,12),b,row,col,tm))))))))
+
+View.Map :=
+LAMBDA(s,outlines,LET(
+ h,TEXTSPLIT(s,"|"),g,LAMBDA(i,--INDEX(h,i)),
+ b,--TEXTSPLIT(INDEX(h,13),,","),
+ k,Piece.Kind(g(2),g(3)),q,g(6),x,g(7),y,g(8),ph,g(11),i,SEQUENCE(200),
+ ink,IF(b=0,0,MOD(b-1,7)+1),
+ m,IF(ph=3,IF(i=y*10+x+1,40,ink),
+   IF(ph=2,IF(INDEX(Well.FullRows(b),INT((i-1)/10)+1),30,ink),LET(
+    at,(Piece.Y(k,q)+y)*10+Piece.X(k,q)+x+1,
+    here,ISNUMBER(XMATCH(i,at)),
+    land,IF(outlines,ISNUMBER(XMATCH(i,at+10*Well.Drop(b,k,q,x,y))),FALSE),
+    IF(here,11+k,IF(land,20,ink))))),
+ WRAPROWS(m,10)))
+
+View.Cells :=
+LAMBDA(s,blocked,LET(
+ h,TEXTSPLIT(s,"|"),g,LAMBDA(i,--INDEX(h,i)),
+ b,--TEXTSPLIT(INDEX(h,13),,","),
+ k,Piece.Kind(g(2),g(3)),i,SEQUENCE(200),
+ at,(Piece.Y(k,g(6))+g(8))*10+Piece.X(k,g(6))+g(7)+1,
+ m,TOCOL(View.Map(s,FALSE)),
+ WRAPROWS(IF(m=40,blocked,IF((m>10)*(m<20),4*g(3)+XMATCH(i,at),IF(b=0,"",INT((b-1)/7)))),10)))
+
+View.Next :=
+LAMBDA(s,LET(
+ h,TEXTSPLIT(s,"|"),
+ k,Piece.Kind(--INDEX(h,2),INDEX(h,3)+1),
+ py,Piece.Y(k,0),px,Piece.X(k,0),
+ dy,INT((2-MAX(py))/2),dx,INT((3-MAX(px))/2),
+ MAKEARRAY(3,4,LAMBDA(i,j,IF(SUM((py+dy=i-1)*(px+dx=j-1))>0,11+k,IF(AND(i>dy,i<=dy+1+MAX(py),j>dx,j<=dx+1+MAX(px)),1,0))))))
+
+View.Bits :=
+LAMBDA(v,IF(v=0,REPT("0",16),LET(
+ e,LEN(BASE(v,2))-1,
+ m,(v/2^e-1)*2^52,
+ hi,INT(m/2^32),
+ LOWER(DEC2HEX((1023+e)*2^20+hi,8)&DEC2HEX(m-hi*2^32,8)))))
