@@ -1986,9 +1986,10 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
                 const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                // A subnormal series term flushes before addition even when w is
-                // normal. Below 2^-970 the log-domain sum recovers it (dc-a5vur).
-                let series = bratio_bpser(a0, b0, x0);
+                // The exponent correction can turn a normal product into a subnormal
+                // series term. Flush it before adding to w or deciding to recover it
+                // in the log domain below 2^-970 (dc-0mkzl, dc-a5vur).
+                let series = crate::ported::beta_gamma_stats_family::flush_subnormal(bratio_bpser(a0, b0, x0));
                 if w > 0.0 && w < TWO_TO_MINUS_970 && series == 0.0 {
                     w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
                         a0,
@@ -4244,6 +4245,15 @@ mod tests {
             // midpoint. Rounding once gives one ulp too high on the first row and one too low on the second.
             ("BETA.DIST", &[N(0x3fe2ca03a7ad875a), N(0x40948a25b95ebdd3), N(0x40180d734cf4243a), T], 0x033c74bfa33d8128),
             ("BETADIST", &[N(0x3fe229694e0df8d4), N(0x409368c3ff6bf04c), N(0x4018289985882da4)], 0x02e911fed2e9d36e),
+            // dc-0mkzl, Touchstone Excel 16.0.20625.20206. The exponent correction takes a
+            // normal product below DBL_MIN. Rescale below 2^-970 and keep just the seed above it.
+            ("BETADIST", &[N(0x3fdcd1ac999ac682), N(0x408bb81130219e7b), N(0x3ffe5e10922b76fd)], 0x00a1005ed3636549),
+            ("BETA.DIST", &[N(0x3fe541101bf4ca4c), N(0x409b09795d49e596), N(0x401fcb8a1eb510dd), T], 0x03527b13e96b2965),
+            // A product already below DBL_MIN cannot be restored by a positive correction.
+            ("BETADIST", &[N(0x3fe322596ee9a9b2), N(0x40957765e79f78f9), N(0x400de4c172342ccb)], 0x01a71d0f6dd6bd54),
+            // The corrected product is the largest subnormal, then DBL_MIN itself.
+            ("BETA.DIST", &[N(0x3fe3d0e71ac16288), N(0x4096ffee608c0808), N(0x40126306dba5b075), T], 0x0224dce9fbdeb748),
+            ("BETADIST", &[N(0x3fde9c33946c7abf), N(0x408df1abded7feeb), N(0x400618f5131c68c4)], 0x0126d12a333fc69d),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);
