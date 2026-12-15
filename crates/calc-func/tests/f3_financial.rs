@@ -4251,6 +4251,47 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-6odvs. With a growth base
+/// one word above 0.9 the two powers straddle 2^-54 + 2^-65. For the
+/// longer term, growth minus one rounds to -1 through x87. Rounding
+/// directly to binary64 would give the shorter term's balance.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_rate_round_the_difference_from_one_before_dividing() {
+    let guess = 0.9_f64.next_up() - 1.0;
+    let periods = f64::from_bits(0x4076_3405_4d7f_1119);
+    let target = f64::from_bits(0xc024_0000_0000_0008);
+    let fv = |k| call("FV", vec![n(guess), n(k), n(1.0), n(0.0), n(0.0)]);
+    let rate = |balance| {
+        call(
+            "RATE",
+            vec![n(periods), n(1.0), n(0.0), n(balance), n(0.0), n(guess)],
+        )
+    };
+    exact(fv(periods.next_down()), target.next_up());
+    exact(fv(periods), target);
+    exact(rate(target), guess);
+    exact(rate(target.next_up()), guess.next_down());
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6odvs. Discounting and
+/// compounding the final receipt lowers it by one ulp in the second
+/// case. Its stored square root then reaches 2^-54 + 2^-65 exactly,
+/// so the final x87 subtraction rounds to -1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_stored_root_minus_one() {
+    let receipt = f64::from_bits(0x3930_0400_4000_0002);
+    let mirr = |rate| {
+        call(
+            "MIRR",
+            vec![arr(vec![vec![-1.0, 0.0, receipt]]), n(0.0), n(rate)],
+        )
+    };
+    exact(mirr(0.9_f64.next_up() - 1.0), (-1.0_f64).next_up());
+    exact(mirr(f64::from_bits(0xbfb0_f62a_f3af_be68)), -1.0);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-hix30. FV and RATE use the
 /// decimal power 10^39. Repeated squaring moves the balance one ulp.
 /// MIRR advances its power by ten at each flow. Replacing that running
@@ -6362,6 +6403,23 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6odvs. September 30 steps
+/// back to March 30 but the adjusted coupon is March 31. Only a
+/// settlement on March 30 selects the period between the two adjusted
+/// month ends. In 1900 its lower end is clipped to serial zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_march_settlement_before_september_month_end() {
+    for (march30, september30, adjusted) in
+        [(90.0_f64, 274.75, 91.0), (2_958_189.0, 2_958_373.75, 182.0)]
+    {
+        let days = |s| dated("COUPDAYS", vec![n(s), n(september30), n(2.75), n(1.375)]);
+        exact(days(march30.next_down()), 181.0);
+        exact(days((march30 + 1.0).next_down()), adjusted);
+        exact(days((march30 + 2.0).next_down()), 183.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-hix30. From August 31 of

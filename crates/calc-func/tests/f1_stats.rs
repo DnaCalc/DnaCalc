@@ -12586,6 +12586,50 @@ fn beta_basym_flushes_each_relative_offset_separately() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-6odvs. At x = 0.9 the
+/// exponential can be the least subnormal. Above 0.9 the subtraction
+/// from one rounds through x87. The two powers straddle 2^-54 + 2^-65,
+/// the last value that rounds the difference to one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_unit_second_shape_rounds_the_exponential_complement() {
+    let x = 0.9_f64;
+    let a = f64::from_bits(0x4076_3405_4d7f_1118);
+    let tiny = f64::from_bits(0x40bb_99a5_4b0c_7d8d);
+    for (point, alpha, expected) in [
+        (x, tiny, f64::from_bits(1)),
+        (x.next_up(), tiny, 0.0),
+        (x.next_up(), a, f64::EPSILON / 2.0),
+        (x.next_up(), a.next_up(), 0.0),
+    ] {
+        let mut args = vec![n(point), n(alpha), n(1.0)];
+        exact(call("BETADIST", args.clone()), expected);
+        args.push(b(true));
+        exact(call("BETA.DIST", args), expected);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6odvs. At p = 2^-54 + 2^-65
+/// adjacent first shapes give a stationary step and a trial limit.
+/// The last two searches both have a best relative residual near
+/// 3.18e-11. Only the one reaching 700 trials rejects that residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_at_the_unit_shape_complement_jump() {
+    let p = f64::from_bits(0x3c90_0200_0000_0000);
+    let a = f64::from_bits(0x4076_3405_4d7f_1118);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |alpha| call(name, vec![n(p), n(alpha), n(1.0)]);
+        exact(inverse(a), 0.9);
+        error(inverse(a.next_up()), Num);
+        // Trial 679 stalls, so the search keeps its best point.
+        exact(
+            inverse(f64::from_bits(0x4076_3405_4d7f_111d)),
+            f64::from_bits(0x3fec_cccc_cccc_c9f9),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-hix30. The stored complement
 /// of x is one. The reflected shift still needs EXP(2 * LN(x)) for
 /// its last term. Using x squared gives ...ed66 on all three rows.
