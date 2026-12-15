@@ -51,8 +51,12 @@ pub static FAMILY: Family = Family {
 };
 
 fn begin(session: Session, target: &Target) {
-    let Key(slot, generation, row, column) = target.active;
-    let mut areas = vec![Area(target.active, target.active)];
+    let at = match target.areas.as_slice() {
+        [Area(first, _)] => *first,
+        _ => target.active,
+    };
+    let Key(slot, generation, row, column) = at;
+    let mut areas = vec![Area(at, at)];
     if row > 1 {
         let above = Key(slot, generation, row - 1, column);
         areas.push(Area(above, above));
@@ -64,9 +68,8 @@ fn begin(session: Session, target: &Target) {
     super::cell_read::begin_areas(session, areas);
 }
 
-// Suggest only an unambiguous label. Competing headers need a Windows reading.
-fn suggestion(cells: &[WorkbookCell]) -> Option<String> {
-    let mut labels = cells.iter().filter_map(|cell| {
+fn suggestion(target: &Target, cells: &[WorkbookCell]) -> Option<String> {
+    let label = |cell: &WorkbookCell| {
         if !matches!(cell.shown.provenance, Provenance::Literal | Provenance::Calculated { .. }) {
             return None;
         }
@@ -74,9 +77,22 @@ fn suggestion(cells: &[WorkbookCell]) -> Option<String> {
         let text = String::from_utf16(units).ok()?;
         let label = text.trim().replace(' ', "_");
         super::create_names::plain_header(&label).then_some(label)
-    });
-    let label = labels.next()?;
-    if labels.next().is_some() || label.len() > 255 || calc_skin::address::parse_address(&label).is_some() {
+    };
+    // Excel proposes the row label beside B2:C3 even with a column
+    // heading and text inside the selection (wck1, menu.xlsx).
+    let left = match target.areas.as_slice() {
+        [Area(first, last)] if first != last && first.3 > 1 => {
+            let at = Key(first.0, first.1, first.2, first.3 - 1);
+            cells.iter().find(|cell| cell.at == at).and_then(label)
+        }
+        _ => None,
+    };
+    let label = left.or_else(|| {
+        let mut labels = cells.iter().filter_map(label);
+        let only = labels.next()?;
+        labels.next().is_none().then_some(only)
+    })?;
+    if label.len() > 255 || calc_skin::address::parse_address(&label).is_some() {
         return None;
     }
     let upper = label.to_ascii_uppercase();
@@ -104,7 +120,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     };
     match super::cell_read::cells(session, target) {
         Live::Ready(cells) => {
-            if let Some(label) = suggestion(&cells) {
+            if let Some(label) = suggestion(target, &cells) {
                 state.set_text(NAME, label);
             }
         }

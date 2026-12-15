@@ -354,6 +354,17 @@ pub fn painter_active(session: Session) -> bool {
         && session.stamp().and_then(|stamp| session.local::<Clipboard>().painter_for(stamp.workbook)).is_some()
 }
 
+/// Availability for the worksheet menu. External paste still arrives through
+/// the browser's paste event. A cut can only be moved, never pasted specially.
+pub fn can_paste(session: Session, special: bool) -> bool {
+    let Some(stamp) = session.stamp() else { return false };
+    let clipboard = session.local::<Clipboard>();
+    if let Some(cut) = clipboard.cut_for(stamp.workbook) {
+        return !special && cut.revision == stamp.model;
+    }
+    clipboard.copy_for(stamp.workbook).is_ok()
+}
+
 /// The outline around the cut range or the last accepted copy range.
 pub fn clipboard_outline(session: Session) -> Option<Arc<[Area]>> {
     let stamp = session.stamp()?;

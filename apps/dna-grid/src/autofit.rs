@@ -44,7 +44,7 @@ pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
         match samples.at(Some(query::AutomaticRowContents { sheet })) {
             dna_kit::Live::Ready(answer) => {
                 let sizes = if answer.body.samples.is_empty() { Vec::new() } else {
-                    measure(&grid, true, &answer.body).unwrap_or_default()
+                    measure(&grid, None, &answer.body).unwrap_or_default()
                 };
                 session.set_automatic_rows(answer.stamp.workbook, sheet, sizes);
             }
@@ -114,9 +114,16 @@ pub(crate) fn fit(
                 .0
                 .get_untracked()
                 .filter(|grid| grid.is_connected());
+            let digit = if rows {
+                None
+            } else if let dna_kit::Live::Ready(geometry) = session.worksheet_geometry() {
+                Some(super::headings::digit(geometry.body.default_digit_px))
+            } else {
+                return session.refuse(Refusal::StaleSelection);
+            };
             let Some(sizes) = grid
                 .as_ref()
-                .and_then(|grid| measure(grid, rows, &answer.body))
+                .and_then(|grid| measure(grid, digit, &answer.body))
             else {
                 return session.refuse(Refusal::NotModelled {
                     owner: "dc-s2xup".into(),
@@ -138,7 +145,17 @@ pub(crate) fn fit(
     Ok(())
 }
 
-fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
+// Excel 20625 at 96 DPI, ww19 excel-20625-96dpi.csv. The runs of one to
+// eleven Normal digits in Calibri and Aptos Narrow 11 advance by seven
+// pixels per digit, with two more pixels than the five in a stored width.
+// Longer runs diverge from that pitch. Keep measuring those in the browser.
+fn digit_run(text: &str, digit: f64) -> Option<f64> {
+    (digit == 7. && (1..=11).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| text.len() as f64 * digit + 7.)
+}
+
+// A column fit uses the Normal digit at 100%. Row fits measure line heights.
+fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
     let document = grid.owner_document()?;
     let probes = document.create_element("div").ok()?;
     probes.set_class_name("dna-autofit-probes");
@@ -193,7 +210,13 @@ fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option
     let mut extents = BTreeMap::<u32, f64>::new();
     for (sample, probe) in contents.samples.iter().zip(elements) {
         let rect = probe.get_bounding_client_rect();
-        let pixels = if rows { rect.height() } else { rect.width() };
+        let pixels = match column_digit {
+            None => rect.height(),
+            Some(digit) if sample.borders.is_empty() && !sample.font.italic => {
+                digit_run(&sample.text, digit).unwrap_or_else(|| rect.width())
+            }
+            Some(_) => rect.width(),
+        };
         if !pixels.is_finite() || pixels <= 0.0 {
             probes.remove();
             return None;
@@ -209,14 +232,30 @@ fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option
             .into_iter()
             .map(|(band, pixels)| {
                 let pixels = pixels.ceil();
-                let size = if rows {
-                    (pixels * 0.75).max(contents.default_row_height).min(409.0)
-                } else {
-                    // Excel stores five padding pixels together with seven pixels per default character.
-                    ((pixels - 5.0) / 7.0).clamp(1.0, 255.0)
+                let size = match column_digit {
+                    None => (pixels * 0.75).max(contents.default_row_height).min(409.0),
+                    Some(digit) => ((pixels - 5.0) / digit).clamp(1.0, 255.0),
                 };
                 (band, size)
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn autofit_uses_the_measured_normal_digit_advances() {
+        let run = "123456789012";
+        for (i, points) in [10.5, 15.75, 21., 26.25, 31.5, 36.75, 42., 47.25, 52.5, 57.75, 63.].into_iter().enumerate() {
+            assert_eq!(digit_run(&run[..=i], 7.), Some(points / 0.75));
+        }
+        for other in ["", run, "-13", "1.5", "five"] {
+            assert_eq!(digit_run(other, 7.), None);
+        }
+        assert_eq!(digit_run("1234", 8.), None);
+    }
 }

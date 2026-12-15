@@ -32,24 +32,26 @@ pub fn panel_with_handler(
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
     run: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
-    panel_with_submenus(component, title, (x, y), choices, run, |_| None, |_| {})
+    panel_with_submenus(component, title, (x, y), choices.into_iter().map(|item| (item, None)), run, |_| None, |_| {})
 }
 
+/// Each command carries a reason when disabled.
 /// A submenu trigger reports its expanded state. Ordinary commands return None.
 pub fn panel_with_submenus(
     component: &'static str,
     title: &'static str,
     (x, y): (i32, i32),
-    choices: impl IntoIterator<Item = (&'static str, &'static str)>,
+    choices: impl IntoIterator<Item = ((&'static str, &'static str), Option<&'static str>)>,
     run: impl Fn(&'static str) + Copy + 'static,
     expanded: impl Fn(&'static str) -> Option<bool> + Copy + Send + Sync + 'static,
     hover: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
     let buttons = choices
         .into_iter()
-        .map(|(command, label)| {
+        .map(|((command, label), reason)| {
             view! {
-                <button type="button" role="menuitem" data-command=command
+                <button type="button" role="menuitem" data-command=command disabled=reason.is_some()
+                    title=reason aria-description=reason
                     aria-haspopup=move || expanded(command).map(|_| "menu")
                     aria-expanded=move || expanded(command).map(|open| open.to_string())
                     on:pointermove=move |_| hover(command)

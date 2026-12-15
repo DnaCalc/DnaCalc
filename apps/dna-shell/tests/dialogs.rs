@@ -1471,6 +1471,17 @@ fn define_name_reads_only_current_unambiguous_labels_and_cancel_does_not_edit() 
     enter(&page, 2, 1, "Sales");
     enter(&page, 1, 2, "Costs");
     check(2, 2, "");
+    enter(&page, 2, 1, "Apple");
+    enter(&page, 2, 2, "West");
+    select(&page, (2, 2), (3, 3));
+    let before = session.stamp().unwrap().model;
+    let state = open(&page, "classic.define-name");
+    assert_eq!(state.text("define-name.name"), "Apple");
+    assert_eq!(state.text("define-name.refers-to"), "=Sheet1!$B$2:$C$3");
+    assert_eq!(state.text("define-name.comment"), "");
+    assert!(dialog::close(session));
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, before);
     for text in ["A1", "R1C1", "C", "Ship-to"] {
         // Force literal labels even where automatic entry could infer a date or a formula.
         enter(&page, 4, 1, &format!("'{text}"));

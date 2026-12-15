@@ -2,7 +2,7 @@
 use calc_skin::{CellHyperlink, HyperlinkTarget, Refusal, Revision, Stamp, ViewId, WorkbookId};
 use dna_kit::{Invocation, Session, ViewCommand, commands::CommandId};
 
-const FOLLOW: &str = "grid.follow-hyperlink";
+pub(super) const FOLLOW: &str = "grid.follow-hyperlink";
 
 pub(super) fn command(view: &ViewId, session: Session) -> ViewCommand {
     ViewCommand::new(view, FOLLOW, "Follow hyperlink", &[], move |invocation| {

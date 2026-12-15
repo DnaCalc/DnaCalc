@@ -180,6 +180,36 @@ fn related_areas(
     Ok(result)
 }
 
+// Differences compare the entries, so a copied formula can agree even if
+// its result changes. A live spill shares the formula at its anchor.
+#[derive(PartialEq)]
+enum Entry<'a> {
+    Blank,
+    Literal(&'a CellInput),
+    Text(String),
+    Formula(String, calc_doc_model::FormulaForm),
+}
+
+fn entry(host: &calc_host::HostState, key: CellKey, value: ProjectedValue) -> Result<Entry<'_>, Refusal> {
+    let source = match value {
+        ProjectedValue::Empty => return Ok(Entry::Blank),
+        ProjectedValue::Literal(_) => key,
+        ProjectedValue::Calculated { .. } => host.spill_owner(key).unwrap_or(key),
+        _ => return Err(unavailable(OWNER, "Go To Special differences without current cells")),
+    };
+    match host.model().cell(source) {
+        Some(CellInput::Formula(formula)) => host.formula_r1c1(source)
+            .map(|code| Entry::Formula(code, formula.form()))
+            .ok_or_else(|| unavailable(OWNER, "Go To Special differences with unsupported references")),
+        Some(CellInput::Text(text)) => match String::from_utf16(text.text().utf16_code_units()) {
+            Ok(text) => Ok(Entry::Text(text.chars().map(calc_host::value::unicode_simple_case_fold).collect())),
+            Err(_) => Err(unavailable(OWNER, "Go To Special differences with unpaired surrogates")),
+        },
+        Some(input) => Ok(Entry::Literal(input)),
+        None => Err(unavailable(OWNER, "Go To Special differences without an authored source")),
+    }
+}
+
 pub(crate) fn find(
     state: &State,
     selected: &[Area],
@@ -285,10 +315,16 @@ pub(crate) fn find(
         }
         SpecialCells::Blanks | SpecialCells::RowDifferences | SpecialCells::ColumnDifferences => {
             let differences = !matches!(kind, SpecialCells::Blanks);
-            if differences && (single || selected.len() != 1 || !selected[0].contains(at)
-                || host.merged_areas(sheet).iter().any(|area| area.intersection(selected[0]).is_some()))
-            {
-                return Err(unavailable(OWNER, "Go To Special differences outside a single unmerged range"));
+            if differences {
+                if !selected.iter().any(|area| area.contains(at))
+                    || host.merged_areas(sheet).iter().any(|merge| selected.iter().any(|area| merge.intersection(*area).is_some()))
+                {
+                    return Err(unavailable(OWNER, "Go To Special differences require an active cell in unmerged areas"));
+                }
+                // A single cell compares only with itself, unlike a cell-kind search.
+                if single {
+                    return Err(none());
+                }
             }
             let mut cells = BTreeSet::new();
             for area in &scope {
@@ -304,16 +340,28 @@ pub(crate) fn find(
                 if count > budget.cells.max(1) * 64 {
                     return Err(Refusal::OverBudget { counts: budget, alternatives: vec!["Select a smaller range".into()] });
                 }
-                work(count)?;
-                // Cells filled by a spill can lack authored inputs. Read the workbook's
-                // value projection so they count as occupied while that result is displayed.
-                let request = calc_host::ProjectionRequest {
-                    cells: (top..=bottom).flat_map(|row| {
-                        (left..=right).map(move |column| {
-                            CellKey::new(sheet, row, column).expect("inside the worksheet")
-                        })
-                    }).collect(),
+                // A second area may not contain the active column (row).
+                // Append just the reference strip, never the gap between areas.
+                let by_row = kind == SpecialCells::RowDifferences;
+                let outside = differences && if by_row {
+                    !(left..=right).contains(&at.column())
+                } else {
+                    !(top..=bottom).contains(&at.row())
                 };
+                let (width, height) = (right - left + 1, bottom - top + 1);
+                let extra = if !outside { 0 } else if by_row { height } else { width };
+                work(count + u64::from(extra))?;
+                let key = |row, col| CellKey::new(sheet, row, col).expect("inside the worksheet");
+                let mut request = calc_host::ProjectionRequest {
+                    cells: (top..=bottom).flat_map(|row| (left..=right).map(move |col| key(row, col))).collect(),
+                };
+                if outside {
+                    if by_row {
+                        request.cells.extend((top..=bottom).map(|row| key(row, at.column())));
+                    } else {
+                        request.cells.extend((left..=right).map(|col| key(at.row(), col)));
+                    }
+                }
                 let values = calc_host::project_values(host, &request)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
                 if !differences {
@@ -322,23 +370,21 @@ pub(crate) fn find(
                     }));
                     continue;
                 }
-                let values: Vec<_> = values.collect();
-                if values.iter().any(|value| !matches!(value, ProjectedValue::Literal(_) | ProjectedValue::Empty)) {
-                    return Err(unavailable(OWNER, "Go To Special differences across formulas or spills"));
-                }
-                // Excel compares each row at the active column, or each
-                // column at the active row. The projection is in row order.
-                let width = (right - left + 1) as usize;
-                cells.extend(request.cells.iter().zip(&values).filter_map(|(key, value)| {
-                    let (row, column) = (key.row(), key.column());
-                    let (r, c) = if kind == SpecialCells::RowDifferences {
-                        (row, at.column())
+                let entries = request.cells.iter().zip(values)
+                    .map(|(&key, value)| entry(host, key, value)).collect::<Result<Vec<_>, _>>()?;
+                for (index, key) in request.cells[..count as usize].iter().enumerate() {
+                    let (row, col) = (key.row() - top, key.column() - left);
+                    let reference = if outside {
+                        count as usize + (if by_row { row } else { col }) as usize
+                    } else if by_row {
+                        (row * width + (at.column() - left)) as usize
                     } else {
-                        (at.row(), column)
+                        ((at.row() - top) * width + col) as usize
                     };
-                    let reference = (r - top) as usize * width + (c - left) as usize;
-                    (value != &values[reference]).then_some((row, column))
-                }));
+                    if entries[index] != entries[reference] {
+                        cells.insert((key.row(), key.column()));
+                    }
+                }
             }
             found(rectangles(sheet, &cells))
         }

@@ -469,6 +469,9 @@ pub struct WorksheetGeometry {
     pub show_formulas: bool,
     #[serde(default)]
     pub auto_filter_areas: Vec<Area>,
+    /// Headers with an applied criterion, including filters that keep every row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub filtered_headers: Vec<Key>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
