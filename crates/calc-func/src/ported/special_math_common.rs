@@ -4240,6 +4240,10 @@ mod tests {
             // in binary64 loses one ulp on each result. PC64 recovers a tie in both cases.
             ("BETA.DIST", &[N(0x3fe57416f4cb9247), N(0x409b8b7c18b7a4b6), N(0x3ff2f48fdffc0364), T], 0x007d7dc6df3622f1),
             ("BETADIST", &[N(0x3fe3f802b8ce84f8), N(0x40976d0492547dd3), N(0x3ff2f73d2c9abf9a)], 0x004c7712ebd9aeac),
+            // dc-vginn. Adding the two rescaled exponentials in PC64 lands on a binary64
+            // midpoint. Rounding once gives one ulp too high on the first row and one too low on the second.
+            ("BETA.DIST", &[N(0x3fe2ca03a7ad875a), N(0x40948a25b95ebdd3), N(0x40180d734cf4243a), T], 0x033c74bfa33d8128),
+            ("BETADIST", &[N(0x3fe229694e0df8d4), N(0x409368c3ff6bf04c), N(0x4018289985882da4)], 0x02e911fed2e9d36e),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);

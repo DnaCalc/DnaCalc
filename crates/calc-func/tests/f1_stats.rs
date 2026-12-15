@@ -454,6 +454,27 @@ fn beta_density_stores_reach_the_cdf_and_inverse() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-vginn. The success count is 5 - 1.
+/// Lowering s(4) by one ulp changes all five results in the first row.
+/// Raising it by one ulp changes all five in the second.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_stirling_error_at_four_reaches_the_density_cdf_and_inverse() {
+    for (x, beta, density, probability) in [
+        (1.0 / 128.0, 350.0, 0x404b_276c_d338_d2ed, 0x3fc2_b8d4_77cb_fa97),
+        (19.0 / 1024.0, 115.0, 0x4029_9817_5ed3_5053, 0x3fb2_5013_0c8d_283d),
+    ] {
+        let p = f64::from_bits(probability);
+        let dist = |cumulative| call("BETA.DIST", vec![n(x), n(5.0), n(beta), b(cumulative)]);
+        exact(dist(false), f64::from_bits(density));
+        exact(dist(true), p);
+        exact(call("BETADIST", vec![n(x), n(5.0), n(beta)]), p);
+        for name in ["BETAINV", "BETA.INV"] {
+            exact(call(name, vec![n(p), n(5.0), n(beta)]), x);
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-0l4pr. The worksheet checks the domain before
 /// scaling, then flushes the stored coordinate. Scaling can make a subnormal input normal.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

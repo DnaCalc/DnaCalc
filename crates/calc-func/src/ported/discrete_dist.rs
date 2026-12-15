@@ -48,10 +48,11 @@ const NUM: WorksheetErrorCode = WorksheetErrorCode::Num;
 /// `ln(sqrt(2 pi))`, rounded to binary64.
 const LN_SQRT_2PI: f64 = 0.9189385332046728;
 
-/// `stirling_error(n)` for n = 0..6, each the exact value cut to 16 decimals, not rounded: with the
-/// rest of the model in place the bank and live rows hold `n = 1, 2, 3, 5, 6` on these digits to
-/// within a few units of 2^-60. `n = 4` reads one unit in the last place above its digits, which
-/// is not explained and is not taken.
+/// For counts 1 through 6, truncate the Stirling error to 16 decimal places
+/// before converting to binary64. For example, s(4) starts 0.020790672103765093…
+/// and the table uses 0.0207906721037650. Moving any of these six entries
+/// one ulp either way changes beta densities, CDFs and quantiles that match
+/// Excel 16.0.20625.20206 (Touchstone, dc-vginn).
 const STIRLING_ERROR: [f64; 7] = [
     0.0,
     0.0810614667953272,
