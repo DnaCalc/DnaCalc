@@ -106,17 +106,70 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64]) -> Optio
             return Some(years * 12);
         }
     }
-    // Four consecutive months, quarters or half-years cannot all have
-    // the same duration in days. Excel keeps such uniform timelines in
-    // days, even for an exact 30 or 91 (fb1 yr10j through yr10m). A
-    // calendar series of month starts has varying intervals.
-    if intervals.len() >= 4 && intervals.iter().all(|&d| d == step) {
+    // A selected step can denote a histogram bin rather than a point.
+    // Its upper edge can reach the lower calendar bound even when the
+    // step itself is shorter (29 and 30 give STAT 8 = 29 but forecast
+    // in months). A bin is at most 1/25 of the shortest interval.
+    if step * 1.04 < 30.0 || step > 184.5 {
         return None;
     }
-    [(1, 0.5), (3, 1.0), (6, 1.5)]
+    let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
+    let maximum = intervals.iter().copied().fold(0.0, f64::max);
+    let width = if minimum == maximum {
+        0.0
+    } else {
+        let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
+        (maximum - minimum) / bins
+    };
+    let (months, _) = [(1, 0.5), (3, 1.0), (6, 1.5)]
         .into_iter()
-        .find(|&(months, width)| (step - calendar_days(months)).abs() <= width)
-        .map(|(months, _)| months)
+        .find(|&(months, band)| {
+            let days = calendar_days(months);
+            step <= days + band && step + width >= days - band
+        })?;
+    subannual_grid(months, step, minimum, width, intervals).then_some(months)
+}
+
+/// Test the gap lengths separately from the step reported by STAT 8.
+/// Excel 16.0.20625, fb1 cal12a through cal12r. At three equal gaps
+/// only durations that can occur twice in one year still qualify.
+/// A 90-day quarter occurs at most once, a 91-day quarter twice in
+/// leap years. The half-day tie belongs to the shorter quarter. Four
+/// equal gaps always keep the day grid.
+fn subannual_grid(months: i64, step: f64, minimum: f64, width: f64, intervals: &[f64]) -> bool {
+    if intervals.len() < 3 {
+        return true;
+    }
+    if width == 0.0 {
+        return intervals.len() == 3 && (months == 1 || (months == 3 && step > 90.5));
+    }
+    if months == 6 {
+        return true;
+    }
+
+    // Count each filled bin that intersects the half-day band about
+    // a whole number of days. One bin can support two lengths. An
+    // unrepresentable upper index leaves the calendar candidate in
+    // place (cal12j, one timeline ULP either side of 2^31).
+    let index = |edge: f64| ((edge - minimum) / width).floor();
+    if index(if months == 1 { 31.5 } else { 92.5 }) > i32::MAX as f64 {
+        return true;
+    }
+    let count = |days: f64| {
+        let first = index(days - 0.5);
+        let last = index(days + 0.5);
+        intervals.iter().filter(|&&gap| (first..=last).contains(&index(gap))).count()
+    };
+    if months == 1 {
+        // Check for the missing companion length. December through
+        // March is the longest run without a 30-day month.
+        let (short, long) = (count(30.0), count(31.0));
+        return !(short >= 3 && long == 0 || long >= 5 && short == 0);
+    }
+    // A full year must include both 91 and 92 days. Repeated
+    // 90-day quarters need evidence of both longer lengths.
+    let (short, mid, long) = (count(90.0), count(91.0), count(92.0));
+    !(short >= 3 && (mid == 0 || long == 0) || mid >= 4 && long == 0 || long >= 4 && mid == 0)
 }
 
 /// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
@@ -385,6 +438,23 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // exactly the 301 with equal binary64 differences give #DIV/0!, in either order.
     if count >= 3 && span.is_finite() && span == intervals[count - 1] && sorted[count - 2].1 - minimum <= 3e-7 {
         return fail(WorksheetErrorCode::Div0);
+    }
+    // A one-bin histogram has two possible starts, minimum and
+    // maximum. A gap exactly at the upper edge is in the second
+    // bin, even for adjacent binary64 gaps. On equal counts the
+    // lower bin wins. Apply the same within-bin rule as pass 1
+    // below only after choosing the bin (fb1 cal12k, m, n, p, s).
+    if single_bin && minimum < maximum {
+        let upper = intervals.iter().filter(|&&d| d == maximum).count();
+        if 2 * upper > count {
+            return Ok((maximum, Slotting::Anchored));
+        }
+        let mut lower = intervals.iter().copied().filter(|&gap| gap < maximum);
+        let first = lower.next().unwrap();
+        let high = lower.fold(first, f64::max);
+        let step = if high - minimum <= 3e-7 { first } else { minimum };
+        let slotting = if 2 * upper == count && !majority { Slotting::Walk } else { Slotting::Anchored };
+        return Ok((step, slotting));
     }
     if majority {
         return Ok((intervals[best.1], Slotting::Anchored));
