@@ -1977,6 +1977,9 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bfrac_checked(a0, b0, x0, y0)?;
         }
         "bup_160" => {
+            // dc-r5av2: at DBL_MIN / EPSILON the gap to the previous
+            // binary64 is still subnormal. Both arms include equality.
+            const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
             let mut n = bratio_ftoi(b0);
             b0 -= n as f64;
             if b0 == 0.0 {
@@ -1985,12 +1988,11 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             }
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
-                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
                 // The exponent correction can turn a normal product into a subnormal
                 // series term. Flush it before adding to w or deciding to recover it
-                // in the log domain below 2^-970 (dc-0mkzl, dc-a5vur).
+                // in the log domain (dc-0mkzl, dc-a5vur).
                 let series = crate::ported::beta_gamma_stats_family::flush_subnormal(bratio_bpser(a0, b0, x0));
-                if w > 0.0 && w < TWO_TO_MINUS_970 && series == 0.0 {
+                if w > 0.0 && w <= TWO_TO_MINUS_970 && series == 0.0 {
                     w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
                         a0,
                         b0,
@@ -2011,12 +2013,10 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                     a0 += nn as f64;
                 }
                 let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w)?;
-                // In this arm a bgrat whose correction flushed (or whose prefactor stored as 0)
-                // with a total below 2^-970 answers 0, not the seed (Excel 16.0.20625: the 8
-                // BETA.DIST rows of dc-iuwct.63 at a = 2000 .. 45000, b = 1.5 .. 3.5, seeds
-                // 7e-303 .. 9e-293; lane fxd1 2026-12-11). The bup_140 arm keeps the seed.
-                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                w = if ie == 1 && nw < TWO_TO_MINUS_970 { 0.0 } else { nw };
+                // If bgrat discarded the tail, test the remaining seed
+                // against the same boundary (dc-iuwct.63, dc-r5av2).
+                // The bup_140 arm keeps the seed.
+                w = if ie == 1 && nw <= TWO_TO_MINUS_970 { 0.0 } else { nw };
             }
         }
         _ => unreachable!(),
@@ -4180,7 +4180,7 @@ mod tests {
 
         // dc-j9k.86: all 18 ww2 near-DBL_MIN rows (15 NEGBINOM.DIST + 3 BETA.DIST, 0/18 -> 18/18)
         // plus frozen out-of-sample Touchstone verification (SHA-256 be338f95fea9fc5d..., 15/80 -> 78/80):
-        // when x0 <= 0.7 in bup_160, w > 0, w < 2^-970, and the normal-flushed bpser term is 0,
+        // when x0 <= 0.7 in bup_160, w > 0, w <= 2^-970, and the normal-flushed bpser term is 0,
         // Excel rescales both log-bup and log-bpser by -LN(2^-970) (whose binary64 rounding error
         // produces the uniform -1.0726e-14 offset), sums the normal exponentials, and scales by 2^-970.
         let cases: &[(&str, &[Arg], u64)] = &[

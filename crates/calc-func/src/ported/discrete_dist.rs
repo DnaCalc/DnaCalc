@@ -300,7 +300,11 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
     }
     let raw = if x <= 1.1 || lambda <= 1.1 {
         let t = excel_x87_mul(x, excel_log(lambda));
-        excel_exp_compensated(t, &[lambda, gammaln_excel(x + 1.0)])
+        // dc-r5av2: the gamma density and the incomplete beta tail pass
+        // fractional counts. The x87 sum can reach a binary64 midpoint
+        // before the store rounds GAMMALN's argument to even.
+        let shifted = excel_x87_add(x, 1.0);
+        excel_exp_compensated(t, &[lambda, gammaln_excel(shifted)])
     } else {
         // The gamma density and cumulative routes both expose overflow of `2*pi*x`
         // as #DIV/0! ahead of deviance overflow (Excel 20625, dc-j9k.459).

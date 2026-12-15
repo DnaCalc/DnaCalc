@@ -1581,7 +1581,7 @@ fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
     st(&F::mul(&load(scaled), &load(factor), CW))
 }
 
-/// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup < 2^-970`
+/// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup <= 2^-970`
 /// (`DBL_MIN / f64::EPSILON`), and the normal-flushed `bpser` term is `0.0`
 /// (Excel 16.0.20625, cx7 / dc-j9k.86: 18/18 ww2 rows and 78/80 frozen Touchstone holdouts).
 /// Take LN of the stored recurrence result `w`. Reconstructing its logarithm from the
@@ -1871,8 +1871,12 @@ fn beta_bgrat<F: Fpu>(
     // dc-od6en, Excel 16.0.20625. A finite shift cannot lift a discarded
     // gamma tail into range. The bup_160 caller tests the remaining seed
     // separately, while bup_140 keeps even a normal seed below 2^-970.
+    // dc-r5av2: Excel drops the stored tail at equality too. At 2^-970
+    // the gap to its predecessor is still subnormal (2^-1023). One step
+    // above, the gap is DBL_MIN. Test before adding the seed.
+    let discard_tail = |tail: f64| tail <= TWO_TO_MINUS_970;
     let uncorrected_sum = |tail: f64| {
-        if tail < TWO_TO_MINUS_970 {
+        if discard_tail(tail) {
             if b == 1.0 || w.is_subnormal() { 0.0 } else { w }
         } else {
             F::store(&F::add(&lw, &load(tail), CW), CW)
@@ -1922,7 +1926,7 @@ fn beta_bgrat<F: Fpu>(
     let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z);
     let corr_stored = F::store(&correction, CW);
     if corr_stored.abs() < f64::MIN_POSITIVE {
-        return (uncorrected_sum(q), i32::from(q < TWO_TO_MINUS_970));
+        return (uncorrected_sum(q), i32::from(discard_tail(q)));
     }
 
     let tail = F::add(&lq, &load(corr_stored), CW);
