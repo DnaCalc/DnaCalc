@@ -614,6 +614,15 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
     if mean == 0.0 {
         return Ok(if cumulative { 1.0 } else { 0.0 });
     }
+    // The Poisson worksheet functions give #NUM! if the stored deviance
+    // denominator overflows. At such counts x + 1 == x. The central CDF
+    // expansion bypasses the mass entirely (fb1 poi10b, poi10c, including
+    // the PC64 half-ULP boundary at DBL_MAX and both ratio boundaries).
+    if !excel_x87_add(x, mean).is_finite()
+        && !(cumulative && crate::ported::special_math_common::gratio_uses_temme(x, mean))
+    {
+        return Err(NUM);
+    }
     if !cumulative {
         return finite(poisson_mass(x, mean));
     }

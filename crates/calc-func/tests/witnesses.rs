@@ -2619,3 +2619,28 @@ fn check_excel_differences(fixtures: &[&[u8]]) {
 fn address_quotes_dotted_references() {
     check_excel_differences(&[include_bytes!("fixtures/fb1-ADDRESS.json").as_slice()]);
 }
+
+/// Fresh differences on the two sides of a binary64 midpoint in the final sum.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn atan2_and_atanh_store_the_pc64_sum() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-ATAN2.json").as_slice(),
+        include_bytes!("fixtures/fb1-ATANH.json").as_slice(),
+    ]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn roundup_compares_the_wider_store_to_the_truncation() {
+    check_excel_differences(&[include_bytes!("fixtures/fb1-ROUNDUP.json").as_slice()]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn poisson_mass_and_tail_reject_overflowing_deviance_denominator() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-POISSON.json").as_slice(),
+        include_bytes!("fixtures/fb1-POISSON.DIST.json").as_slice(),
+    ]);
+}

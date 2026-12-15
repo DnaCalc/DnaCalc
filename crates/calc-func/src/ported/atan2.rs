@@ -1,9 +1,6 @@
 use crate::ported::excel_numeric::{excel_atan_plus, excel_atan_reduced, excel_x87_div};
 use crate::value::WorksheetErrorCode;
 
-/// Below this ratio, with `x < 0`, the angle and `PI` are summed in the register (dc-j9k.769).
-const REGISTER_SUM_RATIO: f64 = 1.0 / 1024.0;
-
 pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
     // Excel checks coordinates against zero using the high 16 bits (positive subnormals below
     // 2^-1026 behave as zero on both axes), and rejects any non-hi16-zero subnormal x_num as
@@ -39,27 +36,15 @@ pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
             -std::f64::consts::PI
         });
     }
-    // With x < 0 and a ratio below 2^-10 the angle stays in the register and PI is added there
-    // before the one store (Excel 16.0.20625 through Touchstone, dc-j9k.769, lane cbn1). Rows where
-    // this and the stored angle plus PI differ: the register sum up to ratio 9.1e-4 (66 of 66, and
-    // the rows at x = -2^53 of EXCEL_ROWS), the stored angle from 1.95e-3 (723 of 723). The two
-    // agree between, where the stored angle has the register sum's grid, so any bound in
-    // [9.1e-4, 1.95e-3] fits; 2^-10 is taken. With x > 0 the stored quotient's ATAN is the answer.
-    if x_num < 0.0 && ratio.abs() < REGISTER_SUM_RATIO {
+    // The stored ATAN and binary64 PI are added at PC64 and then stored.
+    // The extra rounding matters for small angles near a midpoint of the
+    // sum. A register-resident ATAN is distinct too (fb1 quad10a).
+    if x_num < 0.0 {
         let pi = if y_num >= 0.0 { std::f64::consts::PI } else { -std::f64::consts::PI };
-        return Ok(excel_atan_plus(ratio, pi));
-    }
-    // ATAN's own graph, `pi/2 - FPATAN(1, |r|)` in the registers above 1 (dc-j9k.769, lane cbn1:
-    // the four mid-range bank rows and three fuzz rows at ratio 30.8 the direct FPATAN had 1 ulp
-    // off; 12,000 fresh rows over ratios 1e-10 .. 1e10 match).
-    let angle = excel_atan_reduced(ratio);
-    Ok(if x_num > 0.0 {
-        angle
-    } else if y_num >= 0.0 {
-        angle + std::f64::consts::PI
+        Ok(excel_atan_plus(ratio, pi))
     } else {
-        angle - std::f64::consts::PI
-    })
+        Ok(excel_atan_reduced(ratio))
+    }
 }
 
 #[cfg(test)]
@@ -118,8 +103,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn atan2_matches_excel_rows() {
-        // Small ratios with x < 0 sum the angle and PI in the register; every other row is ATAN's
-        // graph of the stored quotient (dc-j9k.769; the six mid-range rows were 1 ulp off before).
+        // The stored quotient takes ATAN's reduced graph before the quadrant adjustment
+        // (dc-j9k.769, dc-uzk3p).
         for &(x, y, want) in EXCEL_ROWS {
             let (xf, yf) = (f64::from_bits(x), f64::from_bits(y));
             assert_eq!(atan2_kernel(xf, yf).unwrap().to_bits(), want, "{x:#x} {y:#x}");

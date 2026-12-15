@@ -1,6 +1,6 @@
 use crate::value::WorksheetErrorCode;
 
-/// Exact W109 switch from the binary64 cubic body to the x87-spilled ratio
+/// Exact W109 switch from the cubic body to the x87-spilled ratio
 /// body. The preceding positive input is observationally equal under both
 /// bodies; the negative input at this bit pattern selects the ratio route.
 const ATANH_RATIO_FLOOR: f64 = f64::from_bits(0x3f1a_f82b_729c_1d83);
@@ -15,10 +15,11 @@ pub fn atanh_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     // earlier "both signs publish +0" readings wrote the input to a cell, which stores +0.
     // W109 G4-02 (build 20228/CV2, NoCache): the old apparent x87-ln1p pair
     // was observationally equivalent only on the sparse small-input corpus.
-    // Dense disagreement mapping identifies the actual body as the ordinary
-    // binary64 cubic `x + x^3/3`, up to the exact threshold above.
+    // The cubic correction can land within half a PC64 unit of a binary64
+    // midpoint. Store the sum through PC64 before rounding to binary64
+    // (Excel 16.0.20625, fb1 hyp10a, both signs and both sides of the tie).
     if a < ATANH_RATIO_FLOOR {
-        return Ok(n + (n * n * n) / 3.0);
+        return Ok(crate::ported::excel_numeric::excel_x87_add(n, (n * n * n) / 3.0));
     }
 
     // The ratio body is a legacy x87 spill unit: each wrapper operation is
