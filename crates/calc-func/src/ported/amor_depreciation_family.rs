@@ -4,7 +4,6 @@ use crate::locale::{
 };
 use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
-const EPSILON: f64 = 1.0e-12;
 pub(crate) const AMORDEGRC_RATE_LIMIT: f64 = 0.5_f64.next_down();
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,11 +90,13 @@ fn days360_us(start: i64, end: i64) -> Result<f64, AmorDepreciationEvalError> {
     let start_last_feb = sm == 2 && sd == days_in_month(sy, sm);
     let end_last_feb = em == 2 && ed == days_in_month(ey, em);
 
-    if sd == 31 || start_last_feb {
-        sd = 30;
-    }
+    // Test the end 31st against the original start day. From the last
+    // day of February to March 31 the US numerator is 31 days.
     if ed == 31 && sd >= 30 {
         ed = 30;
+    }
+    if sd == 31 || start_last_feb {
+        sd = 30;
     }
     if end_last_feb && start_last_feb {
         ed = 30;
@@ -131,23 +132,36 @@ fn actual_actual_positive(start: i64, end: i64) -> Result<f64, AmorDepreciationE
     Ok(actual_days(start, end) / days_in_year(sy))
 }
 
+// On actual-day bases both endpoints use February 28 in place of a
+// Gregorian leap day. Serial 60 does not belong to a Gregorian leap year.
+fn actual_endpoint(serial: i64) -> Result<i64, AmorDepreciationEvalError> {
+    let (year, month, day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)
+        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
+    Ok(serial - i64::from(month == 2 && day == 29 && days_in_year(year) == 366.0))
+}
+
 fn first_period_fraction(
     purchase: i64,
     first_period: i64,
     basis: AmorBasis,
-) -> Result<f64, AmorDepreciationEvalError> {
+) -> Result<(f64, bool), AmorDepreciationEvalError> {
     if purchase > first_period {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
+    let (purchase, first_period) = match basis {
+        AmorBasis::ActualActual | AmorBasis::Actual365 => (actual_endpoint(purchase)?, actual_endpoint(first_period)?),
+        _ => (purchase, first_period),
+    };
     if purchase == first_period {
-        return Ok(1.0);
+        return Ok((1.0, true));
     }
-    match basis {
-        AmorBasis::Us30_360 => Ok(days360_us(purchase, first_period)? / 360.0),
-        AmorBasis::ActualActual => actual_actual_positive(purchase, first_period),
-        AmorBasis::Actual365 => Ok(actual_days(purchase, first_period) / 365.0),
-        AmorBasis::European30_360 => Ok(days360_eu(purchase, first_period)? / 360.0),
-    }
+    let fraction = match basis {
+        AmorBasis::Us30_360 => days360_us(purchase, first_period)? / 360.0,
+        AmorBasis::ActualActual => actual_actual_positive(purchase, first_period)?,
+        AmorBasis::Actual365 => actual_days(purchase, first_period) / 365.0,
+        AmorBasis::European30_360 => days360_eu(purchase, first_period)? / 360.0,
+    };
+    Ok((fraction, false))
 }
 
 fn normalize_amorlinc_period(value: f64) -> Result<i64, AmorDepreciationEvalError> {
@@ -241,8 +255,9 @@ fn amordegrc_high_rate(
         return 0.0;
     }
     if !equal_dates {
-        let half = periodic_charge(balance * 0.5);
-        return if period == 2 && balance - half < salvage { 0.0 } else { half };
+        // The schedule subtracts the unrounded half. Only publication rounds.
+        let half = balance * 0.5;
+        return if period == 2 && half < salvage { 0.0 } else { periodic_charge(half) };
     }
     for _ in 1..period {
         balance -= excel_x87_mul(balance, adjusted_rate);
@@ -273,12 +288,16 @@ pub fn amorlinc_kernel(
     let first = parse_date_serial(first_period, 0)?;
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amorlinc_period(period)?;
-    let annual_depreciation = cost * rate;
-    let initial_fraction = first_period_fraction(purchase, first, basis)?;
+    let annual = cost * rate;
+    let annual_depreciation = if annual.is_normal() { annual } else { 0.0 };
+    let (initial_fraction, _) = first_period_fraction(purchase, first, basis)?;
     // Excel multiplies the rate by the fraction first (dc-j9k: cost*(rate*fraction) matches 78 of
     // the 80 AMORLINC readings of sheet dcj9k_closed_form, and the other two were the basis-1
     // fraction; (cost*rate)*fraction matched 68).
-    let first_depreciation = cost * (rate * initial_fraction);
+    // An unrepresentable first charge uses the annual amount, which
+    // itself contributes zero on overflow or underflow.
+    let prorated = cost * (rate * initial_fraction);
+    let first_depreciation = if prorated.is_normal() { prorated } else { annual_depreciation };
     let depreciable_basis = cost - salvage;
 
     if depreciable_basis == 0.0 {
@@ -286,7 +305,8 @@ pub fn amorlinc_kernel(
     }
 
     if normalized_period == 0 {
-        return Ok(first_depreciation.min(depreciable_basis).max(0.0));
+        // Serial 59 to 60 has a signed US day count of minus one.
+        return Ok(first_depreciation.min(depreciable_basis));
     }
 
     // Excel distinguishes an exactly zero period from a positive fraction:
@@ -301,8 +321,12 @@ pub fn amorlinc_kernel(
         if current == normalized_period {
             return Ok(depreciation);
         }
-        remaining = (remaining - depreciation).max(0.0);
-        if remaining <= EPSILON {
+        let next = remaining - depreciation;
+        if next == remaining {
+            return Ok(depreciation);
+        }
+        remaining = next;
+        if remaining <= 0.0 {
             return Ok(0.0);
         }
     }
@@ -333,8 +357,10 @@ pub fn amordegrc_kernel(
         return Ok(0.0);
     }
     let coefficient = amordegrc_coefficient(rate)?;
-    let initial_fraction = first_period_fraction(purchase, first, basis)?;
-    let equal_dates = purchase == first;
+    let (initial_fraction, equal_dates) = first_period_fraction(purchase, first, basis)?;
+    if cost == salvage {
+        return Ok(0.0);
+    }
     let high_rate = rate >= 1.0 / 3.0;
     let adjusted_rate = rate * if high_rate { 1.5 } else { coefficient };
     let prorated_charge = cost * (adjusted_rate * initial_fraction);
@@ -352,9 +378,7 @@ pub fn amordegrc_kernel(
     }
     // The rounded first charge is also the amount deducted from the opening book value.
     let first_depreciation = decimal_charge(first_charge.min(cost - salvage));
-    // An asset whose cost is its salvage has nothing to depreciate in any period, as on the
-    // high-rate schedule (Excel 16.0.20625, dc-4pc7y: 6 of 495 probes, only cost == salvage).
-    if normalized_period == 0 || cost == salvage {
+    if normalized_period == 0 {
         return Ok(first_depreciation);
     }
 
