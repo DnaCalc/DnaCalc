@@ -4251,6 +4251,38 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-9et3a. Both square roots
+/// reach binary64 midpoints in x87 precision. FV and RATE take the
+/// reciprocal of the stored root of q. MIRR takes the root of the
+/// stored reciprocal, one ulp lower here.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_rate_and_mirr_distinguish_the_order_of_root_and_reciprocal() {
+    let q = f64::from_bits(0x3ff8_335c_0aae_d790);
+    let guess = q - 1.0;
+    let discount = f64::from_bits(0x3fea_04f5_1c22_6f9b);
+    let rate = |target| {
+        call(
+            "RATE",
+            vec![n(-0.5), n(0.0), n(1.0), n(target), n(0.0), n(guess)],
+        )
+    };
+    exact(
+        call("FV", vec![n(guess), n(-0.5), n(0.0), n(1.0), n(0.0)]),
+        -discount,
+    );
+    exact(rate(-discount), guess);
+    exact(
+        rate(-discount.next_down()),
+        f64::from_bits(0x3fe0_66b8_155d_af24),
+    );
+    let flows = arr(vec![vec![-q, 0.0, 1.0]]);
+    exact(
+        call("MIRR", vec![flows, n(0.0), n(0.0)]),
+        f64::from_bits(0xbfc7_ec2b_8f76_4198),
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-g4ant. For period -1, FV and
 /// RATE multiply by the stored reciprocal of q. With reinvestment base
 /// -q the two receipts cancel down to a subnormal sum. Compounding it
@@ -6271,6 +6303,24 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-9et3a. Walking back from
+/// May 31 through February sets the November day to 29 in the leap
+/// case and 28 otherwise. The adjusted coupon falls on November 30.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_november_settlement_depends_on_the_following_february() {
+    // November 28 to 30 before May maturities in 9996 and 9999.
+    for (nov, may, first, last) in [
+        (2_956_971.0, 2_957_156.0, 92.0, 91.0),
+        (2_958_067.0, 2_958_251.0, 91.0, 90.0),
+    ] {
+        let days = |s| dated("COUPDAYS", vec![n(s), n(may), n(4.0), n(1.0)]);
+        exact(days(nov), first);
+        exact(days(nov + 1.0), 91.0);
+        exact(days(nov + 2.0), last);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-g4ant. A June 30 maturity

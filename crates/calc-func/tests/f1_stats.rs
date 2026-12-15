@@ -852,6 +852,46 @@ fn beta_rescales_the_power_series_at_the_seed_boundary() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-9et3a. Reducing beta from 2
+/// to 1 leaves a subnormal power. In the rescaled sum, LN(a) and
+/// LN(stored 1/a) enter separately. The first pair has opposite logs
+/// but a midpoint in the sum. The other two pairs have unequal magnitudes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_rescaling_keeps_both_logarithms_at_a_unit_remainder() {
+    for (x, alpha, power, shifted) in [
+        (
+            0x3fe2_8c55_251a_3600,
+            0x4094_4fbd_2690_2beb,
+            0x0009_4e70_8b9a_5f66,
+            0x0093_e6d1_acd5_84bb,
+        ),
+        (
+            0x3fe2_fbae_5024_d137,
+            0x4095_4cf4_a127_15da,
+            0x0000_7fda_97c9_05e7,
+            0x0051_5733_f0ea_3514,
+        ),
+        (
+            0x3fe3_8042_d5ec_c37f,
+            0x4096_7650_4046_f93d,
+            0x0000_70d7_5e14_3ac6,
+            0x004e_fe44_c3ec_2afb,
+        ),
+    ] {
+        let x = f64::from_bits(x);
+        let a = f64::from_bits(alpha);
+        for (beta, word) in [(1.0, power), (2.0, shifted)] {
+            let expected = f64::from_bits(word);
+            exact(
+                call("BETA.DIST", vec![n(x), n(a), n(beta), b(true)]),
+                expected,
+            );
+            exact(call("BETADIST", vec![n(x), n(a), n(beta)]), expected);
+        }
+    }
+}
+
 /// dc-r5av2. The gamma shift changes the cumulative probability by
 /// two ulps here and moves the root returned by both inverse names.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -963,6 +1003,26 @@ fn beta_inverse_compares_the_stored_operands_before_division() {
             eval(f(0x3fa7_ee81_c6e3_5f3b), 0x3ff3_c6cf_59c8_cd63, f(0x3fe0_e23e_9b0a_4808)),
             f(0x3fc2_949e_6a45_1bd5),
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-9et3a. LN(p) / a rounds
+/// through an x87 midpoint to LN(MIN_POSITIVE). Rounding it directly
+/// would give a subnormal power. Scaling exposes the root before the
+/// final product flushes on the unit interval.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_rounds_the_power_exponent_before_underflow() {
+    let p = f64::from_bits(0x369a_b7f5_091e_f9d0);
+    let a = f64::from_bits(0x3fc2_b1ac_a0df_b1fc);
+    let upper = 1.0 / f64::MIN_POSITIVE;
+    for name in ["BETAINV", "BETA.INV"] {
+        let unit = |alpha| call(name, vec![n(p), n(alpha), n(1.0)]);
+        let scaled = |alpha| call(name, vec![n(p), n(alpha), n(1.0), n(0.0), n(upper)]);
+        exact(unit(a.next_down()), 0.0);
+        exact(unit(a), f64::from_bits(0x0010_0000_0000_007c));
+        exact(scaled(a.next_down()), f64::from_bits(0x3fef_ffff_ffff_f8f8));
+        exact(scaled(a), f64::from_bits(0x3ff0_0000_0000_007c));
     }
 }
 
