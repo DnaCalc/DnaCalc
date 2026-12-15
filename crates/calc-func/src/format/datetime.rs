@@ -150,10 +150,88 @@ pub(crate) fn has_invalid_exponent(section: &str) -> bool {
             })
 }
 
+fn elapsed_unit(kind: DateTimeTokenKind) -> Option<DateTimeTokenKind> {
+    use DateTimeTokenKind::*;
+    match kind {
+        ElapsedHour => Some(Hour),
+        ElapsedMinute => Some(Minute),
+        ElapsedSecond => Some(Second),
+        _ => None,
+    }
+}
+
+/// Excel validates all sections, including inactive ones. A bracket must
+/// precede any clock field of the same or a larger unit. An AM/PM marker
+/// cannot follow it. A month before the bracket remains a calendar field.
+fn invalid_elapsed(parts: &[DateTimePart]) -> bool {
+    use DateTimeTokenKind::*;
+    let Some((at, unit)) = parts.iter().enumerate().find_map(|(i, part)| {
+        elapsed_unit(token_kind(part)?).map(|unit| (i, unit))
+    }) else {
+        return false;
+    };
+    let mut before = parts[..at].to_vec();
+    classify_minute_tokens(&mut before, false);
+    before.iter().filter_map(token_kind).any(|kind| match kind {
+        Hour => true,
+        Minute => unit != Hour,
+        Second => unit == Second,
+        _ => false,
+    }) || parts[at + 1..].iter().filter_map(token_kind)
+        .any(|kind| matches!(kind, AmPmUpper | AmPmLower))
+}
+
+/// The bracket makes the largest clock unit elapsed throughout the
+/// section. For example, [ss]:ss writes total seconds twice and [ss]:hh
+/// writes ordinary seconds followed by elapsed hours. A short m following
+/// the bracket is a minute until consumed, and an hour starts it again.
+fn clock_fields(mut parts: Vec<DateTimePart>, keep_month_names: bool) -> Vec<DateTimePart> {
+    use DateTimeTokenKind::*;
+    let Some(at) = parts.iter().position(|part| token_kind(part).and_then(elapsed_unit).is_some()) else {
+        classify_minute_tokens(&mut parts, keep_month_names);
+        return parts;
+    };
+    let (before, after) = parts.split_at_mut(at);
+    classify_minute_tokens(before, keep_month_names);
+    let mut minute = true;
+    for part in after {
+        if let DateTimePart::Token { kind, width, .. } = part {
+            *kind = elapsed_unit(*kind).unwrap_or(*kind);
+            match *kind {
+                Hour => minute = true,
+                Month if minute && *width <= 2 => {
+                    *kind = Minute;
+                    minute = false;
+                }
+                Minute => minute = false,
+                _ => {}
+            }
+        }
+    }
+    let (unit, elapsed) = if parts.iter().any(|part| token_kind(part) == Some(Hour)) {
+        (Hour, ElapsedHour)
+    } else if parts.iter().any(|part| token_kind(part) == Some(Minute)) {
+        (Minute, ElapsedMinute)
+    } else {
+        (Second, ElapsedSecond)
+    };
+    for (index, part) in parts.iter_mut().enumerate() {
+        if let DateTimePart::Token { kind, width, .. } = part
+            && *kind == unit
+        {
+            *kind = elapsed;
+            if *width > 2 && index != at {
+                *width = 2;
+            }
+        }
+    }
+    parts
+}
+
 pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTimeFormat {
     let (calendar, body) = calendar_prefix(section);
     let parsed = tokenize_datetime_format(body, None, decimal, None);
-    if parsed.parts.iter().any(|part| matches!(
+    if invalid_elapsed(&parsed.parts) || parsed.parts.iter().any(|part| matches!(
         part, DateTimePart::Token { kind: DateTimeTokenKind::InvalidCalendar, .. }
     )) {
         return DateTimeFormat::InvalidDateTime;
@@ -234,7 +312,7 @@ pub(super) fn render_with_datetime_tokens(
     let saka_b2 = packed_saka && preceded_by_b2;
     let base_year_offset = if preceded_by_b2 { year_offset } else { 0 };
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
-    let parts = classify_minute_tokens(
+    let parts = clock_fields(
         tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts,
         packed_hijri_b2,
     );
@@ -245,6 +323,13 @@ pub(super) fn render_with_datetime_tokens(
         return Err(NotModelled);
     }
 
+    // Literals and repetitions of the elapsed unit need no calendar.
+    // Other fields require a representable date even in a negative section.
+    let needs_date = parts.iter().filter_map(token_kind).any(|kind| elapsed_unit(kind).is_none());
+    if needs_date && value < 0.0 {
+        return Err(Value);
+    }
+    let value = value.abs();
     let has_date_tokens = parts.iter().any(|part| {
         matches!(
             part,
@@ -308,18 +393,7 @@ pub(super) fn render_with_datetime_tokens(
     // A time that rounds past the end of 9999-12-31 is #VALUE! for every field but an elapsed
     // one (Excel 16.0.20625: TEXT(2958465.999994213, "mmmm") and "s" are #VALUE!, "[h]" writes
     // 71003184; "hh:mm:ss.0" rounds to tenths and holds until 2958465.99999999).
-    if serial_1900 > 2_958_465 && parts.iter().any(|part| matches!(
-        part, DateTimePart::Token { kind, .. }
-            if !matches!(kind, DateTimeTokenKind::ElapsedHour
-                | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
-    )) {
-        return Err(Value);
-    }
-    if calendar.is_some_and(Calendar::has_b2_bounds) && !b2_valid_date && parts.iter().any(|part| matches!(
-        part, DateTimePart::Token { kind, .. }
-            if !matches!(kind, DateTimeTokenKind::ElapsedHour
-                | DateTimeTokenKind::ElapsedMinute | DateTimeTokenKind::ElapsedSecond)
-    )) {
+    if needs_date && (serial_1900 > 2_958_465 || (calendar.is_some_and(Calendar::has_b2_bounds) && !b2_valid_date)) {
         return Err(Value);
     }
     // The date is the day the rounded time falls in: a time that rounds up to midnight shows the
@@ -422,12 +496,23 @@ pub(super) fn render_with_datetime_tokens(
     let mut b2_name_selection = B2NameSelection::FirstField;
     let mut era_field_seen = false;
     let mut rendered = String::new();
+    let mut elapsed_value = value;
+    let mut elapsed = time;
+    let mut split = needs_date && parts.iter().filter_map(token_kind).any(|kind| elapsed_unit(kind).is_some());
     for part in parts {
         match part {
             DateTimePart::Literal(text) => {
                 rendered.push_str(&render_datetime_literal(profile, &text))
             }
             DateTimePart::Token { kind, width, position } => {
+                // Once a regular date or time field has split the serial,
+                // a later elapsed field scales the last untruncated clock
+                // component as a new serial, including the half-tick bias.
+                if split && elapsed_unit(kind).is_none() {
+                    elapsed_value = time.last_component;
+                    elapsed = TimeParts::from_serial(elapsed_value, places as u32);
+                    split = false;
+                }
                 era_field_seen |= kind == DateTimeTokenKind::Era;
                 if hijri && !packed_hijri && b2_name_selection == B2NameSelection::FirstField
                     && !(matches!(kind, DateTimeTokenKind::Month | DateTimeTokenKind::Day) && width >= 3)
@@ -681,13 +766,13 @@ pub(super) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::ElapsedHour => {
-                        format_elapsed(value, time.elapsed_hours, width, 24.0)?
+                        format_elapsed(elapsed_value, elapsed.elapsed_hours, width, 24.0)?
                     }
                     DateTimeTokenKind::ElapsedMinute => {
-                        format_elapsed(value, time.elapsed_minutes, width, 1_440.0)?
+                        format_elapsed(elapsed_value, elapsed.elapsed_minutes, width, 1_440.0)?
                     }
                     DateTimeTokenKind::ElapsedSecond => {
-                        format_elapsed(value, time.elapsed_seconds, width, 86_400.0)?
+                        format_elapsed(elapsed_value, elapsed.elapsed_seconds, width, 86_400.0)?
                     }
                     DateTimeTokenKind::SubSecond => {
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
@@ -1117,16 +1202,15 @@ fn elapsed_token_at(chars: &[char], index: usize) -> Option<(DateTimeTokenKind, 
     Some((kind, lower.len(), close - index + 1))
 }
 
-fn classify_minute_tokens(parts: Vec<DateTimePart>, keep_month_names: bool) -> Vec<DateTimePart> {
+fn classify_minute_tokens(parts: &mut [DateTimePart], keep_month_names: bool) {
     let token_indexes: Vec<usize> = parts
         .iter()
         .enumerate()
         .filter_map(|(index, part)| matches!(part, DateTimePart::Token { .. }).then_some(index))
         .collect();
-    let mut classified = parts;
 
     for (token_position, part_index) in token_indexes.iter().enumerate() {
-        let DateTimePart::Token { kind, width, position } = classified[*part_index].clone() else {
+        let DateTimePart::Token { kind, width, position } = parts[*part_index].clone() else {
             continue;
         };
         if kind != DateTimeTokenKind::Month || (keep_month_names && width >= 3) {
@@ -1135,20 +1219,18 @@ fn classify_minute_tokens(parts: Vec<DateTimePart>, keep_month_names: bool) -> V
         let previous_kind = token_position
             .checked_sub(1)
             .and_then(|previous| token_indexes.get(previous))
-            .and_then(|index| token_kind(&classified[*index]));
+            .and_then(|index| token_kind(&parts[*index]));
         let next_kind = token_indexes
             .get(token_position + 1)
-            .and_then(|index| token_kind(&classified[*index]));
+            .and_then(|index| token_kind(&parts[*index]));
         if previous_kind.is_some_and(is_time_neighbor) || next_kind.is_some_and(is_time_neighbor) {
-            classified[*part_index] = DateTimePart::Token {
+            parts[*part_index] = DateTimePart::Token {
                 kind: DateTimeTokenKind::Minute,
                 width,
                 position,
             };
         }
     }
-
-    classified
 }
 
 fn token_kind(part: &DateTimePart) -> Option<DateTimeTokenKind> {
@@ -1195,12 +1277,7 @@ fn format_elapsed(value: f64, magnitude: i64, width: usize, units_per_day: f64) 
     } else {
         magnitude.unsigned_abs().to_string()
     };
-    let prefix = if value.is_sign_negative() && magnitude != "0" {
-        "-"
-    } else {
-        ""
-    };
-    Ok(format!("{prefix}{magnitude:0>width$}"))
+    Ok(format!("{magnitude:0>width$}"))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1213,6 +1290,7 @@ struct TimeParts {
     elapsed_seconds: i64,
     /// The `places` decimal places of the seconds.
     subsecond: i64,
+    last_component: f64,
 }
 
 impl TimeParts {
@@ -1220,22 +1298,17 @@ impl TimeParts {
     fn from_serial(value: f64, places: u32) -> Self {
         let unit = 10i64.pow(places);
         let units_per_day = 86_400 * unit;
-        let total_units = if value >= 0.0 {
-            // Excel adds half a display unit in serial days before splitting
-            // the date and converting the remaining fraction to time units.
-            let rounded = value + 0.5 / units_per_day as f64;
-            let days = rounded.floor();
-            // The serial's fraction is carried through a binary64 conversion
-            // at each time unit before the fractional second becomes a tick.
-            let hours = (rounded - days) * 24.0;
-            let minutes = hours.fract() * 60.0;
-            let seconds = minutes.fract() * 60.0;
-            let whole_seconds = (hours as i64) * 3_600 + (minutes as i64) * 60 + seconds as i64;
-            let time_units = whole_seconds * unit + (seconds.fract() * unit as f64) as i64;
-            (days as i64).saturating_mul(units_per_day).saturating_add(time_units)
-        } else {
-            (value * 86_400.0 * unit as f64).round() as i64
-        };
+        // Add half a display unit in serial days before splitting the
+        // date. Each successive time component is stored in binary64.
+        let rounded = value + 0.5 / units_per_day as f64;
+        let days = rounded.floor();
+        let hours = (rounded - days) * 24.0;
+        let minutes = hours.fract() * 60.0;
+        let seconds = minutes.fract() * 60.0;
+        let ticks = seconds.fract() * unit as f64;
+        let whole_seconds = (hours as i64) * 3_600 + (minutes as i64) * 60 + seconds as i64;
+        let time_units = whole_seconds * unit + ticks as i64;
+        let total_units = (days as i64).saturating_mul(units_per_day).saturating_add(time_units);
         let total_seconds = total_units.div_euclid(unit);
         let seconds_in_day = total_seconds.rem_euclid(86_400);
         Self {
@@ -1246,6 +1319,7 @@ impl TimeParts {
             elapsed_minutes: total_seconds / 60,
             elapsed_seconds: total_seconds,
             subsecond: total_units.rem_euclid(unit),
+            last_component: if places == 0 { seconds } else { ticks },
         }
     }
 }
