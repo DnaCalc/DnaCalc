@@ -1479,6 +1479,62 @@ fn beta_inverse_checks_the_product_with_the_subnormal_proposal() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-3155a. The exact beta * x is
+/// just above the midpoint between 0.7 and its successor. At x87 precision
+/// it reaches the midpoint and stores as 0.7, selecting the power series.
+/// The exponent loses all of ln B. EXP(-ln B) overflows at the higher
+/// alpha. Increasing x instead switches to the finite recurrence.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_series_product_at_seven_tenths_exposes_correction_overflow() {
+    let x = f64::from_bits(0x3fa4_9623_a331_c605);
+    let alpha = f64::from_bits(0x43c5_f1d1_1afb_7dca);
+    let beta = f64::from_bits(0x4031_68d3_e408_c817);
+    for name in ["BETADIST", "BETA.DIST"] {
+        let cdf = |point, shape| {
+            let mut args = vec![n(point), n(shape), n(beta)];
+            if name == "BETA.DIST" {
+                args.push(b(true));
+            }
+            call(name, args)
+        };
+        exact(cdf(x, alpha), 0.0);
+        error(cdf(x, alpha.next_up()), Num);
+        exact(cdf(x.next_up(), alpha.next_up()), 0.0);
+    }
+}
+
+/// dc-3155a. With the same product at a smaller first shape the series
+/// gives an exact inverse round trip. Selecting the recurrence moves the
+/// root up eight ulps, visible as 2^-54 on the translated interval.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_stored_product_at_seven_tenths() {
+    let x = f64::from_bits(0x3fa4_9623_a331_c605);
+    let beta = f64::from_bits(0x4031_68d3_e408_c817);
+    let p = f64::from_bits(0x3fde_d0d4_94ce_d692);
+    // Excel drops three ulps at the first x on the recurrence side.
+    let after = f64::from_bits(0x3fde_d0d4_94ce_d68f);
+    for (point, expected) in [(x, p), (x.next_up(), after)] {
+        let mut args = vec![n(point), n(1.0625), n(beta)];
+        exact(call("BETADIST", args.clone()), expected);
+        args.push(b(true));
+        exact(call("BETA.DIST", args), expected);
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(1.0625), n(beta)];
+        exact(call(name, args.clone()), x);
+        args.extend([n(-x), n(1.0 - x)]);
+        exact(call(name, args), 0.0);
+        // The search for the lower probability returns its best iterate
+        // four ulps below x, even though x.next_up() gives an exact match.
+        exact(
+            call(name, vec![n(after), n(1.0625), n(beta)]),
+            f64::from_bits(0x3fa4_9623_a331_c601),
+        );
+    }
+}
+
 /// Excel 20527 flushes the beta recurrence's subnormal density product.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -3899,6 +3899,32 @@ fn fv_and_rate_keep_subnormal_growth_until_the_principal_product() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-3155a. As at the beta series
+/// boundary, the principal times the growth base stores as 0.7 after
+/// x87 rounding. With direct binary64 multiplication the residual
+/// after scaling both cash flows by 2^200 would make RATE return #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_cancel_the_stored_principal_at_seven_tenths() {
+    let principal = f64::from_bits(0x3fa4_9623_a331_c605);
+    let guess = f64::from_bits(0x4031_68d3_e408_c817) - 1.0;
+    let fv = |rate| call("FV", vec![n(rate), n(1.0), n(-0.7), n(principal), n(0.0)]);
+    exact(fv(guess.next_down()), f64::EPSILON / 2.0);
+    exact(fv(guess), 0.0);
+    exact(fv(guess.next_up()), -f64::EPSILON);
+
+    let scale = 2.0_f64.powi(200);
+    let args = vec![
+        n(1.0),
+        n(-0.7 * scale),
+        n(principal * scale),
+        n(0.0),
+        n(0.0),
+        n(guess),
+    ];
+    exact(call("RATE", args), guess);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-27lhn. For one period the
 /// stored growth minus one is 1 or -1/4. Dividing by the guess gives
 /// a number just above 1 + 2^-53. It rounds to that midpoint at x87
@@ -4734,6 +4760,22 @@ fn mirr_rounds_the_discounted_receipt_before_flushing() {
             call("MIRR", vec![flows, n(0.0), n(f64::from_bits(rate))]),
             expected,
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-3155a. The squared reinvestment
+/// base is the second beta shape in the seven-tenths test. Compounding the
+/// first receipt gives exactly the stored 0.7. After division by the base
+/// the receipt equals the outlay. One word up gives a nonzero return.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_compounds_the_receipt_before_cancellation() {
+    let receipt = f64::from_bits(0x3fa4_9623_a331_c605);
+    let outlay = f64::from_bits(0xbfc5_795e_f020_9ee1);
+    let rate = f64::from_bits(0x4009_6136_8660_012e);
+    for (amount, expected) in [(receipt, 0.0), (receipt.next_up(), f64::EPSILON)] {
+        let flows = arr(vec![vec![amount, outlay]]);
+        exact(call("MIRR", vec![flows, n(0.0), n(rate)]), expected);
     }
 }
 
