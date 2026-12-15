@@ -28,6 +28,7 @@ impl NamePlan {
 fn name_text(definition: &DefinedName) -> DefinedNameText {
     DefinedNameText {
         name: definition.name.clone(),
+        comment: definition.comment.clone(),
         formula: calc_formula_kernel::display::formula(&format!("={}", definition.formula)),
     }
 }
@@ -101,8 +102,12 @@ pub(crate) fn prepare(
             .lookup(model_scope, name)
             .ok_or_else(|| invalid("The defined name is unavailable"))
     };
+    let comment = match change {
+        NameChange::Define { comment, .. } | NameChange::SetFormula { comment, .. } => comment.as_deref(),
+        _ => None,
+    };
     let (prior, name, formula) = match change {
-        NameChange::Define { name, formula } => (None, name, Some(formula.clone())),
+        NameChange::Define { name, formula, .. } => (None, name, Some(formula.clone())),
         NameChange::DefineFunction { name, formula } => {
             if calc_host::lambda_parameters(formula).is_none() {
                 return Err(invalid("Enter a workbook LAMBDA definition."));
@@ -113,7 +118,7 @@ pub(crate) fn prepare(
             let node = require(name.as_str())?;
             (Some(node), to, Some(node.definition().formula.clone()))
         }
-        NameChange::SetFormula { name, formula } => {
+        NameChange::SetFormula { name, formula, .. } => {
             (Some(require(name.as_str())?), name, Some(formula.clone()))
         }
         NameChange::Remove { name } => (Some(require(name.as_str())?), name, None),
@@ -122,13 +127,13 @@ pub(crate) fn prepare(
         && prior.is_some_and(|node| host.dependency_name_readers(node.id()).next().is_some());
     let edits = state
         .session()
-        .prepare_name_edit(NameEdit {
+        .prepare_name_edit_with_comment(NameEdit {
             id: prior.map(|node| node.id()),
             version: prior.map(|node| node.binding_version()),
             scope: model_scope,
             name: name.clone(),
             formula,
-        })
+        }, comment)
         .map_err(refusal)?;
     let plan = NamePlan {
         scope,

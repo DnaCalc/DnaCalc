@@ -174,19 +174,19 @@ fn header_name(value: &RawValue) -> Result<Option<String>, Refusal> {
         };
     };
     let name = String::from_utf16(units).map_err(|_| unsupported())?;
-    let mut characters = name.chars();
-    let Some(first) = characters.next() else {
+    if name.is_empty() {
         return Ok(None);
-    };
-    let plain = first.is_ascii_alphabetic() || first == '_' || first == '\\';
-    if !plain
-        || !characters.all(|character| {
-            character.is_ascii_alphanumeric() || character == '_' || character == '.'
-        })
-    {
+    }
+    if !plain_header(&name) {
         return Err(unsupported());
     }
     Ok(Some(name))
+}
+
+pub(super) fn plain_header(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters.next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '\\'))
+        && characters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
 }
 
 fn stage(session: Session, state: &State) -> Result<(), Refusal> {
@@ -250,7 +250,7 @@ fn stage(session: Session, state: &State) -> Result<(), Refusal> {
         }
         changes.push(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name, formula },
+            change: NameChange::Define { name, formula, comment: None },
         });
     }
     let mut changes = changes.into_iter();

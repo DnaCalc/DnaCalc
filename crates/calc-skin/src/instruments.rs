@@ -89,6 +89,8 @@ pub enum InventoryItem {
         scope: NameScope,
         name: String,
         formula: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comment: Option<String>,
         hidden: bool,
         /// Fixed worksheet area, when requested through NamedRanges.
         #[serde(default, skip_serializing_if = "Option::is_none")]

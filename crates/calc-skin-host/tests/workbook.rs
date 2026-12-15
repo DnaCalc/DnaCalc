@@ -44,6 +44,50 @@ fn port(host: &SkinHost) -> impl WorkbookPort + use<> {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn name_comments_are_scoped_and_change_atomically_with_the_formula() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let stamp = || connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model;
+    let edit = |seq, scope, change| {
+        let mut b = batch(seq, vec![Change::Model(ModelChange::Name { scope, change })]);
+        b.base = Some(stamp());
+        connection.commit(b)
+    };
+    let inspect = |scope| {
+        let names = ask(&connection, query::Inventory { kinds: vec![InventoryKind::Names] });
+        names.into_iter().find_map(|item| match item {
+            InventoryItem::Name { scope: owner, name, formula, comment, .. } if owner == scope && name == "Budget" =>
+                Some((formula, comment)),
+            _ => None,
+        })
+    };
+    let create = |text: &str| NameChange::Define {
+        name: "Budget".into(), formula: "=5".into(), comment: Some(text.into()),
+    };
+    let update = |formula: &str, comment: Option<&str>| NameChange::SetFormula {
+        name: "Budget".into(), formula: formula.into(), comment: comment.map(str::to_owned),
+    };
+    let local = NameScope::Sheet(sheet);
+    let limit = format!("{}💡", "x".repeat(253));
+    edit(1, NameScope::Workbook, create("Whole book")).unwrap();
+    edit(2, local.clone(), create(&limit)).unwrap();
+    assert_eq!(inspect(local.clone()), Some(("=5".into(), Some(limit.clone()))));
+    let before = stamp();
+    assert!(edit(3, local.clone(), update("=9", Some(&format!("{limit}x")))).is_err());
+    assert_eq!(stamp(), before);
+    assert_eq!(inspect(local.clone()), Some(("=5".into(), Some(limit))));
+    edit(4, local.clone(), update("=5", Some("Local only"))).unwrap();
+    assert_eq!(stamp().0, before.0 + 1);
+    assert_eq!(inspect(local.clone()), Some(("=5".into(), Some("Local only".into()))));
+    edit(5, local.clone(), update("=7", None)).unwrap();
+    assert_eq!(inspect(local.clone()), Some(("=7".into(), Some("Local only".into()))));
+    edit(6, local.clone(), update("=7", Some(""))).unwrap();
+    assert_eq!(inspect(local), Some(("=7".into(), None)));
+    assert_eq!(inspect(NameScope::Workbook), Some(("=5".into(), Some("Whole book".into()))));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn guarded_capabilities_from_profile_reach_the_skin_connection() {
     let (host, _) = workbook();
     let supported = port(&host).capabilities().supported;
@@ -135,15 +179,15 @@ fn defined_name_facts_project_the_bound_cells_and_spill_anchor() {
         enter(anchor, "=SEQUENCE(3,2)"),
         Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "outputRows".into(), formula: "=Sheet1!$A$10#".into() },
+            change: NameChange::Define { name: "outputRows".into(), formula: "=Sheet1!$A$10#".into(), comment: None },
         }),
         Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "outputCell".into(), formula: "=Sheet1!$A$10".into() },
+            change: NameChange::Define { name: "outputCell".into(), formula: "=Sheet1!$A$10".into(), comment: None },
         }),
         Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "calculatedScalar".into(), formula: "=$A$10+1".into() },
+            change: NameChange::Define { name: "calculatedScalar".into(), formula: "=$A$10+1".into(), comment: None },
         }),
     ]);
     edit.base = Some(stamp.model);
@@ -175,7 +219,7 @@ fn formula_name_links_respect_utf16_spans_and_lexical_shadowing() {
         enter(local, "=LET(outputRows,4,outputRows+1)"),
         Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "outputRows".into(), formula: "=Sheet1!$A$10#".into() },
+            change: NameChange::Define { name: "outputRows".into(), formula: "=Sheet1!$A$10#".into(), comment: None },
         }),
     ]);
     edit.base = Some(stamp.model);
@@ -1492,6 +1536,7 @@ fn issues_report_only_names_that_produced_the_error_during_evaluation() {
             Change::Model(ModelChange::Name {
                 scope: NameScope::Workbook,
                 change: NameChange::Define {
+                    comment: None,
                     name: "Broken".into(),
                     formula: "=#REF!".into(),
                 },
@@ -2773,7 +2818,7 @@ fn changed_cells_fixture() -> (Vec<query::FormulaResultChange>, Sheet) {
         enter(at(1, 1), "2"), enter(at(1, 2), "=A1*2"), enter(at(1, 4), "=SEQUENCE(2,1,A1)"),
         Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "AliasValue".into(), formula: "=Sheet1!$B$1".into() },
+            change: NameChange::Define { name: "AliasValue".into(), formula: "=Sheet1!$B$1".into(), comment: None },
         }),
     ]);
     initial.base = Some(stamp.model);
@@ -5722,7 +5767,7 @@ fn dc_usr2c__a_name_anchor_resolves_while_the_name_exists() {
             enter(a1, "0.25"),
             Change::Model(ModelChange::Name {
                 scope: NameScope::Workbook,
-                change: NameChange::Define { name: "Rate".into(), formula: "=Sheet1!$A$1".into() },
+                change: NameChange::Define { name: "Rate".into(), formula: "=Sheet1!$A$1".into(), comment: None },
             }),
         ]);
     define.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);

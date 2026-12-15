@@ -1207,7 +1207,7 @@ fn paste_name_inserts_the_chosen_name_without_committing_the_draft() {
         label: Some("Define Name".into()),
         changes: vec![Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
-            change: NameChange::Define { name: "RevenueBase".into(), formula: "=Sheet1!$B$2".into() },
+            change: NameChange::Define { name: "RevenueBase".into(), formula: "=Sheet1!$B$2".into(), comment: None },
         })],
     });
     page.settle();
@@ -1255,7 +1255,7 @@ fn paste_name_list_authors_names_and_refers_to_text_in_one_edit() {
         changes: [("TaxRate", "=5"), ("RevenueBase", "=Sheet1!$B$2")].into_iter()
             .map(|(name, formula)| Change::Model(ModelChange::Name {
                 scope: NameScope::Workbook,
-                change: NameChange::Define { name: name.into(), formula: formula.into() },
+                change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
             })).collect(),
     });
     page.settle();
@@ -1444,6 +1444,79 @@ fn define_name_opens_on_the_selection_and_defines_one_name_in_one_edit() {
     assert!(page.press("Ctrl+z", Focus::Stage));
     page.settle();
     assert!(names().is_empty());
+}
+
+/// Native-only: reads the active cell and adjacent labels over Classic's workbook port.
+#[test]
+fn define_name_reads_only_current_unambiguous_labels_and_cancel_does_not_edit() {
+    let page = Page::open();
+    let session = page.session;
+    let check = |row, col, expected: &str| {
+        select(&page, (row, col), (row, col));
+        let before = session.stamp().unwrap().model;
+        let state = open(&page, "classic.define-name");
+        assert_eq!(state.text("define-name.name"), expected);
+        assert_eq!(state.text("define-name.comment"), "");
+        set(&page, "define-name.comment", Value::Text("Discard".into()));
+        assert!(dialog::close(session));
+        page.settle();
+        assert_eq!(session.stamp().unwrap().model, before);
+    };
+    check(1, 1, "");
+    enter(&page, 1, 1, "Sales");
+    check(1, 1, "Sales");
+    check(1, 2, "Sales");
+    check(2, 1, "Sales");
+    check(2, 2, "");
+    enter(&page, 2, 1, "Sales");
+    enter(&page, 1, 2, "Costs");
+    check(2, 2, "");
+    for text in ["A1", "R1C1", "C", "Ship-to"] {
+        // Force literal labels even where automatic entry could infer a date or a formula.
+        enter(&page, 4, 1, &format!("'{text}"));
+        assert_eq!(page.shown(page.at(4, 1)), text, "{:?} {:?}", session.mode(), session.notice());
+        check(4, 2, "");
+    }
+}
+
+/// Native-only: runs the Classic dialog, workbook history and XLSX save and open.
+#[test]
+fn define_name_suggests_a_label_and_keeps_the_comment_with_the_definition() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 2, "Net sales");
+    enter(&page, 2, 2, "42");
+    select(&page, (2, 2), (3, 2));
+    let before = session.stamp().unwrap().model;
+    let state = open(&page, "classic.define-name");
+    assert_eq!(state.text("define-name.name"), "Net_sales");
+    assert_eq!(state.text("define-name.refers-to"), "=Sheet1!$B$2:$B$3");
+    let comment = "North & South\n<2026> \"net\"";
+    set(&page, "define-name.comment", Value::Text(comment.into()));
+    dialog::accept(session).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    let definition = || page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        book.host().model().definitions().names().iter().find(|n| n.name == "Net_sales")
+            .map(|n| (n.formula.clone(), n.comment.clone()))
+    });
+    let expected = || Some(("Sheet1!$B$2:$B$3".to_owned(), Some(comment.to_owned())));
+    assert_eq!(definition(), expected());
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    page.settle();
+    assert_eq!(definition(), None);
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    page.settle();
+    assert_eq!(definition(), expected());
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    session.open("Names.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, 0);
+    assert_eq!(definition(), expected());
 }
 
 /// Native-only: previews worksheet names from all four sides through the shell's workbook port.

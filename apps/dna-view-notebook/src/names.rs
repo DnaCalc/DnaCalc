@@ -62,6 +62,7 @@ pub(super) fn name_output(state: State, name: String) -> Result<(), String> {
         };
         let formula = format!("={sheet}!${column}${}{spill}", at.2);
         NameChange::Define {
+            comment: None,
             name: name.clone(),
             formula,
         }

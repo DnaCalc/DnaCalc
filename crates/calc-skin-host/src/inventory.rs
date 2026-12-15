@@ -107,6 +107,7 @@ pub(crate) fn inventory(
                 scope: name_scope(name.scope),
                 name: name.name.clone(),
                 formula: calc_formula_kernel::display::formula(&format!("={}", name.formula)),
+                comment: name.comment.clone(),
                 hidden: name.hidden,
                 source,
             })?;

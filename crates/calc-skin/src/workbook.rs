@@ -1086,10 +1086,22 @@ pub enum ValidationSettings {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum NameChange {
-    Define { name: String, formula: String },
+    Define {
+        name: String,
+        formula: String,
+        /// Omission preserves any existing comment. An empty string clears it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comment: Option<String>,
+    },
     DefineFunction { name: String, formula: String },
     Rename { name: String, to: String },
-    SetFormula { name: String, formula: String },
+    SetFormula {
+        name: String,
+        formula: String,
+        /// Omission preserves any existing comment. An empty string clears it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comment: Option<String>,
+    },
     Remove { name: String },
 }
 
@@ -1326,6 +1338,8 @@ pub enum ModelPropertyDiff {
 pub struct DefinedNameText {
     pub name: String,
     pub formula: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comment: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
