@@ -50,7 +50,7 @@
 //!
 //! An order a result needs between texts that calc_func's comparison cannot decide, or between
 //! #BUSY!, #BLOCKED! or #CONNECT! and another error, an unsupported regex pattern, an array
-//! lookup value or match_type given to the entry directly (the evaluator lifts the call over
+//! lookup value or multi-element match_type given to the entry directly (the evaluator lifts the call over
 //! it), and ROW or COLUMN of several rows or columns (whose result depends on the formula's
 //! array context) are refused as not modelled.
 //!
@@ -1085,19 +1085,23 @@ fn matched(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
-    if matches!(
-        arguments.get(2).map(CalcValue::core_ref),
-        Some(CoreRef::Array(array)) if array.shape().rows != 1 || array.shape().cols != 1
-    ) {
-        return Err(site.not_modelled(Some(2)));
-    }
+    // CalcFml lifts a multi-cell mode. A single array element reaches
+    // this entry as a value, with no reference coercion (dc-onj5b).
+    let mode = match arguments.get(2) {
+        Some(value) => match value.core_ref() {
+            CoreRef::Array(array) if array.cell_count() == 1 => array.get(0, 0),
+            CoreRef::Array(_) => return Err(site.not_modelled(Some(2))),
+            _ => Some(value),
+        },
+        None => None,
+    };
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
         Shape::Grid(grid) => Some(grid),
         Shape::Areas | Shape::Blank => None,
     };
-    let sign = match arguments.get(2) {
+    let sign = match mode {
         None => 1.0,
         Some(value) if value.is_missing() || value.is_empty() => 0.0,
         Some(value) => match value.core_ref() {

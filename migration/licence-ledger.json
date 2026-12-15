@@ -681,6 +681,12 @@
    "surveyed_bytes": 19020
   },
   {
+   "path": "crates/calc-func/src/ported/text_more/letters.rs",
+   "class": "permissive-third-party",
+   "reason": "Unicode 16.0 general category L ranges generated from local Python unicodedata for Excel regex letter membership (dc-xeaft). Unicode notice in deploy/notices/ported.txt.",
+   "parts": [{"class": "permissive-third-party", "source": "unicode", "what": "Unicode 16.0 letter category boundaries", "shipped": "yes"}]
+  },
+  {
    "path": "crates/calc-value/src/combining_marks.rs",
    "class": "permissive-third-party",
    "reason": "Unicode 15.0 Mn/Mc property ranges moved unchanged from calc-fml/src/syntax/combining_marks.rs; shared by lexer and text casing. Extended with Mn/Pc ranges generated from local Python Unicode 15.1 metadata for measured regex word membership (dc-b1l.31). Unicode notice: deploy/notices/ported.txt.",

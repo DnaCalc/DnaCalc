@@ -4,17 +4,20 @@
 //! array_text_split_family.rs (TEXTSPLIT, ARRAYTOTEXT), with the OxFunc surface layer removed.
 //!
 //! The pattern engine reads literals, `.`, the classes `\d \D \w \W \s \S \h`, bracketed classes
-//! and ranges, the anchors `^ $ \A \Z \z \b \B`, alternation, capturing, named and non-capturing
+//! and ranges, Unicode letters (`\p{L}`, `\P{L}` and the POSIX alpha class),
+//! the anchors `^ $ \A \Z \z \b \B`, alternation, capturing, named and non-capturing
 //! groups, the quantifiers `* + ? {n} {n,} {n,m}` and their lazy forms on characters, groups and
 //! backreferences, numbered and named backreferences, lookahead, bounded lookbehind (each to
 //! 255 characters) and the inline options `(?i)` and `(?-i)`, as a tree matched by backtracking
 //! in PCRE2's order (dc-zmk.12; captures and optional groups dc-ebb.6, repeats and lookahead
 //! dc-ebb.7). Other options, atomic groups, possessive repeats, conditions, recursion, verbs and
-//! POSIX classes return [`PatternError::Unsupported`]. An unclosed bracketed class
+//! POSIX classes other than `[:alpha:]` and `[:^alpha:]` return [`PatternError::Unsupported`]. An unclosed bracketed class
 //! does not compile in PCRE2, and the call is `#VALUE!` ([`PatternError::Invalid`]): Excel 16.0.20527 gives
 //! `REGEXTEST("hello","[")`, `REGEXEXTRACT("abc","[")` and `REGEXREPLACE("abc","[","x")` as
 //! `#VALUE!`, and `REGEXTEST("","^$")` as TRUE (the jnt oracle, sheet jnt_text_formats, answered
 //! by the question service with the same formula text).
+
+mod letters;
 
 use crate::value::{ExcelText, WorksheetErrorCode};
 
@@ -58,6 +61,7 @@ struct RegexClass {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RegexClassItem {
+    Letter { negated: bool },
     Single(char),
     Range(char, char, Option<Vec<char>>),
     Digit,
@@ -68,6 +72,8 @@ enum RegexClassItem {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum RegexClassPiece {
+    RangeDash,
+    Letter { negated: bool },
     Literal(char),
     Digit,
     Word,
@@ -166,6 +172,9 @@ fn class_item_matches(item: &RegexClassItem, ch: char, case_sensitive: bool) -> 
         RegexClassItem::Range(start, end, folded) => {
             range_contains(ch, *start, *end, folded, case_sensitive)
         }
+        // The POSIX alpha class here means general category L. Alphabetic
+        // also includes e.g. Hebrew points and Roman numerals (dc-xeaft).
+        RegexClassItem::Letter { negated } => letters::contains(ch) != *negated,
         RegexClassItem::Digit => ch.is_ascii_digit(),
         RegexClassItem::Word => is_word_char(ch),
         RegexClassItem::Space => ch.is_whitespace(),
@@ -802,12 +811,27 @@ fn escaped_literal_char(ch: char) -> Option<char> {
     })
 }
 
+fn letter_property(chars: &[char], index: &mut usize) -> Result<(), PatternError> {
+    if !chars[*index..].starts_with(&['{', 'L', '}']) {
+        return Err(Unsupported);
+    }
+    *index += 3;
+    Ok(())
+}
+
 fn parse_escape_atom(chars: &[char], index: &mut usize) -> Result<RegexAtom, PatternError> {
     let Some(ch) = chars.get(*index).copied() else {
         return Err(Unsupported);
     };
     *index += 1;
     Ok(match ch {
+        'p' | 'P' => {
+            letter_property(chars, index)?;
+            RegexAtom::Class(RegexClass {
+                negated: false,
+                items: vec![RegexClassItem::Letter { negated: ch == 'P' }],
+            })
+        }
         'd' => RegexAtom::Digit,
         'D' => RegexAtom::NotDigit,
         'w' => RegexAtom::Word,
@@ -842,6 +866,10 @@ fn parse_class_piece(chars: &[char], index: &mut usize) -> Result<RegexClassPiec
         };
         *index += 1;
         return match escaped {
+            'p' | 'P' => {
+                letter_property(chars, index)?;
+                Ok(RegexClassPiece::Letter { negated: escaped == 'P' })
+            }
             'd' => Ok(RegexClassPiece::Digit),
             'w' => Ok(RegexClassPiece::Word),
             's' => Ok(RegexClassPiece::Space),
@@ -859,7 +887,7 @@ fn parse_class_piece(chars: &[char], index: &mut usize) -> Result<RegexClassPiec
         };
     }
     *index += 1;
-    Ok(RegexClassPiece::Literal(ch))
+    Ok(if ch == '-' { RegexClassPiece::RangeDash } else { RegexClassPiece::Literal(ch) })
 }
 
 fn parse_char_class(chars: &[char], index: &mut usize) -> Result<RegexAtom, PatternError> {
@@ -874,9 +902,18 @@ fn parse_char_class(chars: &[char], index: &mut usize) -> Result<RegexAtom, Patt
         if ch == ']' {
             break;
         }
-        // `[:alpha:]`, `[.a.]` and `[=a=]` inside a class are POSIX forms the engine does not
-        // read, not literal characters.
-        if ch == '[' && matches!(chars.get(*index + 1), Some(':' | '.' | '=')) {
+        if ch == '[' && chars.get(*index + 1) == Some(&':') {
+            let negative = chars.get(*index + 2) == Some(&'^');
+            *index += 2 + usize::from(negative);
+            if !chars[*index..].starts_with(&['a', 'l', 'p', 'h', 'a', ':', ']']) {
+                return Err(Unsupported);
+            }
+            *index += 7;
+            pieces.push(RegexClassPiece::Letter { negated: negative });
+            continue;
+        }
+        // POSIX collating and equivalence elements are not literal characters.
+        if ch == '[' && matches!(chars.get(*index + 1), Some('.' | '=')) {
             return Err(Unsupported);
         }
         pieces.push(parse_class_piece(chars, index)?);
@@ -893,31 +930,34 @@ fn parse_char_class(chars: &[char], index: &mut usize) -> Result<RegexAtom, Patt
     *index += 1;
 
     let mut items = Vec::new();
+    let endpoint = |piece: &RegexClassPiece| match piece {
+        RegexClassPiece::Literal(ch) => Some(*ch),
+        RegexClassPiece::RangeDash => Some('-'),
+        _ => None,
+    };
     let mut i = 0usize;
     while i < pieces.len() {
-        if i + 2 < pieces.len() {
-            if let (
-                RegexClassPiece::Literal(start),
-                RegexClassPiece::Literal('-'),
-                RegexClassPiece::Literal(end),
-            ) = (&pieces[i], &pieces[i + 1], &pieces[i + 2])
-            {
+        if let [left, RegexClassPiece::RangeDash, right, ..] = &pieces[i..] {
+            // A letter property cannot be a range endpoint. An escaped
+            // hyphen is a literal, even between two properties.
+            if matches!(left, RegexClassPiece::Letter { .. }) || matches!(right, RegexClassPiece::Letter { .. }) {
+                return Err(Invalid);
+            }
+            if let (Some(start), Some(end)) = (endpoint(left), endpoint(right)) {
                 // A range out of order does not compile: REGEXTEST("a","[ω-α]") is #VALUE!
                 // (Excel 16.0.20625.20174, dc-zmk.12).
                 if end < start {
                     return Err(Invalid);
                 }
-                items.push(RegexClassItem::Range(
-                    *start,
-                    *end,
-                    folded_range(*start, *end),
-                ));
+                items.push(RegexClassItem::Range(start, end, folded_range(start, end)));
                 i += 3;
                 continue;
             }
         }
         match &pieces[i] {
+            RegexClassPiece::RangeDash => items.push(RegexClassItem::Single('-')),
             RegexClassPiece::Literal(ch) => items.push(RegexClassItem::Single(*ch)),
+            RegexClassPiece::Letter { negated } => items.push(RegexClassItem::Letter { negated: *negated }),
             RegexClassPiece::Digit => items.push(RegexClassItem::Digit),
             RegexClassPiece::Word => items.push(RegexClassItem::Word),
             RegexClassPiece::Space => items.push(RegexClassItem::Space),
@@ -1743,10 +1783,9 @@ mod tests {
         assert_eq!(regex_matches("hello", "a[bc", true, true), Err(Invalid));
         assert_eq!(regex_matches("hello", "[^", true, true), Err(Invalid));
         assert_eq!(regex_matches("a]", "[]a]", true, true), Err(Unsupported));
-        assert_eq!(
-            regex_matches("a", "[[:alpha:]]", true, true),
-            Err(Unsupported)
-        );
+        assert_eq!(regex_matches("a", "[[:alpha:]]", true, true).unwrap().found[0].whole, (0, 1));
+        assert_eq!(regex_matches("a", "[[:digit:]]", true, true), Err(Unsupported));
+        assert_eq!(regex_matches("a", r"\p{M}", true, true), Err(Unsupported));
         assert!(regex_matches("ABC", "b", false, true).unwrap().found.len() == 1);
     }
 
