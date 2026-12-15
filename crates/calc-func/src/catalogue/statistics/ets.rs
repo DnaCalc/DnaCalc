@@ -1687,8 +1687,17 @@ fn anchored_positions(
                 slots[i] = proposed;
             }
         }
-        // Keep a reading already sharing the run's first slot there.
-        if origin > 0 && times[origin] - times[origin - 1] > 0.5 * step {
+        // A run starting at the first reading can drift by more than
+        // half a calendar period before the first irregular gap. Count
+        // back through the interior of the run. In fb1 compact22, day
+        // 801 projects to 711, ten days away from 701. The missed
+        // alignment leaves an empty quarter between days 201 and 301.
+        // Leave the first interval to calendar_gap, which also handles
+        // a clipped first period and later realignments (fb1 vote21).
+        if origin == 0 && end + 1 < times.len() {
+            place_calendar_prefix(&times[1..], step, k, end - 1, &mut slots[1..], &mut grid[1..])?;
+            slots[0] = slots[1] - 1.0;
+        } else if origin > 0 && times[origin] - times[origin - 1] > 0.5 * step {
             place_calendar_prefix(times, step, k, end, &mut slots, &mut grid)?;
         }
     }
