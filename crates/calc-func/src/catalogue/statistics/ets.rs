@@ -358,7 +358,9 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     // by half a bin. Use the finest power-of-two multiple that fits.
     // STAT 8 changes spacing at 2900 local bins (ref13f brackets the
     // transition by 0.001 bin across four centers and three scales).
-    let mut previous = span / LAST_BIN;
+    // At the midpoint in fb1 edge14m and ref13g the quotient
+    // rounds first to 64 significant bits, then to binary64.
+    let mut previous = crate::ported::excel_numeric::excel_x87_div(span, LAST_BIN);
     let mut result = histogram_step(intervals, minimum, LAST_BIN, previous, None)?;
     while result.at_start {
         let center = result.step;
@@ -389,7 +391,9 @@ fn displaces_bin(support: usize, count: usize) -> bool {
 
 fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: Option<f64>) -> Option<WindowStep> {
     let capped = span.is_none();
-    let start = |k: f64| minimum + k * width;
+    // Store the product before the sum. In fb1 edge14m the sum
+    // at bin 1004 rounds to a midpoint before the binary64 store.
+    let start = |k: f64| crate::ported::excel_numeric::excel_x87_add(minimum, k * width);
     // (bin index, interval count)
     let mut filled: Vec<(f64, usize)> = Vec::new();
     for &interval in intervals {
@@ -414,14 +418,12 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
         let scale = if (minimum * bins).is_finite() { 1.0 } else { 1.0 / 32768.0 };
         (range * scale, minimum * scale * bins)
     });
-    let reaches = |k: f64, j: f64| match ordinary {
-        Some((range, base)) => (10.0 * (j - k) - k) * range <= base,
-        None => j - k <= start(k) / width / 10.0,
-    };
-    let within = |k: f64, j: f64| match ordinary {
-        Some((range, base)) => (10.0 * (j - k).abs() - k) * range <= base,
-        None => start(j) >= 0.9 * start(k) && reaches(k, j),
-    };
+    // A refinement has a stored width. Compare in units of that
+    // width before adding the bin index. At k = 1136 the window
+    // reaches 142 bins only if the origin is at least 284 widths.
+    // Adding 1136 first can round a smaller ratio up (fb1 ref13j).
+    let (range, base) = ordinary.unwrap_or_else(|| (1.0, minimum / width));
+    let within = |k: f64, j: f64| (10.0 * (j - k).abs() - k) * range <= base;
     let held = |k: f64| {
         filled
             .iter()
@@ -435,10 +437,10 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: 
     for bin in &filled {
         let target = start(bin.0);
         let mut k = ((target / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
-        while k > 0.0 && reaches(k - 1.0, bin.0) {
+        while k > 0.0 && within(k - 1.0, bin.0) {
             k -= 1.0;
         }
-        while k < bin.0 && !reaches(k, bin.0) {
+        while k < bin.0 && !within(k, bin.0) {
             k += 1.0;
         }
         entries.push(k);
@@ -1634,13 +1636,21 @@ fn anchored_positions(
     let mut grid = times.to_vec();
     let mut last = origin;
     let mut aligned = origin;
-    for reverse in [true, false] {
-        let mut anchor = origin;
-        let mut nearest = origin;
+    // At a shared first slot, count back from the reading closest
+    // to one step before the next observation. Keep the later one
+    // on a tie, as at the end of a run. At step 100 before day 909,
+    // 816 beats 818 and realigns at 707 (fb1 loss12h and loss12i).
+    let earlier = origin > 0 && origin < end && {
+        let next = times[origin + 1];
+        (next - times[origin - 1] - step).abs() < (next - times[origin] - step).abs()
+    };
+    for (reverse, start) in [(true, origin - usize::from(earlier)), (false, origin)] {
+        let mut anchor = start;
+        let mut nearest = start;
         let mut best = 0.0;
-        let count = if reverse { origin } else { times.len() - origin - 1 };
+        let count = if reverse { start } else { times.len() - start - 1 };
         for j in 1..=count {
-            let i = if reverse { origin - j } else { origin + j };
+            let i = if reverse { start - j } else { start + j };
             let distance = times[i] - times[anchor];
             let raw = distance / step;
             if !raw.is_finite() {

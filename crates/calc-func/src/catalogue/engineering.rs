@@ -9,7 +9,7 @@
 //! number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, out, out_text, text, text_value, values};
+use super::kit::{fail, given, num, out, out_text, out_with_subnormal, text, text_value, values};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -166,7 +166,9 @@ fn complex_number(
     kernel: fn(ParsedComplex) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let z = complex_of(site, 0, &a[0])?;
-    out(site, kernel(z).map(normalize_zero))
+    // IMREAL and IMABS preserve a computed subnormal real component
+    // and its magnitude respectively (na4, dc-0nrwp).
+    out_with_subnormal(site, kernel(z).map(normalize_zero))
 }
 
 /// COMPLEX's real and imaginary coefficients: a number, numeric text, a blank as 0; a logical is

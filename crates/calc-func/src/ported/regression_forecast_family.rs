@@ -118,25 +118,19 @@ fn bool_flag_from_eval_or_default(
     value: Option<CalcValue>,
     default: bool,
 ) -> Result<bool, WorksheetErrorCode> {
-    match value {
-        None => Ok(default),
-        Some(value) => match value.core_ref() {
-            CoreRef::Logical(flag) => Ok(flag),
-            CoreRef::Text(text) => {
-                crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value)
-            }
-            // Excel 16.0.20625 (dc-pzqok): a 1x1 array of text is coerced like the scalar.
-            CoreRef::Array(array) if array.shape().rows == 1 && array.shape().cols == 1 => {
-                match array.get(0, 0).expect("single-cell array").core_ref() {
-                    CoreRef::Text(text) => {
-                        crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value)
-                    }
-                    _ => Ok(numeric_scalar_from_eval(&value)? != 0.0),
-                }
-            }
-            _ => Ok(numeric_scalar_from_eval(&value)? != 0.0),
-        },
+    let Some(value) = value else { return Ok(default) };
+    // Excel 16.0.20625 (dc-pzqok): a 1x1 array of text is coerced like the scalar.
+    let flag = match value.core_ref() {
+        CoreRef::Array(array) if array.shape().rows == 1 && array.shape().cols == 1 => {
+            array.get(0, 0).expect("single-cell array")
+        }
+        _ => &value,
+    };
+    if let CoreRef::Text(text) = flag.core_ref() {
+        return crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value);
     }
+    // Both const and stats follow NUM.SUBNORMAL.LOGICAL (na4 LOGEST, dc-0nrwp).
+    numeric_scalar_from_eval(&value).map(crate::coerce::number_is_true)
 }
 
 fn linest_flag_from_eval_or_default(
