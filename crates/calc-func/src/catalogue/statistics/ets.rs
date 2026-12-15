@@ -2930,6 +2930,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let mut long_core = None;
+    let mut left_edge_peak = None;
     let mut first_is_harmonic = false;
     let mut valley_confirms_short = false;
     let mut doubled_scores = None;
@@ -3080,9 +3081,14 @@ fn detect_period(y: &[f64]) -> usize {
                         continue;
                     }
                     if cand > MAX_SHORT_PERIOD {
-                        // The last sample closes the descending side of
-                        // the hill. It cannot itself establish a crest.
+                        // Neither endpoint establishes both sides of a
+                        // crest. A peak at the start can still be confirmed
+                        // by a later bin in its doubled window.
                         if cand == right || !supports_long_peak(k) {
+                            continue;
+                        }
+                        if cand == left {
+                            left_edge_peak = Some(cand);
                             continue;
                         }
                         if cand <= b {
@@ -3152,7 +3158,12 @@ fn detect_period(y: &[f64]) -> usize {
                         && (period..=upper_period).contains(&(2 * p_top))
                         && (left + 1..right).contains(&period)
                         && (is_peak(period) || (supports_upper && is_peak(upper_period)));
-                    ((period >= b && is_peak(period)) || harmonic).then_some(period)
+                    // At n=26 the first hill starts at lag six. The next
+                    // bin confirms six when lag 12 beats both 17 and 22,
+                    // even though six is inside its core (dc-fl2j2).
+                    let supported = period >= b
+                        || (doubled_start == doubled_left && left_edge_peak == Some(period));
+                    ((supported && is_peak(period)) || harmonic).then_some(period)
                 };
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
                 let found = confirmed_period(peak).or_else(|| {
@@ -3201,11 +3212,12 @@ fn detect_period(y: &[f64]) -> usize {
     if adjacent_pair {
         candidates.push(dominant_period);
     }
-    // With two confirmed long peaks, compare correlation first.
-    // The same competition applies to an isolated peak and its half
-    // period when the full cycle has higher autocorrelation (dc-fl2j2).
+    // Two independent long peaks compete even with a spectral outlier.
+    // Once three full cycles confirm eleven, the six-lag outlier can
+    // be its second harmonic. Keep that pair for the band check below.
+    let check_eleven = outlier_period == 6 && n >= 3 * 11 && eleven_bin_confirms_eleven;
     if let &[first, second] = candidates.as_slice()
-        && outlier_period == 0
+        && !(check_eleven && first.min(second) == 6)
     {
         let both_long = first.min(second) > MAX_SHORT_PERIOD;
         if both_long && first_is_harmonic {
@@ -3214,7 +3226,7 @@ fn detect_period(y: &[f64]) -> usize {
         let half_cycle = long_core.is_some_and(|(period, bin)| {
             period == 2 * first.min(second) && isolated(bin) && u[period] > u[period / 2]
         });
-        if both_long || half_cycle || adjacent_pair {
+        if both_long || (outlier_period == 0 && (half_cycle || adjacent_pair)) {
             // Compare distances to the represented frequencies. At
             // exactly 2.5 cycles Excel selects bin 3 for 10 in 25,
             // but bin 2 for 16 in 40 and 18 in 45.
@@ -3275,9 +3287,7 @@ fn detect_period(y: &[f64]) -> usize {
         // edge reaches at most six. Otherwise the centered bin needs four
         // cycles. The adjacent lower bin needs six cycles and independent
         // confirmation of the full-cycle crest.
-        if best_p == 6 && outlier_period == 6 && n >= 3 * 11
-            && eleven_bin_confirms_eleven
-        {
+        if best_p == 6 && check_eleven {
             let harmonic_bin = second_harmonic_bin(11);
             let spectral_period = n as f64 / top as f64;
             // The upper period edge of bin k is n / (k - 0.5).
