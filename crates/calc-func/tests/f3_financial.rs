@@ -3838,6 +3838,22 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-27lhn. For one period the
+/// stored growth minus one is 1 or -1/4. Dividing by the guess gives
+/// a number just above 1 + 2^-53. It rounds to that midpoint at x87
+/// precision and stores as one, so the payment cancels the principal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_round_the_one_period_annuity_to_one() {
+    for (guess, payment) in [(1.0_f64.next_down(), -2.0), ((-0.25_f64).next_up(), -0.75)] {
+        exact(call("FV", vec![n(guess), n(1.0), n(payment), n(1.0), n(0.0)]), 0.0);
+        exact(
+            call("RATE", vec![n(1.0), n(payment), n(1.0), n(0.0), n(0.0), n(guess)]),
+            guess,
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-i7w4z. Multiplying the annuity
 /// by the timing factor in x87 precision lets the two balances cancel.
 /// Direct binary64 products leave FV at 1/32 and 1/2, respectively,
@@ -4615,6 +4631,20 @@ fn mirr_degree_two_stores_the_x87_square_root() {
             call("MIRR", vec![col(&flows), n(0.0), n(0.0)]),
             f64::from_bits(expected),
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-27lhn. A receipt one ulp
+/// above the outlay d gives a ratio of 1 + 2^-52 / d. At the first
+/// d above 4096/2049 this rounds to 1 + 2^-53 in x87 precision,
+/// then to one in binary64. The previous d gives a nonzero return.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_stores_the_one_period_ratio_before_subtracting_one() {
+    let d = f64::from_bits(0x3fff_fc00_7ff0_0200);
+    for (outlay, expected) in [(d.next_down(), f64::EPSILON), (d, 0.0)] {
+        let flows = vec![-outlay, outlay.next_up()];
+        exact(call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]), expected);
     }
 }
 

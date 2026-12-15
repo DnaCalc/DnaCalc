@@ -12021,6 +12021,43 @@ fn beta_inverse_keeps_the_earlier_root_when_the_gamma_tail_flushes() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-27lhn. The expansion adds
+/// corrections in pairs. Adding the stored pair to the running sum
+/// rounds to a midpoint in x87 precision at orders 4 and 5 in the
+/// first case and 6 and 7 in the second. A direct binary64 addition
+/// changes both the probability at the seed and the final quantile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_adds_the_later_pairs_at_x87_precision() {
+    let f = f64::from_bits;
+    for (a, shape, seed, cdf, p, root) in [
+        (
+            0x40ee_c04c_2528_8d41,
+            0x4180_2d69_c136_c3cf,
+            0x3f5e_0809_03a4_6cec,
+            0x3f6b_c290_e817_6623,
+            0x3f6b_c290_685f_e811,
+            0x3f5e_0809_0375_8461,
+        ),
+        (
+            0x40cd_f4a3_ab00_388f,
+            0x4160_bde0_f754_fe72,
+            0x3f5b_fc82_c0d1_c00e,
+            0x3f74_053a_8ebb_2a0a,
+            0x3f74_053c_3605_364d,
+            0x3f5b_fc82_c27a_3dda,
+        ),
+    ] {
+        let mut args = vec![n(f(seed)), n(f(a)), n(f(shape))];
+        exact(call("BETADIST", args.clone()), f(cdf));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f(cdf));
+        for name in ["BETAINV", "BETA.INV"] {
+            exact(call(name, vec![n(f(p)), n(f(a)), n(f(shape))]), f(root));
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-vloot. Near a midpoint of the
 /// partial sum, the second and third orders reveal stores in the moment,
 /// the geometric sum's quotient and the coefficient recurrence.
