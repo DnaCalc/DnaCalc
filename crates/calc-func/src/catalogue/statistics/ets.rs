@@ -916,6 +916,76 @@ fn distant_grid(times: &[f64], positions: &[usize], step: f64, mark: Option<f64>
     GridTimes { times: occupied, last, aligned: last }
 }
 
+/// Equal times normally aggregate. When the walk separates them, their
+/// order is visible in STAT 7. Excel 16.0.20625, fb1 perm18, multi19 and
+/// round19: leave ordered input alone. On permutations, the first maximum
+/// moves to the back on short ranges. Longer ranges partition around the
+/// median of the two ends and the middle, with equals on the left.
+fn order_readings(mut pairs: &mut [(f64, f64)]) {
+    while pairs.len() > 8 {
+        let middle = pairs.len() / 2;
+        let last = pairs.len() - 1;
+        for (i, j) in [(0, middle), (0, last), (middle, last)] {
+            if pairs[i].0 > pairs[j].0 {
+                pairs.swap(i, j);
+            }
+        }
+        let pivot = pairs[middle].0;
+        let (mut left, mut right) = (1, last - 1);
+        loop {
+            while left <= last && pairs[left].0 <= pivot {
+                left += 1;
+            }
+            while pairs[right].0 > pivot {
+                right -= 1;
+            }
+            if left >= right {
+                break;
+            }
+            pairs.swap(left, right);
+            left += 1;
+            right -= 1;
+        }
+        let (lower, upper) = pairs.split_at_mut(left);
+        let mut end = right + 1;
+        while end > 0 && lower[end - 1].0 == pivot {
+            end -= 1;
+        }
+        let lower = &mut lower[..end];
+        // Recurse on the smaller side to bound the stack.
+        if lower.len() < upper.len() {
+            order_readings(lower);
+            pairs = upper;
+        } else {
+            order_readings(upper);
+            pairs = lower;
+        }
+    }
+    for end in (1..pairs.len()).rev() {
+        let mut largest = 0;
+        for i in 1..=end {
+            if pairs[i].0 > pairs[largest].0 {
+                largest = i;
+            }
+        }
+        pairs.swap(largest, end);
+    }
+}
+
+/// A negative infinite difference does not trigger a reorder like a
+/// finite decrease. Look for an otherwise ordered run up to the maximum
+/// followed by a run from the minimum (fb1 transpose19 and drop19).
+fn descending_span(times: &[f64]) -> Option<usize> {
+    let split = times.windows(2).position(|p| p[1] < p[0])? + 1;
+    let (before, after) = times.split_at(split);
+    let high = before[split - 1];
+    (after[0] - high == f64::NEG_INFINITY
+        && after[0] <= before[0]
+        && after[after.len() - 1] <= high
+        && after.windows(2).all(|p| p[0] <= p[1]))
+    .then_some(split)
+}
+
 fn prepare(
     site: &Site<'_>,
     y: Vec<f64>,
@@ -930,8 +1000,16 @@ fn prepare(
         return fail(WorksheetErrorCode::Div0);
     }
     let ordered = t.windows(2).all(|p| p[0] <= p[1]);
-    let mut pairs: Vec<_> = t.into_iter().zip(y).collect();
-    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let turn = if ordered { None } else { descending_span(&t) };
+    let tail = turn.filter(|&i| t[i] == t[t.len() - 1]).map_or(0, |i| t.len() - i);
+    let mut pairs: Vec<_> = t.iter().copied().zip(y).collect();
+    if tail > 0 {
+        // Put the minimum first for interval selection, preserving the
+        // order of its copies for the placement walk below.
+        pairs.rotate_right(tail);
+    } else if !ordered {
+        order_readings(&mut pairs);
+    }
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
     times.dedup_by(|a, b| *a == *b);
     if times.len() < 2 {
@@ -947,6 +1025,25 @@ fn prepare(
     }
     let span = times[times.len() - 1] - times[0];
     let (step, slotting) = timeline_step(site, &intervals, span)?;
+    if let Some(split) = turn
+        && t[0] > times[0]
+        && t[0] < t[split - 1]
+        && slotting == Slotting::Consecutive
+    {
+        // With no new anchor after the drop, measure the run up to
+        // the maximum. If its last gap consumes the span there is no
+        // duration left to fit (fb1 rotate19 and fall19).
+        let (before, after) = t.split_at(split);
+        if anchor_run(after, step).is_none() {
+            if anchor_run(before, step).is_none() {
+                return fail(WorksheetErrorCode::Num);
+            }
+            if before[split - 1] - before[0] == before[split - 1] - before[split - 2] {
+                return fail(WorksheetErrorCode::Div0);
+            }
+        }
+    }
+    drop(t);
     // Exact duplicates still need a grid anchor for aggregation when the histogram
     // overflows. With no anchor the grid is invalid. With one, a final gap equal
     // to the span leaves zero length before that gap (as in timeline_step).
@@ -1067,7 +1164,35 @@ fn prepare(
         }
         positions.push(position);
     }
-    let mark = if distant_ends {
+    let mut extra_leading = 0;
+    let mut trailing = 0;
+    let copies = if regular_run && first_huge { pairs.partition_point(|p| p.0 == times[0]) } else { 0 };
+    if copies > 1 || (copies == 1 && tail > 0) {
+        // Walk backwards from the first interior time. If the mark is
+        // still an oversized gap above the first time, the next copy
+        // needs one more slot. An infinite projection leaves no anchor
+        // for any subsequent copy (fb1 round19, multi19 and perm18).
+        let steps = ((intervals[0] / step) + 0.5).floor();
+        let first = times[1] - steps * step;
+        if tail > 0 && (copies == tail || first == times[0]) {
+            // The final time is the projected start, or the final gap
+            // consumes the entire span. Either leaves zero duration.
+            return fail(WorksheetErrorCode::Div0);
+        }
+        if !first.is_finite() {
+            trailing = tail;
+            extra_leading = copies - trailing - 1;
+        } else if copies > 1 && oversized_gap(((first - times[0]) / step).round()) {
+            extra_leading = 1;
+        }
+    }
+    let mark = if trailing > 0 {
+        // The infinite return across the last gap leaves both endpoints
+        // with the last interior reading. Further copies advance again.
+        let end = positions.len() - 1;
+        positions[end] = positions[end - 1];
+        None
+    } else if distant_ends {
         place_distant_ends(&times, step, &mut positions, regular_run)?
     } else {
         None
@@ -1128,10 +1253,11 @@ fn prepare(
         Some(grid) => times[grid.last],
         None => times[positions.partition_point(|&position| position < last_position)],
     };
-    // Aggregate duplicates and readings in one slot in sorted time order.
+    // Check missing periods on the distinct timeline, before separating
+    // repeated observations. They cannot fill a gap elsewhere (fb1 multi19).
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
-    let pairs: Vec<_> = pairs
+    let mut pairs: Vec<_> = pairs
         .into_iter()
         .map(|(time, value)| {
             if time != current.0 {
@@ -1140,6 +1266,20 @@ fn prepare(
             (current.1, value)
         })
         .collect();
+    if trailing > 0 {
+        pairs.rotate_left(trailing);
+        let start = pairs.len() - trailing;
+        for (i, pair) in pairs[start..].iter_mut().enumerate() {
+            pair.0 = last_position + i;
+        }
+    }
+    if extra_leading > 0 {
+        // The last copy is nearest to the interior in the backwards walk.
+        let first_split = copies - trailing - extra_leading;
+        for (i, pair) in pairs[first_split..].iter_mut().enumerate() {
+            pair.0 += (i + 1).min(extra_leading);
+        }
+    }
     let mut positions = Vec::with_capacity(observed);
     let mut values = Vec::new();
     let mut preparation_exact = true;
@@ -1161,8 +1301,11 @@ fn prepare(
             };
             preparation_exact &= exact;
         }
+        // The walk accumulates each group from the last reading back
+        // to the first. Cancellation distinguishes the order for both
+        // sums and means (fb1 sum19 and mean19).
         let value = match aggregation as u8 {
-            1 => group.iter().sum::<f64>() / group.len() as f64,
+            1 => group.iter().rev().sum::<f64>() / group.len() as f64,
             2 | 3 => group.len() as f64,
             4 => group.iter().copied().fold(f64::NEG_INFINITY, f64::max),
             5 => {
@@ -1178,7 +1321,7 @@ fn prepare(
                 }
             }
             6 => group.iter().copied().fold(f64::INFINITY, f64::min),
-            7 => group.iter().sum(),
+            7 => group.iter().rev().sum(),
             _ => unreachable!(),
         };
         positions.push(time);
@@ -1197,11 +1340,13 @@ fn prepare(
             // The extra calendar slot and a calendar selected by a
             // histogram bin interpolate by period, even when the dates
             // are uneven (fb1 edge14l and quartertail18).
+            // Separated copies are consecutive, so every gap here
+            // follows the extra leading slots.
             let endpoints = grid
                 .as_ref()
                 .filter(|_| i != 0 || !extra_first)
                 .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
-                .map(|g| (g.times[i], g.times[i + 1]));
+                .map(|g| (g.times[i - extra_leading], g.times[i + 1 - extra_leading]));
             let mut time = endpoints.map_or(0.0, |(_, next)| next);
             // Count back one step at a time. Storing each subtraction matters
             // when two or more slots need filling (Excel 16.0.20625).
