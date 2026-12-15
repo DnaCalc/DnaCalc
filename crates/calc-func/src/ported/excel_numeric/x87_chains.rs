@@ -1137,10 +1137,14 @@ mod tests {
         }
         assert_eq!(rows, 13);
 
-        // Excel 16.0.20625.20142 on Ryzen 7 4800H, via Touchstone.
+        // Excel on Ryzen 7 4800H, via Touchstone.
         for (input, expected) in [
+            // 16.0.20625.20142
             (0x3fe4_fa6a_0f59_3480, 0xbfdb_0631_7fdc_c8b1),
             (0x3ff5_e981_31bc_5653, 0x3fd4_1ff9_5283_dedb),
+            // 16.0.20625.20206, opposite sides of a binary64 midpoint (dc-gj1cr.5).
+            (0x3fe6_a109_1fcc_4d0b, 0xbfd6_2d15_2572_f8fd),
+            (0x3ff6_8966_dcab_72ac, 0x3fd5_ec76_59f2_af81),
         ] {
             assert_eq!(
                 log_with::<SoftAmd>(f64::from_bits(input), &ext_ln2()).to_bits(),
