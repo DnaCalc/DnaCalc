@@ -411,11 +411,23 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         // this residual by the density. Their stored product can flush to zero even
         // when successive corrections have the same sign. This also tightens the
         // step limit on a flat CDF (dc-n4jwx, Excel 16.0.20625.20206).
-        if last_correction != 0.0 && flush_subnormal(excel_x87_mul(df, last_correction)) <= 0.0 {
-            step_limit = last_adjustment.abs().max(1e-300);
-            // AS 109 tests both the full correction and the bound on the next step.
-            if excel_x87_mul(step_limit, step_limit) <= tolerance_squared {
-                return Ok(Some(best_x));
+        if last_correction != 0.0 {
+            let sign = flush_subnormal(excel_x87_mul(df, last_correction));
+            // dc-6uic0, Touchstone Excel 16.0.20625.20206. Overflow of the
+            // product of successive full corrections also tightens the bound.
+            // The ordinary squared-density path tests one third of the last
+            // adjustment. When the square underflows, the log path tests the
+            // adjustment itself. The same trial budget applies to both paths.
+            let overflow = sign > 0.0 && excel_x87_mul(correction, last_correction).is_infinite();
+            if sign <= 0.0 || overflow {
+                step_limit = last_adjustment.abs().max(1e-300);
+                if overflow && excel_x87_mul(density, density).is_normal() {
+                    step_limit = excel_x87_div(step_limit, 3.0);
+                }
+                // AS 109 tests both the full correction and the bound on the next step.
+                if excel_x87_mul(step_limit, step_limit) <= tolerance_squared {
+                    return Ok(Some(best_x));
+                }
             }
         }
         last_correction = correction;

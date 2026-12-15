@@ -12021,6 +12021,56 @@ fn beta_inverse_keeps_the_earlier_root_when_the_gamma_tail_flushes() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-6uic0. Each pair differs
+/// by one ulp of probability. A tighter bound sends the next step
+/// through another division by three and exhausts the trial budget.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_bounds_overflowing_corrections() {
+    let f = f64::from_bits;
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p, a, shape| call(name, vec![n(f(p)), n(f(a)), n(f(shape))]);
+        // The first two full corrections have a finite product on the
+        // lower probability and overflow on its successor.
+        let (p, a, shape) = (
+            0x3702_b44d_5718_0f17,
+            0x408b_551c_ec72_aa12,
+            0x4002_279d_6141_a7f9,
+        );
+        exact(inverse(p, a, shape), f(0x3fec_640a_a302_90fb));
+        error(inverse(p + 1, a, shape), Num);
+
+        // The next density squared crosses below the normal range.
+        // Both products overflow, but only the first bound is thirded.
+        let (p, a, shape) = (
+            0x3158_8306_da58_bf04,
+            0x4094_5750_215f_ef43,
+            0x4010_c422_f14e_8294,
+        );
+        error(inverse(p, a, shape), Num);
+        exact(inverse(p + 1, a, shape), f(0x3feb_f3d9_31cc_540c));
+
+        // Straddle the actual step limit on the two density paths.
+        for (p, a, shape, root) in [
+            (
+                0x3265_76fa_04f0_5958,
+                0x4096_8b97_fe81_9e1c,
+                0x400f_d8f7_dcdd_2fad,
+                0x3fec_92eb_4766_03a7,
+            ),
+            (
+                0x3b33_90b6_4b0d_e5cb,
+                0x4075_7de9_1959_1c41,
+                0x3ff2_4e6d_dc1e_c0e1,
+                0x3feb_6ba2_8b6f_5312,
+            ),
+        ] {
+            exact(inverse(p, a, shape), f(root));
+            error(inverse(p + 1, a, shape), Num);
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-27lhn. The expansion adds
 /// corrections in pairs. Adding the stored pair to the running sum
 /// rounds to a midpoint in x87 precision at orders 4 and 5 in the
