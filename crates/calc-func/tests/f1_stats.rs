@@ -1790,6 +1790,55 @@ fn beta_inverse_uses_the_stored_product_at_seven_tenths() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-g4ant. Immediately below 40
+/// the shift starts with a subnormal product at alpha = 1032. At 40
+/// the continued fraction retains the tail. The full densities agree
+/// across the switch, including at 1031 where both tails survive.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_shift_loses_a_tail_retained_by_the_fraction_at_forty() {
+    for (alpha, density, shifted, fraction) in [
+        (
+            1031.0,
+            0x0c98_d3a3_e686_6431,
+            0x0be9_a024_7eb9_c107,
+            0x0be9_a024_7eb9_bf9d,
+        ),
+        (1032.0, 0x0c89_ca38_c8fb_59cd, 0, 0x0bda_97cb_f1c1_94de),
+    ] {
+        for (beta, tail) in [(40.0_f64.next_down(), shifted), (40.0, fraction)] {
+            let dist = |cdf| call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(cdf)]);
+            exact(dist(false), f64::from_bits(density));
+            exact(dist(true), f64::from_bits(tail));
+            exact(
+                call("BETADIST", vec![n(0.5), n(alpha), n(beta)]),
+                f64::from_bits(tail),
+            );
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-g4ant. Both searches reach
+/// the same x on step 500. The shift gives a relative residual of
+/// 4216 * 2^-52, within the solver's 1e-12 limit. The continued
+/// fraction gives 4558 * 2^-52, just outside it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_at_the_step_limit_depends_on_the_shift_at_forty() {
+    let p = f64::from_bits(0x0eb0_0000_0000_0000); // 2^-788
+    let alpha = 1027.1640625;
+    let x = f64::from_bits(0x3fe0_76b8_ee7b_869a);
+    let below = 40.0_f64.next_down();
+    let cdf = |beta| call("BETADIST", vec![n(x), n(alpha), n(beta)]);
+    exact(cdf(below), f64::from_bits(0x0eb0_0000_0000_1078));
+    exact(cdf(40.0), f64::from_bits(0x0eb0_0000_0000_11ce));
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |beta| call(name, vec![n(p), n(alpha), n(beta)]);
+        exact(inverse(below), x);
+        error(inverse(40.0), Num);
+    }
+}
+
 /// Excel 20527 flushes the beta recurrence's subnormal density product.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

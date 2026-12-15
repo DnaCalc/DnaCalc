@@ -4251,6 +4251,48 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-g4ant. For period -1, FV and
+/// RATE multiply by the stored reciprocal of q. With reinvestment base
+/// -q the two receipts cancel down to a subnormal sum. Compounding it
+/// gives -principal, which MIRR divides by -q. The two rounding orders
+/// land on opposite sides of the smallest normal in both directions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_divides_the_compounded_sum_while_fv_and_rate_use_the_reciprocal() {
+    let unit = f64::MIN_POSITIVE;
+    for (base, receipt, expected_fv, expected_rate, expected_mirr) in [
+        (
+            0x3fff_fdcb_6bf9_8046,
+            0x0014_008d_339a_4d01,
+            -unit,
+            Some(0x3ff0_01e3_ff6e_3cb0),
+            -1.0,
+        ),
+        (0x3fff_fe2f_fc7d_e030, 0x0014_0074_0abc_6cb7, 0.0, None, 0.0),
+    ] {
+        let q = f64::from_bits(base);
+        let principal = (q * unit).next_down();
+        let guess = q - 1.0;
+        exact(
+            call("FV", vec![n(guess), n(-1.0), n(0.0), n(principal), n(0.0)]),
+            expected_fv,
+        );
+        let rate = call(
+            "RATE",
+            vec![n(-1.0), n(0.0), n(principal), n(-unit), n(0.0), n(guess)],
+        );
+        match expected_rate {
+            Some(word) => exact(rate, f64::from_bits(word)),
+            None => error(rate, Num),
+        }
+        let flows = arr(vec![vec![f64::from_bits(receipt), q * unit, -unit]]);
+        exact(
+            call("MIRR", vec![flows, n(0.0), n(-1.0 - q)]),
+            expected_mirr,
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-gashj. The principal times
 /// the growth factor rounds to the midpoint below the smallest normal
 /// in x87 precision and then to the smallest normal on storage. A
@@ -6229,6 +6271,20 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-g4ant. A June 30 maturity
+/// in 9999 puts the adjusted semiannual coupon at serial zero. The
+/// sign check precedes truncation, even for the least subnormal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_checks_the_settlement_sign_before_the_coupon_at_zero() {
+    let days = |s| dated("COUPDAYS", vec![n(s), n(2_958_281.0), n(2.0), n(1.0)]);
+    let tiny = f64::from_bits(1);
+    error(days(-tiny), Num);
+    exact(days(tiny), 184.0);
+    exact(days(1.0_f64.next_down()), 184.0);
+    exact(days(1.0), 181.0);
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-gashj. At September 30
