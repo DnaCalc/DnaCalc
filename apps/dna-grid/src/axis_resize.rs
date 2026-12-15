@@ -178,17 +178,11 @@ pub(crate) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
     let SourceRef::Cells { sheet, areas } = selection.target else {
         return Err("Select worksheet cells first.".into());
     };
-    let calc_skin::grid::Area(first, last) =
-        super::autofit::divider_area(sheet, &areas, rows, index);
-    let band = if rows {
-        (first.2, last.2)
-    } else {
-        (first.3, last.3)
-    };
+    let bands = divider_bands(&areas, rows, index);
     let change = ModelChange::SetAxisSize {
         sheet,
         rows,
-        bands: vec![band],
+        bands,
         size,
     };
     session.submit(Batch {
@@ -201,6 +195,24 @@ pub(crate) fn commit(session: Session, invocation: &Invocation) -> Result<(), St
         changes: vec![Change::Model(change)],
     });
     Ok(())
+}
+
+/// A divider changes the whole selection only when it belongs to a selected heading
+/// and every selected area consists of whole rows (or whole columns).
+pub(super) fn divider_bands(areas: &[calc_skin::grid::Area], rows: bool, index: u32) -> Vec<(u32, u32)> {
+    selected_bands(areas, rows)
+        .filter(|bands| bands.iter().any(|&(first, last)| (first..=last).contains(&index)))
+        .unwrap_or_else(|| vec![(index, index)])
+}
+
+pub(super) fn selected_bands(areas: &[calc_skin::grid::Area], rows: bool) -> Option<Vec<(u32, u32)>> {
+    (!areas.is_empty() && areas.iter().all(|area| {
+        if rows {
+            area.0.3 == 1 && area.1.3 == super::LAST_COLUMN
+        } else {
+            area.0.2 == 1 && area.1.2 == super::LAST_ROW
+        }
+    })).then(|| dna_kit::dialogs::axis_size::area_bands(areas, rows))
 }
 
 pub(crate) fn tooltip(session: Session) -> impl IntoView {
@@ -221,5 +233,25 @@ pub(crate) fn tooltip(session: Session) -> impl IntoView {
                 </span>
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Area, Key, heading_area};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn divider_resizes_only_selected_whole_bands_or_only_itself() {
+        let at = Key(0, 1, 2, 2);
+        for rows in [true, false] {
+            let band = |first, last| heading_area(at, rows, first, last);
+            let areas = [band(8, 8), band(2, 3), band(4, 5)];
+            assert_eq!(divider_bands(&areas, rows, 3), [(2, 5), (8, 8)]);
+            assert_eq!(divider_bands(&areas, rows, 7), [(7, 7)]);
+            assert_eq!(divider_bands(&areas, !rows, 3), [(3, 3)]);
+            assert_eq!(divider_bands(&[band(2, 3), Area(at, at)], rows, 2), [(2, 2)]);
+        }
     }
 }

@@ -15496,7 +15496,19 @@ fn dc_971p_64__sort_around_more_hidden_labels_than_an_octal_mask_can_encode() {
     check_interleaved_hidden_labels(25002);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_hidden_labels_with_long_visible_margins() {
+    // The complete selection needs over 8,192 characters even at six flags
+    // per character. Only a short interior band carries hidden text.
+    check_interleaved_hidden_labels_in(2_402, 6_602, 50_002);
+}
+
 fn check_interleaved_hidden_labels(last: u32) {
+    check_interleaved_hidden_labels_in(0, last, last);
+}
+
+fn check_interleaved_hidden_labels_in(offset: u32, last: u32, end: u32) {
     use calc_host::{Axis, AxisFormat, AxisFormatEdit, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
@@ -15504,9 +15516,11 @@ fn check_interleaved_hidden_labels(last: u32) {
     // fit in a formula. Include a gap in the pattern and a non-A1 origin.
     let mut edits = Vec::new();
     let hidden = AxisFormat::default().with_hidden(true);
-    for row in (4..=last).step_by(2).filter(|&n| n != 258) {
+    let anchor = 4 + offset;
+    let gap = 258 + offset;
+    for row in (anchor..=last).step_by(2).filter(|&n| n != gap) {
         edits.push(CellEdit::AxisFormat(AxisFormatEdit::new(sheet, Axis::Rows, row, hidden).unwrap()));
-        if row != 4 {
+        if row != anchor {
             edits.push(CellEdit::Set {
                 at: at(sheet, &format!("B{row}")),
                 input: calc_host::interpret_entry("Other").unwrap().unwrap(),
@@ -15514,26 +15528,34 @@ fn check_interleaved_hidden_labels(last: u32) {
         }
     }
     assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
-    for (addr, text) in [("B3", "West"), ("B5", "North"), ("B258", "East"), ("B4", r#"={"é゠",42}"#)] {
+    let gap_cell = format!("B{gap}");
+    let spill = format!("B{anchor}");
+    for (addr, text) in [("B3", "West"), ("B5", "North"), (&gap_cell, "East"), (&spill, r#"={"é゠",42}"#)] {
         assert!(enter(&mut book, at(sheet, addr), text).accepted());
     }
     let check = |host: &calc_host::HostState, sorted| {
         let sheet = host.sheets()[0].id();
         let labels = if sorted { ["East", "North", "West"] } else { ["West", "North", "East"] };
-        for (addr, text) in ["B3", "B5", if sorted { "B7" } else { "B258" }].into_iter().zip(labels) {
+        let (destinations, empty) = if offset == 0 {
+            (["B3", "B5", "B7"], "B7")
+        } else {
+            (["B3", "B4", "B5"], "B4")
+        };
+        let positions = if sorted { destinations } else { ["B3", "B5", &gap_cell] };
+        for (addr, text) in positions.into_iter().zip(labels) {
             assert_eq!(host.model().cell(at(sheet, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
         }
-        assert!(host.model().cell(at(sheet, if sorted { "B258" } else { "B7" })).is_none());
-        assert_eq!(calculated(host, at(sheet, "B4")).unwrap().as_text().unwrap().to_string_lossy(), "é゠");
-        assert_eq!(calculated(host, at(sheet, "C4")), Some(CalcValue::number(42.)));
+        assert!(host.model().cell(at(sheet, if sorted { &gap_cell } else { empty })).is_none());
+        assert_eq!(calculated(host, at(sheet, &spill)).unwrap().as_text().unwrap().to_string_lossy(), "é゠");
+        assert_eq!(calculated(host, at(sheet, &format!("C{anchor}"))), Some(CalcValue::number(42.)));
         let geometry = host.sheet_geometry(sheet).unwrap();
-        for row in [4, 256, 258, 260, last] {
-            assert_eq!(geometry.rows.get(&row).is_some_and(|r| r.hidden), row != 258);
+        for row in [anchor, gap - 2, gap, gap + 2, last] {
+            assert_eq!(geometry.rows.get(&row).is_some_and(|r| r.hidden), row != gap);
         }
     };
     check(book.host(), false);
     let sorted = book.dispatch(SkinIntent::Command(W::SortRows {
-        area: GridArea::new(at(sheet, "B3"), at(sheet, &format!("C{last}"))).unwrap(),
+        area: GridArea::new(at(sheet, "B3"), at(sheet, &format!("C{end}"))).unwrap(),
         keys: vec![SortKey { column: 2, descending: false }],
         header: false, revision: book.host().revision().get(),
     }));

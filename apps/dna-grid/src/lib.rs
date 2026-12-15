@@ -915,14 +915,6 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let SourceRef::Cells { areas, .. } = &mut selection.target else {
                 return Err("Select worksheet cells first.".into());
             };
-            let [selected] = areas.as_mut_slice() else {
-                refuse_selection(session, if rows {
-                    "Selecting entire rows from disjoint areas"
-                } else {
-                    "Selecting entire columns from disjoint areas"
-                });
-                return Ok(());
-            };
             let geometry = match session.worksheet_geometry() {
                 Live::Ready(answer) => answer.body,
                 Live::Refused(reason) => {
@@ -931,17 +923,31 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 }
                 _ => return Err("The worksheet is still loading.".into()),
             };
-            if rows {
-                let (first, last) = row_selection_columns(*selected, &geometry);
-                selected.0.3 = first;
-                selected.1.3 = last;
-            } else {
-                let (first, last) = column_selection_rows(*selected, &geometry);
-                selected.0.2 = first;
-                selected.1.2 = last;
-                if let Some(active) = selection.active.as_mut() {
-                    active.2 = active.2.clamp(first, last);
+            if let [selected] = areas.as_mut_slice() {
+                if rows {
+                    let (first, last) = row_selection_columns(*selected, &geometry);
+                    selected.0.3 = first;
+                    selected.1.3 = last;
+                } else {
+                    let (first, last) = column_selection_rows(*selected, &geometry);
+                    selected.0.2 = first;
+                    selected.1.2 = last;
+                    if let Some(active) = selection.active.as_mut() {
+                        active.2 = active.2.clamp(first, last);
+                    }
                 }
+            } else {
+                let Some(&Area(at, _)) = areas.first() else {
+                    return Err("Select worksheet cells first.".into());
+                };
+                if areas.iter().any(|area| containing_table(*area, &geometry).is_some()) {
+                    refuse_selection(session, "Expanding multiple selections inside a table");
+                    return Ok(());
+                }
+                // Project first so areas that share rows or columns never count a cell twice.
+                *areas = dna_kit::dialogs::axis_size::area_bands(areas, rows).into_iter()
+                    .map(|(first, last)| heading_area(at, rows, first, last))
+                    .collect();
             }
             tab_run.set_value(None);
             session.local::<AddSelection>().0.set(None);

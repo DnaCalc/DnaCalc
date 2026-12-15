@@ -1,6 +1,6 @@
 //! Measures the displayed text of occupied cells, including cells outside the viewport.
 
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::Key;
 use calc_skin::{AutoFitContents, Batch, Change, ModelChange, Refusal, SourceRef, query};
 use dna_kit::{InputMode, Session};
 use leptos::{
@@ -71,17 +71,24 @@ pub(crate) fn fit(
         return Err("Select one worksheet range to fit.".into());
     };
     let sheet = *sheet;
-    let area = if args.is_null() {
-        let [area] = areas.as_slice() else {
-            return Err("Select one worksheet range to fit.".into());
-        };
-        *area
+    let bands = if args.is_null() {
+        super::axis_resize::selected_bands(areas, rows)
     } else {
         let last_band = if rows { super::LAST_ROW } else { super::LAST_COLUMN };
         let index = args.as_u64().and_then(|value| u32::try_from(value).ok())
             .filter(|index| (1..=last_band).contains(index))
             .ok_or("Choose a worksheet divider.")?;
-        divider_area(sheet, areas, rows, index)
+        Some(super::axis_resize::divider_bands(areas, rows, index))
+    };
+    // A single bounded read keeps all measurements at the same revision and under
+    // the same sample budget. Omit the gaps before creating any measurement probes.
+    let area = if let Some(bands) = &bands {
+        let at = Key(sheet.0, sheet.1, 1, 1);
+        super::heading_area(at, rows, bands[0].0, bands[bands.len() - 1].1)
+    } else if let [area] = areas.as_slice() {
+        *area
+    } else {
+        return Err("Select one range or entire rows or columns to fit.".into());
     };
     let view = session.view();
     session.ask_once(
@@ -94,11 +101,17 @@ pub(crate) fn fit(
             {
                 return;
             }
-            let answer = match result {
+            let mut answer = match result {
                 Ok(answer) if answer.stamp == stamp => answer,
                 Ok(_) => return,
                 Err(reason) => return session.refuse(reason),
             };
+            if let Some(bands) = bands.filter(|bands| bands.len() > 1) {
+                answer.body.samples.retain(|sample| {
+                    let i = bands.partition_point(|&(_, end)| end < sample.band);
+                    bands.get(i).is_some_and(|&(start, _)| start <= sample.band)
+                });
+            }
             if answer.body.samples.is_empty() {
                 return;
             }
@@ -129,26 +142,6 @@ pub(crate) fn fit(
         },
     );
     Ok(())
-}
-
-pub(crate) fn divider_area(sheet: calc_skin::grid::Sheet, areas: &[Area], rows: bool, index: u32) -> Area {
-    let (mut first, mut last) = (index, index);
-    if let [Area(start, end)] = areas {
-        let (start, end, whole) = if rows {
-            (start.2, end.2, start.3 == 1 && end.3 == super::LAST_COLUMN)
-        } else {
-            (start.3, end.3, start.2 == 1 && end.2 == super::LAST_ROW)
-        };
-        if whole && (start..=end).contains(&index) {
-            (first, last) = (start, end);
-        }
-    }
-    let at = |row, column| Key(sheet.0, sheet.1, row, column);
-    if rows {
-        Area(at(first, 1), at(last, super::LAST_COLUMN))
-    } else {
-        Area(at(1, first), at(super::LAST_ROW, last))
-    }
 }
 
 fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {

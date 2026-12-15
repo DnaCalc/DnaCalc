@@ -108,8 +108,12 @@ fn poll(session: Session, target: &Target, state: &mut State, rows: bool) -> Liv
 
 /// The selected rows or columns as inclusive bands in ascending order, joined where they meet.
 pub fn bands(target: &Target, rows: bool) -> Vec<(u32, u32)> {
-    let mut bands: Vec<(u32, u32)> = target
-        .areas
+    area_bands(&target.areas, rows)
+}
+
+/// Use the same projection for keyboard selection, divider drags and the size dialogs.
+pub fn area_bands(areas: &[calc_skin::grid::Area], rows: bool) -> Vec<(u32, u32)> {
+    let mut bands: Vec<(u32, u32)> = areas
         .iter()
         .map(|area| if rows { (area.0.2, area.1.2) } else { (area.0.3, area.1.3) })
         .collect();

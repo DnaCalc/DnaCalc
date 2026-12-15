@@ -431,24 +431,23 @@ pub fn paginate(
         let mut out = BTreeSet::new();
         // Several stored spans can describe one cut. The pivot flag records its origin.
         for (id, mut spans) in spans {
-            // ww3 / ww21: even a one-cell interior manual span makes a
-            // complete cut through its area, including with pt=1. A span
-            // clipped at an edge or crossing titles is a different case.
-            if let [(lo, hi)] = spans.as_slice()
-                && title.is_none() && *lo > cross_first && *hi < cross_last
-            {
-                out.insert(id);
-                continue;
-            }
+            // Combine touching or overlapping records before classifying the
+            // cut. Keep gaps distinct, even if all the pieces are interior.
             spans.sort_unstable();
-            let mut next = cross_first;
-            for (first, last) in spans {
-                if first > next {
+            let (lo, mut hi) = spans[0];
+            let mut continuous = true;
+            for &(first, last) in &spans[1..] {
+                if first > hi.saturating_add(1) {
+                    continuous = false;
                     break;
                 }
-                next = next.max(last.saturating_add(1));
+                hi = hi.max(last);
             }
-            if next <= cross_last {
+            // ww3 / ww21: even a one-cell interior manual span makes a
+            // complete cut through its area, including with pt=1.
+            let full = lo <= cross_first && hi >= cross_last;
+            let interior = continuous && title.is_none() && lo > cross_first && hi < cross_last;
+            if !full && !interior {
                 return Err(fail(
                     "A page break crossing only part of a print area needs Excel pagination measurements",
                 ));
@@ -827,6 +826,27 @@ mod tests {
                 assert!(plan.pages[0].manual_bottom && plan.pages[0].manual_right);
             }
         }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn contiguous_interior_break_records_describe_one_cut_on_each_axis() {
+        let mut s = setup();
+        let g = Geometry::default();
+        let areas = [area(1, 1, 40, 16)];
+        let span = |id, min, max, pivot| PageBreak { id, min, max, manual: true, pivot };
+        s.row_breaks = vec![span(19, 2, 10, false)];
+        s.column_breaks = vec![span(7, 3, 24, true)];
+        let expected = paginate(&s, &g, &areas, None, None).unwrap();
+        s.row_breaks = vec![span(19, 6, 10, false), span(19, 2, 5, true)];
+        s.column_breaks = vec![span(7, 8, 24, true), span(7, 3, 10, false)];
+        assert_eq!(paginate(&s, &g, &areas, None, None).unwrap().pages, expected.pages);
+        // Keep a gap distinct from a single continuous span.
+        s.row_breaks[0].min = 7;
+        assert!(paginate(&s, &g, &areas, None, None).unwrap_err().contains("part of a print area"));
+        s.row_breaks[0].min = 6;
+        s.column_breaks[0].min = 12;
+        assert!(paginate(&s, &g, &areas, None, None).unwrap_err().contains("part of a print area"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

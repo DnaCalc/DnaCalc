@@ -2872,21 +2872,30 @@ pub(crate) fn prepare_sort_rows_moving(
             // CODE(MID(...)) recovers the flags even for non-numeric text.
             // Keep each text literal within Excel's 255-character limit.
             let remaining = 8192 - length;
-            let digits = count.div_ceil(6) as usize;
-            if hidden_labels.is_empty() || digits > remaining {
-                return None;
-            }
-            let mut mask = vec![b'0'; digits];
-            for row in hidden_labels {
-                let index = (row - 1) as usize;
-                mask[index / 6] += 1 << (index % 6);
-            }
-            let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("ASCII flags"))
-                .collect::<Vec<_>>().join("\"&\"");
+            let (&start, &end) = (hidden_labels.first()?, hidden_labels.last()?);
             let rows = format!("{sequence}({count})");
-            let digit = format!("(CODE(MID(\"{mask}\",INT(({rows}-1)/6)+1,1))-48)");
-            let key = format!(",MOD(INT({digit}/2^MOD({rows}-1,6)),2)*{rows},1");
-            (key.len() <= remaining).then_some(key)
+            let packed = |origin: u32, last: u32, bounded: bool| {
+                let digits = (last - origin + 1).div_ceil(6) as usize;
+                if digits > remaining {
+                    return None;
+                }
+                let mut mask = vec![b'0'; digits];
+                for &row in &hidden_labels {
+                    let index = (row - origin) as usize;
+                    mask[index / 6] += 1 << (index % 6);
+                }
+                let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("ASCII flags"))
+                    .collect::<Vec<_>>().join("\"&\"");
+                let code = format!("CODE(MID(\"{mask}\",INT(({rows}-{origin})/6)+1,1))");
+                // Outside the encoded interval MID has an invalid start or
+                // returns empty text. Both mean no flags (ASCII '0').
+                let code = if bounded { format!("IFERROR({code},48)") } else { code };
+                let key = format!(",MOD(INT(({code}-48)/2^MOD({rows}-{origin},6)),2)*{rows},1");
+                (key.len() <= remaining).then_some(key)
+            };
+            // Keep the shorter expression for dense masks. Long leading and
+            // trailing runs of visible rows need no space in a sparse mask.
+            packed(1, count, false).or_else(|| packed(start, end, true))
         });
         if let Some(key) = key {
             formula.insert_str(first_key, &key);

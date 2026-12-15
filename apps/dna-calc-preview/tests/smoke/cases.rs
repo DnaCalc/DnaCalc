@@ -7464,6 +7464,72 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic Shift+Space joins shared rows and one divider drag resizes the selected rows only",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=F6]", true)),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::CtrlClick("[data-cell=E3]"),
+            Action::CtrlClick("[data-cell=F6]"),
+            Action::Wait(Check::Rendered("[data-cell=F6].dna-active", true)),
+            Action::KeyChord("\u{e008}", " "),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=F3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A6]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=B4]", "aria-selected", "false")),
+            Action::Wait(Check::Rendered("[data-cell=F6].dna-active", true)),
+            Action::Wait(Check::Js("the row selection made no edit", "__dnaProbe().stamp.model === 0")),
+            Action::ResizeHeader("[data-axis='row'][data-band='3']", true, 20, false),
+            Action::Wait(Check::Js("three selected rows grow together in one edit", r#"(() => {
+                const h = row => document.querySelector('[data-cell=A'+row+']').getBoundingClientRect().height;
+                return __dnaProbe().stamp.model === 1 && [2,3,6].every(r => h(r) === h(1)+20) && h(4) === h(1) && h(5) === h(1);
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Js("Undo restores all the heights", r#"(() => {
+                const h = row => document.querySelector('[data-cell=A'+row+']').getBoundingClientRect().height;
+                return __dnaProbe().stamp.model === 2 && [2,3,4,5,6].every(r => h(r) === h(1));
+            })()"#),
+        ],
+    },
+    Case {
+        name: "Classic Ctrl+Space and a divider double-click fit separate columns without changing the gap",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "Western regional totals"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "Western regional totals")),
+            Action::Click("[data-cell=C3]"),
+            Action::Into("formula-bar", "Leave this column alone"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "Leave this column alone")),
+            Action::Click("[data-cell=E4]"),
+            Action::Into("formula-bar", "OK"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=E4]", "OK")),
+            Action::Click("[data-cell=E4]"),
+            Action::CtrlClick("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Wait(Check::Rendered("[data-cell=B2].dna-active", true)),
+            Action::Wait(Check::Js("three entries followed the row resize and Undo", "__dnaProbe().stamp.model === 5")),
+            Action::DoubleClick("[data-axis='column'][data-band='2']"),
+            Action::Wait(Check::Js("two individual widths fit in one edit", r#"(() => {
+                const w = col => document.querySelector('[data-cell='+col+'1]').getBoundingClientRect().width;
+                return __dnaProbe().stamp.model === 6 && w('B') > w('A') && w('E') < w('A') && w('C') === w('A') && w('D') === w('A');
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Js("Undo restores both widths", r#"(() => {
+                const w = col => document.querySelector('[data-cell='+col+'1]').getBoundingClientRect().width;
+                return __dnaProbe().stamp.model === 7 && ['B','C','D','E'].every(col => w(col) === w('A'));
+            })()"#),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+Space expands a rectangular worksheet selection to entire columns",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
@@ -11194,7 +11260,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js(
                 "the menu lists Excel's cell actions in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink'",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.sort,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink'",
             )),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert']"),
             Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
@@ -11266,6 +11332,32 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Value("name-box", "H3"),
             Check::Text("[data-cell=H3]", ""),
             Check::Js("opening and closing the list made no edit", "__dnaProbe().stamp.model === window.cellMenuPickModel"),
+        ],
+    },
+    Case {
+        name: "Classic cell menu Custom Sort reviews the selected rows and undoes the sort",
+        actions: &[
+            Action::Click("[data-cell=H1]"),
+            Action::Into("name-box", "H1:H2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=H2]", "aria-selected", "true")),
+            Action::ContextClick("[data-cell=H2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort']"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-dialog='sort'] .dna-sort-level label:nth-of-type(2) select", "descending"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
+            Action::Wait(Check::Text("[data-cell=H1]", "Apricot")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=H1]", "Blueberry")),
+            Action::Wait(Check::Text("[data-cell=H2]", "Apricot")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=H1]", "Apricot"),
+            Check::Text("[data-cell=H2]", "Blueberry"),
+            Check::Js("only Sort and Undo changed the revision", "__dnaProbe().stamp.model === window.cellMenuPickModel + 2"),
         ],
     },
     Case {
@@ -18275,7 +18367,7 @@ classic_group_starts!(DIALOGS;
     PRINT_PREVIEW: 1,
     CELL_ALIGNMENT: 1,
     HEADINGS: 2,
-    CELL_CONTEXT: 8,
+    CELL_CONTEXT: 9,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -18384,6 +18476,7 @@ classic_group_starts!(DIALOGS;
     SHOW_FORMULAS: 1,
     TABLE_ROW_SPACE: 1,
     COLUMN_SPACE: 2,
+    DISJOINT_SPACE: 2,
     HOME_CLEAR: 1,
     HOME_AXIS: 1,
     SHEET_KEYS: 1,
@@ -19671,8 +19764,15 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     CaseGroup {
         name: "classic-home-clear",
         start: HOME_CLEAR,
-        end: COLUMN_SPACE,
+        end: DISJOINT_SPACE,
         core: 1,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-disjoint-space",
+        start: DISJOINT_SPACE,
+        end: COLUMN_SPACE,
+        core: 2,
         setup: &[],
     },
     CaseGroup {
@@ -20449,7 +20549,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
         name: "classic-cell-context",
         start: CELL_CONTEXT,
         end: HEADINGS,
-        core: 8,
+        core: 9,
         setup: &[],
     },
     CaseGroup {
