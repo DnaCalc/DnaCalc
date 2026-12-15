@@ -226,3 +226,80 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     assert_eq!(page.shown(at), "11");
     assert_eq!(page.shown(page.at(3, 1)), "");
 }
+
+fn hold_menu_paste(page: &Page) -> Box<dyn FnOnce(Option<String>)> {
+    let session = page.session;
+    let pending = Rc::new(RefCell::new(None));
+    let reply = pending.clone();
+    system_clipboard::attach(session, Bridge {
+        write: Rc::new(|_, done| done(true)),
+        read: Some(Rc::new(move |done| *reply.borrow_mut() = Some(done))),
+    });
+    session.command(dna_kit::paste_special::PASTE).unwrap();
+    pending.take().expect("Paste requested the clipboard")
+}
+
+/// Native-only: withhold the browser's reply to the Paste command while the next key arrives.
+#[test]
+fn navigation_after_menu_paste_cannot_redirect_the_clipboard_to_another_cell() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 2, 1, "keep");
+    select(&page, (1, 1), (1, 1));
+    let reply = hold_menu_paste(&page);
+    assert!(page.press("ArrowDown", Focus::Stage));
+    reply(Some("42".into()));
+    page.settle();
+    assert_eq!(page.shown(page.at(2, 1)), "keep");
+    assert_eq!(page.shown(page.at(1, 1)), "42");
+    assert_eq!(session.active(), Some(page.at(2, 1)));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(1, 1)), "");
+    assert_eq!(page.shown(page.at(2, 1)), "keep");
+}
+
+/// Native-only: a pending browser read cannot carry an edit or queued keys across a view or workbook switch.
+#[test]
+fn leaving_the_grid_cancels_the_clipboard_read_and_waiting_keys() {
+    for open in [false, true] {
+        let page = Page::open();
+        let session = page.session;
+        let reply = hold_menu_paste(&page);
+        assert!(page.press("ArrowRight", Focus::Stage));
+        if open {
+            let previous = session.stamp().unwrap().workbook;
+            session.open("Blank.xlsx".into(), calc_host::blank_package());
+            page.settle();
+            assert_ne!(session.stamp().unwrap().workbook, previous);
+        } else {
+            let classic = session.view();
+            session.show(calc_skin::ViewId("notebook".into()));
+            session.show(classic);
+        }
+        let at = session.active().unwrap();
+        assert_eq!((at.2, at.3), (1, 1));
+        assert!(page.press("ArrowDown", Focus::Stage));
+        let next = session.active().unwrap();
+        assert_eq!((next.2, next.3), (2, 1));
+        let before = session.stamp().unwrap().model;
+        reply(Some("42".into()));
+        page.settle();
+        assert_eq!(session.stamp().unwrap().model, before);
+        assert_eq!(session.active(), Some(next));
+        assert_eq!(page.shown(at), "");
+        assert_eq!(page.shown(next), "");
+    }
+}
+
+/// Native-only: another command can change the target directly while the clipboard reader waits.
+#[test]
+fn a_replaced_paste_target_refuses_the_delayed_read() {
+    let page = Page::open();
+    let reply = hold_menu_paste(&page);
+    select(&page, (2, 1), (2, 1));
+    reply(Some("42".into()));
+    page.settle();
+    assert_eq!(page.session.last_refusal(), Some(calc_skin::Refusal::StaleSelection));
+    assert_eq!(page.shown(page.at(1, 1)), "");
+    assert_eq!(page.shown(page.at(2, 1)), "");
+}

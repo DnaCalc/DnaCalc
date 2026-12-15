@@ -11,6 +11,8 @@ use leptos::prelude::*;
 
 pub const GO_TO: &str = "classic.go-to";
 pub const GO_TO_SPECIAL: &str = "classic.go-to-special";
+/// The grid owns object selection, including which worksheet objects it can display.
+pub const SELECT_OBJECTS: &str = "grid.go-to-objects";
 
 const LIST: FieldId = "go-to.list";
 const REFERENCE: FieldId = "go-to.reference";

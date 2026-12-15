@@ -117,6 +117,18 @@ struct TypeAhead {
     /// The next draft needs the model revision from the committed edit's frame.
     edit_frame: Cell<Option<Stamp>>,
     replaying: Cell<bool>,
+    /// Some commands read their inputs asynchronously before starting an edit.
+    reads: Cell<usize>,
+    generation: Cell<u64>,
+}
+
+impl TypeAhead {
+    fn reset(&self) {
+        self.pending.borrow_mut().clear();
+        self.edit_frame.set(None);
+        self.reads.set(0);
+        self.generation.set(self.generation.get().wrapping_add(1));
+    }
 }
 
 enum AfterEntry {
@@ -245,13 +257,10 @@ impl Session {
         let inner = self.inner();
         let mut changes = {
             let mut client = inner.client.borrow_mut();
-            let entering = client.edit().is_some();
             let changes = call(&mut client);
-            // A replayed command such as Fill Down can itself commit. Its
-            // successors must wait for that frame just as they did for Enter.
-            if let Some(stamp) = changes.committed
-                && (entering || !inner.type_ahead.pending.borrow().is_empty())
-            {
+            // Input can arrive between any commit receipt and its frame, even
+            // when the queue was empty when the receipt arrived.
+            if let Some(stamp) = changes.committed {
                 inner.type_ahead.edit_frame.set(Some(stamp));
             } else if changes.seam && matches!(client.seam(), Seam::Idle | Seam::Review(_)) {
                 inner.type_ahead.pending.borrow_mut().clear();
@@ -315,7 +324,7 @@ impl Session {
         if input.replaying.replace(true) {
             return;
         }
-        while self.peek(|client| matches!(client.seam(), Seam::Idle)) {
+        while input.reads.get() == 0 && self.peek(|client| matches!(client.seam(), Seam::Idle)) {
             if let Some(expected) = input.edit_frame.get() {
                 let Some(shown) = self.peek(Client::stamp) else { break };
                 if shown.workbook != expected.workbook {
@@ -836,6 +845,12 @@ impl Session {
 
     /// Selects the worksheet cells returned by Go To Special or a selection command.
     pub fn select_special(self, request: query::SpecialCellsOf) {
+        // The cell query returns areas. Objects use the same worksheet object
+        // query and selection as Ctrl+A in Object mode.
+        if request.kind == calc_skin::SpecialCells::Objects {
+            let _ = self.command(crate::dialogs::go_to::SELECT_OBJECTS);
+            return;
+        }
         let (Some(mut selection), Some(stamp)) = (self.selection(), self.stamp()) else {
             return;
         };
@@ -1127,16 +1142,36 @@ impl Session {
         self.update(Client::commit_legacy_array);
     }
 
-    fn awaiting_entry(self) -> bool {
-        self.inner().type_ahead.edit_frame.get().is_some() || self.peek(|client| {
-            client.edit().is_some() && matches!(client.seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
-        })
+    /// Keep subsequent worksheet input in order while a command obtains the
+    /// value it needs to submit its edit. A view switch or Open cancels the read.
+    pub fn before_next_input<T>(self, complete: impl FnOnce(T) + 'static) -> impl FnOnce(T) + 'static {
+        let inner = self.inner();
+        let input = &inner.type_ahead;
+        let generation = input.generation.get();
+        input.reads.set(input.reads.get() + 1);
+        move |result| {
+            let inner = self.inner();
+            let input = &inner.type_ahead;
+            if input.generation.get() != generation {
+                return;
+            }
+            input.reads.set(input.reads.get() - 1);
+            complete(result);
+            self.replay_type_ahead(&inner);
+        }
+    }
+
+    fn awaiting_input(self) -> bool {
+        let inner = self.inner();
+        let input = &inner.type_ahead;
+        input.reads.get() != 0 || input.edit_frame.get().is_some()
+            || matches!(inner.client.borrow().seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
     }
 
     /// Keep a click after Enter in input order, even a click back on the draft cell.
     /// The commit's own navigation runs first, then the click, then any queued keys.
     pub fn defer_grid_click(self, select: impl FnOnce() + 'static) -> bool {
-        if !self.awaiting_entry() {
+        if !self.awaiting_input() {
             return false;
         }
         self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Select(Box::new(select)));
@@ -1265,6 +1300,7 @@ impl Session {
     }
 
     pub fn open(self, name: String, bytes: Vec<u8>) {
+        self.inner().type_ahead.reset();
         self.update(|client| client.open(name, bytes));
     }
 
@@ -1350,7 +1386,7 @@ impl Session {
         let previous = self.view.get_untracked();
         if previous != view {
             self.tip_path.set(None);
-            self.inner().type_ahead.pending.borrow_mut().clear();
+            self.inner().type_ahead.reset();
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
                 self.cancel();
             }
@@ -1663,7 +1699,7 @@ impl Session {
         let inner = self.inner();
         use crate::dialogs::format_cells::{OPEN, OPEN_ALIGNMENT, OPEN_FONT, OPEN_NUMBER};
         if matches!(invocation.command.as_str(), OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE)
-            && self.awaiting_entry()
+            && self.awaiting_input()
         {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
             return Ok(());
@@ -1723,7 +1759,7 @@ impl Session {
         let inner = self.inner();
         let mut context = self.context();
         context.component = component.map(str::to_owned);
-        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_entry() {
+        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_input() {
             // Enter has handed the draft to the service. The editor can still have
             // focus, but the next keys belong to the worksheet. Resolve again on
             // replay so each command sees the selection left by the preceding key.

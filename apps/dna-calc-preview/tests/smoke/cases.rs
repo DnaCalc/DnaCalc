@@ -18915,10 +18915,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "Classic Go To Special selects all six worksheet charts and Escape returns to C3",
+        actions: &[
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='objects']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Count("[data-worksheet-chart][aria-pressed='true']", 6)),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Count("[data-worksheet-chart][aria-pressed='true']", 0),
+            Check::Text("mode", "Ready"),
+            Check::Value("name-box", "C3"),
+            Check::Js("selecting objects leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 512;
+const DIALOG_CASES: usize = 513;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -19500,6 +19524,36 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Text("[data-cell=C5]", "1234.5"),
             Check::Text("[data-cell=C6]", ""),
             Check::Absent("[data-cell=C6].dna-font-bold"),
+        ],
+    },
+    Case {
+        name: "Classic applies consecutive font and percentage shortcuts in order after Enter and Up",
+        actions: &[
+            Action::Click("[data-cell=D5]"),
+            Action::Wait(Check::Value("name-box", "D5")),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Focused("[data-cell=D5] [data-dna-editor] textarea")),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "1234.5"),
+            Action::Wait(Check::Value("[data-cell=D5] [data-dna-editor] textarea", "=1234.5")),
+            Action::HoldWorkerReplies(true),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e007}\u{e013}"),
+            Action::KeyChord("\u{e009}", "i"),
+            Action::KeyChord("\u{e009}", "u"),
+            Action::KeyChord("\u{e009}", "5"),
+            Action::Keys("[data-cell=D5] [data-dna-editor] textarea", "\u{e009}\u{e008}5\u{e000}"),
+            Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Value("name-box", "D5")),
+            Action::Wait(Check::Rendered("[data-cell=D5].dna-font-italic.dna-font-underline.dna-font-strike", true)),
+            Action::Wait(Check::Text("[data-cell=D5]", "123450%")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Text("[data-cell=D5]", "1234.5")),
+        ],
+        checks: &[
+            Check::Value("formula-bar", "=1234.5"),
+            Check::Rendered("[data-cell=D5].dna-font-italic.dna-font-underline.dna-font-strike", true),
+            Check::Text("[data-cell=D6]", ""),
+            Check::Absent("[data-cell=D6]:is(.dna-font-italic,.dna-font-underline,.dna-font-strike)"),
         ],
     },
 ];
@@ -23267,4 +23321,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-differences-import", 509),
     dialog_single_case("classic-clipboard-html", 510),
     dialog_single_case("classic-clipboard-merged", 511),
+    dialog_single_case("classic-special-objects", 512),
 ];

@@ -125,7 +125,12 @@ pub(crate) const TEXT_ARG: &str = "system_text";
 /// Ctrl+V does. False when the page has no reader, and Paste goes on inside the workbook.
 pub(crate) fn read_then_paste(session: Session) -> bool {
     let Some(read) = bridge(session).and_then(|bridge| bridge.read) else { return false };
-    read(Box::new(move |text| {
+    let target = Target::selection(session);
+    read(Box::new(session.before_next_input(move |text| {
+        if target != Target::selection(session) || crate::dialog::open(session).is_some() {
+            session.refuse(Refusal::StaleSelection);
+            return;
+        }
         let invocation = match text {
             Some(text) => Invocation {
                 command: CommandId::new(paste_special::PASTE),
@@ -138,7 +143,7 @@ pub(crate) fn read_then_paste(session: Session) -> bool {
             },
         };
         let _ = session.run(&invocation);
-    }));
+    })));
     true
 }
 

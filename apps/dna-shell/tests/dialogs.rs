@@ -485,6 +485,59 @@ fn classic_font_shortcuts_toggle_authored_effects_and_undo_one_effect() {
         (Some(true), Some(true), Some(UnderlineStyle::Single), Some(false)));
 }
 
+/// Native-only: drive Go To Special and selection through the real worksheet object service.
+#[test]
+fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
+    let page = Page::open();
+    let session = page.session;
+    let objects = || {
+        session.command(dna_kit::dialogs::go_to::GO_TO_SPECIAL).unwrap();
+        page.settle();
+        dialog::poll(session);
+        set(&page, "special.select", Value::Choice(Some("objects".into())));
+        dialog::accept(session).unwrap();
+        page.settle();
+    };
+    session.open(
+        "Charts.xlsx".into(),
+        include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec(),
+    );
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let at = calc_skin::grid::Key(sheet.0, sheet.1, 3, 3);
+    session.select_cell(at);
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    objects();
+    assert_eq!(session.mode(), dna_kit::InputMode::Object);
+    assert_eq!(session.selection().unwrap().target, SourceRef::Objects {
+        sheet,
+        names: (1..=6).map(|i| format!("Chart {i}")).collect(),
+    });
+    assert_eq!(session.active(), Some(at));
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet, areas: vec![Area(at, at)] });
+    assert_eq!(session.stamp().unwrap().model, model);
+
+    // A picture mixed with shapes the grid cannot select must not give a partial selection.
+    session.open(
+        "Drawings.xlsx".into(),
+        include_bytes!("../../../crates/calc-doc/tests/fixtures/drawing/drawing-layer.xlsx").to_vec(),
+    );
+    page.settle();
+    let before = session.selection();
+    objects();
+    assert_eq!(session.selection(), before);
+    assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+
+    session.open("Blank.xlsx".into(), calc_host::blank_package());
+    page.settle();
+    let before = session.selection();
+    objects();
+    assert_eq!(session.selection(), before);
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() }));
+}
+
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.
 #[test]
 fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
@@ -4304,15 +4357,19 @@ fn page_setup_preview_replaces_the_saved_print_area_without_changing_the_selecti
     assert_eq!(reopened.plan, saved.plan);
 }
 
+fn classic_with_us_formats() -> Page {
+    Page::from_workbook(calc_host::HostSession::open(
+        std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+        &calc_host::OpenPolicy::default(),
+        calc_host::HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..Default::default() },
+    ).unwrap())
+}
+
 /// Native-only: hold the Classic packet carrier until after Enter, the click and Ctrl+1.
 #[test]
 fn format_cells_follows_the_entry_and_reads_the_committed_revision() {
     for shortcut in [true, false] {
-        let page = Page::from_workbook(calc_host::HostSession::open(
-            std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
-            &calc_host::OpenPolicy::default(),
-            calc_host::HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..Default::default() },
-        ).unwrap());
+        let page = classic_with_us_formats();
         let session = page.session;
         let a1 = page.at(1, 1);
         session.begin_edit(a1, Some("=1234.5".into()));
@@ -4428,4 +4485,99 @@ fn bold_accepts_the_selection_echo_but_rejects_a_different_target() {
         assert_eq!(format_of(&page, Area(target, target)).common.bold, Some(!move_again));
         assert_eq!(format_of(&page, Area(below, below)).common.bold, Some(false));
     }
+}
+
+/// Native-only: hold Enter, Up and the format key, then publish each worker frame before the next reply.
+#[test]
+fn quick_formats_after_enter_and_up_change_only_the_formula_and_undo_separately() {
+    use calc_skin::UnderlineStyle;
+
+    for (shortcut, number) in [
+        ("i", None), ("u", None), ("5", None), ("b", None),
+        ("!", Some("#,##0.00")), ("@", Some("h:mm AM/PM")), ("#", Some("d-mmm-yy")),
+        ("$", Some("$#,##0.00_);($#,##0.00)")), ("%", Some("0%")), ("^", Some("0.00E+00")),
+        ("~", Some("General")),
+    ] {
+        let page = Page::open();
+        let session = page.session;
+        let target = page.at(5, 2);
+        let below = page.at(6, 2);
+        session.select_cell(target);
+        page.settle();
+        if shortcut == "~" {
+            assert!(page.press("Ctrl+Shift+%", Focus::Stage));
+        }
+        let format = |at| format_of(&page, Area(at, at)).common;
+        let original = format(target);
+        let blank = format(below);
+        let mut expected = original.clone();
+        match shortcut {
+            "b" => expected.bold = Some(true),
+            "i" => expected.italic = Some(true),
+            "u" => expected.underline = Some(UnderlineStyle::Single),
+            "5" => expected.strikethrough = Some(true),
+            _ => expected.number_format = number.map(String::from),
+        }
+        assert_ne!(original, expected, "{shortcut}");
+        session.begin_edit(target, Some("=1234.5".into()));
+        let chord = KeyInput { shift: number.is_some(), ..key(shortcut, false, true) };
+        for input in [key("Enter", false, false), key("ArrowUp", false, false), chord] {
+            assert!(session.key_from_editor(&input, None, (7, 7), |_| {}), "{shortcut}");
+        }
+        // Like the worker, send the selection echo before answering the font query.
+        loop {
+            let Some(request) = page.sent.borrow_mut().pop_front() else { break };
+            session.deliver(page.port.handle(request));
+            while page.host.advance() {}
+            for packet in page.port.next_packets().unwrap() {
+                session.deliver(packet);
+            }
+        }
+        assert_eq!(session.active(), Some(target), "{shortcut}");
+        assert_eq!(format(target), expected, "{shortcut}");
+        assert_eq!(format(below), blank, "{shortcut}");
+        assert_eq!(page.shown(below), "", "{shortcut}");
+        assert_eq!(session.entry(), "=1234.5", "{shortcut}");
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert_eq!(format(target), original, "{shortcut}");
+        assert_eq!(session.entry(), "=1234.5", "{shortcut}");
+    }
+}
+
+/// Native-only: hold all replies until several shortcuts are waiting on the same entry.
+#[test]
+fn rapid_font_and_number_shortcuts_wait_for_each_previous_change() {
+    let page = classic_with_us_formats();
+    let session = page.session;
+    let target = page.at(5, 2);
+    let below = page.at(6, 2);
+    session.select_cell(target);
+    page.settle();
+    let format = |at| format_of(&page, Area(at, at)).common;
+    let blank = format(below);
+    session.begin_edit(target, Some("=1234.5".into()));
+    for input in [
+        key("Enter", false, false), key("ArrowUp", false, false),
+        key("b", false, true), key("i", false, true),
+        KeyInput { shift: true, ..key("%", false, true) },
+        key("u", false, true), key("5", false, true), key("b", false, true),
+        key("ArrowDown", false, false),
+    ] {
+        assert!(session.key_from_editor(&input, None, (7, 7), |_| {}), "{input:?}");
+    }
+    page.settle();
+    let mut expected = blank.clone();
+    expected.italic = Some(true);
+    expected.number_format = Some("0%".into());
+    expected.underline = Some(calc_skin::UnderlineStyle::Single);
+    expected.strikethrough = Some(true);
+    assert_eq!(format(target), expected);
+    assert_eq!(format(below), blank);
+    assert_eq!(session.active(), Some(below));
+    assert_eq!(page.shown(target), "123450%");
+    assert_eq!(page.shown(below), "");
+    assert_eq!(session.stamp().unwrap().model.0, 7);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    expected.bold = Some(true);
+    assert_eq!(format(target), expected);
 }

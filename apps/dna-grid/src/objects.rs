@@ -83,19 +83,31 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         if current.active != Some(active) {
             return;
         }
-        let can_traverse = match direction {
-            Traversal::First => current.target == selection.target && session.mode() == InputMode::Ready,
-            Traversal::Next | Traversal::Previous | Traversal::All => {
-                session.mode() == InputMode::Object
-                    && current.target.object_names().is_some_and(|(owner, _)| owner == sheet)
-            }
+        let from_cells = matches!(direction, Traversal::All) && matches!(selection.target, SourceRef::Cells { .. });
+        let can_traverse = if from_cells || matches!(direction, Traversal::First) {
+            current.target == selection.target && session.mode() == InputMode::Ready
+        } else {
+            session.mode() == InputMode::Object
+                && current.target.object_names().is_some_and(|(owner, _)| owner == sheet)
         };
         if !can_traverse {
             return;
         }
         match answer {
             Ok(answer) => {
-                let objects = paintable(answer.body, sheet);
+                let body = answer.body;
+                let total = body.charts.len() + body.drawings.len() + body.controls.len()
+                    + body.unread_charts + body.unread_drawings;
+                let objects = paintable(body, sheet);
+                if from_cells && objects.len() != total {
+                    return session.refuse(calc_skin::Refusal::NotModelled {
+                        owner: "dc-971p.74".into(),
+                        what: "Go To Special on a sheet with unsupported objects".into(),
+                    });
+                }
+                if from_cells && objects.is_empty() {
+                    return session.refuse(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() });
+                }
                 let target = match direction {
                     Traversal::First => objects.first().map(|object| object.source.clone()),
                     Traversal::All => {

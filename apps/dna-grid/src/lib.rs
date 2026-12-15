@@ -353,7 +353,8 @@ fn toggle_cell_format(
     let areas = areas.clone();
     let view = session.view();
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
-    session.ask_once(query::CellFormatFor { areas: areas.clone(), active }, move |result| {
+    let request = query::CellFormatFor { areas: areas.clone(), active };
+    session.ask_once(request, session.before_next_input(move |result: Result<calc_skin::Answer<calc_skin::CellFormatFacts>, Refusal>| {
         if !selection_unchanged(session, selection) || session.view() != view
             || session.mode() != InputMode::Ready || session.stamp().map(revision) != Some(revision(stamp))
         {
@@ -371,7 +372,7 @@ fn toggle_cell_format(
             });
         };
         session.submit(format_batch(stamp, label, areas, format));
-    });
+    }));
     Ok(())
 }
 
@@ -1351,6 +1352,10 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             objects::traverse(session, objects::Traversal::Previous)
         })
         .when("mode:object"),
+        ViewCommand::new(view, dna_kit::dialogs::go_to::SELECT_OBJECTS, "Select Worksheet Objects from Cells", &[], move |_| {
+            objects::traverse(session, objects::Traversal::All)
+        })
+        .when("mode:ready"),
         ViewCommand::new(view, "grid.select-all-objects", "Select All Worksheet Objects", &["Ctrl+a"], move |_| {
             objects::traverse(session, objects::Traversal::All)
         })
