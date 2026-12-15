@@ -309,6 +309,11 @@ pub(super) fn in_(order: u32, magnitude: f64, normalizer: f64) -> f64 {
     for j in (1..=start).rev() {
         let coefficient = excel_x87_mul(f64::from(j), twice_over_x);
         let previous = excel_x87_add(next, excel_x87_mul(coefficient, current));
+        // Overflow occurs before rescaling. Preserve it for the caller's #NUM!
+        // check before division by an infinite current could yield a false zero.
+        if !previous.is_finite() {
+            return previous;
+        }
         next = current;
         current = previous;
         if current.abs() > 1e10 {

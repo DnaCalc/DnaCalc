@@ -2569,6 +2569,18 @@ fn stored_arithmetic_in_aggregates_intervals_and_short_bills() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn engineering_range_and_workday_origin() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-BESSELI.json"),
+        include_bytes!("fixtures/fb1-BESSELK.json"),
+        include_bytes!("fixtures/fb1-DECIMAL.json"),
+        include_bytes!("fixtures/fb1-IMEXP.json"),
+        include_bytes!("fixtures/fb1-WORKDAY.INTL.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

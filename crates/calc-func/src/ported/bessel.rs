@@ -189,7 +189,8 @@ fn i0<const S: bool>(x: D<S>) -> D<S> {
     }
 }
 
-fn i1<const S: bool>(x: D<S>) -> D<S> {
+// Both polynomials and the small-argument product store each operation from PC64.
+fn i1(x: D<true>) -> D<true> {
     let ax = x.abs();
     if ax.0 < 3.75 {
         let t = x / D(3.75);
@@ -203,31 +204,27 @@ fn i1<const S: bool>(x: D<S>) -> D<S> {
     }
 }
 
-fn k0<const S: bool>(x: D<S>) -> D<S> {
+// Store the scale before the polynomial can bring a subnormal quotient back into
+// range. Once both seeds vanish, every subsequent order is zero too.
+fn k_scale(x: D<true>) -> D<true> {
+    D(excel_exp(-x.0)) / D(excel_sqrt_staged(x.0))
+}
+
+fn k0(x: D<true>) -> D<true> {
     if x.0 <= 2.0 {
         let h = x / D(2.0);
         -(ln(h) * i0(x)) + horner(&K0_SMALL, x * x / D(4.0))
     } else {
-        // As I1: the x87 root stored, then the scale and the product from the registers
-        // (dc-gsqva, lane cbn1: the 81 recorded BESSELK rows, orders 0, 1, 2 and 10 above 2,
-        // all one ulp off with the binary64 root, match).
-        let scale = excel_x87_div(excel_exp(-x.0), excel_sqrt_staged(x.0));
-        let polynomial = horner(&K0_LARGE, D(2.0) / x);
-        D::new(excel_x87_mul(scale, polynomial.0))
+        k_scale(x) * horner(&K0_LARGE, D(2.0) / x)
     }
 }
 
-fn k1<const S: bool>(x: D<S>) -> D<S> {
+fn k1(x: D<true>) -> D<true> {
     if x.0 <= 2.0 {
         let h = x / D(2.0);
         ln(h) * i1(x) + D(1.0) / x * horner(&K1_SMALL, x * x / D(4.0))
     } else {
-        // As I1: the x87 root stored, then the scale and the product from the registers
-        // (dc-gsqva, lane cbn1: the 81 recorded BESSELK rows, orders 0, 1, 2 and 10 above 2,
-        // all one ulp off with the binary64 root, match).
-        let scale = excel_x87_div(excel_exp(-x.0), excel_sqrt_staged(x.0));
-        let polynomial = horner(&K1_LARGE, D(2.0) / x);
-        D::new(excel_x87_mul(scale, polynomial.0))
+        k_scale(x) * horner(&K1_LARGE, D(2.0) / x)
     }
 }
 
@@ -465,14 +462,14 @@ pub fn besseli_kernel(x: f64, n: f64) -> Result<f64, WorksheetErrorCode> {
     // measurements at orders 0, 1, 2, 3, 10 and 100. Higher orders still need
     // Excel measurements; a representable series value alone cannot settle
     // their admission. EXP itself admits larger x.
-    if !x.is_finite() || x.abs() > 709.7 {
+    if !x.is_finite() || x.abs() > super::real_policy::ENGINEERING_EXP_LIMIT {
         return Err(WorksheetErrorCode::Num);
     }
     let n = order(n)?;
     let x = D::new(x);
     finish(Ok(match n {
         0 => D::new(super::bessel_rational::i0(x.0, &I0_SMALL, &I0_LARGE)),
-        1 => i1(x),
+        1 => D(i1(D(x.0)).0),
         _ if x.0 == 0.0 => D(0.0),
         _ => {
             let ax = x.abs();
