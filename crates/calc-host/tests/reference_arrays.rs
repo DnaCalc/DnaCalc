@@ -907,6 +907,56 @@ fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
     assert_eq!(shown(&session, at(5, 6)), "30");
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). I1 still owns I3 even
+/// when one of the source values needs the competing anchor F3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_pending_reference_keeps_its_spill_shape() {
+    for (owner, reader) in [
+        ("=C1:C4", 1),
+        ("=INDEX(C1:C4,0)", 1),
+        ("=OFFSET(C1,0,0,4)", 1),
+        ("=IF(K1,C1:C4,C1:C2)", 2),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let anchor = at(3, 6);
+        let formula = "=INDEX(A1:D1,1,0)";
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+        };
+        enter(&mut session, at(1, 1), "37");
+        enter(&mut session, at(1, 11), "1");
+        enter(&mut session, at(1, 3), "19");
+        enter(&mut session, at(2, 3), "17");
+        enter(&mut session, at(3, 3), "31");
+        enter(&mut session, at(reader, 3), "=IFERROR(F3+43,-67)");
+        enter(&mut session, at(1, 9), owner);
+        assert_eq!(shown(&session, at(3, 9)), "31");
+        enter(&mut session, anchor, formula);
+        assert_calculated_spill_error(&session, anchor, formula);
+        assert_eq!(shown(&session, at(3, 9)), "31");
+        // C2 reads F3 but is outside its source. K1 can shorten
+        // the first spill without changing either spill formula.
+        if reader == 2 {
+            assert_eq!(shown(&session, at(2, 3)), "-67");
+            enter(&mut session, at(1, 11), "0");
+            assert_eq!(shown(&session, at(2, 3)), "80");
+        } else {
+            enter(&mut session, at(1, 3), "19");
+            enter(&mut session, at(1, 9), "=C1:C2");
+        }
+        assert_eq!(shown(&session, anchor), "37");
+        assert_eq!(shown(&session, at(3, 9)), "0");
+    }
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). A3 needs F3's result, but
 /// F3 can establish that its range will not fit without reading A3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

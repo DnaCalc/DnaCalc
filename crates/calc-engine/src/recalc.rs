@@ -488,7 +488,7 @@ pub struct RecalcWork {
     ready: VecDeque<NodeId>,
     /// The waiting nodes by the node they wait for, and each waiting node's awaited node.
     waiting: BTreeMap<NodeId, Vec<NodeId>>,
-    waits_on: BTreeMap<NodeId, NodeId>,
+    waits_on: BTreeMap<NodeId, Wait>,
     /// Which nodes it calculates and has evaluated, and what it staged.
     progress: Progress,
     /// The active spills of the anchors evaluated, and each evaluated anchor's filled area.
@@ -629,6 +629,8 @@ pub(crate) struct EvalLocal {
     spill_anchor_read: Cell<bool>,
     /// A final range whose output is blocked before its source values are needed.
     blocked_reference: Cell<Option<GridArea>>,
+    /// What a pending read means for the final reference's destination.
+    reference_wait: Cell<ReferenceWait>,
 }
 
 #[derive(Debug, Default)]
@@ -701,7 +703,7 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) spills: &'a SpillIndex,
     pub(crate) iterates: Option<&'a BTreeMap<NodeId, Option<CalcValue>>>,
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
-    pub(crate) waits_on: &'a BTreeMap<NodeId, NodeId>,
+    waits_on: &'a BTreeMap<NodeId, Wait>,
     pub(crate) cyclic: &'a BTreeSet<NodeId>,
 }
 
@@ -2473,14 +2475,14 @@ fn exclude_range_target(
     work.rewave.remove(&node);
     work.semantic_waits.remove(&node);
     work.ready.retain(|held| *held != node);
-    if let Some(on) = work.waits_on.remove(&node)
+    if let Some(Wait { on, .. }) = work.waits_on.remove(&node)
         && let Some(waiters) = work.waiting.get_mut(&on)
     {
         waiters.retain(|held| *held != node);
     }
     if let Some(waiters) = work.waiting.remove(&node) {
         for waiter in waiters {
-            if work.waits_on.remove(&waiter) == Some(node)
+            if work.waits_on.remove(&waiter).is_some_and(|wait| wait.on == node)
                 && !work.range_refused.contains(&waiter)
                 && !work.ready.contains(&waiter)
             {
@@ -5323,7 +5325,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             let blocked: Vec<_> = work
                 .waits_on
                 .iter()
-                .filter_map(|(&node, &on)| {
+                .filter_map(|(&node, &Wait { on, .. })| {
                     (work.segments.get(&node) == Some(&segment)
                         && work.segments.get(&on).is_some_and(|later| *later > segment))
                     .then_some(node)
@@ -5331,7 +5333,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
                 .collect();
             if !blocked.is_empty() {
                 for node in blocked {
-                    if let Some(on) = work.waits_on.remove(&node)
+                    if let Some(Wait { on, .. }) = work.waits_on.remove(&node)
                         && let Some(waiters) = work.waiting.get_mut(&on)
                     {
                         waiters.retain(|n| *n != node);
@@ -5356,7 +5358,7 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             if !stuck.is_empty() {
                 sort_members(state, inputs, &mut stuck);
                 for node in stuck {
-                    if let Some(on) = work.waits_on.remove(&node)
+                    if let Some(Wait { on, .. }) = work.waits_on.remove(&node)
                         && let Some(waiters) = work.waiting.get_mut(&on)
                     {
                         waiters.retain(|n| *n != node);
@@ -5988,10 +5990,42 @@ fn refused_by(calculation: &Calculation, refusal: NotModeled) -> Done {
     }
 }
 
-/// Makes `node` wait for `on`, or, when `on` waits, directly or through others, for `node`, a
-/// cycle only the evaluations found: with iteration on its formulas join the formulas on a cycle
-/// and are evaluated again at once, and with iteration off `node` is staged as not modelled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ReferenceWait {
+    #[default]
+    None,
+    /// A final reference is waiting to find out whether its destination is free.
+    Placement,
+    /// An existing spill has confirmed its new extent and needs only source values.
+    Source(GridArea),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Wait {
+    on: NodeId,
+    reference: ReferenceWait,
+}
+
+/// Wait for a producer or resolve the cycle if this edge closes a chain of waits.
 fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId, on: NodeId) {
+    let reference = work.local.reference_wait.get();
+    // Excel 20625 (dc-mlhgn). Once an existing spill has established
+    // its extent, its source values cannot change that shape.
+    // Retry competing placements before checking for a circular read:
+    // a source formula can itself need the competing anchor's result.
+    if matches!(reference, ReferenceWait::Source(_))
+        && let Some(waiters) = work.waiting.get_mut(&node)
+    {
+        waiters.retain(|waiter| {
+            if work.waits_on.get(waiter).is_some_and(|w| w.reference == ReferenceWait::Placement) {
+                work.waits_on.remove(waiter);
+                work.ready.push_back(*waiter);
+                false
+            } else {
+                true
+            }
+        });
+    }
     if work.iteration.enabled() && work.cyclic.contains(&node) {
         // An existing cyclic seed can let a static reader finish before the
         // reverse dynamic edge exposes their larger SCC (P14 B7). Find that SCC
@@ -6028,7 +6062,7 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
             while link != node {
                 chain.push(link);
                 link = match work.waits_on.get(&link) {
-                    Some(next) => *next,
+                    Some(next) => next.on,
                     None => break,
                 };
             }
@@ -6039,7 +6073,7 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
             return;
         }
         match work.waits_on.get(&cursor) {
-            Some(next) => cursor = *next,
+            Some(next) => cursor = next.on,
             None => break,
         }
     }
@@ -6049,7 +6083,7 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
     if work.preferred.contains(&node) && work.progress.is_scheduled(on) {
         work.preferred.insert(on);
     }
-    work.waits_on.insert(node, on);
+    work.waits_on.insert(node, Wait { on, reference });
     work.waiting.entry(on).or_default().push(node);
 }
 
@@ -6169,7 +6203,7 @@ fn resume_cycle(
         return;
     }
     for member in &chain {
-        if let Some(awaited) = work.waits_on.remove(member)
+        if let Some(Wait { on: awaited, .. }) = work.waits_on.remove(member)
             && let Some(waiters) = work.waiting.get_mut(&awaited)
         {
             waiters.retain(|waiter| waiter != member);
@@ -6834,6 +6868,7 @@ fn evaluate_with(
     } else {
         debug_assert_eq!(local.current_node.get(), Some(node));
     }
+    local.reference_wait.set(ReferenceWait::None);
     let attempt = evaluate_unstamped(state, inputs, shared, local, node, functions, observer)?;
     // Stamp at the slice that actually performed the read. A later slice must never certify
     // an old operand against a newer staged value after the activation resumes.
@@ -7390,18 +7425,26 @@ fn evaluate_unstamped(
                     rows: source.row_count() as usize,
                     cols: source.column_count() as usize,
                 };
-                let (extent, placement) = spill_placement(view, node, formula, shape);
+                let (extent, placement) = spill_placement(view, shared.waits_on, node, formula, shape);
                 match placement {
+                    Collision::Free => {
+                        // The owner can confirm all or part of its existing
+                        // spill before reading the values. A pending input
+                        // to the range expression itself prevents this.
+                        if uncomputed.get().is_none()
+                            && state.spills.get(formula).is_some_and(|spill| spill.area().contains(extent.last()))
+                        {
+                            local.reference_wait.set(ReferenceWait::Source(extent));
+                        }
+                        false
+                    }
                     Collision::Blocked => {
                         local.blocked_reference.set(Some(extent));
                         true
                     }
-                    // A previous spill might shrink. Stop before the
-                    // source read and defer to its owner just as a
-                    // missing input would. No result or reservation is
-                    // published until the next attempt checks again.
                     Collision::Waits { on, cell } if local.boundary_read.get().is_none() => {
                         if uncomputed.get().is_none() {
+                            local.reference_wait.set(ReferenceWait::Placement);
                             uncomputed.set(Some((cell, on)));
                         }
                         true
@@ -7727,7 +7770,14 @@ fn place_value(
     }
     let placement = match local.blocked_reference.take() {
         Some(extent) => Ok(SpillOutcome::Blocked { extent }),
-        None => array_outcome(shared.view(state, inputs, local), node, formula, role, value.clone()),
+        None => array_outcome(
+            shared.view(state, inputs, local),
+            shared.waits_on,
+            node,
+            formula,
+            role,
+            value.clone(),
+        ),
     };
     let outcome = match placement {
         Ok(outcome) => outcome,
@@ -7874,6 +7924,7 @@ enum Placed {
 /// What the result `value` of the formula at `anchor` shows and fills, by its role.
 fn array_outcome(
     view: RecalcView<'_>,
+    waits_on: &BTreeMap<NodeId, Wait>,
     node: NodeId,
     anchor: CellKey,
     role: ArrayRole,
@@ -7910,7 +7961,7 @@ fn array_outcome(
                     array.get(0, 0).expect("a non-empty array"),
                 )));
             }
-            let (extent, placement) = spill_placement(view, node, anchor, array.shape());
+            let (extent, placement) = spill_placement(view, waits_on, node, anchor, array.shape());
             match placement {
                 Collision::Free => Ok(SpillOutcome::Fills(spill::spill_of(extent, &array))),
                 Collision::Blocked => Ok(SpillOutcome::Blocked { extent }),
@@ -7942,13 +7993,14 @@ enum Collision {
 /// The attempted extent is clipped to the grid even for a blocked spill.
 fn spill_placement(
     view: RecalcView<'_>,
+    waits_on: &BTreeMap<NodeId, Wait>,
     node: NodeId,
     anchor: CellKey,
     shape: calc_value::ArrayShape,
 ) -> (GridArea, Collision) {
     let (extent, fits) = spill::extent_of(anchor, shape);
     let placement = if fits {
-        collision(view, node, anchor, extent)
+        collision(view, waits_on, node, anchor, extent)
     } else {
         Collision::Blocked
     };
@@ -7958,10 +8010,16 @@ fn spill_placement(
 /// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
 /// the anchor that holds an input or is unloaded blocks it, and so does another anchor's spill or
 /// legacy array area in place (staged, or published for an anchor this recalculation does not
-/// calculate). A published spill or file area of an anchor this recalculation has yet to
-/// evaluate makes it wait; the file area of a dynamic array formula whose result is not
-/// calculated leaves it unknown.
-fn collision(view: RecalcView<'_>, node: NodeId, anchor: CellKey, extent: GridArea) -> Collision {
+/// calculate). A pending spill owner makes placement wait until its current extent is
+/// known. The file area of a dynamic array formula whose result is unavailable leaves
+/// placement unknown.
+fn collision(
+    view: RecalcView<'_>,
+    waits_on: &BTreeMap<NodeId, Wait>,
+    node: NodeId,
+    anchor: CellKey,
+    extent: GridArea,
+) -> Collision {
     let inputs = view.inputs;
     if inputs
         .definitions()
@@ -7994,6 +8052,15 @@ fn collision(view: RecalcView<'_>, node: NodeId, anchor: CellKey, extent: GridAr
         match view.standing(owner) {
             NodeStanding::Pending if spill.is_fixed() => return Collision::Blocked,
             NodeStanding::Pending => {
+                // A reference waiting only for its source values may
+                // already have released part of its former spill.
+                if let Some(Wait { reference: ReferenceWait::Source(current), .. }) = waits_on.get(&owner)
+                {
+                    if current.intersection(extent).is_some() {
+                        return Collision::Blocked;
+                    }
+                    continue;
+                }
                 return Collision::Waits {
                     on: owner,
                     cell: other,
