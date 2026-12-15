@@ -955,8 +955,8 @@ impl Client {
             return changes;
         }
         changes.merge(self.say(""));
-        if self.mode() == InputMode::Object && let Some(active) = self.active() {
-            self.navigate(Target::Source(cell_source(active)));
+        if self.mode() == InputMode::Object {
+            self.navigate(Target::ReturnToCells);
         }
         changes.edit = self.edit.take().is_some();
         changes.seam = self.seam.take().is_some();

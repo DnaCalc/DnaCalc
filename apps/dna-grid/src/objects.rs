@@ -96,9 +96,13 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         match answer {
             Ok(answer) => {
                 let body = answer.body;
-                let total = body.charts.len() + body.drawings.len() + body.controls.len()
-                    + body.unread_charts + body.unread_drawings;
-                let objects = paintable(body, sheet);
+                let total = body.charts.len() + body.hidden_charts.len() + body.drawings.len()
+                    + body.controls.len() + body.unread_charts + body.unread_drawings;
+                let objects = if from_cells {
+                    pane_targets(body, sheet)
+                } else {
+                    visible_targets(body, sheet)
+                };
                 if from_cells && objects.len() != total {
                     return session.refuse(calc_skin::Refusal::NotModelled {
                         owner: "dc-971p.74".into(),
@@ -106,12 +110,13 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                     });
                 }
                 if from_cells && objects.is_empty() {
-                    return session.refuse(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() });
+                    session.refuse(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() });
+                    return dna_kit::dialogs::go_to::no_objects(session);
                 }
                 let target = match direction {
-                    Traversal::First => objects.first().map(|object| object.source.clone()),
+                    Traversal::First => objects.first().map(|(source, _)| source.clone()),
                     Traversal::All => {
-                        let names: Vec<_> = objects.iter().filter_map(|object| match &object.source {
+                        let names: Vec<_> = objects.iter().filter_map(|(source, _)| match source {
                             SourceRef::Object { sheet: owner, name } if *owner == sheet => Some(name.clone()),
                             _ => None,
                         }).collect();
@@ -119,12 +124,12 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                     }
                     Traversal::Next | Traversal::Previous => current.target.object_names()
                         .and_then(|(_, names)| names.last())
-                        .and_then(|last| objects.iter().position(|object| {
-                            matches!(&object.source, SourceRef::Object { name, .. } if name == last)
+                        .and_then(|last| objects.iter().position(|(source, _)| {
+                            matches!(source, SourceRef::Object { name, .. } if name == last)
                         }))
                         .map(|index| {
                             let step = if matches!(direction, Traversal::Next) { 1 } else { objects.len() - 1 };
-                            objects[(index + step) % objects.len()].source.clone()
+                            objects[(index + step) % objects.len()].0.clone()
                         }),
                 };
                 if let Some(target) = target {
@@ -165,20 +170,22 @@ struct Checkbox {
 enum Visual {
     Image { url: String, picture: Option<PictureStyle> },
     Checkbox(Checkbox),
+    /// The selection frame only. The sheet does not paint an invented fill or text.
+    Rectangle,
 }
 
 impl Visual {
     fn picture(&self) -> Option<PictureStyle> {
         match self {
             Self::Image { picture, .. } => *picture,
-            Self::Checkbox(_) => None,
+            Self::Checkbox(_) | Self::Rectangle => None,
         }
     }
 
     fn checkbox(&self) -> Option<Checkbox> {
         match self {
             Self::Checkbox(checkbox) => Some(*checkbox),
-            Self::Image { .. } => None,
+            Self::Image { .. } | Self::Rectangle => None,
         }
     }
 }
@@ -202,8 +209,26 @@ pub(super) fn toggle_checkbox(session: Session, invocation: &Invocation) -> Resu
     Ok(())
 }
 
-pub(super) fn pane_targets(objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, String)> {
+fn visible_targets(objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, String)> {
     paintable(objects, sheet).into_iter().map(|object| (object.source, object.title)).collect()
+}
+
+/// Go To Special and the Selection Pane include hidden charts. Keep their place
+/// in drawing order without making them visible on the sheet or in the Tab cycle.
+pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, String)> {
+    let hidden = std::mem::take(&mut objects.hidden_charts);
+    let visible = visible_targets(objects, sheet);
+    if hidden.is_empty() {
+        return visible;
+    }
+    let mut targets = Vec::with_capacity(hidden.len() + visible.len());
+    let mut visible = visible.into_iter();
+    for (index, name) in hidden {
+        targets.extend(visible.by_ref().take(index.saturating_sub(targets.len())));
+        targets.push((SourceRef::Object { sheet, name: name.clone() }, name));
+    }
+    targets.extend(visible);
+    targets
 }
 
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
@@ -221,6 +246,17 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             visual: Visual::Image { url: chart.image.data_url, picture: None },
         }
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
+        if !shape.hidden && shape.kind == DrawingKind::Shape && shape.geometry.as_deref() == Some("rect")
+            && shape.rotation == 0
+        {
+            return Some(PaintedObject {
+                source: SourceRef::Object { sheet, name: shape.name.clone() },
+                bounds: shape.frame?,
+                description: shape.name.clone(),
+                title: shape.name,
+                visual: Visual::Rectangle,
+            });
+        }
         if shape.hidden || shape.kind != DrawingKind::Picture {
             return None;
         }
@@ -375,11 +411,13 @@ pub(super) fn layer(
                 let title = object.title.clone();
                 let picture = object.visual.picture();
                 let checkbox = object.visual.checkbox();
-                let is_chart = picture.is_none() && checkbox.is_none();
+                let is_chart = matches!(object.visual, Visual::Image { picture: None, .. });
+                let rectangle = matches!(object.visual, Visual::Rectangle);
                 let selected_now = move || session.selection().is_some_and(|selection| {
                     selection.target.object_names()
                         .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
                 });
+                let frame_selected = selected_now.clone();
                 let (left, top) = (placed.x - column.origin, placed.y - row.origin);
                 let (width, height) = (placed.width, placed.height);
                 let transform = picture.map(PictureStyle::transform);
@@ -391,6 +429,7 @@ pub(super) fn layer(
                         view! { <img src=url.clone() alt=object.description.clone() draggable="false"
                             style:left=image_left style:top=image_top style:width=image_width style:height=image_height/> }.into_any()
                     },
+                    Visual::Rectangle => ().into_any(),
                     Visual::Checkbox(checkbox) => view! {
                         <span class="dna-sheet-checkbox-box" aria-hidden="true">
                             {checkbox.checked.then_some("✓")}
@@ -402,6 +441,9 @@ pub(super) fn layer(
                     <button type="button" class="dna-sheet-object"
                         class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
                         data-worksheet-chart=is_chart.then_some(name.clone())
+                        data-worksheet-shape=rectangle.then_some(name.clone())
+                        style:background=rectangle.then_some("transparent")
+                        style:display=move || (rectangle && !frame_selected()).then_some("none")
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
                         data-worksheet-control=checkbox.is_some().then_some(name.clone()) title=title
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")

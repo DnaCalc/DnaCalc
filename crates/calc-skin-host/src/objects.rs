@@ -136,7 +136,8 @@ pub(crate) fn worksheet_objects(
     // Print preview has already checked these objects against all page regions.
     if print.is_some() {
         return Ok(WorksheetObjects {
-            charts, drawings, sparklines: Vec::new(), controls: Vec::new(), unread_charts, unread_drawings,
+            charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
+            controls: Vec::new(), unread_charts, unread_drawings,
         });
     }
     let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
@@ -195,8 +196,13 @@ pub(crate) fn worksheet_objects(
             })
         })
         .collect::<Result<_, Refusal>>()?;
+    let hidden_charts = definitions.charts(id).iter().enumerate()
+        .filter(|(_, chart)| chart.hidden)
+        .map(|(index, chart)| (index, chart.name.clone()))
+        .collect();
     Ok(WorksheetObjects {
         charts,
+        hidden_charts,
         drawings,
         sparklines,
         controls,

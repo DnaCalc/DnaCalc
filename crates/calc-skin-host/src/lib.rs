@@ -1036,6 +1036,14 @@ impl WorkbookPort for Connection {
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
         let (source, active) = match target {
+            Target::ReturnToCells => {
+                // Object selection overlays the window's cells. They already
+                // contain the right areas and active cell, even after Tab.
+                if state.object_selection.is_some() {
+                    state.update_selection(SelectionCause::Open);
+                }
+                return Ok(());
+            }
             Target::Source(source) => (source, None),
             Target::Anchor(id) => (query::anchor_source(&state, id)?, None),
             Target::Item(_) => {
