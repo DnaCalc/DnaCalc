@@ -2723,7 +2723,9 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
 ///   correlation is strictly above 0.45.
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
-///   candidate set iff no ACF-validated candidate has `p >= 6`. Ties break by
+///   candidate set when no ACF-validated candidate has `p >= 6`. Two long
+///   peaks in the same core can also admit the dominant short period when
+///   the shorter peak came from an extended window. Other ties break by
 ///   fundamental amplitude on trailing whole cycles of raw `y` (strict `>`, keeping
 ///   the earlier candidate).
 /// - If no ACF candidate remains, a longer bin can supply a short interior peak
@@ -2884,9 +2886,12 @@ fn detect_period(y: &[f64]) -> usize {
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
-    let eleven_bin = (n as f64 / 11.0).round() as usize;
+    let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
+    let eleven_bin = fundamental_bin(11);
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
+    let mut long_core: Option<(usize, usize, usize)> = None;
+    let mut overlapping_peaks = None;
     let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
@@ -3042,6 +3047,32 @@ fn detect_period(y: &[f64]) -> usize {
                     if cand == 3 && !longer_bin_covers_three {
                         continue;
                     }
+                    // Bins run from long to short periods. A later window
+                    // can nominate a lag in its two extra samples that
+                    // already lost to a longer peak in an earlier core.
+                    if cand > MAX_SHORT_PERIOD {
+                        if cand <= b {
+                            // An independent core normally supersedes the
+                            // previous one. Keep the shared comparison if
+                            // both fundamentals confirmed their peaks and
+                            // the new peak is centered on its bin. Without
+                            // a dominant short cycle, require agreement on
+                            // the stronger peak in both domains.
+                            let confirms_pair = long_core.is_some_and(|(start, longer, bin)| {
+                                (start..longer).contains(&cand)
+                                    && bin == fundamental_bin(longer)
+                                    && p_bin == cand && k == fundamental_bin(cand)
+                                    && (dominant_period != 0 || power[bin] >= power[k])
+                            });
+                            if !confirms_pair {
+                                long_core = Some((left, cand, k));
+                            }
+                        } else if let Some((start, longer, _)) = long_core
+                            && (start..longer).contains(&cand)
+                        {
+                            overlapping_peaks = Some((longer, cand));
+                        }
+                    }
                     push_unique(&mut candidates, cand);
                     separate_bin_confirms_four |= k != top && cand == 4;
                     if cand == 4 && (top + 1..=top + 2).contains(&k) {
@@ -3117,6 +3148,22 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
 
+    if let Some((longer, shorter)) = overlapping_peaks
+        && candidates.len() == 2 && outlier_period == 0
+    {
+        // The shared core already compared the two correlations. Excel
+        // keeps its winner unless the dominant short bin beats both
+        // peaks on the standardized spectrum (dc-fl2j2). Map each lag
+        // back to its nearest bin, which need not be the nominating bin.
+        // Scaling the history changes the raw power but cancels from
+        // the two powers divided by the detrended sample variance.
+        let bin_power = |lag: usize| power[fundamental_bin(lag)];
+        let variance = denominator / (n - 1) as f64;
+        if dominant_period != 0 && power[top] > 2.0 * (bin_power(longer).max(bin_power(shorter)) / variance) {
+            return dominant_period;
+        }
+        return longer;
+    }
     if candidates.is_empty() {
         candidates = fallbacks;
     }
@@ -3167,7 +3214,7 @@ fn detect_period(y: &[f64]) -> usize {
             // bins support the adjacent short periods and its own bin
             // exceeds half the runner-up power. Compare the crest gaps
             // again after two long cycles.
-            let six_bin = (n as f64 / 6.0).round() as usize;
+            let six_bin = fundamental_bin(6);
             if top == second_harmonic_bin(11)
                 && power[six_bin] == second
                 && power[eleven_bin] > 0.5 * second
@@ -3194,7 +3241,7 @@ fn detect_period(y: &[f64]) -> usize {
         // than half the runner-up power in its own bin. With five complete
         // cycles, an exact spectral second harmonic leaves the short cycles
         // competing, as do two neighboring bins that both confirmed four.
-        let nine_bin = (n as f64 / 9.0).round() as usize;
+        let nine_bin = fundamental_bin(9);
         let exact_long_harmonic = n >= 5 * 9 && top == 2 * nine_bin;
         let short_crest_shifts = best_p == 9
             && dominant_period == 5
@@ -3208,7 +3255,7 @@ fn detect_period(y: &[f64]) -> usize {
             if best_p == 9 && dominant_period == 5 && separate_bin_confirms_four {
                 // A bin outside the dominant harmonic's immediate neighbors
                 // can support lag four over both competing cycles.
-                let four_bin = (n as f64 / 4.0).round() as usize;
+                let four_bin = fundamental_bin(4);
                 if four_bin > top + 1
                     && power[four_bin] > power[nine_bin]
                     && fundamental_amplitude(y, 4) > fundamental_amplitude(y, 5)
