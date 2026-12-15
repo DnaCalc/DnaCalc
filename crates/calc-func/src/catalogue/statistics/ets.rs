@@ -1636,13 +1636,21 @@ fn anchored_positions(
     let mut grid = times.to_vec();
     let mut last = origin;
     let mut aligned = origin;
-    for reverse in [true, false] {
-        let mut anchor = origin;
-        let mut nearest = origin;
+    // At a shared first slot, count back from the reading closest
+    // to one step before the next observation. Keep the later one
+    // on a tie, as at the end of a run. At step 100 before day 909,
+    // 816 beats 818 and realigns at 707 (fb1 loss12h and loss12i).
+    let earlier = origin > 0 && origin < end && {
+        let next = times[origin + 1];
+        (next - times[origin - 1] - step).abs() < (next - times[origin] - step).abs()
+    };
+    for (reverse, start) in [(true, origin - usize::from(earlier)), (false, origin)] {
+        let mut anchor = start;
+        let mut nearest = start;
         let mut best = 0.0;
-        let count = if reverse { origin } else { times.len() - origin - 1 };
+        let count = if reverse { start } else { times.len() - start - 1 };
         for j in 1..=count {
-            let i = if reverse { origin - j } else { origin + j };
+            let i = if reverse { start - j } else { start + j };
             let distance = times[i] - times[anchor];
             let raw = distance / step;
             if !raw.is_finite() {
