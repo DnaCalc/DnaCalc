@@ -3838,6 +3838,36 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-461hu. At the higher principal
+/// the product with the stored squared base is just below the midpoint
+/// between the largest subnormal and the smallest normal. It reaches
+/// the midpoint in x87 precision and stores as the smallest normal.
+/// The previous principal gives zero after the subnormal flush.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_round_the_principal_product_before_flushing() {
+    let guess = f64::from_bits(0xbfe4_988c_3497_cbc3);
+    let principal = f64::from_bits(0x003f_7ea2_e48f_9db1);
+    let fv = |pv| call("FV", vec![n(guess), n(2.0), n(0.0), n(pv), n(0.0)]);
+    exact(fv(principal.next_down()), 0.0);
+    exact(fv(principal), -f64::MIN_POSITIVE);
+
+    // At a zero target, the sign of the balance selects the second guess.
+    // At exact cancellation the next balance change is a subnormal divisor.
+    let rate = |pv, target| {
+        call(
+            "RATE",
+            vec![n(2.0), n(0.0), n(pv), n(target), n(0.0), n(guess)],
+        )
+    };
+    exact(
+        rate(principal.next_down(), 0.0),
+        f64::from_bits(0xbfe4_905b_0dae_52ee),
+    );
+    exact(rate(principal, 0.0), f64::from_bits(0xbfe4_a0bd_5b81_4498));
+    error(rate(principal, -f64::MIN_POSITIVE), Div0);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-27lhn. For one period the
 /// stored growth minus one is 1 or -1/4. Dividing by the guess gives
 /// a number just above 1 + 2^-53. It rounds to that midpoint at x87
@@ -4631,6 +4661,23 @@ fn mirr_degree_two_stores_the_x87_square_root() {
             call("MIRR", vec![col(&flows), n(0.0), n(0.0)]),
             f64::from_bits(expected),
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-461hu. The same product as
+/// in FV occurs when compounding the initial receipt by the terminal
+/// power. Only the larger receipt survives to be divided by the base.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_compounded_receipt_before_flushing() {
+    let rate = f64::from_bits(0xbfe4_988c_3497_cbc3);
+    let receipt = f64::from_bits(0x003f_7ea2_e48f_9db1);
+    for (amount, expected) in [
+        (receipt.next_down(), -1.0),
+        (receipt, f64::from_bits(0x3ffc_e566_48b1_68ca)),
+    ] {
+        let flows = arr(vec![vec![amount, -f64::MIN_POSITIVE]]);
+        exact(call("MIRR", vec![flows, n(0.0), n(rate)]), expected);
     }
 }
 

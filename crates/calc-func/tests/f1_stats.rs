@@ -1408,6 +1408,35 @@ fn forecast_ets_confidence_wraps_large_horizon_term() {
     exact(call("FORECAST.ETS.CONFINT", vec![n(2_147_483_652.0), maximum, times, n(0.95), n(0.0)]), f64::from_bits(0x4172_796c_467e_b0f4));
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-461hu. Consecutive x have
+/// the same complement y and density at (y, 1, a). Multiplying that
+/// density by the stored xy gives the largest subnormal at the lower x.
+/// At the higher x the product rounds to the midpoint in x87 precision
+/// and stores as the smallest normal. Only this seed survives the shift.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_recurrence_rounds_the_first_product_before_flushing() {
+    let x = f64::from_bits(0x3fb3_5908_281c_8d66);
+    let a = f64::from_bits(0x4071_4713_b443_23bd);
+    let cdf = f64::from_bits(0x0980_caa6_8e39_0b52);
+    exact(
+        call("BETA.DIST", vec![n(1.0 - x), n(1.0), n(a), b(false)]),
+        f64::from_bits(0x004c_a062_06c5_7133),
+    );
+    for (point, expected) in [(x.next_down(), 0.0), (x, cdf)] {
+        let mut args = vec![n(point), n(a), n(39.0)];
+        exact(call("BETADIST", args.clone()), expected);
+        args.push(b(true));
+        exact(call("BETA.DIST", args), expected);
+    }
+
+    // Half the jump lies in the gap. Keeping subnormal seeds through
+    // the recurrence would let the inverse search return a number.
+    for name in ["BETAINV", "BETA.INV"] {
+        error(call(name, vec![n(cdf / 2.0), n(a), n(39.0)]), Num);
+    }
+}
+
 /// Excel 20527 flushes the beta recurrence's subnormal density product.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
