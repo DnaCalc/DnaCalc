@@ -330,6 +330,15 @@ fn format_batch(stamp: Stamp, label: &str, areas: Vec<Area>, format: CellFormatt
     }
 }
 
+// A worker echo replaces the optimistic sequence number, sometimes before
+// the format query returns. The target, active cell, group and item must still match.
+fn selection_unchanged(session: Session, original: Selection) -> bool {
+    session.selection().is_some_and(|mut current| {
+        current.seq = original.seq;
+        current == original
+    })
+}
+
 fn toggle_cell_format(
     session: Session,
     label: &'static str,
@@ -345,7 +354,7 @@ fn toggle_cell_format(
     let view = session.view();
     let revision = |stamp: Stamp| (stamp.workbook, stamp.model);
     session.ask_once(query::CellFormatFor { areas: areas.clone(), active }, move |result| {
-        if session.selection().as_ref() != Some(&selection) || session.view() != view
+        if !selection_unchanged(session, selection) || session.view() != view
             || session.mode() != InputMode::Ready || session.stamp().map(revision) != Some(revision(stamp))
         {
             return;
@@ -1046,11 +1055,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 let selection = session.selection();
                 let view = session.view();
                 session.commit_edit_then(move || {
-                    let same_selection = session.selection().zip(selection).is_some_and(|(mut current, original)| {
-                        current.seq = original.seq;
-                        current == original
-                    });
-                    if same_selection && session.view() == view {
+                    if selection.is_some_and(|original| selection_unchanged(session, original)) && session.view() == view {
                         advance();
                     }
                 });

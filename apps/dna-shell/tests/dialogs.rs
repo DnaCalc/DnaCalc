@@ -4395,3 +4395,37 @@ fn shortcuts_after_enter_and_up_use_the_reselected_cell() {
         }
     }
 }
+
+/// Native-only: deliver the selection frame ahead of the format reply, as the worker can.
+#[test]
+fn bold_accepts_the_selection_echo_but_rejects_a_different_target() {
+    for move_again in [false, true] {
+        let page = Page::open();
+        let session = page.session;
+        enter(&page, 5, 2, "=1234.5");
+        let target = page.at(5, 2);
+        let below = page.at(6, 2);
+        session.select_cell(below);
+        page.settle();
+        assert!(session.key(&key("ArrowUp", false, false), Focus::Stage));
+        assert_eq!(session.active(), Some(target));
+        let before = session.selection().unwrap().seq;
+        assert!(session.key(&key("b", false, true), Focus::Stage));
+
+        // The usual settle loop answers every queued request before publishing frames.
+        let select = page.sent.borrow_mut().pop_front().unwrap();
+        session.deliver(page.port.handle(select));
+        while page.host.advance() {}
+        for packet in page.port.next_packets().unwrap() {
+            session.deliver(packet);
+        }
+        assert_ne!(session.selection().unwrap().seq, before);
+        assert_eq!(session.active(), Some(target));
+        if move_again {
+            session.select_cell(below);
+        }
+        page.settle();
+        assert_eq!(format_of(&page, Area(target, target)).common.bold, Some(!move_again));
+        assert_eq!(format_of(&page, Area(below, below)).common.bold, Some(false));
+    }
+}
