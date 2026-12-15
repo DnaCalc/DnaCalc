@@ -1027,11 +1027,31 @@ fn prepare(
     let turn = if ordered { None } else { descending_span(&t) };
     let tail = turn.filter(|&i| t[i] == t[t.len() - 1]).map_or(0, |i| t.len() - i);
     let mut pairs: Vec<_> = t.iter().copied().zip(y).collect();
+    // With only copies of the minimum before the high point, the
+    // regular run after the drop supplies the anchor. Walking back
+    // across a negative infinite gap puts the high point in the slot
+    // of the minimum immediately following it (fb1 transpose19).
+    // Keep that pair together even if projecting the preceding copies
+    // of the minimum separates them into different slots.
+    let folded_high = turn
+        .filter(|&i| {
+            let low = t[i];
+            let after = &t[i..];
+            let run = &after[after.partition_point(|&v| v == low)..];
+            if run.len() < 3 || !t[..i - 1].iter().all(|&v| v == low) {
+                return false;
+            }
+            let step = run[1] - run[0];
+            step > 0.0
+                && oversized_gap(((run[0] - low) / step).round())
+                && run.windows(2).all(|p| close_intervals(p[1] - p[0], step))
+        })
+        .map(|i| (i - 1, pairs.remove(i - 1).1));
     if tail > 0 {
         // Put the minimum first for interval selection, preserving the
         // order of its copies for the placement walk below.
         pairs.rotate_right(tail);
-    } else if !ordered {
+    } else if !ordered && folded_high.is_none() {
         order_readings(&mut pairs);
     }
     let mut times: Vec<_> = pairs.iter().map(|p| p.0).collect();
@@ -1328,6 +1348,9 @@ fn prepare(
         for (i, pair) in pairs[first_split..].iter_mut().enumerate() {
             pair.0 += leading_missing + (i + 1).min(extra_leading);
         }
+    }
+    if let Some((i, value)) = folded_high {
+        pairs.insert(i, (pairs[i].0, value));
     }
     let mut positions = Vec::with_capacity(observed);
     let mut values = Vec::new();
@@ -1648,6 +1671,12 @@ fn anchored_positions(
     // slot. When later readings share a slot, count back from the
     // projected end. After three 112s, ten 100s and 140, the fifth
     // and sixth 100s share a slot (fb1 inside22 and tail22).
+    // When two readings share the run's last slot, the later
+    // reading can anchor the prefix. Project the final mark from
+    // the first reading in that slot (fb1 ref13g). In wide11a the
+    // last reading is 5.52 steps away. Resetting at the next reading
+    // leaves only two missing slots instead of three out of nine.
+    let shared_end = months.is_none() && origin == end && end > 0 && slots[end - 1] == slots[end];
     let projected_tail = if end + 1 < slots.len() && slots[end + 1] == slots[end] + 1.0 {
         let first = times[end + 1] - times[end];
         let tail = &slots[end..];
@@ -1655,13 +1684,16 @@ fn anchored_positions(
             && first > 0.5 * step
             && first < 0.9 * step
             && tail.windows(2).any(|p| p[1] == p[0]);
-        shared || (matches!(slotting, Slotting::BinStart(_))
-            && (subannual.is_some() || tail.windows(2).any(|p| p[1] - p[0] > 1.0)))
+        let skips = tail.windows(2).any(|p| p[1] - p[0] > 1.0);
+        shared
+            || (shared_end && skips)
+            || (matches!(slotting, Slotting::BinStart(_)) && (subannual.is_some() || skips))
     } else {
         false
     };
     if projected_tail {
-        place_tail(&times[end..], step, months, &mut slots[end..], &mut grid[end..])?;
+        let start = end - usize::from(shared_end);
+        place_tail(&times[start..], step, months, &mut slots[start..], &mut grid[start..])?;
     }
     // Keep one time per occupied slot. A forward gap can use both
     // observed endpoints when the later observation aligns to the
