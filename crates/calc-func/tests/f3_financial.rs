@@ -3838,6 +3838,28 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-i7w4z. Multiplying the annuity
+/// by the timing factor in x87 precision lets the two balances cancel.
+/// Direct binary64 products leave FV at 1/32 and 1/2, respectively,
+/// and change both RATE answers to #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_cancel_the_stored_beginning_payment_product() {
+    let payment = -((1_u64 << 50) as f64);
+    for (guess, principal) in [
+        (0xbfea_28f6_c3c5_b3df, 0x4339_eaf9_4012_9798),
+        (0x3f76_b69e_10c4_f400, 0x431f_e969_72c1_1ec7),
+    ] {
+        let guess = f64::from_bits(guess);
+        let principal = f64::from_bits(principal);
+        exact(call("FV", vec![n(guess), n(2.0), n(payment), n(principal), n(1.0)]), 0.0);
+        exact(
+            call("RATE", vec![n(2.0), n(payment), n(principal), n(0.0), n(1.0), n(guess)]),
+            guess,
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-0rn01. With a single period
 /// and no payments, FV exposes the stored growth base. Adding one to
 /// either guess rounds to a midpoint in x87 precision, then to even.
@@ -4594,6 +4616,24 @@ fn mirr_degree_two_stores_the_x87_square_root() {
             f64::from_bits(expected),
         );
     }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-i7w4z. A discount base of -1
+/// alternates the signs. At 2^-54 + 2^-65 the first subtraction rounds
+/// to a midpoint in x87 precision, then to -1. Adding 1 leaves zero.
+/// One input word higher it leaves 2^-53. Reversing the flows' signs
+/// puts that cancellation in the denominator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_stores_each_discounted_sum_before_cancellation() {
+    let tiny = f64::from_bits(0x3c90_0200_0000_0000);
+    let gap = f64::EPSILON / 2.0;
+    let receipts = |x| call("MIRR", vec![col(&[x, 1.0, 1.0, -gap]), n(0.0), n(-2.0)]);
+    let outlays = |x: f64| call("MIRR", vec![col(&[-x, -1.0, -1.0, gap]), n(-2.0), n(0.0)]);
+    exact(receipts(tiny), -1.0);
+    exact(receipts(tiny.next_up()), -2.0);
+    error(outlays(tiny), Div0);
+    exact(outlays(tiny.next_up()), 0.0);
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-0rn01. Discounting the outlay

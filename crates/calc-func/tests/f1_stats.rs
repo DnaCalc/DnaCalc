@@ -11847,6 +11847,39 @@ fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-i7w4z. At x the stored product
+/// (a + b) * x first exceeds a. After exchanging sides, Excel recomputes
+/// b - (a + b) * (1 - x) with the stored complement. It gives -16, or
+/// -128 with both shapes multiplied by eight. The resulting probabilities
+/// really are outside [0, 1]. The inverse also sees this change of side.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_fraction_recomputes_the_displacement_after_reflection() {
+    let x = f64::from_bits(0x3cc1_c71c_71c7_1c6f);
+    let large = f64::from_bits(0x4372_0000_0000_0001);
+    for (coordinate, scale, expected) in [
+        (x.next_down(), 1.0, 0x3fe0_ac44_b7d0_f08d),
+        (x, 1.0, 0xc054_c28a_3b4f_6306),
+        (x.next_down(), 8.0, 0x3fe0_3ce6_2ee4_da29),
+        (x, 8.0, 0x3ff0_e1bd_908d_071e),
+    ] {
+        let mut args = vec![n(coordinate), n(40.0 * scale), n(large * scale)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(
+            call(name, vec![n(0.5), n(large), n(40.0)]),
+            f64::from_bits(0x3fef_ffff_ffff_fffb),
+        );
+        exact(
+            call(name, vec![n(0.5_f64.next_up()), n(40.0), n(large)]),
+            f64::from_bits(0x3cc4_0000_0000_0000),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-0rn01. The shape sum stores as
 /// 65536. At x the displacement equals the stored x87 product 0.03 * a.
 /// Direct binary64 multiplication puts the limit one ulp lower and takes
