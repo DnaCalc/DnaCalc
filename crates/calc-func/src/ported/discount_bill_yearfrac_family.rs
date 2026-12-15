@@ -334,7 +334,11 @@ pub fn tbillprice_kernel(
         ));
     }
     let dsm = tbill_days(settlement, maturity)?;
-    let price = 100.0 * (1.0 - discount * dsm / 360.0);
+    // Excel 20625 (dc-4cue0) treats an overflowing discount times days as zero.
+    // The neighbours of DBL_MAX / dsm separate this from overflow of the final
+    // price for every maturity from 1 to 365 days. A finite product still counts.
+    let amount = discount * dsm;
+    let price = 100.0 * (1.0 - if amount.is_infinite() { 0.0 } else { amount / 360.0 });
     // Excel publishes #NUM! rather than a negative price (live Excel 20430, W111-5 G8-03), and 0
     // where the price is exactly 0 (`=TBILLPRICE(40000,40100,3.6)`, relay 2026-11-25).
     if price < 0.0 {

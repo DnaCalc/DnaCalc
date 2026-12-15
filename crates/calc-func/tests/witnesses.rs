@@ -2405,3 +2405,24 @@ fn beta_dist_subnormal_x_on_the_unit_interval_is_the_bound() {
         );
     }
 }
+
+/// Excel for Windows 16.0.20625.20206, en-ZA. Each row differed before the fix.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bill_discount_and_currency_position_overflow() {
+    for data in [
+        include_bytes!("fixtures/fb1-TBILLPRICE.json").as_slice(),
+        include_bytes!("fixtures/fb1-TEXT.json").as_slice(),
+        include_bytes!("fixtures/fb1-ROUND.json").as_slice(),
+        include_bytes!("fixtures/fb1-DOLLAR.json").as_slice(),
+        include_bytes!("fixtures/fb1-USDOLLAR.json").as_slice(),
+    ] {
+        let set = WitnessSet::decode(data).unwrap();
+        assert!(!set.witnesses.is_empty());
+        for row in &set.witnesses {
+            let source = set.readings.iter().find(|r| r.id == row.reading).unwrap();
+            let actual = witness_call::calculate(&set.function, &row.args, row.result_index, source.invocation.as_ref(), true);
+            assert_eq!(actual, row.expected, "{}", row.id);
+        }
+    }
+}

@@ -396,14 +396,18 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         places(site, a)?
     };
     let mut negative_places = places.is_sign_negative();
-    // Excel 20527 en-ZA (dc-7ofm locale answers): from -2147483647 places down, a negative
-    // value whose 15-digit magnitude is below 0.01 keeps its minus ("-R0"); a larger one, as
-    // for any other negative places, shows "R0". A 15-digit magnitude below the least normal
-    // number is zero, which has no minus (Excel 16.0.20625, dc-0ufsf: -DBL_MIN, whose 15 digits
-    // 2.22507385850720e-308 are subnormal, is "R0").
-    if places <= -2_147_483_647.0 && number < 0.0 {
-        let fifteen: f64 = format!("{:.14e}", number.abs()).parse().unwrap_or(0.0);
-        negative_places = fifteen >= 0.01 || fifteen < f64::MIN_POSITIVE;
+    // Excel 20625 en-ZA (dc-0ufsf) keeps the minus on a rounded zero when
+    // the decimal point plus the places underflows a signed 32-bit position.
+    // Places bottom out at -INT_MAX. The point of 0.001 is -2, that of
+    // 0.0001 is -3, so their last signed zeros are one place apart.
+    // No normal binary64 has a decimal point farther left than -307.
+    if number < 0.0 && places < f64::from(i32::MIN) - f64::from(f64::MIN_10_EXP) {
+        let fifteen = crate::number_text::decimal(number.abs());
+        let point = fifteen.magnitude() + 1;
+        let position = (places as i32).max(-i32::MAX);
+        // The 15-digit reading of DBL_MIN itself falls below the normal range.
+        negative_places = position.checked_add(point).is_some()
+            || fifteen.text().parse::<f64>().unwrap_or(0.0) < f64::MIN_POSITIVE;
     }
     let places = checked_places(places)?;
     let (_, profile) = profile(site)?;
