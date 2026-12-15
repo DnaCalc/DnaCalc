@@ -1578,7 +1578,7 @@ fn fyl2x_times_cut(yu: &Unpacked, log2: Big, cw: u16, bits: u32) -> Ext80 {
     )
 }
 
-/// Round a logarithm intermediate to 68 significant bits, nearest-even.
+/// Round a Big intermediate to 68 significant bits, nearest-even.
 fn round_big68(value: Big) -> Big {
     let sig = round_shift(value.m, 60, false, value.neg, Rc::Nearest);
     if sig >> 68 == 0 {
@@ -1592,48 +1592,66 @@ fn round_big68(value: Big) -> Big {
     }
 }
 
-/// Coefficients of the correction z³ P(z²), in the 68-bit mantissa format.
-const FYL2X_AMD_CORRECTION: [(i32, u128); 10] = [
-    (-1, 0xf6384_ee1d0_1feb5_59),
-    (-1, 0x93bb6_2877c_e08f1_5a),
-    (-2, 0xd30bb_153d6_27f68_42),
-    (-2, 0xa4258_9ec22_64d00_21),
-    (-2, 0x864d4_240bc_78879_7a),
-    (-3, 0xe347a_e0b4f_07006_a6),
-    (-3, 0xc4f98_c78eb_873fa_5b),
-    (-3, 0xadd77_9a483_7f7df_af),
-    (-3, 0x9a5ef_482f4_c272e_53),
-    (-3, 0x9fbf9_3f348_11ea5_b8),
+/// The AMD logarithm correction uses atanh(z) / z ≈ 1 + w P(w) / Q(w),
+/// w = z². Coefficients are (sign, exponent, 68-bit significand), constant
+/// first. Q is monic. See docs/x87-atlas/CLAIMS.md (dc-gj1cr.5).
+const FYL2X_AMD_P: [(bool, i32, u128); 4] = [
+    (false, 3, 0xc_26e8_16f1_ba91_69fc),
+    (true, 4, 0x9_54e2_07fd_49a5_0ec0),
+    (false, 3, 0x8_01d4_f197_e473_78a3),
+    (true, -1, 0xd_515d_5cad_d2be_6851),
+];
+const FYL2X_AMD_Q: [(bool, i32, u128); 5] = [
+    (false, 5, 0x9_1d2e_1135_4bed_126e),
+    (true, 6, 0x9_bb9d_be5a_c139_0104),
+    (false, 5, 0xd_c761_0746_2b92_f7d5),
+    (true, 3, 0xe_5930_2478_22cd_feb4),
+    (false, 0, 0x8_0000_0000_0000_0000),
 ];
 
-/// AMD-23-1 FYL2X (dc-gj1cr.5). Reduce x to f × 2^k with f near 1 and compute
-/// z = (f − 1)/(f + 1). Round z, 2z log2(e), and k + 2z log2(e) to nearest at 68 bits.
-/// Evaluate P(w) in Big precision with w = RN68(z²), then round P(w) w z at 68 bits.
-/// Add the correction to the leading term and round the sum at 68 bits.
-/// Multiply the completed logarithm by y exactly and apply the instruction's rounding control.
+/// AMD-23-1 FYL2X. Reduce x to f × 2^k with f near 1. The correction
+/// reuses the rounded linear term before the addition of k. All steps
+/// through the completed logarithm round to nearest at 68 bits.
 fn fyl2x_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite || xu.neg || xu.sig == 1 << 63 {
         return ext_fyl2x(y, x, cw);
     }
-    let normalized = Big::from_unpacked(&xu);
-    let half = i32::from(normalized.m > SQRT2_M);
+    let half = i32::from((xu.sig as u128) << 64 > SQRT2_M);
     let k = xu.exp + half;
-    let f = Big { e: -half, ..normalized };
-    let one = Big::from_u64(1);
-    let z = round_big68(f.sub(one).div(f.add(one)));
-    let w = round_big68(z.mul(z));
-    let correction_factor = FYL2X_AMD_CORRECTION
-        .iter()
-        .rev()
-        .fold(BIG_ZERO, |sum, &(e, m)| sum.mul(w).add(Big { neg: false, e, m: m << 60 }));
-    let correction = round_big68(correction_factor.mul(w).mul(z));
-    let l2e = Big { neg: false, e: 0, m: LOG2E_NEAR68 };
-    let linear = round_big68(z.mul(l2e).scale2(1));
+    let f = Fp68 {
+        e: -half,
+        ..Fp68::from_unpacked(&xu)
+    };
+    let one = Fp68 {
+        neg: false,
+        e: 0,
+        m: 1 << 67,
+    };
+    let z = f.sub_rn(one).div_rn(f.add_rn(one));
+    let w = z.mul_rn(z);
+    let linear = z.mul_rn(Fp68 {
+        neg: false,
+        e: 1,
+        m: LOG2E_NEAR68 >> 60,
+    });
+    let numerator = linear.mul_rn(w).mul_rn(amd_poly(w, &FYL2X_AMD_P));
+    let correction = numerator.div_rn(amd_poly(w, &FYL2X_AMD_Q));
+
     let integer = Big::from_u64(k.unsigned_abs() as u64);
-    let integer = if k < 0 { integer.neg() } else { integer };
-    let lead = round_big68(integer.add(linear));
-    let log2 = round_big68(lead.add(correction));
+    let lead = Fp68 {
+        neg: k < 0,
+        e: integer.e,
+        m: integer.m >> 60,
+    }
+    .add_rn(linear);
+    let log = lead.add_rn(correction);
+    // Multiply by y exactly before applying the instruction's rounding control.
+    let log2 = Big {
+        neg: log.neg,
+        e: log.e,
+        m: log.m << 60,
+    };
     fyl2x_times_cut(&yu, log2, cw, 68)
 }
 
@@ -1876,6 +1894,17 @@ impl Fp68 {
         let neg = self.neg ^ den.neg;
         round_pack(neg, e, q << 63, sticky, precision_of(cw), rc_of(cw))
     }
+}
+
+/// Evaluate a signed polynomial from its constant-first coefficients,
+/// rounding each Horner product and sum separately.
+fn amd_poly(z: Fp68, coefficients: &[(bool, i32, u128)]) -> Fp68 {
+    coefficients
+        .iter()
+        .rev()
+        .fold(Fp68::ZERO, |v, &(neg, e, m)| {
+            v.mul_rn(z).add_rn(Fp68 { neg, e, m })
+        })
 }
 
 /// AMD `F2XM1` rational `[7/6]` approximation of `tanh(x ln 2 / 2) = x P(x^2) / Q(x^2)` in 68-bit
@@ -2516,15 +2545,8 @@ const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
     (false, -19, 0x8_0000_0000_0000_0000),
 ];
 
-/// Round each Horner product and sum separately to 68 bits, including the
-/// addition of the common constant.
 fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
-    coefficients
-        .iter()
-        .rev()
-        .fold(Fp68::ZERO, |v, &(neg, e, m)| {
-            v.mul_rn(z).add_rn(Fp68 { neg, e, m })
-        })
+    amd_poly(z, coefficients)
         .mul_rn(z)
         .add_rn(FPTAN_AMD_CONSTANT)
 }
@@ -2620,7 +2642,7 @@ pub(crate) mod amd {
         super::f2xm1_amd_rat68(x, transcendental_cw(cw))
     }
 
-    /// A split 68-bit logarithm with a polynomial correction, times y exactly (dc-gj1cr.5).
+    /// A split 68-bit logarithm with a rational correction, times y exactly (dc-gj1cr.5).
     pub(crate) fn ext_fyl2x(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
         super::fyl2x_amd(y, x, transcendental_cw(cw))
     }
@@ -2704,6 +2726,14 @@ mod tests {
     fn amd_fyl2x_returns_the_measured_amd_results() {
         let value = |h: u128| pack_raw(h >> 79 == 1, (h >> 64) as u16 & 0x7fff, h as u64);
         for [y, x, rn, rd, ru] in [
+            // The polynomial correction rounded RN onto a binary64 midpoint.
+            [
+                0x3ffe_b172_17f7_d1cf_79ac,
+                0x3ffe_b508_48fe_6268_5800,
+                0xbffd_b168_a92b_97c7_ebff,
+                0xbffd_b168_a92b_97c7_ec00,
+                0xbffd_b168_a92b_97c7_ebff,
+            ],
             [
                 0x3ffd_c35f_5d78_6aca_c0e3,
                 0x3ffd_b300_341a_7422_3691,

@@ -316,6 +316,64 @@ magnitude, supporting one correction for both signs. The residual
 normal-operand calculation remains in dc-gj1cr.5 and extended exceptions
 remain in dc-r8tc9.
 
+### A rational correction for AMD FYL2X (dc-gj1cr.5)
+
+The current model uses `log2(f) = 2 log2(e) atanh(z)`, where
+`x = f × 2^k`, `1/√2 ≤ f ≤ √2` and `z = (f − 1)/(f + 1)`.
+Write R for nearest-even rounding to 68 significant bits. With z rounded
+by R, the model computes
+
+```
+w = R(z × z)
+A = R(z × R(2 log2(e)))
+N = R(R(A × w) × P(w))
+L = R(R(k + A) + R(N / Q(w)))
+```
+
+P is cubic and Q is a monic quartic. Each Horner product and addition
+rounds separately by R. The correction reuses A before the addition of k.
+The final product y × L is exact before rounding under RC. The coefficients
+are in `soft87::FYL2X_AMD_P` and `FYL2X_AMD_Q`.
+
+The degrees follow from approximating `atanh(z)/z` by `1 + w P(w)/Q(w)`.
+An initial rational approximation missed more measured results than the
+old polynomial. To separate the effects of rounding P and Q, I used
+adjacent x significands and chose y so that two candidate logarithms a
+step apart gave different FYL2X results. The returned words on
+dna-firehorse (AMD family 23, model 1, stepping 2) showed two periodic
+rounding errors as w varied. Their rates gave the slopes of P and Q.
+Differences in phase at w near 3/256, 5/256 and 7/256, with offsets
+doubling from 2^-45 to 2^-9, constrained the higher coefficients.
+The smooth ratio constrained the two constants.
+
+With these initial coefficients, forming the numerator as above missed
+115 of 222,187 inferred logarithms. The other 14 orders of products and
+division tried missed at least 3,082 each. Bounding the rounded Horner
+values over coefficient intervals and testing where the remaining
+candidates differed resolved the low bits. Changing any one coefficient
+to either adjacent 68-bit value changes a measured instruction result
+from a match to a miss. This constrains the chosen form locally.
+The final model matches all 222,187 inferred logarithms and a separate
+294,655, plus all 12,582,912 raw comparisons on 3,145,728 new operand
+pairs under RN, RD, RU and RZ (seed `0x6681f024e9872c33`).
+
+| AMD FYL2X observations | Results | Previous misses | Current misses |
+|---|---:|---:|---:|
+| Canary random, walk, LN and LOG10 | 61,440 | 7 | 0 |
+| Deep walks RN | 1,048,576 | 18 | 0 |
+| Map LN, LOG10 and POWER, seed 1, RN/RD/RU | 37,748,736 | 23 | 0 |
+| New operand pairs, four rounding controls | 12,582,912 | 1,348 | 0 |
+| Canary special encodings (dc-r8tc9) | 13,254 | 5,096 | 5,096 |
+
+For LN input `3fe6a1091fcc4d0b`, the old RN result
+`bffdb168a92b97c7ec00` is a binary64 midpoint. The measured result is
+`bffdb168a92b97c7ebff`, which stores as `bfd62d152572f8fd`.
+Worksheet Excel 16.0.20625.20206 on a Ryzen 7 4800H confirmed 103
+Soft-AMD differences on new inputs twice. The corrected model matches
+all 132 worksheet results in this selection (29 previously), with no
+refusals. The 103 corrections comprise 28 LN, 4 ACOTH, 20 LOGEST,
+16 BINOM.DIST, 18 POISSON.DIST and 17 GAMMA.DIST results.
+
 ## The Intel model of F2XM1 (dc-gj1cr.4)
 
 `Soft-Intel` and `Hybrid-Intel` answer F2XM1 as `x * C` cut toward zero to 67 bits, then
