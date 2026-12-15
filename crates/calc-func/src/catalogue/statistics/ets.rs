@@ -68,6 +68,20 @@ struct Series {
     calendar: Option<i64>,
 }
 
+/// Nominal day count used for the initial calendar index and for
+/// recognizing the step. The annual count includes complete leap cycles.
+fn calendar_days(months: i64) -> f64 {
+    match months {
+        1 => 30.5,
+        3 => 91.0,
+        6 => 183.0,
+        _ => {
+            let years = months / 12;
+            (365 * years + years / 4) as f64
+        }
+    }
+}
+
 /// Steps Excel takes for whole calendar periods of k months when the timeline lies within the
 /// date range (lane cbn1, run 7, from Excel's forecasts): 30 to 31 days a month, 90 to 92 a quarter,
 /// 181.5 to 184.5 half a year, 363 to 367 a year, 727 to 733 two years and 1092 to 1098 three
@@ -76,14 +90,33 @@ struct Series {
 /// -205.29, step 182.56, forecast as days). Measured: two-point forecasts on 1,014 such steps and 42
 /// forecasts and 42 confidence intervals on timelines of month starts, month ends, 15ths, quarters
 /// and years (one month missing in one) all to the bit, where day steps answered 9 and 16.
-fn calendar_months(step: f64, first: f64, last: f64) -> Option<i64> {
+fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64]) -> Option<i64> {
     if !(first >= 0.0 && last <= 2_958_465.0) {
         return None;
     }
-    [(30.0, 31.0, 1), (90.0, 92.0, 3), (181.5, 184.5, 6), (363.0, 367.0, 12), (727.0, 733.0, 24), (1092.0, 1098.0, 36)]
-        .iter()
-        .find(|w| step >= w.0 && step <= w.1)
-        .map(|w| w.2)
+    // A year contributes 365 days and each complete group of four adds a
+    // leap day. The accepted band starts at two days on either side and
+    // grows by a day at each doubling of the period. Excel 16.0.20625,
+    // fb1 yr10d/yr10e: inclusive through 100 years, day steps from 101.
+    let years = (step / 365.0).round() as i64;
+    if (1..=100).contains(&years) {
+        let days = calendar_days(years * 12);
+        let width = 2 + years.ilog2();
+        if (step - days).abs() <= f64::from(width) {
+            return Some(years * 12);
+        }
+    }
+    // Four consecutive months, quarters or half-years cannot all have
+    // the same duration in days. Excel keeps such uniform timelines in
+    // days, even for an exact 30 or 91 (fb1 yr10j through yr10m). A
+    // calendar series of month starts has varying intervals.
+    if intervals.len() >= 4 && intervals.iter().all(|&d| d == step) {
+        return None;
+    }
+    [(1, 0.5), (3, 1.0), (6, 1.5)]
+        .into_iter()
+        .find(|&(months, width)| (step - calendar_days(months)).abs() <= width)
+        .map(|(months, _)| months)
 }
 
 /// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
@@ -110,11 +143,23 @@ fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
     let at = |j: i64| {
         let total = year * 12 + (month - 1) + j * months;
         let (y, m) = (total.div_euclid(12), total.rem_euclid(12) + 1);
-        serial_unbounded_1900(y, m, day) as f64 + fraction
+        // The first calendar interval begins at serial zero, including
+        // for a fractional timestamp. A target before the date system
+        // must still have a lower bound for the search below.
+        if y < 1900 && target >= 0.0 {
+            0.0
+        } else {
+            serial_unbounded_1900(y, m, day) as f64 + fraction
+        }
     };
-    let mut n = ((target - last) / (months as f64 * 30.436875)).floor() as i64;
+    let mut n = ((target - last) / calendar_days(months)).floor() as i64;
     while at(n) > target {
         n -= 1;
+    }
+    // Dates before 1900 map to the same serial. At zero keep the first
+    // estimate that reaches this boundary (fb1 yr10i), avoiding a zero span.
+    if target == 0.0 && at(n) == 0.0 {
+        return Some(n as f64);
     }
     while at(n + 1) <= target {
         n += 1;
@@ -796,7 +841,7 @@ fn prepare(
         return Err(unfinished(site));
     }
     Ok(Series {
-        calendar: calendar_months(step, times[0], times[times.len() - 1]),
+        calendar: calendar_months(step, times[0], times[times.len() - 1], &intervals),
         values: completed,
         first: times[0],
         last,
@@ -2782,11 +2827,11 @@ pub(super) fn evaluate(
         // Excel measures prehistory from the last timestamp ((target - last)/step - first_horizon):
         // it snaps within 0.001 step of the first timestamp (along > -0.001) and refuses
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
-        let along = match series.calendar.and_then(|k| calendar_horizon(series.last, target, k)) {
-            Some(h) => h,
-            None => distance_in_steps,
-        } - first_horizon;
-        if along < -0.999 {
+        // Calendar periods interpolate up to the exact boundary, as they do
+        // inside the history. Only day steps snap (fb1 yr10g/yr10h).
+        let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
+        let along = calendar.unwrap_or(distance_in_steps) - first_horizon;
+        if along <= -1.0 || (calendar.is_none() && along < -0.999) {
             return fail(WorksheetErrorCode::Num);
         }
         let fitted = |h: f64| -> Step<f64> {
@@ -2796,7 +2841,7 @@ pub(super) fn evaluate(
             }
         };
         let first = fitted(first_horizon)?;
-        if along > -0.001 {
+        if calendar.is_none() && along > -0.001 {
             return site.number(cancellation_zero(&series, first));
         }
         let second = fitted(first_horizon + 1.0)?;
@@ -2857,6 +2902,11 @@ pub(super) fn evaluate(
         let distance = exact_distance.unwrap_or(target - series.last);
         let calendar = series.calendar.and_then(|k| calendar_horizon(series.last, target, k));
         let h = calendar.unwrap_or(distance / series.step);
+        // The first dated period may start after serial zero even with
+        // zero as the first supplied time.
+        if calendar.is_some() && h <= first_horizon - 1.0 {
+            return fail(WorksheetErrorCode::Num);
+        }
         // A target whose distance before the last time overflows in steps forecasts at the last
         // slot (lane cbn1, run 7, Excel 16.0.20625: times -1e-307, DBL_MAX, 0.001 forecast the
         // fitted value of the last slot for every target from -10 to 1e300; with 8.94e303 for DBL_MAX,
