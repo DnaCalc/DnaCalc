@@ -466,8 +466,8 @@ pub fn rate(
 /// `d` from the root the error is `K d` with `K / C^2 = 1.00e-6`, `C` being `f''/2f'` in the rate.
 /// The balance is FV's, every step stored.
 ///
-/// It stops when the rate moved by less than 1e-7 and the balance at the new rate is under 1e-7 as
-/// well, both at once. With a mortgage's slope the balance is the one that runs on to full
+/// It stops when both the absolute rate change and the absolute balance at the new rate
+/// are at most 1e-7. With a mortgage's slope the balance is the one that runs on to full
 /// convergence, where the small slope of RATE(10,-120,1000) leaves the error at the step's size:
 /// a guess 2.4e-7 off stops, a guess 4.8e-7 off takes one step more.
 ///
@@ -671,7 +671,9 @@ fn rate_secant(
             crate::trace::observe_boundary("strict_step", step, RATE_TOLERANCE);
             crate::trace::observe_boundary("strict_value", value.abs(), RATE_TOLERANCE);
         }
-        if step < RATE_TOLERANCE && value.abs() < RATE_TOLERANCE {
+        // dc-s1j8w. Excel accepts equality on either stored quantity,
+        // including when the secant division rounds onto the limit.
+        if step <= RATE_TOLERANCE && value.abs() <= RATE_TOLERANCE {
             if tracing {
                 let iters = iter + 1;
                 crate::trace::record_iterations(iters);

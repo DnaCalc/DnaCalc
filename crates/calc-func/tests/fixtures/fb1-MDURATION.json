@@ -1,0 +1,23 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "MDURATION",
+  "selection": "Touchstone via fb1. Only bond differences at 63d8abd12.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/reg8a-MDURATION.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:59:13.028524+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/reg8e0-MDURATION.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:04:30.993971+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-reg8a-MDURATION-0","args":["0x40cc7a0000000004","0x40d4590000001000","0x405d3fffffffffff","0x4057800000000001","0x4010000000000002"],"expected_bits":"0x3f76ad2faff71b76","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-1","args":["0x413c43e700000000","0x413cdd7300000000","0x3ff0000000000001","0x3ff0040000000000","0x4000000000000000","0x4000000000000000"],"expected_bits":"0x3fe7cb2d8e5c0ace","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-2","args":["0x412e318a00000000","0x41314ce000000000","0x3ff0000000000000","0x3fe38dba5742fca4","0x4000000000000000"],"expected_bits":"0x3ff8c9e3719416d2","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-3","args":["0x410a761800000000","0x410be0e800000000","0x3fe094c0b79e07da","0x3fe94e45a576c182","0x3ff0000000000000"],"expected_bits":"0x3ff258ac3835fcd0","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-4","args":["0x40bb54fffffffffc","0x40bf09fffffffffe","0x4066bfffffffffff","0x4075200200000000","0x4010000000000100"],"expected_bits":"0x3f53babf791068f8","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-5","args":["0x40e628c000000000","0x40e9b9a000000000","0x3fb0000000000000","0x4057c00000000000","0x3ff0000000000000","0x3ff0000000000000"],"expected_bits":"0x3f8570e55c39570f","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-6","args":["0x40e628c000000000","0x40e9e74000000000","0x3fb0000000000000","0x4057c00000000000","0x3ff0000000000000","0x3ff0000000000000"],"expected_bits":"0x3f8570e55c39570f","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-7","args":["0x40e628c000000000","0x40ea14e000000000","0x3fb0000000000000","0x4057c00000000000","0x3ff0000000000000","0x3ff0000000000000"],"expected_bits":"0x3f8570e55c39570f","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-8","args":["0x40e628c000000000","0x40ea428000000000","0x3fb0000000000000","0x4057c00000000000","0x3ff0000000000000","0x3ff0000000000000"],"expected_bits":"0x3f8570e55c39570f","reading":"r0"},
+    {"id":"fb1-reg8a-MDURATION-51","args":["0x40e628c000000000","0x40ea428000000000","0x3fb0000000000000","0x4057c00000000000","0x3ff0000000000000","0x3ff0000000000000"],"expected_bits":"0x3f8570e55c39570f","reading":"r0"},
+    {"id":"fb1-reg8e0-MDURATION-46","args":["0x40e6344000000000","0x40e6d42000000000","0x3fb0000000000000","0x4043800000000000","0x3ff0000000000000","0x0000000000000000"],"expected_bits":"0x3f8af32977ccc69d","reading":"r1"}
+  ]
+}
