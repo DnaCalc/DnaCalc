@@ -3,6 +3,7 @@
 //! statistics family reads a reference argument into an array before the call.
 
 use crate::ported::excel_numeric;
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::{CalcArray, CalcValue, CoreRef, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -626,21 +627,42 @@ fn regression_intermediate(value: f64) -> f64 {
     if value.is_infinite() { 0.0 } else { value }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FitKind {
+    Linear,
+    Exponential,
+}
+
 fn least_squares(
     columns: &[Vec<f64>],
     y: &[f64],
     use_const: bool,
+    kind: FitKind,
 ) -> Result<RegressionFit, WorksheetErrorCode> {
-    use excel_numeric::{
-        excel_sqrt_staged, excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul,
-        excel_x87_sub as sub,
-    };
+    use excel_numeric::{excel_sqrt_staged, excel_x87_add as add, excel_x87_sub as sub};
 
+    // Stored products and quotients lose subnormals. Differences do not:
+    // the centred response and the intercept can both retain cancellation
+    // below the normal range (dc-f41n9, Excel 16.0.20625).
+    let mul = |a, b| excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b));
+    let div = |a, b| excel_underflow_to_zero(excel_numeric::excel_x87_div(a, b));
     let n = y.len();
-    // Excel 20625: a running sum that overflows is replaced by zero (dc-j9k.656: LINEST/TREND over DBL_MAX and 1e299).
-    let mean = |values: &[f64]| div(values.iter().fold(0.0, |sum, v| regression_intermediate(add(sum, *v))), n as f64);
-    let means: Vec<f64> = columns.iter().map(|column| mean(column)).collect();
-    let y_mean = if use_const { mean(y) } else { 0.0 };
+    // LINEST and TREND replace a running sum overflow with zero (dc-j9k.656).
+    // LOGEST and GROWTH fail the fit on the first such addition, even without
+    // an intercept. Later cancellation cannot rescue the column (dc-1yq4n).
+    let mean = |values: &[f64]| -> Result<f64, WorksheetErrorCode> {
+        let sum = values.iter().try_fold(0.0, |sum, &value| {
+            let next = add(sum, value);
+            if kind == FitKind::Exponential && next.is_infinite() {
+                Err(WorksheetErrorCode::Num)
+            } else {
+                Ok(regression_intermediate(next))
+            }
+        })?;
+        Ok(div(sum, n as f64))
+    };
+    let means = columns.iter().map(|column| mean(column)).collect::<Result<Vec<_>, _>>()?;
+    let y_mean = if use_const { mean(y)? } else { 0.0 };
     // The matrix's columns, each with the predictor it holds (None for the ones column).
     let mut matrix: Vec<(Option<usize>, Vec<f64>)> = Vec::with_capacity(columns.len() + 1);
     for (index, column) in columns.iter().enumerate() {
@@ -660,7 +682,7 @@ fn least_squares(
         matrix.swap(0, last);
     }
     let mut target: Vec<f64> = if use_const {
-        y.iter().map(|v| sub(*v, y_mean)).collect()
+        y.iter().map(|v| regression_intermediate(sub(*v, y_mean))).collect()
     } else {
         y.to_vec()
     };
@@ -721,7 +743,7 @@ fn least_squares(
                     .fold(scale[k].1, |rest, r| {
                         regression_intermediate(excel_numeric::excel_x87_sub(
                             rest,
-                            regression_intermediate(excel_numeric::excel_x87_mul(*r, *r)),
+                            regression_intermediate(mul(*r, *r)),
                         ))
                     })
                     .max(0.0)
@@ -786,7 +808,7 @@ fn least_squares(
         v[0] = excel_numeric::excel_x87_sub(x0, alpha);
         let vv = regression_intermediate(excel_numeric::excel_x87_add(
             rest,
-            regression_intermediate(excel_numeric::excel_x87_mul(v[0], v[0])),
+            regression_intermediate(mul(v[0], v[0])),
         ));
         // Excel 20625 replaces an overflowing dot-product term, running sum,
         // or doubled sum with zero before continuing the reflector.
@@ -798,7 +820,7 @@ fn least_squares(
             for (ai, vi) in a[j..].iter_mut().zip(v.iter()) {
                 *ai = regression_intermediate(excel_numeric::excel_x87_sub(
                     *ai,
-                    regression_intermediate(excel_numeric::excel_x87_mul(f, *vi)),
+                    regression_intermediate(mul(f, *vi)),
                 ));
             }
         };
@@ -876,13 +898,14 @@ fn linear_model_from_data(
     known_x: &PreparedPredictorInput,
     use_const: bool,
 ) -> Result<LinearRegressionModel, WorksheetErrorCode> {
-    linear_fit_from_data(known_y, known_x, use_const).map(|fit| fit.model)
+    fit_from_data(known_y, known_x, use_const, FitKind::Linear).map(|fit| fit.model)
 }
 
-fn linear_fit_from_data(
+fn fit_from_data(
     known_y: &NumericVector,
     known_x: &PreparedPredictorInput,
     use_const: bool,
+    kind: FitKind,
 ) -> Result<RegressionFit, WorksheetErrorCode> {
     let observation_count = known_y.values.len();
     if known_x.predictors.rows != observation_count {
@@ -895,7 +918,7 @@ fn linear_fit_from_data(
                 .collect()
         })
         .collect();
-    least_squares(&columns, &known_y.values, use_const)
+    least_squares(&columns, &known_y.values, use_const, kind)
 }
 
 /// A TREND prediction: `b_1*x_1 + b_2*x_2 + ...`, added in predictor order, then the intercept,
@@ -905,7 +928,7 @@ fn linear_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
         .coefficients
         .iter()
         .zip(x.iter())
-        .map(|(b, x)| excel_numeric::excel_x87_mul(*b, *x));
+        .map(|(b, x)| excel_underflow_to_zero(excel_numeric::excel_x87_mul(*b, *x)));
     let first = terms.next().unwrap_or(0.0);
     excel_numeric::excel_x87_add(
         terms.fold(first, |sum, term| excel_numeric::excel_x87_add(sum, term)),
@@ -956,7 +979,7 @@ fn exponential_fit_from_data(
         values: log_y,
         shape: known_y.shape,
     };
-    linear_fit_from_data(&logged, known_x, use_const)
+    fit_from_data(&logged, known_x, use_const, FitKind::Exponential)
 }
 
 fn eval_value_from_output_shape(
@@ -1079,8 +1102,13 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
     } else {
         excel_sqrt_staged(div(ss_resid, df))
     };
+    // With no retained predictor the regression mean square is zero even
+    // when the two sums of squares differ by rounding (dc-kfhrd). A zero
+    // residual mean square still gives #NUM! from the final division.
     let f = if exact {
         f64::NAN
+    } else if predictors == 0 {
+        div(0.0, div(ss_resid, df))
     } else {
         div(div(ss_reg, predictors as f64), div(ss_resid, df))
     };
@@ -1189,7 +1217,7 @@ fn linest_kernel(
     use_const: bool,
     stats: bool,
 ) -> Result<CalcValue, WorksheetErrorCode> {
-    let fit = linear_fit_from_data(known_y, known_x, use_const)?;
+    let fit = fit_from_data(known_y, known_x, use_const, FitKind::Linear)?;
     let model = &fit.model;
     let mut row = model.coefficients.iter().rev().copied().collect::<Vec<_>>();
     row.push(if use_const { model.intercept } else { 0.0 });
