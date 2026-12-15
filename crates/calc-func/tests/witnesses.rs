@@ -2490,6 +2490,19 @@ fn ets_timeline_histogram_overflow_and_span_cancellation() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn annuity_product_stores_cancellation_and_payment_overflow() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-NPER.json"),
+        include_bytes!("fixtures/fb1-ISPMT.json"),
+        include_bytes!("fixtures/fb1-IPMT.json"),
+        include_bytes!("fixtures/fb1-CUMPRINC.json"),
+        include_bytes!("fixtures/fb1-PMT.json"),
+        include_bytes!("fixtures/fb1-PV.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

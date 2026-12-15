@@ -234,7 +234,8 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 pv_fn |s, a, sv| {
         let t = balance_timing(s, a)?;
-        tv_out(s, tv::pv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t))
+        let value = tv::pv(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t);
+        out_with_subnormal(s, value.map_err(tv_error))
     }
     2 fv_fn |s, a, sv| {
         let t = balance_timing(s, a)?;

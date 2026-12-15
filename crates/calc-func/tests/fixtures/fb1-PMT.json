@@ -1,0 +1,14 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "PMT",
+  "selection": "Touchstone via fb1. Only annuity differences at 295dd4eb2.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/fin80-PMT.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:39:17.284343+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-fin80-PMT-0","args":["0x0000000000000000","0x8950000000000000","0x433fffffffffffff","0x3fdffffffffffffe"],"expected_bits":"0x79e0000000000000","reading":"r0"},
+    {"id":"fb1-fin80-PMT-1","args":["0x0000000000000000","0x408f400000000002","0x433fffffffffffff","0x425ffffffffffffe"],"expected_bits":"0xc2a0628f5c28f5c2","reading":"r0"},
+    {"id":"fb1-fin80-PMT-2","args":["0x0000000000000000","0xc202a05f20000000","0x4340000000000000","0xbfe0000000000002"],"expected_bits":"0x412b7cdfd9d7bdbb","reading":"r0"}
+  ]
+}

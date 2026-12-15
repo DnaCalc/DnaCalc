@@ -166,9 +166,6 @@ pub fn cumprinc_kernel(
     let timing = payment_timing_arg(type_number)?;
     validate_cumulative_inputs(rate, periods, pv, start_period, end_period)?;
     let (start_period, end_period) = whole_periods(start_period, end_period);
-    if start_period > end_period {
-        return Ok(0.0);
-    }
 
     principal_sum(rate, periods, pv, start_period, end_period, timing)
 }
@@ -260,6 +257,22 @@ mod tests {
             cumipmt_kernel(1e-20, 1e8, 1e300, 1.0, 2e7, 0.0),
             Err(CumulativeFinanceEvalError::Domain(WorksheetErrorCode::Num))
         );
+    }
+
+    /// Excel 16.0.20625.20206, dc-erv8h. The payment is checked before
+    /// counting whole periods. A tiny span vanishes before period one is added.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn principal_checks_the_payment_and_stores_the_span_separately() {
+        for timing in [0.0, 1.0] {
+            assert_eq!(
+                cumprinc_kernel(1e-300, 12.0, 1e10, 1.5, 1.5, timing),
+                Err(CumulativeFinanceEvalError::Domain(WorksheetErrorCode::Num))
+            );
+            assert_eq!(cumprinc_kernel(0.05, 12.0, 1e10, 1.5, 1.5, timing), Ok(0.0));
+        }
+        let principal = cumprinc_kernel(0.05, 360.0, 1e-300, 1.0, 12.0, 1.0);
+        assert_eq!(principal.map(f64::to_bits), Ok(0x8160_53e7_766d_98bc));
     }
 
     /// Recorded public PMT and CUMPRINC operands isolate the finish; the
