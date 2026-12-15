@@ -71,6 +71,8 @@ pub enum Target {
     Boundary(SheetBoundary),
     /// Extend the selection from its active cell to a worksheet boundary; the active cell stays.
     ExtendToBoundary(SheetBoundary),
+    /// Leave object mode and reveal the window's underlying selection, including its active cell.
+    ReturnToCells,
 }
 
 /// Both identities must resolve to the same source before a binding can write.

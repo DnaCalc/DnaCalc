@@ -62,9 +62,9 @@ const ITEMS: [Item; 19] = [
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
     (super::column_entries::OPEN, "Pick From Drop-down List…"),
     (dna_kit::dialogs::define_name::OPEN, "Define Name…"),
+    (dna_kit::dialogs::hyperlink::OPEN, "Link"),
     (super::hyperlinks::FOLLOW, "Open Hyperlink"),
     ("grid.link-to-range", "Link to this Range"),
-    (dna_kit::dialogs::hyperlink::OPEN, "Link"),
 ];
 
 #[derive(Clone)]

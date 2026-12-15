@@ -10,6 +10,10 @@ use calc_skin::{
 use dna_kit::dialog::{self, Focus as DialogFocus, KeyAction, Value};
 use dna_kit::{Focus, KeyInput};
 
+#[path = "../../../crates/calc-doc/tests/cdoc_m1_1_support/mod.rs"]
+#[allow(dead_code)]
+mod support;
+
 mod page;
 use page::Page;
 
@@ -485,6 +489,60 @@ fn classic_font_shortcuts_toggle_authored_effects_and_undo_one_effect() {
         (Some(true), Some(true), Some(UnderlineStyle::Single), Some(false)));
 }
 
+/// Native-only: reopen the real chart package with the two round 4 drawing changes.
+#[test]
+fn go_to_special_objects_includes_hidden_charts_and_rectangles_and_restores_the_range() {
+    let source = include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx");
+    let part = "xl/drawings/drawing1.xml";
+    let drawing = support::d1::part_text(source, part);
+    let hidden = drawing.replace(r#"name="Chart 2""#, r#"name="Chart 2" hidden="1""#);
+    let mixed = drawing.replace("</xdr:wsDr>", concat!(
+        r#"<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff>"#,
+        r#"<xdr:row>5</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="800000" cy="500000"/>"#,
+        r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="8" name="Rectangle 7"/><xdr:cNvSpPr/></xdr:nvSpPr>"#,
+        r#"<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"#,
+        r#"<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#,
+    ));
+    for (xml, images, rectangle) in [(&hidden, 5, false), (&mixed, 6, true), (&drawing, 6, false)] {
+        let page = Page::open();
+        let session = page.session;
+        session.open("Objects.xlsx".into(), support::d1::replace_part(source, part, xml.as_bytes()));
+        page.settle();
+        let sheet = session.summary().unwrap().sheets[0].sheet;
+        let query = query::Objects { sheet };
+        let objects = query::Objects::decode(page.port.ask(query.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
+        assert_eq!(objects.charts.len(), images);
+        assert_eq!(objects.drawings.len(), usize::from(rectangle));
+        let at = |r, c| calc_skin::grid::Key(sheet.0, sheet.1, r, c);
+        let mut names: Vec<_> = (1..=6).map(|i| format!("Chart {i}")).collect();
+        if rectangle {
+            names.push("Rectangle 7".into());
+        }
+        let model = session.stamp().unwrap().model;
+        for (areas, active) in [
+            (vec![Area(at(3, 3), at(3, 3))], at(3, 3)),
+            (vec![Area(at(2, 2), at(4, 4))], at(2, 2)),
+            (vec![Area(at(1, 1), at(2, 2)), Area(at(3, 3), at(3, 3))], at(3, 3)),
+        ] {
+            let mut selected = session.selection().unwrap();
+            selected.target = SourceRef::Cells { sheet, areas };
+            selected.active = Some(active);
+            session.select(selected.clone());
+            page.settle();
+            open(&page, dna_kit::dialogs::go_to::GO_TO_SPECIAL);
+            set(&page, "special.select", Value::Choice(Some("objects".into())));
+            dialog::accept(session).unwrap();
+            page.settle();
+            assert_eq!(session.selection().unwrap().target, SourceRef::Objects { sheet, names: names.clone() });
+            assert_eq!(session.active(), Some(active));
+            assert!(page.press("Escape", Focus::Stage));
+            assert_eq!(session.selection().unwrap().target, selected.target);
+            assert_eq!(session.active(), Some(active));
+            assert_eq!(session.stamp().unwrap().model, model);
+        }
+    }
+}
+
 /// Native-only: drive Go To Special and selection through the real worksheet object service.
 #[test]
 fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
@@ -536,6 +594,12 @@ fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
     objects();
     assert_eq!(session.selection(), before);
     assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() }));
+    let alert = dialog::state(session).expect("No objects found dialog");
+    assert_eq!(alert.spec.id, "no-objects");
+    assert_eq!(alert.spec.tabs[0].fields[0].label, "No objects found.");
+    assert_eq!(dialog::key(session, &key("Escape", false, false), DialogFocus::Frame), KeyAction::Cancel);
+    assert!(dialog::state(session).is_none());
+    assert_eq!(session.selection(), before);
 }
 
 /// Native-only: links the workbook service to drive the dialogs over the shell's packet carrier.

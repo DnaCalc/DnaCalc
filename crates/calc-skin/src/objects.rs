@@ -7,6 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetObjects {
     pub charts: Vec<ChartObject>,
+    /// Hidden charts retain their zero-based drawing order and name for selection only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_charts: Vec<(usize, String)>,
     pub drawings: Vec<DrawingObject>,
     pub sparklines: Vec<SparklineObject>,
     pub controls: Vec<FormControlObject>,

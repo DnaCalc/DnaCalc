@@ -11348,7 +11348,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js(
                 "the menu lists Excel's cell actions in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,grid.quick-analysis,grid.cell-menu-filter,grid.cell-menu-sort,grid.get-data-from-table,classic.cell-comment,classic.cell-note,classic.format-cells,grid.open-column-entry-list,classic.define-name,grid.follow-hyperlink,grid.link-to-range,classic.hyperlink'",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,grid.quick-analysis,grid.cell-menu-filter,grid.cell-menu-sort,grid.get-data-from-table,classic.cell-comment,classic.cell-note,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink,grid.follow-hyperlink,grid.link-to-range'",
             )),
             Action::Wait(Check::Js("unavailable commands explain their limitations",
                 "['grid.quick-analysis','grid.get-data-from-table','grid.link-to-range'].every(c => document.querySelector('[data-dnacalc=worksheet-cell-menu] [data-command=\"'+c+'\"]:disabled')?.title.length > 0)")),
@@ -19047,10 +19047,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=A2]", ""),
         ],
     },
+    Case {
+        name: "Classic Go To Special selects the charts and Escape returns to the entire range",
+        actions: &[
+            Action::WriteCast("ClassicCharts"),
+            Action::UploadDownloadTo("ClassicCharts.xlsx", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicCharts.xlsx")),
+            Action::Wait(Check::Rendered("[data-cell=C3]", true)),
+            Action::Into("name-box", "B2:D4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='objects']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::Wait(Check::Count("[data-worksheet-chart][aria-pressed='true']", 6)),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Count("[data-worksheet-chart][aria-pressed='true']", 0),
+            Check::Value("name-box", "B2"),
+            Check::Js("Escape restores all nine cells",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'B2,C2,D2,B3,C3,D3,B4,C4,D4'"),
+            Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
+    Case {
+        name: "Classic Go To Special reports an empty object selection in a dialog and keeps the cells",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Into("name-box", "B2:D4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='objects']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-dialog='no-objects'] [data-field='objects.message']", "No objects found.")),
+            Action::Keys("dialog-ok", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dialog='no-objects']")),
+        ],
+        checks: &[
+            Check::Value("name-box", "B2"),
+            Check::Js("the range stays selected",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'B2,C2,D2,B3,C3,D3,B4,C4,D4'"),
+            Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 515;
+const DIALOG_CASES: usize = 517;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23440,4 +23489,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-special-objects", 512),
     dialog_single_case("classic-copy-table", 513),
     dialog_single_case("classic-menu-paste-table", 514),
+    dialog_single_case("classic-special-object-range", 515),
+    dialog_single_case("classic-special-object-empty", 516),
 ];

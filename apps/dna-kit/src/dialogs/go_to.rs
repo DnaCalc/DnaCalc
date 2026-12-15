@@ -168,6 +168,32 @@ const KINDS: [(FieldId, &str); 4] = [
     ("special.errors", "&Errors"),
 ];
 
+/// The Objects request runs after Special closes. An empty sheet gets a modal acknowledgement.
+pub fn no_objects(session: Session) {
+    static EMPTY: Family = Family {
+        id: "no-objects",
+        command: SELECT_OBJECTS,
+        label: "No objects found.",
+        spec: |_| Spec {
+            id: "no-objects",
+            title: "DNA Calc",
+            accept: "OK",
+            tabs: vec![Tab {
+                id: "objects",
+                label: "Objects",
+                fields: vec![Field::new("objects.message", "No objects found.", Kind::Note)],
+            }],
+        },
+        poll: Family::ready,
+        enabled: Family::always,
+        commit: |_, _| Ok(Commit::Nothing),
+        ..SPECIAL_FAMILY
+    };
+    if crate::dialog::open(session).is_none() {
+        let _ = crate::dialog::open_with_target(session, &EMPTY, || Target::selection(session));
+    }
+}
+
 pub static SPECIAL_FAMILY: Family = Family {
     id: "go-to-special",
     command: GO_TO_SPECIAL,
