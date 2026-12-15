@@ -51,7 +51,8 @@ fn ln_gamma_positive(x: f64) -> Result<f64, WorksheetErrorCode> {
 }
 
 fn erf_interval(lower: f64, upper: f64) -> f64 {
-    erf_approx(upper) - erf_approx(lower)
+    // A small endpoint beside a saturated one exposes the x87 subtraction (dc-bmoab).
+    crate::ported::excel_numeric::excel_x87_sub(erf_approx(upper), erf_approx(lower))
 }
 
 pub fn erf_kernel(lower: f64, upper: Option<f64>) -> Result<f64, WorksheetErrorCode> {

@@ -4,11 +4,12 @@
 /// (dc-o15wq) after x87 rounding.
 pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
-    if values.is_empty() {
-        return None;
-    }
+    let (&last, prefix) = values.split_last()?;
     let n = values.len() as f64;
-    let sum = values.iter().fold(0.0, |a, v| excel_x87_add(a, *v));
+    // AVEDEV centres on AVERAGE's adjusted sum. Appending a numeric zero
+    // moves the cancellation away from the last addition (dc-xkccw).
+    let left = prefix.iter().copied().fold(0.0, excel_x87_add);
+    let sum = crate::adjust_final_sum(left, excel_x87_add(left, last));
     let mean = sum / n;
     let deviations = values
         .iter()

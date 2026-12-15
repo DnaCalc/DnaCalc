@@ -1,0 +1,14 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "RSQ",
+  "selection": "Touchstone via fb1. Only prior differences verified at af3cee7c1.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/double9-RSQ.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:39:46.364138+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-double9-RSQ-0","args":[[["0xc00b19816015bd66"],["0x3fb86cfee8fe67eb"],["0x3ee357831befc5ca"],["0x3ec38e912d54abe6"],["0x40a74872276a1250"],["0x41647fa5dc97607a"]],[["0x40fec6c54f7633dc"],["0xbe2ef781f27b50fc"],["0xc0687c57da443e6b"],["0x40b224a5d4d1ea6c"],["0xbef07bf83e86cf06"],["0x41d278bc8ba699b8"]]],"expected_bits":"0x3fefffffcb8a6b18","reading":"r0"},
+    {"id":"fb1-double9-RSQ-1","args":[[["0xc153107cfa471dbf"],["0xbe4368451544a5ce"],["0x4169bbcc0d89ab09"],["0x4054a5334fb3f7de"],["0x3f9ccbebb0b2c846"],["0x40770a76a1dbf151"],["0x41c188fc925b25d4"]],[["0xbfd9544f7c723208"],["0xc12019520187f442"],["0x3fde4a88d8677878"],["0x41c2a0795d41c288"],["0x3fd498edb3219b0d"],["0x3ffdfd420a79924c"],["0xbff1b4fd4e5bf9d9"]]],"expected_bits":"0x3f9d55f3130702a2","reading":"r0"},
+    {"id":"fb1-double9-RSQ-2","args":[[["0x3ff0000000000000"],["0xbff0000000000000"],["0x0000000000000000"],["0x0000000000000000"]],[["0x400147020d6ef160"],["0xc00147020d6ef160"],["0x401dfdf1b975b270"],["0xc01dfdf1b975b270"]]],"expected_bits":"0x3fb39c8e3c3dfa44","reading":"r0"}
+  ]
+}

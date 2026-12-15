@@ -394,12 +394,13 @@ pub fn tbilleq_kernel(
     if dsm > 182.0 {
         return tbilleq_long_bill(dsm, discount);
     }
-    let denom = 360.0 - discount * dsm;
+    // The short bill also stores each x87 operation, including the quotient (dc-bmoab).
+    let denom = excel_x87_sub(360.0, excel_x87_mul(discount, dsm));
     // A quotient that is not finite answers 0: a zero denominator (`=TBILLEQ(40000,40100,3.6)`),
     // or 365 x discount past DBL_MAX (Excel 16.0.20625, dc-4cue0: TBILLEQ(0,1,4.93e305) and
     // TBILLEQ(0,100,DBL_MAX) are 0, TBILLEQ(0,1,4.9e305) #NUM!). A finite one under a negative
     // denominator is #NUM!.
-    let quotient = 365.0 * discount / denom;
+    let quotient = excel_x87_div(excel_x87_mul(365.0, discount), denom);
     if !quotient.is_finite() {
         return Ok(0.0);
     }

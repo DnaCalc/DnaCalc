@@ -139,7 +139,8 @@ pub fn intercept_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorC
 }
 
 pub fn rsq_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
-    correlation_with_divisor(pairs, CovarianceDivisor::Sample).map(|corr| corr * corr)
+    // The final square uses the same stored x87 product as the deviations (dc-bmoab).
+    correlation_with_divisor(pairs, CovarianceDivisor::Sample).map(|corr| mul(corr, corr))
 }
 
 #[cfg(test)]
