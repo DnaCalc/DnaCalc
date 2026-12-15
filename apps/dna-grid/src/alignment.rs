@@ -356,8 +356,13 @@ mod tests {
             assert_eq!(fit("1.23457E+11", true, 84.), scientific);
             assert_eq!(fit("123456789012", false, 26.), mask);
             assert_eq!(fit("2024-01-31", false, 26.), mask);
+            let morning = "2026/12/15 07:05";
+            let date = NumberFit { general: false, digit: 7., zoom };
+            let content = (109. * zoom).round() - 5.;
+            assert_eq!(date.minimum(morning) > date.available(content), zoom == 0.75);
             if zoom == 0.75 {
                 assert_eq!(fit("2025/12/15 12:00", false, 109.), "#".repeat(15));
+                assert_eq!(fit(morning, false, 109.), "#".repeat(15));
             }
         }
     }

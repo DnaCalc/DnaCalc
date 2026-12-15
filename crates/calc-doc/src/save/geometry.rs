@@ -166,6 +166,7 @@ fn columns(
             |r| RawTag::parse(&xml.bytes()[r.0..r.1]),
         );
         let mut attrs = attributes(format, false);
+        attrs.push(("bestFit", format.best_fit().then(|| "1".to_owned())));
         if let Some(style) = style {
             attrs.push(("style", (style != 0).then(|| style.to_string())));
         }

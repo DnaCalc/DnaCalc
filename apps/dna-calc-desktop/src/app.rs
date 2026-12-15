@@ -440,7 +440,8 @@ impl App {
         let opened = self.opening.borrow_mut().take();
         let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
         let short_date = calc_xll_host::windows_short_date().ok();
-        let options = crate::carrier::classic_options(short_date.as_deref());
+        let time_leading_zero = calc_xll_host::windows_time_leading_zero().unwrap_or_default();
+        let options = crate::carrier::classic_options(short_date.as_deref(), time_leading_zero);
         let mut session = match opened {
             Some(opened) => {
                 let mut session = calc_host::HostSession::open_named(

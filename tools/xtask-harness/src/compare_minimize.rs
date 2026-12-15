@@ -215,6 +215,7 @@ fn execute(
             calculate_before_save: None,
             precision_as_displayed: None,
             locale: super::compare::capture_locale(capture),
+            time_leading_zero: false,
             formula_cell_budget: None,
         },
     )

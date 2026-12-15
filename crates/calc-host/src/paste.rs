@@ -593,6 +593,7 @@ pub fn prepare_paste_column_widths(
         let layout = destination
             .with_size(copied.size(), copied.custom())
             .ok_or(CopyRefusal::PastTheGrid)?
+            .with_best_fit(copied.best_fit())
             .with_hidden(copied.hidden());
         let edit = AxisFormatEdit::new(to.sheet(), Axis::Columns, column, layout)
             .ok_or(CopyRefusal::PastTheGrid)?;

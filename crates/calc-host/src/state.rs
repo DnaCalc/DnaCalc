@@ -33,6 +33,8 @@ pub struct HostOptions {
     /// The host's locale profile (decimal and group separators, currency, date order), which
     /// TEXT, VALUE, FIXED, DOLLAR and number text read as a number use. `None` refuses them.
     pub locale: Option<FormatProfile>,
+    /// Pad the hour of built-in date-time format 22, independently of the short date.
+    pub time_leading_zero: bool,
 }
 
 /// The calculation context a host's recalculations apply ([`HostState::recalc_context`]), which
@@ -695,7 +697,7 @@ impl HostState {
             loaded,
             model,
             engine,
-            builtin_formats: crate::format::builtin_formats(options.locale.as_ref()),
+            builtin_formats: crate::format::builtin_formats(&options),
             options,
             work: None,
             async_records: Default::default(),

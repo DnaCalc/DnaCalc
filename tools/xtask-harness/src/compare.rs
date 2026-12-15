@@ -885,6 +885,7 @@ fn run_workbook_with_code(
             calculate_before_save: None,
             precision_as_displayed: None,
             locale: capture_locale(capture),
+            time_leading_zero: false,
         },
     );
     let opened = opened

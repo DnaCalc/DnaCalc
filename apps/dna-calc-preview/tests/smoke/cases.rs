@@ -19147,6 +19147,33 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Value("name-box", "B2"),
         ],
     },
+    Case {
+        name: "Classic Enter then Up before the reply targets the formula with Ctrl+1",
+        actions: &[
+            Action::Click("[data-cell=B5]"),
+            Action::Wait(Check::Value("name-box", "B5")),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Focused("[data-cell=B5] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B5] [data-dna-editor] textarea", "=1234.5"),
+            Action::HoldWorkerReplies(true),
+            Action::Keys("[data-cell=B5] [data-dna-editor] textarea", "\u{e007}\u{e013}"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("name-box", "B5")),
+            Action::Wait(Check::Text("format-sample", "1234.5")),
+            Action::Choose("[data-field='number.category']", "Custom"),
+            Action::Into("[data-field='number.code']", "$#,##0.00"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B5]", "$1,234.50"),
+            Check::Text("[data-cell=B6]", ""),
+            Check::Value("name-box", "B5"),
+        ],
+    },
 ];
 
 pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
