@@ -736,40 +736,19 @@ pub fn hypergeom_dist_kernel(
     finite(hypergeom_cumulative(s, n, k, big_n))
 }
 
-/// The negative binomial mass of `f` failures before the `s`-th success, with `n = s + f`: the
-/// binomial mass of `s - 1` successes in `n - 1` trials times `n` inside the exponential, then the
-/// stored `p / n` as a stored multiply.
-///
-/// Read from the bank: `p b(s - 1; n - 1)` shares its deviance noise with Excel's answers (spread of
-/// one unit, where `s/n b(s; n)` spreads by up to 30), and its mean error over the 60 rows of each
-/// `(f, s)` is the rounding error of `LN(n)` to a coefficient of -1.05, on `n` alone, for the
-/// zero-success route too. So `ln n` sits in the exponent as the last running subtraction and
-/// `n` comes back out through `p / n`: 60 of 60 at each `s = 1`.
-fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
-    // The complement as BINOM.DIST forms it: the x87 difference, stored (dc-j9k.76, dc-7me49).
-    let q = excel_x87_sub(1.0, p);
-    if f == 0.0 {
-        // Store the x87 product before EXP. Rounding through 64 significant bits can put
-        // the product on a binary64 midpoint, even the one that rounds to infinity.
-        // Excel reports that overflow as #NUM! (dc-j9k.821, Touchstone 16.0.20625.20206).
-        let power = excel_x87_mul(s, excel_log(p));
-        return if power.is_finite() { excel_exp(power) } else { f64::NAN };
+/// Positive failure count. The density uses the stored shapes s and f+1.
+/// Forming the trial count directly as (s+f)-1 loses the rounding of both
+/// the second shape and the shape sum near 2^53 (dc-j5q9n).
+fn negbinom_mass(f: f64, s: f64, p: f64) -> R {
+    let n = excel_x87_add(s, f);
+    // An overflowing divisor reads back as zero. A subnormal quotient
+    // vanishes, but does not suppress errors from the density.
+    if !n.is_finite() {
+        return Err(WorksheetErrorCode::Div0);
     }
-    let n = s + f;
-    let (x, trials) = (s - 1.0, n - 1.0);
-    let ln_n = excel_log(n);
-    let body = if x == 0.0 {
-        excel_exp_running(excel_log1p_times(trials, -p), &[-ln_n])
-    } else {
-        let [a, b, c, d] = binom_normalizer(x, trials, trials - x);
-        excel_exp_running(binom_exponent(x, trials, p, q), &[a, b, c, d, -ln_n])
-    };
-    // `p / n` below the normal range is gone before the product (NEGBINOM.DIST(1, 1, DBL_MIN, 0) = 0).
+    let body = beta_density_checked(p, s, excel_x87_add(f, 1.0))?;
     let rate = excel_x87_div(p, n);
-    if rate.is_subnormal() {
-        return 0.0;
-    }
-    excel_x87_mul(body, rate)
+    finite(excel_x87_mul(body, crate::ported::real_policy::excel_underflow_to_zero(rate)))
 }
 
 /// `NEGBINOM.DIST(number_f, number_s, probability_s, cumulative)`.
@@ -784,11 +763,12 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
     if f == 0.0 {
         // Excel preserves subnormal `exp(s * ln(p))` down to 5e-324 for f = 0
         // (both PMF and CDF; ww2 dc-iuwct.63-current-NEGBINOM.DIST.json and ig5 Touchstone).
-        let v = negbinom_mass(0.0, s, p);
-        return if v.is_finite() { Ok(v) } else { Err(NUM) };
+        // Preserve the stored x87 product and its overflow (dc-j9k.821).
+        let power = excel_x87_mul(s, excel_log(p));
+        return if power.is_finite() { Ok(excel_exp(power)) } else { Err(NUM) };
     }
     if !cumulative {
-        return finite(negbinom_mass(f, s, p));
+        return negbinom_mass(f, s, p);
     }
     if crate::ported::beta_gamma_stats_family::beta_absorbed_shape_error(s, f + 1.0, p) {
         return Err(NUM);
