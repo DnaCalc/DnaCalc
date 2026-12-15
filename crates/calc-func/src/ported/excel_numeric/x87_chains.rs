@@ -441,6 +441,7 @@ pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> Option
 }
 
 pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Option<f64> {
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::special_dist_family::erfc_kernel;
 
@@ -458,8 +459,11 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Opti
     let e0 = load(E0);
     let e1_c = load(E1);
 
-    let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
-    let e2 = F::store(&F::div(&llam, &lb, CW), CW);
+    // dc-hm3ci: each stored relative offset flushes independently. A
+    // subnormal quotient enters rlog1 as zero, while the smallest normal
+    // still needs a nonzero series bound. Keep lambda for the other side.
+    let e1 = flush_subnormal(F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW));
+    let e2 = flush_subnormal(F::store(&F::div(&llam, &lb, CW), CW));
     let rl1 = load(basym_rlog1::<F>(e1)?);
     let rl2 = load(basym_rlog1::<F>(e2)?);
     let f_ext = st(F::add(

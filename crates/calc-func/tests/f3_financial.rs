@@ -3838,6 +3838,44 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Excel 16.0.20625.20206, dc-gn5ds. The first move from -0.001 reaches zero,
+/// where the payment cancels the principal. The next numerator is normal
+/// but the stored quotient has the magnitude of the largest subnormal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_flushes_the_secant_quotient_before_subtraction() {
+    let pv = f64::from_bits(0x7c7a_d358_6d93_98a6);
+    let fv = f64::from_bits(0x3c9a_d358_6d93_b2ff);
+    for residual in [fv, -fv] {
+        exact(call("RATE", vec![n(1.0), n(-pv), n(pv), n(residual), n(0.0), n(-0.001)]), 0.0);
+    }
+}
+
+/// Excel 16.0.20625.20206, dc-gn5ds. Two normal steps cancel. Both signs
+/// give the positive remainder below 2^-1026 and a division error at it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_keeps_the_remainder_of_the_secant_subtraction() {
+    let pv = f64::from_bits(0x747b_03f4_3cc4_6a48);
+    for sign in [1.0, -1.0] {
+        let rate = |bits| {
+            let fv = sign * f64::from_bits(bits);
+            call("RATE", vec![n(1.0), n(-pv), n(pv), n(fv), n(0.0), n(0.001)])
+        };
+        exact(rate(0x34a2_33d1_cfc8_e773), f64::from_bits(1));
+        exact(rate(0x3796_ff37_3667_762b), f64::from_bits(0x0000_8000_0000_0000));
+        error(rate(0x37a8_3cb3_2294_2829), Div0);
+    }
+
+    // At the looser final tolerance, a one-bit remainder has accumulated
+    // 66 times over 200 steps. Reversing the residual cancels it in pairs.
+    let pv = f64::from_bits(0x7e78_63f3_d071_2c16);
+    let fv = f64::from_bits(0x3e98_5db5_5cc4_3ce0);
+    let rate = |v| call("RATE", vec![n(2.0), n(-pv / 2.0), n(pv), n(v), n(1.0), n(-0.001)]);
+    exact(rate(-fv), f64::from_bits(66));
+    exact(rate(fv), 0.0);
+}
+
 /// Excel 16.0.20625.20142, dc-j9k.97: the stored cancellation from two
 /// normal cashflow products crosses the FV and RATE boundary at 2^-1026.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
