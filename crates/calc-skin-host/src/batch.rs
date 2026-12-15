@@ -191,7 +191,7 @@ fn axis_properties(
             outlined.insert(edit.sheet());
         }
         let visibility = old.hidden() != new.hidden();
-        let size = old.size() != new.size() || old.custom() != new.custom();
+        let size = old.size() != new.size() || old.custom() != new.custom() || old.best_fit() != new.best_fit();
         if visibility || size {
             let (rows, columns) = sheets.entry(edit.sheet()).or_default();
             let (changed_visibility, changed_size) = match edit.axis() {
@@ -1074,6 +1074,10 @@ pub(crate) fn prepare(
                             (first, key(first.row(), last.column())),
                             (key(first.row() + 1, first.column()), last),
                         ),
+                        FillDirection::Down if selected.cell_count() == 1 && first.row() > 1 => {
+                            let above = key(first.row() - 1, first.column());
+                            ((above, above), (first, last))
+                        }
                         FillDirection::Right if first.column() < last.column() => (
                             (first, key(last.row(), first.column())),
                             (key(first.row(), first.column() + 1), last),

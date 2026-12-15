@@ -37,6 +37,13 @@ pub fn windows_short_date() -> Result<String, String> {
     regional(LOCALE_SSHORTDATE)
 }
 
+/// The current user's leading zero for a single-digit hour.
+#[cfg(windows)]
+pub fn windows_time_leading_zero() -> Result<bool, String> {
+    const LOCALE_ITLZERO: u32 = 0x25;
+    Ok(number(LOCALE_ITLZERO)? != 0)
+}
+
 #[cfg(windows)]
 fn number(kind: u32) -> Result<u32, String> {
     regional(kind)?
@@ -116,7 +123,7 @@ pub(crate) fn settings() -> Result<CalcValue, String> {
             number(0x26)? != 0,
             number(0x24)? != 0,
             date_order == 0,
-            number(0x25)? != 0, // time leading zero
+            windows_time_leading_zero()?,
         ]
         .into_iter()
         .map(CalcValue::logical),

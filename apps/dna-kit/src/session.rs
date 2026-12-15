@@ -122,7 +122,7 @@ struct TypeAhead {
 enum AfterEntry {
     Key(KeyInput),
     Select(Box<dyn FnOnce()>),
-    Format(Invocation),
+    Command(Invocation),
 }
 
 /// Page measurements, never an authored axis size, history entry or saved custom height.
@@ -247,7 +247,11 @@ impl Session {
             let mut client = inner.client.borrow_mut();
             let entering = client.edit().is_some();
             let changes = call(&mut client);
-            if entering && let Some(stamp) = changes.committed {
+            // A replayed command such as Fill Down can itself commit. Its
+            // successors must wait for that frame just as they did for Enter.
+            if let Some(stamp) = changes.committed
+                && (entering || !inner.type_ahead.pending.borrow().is_empty())
+            {
                 inner.type_ahead.edit_frame.set(Some(stamp));
             } else if changes.seam && matches!(client.seam(), Seam::Idle | Seam::Review(_)) {
                 inner.type_ahead.pending.borrow_mut().clear();
@@ -325,7 +329,7 @@ impl Session {
             match next {
                 AfterEntry::Key(key) => { self.key(&key, Focus::Stage); }
                 AfterEntry::Select(select) => select(),
-                AfterEntry::Format(invocation) => { let _ = self.run(&invocation); }
+                AfterEntry::Command(invocation) => { let _ = self.run(&invocation); }
             }
         }
         input.replaying.set(false);
@@ -1658,8 +1662,10 @@ impl Session {
     pub fn run(self, invocation: &Invocation) -> Result<(), CommandError> {
         let inner = self.inner();
         use crate::dialogs::format_cells::{OPEN, OPEN_ALIGNMENT, OPEN_FONT, OPEN_NUMBER};
-        if matches!(invocation.command.as_str(), OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER) && self.awaiting_entry() {
-            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Format(invocation.clone()));
+        if matches!(invocation.command.as_str(), OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE)
+            && self.awaiting_entry()
+        {
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
             return Ok(());
         }
         let handler = inner
@@ -1715,23 +1721,22 @@ impl Session {
     /// Resolve a key from a view's named keyboard component through the shared map.
     pub fn key_in_component(self, input: &KeyInput, focus: Focus, component: Option<&str>) -> bool {
         let inner = self.inner();
-        let cell_commit = inner.type_ahead.edit_frame.get().is_some() || self.peek(|client| {
-            client.edit().is_some_and(|edit| edit.surface == EditSurface::Cell)
-                && matches!(client.seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
-        });
-        let entry_key = input.text().is_some() || (!input.ctrl && !input.alt && !input.meta
-            && !input.alt_graph && !input.composing && matches!(input.key.as_str(), "Enter" | "Tab"));
-        if cell_commit && entry_key && component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) {
-            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
-            return true;
-        }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
         if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_entry() {
+            // Enter has handed the draft to the service. The editor can still have
+            // focus, but the next keys belong to the worksheet. Resolve again on
+            // replay so each command sees the selection left by the preceding key.
             let ready = Context { mode: InputMode::Ready, ..context.clone() };
-            if let Resolution::Command(command) = inner.keymap.borrow().resolve(input, &ready)
-                && command.as_str() == crate::dialogs::format_cells::OPEN
+            let resolution = inner.keymap.borrow().resolve(input, &ready);
+            if let Resolution::Command(command) = &resolution
+                && inner.commands.borrow().handler(command, &ready).is_ok()
+                && crate::system_clipboard::defer_paste(self, command)
             {
+                // Capture the browser's paste event now. Queue its payload in run().
+                return false;
+            }
+            if matches!(resolution, Resolution::Command(_)) || input.text().is_some() {
                 inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
                 return true;
             }

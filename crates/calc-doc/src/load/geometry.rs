@@ -22,6 +22,8 @@ pub struct ColumnSpan {
     /// `customWidth`: the span's width is its own rather than the sheet's default (dc-uar:
     /// CELL("width") reports it).
     pub custom_width: bool,
+    /// The stored width was fitted and can grow on entry.
+    pub best_fit: bool,
     /// Outline nesting level for the run.
     pub outline_level: u8,
     /// Whether the run marks a collapsed outline.
@@ -294,6 +296,7 @@ impl SheetGeometry {
             width: number(element, "width"),
             hidden: super::manifest::is_true(element.attribute("hidden")),
             custom_width: super::manifest::is_true(element.attribute("customWidth")),
+            best_fit: super::manifest::is_true(element.attribute("bestFit")),
             outline_level: element
                 .attribute("outlineLevel")
                 .and_then(|n| n.parse::<u8>().ok())
@@ -424,6 +427,7 @@ impl SheetGeometry {
                         width: source.width,
                         hidden: false,
                         custom_width: source.custom_width,
+                        best_fit: source.best_fit,
                         outline_level: source.outline_level,
                         collapsed: false,
                     });
@@ -466,6 +470,7 @@ impl SheetGeometry {
                 width: format.size(),
                 hidden: format.hidden(),
                 custom_width: format.custom(),
+                best_fit: format.best_fit(),
                 outline_level: format.outline_level(),
                 collapsed: format.collapsed() != 0,
             };
@@ -474,6 +479,7 @@ impl SheetGeometry {
                 && last.width == span.width
                 && last.hidden == span.hidden
                 && last.custom_width == span.custom_width
+                && last.best_fit == span.best_fit
                 && last.outline_level == span.outline_level
                 && last.collapsed == span.collapsed
             {
@@ -518,6 +524,7 @@ impl SheetGeometry {
                 if seen.insert(index) {
                     let format = AxisFormat::new(span.width, span.hidden, span.custom_width)
                         .expect("finite loaded column dimensions")
+                        .with_best_fit(span.best_fit)
                         .with_outline(span.outline_level, 0)
                         .unwrap();
                     layouts.set(

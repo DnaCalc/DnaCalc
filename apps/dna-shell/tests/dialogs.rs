@@ -4327,3 +4327,60 @@ fn format_cells_follows_the_entry_and_reads_the_committed_revision() {
         assert_eq!(session.stamp().unwrap().model.0, 2);
     }
 }
+
+/// Native-only: hold the Classic carrier through Enter, Up and the next worksheet command.
+#[test]
+fn shortcuts_after_enter_and_up_use_the_reselected_cell() {
+    for shortcut in ["1", "b", "Delete", "c", "d"] {
+        let page = Page::open();
+        let session = page.session;
+        enter(&page, 4, 2, "42");
+        let target = page.at(5, 2);
+        let below = page.at(6, 2);
+        session.select_cell(target);
+        page.settle();
+        session.begin_edit(target, Some("=1234".into()));
+        let press = |name, ctrl| session.key_from_editor(&key(name, false, ctrl), None, (5, 5), |_| {});
+        assert!(press("Enter", false));
+        assert!(press("ArrowUp", false));
+        assert!(press(shortcut, shortcut != "Delete"), "{shortcut}");
+        if shortcut == "d" {
+            // Fill commits too. It must leave the following shortcut in the queue.
+            assert!(press("1", true));
+        }
+        assert_eq!(dialog::open(session), None);
+        page.settle();
+        assert_eq!(session.active(), Some(target), "{shortcut}");
+        assert_eq!(page.shown(below), "");
+        let format = |at| format_of(&page, Area(at, at)).common;
+        match shortcut {
+            "1" => {
+                dialog::poll(session);
+                assert!(dialog::is_ready(session));
+                set(&page, "number.category", Value::Choice(Some("Custom".into())));
+                set(&page, "number.code", Value::Text("0.00".into()));
+                dialog::accept(session).unwrap();
+                page.settle();
+                assert_eq!(format(target).number_format.as_deref(), Some("0.00"));
+                assert_ne!(format(below).number_format.as_deref(), Some("0.00"));
+            }
+            "b" => {
+                assert_eq!(format(target).bold, Some(true));
+                assert_eq!(format(below).bold, Some(false));
+            }
+            "Delete" => assert_eq!(page.shown(target), ""),
+            "d" => {
+                assert_eq!(page.shown(target), "42");
+                dialog::poll(session);
+                assert!(dialog::is_ready(session));
+            }
+            "c" => {
+                session.select_cell(page.at(5, 3));
+                page.settle();
+                assert!(page.press("Ctrl+v", Focus::Stage));
+                assert_eq!(session.entry(), "=1234");
+            }
+            _ => unreachable!(),
+        }
+    }
+}

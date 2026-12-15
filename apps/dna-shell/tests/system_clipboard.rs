@@ -162,3 +162,27 @@ fn without_a_bridge_or_a_waiting_ctrl_v_paste_stays_inside_the_workbook() {
     page.settle();
     assert_eq!(page.shown(page.at(3, 1)), "5");
 }
+
+/// Native-only: hold the entry reply while the browser delivers Ctrl+V's paste event.
+#[test]
+fn paste_after_enter_and_up_keeps_the_event_text_and_the_reselected_cell() {
+    let page = Page::open();
+    clipboard(&page);
+    let session = page.session;
+    let at = page.at(2, 1);
+    session.select_cell(at);
+    page.settle();
+    session.begin_edit(at, Some("11".into()));
+    let press = |key: &str, ctrl| session.key_from_editor(&dna_kit::KeyInput {
+        key: key.into(), ctrl, alt: false, shift: false, meta: false, alt_graph: false, composing: false,
+    }, None, (2, 2), |_| {});
+    assert!(press("Enter", false));
+    assert!(press("ArrowUp", false));
+    assert!(!press("v", true));
+    assert!(system_clipboard::paste_event(session, "22".into()));
+    page.settle();
+    assert_eq!(page.shown(at), "22");
+    assert_eq!(page.shown(page.at(3, 1)), "");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(at), "11");
+}

@@ -3443,6 +3443,42 @@ fn classic_numeric_entry_and_format_cells_use_the_measured_column_widths() {
     assert_eq!(widths(), [84., 109., 73., 64., 122.]);
     operator.run(Operation::Redo).unwrap();
     assert_eq!(widths(), [84., 109., 73., 122., 122.]);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let book = HostSession::open(
+        Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(),
+        HostOptions { locale: Some(profile), ..Default::default() },
+    ).unwrap();
+    let geometry = book.host().loaded().sheet(book.host().sheets()[0].id()).unwrap().geometry();
+    for col in 1..=5 {
+        let span = geometry.column(col).unwrap();
+        assert!(span.custom_width, "column {col} still uses the standard width");
+        assert!(span.best_fit, "column {col} lost automatic growth");
+    }
+    assert!(geometry.column(6).is_none());
+    let host = SkinHost::new(book);
+    while host.advance() {}
+    let reopened = port(&host);
+    let stamp = || reopened.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let width = || worksheet_metrics(&ask(&reopened, query::Geometry { sheet })).width(1);
+    let grow = |id| {
+        reopened.commit(format_cells(id, stamp(), vec![Area(at(1), at(1))], CellFormatting {
+            number_format: Some("0.0000000000".into()), ..Default::default()
+        })).unwrap();
+    };
+    assert_eq!(width(), 84.);
+    grow(9);
+    assert!(width() > 84., "a saved automatic width can grow again");
+    reopened.run(Operation::Undo).unwrap();
+    assert_eq!(width(), 84.);
+    reopened.commit(revised(10, stamp(), ModelChange::SetAxisSize {
+        sheet, rows: false, bands: vec![(1, 1)], size: 11.29,
+    })).unwrap();
+    assert_eq!(width(), 84.);
+    grow(11);
+    assert_eq!(width(), 84., "manually setting the same width stops automatic growth");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

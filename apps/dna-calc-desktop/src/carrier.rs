@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 /// Regional settings of Classic's primary workbook, for both new and opened files.
-pub(crate) fn classic_options(short_date: Option<&str>) -> calc_host::HostOptions {
+pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool) -> calc_host::HostOptions {
     use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
 
     let mut options = dna_calc_worker::workbook::host_options();
+    options.time_leading_zero = time_leading_zero;
     // Windows lets the user override the short date independently of
     // currency and numeric separators. Use a supported date pattern only.
     if let (Some(profile), Some(pattern)) = (options.locale.as_mut(), short_date)
@@ -188,7 +189,7 @@ mod tests {
             (Some("unsupported"), "m/d/yyyy", "12/9/2025"),
             (None, "m/d/yyyy", "12/9/2025"),
         ] {
-            let options = classic_options(setting);
+            let options = classic_options(setting, false);
             let profile = options.locale.unwrap();
             assert_eq!(profile.decimal_separator, ".");
             assert_eq!(profile.thousands_separator, ",");
@@ -214,6 +215,35 @@ mod tests {
                     &code,
                 ).unwrap();
                 assert_eq!(shown, format!("{date}{time}"), "{setting:?}");
+            }
+        }
+    }
+
+    /// Native-only: uses Classic's desktop settings and reopens its saved workbook.
+    #[test]
+    fn classic_builtin_date_time_respects_the_windows_hour_setting_after_reopen() {
+        use calc_host::{HostSession, MemorySource, OpenPolicy, SkinIntent, blank_package, value::CellKey};
+        use std::sync::Arc;
+
+        for (pad, time) in [(true, "07:05"), (false, "7:05")] {
+            let options = classic_options(Some("yyyy/MM/dd"), pad);
+            let open = |bytes| HostSession::open(
+                Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options.clone(),
+            ).unwrap();
+            let mut book = open(blank_package());
+            let at = CellKey::new(book.host().sheets()[0].id(), 1, 6).unwrap();
+            let receipt = book.dispatch(SkinIntent::EnterCell { at, text: "=NOW()".into() });
+            assert!(receipt.accepted(), "{receipt:?}");
+            let mut bytes = Vec::new();
+            book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            for current in [book, open(bytes)] {
+                let shown = calc_func::cell_text(
+                    options.locale.as_ref().unwrap(),
+                    calc_func::locale::DateSystem::System1900,
+                    &calc_value::CalcValue::number(46_371. + 425. / 1440.),
+                    current.host().number_format(at).unwrap(),
+                ).unwrap();
+                assert_eq!(shown, format!("2026/12/15 {time}"));
             }
         }
     }

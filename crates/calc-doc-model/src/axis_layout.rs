@@ -10,6 +10,7 @@ pub struct AxisFormat {
     size: Option<FiniteNumber>,
     hidden: bool,
     custom: bool,
+    best_fit: bool,
     outline_level: u8,
     collapsed: u8,
 }
@@ -24,6 +25,7 @@ impl AxisFormat {
             size,
             hidden,
             custom,
+            best_fit: false,
             outline_level: 0,
             collapsed: 0,
         })
@@ -36,6 +38,13 @@ impl AxisFormat {
     }
     pub fn custom(self) -> bool {
         self.custom
+    }
+    /// A column sized to fit may grow with the next entry even at a custom width.
+    pub fn best_fit(self) -> bool {
+        self.best_fit
+    }
+    pub fn with_best_fit(self, best_fit: bool) -> Self {
+        Self { best_fit, ..self }
     }
     pub fn outline_level(self) -> u8 {
         self.outline_level
@@ -56,6 +65,7 @@ impl AxisFormat {
         Some(Self {
             size: sized.size,
             custom,
+            best_fit: false,
             ..self
         })
     }

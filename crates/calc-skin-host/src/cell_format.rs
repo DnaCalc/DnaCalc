@@ -375,7 +375,7 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     let current = pixels(axis.size());
     // Excel still reports UseStandardWidth after explicitly assigning the
     // standard width. Compare screen pixels after the file width conversion.
-    if axis.custom() && current != pixels(None) {
+    if axis.custom() && !axis.best_fit() && current != pixels(None) {
         return Vec::new();
     }
     let text = if code.eq_ignore_ascii_case("general") && host.number_format(at).is_none() {
@@ -399,7 +399,7 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     // Reserve space for two-digit days, months and hours when sizing
     // a live entry. The sample clock can be in a single-digit field.
     if let Some(profile) = &host.options().locale
-        && let Some(date) = code.strip_suffix(" h:mm")
+        && let Some(date) = code.strip_suffix(" h:mm").or_else(|| code.strip_suffix(" hh:mm"))
         && date.eq_ignore_ascii_case(profile.short_date_pattern)
     {
         ink += 12usize.saturating_sub(text.chars().filter(char::is_ascii_digit).count()) as f64 * digit;
@@ -409,14 +409,14 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
         return Vec::new();
     }
     // A refusal to fit (for example a protected drawing) must not prevent the entry.
+    // A fitted column has its own width (UseStandardWidth false) but
+    // remains eligible for growth, e.g. when a phone format adds punctuation.
     let mut edits = calc_host::prepare_axis_sizes(host, sheet, false, &[(column, column)], width).unwrap_or_default();
-    // An automatic width may grow again. A width set by the user has customWidth.
     for edit in &mut edits {
-        if let CellEdit::AxisFormat(band) = edit
-            && let Some(format) = band.format().with_size(band.format().size(), false)
-            && let Some(auto) = calc_doc_model::AxisFormatEdit::new(sheet, band.axis(), column, format)
-        {
-            *band = auto;
+        if let CellEdit::AxisFormat(band) = edit {
+            let fitted = band.format().with_best_fit(true);
+            *band = calc_doc_model::AxisFormatEdit::new(sheet, band.axis(), column, fitted)
+                .expect("the prepared column is inside the worksheet");
         }
     }
     edits

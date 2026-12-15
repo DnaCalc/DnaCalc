@@ -11,12 +11,13 @@ use std::sync::Arc;
 
 /// Built-in dates follow the existing regional date profile. The en-ZA ID 37
 /// follows the Excel format reading retained by dc-971p.43; the workbook stores IDs.
-pub(crate) fn builtin_formats(profile: Option<&crate::FormatProfile>) -> BTreeMap<u32, String> {
+pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, String> {
     let mut codes = BTreeMap::new();
-    if let Some(profile) = profile {
+    if let Some(profile) = &options.locale {
         let date = profile.short_date_pattern.to_ascii_lowercase();
         codes.insert(14, date.clone());
-        codes.insert(22, format!("{date} h:mm"));
+        let hour = if options.time_leading_zero { "hh" } else { "h" };
+        codes.insert(22, format!("{date} {hour}:mm"));
         if profile.id == calc_func::locale::LocaleId::EnZa {
             codes.insert(37, "#,##0;-#,##0".to_owned());
         }
@@ -45,7 +46,7 @@ mod regional_format_tests {
             ("de-DE", "dd.mm.yyyy"),
         ] {
             let profile = crate::FormatProfile::for_culture(locale).unwrap();
-            let codes = builtin_formats(Some(&profile));
+            let codes = builtin_formats(&crate::HostOptions { locale: Some(profile), ..Default::default() });
             let code = |style| {
                 table.number_format_code_with(style, |id| codes.get(&id).map(String::as_str))
             };
@@ -84,7 +85,7 @@ mod regional_format_tests {
             }
         }
         let profile = crate::FormatProfile::for_culture("en-ZA").unwrap();
-        let codes = builtin_formats(Some(&profile));
+        let codes = builtin_formats(&crate::HostOptions { locale: Some(profile), ..Default::default() });
         table.number_formats.push(NumberFormat {
             id: 14,
             code: "yyyy-mm".into(),
