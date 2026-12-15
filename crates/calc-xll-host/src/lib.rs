@@ -12,7 +12,7 @@ mod callback_abi;
 mod callbacks;
 mod international;
 #[cfg(windows)]
-pub use international::{windows_short_date, windows_time_leading_zero};
+pub use international::{windows_24_hour_clock, windows_currency, windows_short_date, windows_time_leading_zero};
 mod invoke;
 mod native;
 pub mod rtd;

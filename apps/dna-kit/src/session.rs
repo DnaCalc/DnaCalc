@@ -1698,9 +1698,13 @@ impl Session {
     pub fn run(self, invocation: &Invocation) -> Result<(), CommandError> {
         let inner = self.inner();
         use crate::dialogs::format_cells::{OPEN, OPEN_ALIGNMENT, OPEN_FONT, OPEN_NUMBER};
-        if matches!(invocation.command.as_str(), OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE)
-            && self.awaiting_input()
-        {
+        // The seam is idle between consecutive font lookups. A click on a
+        // file button must save after all preceding keys, like Ctrl+S or F12.
+        if matches!(
+            invocation.command.as_str(),
+            OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER | crate::paste_special::PASTE
+                | "file.save" | "file.save-as" | "file.download-copy"
+        ) && self.awaiting_input() {
             inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Command(invocation.clone()));
             return Ok(());
         }

@@ -30,6 +30,41 @@ pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool)
     options
 }
 
+/// The keyboard formats use the Windows clock and currency settings without
+/// changing the workbook's decimal and grouping separators or explicit formats.
+pub(crate) fn number_shortcuts(
+    short_date: Option<&str>,
+    pad_hour: bool,
+    clock_24: Option<bool>,
+    currency: Option<(String, u32, u32)>,
+) -> calc_skin_host::NumberShortcuts {
+    let time = clock_24.map(|full_day| {
+        let hour = if pad_hour { "hh" } else { "h" };
+        let suffix = if full_day { "" } else { " AM/PM" };
+        format!("{hour}:mm{suffix}")
+    });
+    let date = short_date.filter(|pattern| pattern.contains("dd")).map(|_| "dd-mmm-yy".into());
+    let currency = currency.and_then(|(symbol, positive, negative)| {
+        // Keep format metacharacters and date/time letters in an override literal.
+        let symbol = match symbol.as_str() {
+            "" => return None,
+            "$" | "£" | "€" | "¥" | "R" => symbol,
+            _ if symbol.contains('"') || symbol.chars().any(char::is_control) => return None,
+            _ => format!("\"{symbol}\""),
+        };
+        // Win32 LOCALE_ICURRENCY and LOCALE_INEGCURR are independent.
+        // Substitute the symbol last so an override cannot change the template.
+        let positive = *["$n", "n$", "$ n", "n $"].get(positive as usize)?;
+        let negative = *[
+            "($n)", "-$n", "$-n", "$n-", "(n$)", "-n$", "n-$", "n$-",
+            "-n $", "-$ n", "n $-", "$ n-", "$ -n", "n- $", "($ n)", "(n $)",
+        ].get(negative as usize)?;
+        let separator = if negative.starts_with('(') { "_);" } else { ";[Red]" };
+        Some(format!("{positive}{separator}{negative}").replace('n', "#,##0.00").replace('$', &symbol))
+    });
+    calc_skin_host::NumberShortcuts { date, time, currency }
+}
+
 /// The bridge prefixes every message of a worker other than the page's first with `@N` and U+0002
 /// (channel N); the first worker's messages carry no prefix.
 pub const CHANNEL_MARK: char = '\u{2}';
@@ -175,6 +210,23 @@ mod tests {
         Budget, Envelope, Interest, Message, Refusal, WorkbookQuery, WorkbookReply,
         WorkbookRequest, WorkbookSummary, decode,
     };
+
+    /// Native-only: the regional inputs to Classic's Windows carrier.
+    #[test]
+    fn regional_shortcuts_follow_independent_clock_and_currency_settings() {
+        let local = number_shortcuts(Some("yyyy/MM/dd"), true, Some(true), Some(("R".into(), 0, 1)));
+        assert_eq!(local.time.as_deref(), Some("hh:mm"));
+        assert_eq!(local.date.as_deref(), Some("dd-mmm-yy"));
+        assert_eq!(local.currency.as_deref(), Some("R#,##0.00;[Red]-R#,##0.00"));
+        let us = number_shortcuts(Some("M/d/yyyy"), false, Some(false), Some(("$".into(), 0, 0)));
+        assert_eq!(us.time.as_deref(), Some("h:mm AM/PM"));
+        assert_eq!(us.date, None);
+        assert_eq!(us.currency.as_deref(), Some("$#,##0.00_);($#,##0.00)"));
+        let custom = number_shortcuts(None, false, None, Some(("kr".into(), 3, 12)));
+        assert_eq!(custom.currency.as_deref(), Some(r#"#,##0.00 "kr";[Red]"kr" -#,##0.00"#));
+        let missing = number_shortcuts(None, true, None, None);
+        assert_eq!((missing.date, missing.time, missing.currency), (None, None, None));
+    }
 
     /// Native-only: uses the desktop workbook settings and the native entry route.
     #[test]

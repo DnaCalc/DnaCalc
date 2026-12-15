@@ -145,6 +145,7 @@ struct State {
     /// What NOW and TODAY read: the time of day, sampled when a workbook opens and when the person
     /// calculates. Without one the workbook has no time.
     wall_clock: Option<fn() -> Option<f64>>,
+    number_shortcuts: NumberShortcuts,
 }
 
 /// A borrow of the session that shows the connection's window's selection while held and restores the one it
@@ -184,6 +185,14 @@ impl<G: std::ops::Deref<Target = HostSession>> Drop for WindowSession<G> {
             self.guard.exchange_window_view(saved);
         }
     }
+}
+
+/// Regional formats supplied by the program for worksheet shortcuts only.
+#[derive(Default)]
+pub struct NumberShortcuts {
+    pub date: Option<String>,
+    pub time: Option<String>,
+    pub currency: Option<String>,
 }
 
 impl State {
@@ -661,6 +670,7 @@ impl SkinHost {
                 proposal_revision: 0,
                 clock: None,
                 wall_clock: None,
+                number_shortcuts: NumberShortcuts::default(),
             })),
         })
     }
@@ -715,6 +725,11 @@ impl SkinHost {
             state.record_calculation(before, Some(&progress));
         }
         state.session().has_pending_calculation()
+    }
+
+    /// The program's keyboard formats apply to each workbook opened on this connection.
+    pub fn set_number_shortcuts(&self, shortcuts: NumberShortcuts) {
+        self.state.borrow_mut().number_shortcuts = shortcuts;
     }
 
     /// Gives NOW and TODAY of this workbook, and of each one this view opens, the time `source`

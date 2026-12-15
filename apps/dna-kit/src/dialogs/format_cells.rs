@@ -871,6 +871,7 @@ mod tests {
         CellFormatFacts {
             common: CellFormatting {
                 number_format: Some("General".into()),
+                number_shortcut: None,
                 horizontal: Some(HorizontalAlignment::General),
                 vertical: Some(VerticalAlignment::Bottom),
                 indent: Some(0),

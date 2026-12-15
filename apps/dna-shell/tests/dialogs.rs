@@ -4581,6 +4581,114 @@ fn quick_formats_after_enter_and_up_change_only_the_formula_and_undo_separately(
     }
 }
 
+/// Native-only: exercise the Windows round 4 shortcut settings over the Classic packet carrier.
+#[test]
+fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
+    for (shortcut, code, display) in [
+        ("#", "dd-mmm-yy", "18-May-03"),
+        ("@", "hh:mm", "12:00"),
+        ("$", "R#,##0.00;[Red]-R#,##0.00", "R1,234.50"),
+    ] {
+        let page = classic_with_us_formats();
+        page.host.set_number_shortcuts(calc_skin_host::NumberShortcuts {
+            date: Some("dd-mmm-yy".into()),
+            time: Some("hh:mm".into()),
+            currency: Some("R#,##0.00;[Red]-R#,##0.00".into()),
+        });
+        let session = page.session;
+        let at = page.at(5, 2);
+        select(&page, (5, 2), (5, 2));
+        let width = || calc_skin::worksheet_metrics(&geometry(&page)).width(2);
+        let before = width();
+        session.begin_edit(at, Some("=1234.5".into()));
+        let chord = KeyInput { shift: true, ..key(shortcut, false, true) };
+        for input in [key("Enter", false, false), key("ArrowUp", false, false), chord] {
+            assert!(session.key_from_editor(&input, None, (7, 7), |_| {}));
+        }
+        page.settle();
+        assert_eq!(session.active(), Some(at));
+        assert_eq!(session.entry(), "=1234.5");
+        assert_eq!(page.shown(page.at(6, 2)), "");
+        if shortcut == "#" {
+            assert!(width() > before, "the date needs more than the standard {before} pixels");
+        }
+        assert_eq!(format_of(&page, Area(at, at)).common.number_format.as_deref(), Some(code));
+        assert_eq!(page.shown(at), display);
+        let fitted = width();
+        let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let capture = saved.clone();
+        session.save_copy(move |result| *capture.borrow_mut() = Some(result.unwrap().1));
+        page.settle();
+        assert!(page.press("Ctrl+z", Focus::Stage));
+        assert_eq!(width(), before);
+        assert_eq!(session.entry(), "=1234.5");
+        session.open("Formats.xlsx".into(), saved.take().unwrap());
+        page.settle();
+        let sheet = session.summary().unwrap().sheets[0].sheet;
+        let at = calc_skin::grid::Key(sheet.0, sheet.1, 5, 2);
+        assert_eq!(calc_skin::worksheet_metrics(&geometry_on(&page, sheet)).width(2), fitted);
+        assert_eq!(format_of(&page, Area(at, at)).common.number_format.as_deref(), Some(code));
+        assert_eq!(page.shown(at), display);
+    }
+}
+
+/// Native-only: capture the workbook at the point where Classic asks its file carrier to save.
+#[test]
+fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo() {
+    for command in ["file.save", "file.save-as", "file.download-copy"] {
+        let page = classic_with_us_formats();
+        let session = page.session;
+        let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let capture = saved.clone();
+        session.install(vec![dna_kit::ViewCommand::global(command, "Save", &[], move |_| {
+            let capture = capture.clone();
+            session.save_copy(move |result| {
+                assert!(capture.replace(Some(result.unwrap().1)).is_none());
+            });
+            Ok(())
+        }).when("mode:ready")]);
+        let at = page.at(5, 2);
+        select(&page, (5, 2), (5, 2));
+        let mut expected = format_of(&page, Area(at, at)).common;
+        expected.bold = Some(true);
+        expected.italic = Some(true);
+        expected.underline = Some(calc_skin::UnderlineStyle::Single);
+        expected.strikethrough = Some(true);
+        session.begin_edit(at, Some("=1234.5".into()));
+        for input in [
+            key("Enter", false, false), key("ArrowUp", false, false),
+            key("b", false, true), key("i", false, true), key("u", false, true), key("5", false, true),
+        ] {
+            assert!(session.key_from_editor(&input, None, (7, 7), |_| {}));
+        }
+        // Click during the second font lookup, when the buttons can already be enabled.
+        while session.stamp().unwrap().model.0 < 2 || !matches!(session.seam(), dna_kit::Seam::Idle) {
+            let request = page.sent.borrow_mut().pop_front().expect("pending edit");
+            session.deliver(page.port.handle(request));
+            while page.host.advance() {}
+            for packet in page.port.next_packets().unwrap() {
+                session.deliver(packet);
+            }
+        }
+        assert_eq!(session.stamp().unwrap().model.0, 2);
+        session.command(command).unwrap();
+        assert!(session.key(&key("z", false, true), Focus::Stage));
+        page.settle();
+        let mut undone = expected.clone();
+        undone.strikethrough = Some(false);
+        assert_eq!(format_of(&page, Area(at, at)).common, undone);
+        session.open("Saved.xlsx".into(), saved.take().expect("one completed save"));
+        page.settle();
+        let sheet = session.summary().unwrap().sheets[0].sheet;
+        let at = calc_skin::grid::Key(sheet.0, sheet.1, 5, 2);
+        assert_eq!(format_of(&page, Area(at, at)).common, expected, "{command}");
+        session.select_cell(at);
+        page.settle();
+        assert_eq!(session.entry(), "=1234.5");
+        assert_eq!(page.shown(calc_skin::grid::Key(sheet.0, sheet.1, 6, 2)), "");
+    }
+}
+
 /// Native-only: hold all replies until several shortcuts are waiting on the same entry.
 #[test]
 fn rapid_font_and_number_shortcuts_wait_for_each_previous_change() {

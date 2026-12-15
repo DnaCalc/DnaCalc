@@ -480,6 +480,10 @@ impl App {
         // Read the machine clock at open and at each requested calculation.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
+        wire.host().set_number_shortcuts(crate::carrier::number_shortcuts(
+            short_date.as_deref(), time_leading_zero,
+            calc_xll_host::windows_24_hour_clock().ok(), calc_xll_host::windows_currency().ok(),
+        ));
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }

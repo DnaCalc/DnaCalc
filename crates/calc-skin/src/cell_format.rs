@@ -8,6 +8,23 @@ use crate::RawValue;
 use crate::grid::Key;
 use serde::{Deserialize, Serialize};
 
+/// Whole-pixel advances for short Normal labels at a seven-pixel digit pitch.
+/// Fitted to Aptos Narrow 11 at 96 DPI (ww19 and wck1 bands.xlsx).
+pub fn normal_label_advance(ch: u8) -> Option<i32> {
+    Some(match ch {
+        b' ' => 3,
+        b'i' | b'l' | b'j' | b'I' => 4,
+        b'f' | b'r' | b't' => 5,
+        b'c' | b's' | b'z' => 6,
+        b'W' | b'M' => 12,
+        b'H' | b'm' | b'w' => 10,
+        b'T' => 7,
+        b'A'..=b'Z' | b'o' => 8,
+        b'a'..=b'z' => 7,
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum HorizontalAlignment {
     General,
@@ -250,6 +267,14 @@ impl FillPattern {
     }
 }
 
+/// A number format requested by a shortcut. Explicit Custom codes are independent of these settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NumberFormatShortcut {
+    Date,
+    Time,
+    Currency,
+}
+
 /// Every property the six tabs of Format Cells set.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -257,6 +282,9 @@ pub struct CellFormatting {
     /// Number: the format code, as Custom shows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub number_format: Option<String>,
+    /// On a shortcut command, the host can replace the default code with its regional code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_shortcut: Option<NumberFormatShortcut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub horizontal: Option<HorizontalAlignment>,
     #[serde(skip_serializing_if = "Option::is_none")]

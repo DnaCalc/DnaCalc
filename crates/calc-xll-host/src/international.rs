@@ -44,6 +44,18 @@ pub fn windows_time_leading_zero() -> Result<bool, String> {
     Ok(number(LOCALE_ITLZERO)? != 0)
 }
 
+/// Whether the current user's Windows time pattern uses a 24-hour clock.
+#[cfg(windows)]
+pub fn windows_24_hour_clock() -> Result<bool, String> {
+    Ok(number(0x23)? != 0)
+}
+
+/// Windows currency symbol, positive pattern and negative pattern, including user overrides.
+#[cfg(windows)]
+pub fn windows_currency() -> Result<(String, u32, u32), String> {
+    Ok((regional(0x14)?, number(0x1b)?, number(0x1c)?))
+}
+
 #[cfg(windows)]
 fn number(kind: u32) -> Result<u32, String> {
     regional(kind)?
@@ -64,8 +76,7 @@ pub(crate) fn settings() -> Result<CalcValue, String> {
     let decimal = regional(0x0e)?;
     // Excel's legacy international array uses an ordinary space for NBSP grouping.
     let thousands = regional(0x0f)?.replace('\u{a0}', " ");
-    let positive = number(0x1b)?;
-    let negative = number(0x1c)?;
+    let (currency, positive, negative) = windows_currency()?;
     let negative_style = match negative {
         0 | 4 | 14 | 15 => 0,
         1 | 5 | 8 | 9 => 1,
@@ -100,7 +111,7 @@ pub(crate) fn settings() -> Result<CalcValue, String> {
         text("h"),
         text("m"),
         text("s"),
-        text(&regional(0x14)?),
+        text(&currency),
         text("General"),
         num(number(0x19)?),
         num(negative_style),
@@ -111,7 +122,7 @@ pub(crate) fn settings() -> Result<CalcValue, String> {
     ];
     values.extend(
         [
-            number(0x23)? != 0,        // 24-hour clock
+            windows_24_hour_clock()?,
             false,                     // English worksheet function names
             number(0x0d)? == 0,        // metric
             positive == 3,             // postfix currency symbol preceded by a space

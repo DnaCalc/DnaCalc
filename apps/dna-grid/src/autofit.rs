@@ -164,21 +164,7 @@ fn label_width(text: &str, digit: f64) -> Option<f64> {
     if digit != 7. || text.is_empty() || text.len() > 15 {
         return None;
     }
-    let mut ink = 0;
-    for ch in text.bytes() {
-        ink += match ch {
-            b' ' => 3,
-            b'i' | b'l' | b'j' | b'I' => 4,
-            b'f' | b'r' | b't' => 5,
-            b'c' | b's' | b'z' => 6,
-            b'W' | b'M' => 12,
-            b'H' | b'm' | b'w' => 10,
-            b'T' => 7,
-            b'A'..=b'Z' | b'o' => 8,
-            b'a'..=b'z' => 7,
-            _ => return None,
-        };
-    }
+    let ink = text.bytes().map(calc_skin::normal_label_advance).sum::<Option<i32>>()?;
     Some(f64::from(ink + 7 + i32::from(ink >= 84)))
 }
 

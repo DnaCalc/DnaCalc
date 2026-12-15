@@ -240,8 +240,15 @@ pub(crate) fn prepare(
             tint: None,
             pattern_tint: None,
         });
+    use calc_skin::NumberFormatShortcut;
+    let regional = match format.number_shortcut {
+        Some(NumberFormatShortcut::Date) => state.number_shortcuts.date.as_ref(),
+        Some(NumberFormatShortcut::Time) => state.number_shortcuts.time.as_ref(),
+        Some(NumberFormatShortcut::Currency) => state.number_shortcuts.currency.as_ref(),
+        None => None,
+    };
     let patch = FormatPatch {
-        number_format: format.number_format.clone(),
+        number_format: regional.or(format.number_format.as_ref()).cloned(),
         horizontal: format.horizontal.map(|value| horizontal(value).into()),
         vertical: format.vertical.map(|value| vertical(value).into()),
         wrap: format.wrap,
@@ -324,7 +331,7 @@ pub(crate) fn prepare(
         }
     }
     let mut edits = calc_host::prepare_format_cells(host, &areas, &patch, &borders).map_err(excel)?;
-    if let Some(code) = format.number_format.as_deref()
+    if let Some(code) = patch.number_format.as_deref()
         && !code.eq_ignore_ascii_case("general")
         && format.merge != Some(true)
         && let [area] = areas.as_slice()
@@ -388,8 +395,13 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     // fit a four-pixel punctuation advance and four extra pixels on
     // growth, in addition to the five already included by axis sizing.
     let mark = (digit / 2.).ceil();
+    // A date like 18-May-03 needs more room than seven digits and two
+    // dashes. Reuse the Normal advances AutoFit uses for the month label.
+    let month_name = digit == 7. && code.to_ascii_lowercase().contains("mmm");
     let mut ink = text.chars().map(|ch| match ch {
         '.' | ',' | '-' | '/' | ':' | ' ' => mark,
+        letter if month_name && letter.is_ascii_alphabetic() =>
+            calc_skin::normal_label_advance(letter as u8).map(f64::from).unwrap_or(digit),
         '+' => digit + 1.,
         _ => digit,
     }).sum::<f64>();
@@ -537,6 +549,7 @@ fn properties(host: &HostState, at: CellKey) -> CellFormatting {
     };
     CellFormatting {
         number_format: Some(host.number_format(at).unwrap_or("General").into()),
+        number_shortcut: None,
         horizontal: read_horizontal(&alignment),
         vertical: read_vertical(&alignment),
         indent: read_indent(&alignment),

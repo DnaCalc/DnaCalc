@@ -1231,7 +1231,14 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
                 .ok_or("Select worksheet cells to format.")?;
-            let format = CellFormatting { number_format: Some(code.into()), ..Default::default() };
+            use calc_skin::NumberFormatShortcut;
+            let number_shortcut = match id {
+                "grid.format-date" => Some(NumberFormatShortcut::Date),
+                "grid.format-time" => Some(NumberFormatShortcut::Time),
+                "grid.format-currency" => Some(NumberFormatShortcut::Currency),
+                _ => None,
+            };
+            let format = CellFormatting { number_format: Some(code.into()), number_shortcut, ..Default::default() };
             let batch = format_batch(stamp, label, areas, format);
             session.submit_then_with_stamp(batch, move |accepted| {
                 last_number_format.set_value(Some((accepted, id)));
