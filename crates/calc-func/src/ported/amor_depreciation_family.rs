@@ -318,22 +318,43 @@ pub fn amorlinc_kernel(
         return Ok(if rate.recip().is_subnormal() { 0.0 } else { annual_depreciation });
     }
 
-    let mut remaining = (depreciable_basis - first_depreciation).max(0.0);
-    for current in 1..=normalized_period {
-        let depreciation = remaining.min(annual_depreciation).max(0.0);
-        if current == normalized_period {
-            return Ok(depreciation);
+    let remaining = (depreciable_basis - first_depreciation).max(0.0);
+    let balance = linear_balance(remaining, annual_depreciation, normalized_period as u64 - 1);
+    Ok(balance.min(annual_depreciation))
+}
+
+/// Apply the annual deductions preceding the requested period. Each subtraction
+/// rounds separately, so a single product can change the final partial charge.
+fn linear_balance(mut balance: f64, annual: f64, mut deductions: u64) -> f64 {
+    while deductions > 0 {
+        if balance <= annual {
+            return 0.0;
         }
-        let next = remaining - depreciation;
-        if next == remaining {
-            return Ok(depreciation);
+        let next = balance - annual;
+        if next == balance {
+            return balance;
         }
-        remaining = next;
-        if remaining <= 0.0 {
-            return Ok(0.0);
+        deductions -= 1;
+        let from = balance.to_bits();
+        let to = next.to_bits();
+        balance = next;
+
+        // Within one exponent the spacing is constant. A half-ULP tie
+        // rounds to even, so an odd-to-even transition can have a different
+        // decrement from its successors. Take that step alone, and always
+        // subtract across a power of two where the spacing changes.
+        if from >> 52 != to >> 52 || (from & 1 == 1 && to & 1 == 0) {
+            continue;
         }
+        let stride = from - to;
+        let fraction = to & ((1_u64 << 52) - 1);
+        // Stay strictly above the lower boundary. A result rounding
+        // to that boundary on this grid can round below it on the finer one.
+        let skip = deductions.min(fraction.saturating_sub(1) / stride);
+        balance = f64::from_bits(to - skip * stride);
+        deductions -= skip;
     }
-    Ok(0.0)
+    balance
 }
 
 pub fn amordegrc_kernel(
@@ -465,6 +486,36 @@ mod tests {
 
     fn serial(year: i64, month: i64, day: i64) -> f64 {
         excel_serial_from_ymd(WorkbookDateSystem::System1900, year, month, day).unwrap()
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amorlinc_matches_individually_rounded_deductions() {
+        // Start on either side of a tie, then cross onto a finer grid.
+        // Include ordinary partial charges and the normal/subnormal boundary.
+        for base in [f64::MIN_POSITIVE, 1.0, 1024.0, 1e200] {
+            let ulp = base.next_up() - base;
+            for offset in [0, 1, 36, 37] {
+                let opening = f64::from_bits(base.to_bits() + offset);
+                for annual in [0.0, ulp * 0.5, ulp * 1.5, ulp * 2.5, ulp * 3.25, base / 101.0, base / 513.0] {
+                    let mut balance = opening;
+                    for period in 1..=520 {
+                        balance -= balance.min(annual);
+                        assert_eq!(
+                            linear_balance(opening, annual, period).to_bits(),
+                            balance.to_bits(),
+                            "opening {opening} annual {annual} period {period}"
+                        );
+                    }
+                }
+            }
+        }
+        // After 2^51 whole deductions only half an annual charge remains.
+        let opening = 1.0 + f64::EPSILON;
+        let annual = 2.0 * f64::EPSILON;
+        let periods = 1_u64 << 51;
+        assert_eq!(linear_balance(opening, annual, periods), annual * 0.5);
+        assert_eq!(linear_balance(opening, annual, periods + 1), 0.0);
     }
 
     /// The schedule shortcuts give the plain loop's answer (dc-4pc7y). The plain loop runs every
