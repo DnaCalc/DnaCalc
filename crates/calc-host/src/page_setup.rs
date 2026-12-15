@@ -105,6 +105,13 @@ pub(crate) fn prepare(
     if let Some(breaks) = change.column_breaks {
         setup.column_breaks = breaks;
     }
+    if change.print_area.as_deref().is_some_and(|text| text.trim().is_empty()) {
+        // A non-range print name can still be cleared. Without its bounds
+        // there is no evidence that any stored break belongs to it.
+        if let Ok(areas) = crate::print_members::break_areas(host, sheet, None) {
+            crate::print_members::release_area_breaks(&mut setup, &areas);
+        }
+    }
     setup.validate()?;
     let mut edits = Vec::new();
     if setup != original {

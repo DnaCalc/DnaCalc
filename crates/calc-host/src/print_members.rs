@@ -625,6 +625,35 @@ pub fn break_areas(
     }
 }
 
+fn full_span_max(horizontal: bool) -> u32 {
+    if horizontal { COLUMNS - 1 } else { ROWS - 1 }
+}
+
+fn break_max(horizontal: bool, line: u32, areas: &[GridArea]) -> u32 {
+    areas.iter().find_map(|area| {
+        let (first, last) = (area.first(), area.last());
+        if horizontal {
+            (first.column() == 1 && (first.row()..=last.row()).contains(&line))
+                .then(|| last.column() - 1)
+        } else {
+            (first.row() == 1 && (first.column()..=last.column()).contains(&line))
+                .then(|| last.row() - 1)
+        }
+    }).unwrap_or_else(|| full_span_max(horizontal))
+}
+
+/// UI27 g03-regions -> g03-clear: clearing the area releases the end of
+/// an edge break bounded by that area. Keep unrelated imported spans.
+pub(crate) fn release_area_breaks(setup: &mut PageSetup, areas: &[GridArea]) {
+    for (horizontal, breaks) in [(true, &mut setup.row_breaks), (false, &mut setup.column_breaks)] {
+        for b in breaks {
+            if b.manual && !b.pivot && b.min == 0 && b.max == break_max(horizontal, b.id + 1, areas) {
+                b.max = full_span_max(horizontal);
+            }
+        }
+    }
+}
+
 /// Add a break from column A or row 1. Excel UI27 q4-manual and wh1 (build
 /// 20625) bound it to the print range at that edge. If no such range contains
 /// the location, Excel saves a full-sheet span, even beside another print area.
@@ -649,16 +678,7 @@ pub fn with_break_in_areas(
         None => breaks.push(PageBreak {
             id,
             min: 0,
-            max: areas.iter().find_map(|area| {
-                let (first, last) = (area.first(), area.last());
-                if horizontal {
-                    (first.column() == 1 && (first.row()..=last.row()).contains(&line))
-                        .then(|| last.column() - 1)
-                } else {
-                    (first.row() == 1 && (first.column()..=last.column()).contains(&line))
-                        .then(|| last.row() - 1)
-                }
-            }).unwrap_or(if horizontal { COLUMNS - 1 } else { ROWS - 1 }),
+            max: break_max(horizontal, line, areas),
             manual: true,
             pivot: false,
         }),
@@ -683,7 +703,7 @@ pub fn without_break(setup: &PageSetup, horizontal: bool, line: u32) -> Vec<Page
 
 /// `Extent`: `xlPageBreakFull` (1) when the break crosses the whole sheet, else partial (2).
 pub fn break_extent(b: &PageBreak, horizontal: bool) -> i64 {
-    let end = if horizontal { COLUMNS - 1 } else { ROWS - 1 };
+    let end = full_span_max(horizontal);
     if b.min == 0 && b.max >= end { 1 } else { 2 }
 }
 
@@ -723,6 +743,30 @@ mod tests {
         assert_eq!(area_text(&area(cell(1, 1), cell(3, 2))), "$A$1:$B$3");
         assert_eq!(area_text(&area(cell(1, 1), cell(2, 16_384))), "$1:$2");
         assert_eq!(area_text(&area(cell(1, 1), cell(1_048_576, 2))), "$A:$B");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn clearing_the_area_keeps_unrelated_break_spans() {
+        let sheet = calc_value::IdAllocator::<SheetId>::new().issue().unwrap();
+        let at = |r, c| calc_value::CellKey::new(sheet, r, c).unwrap();
+        let area = GridArea::new(at(1, 1), at(8, 6)).unwrap();
+        let row = PageBreak { id: 2, min: 0, max: 5, manual: true, pivot: false };
+        let others = [
+            PageBreak { id: 3, pivot: true, ..row },
+            PageBreak { id: 4, manual: false, ..row },
+            PageBreak { id: 5, min: 2, ..row },
+            PageBreak { id: 6, max: 3, ..row },
+            PageBreak { id: 8, ..row },
+        ];
+        let mut setup = PageSetup::default();
+        setup.row_breaks.push(row);
+        setup.row_breaks.extend(others);
+        setup.column_breaks.push(PageBreak { max: 7, ..row });
+        release_area_breaks(&mut setup, &[area]);
+        assert_eq!(setup.row_breaks[0], PageBreak { max: 16_383, ..row });
+        assert_eq!(setup.row_breaks[1..], others);
+        assert_eq!(setup.column_breaks, [PageBreak { max: 1_048_575, ..row }]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
