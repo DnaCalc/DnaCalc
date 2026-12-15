@@ -298,7 +298,7 @@ fn beta_arcsine_complement_reaches_both_f_tails() {
 
 /// Touchstone Excel 16.0.20625.20206, dc-zhkj7. The first three x values
 /// straddle a product tie at the recurrence split. The fourth separates
-/// the quotient store. The last row puts the shift by 20 on a PC64 tie.
+/// the quotient store. The fifth row puts the shift by 20 on a PC64 tie.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn beta_recurrence_stores_the_split_and_shift() {
@@ -310,6 +310,11 @@ fn beta_recurrence_stores_the_split_and_shift() {
         (0x3fae_b7e1_163a_f3c0, a, b_shape, 0x3fd7_b8f6_93ea_b27b),
         (0x3fc8_328c_fc92_86b8, 0x4021_b25d_badb_64bd, 0x4042_5581_e44d_8f28, 0x3fdf_9fe6_e3f4_7e7d),
         (0x3fef_ffff_fff8_0000, 0x3f5f_eb7c_4e2f_dffe, 0x3f42_3192_dc2e_9396, 0x3fcd_aedb_ae4d_7156),
+        // dc-geao9, Excel 16.0.20625.20206. The last term uses
+        // EXP(2 LN(x)). Between these inputs the power goes from subnormal
+        // to normal. Its product with the coefficient is normal in both cases.
+        (0x1fff_ffff_ffff_ff7b, 0x4010_0000_0000_0000, 0x6001_0000_0000_0000, 0x3fe3_a427_a648_7158),
+        (0x1fff_ffff_ffff_ff7c, 0x4010_0000_0000_0000, 0x6001_0000_0000_0000, 0x3fe3_a427_a648_70a0),
     ] {
         let mut args = vec![n(f64::from_bits(x)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
         exact(call("BETADIST", args.clone()), f64::from_bits(expected));

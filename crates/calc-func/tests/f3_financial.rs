@@ -3838,6 +3838,22 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Excel 16.0.20625.20206, dc-geao9. The half-period growth is 1/64.
+/// One word above the cancelling FV leaves a positive subnormal balance.
+/// RATE then steps down by 0.001, crossing -1 and losing the real square root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_uses_the_sign_of_the_initial_subnormal_balance() {
+    let guess = -1.0 + 1.0 / 4096.0;
+    let pv = f64::MIN_POSITIVE * 16_777_216.0;
+    let target = -pv / 64.0;
+    exact(call("FV", vec![n(guess), n(0.5), n(0.0), n(pv), n(0.0)]), target);
+    let rate = |fv| call("RATE", vec![n(0.5), n(0.0), n(pv), n(fv), n(0.0), n(guess)]);
+    exact(rate(target.next_down()), guess);
+    exact(rate(target), guess);
+    error(rate(target.next_up()), Num);
+}
+
 /// Excel 16.0.20625.20206, dc-gn5ds. The first move from -0.001 reaches zero,
 /// where the payment cancels the principal. The next numerator is normal
 /// but the stored quotient has the magnitude of the largest subnormal.
@@ -4470,6 +4486,30 @@ fn mirr_discount_and_root_stages_follow_native_controls() {
     );
     error(mirr(&[-1.0, 0.0, 0.0, 2.0], 1e80, 0.0), Num);
     error(mirr(&[-1.0, 0.0, 0.0, 0.0, 2.0], 1e100, 1e100), Div0);
+}
+
+/// Excel 16.0.20625.20206, dc-geao9. The finance base -1 makes the
+/// ratio negative. Its magnitude rounds first to the midpoint in x87,
+/// then to the smallest normal, so the square root fails. One word
+/// below, the stored ratio flushes to zero before the sign check.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_ratio_before_testing_the_root_sign() {
+    let outlay = -2.0_f64.next_down();
+    let receipt = f64::from_bits(0x001f_ffff_ffff_fffe);
+    let mirr = |x| call("MIRR", vec![arr(vec![vec![x, outlay, 0.0]]), n(-2.0), n(0.0)]);
+    exact(mirr(receipt.next_down()), -1.0);
+    error(mirr(receipt), Num);
+
+    // With the outlay first and zero rates the same ratio is positive.
+    // Its nineteenth root is large enough to move the answer off -1.
+    let mut flows = vec![0.0; 20];
+    flows[0] = outlay;
+    flows[1] = receipt;
+    exact(
+        call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]),
+        (-1.0_f64).next_up(),
+    );
 }
 
 /// Touchstone Excel 16.0.20625.20108, dc-ypa4. With zero rates the
