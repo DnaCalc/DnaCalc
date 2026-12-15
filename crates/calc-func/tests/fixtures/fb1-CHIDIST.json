@@ -1,0 +1,19 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "CHIDIST",
+  "selection": "Touchstone via fb1. Only prior differences verified at f456af0e6.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/chi11l0-CHIDIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T12:38:37.631391+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/chi11l160-CHIDIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T12:38:37.847143+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r2","lane":"fb1","source":"fb1/deep/chi11u0-CHIDIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T12:38:40.915377+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-chi11l0-CHIDIST-116","args":["0x405ed307d75666f6","0x4064600000000000"],"expected_bits":"0x3fefb73654786360","reading":"r0"},
+    {"id":"fb1-chi11l160-CHIDIST-48","args":["0x405a90b4006b7e37","0x4060e00000000000"],"expected_bits":"0x3feef881fd308af4","reading":"r1"},
+    {"id":"fb1-chi11u0-CHIDIST-0","args":["0x40643091830b2013","0x4060a00000000000"],"expected_bits":"0x3fa7ed5a09bdf969","reading":"r2"},
+    {"id":"fb1-chi11u0-CHIDIST-1","args":["0x40a2bca00a1bfa00","0x409ddc0000000000"],"expected_bits":"0x3d4319919cb3a4dd","reading":"r2"},
+    {"id":"fb1-chi11u0-CHIDIST-3","args":["0x409436a33c7a7e9b","0x4091080000000000"],"expected_bits":"0x3ef2f9573ea4aba9","reading":"r2"},
+    {"id":"fb1-chi11u0-CHIDIST-4","args":["0x407b7684dfdefd83","0x4077400000000000"],"expected_bits":"0x3f82b4f20240360e","reading":"r2"}
+  ]
+}

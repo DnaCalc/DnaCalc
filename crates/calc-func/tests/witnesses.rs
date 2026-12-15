@@ -2644,3 +2644,13 @@ fn poisson_mass_and_tail_reject_overflowing_deviance_denominator() {
         include_bytes!("fixtures/fb1-POISSON.DIST.json").as_slice(),
     ]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn chi_square_tails_use_stored_ratios_between_temme_terms() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-CHISQ.DIST.json"),
+        include_bytes!("fixtures/fb1-CHISQ.DIST.RT.json"),
+        include_bytes!("fixtures/fb1-CHIDIST.json"),
+    ]);
+}

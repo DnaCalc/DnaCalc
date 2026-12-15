@@ -748,16 +748,21 @@ fn gratio_temme(a: f64, x: f64) -> (f64, f64) {
     let d2 = excel_x87_add(u, 2.0);
     let r = excel_x87_div(u, d2);
     let r2 = excel_x87_mul(r, r);
-    let mut p = r2;
-    let mut sum = 0.0;
-    let mut k = 3.0;
+    // Each term is the last one times the stored ratio r²(k-2)/k.
+    // Dividing successive powers by k instead changes a tie in u - 2*sum
+    // for CHISQ.DIST(202.00000000046566, 255.875, TRUE). Excel 16.0.20625,
+    // dc-0dm88: the product in the ratio is stored before the division.
+    let mut term = excel_x87_div(r2, 3.0);
+    let mut sum = term;
+    let mut k = 5.0;
     loop {
-        let next = excel_x87_add(sum, excel_x87_div(p, k));
+        let ratio = excel_x87_div(excel_x87_mul(r2, k - 2.0), k);
+        term = excel_x87_mul(term, ratio);
+        let next = excel_x87_add(sum, term);
         if next == sum {
             break;
         }
         sum = next;
-        p = excel_x87_mul(p, r2);
         k += 2.0;
     }
     let inner = excel_x87_sub(u, excel_x87_mul(2.0, sum));
