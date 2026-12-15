@@ -4251,6 +4251,41 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-bnykr. Squaring the stored
+/// square of 1 + guess gives 0x401b2126ba0509de. Multiplying by the
+/// base four times gives the next word. FV and RATE use the former,
+/// while MIRR advances its running power once per flow.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_fv_and_mirr_form_the_fourth_power_in_different_orders() {
+    let guess = f64::from_bits(0x3fe3_a41e_99a5_3162);
+    let payment = f64::from_bits(0xbfe7_09ad_e0be_b3c5);
+    let unit = 4.0 * f64::EPSILON;
+    let fv = |v| call("FV", vec![n(guess), n(4.0), n(v), n(1.0), n(0.0)]);
+    exact(fv(payment.next_down()), unit);
+    exact(fv(payment), 0.0);
+    exact(fv(payment.next_up()), -unit);
+
+    let rate = |target| {
+        call(
+            "RATE",
+            vec![n(4.0), n(payment), n(1.0), n(target), n(0.0), n(guess)],
+        )
+    };
+    exact(rate(0.0), guess);
+    exact(rate(-unit), guess.next_up());
+
+    let outlay = f64::from_bits(0x4010_cfa4_b14f_4718);
+    let mirr = |v: f64| {
+        call(
+            "MIRR",
+            vec![arr(vec![vec![1.0, -v, 0.0, 0.0]]), n(0.0), n(guess)],
+        )
+    };
+    exact(mirr(outlay), 0.0);
+    exact(mirr(outlay.next_up()), -f64::EPSILON / 2.0);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-6vaet. For -1 period the
 /// growth factor is the reciprocal of 1 + rate. Rounding it through
 /// x87 gives the even word below the midpoint. Direct division gives
@@ -6114,6 +6149,22 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-bnykr. From December 31,
+/// quarterly coupons pass June 30. On March 29 the period starts
+/// December 30. On March 30 the adjustment to March 31 makes it
+/// start December 31. Only the latter counts serial 60 in 1900.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_counts_the_extra_day_at_the_adjusted_march_boundary() {
+    for (march_29, december_31, expected) in [(89.0, 366.0, 91.0), (2_958_188.0, 2_958_465.0, 90.0)]
+    {
+        let days = |s| dated("COUPDAYS", vec![n(s), n(december_31), n(4.0), n(1.0)]);
+        exact(days(march_29), 90.0);
+        exact(days(march_29 + 1.0), expected);
+        exact(days(march_29 + 2.0), 91.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-6vaet. From January 31,

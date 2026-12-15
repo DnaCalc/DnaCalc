@@ -672,6 +672,51 @@ fn beta_gamma_fraction_waits_for_a_unit_multiplier() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-bnykr. Two adjacent
+/// coordinates straddle p. Each change below would swap which of
+/// their CDFs is closer, moving the inverse by one binary64 step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_tail_rounding_selects_the_nearer_quantile() {
+    let f = f64::from_bits;
+    for (alpha, shape, lower, p, below, above) in [
+        // The first odd gamma fraction denominator adds 2^-53 + 2^-64
+        // to one. Rounding directly to binary64 changes the distances
+        // from 14 and 17 ulps to 16 and 15.
+        (
+            f(0x4033_bebb_8a30_9c8f),
+            1.0 - 7.0 * (f64::EPSILON / 2.0),
+            0.701632_f64.next_down(),
+            0x3f4d_fb99_06d3_4510_u64,
+            14,
+            17,
+        ),
+        // The leading correction uses the stored difference of two
+        // sixths. Factoring it as (shape - 1) / 24 changes the distances
+        // from 105 and 104 ulps to 104 and 105.
+        (
+            f(0x4066_7423_a4f5_1cf0),
+            f(0x3fef_ffff_ffff_f25e),
+            f(0x3fe7_33c4_9818_c133),
+            0x3ab9_beeb_5e5e_1493,
+            105,
+            104,
+        ),
+    ] {
+        let upper = lower.next_up();
+        for (x, cdf) in [(lower, p - below), (upper, p + above)] {
+            let mut args = vec![n(x), n(alpha), n(shape)];
+            exact(call("BETADIST", args.clone()), f(cdf));
+            args.push(b(true));
+            exact(call("BETA.DIST", args), f(cdf));
+        }
+        let root = if below < above { lower } else { upper };
+        for name in ["BETAINV", "BETA.INV"] {
+            exact(call(name, vec![n(f(p)), n(alpha), n(shape)]), root);
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-r5av2. With x = 1 - 2^-52
 /// and alpha = 2^53 the gamma tail has argument 2. In each pair the
 /// exact sum 1 + beta is 2^-64 from a binary64 midpoint, then 3 * 2^-65
