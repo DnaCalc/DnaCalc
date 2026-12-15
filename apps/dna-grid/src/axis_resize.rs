@@ -45,7 +45,7 @@ impl Drag {
 #[derive(Clone, Copy, Default)]
 struct Resize(RwSignal<Option<Drag>>);
 
-pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u32) {
+pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u32, reveal: bool) {
     if event.button() != 0
         || event.pointer_type() != "mouse"
         || session.mode() != InputMode::Ready
@@ -69,7 +69,9 @@ pub(crate) fn begin(session: Session, event: PointerEvent, rows: bool, index: u3
         return;
     };
     let bounds = heading.get_bounding_client_rect();
-    let extent = if rows {
+    let extent = if reveal {
+        0.0
+    } else if rows {
         bounds.height()
     } else {
         bounds.width()
@@ -141,6 +143,9 @@ pub(crate) fn finish(session: Session, event: PointerEvent) {
         return;
     }
     let (size, _) = drag.size();
+    if drag.extent == 0.0 && size == 0.0 {
+        return;
+    }
     let _ = session.run(&Invocation {
         command: CommandId::new("grid.resize-axis"),
         args: serde_json::json!([drag.rows, drag.index, size]),

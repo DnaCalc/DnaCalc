@@ -223,6 +223,9 @@ query!(
     Geometry { sheet: Sheet } => WorksheetGeometry, |q: &Geometry| WorkbookQuery::Geometry { sheet: q.sheet });
 
 query!(
+    AutomaticRowContents { sheet: Sheet } => crate::AutoFitContents,
+    |q: &AutomaticRowContents| WorkbookQuery::AutomaticRowContents { sheet: q.sheet });
+query!(
     AutoFitContentsFor { area: Area, rows: bool } => crate::AutoFitContents,
     |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows });
 query!(

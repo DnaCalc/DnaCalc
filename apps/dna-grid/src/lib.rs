@@ -2297,7 +2297,16 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     });
 }
 
-fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
+fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) -> impl IntoView {
+    // The leading edge belongs to the hidden band immediately before this heading.
+    // Test its actual size so scrolled-out bands never get an unhide handle.
+    view! {
+        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true))}
+        {autofit_divider(session, rows, index, false)}
+    }
+}
+
+fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> impl IntoView {
     let (axis, command) = if rows {
         ("row", "grid.autofit-rows")
     } else {
@@ -2305,8 +2314,8 @@ fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
     };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
-            aria-hidden="true"
-            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index)
+            aria-hidden="true" class:dna-axis-reveal=reveal
+            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal)
             on:pointermove=move |event| axis_resize::update(session, event)
             on:pointerup=move |event| axis_resize::finish(session, event)
             on:pointercancel=move |event| axis_resize::cancel(session, event)
@@ -2338,6 +2347,9 @@ fn worksheet(
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
     let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
+    if editable {
+        autofit::automatic_rows(session, focus);
+    }
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());
     let bridge = editable.then(|| session.local::<dna_kit::formula_bar::FormulaBar>());
@@ -2724,7 +2736,7 @@ fn worksheet(
                         }>
                         {letters.clone()}
                         {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, false, column, editable)}
-                        {editable.then(|| autofit_divider(session, false, column))}
+                        {editable.then(|| axis_dividers(session, false, column, column > 1 && layout.width(column - 1) == 0.))}
                     </th> }
                 }).collect_view();
                 // A merged area is one cell (dc-971p.73): each band and pane draws its part of it.
@@ -2993,6 +3005,10 @@ fn worksheet(
                                     if editable && session.mode() == InputMode::Point {
                                         return;
                                     }
+                                    if editable && session.defer_grid_click(select_drawn) {
+                                        if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                                        return;
+                                    }
                                     // A click on another cell enters the draft there and then selects
                                     // that cell, as Excel does; it used to move the selection away from
                                     // the draft, which then refused ("The selection changed during this
@@ -3136,7 +3152,7 @@ fn worksheet(
                             }>
                             {row}
                             {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, true, row, editable)}
-                            {editable.then(|| autofit_divider(session, true, row))}
+                            {editable.then(|| axis_dividers(session, true, row, row > 1 && layout.height(row - 1) == 0.))}
                         </th>
                         {contents}</tr> }
                 }).collect_view();

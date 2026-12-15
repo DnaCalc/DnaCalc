@@ -486,6 +486,14 @@
     block-size: 5px;
     cursor: row-resize;
 }
+.dna-axis-divider.dna-axis-reveal[data-axis="column"] {
+    inset-inline: 0 auto;
+    border-inline-start: 1px solid currentColor;
+}
+.dna-axis-divider.dna-axis-reveal[data-axis="row"] {
+    inset-block: 0 auto;
+    border-block-start: 1px solid currentColor;
+}
 .dna-axis-resize-tooltip {
     position: fixed;
     z-index: 5;

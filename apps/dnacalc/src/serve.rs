@@ -830,7 +830,7 @@ impl Owner {
         skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
         let functions = self.vba.functions(self.addins.functions())?;
         if functions.names().next().is_some() {
-            skin.host().set_external_functions(functions);
+            skin.host().set_external_functions(functions)?;
         }
         if let Some(rtd) = self.addins.rtd_connector() {
             skin.host().set_rtd_connector(rtd);
@@ -1122,7 +1122,7 @@ impl Owner {
                         }
                     }
                     Entry::Skin(skin, _) => {
-                        skin.host().set_external_functions(functions.clone());
+                        skin.host().set_external_functions(functions.clone())?;
                         if let Some(rtd) = &rtd {
                             skin.host().set_rtd_connector(rtd.clone());
                         }

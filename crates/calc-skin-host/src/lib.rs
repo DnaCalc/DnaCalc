@@ -688,6 +688,7 @@ impl SkinHost {
                 last_save: 0,
                 last_look: self.state.borrow().look_revision,
                 last_proposal: 0,
+                last_macro: 0,
                 next_watch: 1,
                 next_publication: 1,
                 awaiting_tiles: None,
@@ -751,9 +752,16 @@ impl SkinHost {
 
     /// Publish the application's add-in registry to this workbook and carry it into the next
     /// workbook this view opens. The application keeps the add-in providers alive.
-    pub fn set_external_functions(&self, functions: CallableTable) {
-        self.state.borrow_mut().external_functions = Some(functions.clone());
-        self.with_session(SelectionCause::Open, |session| session.set_user_functions(functions));
+    pub fn set_external_functions(&self, functions: CallableTable) -> Result<(), String> {
+        let mut state = self.state.borrow_mut();
+        let mut registry = functions.clone();
+        if let Some(project) = state.macros.installed_functions() {
+            registry.add_from(&project)?;
+        }
+        state.external_functions = Some(functions);
+        drop(state);
+        self.with_session(SelectionCause::Open, |session| session.set_user_functions(registry));
+        Ok(())
     }
 
     /// Connect this workbook's RTD reads, and those of the next workbook this view opens, to the
@@ -808,6 +816,7 @@ struct Local {
     last_save: u64,
     last_look: u64,
     last_proposal: u64,
+    last_macro: u64,
     next_watch: u64,
     next_publication: u64,
     awaiting_tiles: Option<u64>,
@@ -1282,6 +1291,10 @@ impl WorkbookPort for Connection {
         let mut state = self.host.borrow_mut();
         let before = state.stamp();
         let intent = match operation {
+            Operation::EnableFileMacros { workbook } => {
+                self.enable_file_macros(&mut state, workbook)?;
+                return Ok(state.stamp());
+            }
             Operation::SetMacroSecurity(mode) => {
                 self.choose_macro_mode(&mut state, mode)?;
                 return Ok(before);
@@ -1551,6 +1564,7 @@ impl WorkbookPort for Connection {
         let rtd_changed = local.last_rtd != rtd;
         let baseline_changed = local.last_baseline != state.baseline_revision;
         let saved = local.last_save != state.save_revision;
+        let macro_changed = local.last_macro != state.macros.epoch;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             let completed_snapshot = matches!(slot.query, WorkbookQuery::ConsistentBindings { .. })
@@ -1563,7 +1577,7 @@ impl WorkbookPort for Connection {
                 ));
             if slot.answer.is_some()
                 && !completed_snapshot
-                && !(chart_changed && matches!(slot.query, WorkbookQuery::Summary))
+                && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::Summary))
                 && !(baseline_changed && matches!(
@@ -1654,6 +1668,7 @@ impl WorkbookPort for Connection {
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
+        local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
             return Ok(None);
         }
@@ -1777,6 +1792,7 @@ impl Connection {
             || local.last_baseline != state.baseline_revision
             || local.last_save != state.save_revision
             || local.last_look != state.look_revision
+            || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
     }
 
@@ -1864,6 +1880,7 @@ impl Connection {
                 state.macros.mode(),
             )
         };
+        let file = self.host.borrow_mut().macros.take_file(&name, &bytes);
         let mut session = calc_host::HostSession::open_named(
             std::sync::Arc::new(calc_host::MemorySource::new(bytes)),
             &calc_host::OpenPolicy::default(),
@@ -1876,6 +1893,9 @@ impl Connection {
         .map_err(|error| Refusal::Excel {
             reason: format!("{error:?}"),
         })?;
+        if let Some((path, _)) = &file {
+            session.set_file_location(path.clone());
+        }
         session.set_calculation_budget(calc_host::WorkBudget::evaluations(64));
         if let Some(source) = wall_clock {
             session.set_clock(source());
@@ -1900,7 +1920,6 @@ impl Connection {
         if !state.runtime.replace_session(state.workbook, session) {
             return Err(invalid("The workbook has closed"));
         }
-        state.macros.reset_project();
         state.clock = clock;
         state.opened_at = stamp;
         state.saved_at = stamp;
@@ -1924,7 +1943,9 @@ impl Connection {
         let mut local = self.local.borrow_mut();
         local.macro_views.clear();
         local.macro_ended = false;
-        Ok(stamp)
+        drop(local);
+        state.open_file_macros(file.map(|(_, origin)| origin).unwrap_or_default());
+        Ok(state.stamp())
     }
 
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {

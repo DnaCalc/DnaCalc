@@ -255,6 +255,8 @@ pub enum WorkbookQuery {
     Geometry {
         sheet: Sheet,
     },
+    /// Wrapped inputs in visible bands with no stored row height.
+    AutomaticRowContents { sheet: Sheet },
     AutoFitContents {
         area: Area,
         rows: bool,
@@ -401,6 +403,8 @@ pub struct WorkbookSummary {
     pub layout_edited: bool,
     pub date1904: bool,
     pub macros: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_macros: Option<crate::FileMacros>,
     #[serde(default)]
     pub pending_proposals: u64,
     pub capabilities: Capabilities,
@@ -1437,6 +1441,8 @@ pub enum Operation {
     Redo,
     Revert(EntryId),
     SetMacroSecurity(crate::MacroSecurity),
+    /// A person's approval is limited to this open workbook.
+    EnableFileMacros { workbook: WorkbookId },
     RunMacro { approval: u64 },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.

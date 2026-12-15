@@ -190,6 +190,60 @@ fn finish(session: Session, event: PointerEvent) {
     });
 }
 
+/// Extend through the blank part of the current data region. Read the
+/// destination before submitting the normal fill, so a displayed empty
+/// formula or a spill child is never mistaken for a gap.
+fn double_click(session: Session, event: MouseEvent) {
+    event.stop_propagation();
+    if event.button() != 0 || !super::preferences::cell_dragging(session).enabled() {
+        return;
+    }
+    let (Some(stamp), Some(from), Some(active)) = (session.stamp(), source(session), corner(session)) else {
+        return;
+    };
+    let view = session.view();
+    let current = move || session.stamp() == Some(stamp) && session.view() == view
+        && source(session) == Some(from) && corner(session) == Some(active);
+    let request = calc_skin::query::SpecialCellsOf {
+        areas: vec![from], active, kind: calc_skin::SpecialCells::CurrentRegion,
+    };
+    session.ask_once(request, move |result| {
+        if !current() { return; }
+        let region = match result {
+            Ok(answer) if answer.stamp == stamp => answer.body,
+            Ok(_) => return,
+            Err(why) => return session.refuse(why),
+        };
+        let [Area(left, right)] = region.areas.as_slice() else { return };
+        let Area(first, last) = from;
+        if right.2 <= last.2 || (left.3 >= first.3 && right.3 <= last.3) {
+            return;
+        }
+        let start = Key(first.0, first.1, last.2 + 1, first.3);
+        let mut end = Key(first.0, first.1, right.2, last.3);
+        let request = calc_skin::query::Cells { interest: calc_skin::Interest::Area(Area(start, end)) };
+        session.ask_once(request, move |result| {
+            if !current() { return; }
+            let window = match result {
+                Ok(answer) if answer.stamp == stamp => answer.body,
+                Ok(_) => return,
+                Err(why) => return session.refuse(why),
+            };
+            for cell in window.cells {
+                if !cell.input.is_empty() || cell.spill.is_some() || !matches!(cell.shown.value, calc_skin::RawValue::Blank) {
+                    end.2 = end.2.min(cell.at.2 - 1);
+                }
+            }
+            if end.2 >= start.2 {
+                let _ = session.run(&Invocation {
+                    command: CommandId::new("grid.fill-handle"),
+                    args: serde_json::json!(Area(start, end)),
+                });
+            }
+        });
+    });
+}
+
 fn cancel(session: Session, event: PointerEvent) {
     let state = session.local::<FillDrag>().0;
     if state.get_untracked().is_some_and(|drag| drag.pointer == event.pointer_id()) {
@@ -388,6 +442,7 @@ pub(super) fn handle(session: Session) -> impl IntoView {
             on:pointercancel=move |event| cancel(session, event)
             on:lostpointercapture=move |event| cancel(session, event)
             on:click=|event| event.stop_propagation()
+            on:dblclick=move |event| double_click(session, event)
             on:contextmenu=|event: MouseEvent| {
                 if !event.shift_key() { event.prevent_default(); }
             }>

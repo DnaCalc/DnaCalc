@@ -1,6 +1,7 @@
-use crate::{Connection, State, invalid};
+use crate::{Connection, SkinHost, State, invalid};
 use calc_host::portability::{HostKind, Need};
-use calc_host_vba::{Outcome, ProjectGrant, WorkbookEvents};
+use calc_host_vba::{FileOrigin, Outcome, ProjectGrant, WorkbookEvents};
+use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
     Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SelectionCause, Stamp,
 };
@@ -8,20 +9,133 @@ use std::rc::Rc;
 
 #[derive(Default)]
 pub(super) struct MacroSession {
-    mode: MacroSecurity,
+    policy: MacroPolicy,
+    desktop: bool,
+    origin: FileOrigin,
+    pending: Option<NativeFile>,
+    has_project: bool,
+    installed: bool,
+    error: Option<String>,
     project: Option<Rc<WorkbookEvents>>,
-    epoch: u64,
+    pub(super) epoch: u64,
 }
 
 impl MacroSession {
     /// The connection's macro mode, which its workbook's formula policy follows.
     pub(super) fn mode(&self) -> MacroSecurity {
-        self.mode
+        self.policy.level()
     }
 
-    pub(super) fn reset_project(&mut self) {
+    pub(super) fn installed_functions(&self) -> Option<calc_host::CallableTable> {
+        self.project.as_ref().filter(|_| self.installed).map(|p| p.functions())
+    }
+
+    pub(super) fn status(&self) -> Option<FileMacros> {
+        (self.desktop && self.has_project).then(|| FileMacros {
+            policy: self.policy,
+            enabled: self.installed,
+            blocked: self.origin.block().map(|block| block.origin_description()),
+            error: self.error.clone(),
+        })
+    }
+
+    pub(super) fn take_file(&mut self, name: &str, bytes: &[u8]) -> Option<(String, FileOrigin)> {
+        self.pending.take().filter(|file| file.name == name && file.bytes == bytes)
+            .map(|file| (file.path, file.origin))
+    }
+
+    fn reset_project(&mut self) {
+        self.installed = false;
+        self.error = None;
         self.project = None;
         self.epoch += 1;
+    }
+}
+
+struct NativeFile {
+    name: String,
+    path: String,
+    bytes: Vec<u8>,
+    origin: FileOrigin,
+}
+
+impl SkinHost {
+    /// Called by the desktop carrier once, before the first page connection.
+    pub fn start_desktop_macros(&self, policy: MacroPolicy, origin: FileOrigin) -> Result<(), Refusal> {
+        let mut state = self.state.borrow_mut();
+        if state.macros.desktop || state.read_only
+            || !matches!(state.host_profile.kind(), HostKind::Windows | HostKind::Linux | HostKind::Macos)
+        {
+            return Err(Refusal::PolicyRefused);
+        }
+        state.macros.desktop = true;
+        state.macros.policy = policy;
+        state.session_mut().set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(policy.level()));
+        state.open_file_macros(origin);
+        Ok(())
+    }
+
+    pub fn macro_policy(&self) -> MacroPolicy {
+        self.state.borrow().macros.policy
+    }
+
+    /// The page may cancel or choose something else. Neither a matching name alone
+    /// nor a page-supplied path confers the native file's origin.
+    pub fn stage_desktop_file(&self, name: String, path: String, bytes: Vec<u8>, origin: FileOrigin) {
+        self.state.borrow_mut().macros.pending = Some(NativeFile { name, path, bytes, origin });
+    }
+}
+
+impl State {
+    pub(super) fn open_file_macros(&mut self, origin: FileOrigin) {
+        self.macros.reset_project();
+        self.macros.origin = origin;
+        let has_project = self.session().host().loaded().has_vba_project();
+        self.macros.has_project = has_project;
+        let policy = self.macros.policy;
+        if self.macros.desktop && has_project && let Some(level) = policy.runs_on_open() {
+            let grant = ProjectGrant::trust_all(policy.trust_source(), level);
+            if let Err(why) = self.install_file_macros(grant) {
+                self.macros.error = Some(why);
+            }
+        }
+    }
+
+    fn install_file_macros(&mut self, grant: ProjectGrant) -> Result<(), String> {
+        let before = self.stamp();
+        let project = {
+            let session = self.session();
+            let host = session.host();
+            let name = host.model().definitions().workbook_name().unwrap_or("Book1");
+            calc_host_vba::prepare_file_project_with_events(
+                &calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook),
+                &grant, host, name, 150_000, None, session.workbook_events_enabled(),
+            ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
+        };
+        let mut functions = self.external_functions.clone().unwrap_or_default();
+        functions.add_from(&project.functions())?;
+        self.macros.project = Some(project.clone());
+        self.macros.installed = true;
+        self.macros.epoch += 1;
+        let error = {
+            let mut session = self.session_mut();
+            project.install_with_registry(&mut session, functions);
+            let prior = session.workbook_event_failures().failures.last().map(|failure| failure.sequence);
+            session.notify_workbook_open();
+            if session.calc_mode() != calc_host::CalcMode::Manual {
+                session.dispatch(calc_host::SkinIntent::Recalculate);
+            }
+            session.workbook_event_failures().failures.last()
+                .filter(|failure| Some(failure.sequence) != prior)
+                .map(|failure| failure.reason.clone())
+        };
+        self.macros.error = error;
+        if self.selection_moved() {
+            self.update_selection(SelectionCause::Macro { procedure: "Workbook_Open".into() });
+        }
+        self.record_touch(before, None, Vec::new());
+        self.record_calculation(before, None);
+        Ok(())
     }
 }
 
@@ -57,8 +171,14 @@ impl Connection {
         if !modes(state).contains(&mode) {
             return Err(invalid("Unguarded VBA is unavailable on this host."));
         }
-        if state.macros.mode != mode {
-            state.macros.mode = mode;
+        if state.macros.mode() != mode {
+            state.macros.policy.choose(mode).map_err(invalid)?;
+            if state.macros.installed {
+                let mut session = state.session_mut();
+                session.set_workbook_event_handler(None);
+                session.set_project_functions(None);
+                session.set_user_functions(state.external_functions.clone().unwrap_or_default());
+            }
             state.macros.reset_project();
             // Formulas are code: the workbook's outside-reach routes follow the level before any
             // macro runs, as in the worker (GUARDED_EXECUTION 4.1).
@@ -67,6 +187,20 @@ impl Connection {
                 .set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(mode));
         }
         Ok(())
+    }
+
+    pub(super) fn enable_file_macros(&self, state: &mut State, workbook: WorkbookId) -> Result<(), Refusal> {
+        self.check_macro_operator(state)?;
+        if state.stamp().workbook != workbook || !state.macros.desktop || !state.macros.has_project
+            || state.macros.mode() != MacroSecurity::Off || state.macros.policy.pinned().is_some()
+        {
+            return Err(Refusal::PolicyRefused);
+        }
+        if state.macros.installed {
+            return Ok(());
+        }
+        let grant = ProjectGrant::person_enabled(state.macros.origin).map_err(|block| invalid(block.to_string()))?;
+        state.install_file_macros(grant).map_err(invalid)
     }
 
     fn check_macro_operator(&self, state: &State) -> Result<(), Refusal> {
@@ -84,8 +218,9 @@ impl Connection {
         let mut local = self.local.borrow_mut();
         let pending = &mut local.macro_review;
         pending.current = None;
-        let mode = state.macros.mode;
+        let mode = state.macros.mode();
         let reach = match mode {
+            MacroSecurity::Off if state.macros.installed => vec!["Enabled for this file with full access under your account.".into()],
             MacroSecurity::Off => vec!["VBA execution is disabled.".into()],
             MacroSecurity::Guarded => vec![
                 "Workbook data and supported Excel object-model operations".into(),
@@ -98,7 +233,7 @@ impl Connection {
         };
         let mut review = MacroReview {
             mode,
-            available_modes: modes(&state),
+            available_modes: if state.macros.policy.pinned().is_some() { vec![] } else { modes(&state) },
             procedure: procedure.clone(),
             module_source: None,
             reach,
@@ -125,7 +260,7 @@ impl Connection {
                 "This module exceeds the macro review source budget.",
             ));
         }
-        review.blocked = if mode == MacroSecurity::Off {
+        review.blocked = if mode == MacroSecurity::Off && !state.macros.installed {
             Some("Macro security is Off.".into())
         } else if state.read_only {
             Some("This workbook is read-only.".into())
@@ -169,11 +304,6 @@ impl Connection {
             }
             pending.take().expect("the approval was present")
         };
-        let policy = state
-            .macros
-            .mode
-            .vba_policy()
-            .ok_or(Refusal::PolicyRefused)?;
         let project = if let Some(project) = &state.macros.project {
             project.clone()
         } else {
@@ -184,6 +314,7 @@ impl Connection {
                 .definitions()
                 .workbook_name()
                 .unwrap_or("Book1");
+            let policy = state.macros.mode().vba_policy().ok_or(Refusal::PolicyRefused)?;
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
                 &calc_host_vba::Placement::in_runtime(&state.runtime, state.workbook),

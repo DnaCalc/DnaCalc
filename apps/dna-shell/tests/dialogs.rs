@@ -4219,3 +4219,38 @@ fn page_setup_preview_replaces_the_saved_print_area_without_changing_the_selecti
     assert_eq!(reopened.print_area, saved.print_area);
     assert_eq!(reopened.plan, saved.plan);
 }
+
+/// Native-only: hold the Classic packet carrier until after Enter, the click and Ctrl+1.
+#[test]
+fn format_cells_follows_the_entry_and_reads_the_committed_revision() {
+    for shortcut in [true, false] {
+        let page = Page::from_workbook(calc_host::HostSession::open(
+            std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
+            &calc_host::OpenPolicy::default(),
+            calc_host::HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..Default::default() },
+        ).unwrap());
+        let session = page.session;
+        let a1 = page.at(1, 1);
+        session.begin_edit(a1, Some("=1234.5".into()));
+        assert!(session.key(&key("Enter", false, false), Focus::Stage));
+        assert!(session.defer_grid_click(move || session.select_cell(a1)));
+        if shortcut {
+            assert!(session.key(&key("1", false, true), Focus::Stage));
+        } else {
+            session.command(dna_kit::dialogs::format_cells::OPEN_NUMBER).unwrap();
+        }
+        assert_eq!(dialog::open(session), None);
+        page.settle();
+        dialog::poll(session);
+        assert!(dialog::is_ready(session));
+        assert_eq!(session.active(), Some(a1));
+        assert_eq!(page.shown(a1), "1234.5");
+        set(&page, "number.category", Value::Choice(Some("Custom".into())));
+        set(&page, "number.code", Value::Text("$#,##0.00".into()));
+        dialog::accept(session).unwrap();
+        page.settle();
+        assert_eq!(format_of(&page, Area(a1, a1)).common.number_format.as_deref(), Some("$#,##0.00"));
+        assert_eq!(page.shown(a1), "$1,234.50");
+        assert_eq!(session.stamp().unwrap().model.0, 2);
+    }
+}

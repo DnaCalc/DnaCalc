@@ -2867,25 +2867,25 @@ pub(crate) fn prepare_sort_rows_moving(
             }
             encode(&fixed_rows.iter().map(|row| row - first + 1).collect())
         }).or_else(|| {
-            // If neither positions nor run boundaries fit, pack three
-            // consecutive flags into each octal digit. MID selects the
-            // digit, then division by 1, 2 or 4 brings the flag to bit 0.
+            // If neither positions nor run boundaries fit, pack six flags
+            // per printable ASCII character. Codes 48..111 avoid quotes.
+            // CODE(MID(...)) recovers the flags even for non-numeric text.
             // Keep each text literal within Excel's 255-character limit.
             let remaining = 8192 - length;
-            let digits = count.div_ceil(3) as usize;
+            let digits = count.div_ceil(6) as usize;
             if hidden_labels.is_empty() || digits > remaining {
                 return None;
             }
             let mut mask = vec![b'0'; digits];
             for row in hidden_labels {
                 let index = (row - 1) as usize;
-                mask[index / 3] |= 1 << (index % 3);
+                mask[index / 6] += 1 << (index % 6);
             }
-            let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("octal digits"))
+            let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("ASCII flags"))
                 .collect::<Vec<_>>().join("\"&\"");
             let rows = format!("{sequence}({count})");
-            let digit = format!("MID(\"{mask}\",INT(({rows}-1)/3)+1,1)");
-            let key = format!(",MOD(INT({digit}/2^MOD({rows}-1,3)),2)*{rows},1");
+            let digit = format!("(CODE(MID(\"{mask}\",INT(({rows}-1)/6)+1,1))-48)");
+            let key = format!(",MOD(INT({digit}/2^MOD({rows}-1,6)),2)*{rows},1");
             (key.len() <= remaining).then_some(key)
         });
         if let Some(key) = key {

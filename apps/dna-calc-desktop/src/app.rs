@@ -261,8 +261,6 @@ struct App {
     /// Level-1 `calc-skin` channels (the new page's primary and auxiliary workers).
     skin: RefCell<SkinCarrier>,
     skin_tick: Cell<Instant>,
-    /// The file the person chose in the program's Open dialog, until Classic's page has opened it.
-    pending_open: RefCell<Option<files::PendingOpen>>,
     rtd: Rc<dyn calc_host::RtdConnector>,
     /// The file named on the command line, given to the first worker the page starts.
     opening: RefCell<Option<calc_platform_desktop::origin::OpenedFile>>,
@@ -440,6 +438,7 @@ impl App {
 
     fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
         let opened = self.opening.borrow_mut().take();
+        let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
         let mut session = match opened {
             Some(opened) => {
                 let mut session = calc_host::HostSession::open_named(
@@ -463,14 +462,7 @@ impl App {
         session.set_fetch_route(self.fetch.clone());
         session.set_import_route(Rc::new(LocalFiles));
         session.set_rtd_connector(self.rtd.clone());
-        if let Some(functions) = self.functions.borrow().clone() {
-            session.set_user_functions(functions);
-        }
-        // As a new skin connection's: its formulas' outside reach is off until the person chooses a
-        // macro security level that allows it (dc-psyfa).
-        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(
-            calc_skin::MacroSecurity::default(),
-        ));
+        session.set_formula_policy(calc_host::FormulaPolicy::for_workbook_level(self.macro_policy.get().level()));
         // The workbook joins the program's runtime, which COM clients and add-ins reach (dc-7e5b6).
         let runtime = calc_host::automation::HostRuntime::thread_default();
         let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
@@ -486,6 +478,11 @@ impl App {
         // NOW and TODAY, read at open and at each calculation the person asks for.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
+        if let Some(functions) = self.functions.borrow().clone() {
+            wire.host().set_external_functions(functions)?;
+        }
+        wire.host().start_desktop_macros(self.macro_policy.get(), origin)
+            .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
     }
 
@@ -718,7 +715,10 @@ impl App {
             if let Some(packets) = self.skin.borrow_mut().handle_message(0, text, bytes) {
                 self.post_skin_packets(0, packets);
             }
-            self.settle_pending_open();
+            let policy = self.skin.borrow().primary().map(|wire| wire.host().macro_policy());
+            if let Some(policy) = policy.filter(|policy| *policy != self.macro_policy.get()) {
+                self.store_macro_policy(policy);
+            }
             self.sync_classic_automation();
             return;
         }
@@ -966,10 +966,7 @@ impl App {
         *self.functions.borrow_mut() = Some(table.clone());
         self.server.borrow_mut().set_user_functions(table.clone());
         if let Some(skin) = self.skin.borrow().primary() {
-            skin.host()
-                .with_session(calc_skin::SelectionCause::Open, |session| {
-                    session.set_user_functions(table);
-                });
+            skin.host().set_external_functions(table)?;
         }
         self.bind_sheets();
         Ok(())
@@ -1432,7 +1429,6 @@ Open the download page now?"
         extras: RefCell::new(Default::default()),
         skin: RefCell::new(SkinCarrier::new()),
         skin_tick: Cell::new(Instant::now()),
-        pending_open: RefCell::new(None),
         rtd,
         opening: RefCell::new(opening),
         macro_policy: Cell::new(macro_policy),

@@ -496,7 +496,7 @@ pub(crate) fn invalidated(
             authored || recalculated || rtd_changed
         }
         WorkbookQuery::Geometry { .. } => authored || presentation,
-        WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
+        WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::PrintPlan { .. } => authored,
         WorkbookQuery::PrintPreview { .. } | WorkbookQuery::PrintIgnoringArea { .. }
         | WorkbookQuery::PrintSelection { .. } => authored || presentation || recalculated || rtd_changed,
@@ -1126,7 +1126,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Contributions { .. } => Some("Increase the contribution scan budget"),
         WorkbookQuery::TrialFor { .. } => Some("Choose a formula that reads fewer cells"),
         WorkbookQuery::FormulaNames { .. } => Some("Choose fewer formula cells"),
-        WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
+        WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
         WorkbookQuery::CloseSummary => Some("Review remaining edits before closing"),
         _ => None,
     };
@@ -1160,6 +1160,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),
+                file_macros: state.macros.status(),
                 pending_proposals: state.proposals.values().filter(|proposal| {
                     proposal.review.units.iter().any(|unit| unit.status == ProposalStatus::Pending)
                 }).count() as u64,
@@ -1394,8 +1395,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let id = checked_sheet(host, *sheet)?;
             query::Geometry::encode(&geometry(host, id))?
         }
+        WorkbookQuery::AutomaticRowContents { sheet } => {
+            let area = GridArea::full_sheet(checked_sheet(host, *sheet)?);
+            query::AutomaticRowContents::encode(&fit_contents(state, area, true, true, &mut meter)?)?
+        }
         WorkbookQuery::AutoFitContents { area, rows } => {
-            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, &mut meter)?)?
+            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, false, &mut meter)?)?
         }
         WorkbookQuery::Formula { at } => {
             let at = cell(*at)?;
@@ -1951,6 +1956,7 @@ fn fit_contents(
     state: &State,
     target: GridArea,
     rows: bool,
+    automatic: bool,
     meter: &mut QueryWork,
 ) -> Result<AutoFitContents, Refusal> {
     let held = state.session(); let host = held.host();
@@ -1969,10 +1975,34 @@ fn fit_contents(
         default_digit_px: Some(geometry.default_digit_px),
         ..Default::default()
     }));
-    let keys = calc_host::autofit_cells(host, target, |at| {
-        metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0
-    }).map_err(|reason| unsupported(&reason))?;
-    meter.work(keys.len() as u64, 0, 0)?;
+    let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let keys = if automatic {
+        // This is a read, including on protected sheets. Skip the merged cells themselves,
+        // not an unrelated wrapped row elsewhere in the workbook.
+        let mut keys = Vec::new();
+        let formats = host.styles();
+        if formats.cell_formats.iter().chain(&formats.cell_style_formats)
+            .any(|format| format.alignment.as_ref().is_some_and(|alignment| alignment.wrap_text))
+        {
+            let stored: BTreeSet<_> = geometry.rows.iter()
+                .filter_map(|&(row, height, _)| height.map(|_| row)).collect();
+            let merges = host.merged_areas(sheet);
+            for (at, _) in host.model().sheet_cells(sheet).into_iter().flatten() {
+                meter.work(1, 0, 0)?;
+                if !stored.contains(&at.row()) && visible(at)
+                    && host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+                    && !merges.iter().any(|area| area.contains(at))
+                {
+                    keys.push(at);
+                }
+            }
+        }
+        keys
+    } else {
+        let keys = calc_host::autofit_cells(host, target, visible).map_err(|reason| unsupported(&reason))?;
+        meter.work(keys.len() as u64, 0, 0)?;
+        keys
+    };
     let projection = calc_host::project(host, &ProjectionRequest { cells: keys })
         .map_err(|error| invalid(error.to_string()))?;
     let conditional = host.conditional_formats(sheet);
@@ -1984,6 +2014,9 @@ fn fit_contents(
             continue;
         }
         let wrap = rows && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        if automatic && !wrap {
+            continue;
+        }
         let aligned = host.cell_alignment(at).is_some_and(|alignment| {
             (!rows && alignment.wrap_text) || alignment.shrink_to_fit
                 || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
@@ -2001,6 +2034,9 @@ fn fit_contents(
                     || look.icon.is_some()
             })
         {
+            if automatic {
+                continue;
+            }
             return Err(unsupported(&format!("{label} for this cell's display format")));
         }
         let sample = AutoFitSample {

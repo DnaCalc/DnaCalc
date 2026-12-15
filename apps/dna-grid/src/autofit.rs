@@ -14,6 +14,50 @@ use web_sys::HtmlElement;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct GridElement(pub NodeRef<Div>);
 
+/// Use the same unzoomed probes as manual AutoFit. The service supplies sparse
+/// offscreen inputs as well as visible text, without preparing a workbook edit.
+pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
+    use leptos::{prelude::*, wasm_bindgen::closure::Closure};
+    let samples = session.following_with_budget::<query::AutomaticRowContents>(calc_skin::Budget {
+        cells: 65_536,
+        millis: 500,
+        ..dna_kit::PAGE_BUDGET
+    });
+    let fonts = document().fonts();
+    let revision = RwSignal::new(0u64);
+    let loaded = Closure::<dyn FnMut()>::new(move || {
+        revision.try_update(|value| *value += 1);
+    });
+    for name in ["loadingdone", "loadingerror"] {
+        let _ = fonts.add_event_listener_with_callback(name, loaded.as_ref().unchecked_ref());
+    }
+    let listener = StoredValue::new_local((fonts, loaded));
+    on_cleanup(move || listener.with_value(|(fonts, loaded)| {
+        for name in ["loadingdone", "loadingerror"] {
+            let _ = fonts.remove_event_listener_with_callback(name, loaded.as_ref().unchecked_ref());
+        }
+    }));
+    let sheet = Memo::new(move |_| session.active().map(|Key(id, generation, _, _)| calc_skin::grid::Sheet(id, generation)));
+    Effect::new(move |_| {
+        revision.track();
+        let (Some(grid), Some(sheet)) = (grid.get(), sheet.get()) else { return };
+        match samples.at(Some(query::AutomaticRowContents { sheet })) {
+            dna_kit::Live::Ready(answer) => {
+                let sizes = if answer.body.samples.is_empty() { Vec::new() } else {
+                    measure(&grid, true, &answer.body).unwrap_or_default()
+                };
+                session.set_automatic_rows(answer.stamp.workbook, sheet, sizes);
+            }
+            dna_kit::Live::Refused(_) => {
+                if let Some(stamp) = session.stamp() {
+                    session.set_automatic_rows(stamp.workbook, sheet, Vec::new());
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
 pub(crate) fn fit(
     session: Session,
     rows: bool,

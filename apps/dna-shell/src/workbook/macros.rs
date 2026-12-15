@@ -113,6 +113,41 @@ impl MacroCard {
         });
     }
 
+    fn message_bar(self, session: Session) -> impl IntoView {
+        move || {
+            let file = session.summary()?.file_macros?;
+            let workbook = session.stamp()?.workbook;
+            let enable = !file.enabled && file.policy.level() == MacroSecurity::Off
+                && file.policy.pinned().is_none() && file.blocked.is_none();
+            let status = if file.enabled {
+                "Macros enabled for this workbook."
+            } else {
+                "Macros disabled for this workbook."
+            };
+            Some(view! {
+                <section class="dna-book-review" data-dnacalc="macro-bar" aria-label="Workbook macros">
+                    <span role="status">{file.policy.summary()}" · "{status}</span>
+                    {file.blocked.map(|why| view! { <span>{why}</span> })}
+                    {file.error.map(|why| view! { <span role="alert">{why}</span> })}
+                    {enable.then(|| view! {
+                        <button type="button" data-dnacalc="enable-file-macros"
+                            disabled=move || self.busy.get() || session.mode().editing()
+                            on:click=move |_| {
+                                if self.busy.get_untracked() { return; }
+                                self.close();
+                                self.busy.set(true);
+                                session.operate_then(calc_skin::Operation::EnableFileMacros { workbook }, None, move |result| {
+                                    self.busy.set(false);
+                                    if let Err(why) = result { session.refuse(why); }
+                                });
+                            }>"Enable macros for this file"</button>
+                        <span>"Only enable code you trust. It can run with your account’s permissions."</span>
+                    })}
+                </section>
+            })
+        }
+    }
+
     pub(super) fn mount(self, session: Session) -> impl IntoView {
         let active = move || {
             self.workbook.get().is_some_and(|workbook| {
@@ -122,6 +157,7 @@ impl MacroCard {
             })
         };
         view! {
+            {self.message_bar(session)}
             <Show when=active>
                 <section class="dna-book-review" aria-label="Macro review" data-dnacalc="macro-card">
                     <form on:submit=move |event: leptos::ev::SubmitEvent| {

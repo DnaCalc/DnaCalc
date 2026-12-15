@@ -3540,6 +3540,37 @@ fn revised(id: u64, stamp: Stamp, change: ModelChange) -> Batch {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn automatic_row_samples_skip_stored_hidden_and_merged_rows_without_editing() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let key = |row| Key(sheet.0, sheet.1, row, 2);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(batch(1, vec![
+        enter(key(1), "ordinary"), enter(key(2), "fixed"), enter(key(3), "hidden"),
+        enter(key(4), "merged"), enter(key(50000), "offscreen wrapped text"),
+    ])).unwrap();
+    operator.commit(format_cells(2, stamp(), vec![Area(key(2), key(4)), Area(key(50000), key(50000))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    operator.commit(format_cells(3, stamp(), vec![Area(key(4), Key(sheet.0, sheet.1, 4, 3))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (row, size) in [(2, 22.5), (3, 0.0)] {
+        operator.commit(revised(row as u64 + 2, stamp(), ModelChange::SetAxisSize {
+            sheet, rows: true, bands: vec![(row, row)], size,
+        })).unwrap();
+    }
+    let before = stamp();
+    let geometry = ask(&operator, query::Geometry { sheet });
+    let samples = ask(&operator, query::AutomaticRowContents { sheet }).samples;
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].band, 50000);
+    assert_eq!(samples[0].text, "offscreen wrapped text");
+    assert!(samples[0].wrap_width.is_some_and(|width| width > 0.0));
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, query::Geometry { sheet }), geometry);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn row_height_and_column_width_set_every_band_and_zero_hides() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -3655,6 +3686,31 @@ fn go_to_special_blanks_excludes_live_spill_cells() {
     operator.commit(batch(2, vec![enter(key(4, 2), "block"), enter(key(2, 2), "=SEQUENCE(3)")])).unwrap();
     while host.advance() {}
     assert_eq!(find().areas, vec![area((1, 2), (1, 2)), area((3, 1), (3, 2))]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn go_to_special_compares_each_band_at_the_active_cells_row_or_column() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(key(2, 2), "1"), enter(key(2, 3), "1"), enter(key(2, 4), "2"),
+        enter(key(3, 2), "3"), enter(key(3, 3), "4"), enter(key(3, 4), "4"),
+        enter(key(4, 2), "=1"),
+    ])).unwrap();
+    while host.advance() {}
+    let find = |end, kind| {
+        let query = query::SpecialCellsOf { areas: vec![Area(key(2, 2), end)], active: key(3, 3), kind };
+        operator.ask(query.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body)
+    };
+    assert_eq!(find(key(3, 4), SpecialCells::RowDifferences).unwrap(), SpecialCellsFound {
+        areas: vec![Area(key(2, 4), key(2, 4)), Area(key(3, 2), key(3, 2))],
+        active: key(2, 4),
+    });
+    assert_eq!(find(key(3, 4), SpecialCells::ColumnDifferences).unwrap().areas,
+        vec![Area(key(2, 2), key(2, 4))]);
+    assert!(matches!(find(key(4, 4), SpecialCells::ColumnDifferences), Err(Refusal::NotModelled { .. })));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

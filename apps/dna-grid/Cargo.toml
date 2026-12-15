@@ -15,7 +15,7 @@ dna-formula-ui = { path = "../dna-formula-ui" }
 dna-kit = { path = "../dna-kit" }
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["CssStyleSheet", "HtmlLinkElement", "DomRect", "ResizeObserver", "Storage", "Window"] }
+web-sys = { version = "=0.3.94", features = ["CssStyleSheet", "HtmlLinkElement", "DomRect", "FontFaceSet", "ResizeObserver", "Storage", "Window"] }
 
 # Tests run in Chrome and Firefox under wasm-bindgen-test-runner 0.2.117 with wasm-bindgen-test 0.3.67 (the pair the workspace pins). Test-only, wasm32-only.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

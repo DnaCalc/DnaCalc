@@ -337,3 +337,96 @@ fn dc_6rq9o__a_page_follows_the_selection_of_its_own_window() {
         .execute_view(Actor::Macro, ViewCommand::Select { workbook: issued, window: 9, selection: HostSelection::cell(at) })
         .is_err());
 }
+
+fn open_events_book() -> Vec<u8> {
+    vba_project::minimal_control(&vba_project::replace_sources(MACRO_FIXTURE, &[
+        ("Module1", "Public Sub Auto_Open()\n Range(\"A1\").Value2 = Range(\"A1\").Value2 + 1\nEnd Sub\n"),
+        ("PrivateModule", "Option Private Module\n"),
+        ("Sheet1", ""),
+        ("ThisWorkbook", "Public Sub Workbook_Open()\n Range(\"A1\").Value2 = 40\nEnd Sub\n"),
+    ]))
+}
+
+fn macro_status(page: &calc_skin_host::Connection) -> (WorkbookId, FileMacros, bool) {
+    let budget = Budget { cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000 };
+    let summary = query::Summary::decode(page.ask(query::Summary.request(), budget).unwrap()).unwrap();
+    (summary.stamp.workbook, summary.body.file_macros.unwrap(), summary.body.edited)
+}
+
+/// Native-only: uses a real file project and the desktop operator's skin carrier.
+#[test]
+fn desktop_enable_belongs_to_one_file_and_never_uses_another_files_origin() {
+    use calc_host_vba::FileOrigin;
+    let host = SkinHost::new(session(SOURCE));
+    host.start_desktop_macros(MacroPolicy::default(), FileOrigin::Local).unwrap();
+    let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    let bytes = open_events_book();
+    let name = "New.xlsm";
+    let open = |origin, staged: Vec<u8>| {
+        host.stage_desktop_file(name.into(), "/books/New.xlsm".into(), staged, origin);
+        let packet = page.handle(Packet {
+            envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: name.into() })),
+            bytes: Some(bytes.clone()),
+        });
+        assert!(matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::Stamp(_))), "{packet:?}");
+        macro_status(&page)
+    };
+    let enable = |workbook| page.run(Operation::EnableFileMacros { workbook });
+    let (book, held, edited) = open(FileOrigin::Local, bytes.clone());
+    assert!(!held.enabled && !edited && held.blocked.is_none());
+    assert_eq!(host.file().unwrap().location.as_deref(), Some("/books/New.xlsm"));
+    let first = enable(book).unwrap();
+    assert_eq!(enable(book).unwrap(), first);
+    let (_, enabled, edited) = macro_status(&page);
+    assert!(enabled.enabled && enabled.error.is_none() && edited, "{enabled:?}");
+    assert_eq!(enabled.policy.level(), MacroSecurity::Off);
+    for origin in [FileOrigin::Zone(3), FileOrigin::Zone(4), FileOrigin::Network, FileOrigin::Unknown] {
+        let (next, held, edited) = open(origin, bytes.clone());
+        assert_ne!(next, book);
+        assert!(held.blocked.is_some() && !held.enabled && !edited);
+        assert!(enable(next).is_err());
+        assert_eq!(enable(book), Err(Refusal::PolicyRefused));
+        assert!(!macro_status(&page).2);
+    }
+    let (other, held, _) = open(FileOrigin::Local, MACRO_FIXTURE.to_vec());
+    assert!(held.blocked.is_some() && enable(other).is_err());
+    assert!(host.file().unwrap().location.is_none());
+}
+
+/// Native-only: the desktop program starts with a stored or command-line policy and a real VBA file.
+#[test]
+fn desktop_levels_run_workbook_open_before_auto_open_and_respect_pins() {
+    use calc_host_vba::FileOrigin;
+    for policy in [
+        MacroPolicy::stored(MacroSecurity::Guarded),
+        MacroPolicy::resolve(MacroSecurity::Off, true, None, None),
+        MacroPolicy::resolve(MacroSecurity::Unguarded, false, None, Some(MacroSecurity::Off)),
+    ] {
+        let session = HostSession::open_named(Arc::new(MemorySource::new(open_events_book())),
+            &OpenPolicy::default(), HostOptions::default(), "Start.xlsm").unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let host = SkinHost::new(session);
+        host.start_desktop_macros(policy, FileOrigin::Local).unwrap();
+        let page = host.connect(Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+        let (workbook, status, edited) = macro_status(&page);
+        assert_eq!(status.policy, policy);
+        assert_eq!(status.enabled, policy.runs_on_open().is_some(), "{status:?}");
+        assert_eq!(edited, status.enabled);
+        if status.enabled {
+            let at = Key::of(calc_host::value::CellKey::new(sheet, 1, 1).unwrap());
+            let q = query::Cells { interest: Interest::Area(calc_skin::grid::Area(at, at)) };
+            let answer = query::Cells::decode(page.ask(q.request(), Budget {
+                cells: 1024, nodes: 1024, edges: 1024, bytes: 1 << 20, millis: 1000,
+            }).unwrap()).unwrap();
+            assert_eq!(answer.body.cells[0].shown.value, RawValue::Number { bits: 41f64.to_bits() });
+        }
+        if policy.pinned().is_some() {
+            assert!(page.run(Operation::SetMacroSecurity(MacroSecurity::Guarded)).is_err());
+            assert!(page.run(Operation::EnableFileMacros { workbook }).is_err());
+            assert_eq!(host.macro_policy(), policy);
+        } else {
+            page.run(Operation::SetMacroSecurity(MacroSecurity::Off)).unwrap();
+            assert!(!macro_status(&page).1.enabled);
+        }
+    }
+}

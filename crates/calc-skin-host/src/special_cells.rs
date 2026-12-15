@@ -283,12 +283,23 @@ pub(crate) fn find(
             }
             found(rectangles(sheet, &cells))
         }
-        SpecialCells::Blanks => {
-            // Blank cells are sought inside the used range only, as Excel does.
-            let Some(used) = used else { return Err(none()) };
+        SpecialCells::Blanks | SpecialCells::RowDifferences | SpecialCells::ColumnDifferences => {
+            let differences = !matches!(kind, SpecialCells::Blanks);
+            if differences && (single || selected.len() != 1 || !selected[0].contains(at)
+                || host.merged_areas(sheet).iter().any(|area| area.intersection(selected[0]).is_some()))
+            {
+                return Err(unavailable(OWNER, "Go To Special differences outside a single unmerged range"));
+            }
             let mut cells = BTreeSet::new();
             for area in &scope {
-                let Some((top, left, bottom, right)) = overlap(*area, bounds(used)) else { continue };
+                // Blanks stops at the used range. Differences includes empty
+                // cells out to the edge of the selected rectangle.
+                let (top, left, bottom, right) = if differences {
+                    bounds(*area)
+                } else {
+                    let Some(part) = used.and_then(|used| overlap(*area, bounds(used))) else { continue };
+                    part
+                };
                 let count = u64::from(bottom - top + 1) * u64::from(right - left + 1);
                 if count > budget.cells.max(1) * 64 {
                     return Err(Refusal::OverBudget { counts: budget, alternatives: vec!["Select a smaller range".into()] });
@@ -299,14 +310,34 @@ pub(crate) fn find(
                 let request = calc_host::ProjectionRequest {
                     cells: (top..=bottom).flat_map(|row| {
                         (left..=right).map(move |column| {
-                            CellKey::new(sheet, row, column).expect("inside the used area")
+                            CellKey::new(sheet, row, column).expect("inside the worksheet")
                         })
                     }).collect(),
                 };
                 let values = calc_host::project_values(host, &request)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
-                cells.extend(request.cells.iter().zip(values).filter_map(|(key, value)| {
-                    matches!(value, ProjectedValue::Empty).then_some((key.row(), key.column()))
+                if !differences {
+                    cells.extend(request.cells.iter().zip(values).filter_map(|(key, value)| {
+                        matches!(value, ProjectedValue::Empty).then_some((key.row(), key.column()))
+                    }));
+                    continue;
+                }
+                let values: Vec<_> = values.collect();
+                if values.iter().any(|value| !matches!(value, ProjectedValue::Literal(_) | ProjectedValue::Empty)) {
+                    return Err(unavailable(OWNER, "Go To Special differences across formulas or spills"));
+                }
+                // Excel compares each row at the active column, or each
+                // column at the active row. The projection is in row order.
+                let width = (right - left + 1) as usize;
+                cells.extend(request.cells.iter().zip(&values).filter_map(|(key, value)| {
+                    let (row, column) = (key.row(), key.column());
+                    let (r, c) = if kind == SpecialCells::RowDifferences {
+                        (row, at.column())
+                    } else {
+                        (at.row(), column)
+                    };
+                    let reference = (r - top) as usize * width + (c - left) as usize;
+                    (value != &values[reference]).then_some((row, column))
                 }));
             }
             found(rectangles(sheet, &cells))
@@ -415,8 +446,6 @@ pub(crate) fn find(
             found(parts.iter().filter_map(|part| span(sheet, (part.0, part.2), (part.1, part.3))).collect())
         }
         SpecialCells::Objects => Err(unavailable(OWNER, "Go To Special: Objects")),
-        SpecialCells::RowDifferences => Err(unavailable(OWNER, "Go To Special: Row differences")),
-        SpecialCells::ColumnDifferences => Err(unavailable(OWNER, "Go To Special: Column differences")),
         SpecialCells::Precedents { all_levels } => found(related_areas(
             state, &selected, at, DependencyDirection::Precedents, all_levels, meter,
         )?),

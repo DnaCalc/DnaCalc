@@ -15490,6 +15490,12 @@ fn dc_971p_64__sort_around_more_hidden_labels_than_a_digit_per_row_can_encode() 
     check_interleaved_hidden_labels(9002);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_around_more_hidden_labels_than_an_octal_mask_can_encode() {
+    check_interleaved_hidden_labels(25002);
+}
+
 fn check_interleaved_hidden_labels(last: u32) {
     use calc_host::{Axis, AxisFormat, AxisFormatEdit, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
