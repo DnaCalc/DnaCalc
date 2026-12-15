@@ -45,6 +45,21 @@ class ColumnReadTests(unittest.TestCase):
 
 
 class CaptureArgumentTests(unittest.TestCase):
+    def test_competing_spills_reach_touchstone_in_the_declared_order(self):
+        sheet = {"name": "S", "cells": {"F3": "=A1:D1", "I1": "=B1:B3"}}
+        case = {"sheets": [sheet], "at": "S!L2", "formula": "=F3"}
+
+        def addresses():
+            return list(cells.to_case({}, case)["value"]["sheets"][0]["cells"])
+
+        self.assertEqual(addresses(), ["F3", "I1"])
+        sheet["cell_order"] = ["I1", "F3"]
+        self.assertEqual(addresses(), ["I1", "F3"])
+        for invalid in (["F3"], ["I1", "I1"], ["F3", "A1"], ["F3", []]):
+            sheet["cell_order"] = invalid
+            with self.assertRaisesRegex(ValueError, "cell_order"):
+                addresses()
+
     def test_choose_materialization_preserves_the_range_distinction(self):
         # Excel20527: TOCOL(CHOOSE({1;2},blank,6),1) starts with zero;
         # TOCOL(the same two source cells as a range,1) starts with six.

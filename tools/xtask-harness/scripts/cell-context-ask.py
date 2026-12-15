@@ -60,9 +60,19 @@ def form(value):
     return 'unread:' + kind
 
 
+def layout_cells(sheet):
+    """Use the declared entry order for competing spills, even after sorting JSON keys."""
+    cells = sheet.get('cells') or {}
+    order = sheet.get('cell_order', list(cells))
+    if (not isinstance(order, list) or len(order) != len(cells)
+            or not all(isinstance(a, str) for a in order) or set(order) != cells.keys()):
+        raise ValueError(f"{sheet['name']}: cell_order must list every cell exactly once")
+    return {a: typed_cell(cells[a]) for a in order}
+
+
 def to_case(set_, case):
     layout = set_['layouts'][case['layout']] if 'layout' in case else case
-    sheets = [{'name': s['name'], 'cells': {a: typed_cell(v) for a, v in (s.get('cells') or {}).items()},
+    sheets = [{'name': s['name'], 'cells': layout_cells(s),
                'hidden_rows': s.get('hidden_rows') or [], 'hidden_columns': s.get('hidden_columns') or []}
               for s in layout['sheets']]
     return sheet_case(sheets, [{'at': case['at'], 'formula': case['formula']}], layout.get('names') or {})
