@@ -2720,7 +2720,8 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
 ///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
 ///   window can also confirm the first window's interior peak when the
 ///   strongest spectral bin is its second harmonic and the first peak
-///   correlation is strictly above 0.45.
+///   correlation is strictly above 0.45. For a direct long peak, rank
+///   the supporting spectral bins before comparing overlapping peaks.
 /// - Two-regime spectral competition: `sp = dominant_period` (`p_top <= 5`) or
 ///   `outlier_period` (`p_top >= 6`, 2.5-sigma spectral outlier) enters the
 ///   candidate set when no ACF-validated candidate has `p >= 6`. Two long
@@ -2888,6 +2889,65 @@ fn detect_period(y: &[f64]) -> usize {
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
     let eleven_bin = fundamental_bin(11);
+    let hill_bounds = |p_bin: usize| {
+        let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
+        let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
+        // The slow edge of a short bin has period np/(n-p). Subtracting
+        // rounded reciprocals puts the exact half at n=15, p=5 just below
+        // 7.5, dropping lag nine from the hill (dc-fjnew, se-672).
+        // Long-cycle competition still distinguishes the reciprocal form
+        // at n=39, p=13 (dc-fl2j2).
+        let upper = if p_bin <= MAX_SHORT_PERIOD {
+            n as f64 * p_bin as f64 / (n - p_bin) as f64
+        } else {
+            1.0 / (inv_p - inv_n)
+        };
+        let b = upper.round() as usize - 1;
+        let left = a.max(1);
+        let right = (b + 2).min(n - 1);
+        (left, b, right)
+    };
+
+    // A direct long peak needs support from one of the three strongest
+    // bins with rounded period >= 4 (dc-fl2j2). With 25 observations,
+    // raising bin 6 or 7 past bin 3 displaces its ten-lag peak when
+    // bins 4 and 5 already beat it. Raising bin 8 (period 3) does not.
+    // When several bins map to the same period and the window is too
+    // narrow for a two-segment fit, count its strongest power once.
+    // Bins 7 and 8 at n=28 both map to the same four samples.
+    let bin_period = |k: usize| (n as f64 / k as f64 + 0.5).floor() as usize;
+    let mut strongest = [0.0; 3];
+    let mut consider = |mut score: f64| {
+        for slot in &mut strongest {
+            if score > *slot {
+                std::mem::swap(slot, &mut score);
+            }
+        }
+    };
+    let mut narrow = None;
+    for (k, &score) in power.iter().enumerate().skip(2) {
+        let period = bin_period(k);
+        if !(4..=last_lag).contains(&period) || score <= mean_power {
+            continue;
+        }
+        let (left, _, right) = hill_bounds(period);
+        if right >= left + 4 {
+            consider(score);
+        } else {
+            if let Some((previous, best)) = narrow {
+                if previous == period {
+                    narrow = Some((period, score.max(best)));
+                    continue;
+                }
+                consider(best);
+            }
+            narrow = Some((period, score));
+        }
+    }
+    if let Some((_, best)) = narrow {
+        consider(best);
+    }
+    let long_peak_floor = strongest[2];
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
     let mut long_core: Option<(usize, usize, usize)> = None;
@@ -2906,25 +2966,12 @@ fn detect_period(y: &[f64]) -> usize {
         if power[k] <= mean_power {
             continue;
         }
-        let p_bin = (n as f64 / k as f64 + 0.5).floor() as usize;
+        let p_bin = bin_period(k);
         if p_bin < 3 || p_bin > last_lag {
             continue;
         }
-        let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
-        let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        // The slow edge of a short bin has period np/(n-p). Subtracting
-        // rounded reciprocals puts the exact half at n=15, p=5 just below
-        // 7.5, dropping lag nine from the hill (dc-fjnew, se-672).
-        // Long-cycle competition still distinguishes the reciprocal form
-        // at n=39, p=13 (dc-fl2j2).
-        let upper = if p_bin <= MAX_SHORT_PERIOD {
-            n as f64 * p_bin as f64 / (n - p_bin) as f64
-        } else {
-            1.0 / (inv_p - inv_n)
-        };
-        let b = upper.round() as usize - 1;
-        let left = a.max(1);
-        let right = (b + 2).min(n - 1);
+        let (left, b, right) = hill_bounds(p_bin);
+        let a = left;
         longer_bin_covers_three |= p_bin > 3 && left <= 3;
         if p_bin == 4 {
             period_four_right = Some(right);
@@ -3051,18 +3098,18 @@ fn detect_period(y: &[f64]) -> usize {
                     // can nominate a lag in its two extra samples that
                     // already lost to a longer peak in an earlier core.
                     if cand > MAX_SHORT_PERIOD {
+                        if power[k] < long_peak_floor {
+                            continue;
+                        }
                         if cand <= b {
                             // An independent core normally supersedes the
                             // previous one. Keep the shared comparison if
                             // both fundamentals confirmed their peaks and
-                            // the new peak is centered on its bin. Without
-                            // a dominant short cycle, require agreement on
-                            // the stronger peak in both domains.
+                            // the new peak is centered on its bin.
                             let confirms_pair = long_core.is_some_and(|(start, longer, bin)| {
                                 (start..longer).contains(&cand)
                                     && bin == fundamental_bin(longer)
                                     && p_bin == cand && k == fundamental_bin(cand)
-                                    && (dominant_period != 0 || power[bin] >= power[k])
                             });
                             if !confirms_pair {
                                 long_core = Some((left, cand, k));
@@ -3151,9 +3198,8 @@ fn detect_period(y: &[f64]) -> usize {
     if let Some((longer, shorter)) = overlapping_peaks
         && candidates.len() == 2 && outlier_period == 0
     {
-        // The shared core already compared the two correlations. Excel
-        // keeps its winner unless the dominant short bin beats both
-        // peaks on the standardized spectrum (dc-fl2j2). Map each lag
+        // First check whether the dominant short bin beats both peaks
+        // on the standardized spectrum (dc-fl2j2). Map each lag
         // back to its nearest bin, which need not be the nominating bin.
         // Scaling the history changes the raw power but cancels from
         // the two powers divided by the detrended sample variance.
@@ -3162,7 +3208,9 @@ fn detect_period(y: &[f64]) -> usize {
         if dominant_period != 0 && power[top] > 2.0 * (bin_power(longer).max(bin_power(shorter)) / variance) {
             return dominant_period;
         }
-        return longer;
+        // The shorter peak already lost on correlation. It needs more
+        // than twice the longer peak's power to overturn that choice.
+        return if bin_power(shorter) > 2.0 * bin_power(longer) { shorter } else { longer };
     }
     if candidates.is_empty() {
         candidates = fallbacks;
