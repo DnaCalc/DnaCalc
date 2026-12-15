@@ -534,7 +534,10 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
         }
         // a < 1, x >= 1.1 (cb8 / dc-j9k.64): unified poisson_mass + Modified-Lentz gratio_cf.
         let pm = poisson_mass(a, x);
-        if crate::ported::excel_numeric::excel_x87_mul(pm, a) == 0.0 {
+        // The fraction multiplies pm by its converged value, which can
+        // still be the initial 1e-30 even when pm * a rounds to zero.
+        // BETA.DIST exposes this upper tail directly (dc-axeqh).
+        if pm == 0.0 {
             return Ok((1.0, 0.0));
         }
         return Ok(gratio_cf(a, x, pm));
