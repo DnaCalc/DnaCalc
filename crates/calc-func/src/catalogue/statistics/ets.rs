@@ -2925,10 +2925,12 @@ fn detect_period(y: &[f64]) -> usize {
     }
     let long_peak_floor = strongest[2];
     let isolated = |k: usize| power[k] > 4.0 * power[k - 1].max(power[k + 1]);
+    let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
-    let mut long_core: Option<(usize, usize, usize)> = None;
-    let mut overlapping_peaks = None;
+    let mut long_core = None;
+    let mut first_is_harmonic = false;
+    let mut valley_confirms_short = false;
     let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
     let mut dominant_bin_confirms_three = false;
@@ -3076,33 +3078,14 @@ fn detect_period(y: &[f64]) -> usize {
                     if cand == 3 && !longer_bin_covers_three {
                         continue;
                     }
-                    // Bins run from long to short periods. A later window
-                    // can nominate a lag in its two extra samples that
-                    // already lost to a longer peak in an earlier core.
                     if cand > MAX_SHORT_PERIOD {
-                        if power[k] < long_peak_floor && !isolated(k) {
+                        // The last sample closes the descending side of
+                        // the hill. It cannot itself establish a crest.
+                        if cand == right || !supports_long_peak(k) {
                             continue;
                         }
-                        // An isolated bin retains its core even when the
-                        // shorter peak also lies inside the later core.
-                        if let Some((start, longer, bin)) = long_core
-                            && (start..longer).contains(&cand)
-                            && (cand > b || isolated(bin))
-                        {
-                            overlapping_peaks = Some((longer, cand));
-                        } else if cand <= b {
-                            // An independent core normally supersedes the
-                            // previous one. Keep the shared comparison if
-                            // both fundamentals confirmed their peaks and
-                            // the new peak is centered on its bin.
-                            let confirms_pair = long_core.is_some_and(|(start, longer, bin)| {
-                                (start..longer).contains(&cand)
-                                    && bin == fundamental_bin(longer)
-                                    && p_bin == cand && k == fundamental_bin(cand)
-                            });
-                            if !confirms_pair {
-                                long_core = Some((left, cand, k));
-                            }
+                        if cand <= b {
+                            long_core = Some((cand, k));
                         }
                     }
                     push_unique(&mut candidates, cand);
@@ -3132,6 +3115,15 @@ fn detect_period(y: &[f64]) -> usize {
             let doubled_left = 2 * a;
             let doubled_right = (2 * right).min(n - 1);
             let start = if valley { best_t } else { doubled_left };
+            // An odd crest just beyond the core can confirm the lower
+            // half period directly. In the 31-point histories, when lag
+            // 11 overtakes lag 22 in the valley window, five competes
+            // with six even without a hill over the full doubled window.
+            let odd_crest = 2 * dominant_period + 1;
+            valley_confirms_short |= valley && dominant_period != 0
+                && (b + 1..right).contains(&odd_crest)
+                && supports_long_peak(k) && qualifies(dominant_period)
+                && is_peak(odd_crest) && argmax_slice(&u, start, doubled_right) == odd_crest;
             let starts = std::iter::once(start).chain((start != doubled_left).then_some(doubled_left));
             for doubled_start in starts {
                 if doubled_right < doubled_start + 4
@@ -3153,7 +3145,7 @@ fn detect_period(y: &[f64]) -> usize {
                     // earlier core. At n=39 bin 3 centers on 13, so its
                     // crest at 12 alone cannot establish 11 (bin 4).
                     let supports_upper = p_bin == upper_period || k == fundamental_bin(period)
-                        || long_core.is_some_and(|(_, longer, _)| longer == upper_period);
+                        || long_core.is_some_and(|(longer, _)| longer == upper_period);
                     let harmonic = doubled_start == doubled_left
                         && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
                         && (period..=upper_period).contains(&(2 * p_top))
@@ -3179,13 +3171,22 @@ fn detect_period(y: &[f64]) -> usize {
                     confirmed_period(argmax_slice(scores, doubled_start, doubled_right))
                 });
                 if let Some(period) = found {
-                    // A doubled window can recover a shorter peak that
-                    // already lost inside the earlier core. Compare the
-                    // two just as for a direct, overlapping nomination.
-                    if let Some((start, longer, _)) = long_core
-                        && (start..longer).contains(&period)
+                    // A long bin can recover a crest at the slow edge
+                    // only if the complete doubled window confirms the
+                    // hill. Starting at the valley alone can admit lag 11
+                    // when the fit over lags 10..=24 rejects it (n=31).
+                    if p_bin > MAX_SHORT_PERIOD && period >= b
+                        && (!supports_long_peak(k)
+                            || (doubled_start != doubled_left
+                                && !check_hill(doubled_left, doubled_right - 2, doubled_left, doubled_right).0))
                     {
-                        overlapping_peaks = Some((longer, period));
+                        continue;
+                    }
+                    // Without a valley a first nomination inside the core
+                    // can come solely from harmonic support. A later
+                    // independent long peak takes precedence over it.
+                    if candidates.is_empty() {
+                        first_is_harmonic = period < b && !valley;
                     }
                     push_unique(&mut candidates, period);
                     wide_window_confirms_adjacent |= period == adjacent_to_short;
@@ -3195,32 +3196,55 @@ fn detect_period(y: &[f64]) -> usize {
         }
     }
 
-    // The same competition applies to an isolated peak and its half
-    // period even when the short lag falls outside the long core.
-    // At n=28 the comparison of correlations at 8 and 4 decides
-    // whether 4 needs twice the power to win.
-    if let Some((_, longer, bin)) = long_core
-        && longer % 2 == 0 && isolated(bin)
-        && candidates.contains(&(longer / 2)) && u[longer] > u[longer / 2]
-    {
-        overlapping_peaks = Some((longer, longer / 2));
+    let adjacent_pair = valley_confirms_short && candidates.as_slice() == [adjacent_to_short];
+    if adjacent_pair {
+        candidates.push(dominant_period);
     }
-    if let Some((longer, shorter)) = overlapping_peaks
-        && candidates.len() == 2 && outlier_period == 0
+    // With two confirmed long peaks, compare correlation first.
+    // The same competition applies to an isolated peak and its half
+    // period when the full cycle has higher autocorrelation (dc-fl2j2).
+    if let &[first, second] = candidates.as_slice()
+        && outlier_period == 0
     {
-        // First check whether the dominant short bin beats both peaks
-        // on the standardized spectrum (dc-fl2j2). Map each lag
-        // back to its nearest bin, which need not be the nominating bin.
-        // Scaling the history changes the raw power but cancels from
-        // the two powers divided by the detrended sample variance.
-        let bin_power = |lag: usize| power[fundamental_bin(lag)];
-        let variance = denominator / (n - 1) as f64;
-        if dominant_period != 0 && power[top] > 2.0 * (bin_power(longer).max(bin_power(shorter)) / variance) {
-            return dominant_period;
+        let both_long = first.min(second) > MAX_SHORT_PERIOD;
+        if both_long && first_is_harmonic {
+            return second;
         }
-        // The shorter peak already lost on correlation. It needs more
-        // than twice the longer peak's power to overturn that choice.
-        return if bin_power(shorter) > 2.0 * bin_power(longer) { shorter } else { longer };
+        let half_cycle = long_core.is_some_and(|(period, bin)| {
+            period == 2 * first.min(second) && isolated(bin) && u[period] > u[period / 2]
+        });
+        if both_long || half_cycle || adjacent_pair {
+            // Compare distances to the represented frequencies. At
+            // exactly 2.5 cycles Excel selects bin 3 for 10 in 25,
+            // but bin 2 for 16 in 40 and 18 in 45.
+            let bin_power = |lag: usize| {
+                let k = n / lag;
+                let frequency = 1.0 / lag as f64;
+                let lower = k as f64 / n as f64;
+                let upper = (k + 1) as f64 / n as f64;
+                power[if k == half || frequency - lower <= upper - frequency { k } else { k + 1 }]
+            };
+            let (winner, other) = if u[first] >= u[second] { (first, second) } else { (second, first) };
+            let (winning_power, other_power) = (bin_power(winner), bin_power(other));
+            // Scaling the history changes the raw power but cancels from
+            // the two powers divided by the detrended sample variance.
+            let variance = denominator / (n - 1) as f64;
+            // The dominant short period competes only against the
+            // other periods. In particular at n=26, four crosses eight
+            // at twice the standardized power of bin three alone.
+            let competing_power = if other == dominant_period {
+                winning_power
+            } else if winner == dominant_period {
+                other_power
+            } else {
+                winning_power.max(other_power)
+            };
+            if dominant_period != 0 && power[top] > 2.0 * (competing_power / variance) {
+                return dominant_period;
+            }
+            // Overturn the correlation winner only at more than twice its power.
+            return if other_power > 2.0 * winning_power { other } else { winner };
+        }
     }
     if candidates.is_empty() {
         candidates = fallbacks;
