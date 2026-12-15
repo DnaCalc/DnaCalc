@@ -12586,6 +12586,47 @@ fn beta_basym_flushes_each_relative_offset_separately() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-hix30. The stored complement
+/// of x is one. The reflected shift still needs EXP(2 * LN(x)) for
+/// its last term. Using x squared gives ...ed66 on all three rows.
+/// A single subtraction from one gives ...ed67 on the middle row.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_reflected_shift_keeps_the_small_coordinate() {
+    let x = f64::from_bits(0x3a22_47e8_2ab6_c9c5);
+    let shape = f64::from_bits(0x45ec_01e4_9f59_b5c1);
+    let p = f64::from_bits(0x3fef_323f_2c7f_ed68);
+    for (beta, expected) in [
+        (shape.next_down(), p.next_down()),
+        (shape, p),
+        (shape.next_up(), p),
+    ] {
+        let mut args = vec![n(x), n(3.5), n(beta)];
+        exact(call("BETADIST", args.clone()), expected);
+        args.push(b(true));
+        exact(call("BETA.DIST", args), expected);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hix30. Reflection puts the
+/// large shape first. At alpha = 0.5 and 1 the reflected start at
+/// 1 - 1e-6 has zero density. With both shapes above one the starting
+/// estimate rounds to one and the shape sum absorbs alpha.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_reflected_start_at_the_unit_shape() {
+    let p = f64::from_bits(0x3fef_323f_2c7f_ed68);
+    let beta = f64::from_bits(0x45ec_01e4_9f59_b5c1);
+    let reflected = f64::from_bits(0x3eb0_c6f7_a0b8_0000);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |alpha| call(name, vec![n(p), n(alpha), n(beta)]);
+        exact(inverse(0.5), reflected);
+        exact(inverse(1.0), reflected);
+        error(inverse(1.0_f64.next_up()), Num);
+        error(inverse(3.5), Num);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-axeqh. With the second shape
 /// at DBL_MIN, the gamma mass times that shape rounds to zero between
 /// the first two rows. The fraction still produces a normal upper tail.
