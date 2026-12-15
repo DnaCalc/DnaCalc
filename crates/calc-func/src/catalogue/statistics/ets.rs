@@ -9,7 +9,7 @@
 //! measurements expose rounding and changed optimisation even on constant data.
 //! The corpus counts the remaining nonseasonal last-bit differences as mismatches.
 
-use super::super::kit::{Grid, fail, grid, num, opt};
+use super::super::kit::{Grid, fail, grid, num, opt, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::excel_numeric::excel_x87_mul;
@@ -61,7 +61,7 @@ struct Series {
     first: f64,
     last: f64,
     step: f64,
-    consecutive: bool,
+    check_slot_start: bool,
     preparation_exact: bool,
     directly_observed: bool,
     /// Months per step when Excel reads the timeline as a calendar one (see `calendar_months`).
@@ -1451,7 +1451,7 @@ fn prepare(
         first: times[0],
         last,
         step,
-        consecutive: slotting == Slotting::Consecutive,
+        check_slot_start: slotting == Slotting::Consecutive || regular_run,
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
@@ -2425,10 +2425,11 @@ fn nonseasonal_fit(
             let increment = stored(excel_x87_mul(horizon, model.trend));
             let level = stored(excel_x87_add(model.level, increment));
             let value = stored(excel_x87_add(level, model.seasons[phase]));
-            if general {
-                return finite(site, value);
-            }
-            site.number(value)
+            // This level is an interpolation endpoint. It can be
+            // subnormal even for normal observations (10, -1e-307).
+            // Preserve it until the final forecast passes through
+            // cancellation_zero and the worksheet number rule.
+            out_with_subnormal(site, Ok(value))
         }
         Output::Statistic => site.number(match statistic as u8 {
             1 => alpha,
@@ -3752,11 +3753,14 @@ pub(super) fn evaluate(
     // time too (see the horizon below).
     let distance_in_steps = (target - series.last) / series.step;
     let infinitely_before = output == Output::Forecast && distance_in_steps == f64::NEG_INFINITY;
-    // Consecutive slots can cover much less time than the original timestamps. The
-    // first fitted slot still lies len - 1 steps before the last. Excel 16.0.20625,
-    // dc-d53zp: 420 probes around the prehistory limit with -DBL_MAX as the first time.
+    // Consecutive slots can cover much less time than the original timestamps.
+    // This also happens when a regular run has an oversized end gap compressed
+    // to one slot. Apply the prehistory limit from the first fitted slot,
+    // len - 1 steps before the last, even for targets inside the input range.
+    // Excel 16.0.20625, dc-d53zp, 420 probes with -DBL_MAX as the first time
+    // and fb1 back27 and translate27 with a distant first or last time.
     let first_horizon = -((series.values.len() - 1) as f64);
-    let before_slots = series.consecutive && output == Output::Forecast && distance_in_steps < first_horizon;
+    let before_slots = series.check_slot_start && output == Output::Forecast && distance_in_steps < first_horizon;
     if (target < series.first || before_slots) && !infinitely_before {
         // An unordered timeline forecasts within one step before its first time as a sorted one
         // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
