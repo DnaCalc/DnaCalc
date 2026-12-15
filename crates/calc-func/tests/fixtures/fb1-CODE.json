@@ -1,0 +1,20 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "CODE",
+  "selection": "Touchstone via fb1. Only text differences at 8b839d871.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/case8a-CODE.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:14:03.151208+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/case8b-CODE.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:14:49.319842+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-case8a-CODE-1","args":["\u0080"],"expected_bits":"0x4060000000000000","reading":"r0"},
+    {"id":"fb1-case8a-CODE-3","args":["\u0082"],"expected_bits":"0x4060400000000000","reading":"r0"},
+    {"id":"fb1-case8a-CODE-4","args":["\u0083"],"expected_bits":"0x4060600000000000","reading":"r0"},
+    {"id":"fb1-case8a-CODE-5","args":["\u0084"],"expected_bits":"0x4060800000000000","reading":"r0"},
+    {"id":"fb1-case8a-CODE-32","args":["\u009f"],"expected_bits":"0x4063e00000000000","reading":"r0"},
+    {"id":"fb1-case8b-CODE-125","args":["\u0080ab\u007fc"],"expected_bits":"0x4060000000000000","reading":"r1"},
+    {"id":"fb1-case8b-CODE-128","args":["\u0083ab|c"],"expected_bits":"0x4060600000000000","reading":"r1"},
+    {"id":"fb1-case8b-CODE-156","args":["\u009fab`c"],"expected_bits":"0x4063e00000000000","reading":"r1"}
+  ]
+}

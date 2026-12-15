@@ -2533,6 +2533,18 @@ fn amor_february_endpoints_first_charge_and_salvage() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn control_characters_case_pairs_and_word_boundaries() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-CLEAN.json"),
+        include_bytes!("fixtures/fb1-CODE.json"),
+        include_bytes!("fixtures/fb1-UPPER.json"),
+        include_bytes!("fixtures/fb1-LOWER.json"),
+        include_bytes!("fixtures/fb1-PROPER.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
