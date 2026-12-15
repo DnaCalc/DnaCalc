@@ -121,9 +121,11 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
     if pairs.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
-    use crate::ported::excel_numeric::{
-        excel_sqrt_staged, excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
-    };
+    use crate::ported::excel_numeric::excel_sqrt_staged;
+    // STEYX shares SLOPE's product and quotient underflow rule (dc-tq3mr).
+    // Individually subnormal squares disappear before summing, and a
+    // subnormal residual variance disappears before the square root.
+    use crate::ported::paired_stats_common::{div, mul};
     // Excel 16.0.20625 (fz10, dc-j9k.778; 6,000 wide-range rows 31 -> 0 differing, 6,000 wide-range hard rows with
     // powers of two and integers 65 -> 0, 4,000 near-exact fits 816 -> 0): every sum, product, difference and quotient is
     // stored (x87 double rounding), and a negative residual is #NUM! however small (the old |sse| < 1e-12 clamp to 0
