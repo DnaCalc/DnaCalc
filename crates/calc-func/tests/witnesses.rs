@@ -2545,6 +2545,17 @@ fn control_characters_case_pairs_and_word_boundaries() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn regression_predictor_sums_reflector_range_and_constant_only_fits() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-GROWTH.json"),
+        include_bytes!("fixtures/fb1-LOGEST.json"),
+        include_bytes!("fixtures/fb1-TREND.json"),
+        include_bytes!("fixtures/fb1-LINEST.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

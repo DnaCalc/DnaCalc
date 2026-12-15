@@ -626,14 +626,14 @@ ported_shared_family! {
         out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, RegressionNumbers::Standard)
+        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, RegressionNumbers::LinearForecast)
     }
     56 growth |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, RegressionNumbers::Forecast)
+        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, RegressionNumbers::ExponentialForecast)
     }
     // R25 legacy INDEX captures retain both predictor columns below LINEST and LOGEST.
     57 linest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, RegressionNumbers::Standard)
+        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, RegressionNumbers::Coefficients)
     }
     58 logest |s, a, sv| {
         regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, RegressionNumbers::Coefficients)
@@ -654,8 +654,8 @@ ported_shared_family! {
 
 #[derive(Clone, Copy)]
 enum RegressionNumbers {
-    Standard,
-    Forecast,
+    LinearForecast,
+    ExponentialForecast,
     Coefficients,
 }
 
@@ -684,14 +684,15 @@ fn regression(
         });
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
-    // The retained coefficient-publication observations distinguish LOGEST's
-    // subnormal coefficient row from GROWTH's zero forecasts. Statistics rows
-    // keep the existing number rule; normal and nonfinite outputs do too.
+    // LINEST's intercept and TREND's final addition can retain subnormal
+    // differences (dc-f41n9). GROWTH finishes with a product. Keep the
+    // existing statistics and LOGEST coefficient publication rules.
     let number = |n: f64, first_row: bool| match publication {
+        RegressionNumbers::LinearForecast => out_with_subnormal(site, Ok(n)),
         RegressionNumbers::Coefficients if first_row && n.is_subnormal() => {
             out_with_subnormal(site, Ok(n))
         }
-        RegressionNumbers::Forecast if n.is_subnormal() => site.number(0.0),
+        RegressionNumbers::ExponentialForecast if n.is_subnormal() => site.number(0.0),
         _ => site.number(n),
     };
     match result.core_ref() {
