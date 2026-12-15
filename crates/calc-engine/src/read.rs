@@ -2460,8 +2460,10 @@ impl ReferenceReader for WorkbookReader<'_> {
             }
             return SpillExtent::NotModelled;
         }
-        // Shape-only consumers inherit source provenance without consuming the value.
-        let _ = self.formula_lookup(anchor);
+        // Shape-only consumers inherit the anchor's provenance too. In
+        // particular ROWS and COLUMNS of a held spill must themselves hold
+        // when an edit closes a cycle (Excel 20625, dc-mlhgn).
+        let _ = self.formula_value(anchor);
         if view.cached_observation {
             return view
                 .boundary_caches

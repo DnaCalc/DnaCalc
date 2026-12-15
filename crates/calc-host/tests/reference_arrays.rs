@@ -907,6 +907,94 @@ fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
     assert_eq!(shown(&session, at(5, 6)), "30");
 }
 
+/// Excel 16.0.20625.20206, Touchstone 2026-12-15 (dc-mlhgn). K2 moves
+/// the source onto B2 and exchanges its dimensions. B2 reads the anchor
+/// or a child. Both edits leave the previous six cells on display.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_circular_edit_holds_the_published_reference_spill() {
+    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-spill.tsv");
+    let cases = std::str::from_utf8(data)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'));
+    assert_eq!(cases.clone().count(), 8);
+    for line in cases {
+        let mut fields = line.split('\t');
+        let formula = fields.next().unwrap();
+        let reader = fields.next().unwrap();
+        let rows: u32 = fields.next().unwrap().parse().unwrap();
+        let cols: u32 = fields.next().unwrap().parse().unwrap();
+        let expected: Vec<f64> = fields.map(|v| v.parse().unwrap()).collect();
+        assert_eq!(expected.len(), 15);
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted()
+            );
+        };
+        let anchor = at(4, 6);
+        for c in 1..=6 {
+            for r in 1..=3 {
+                if (r, c) != (2, 2) {
+                    enter(&mut session, at(r, c), &(10 * c + r).to_string());
+                }
+            }
+        }
+        enter(&mut session, anchor, formula);
+        enter(&mut session, at(2, 2), reader);
+        // The extra term distinguishes a held reader from one recalculated
+        // against the old dimensions or old values after the edit.
+        for (row, expr) in (1..).zip(["ROWS(F4#)", "COLUMNS(F4#)", "F4", "G5", "SUM(F4#)"]) {
+            enter(&mut session, at(row, 13), &format!("={expr}+K2*100"));
+        }
+        for (edit, held) in [(None, false), (Some("=1"), true), (Some(""), false)] {
+            if let Some(text) = edit {
+                enter(&mut session, at(2, 11), text);
+            }
+            let area = session
+                .host()
+                .spill_area(anchor)
+                .expect("F4 still owns its spill");
+            assert_eq!((area.row_count(), area.column_count()), (rows, cols));
+            let mut cells = vec![at(2, 2)];
+            cells.extend((0..9).map(|i| at(4 + i / 3, 6 + i % 3)));
+            cells.extend((1..=5).map(|r| at(r, 13)));
+            let page = project(session.host(), &ProjectionRequest { cells }).unwrap();
+            for (cell, n) in page.cells().iter().zip(&expected) {
+                if *n == 0.0 {
+                    assert!(matches!(cell.value(), ProjectedValue::Empty), "{cell:?}");
+                    continue;
+                }
+                let ProjectedValue::Calculated { value, calculation } = cell.value() else {
+                    panic!("{formula}, {reader}, {edit:?}: {cell:?}");
+                };
+                assert_eq!(
+                    calculation.held_by_circular_rule(),
+                    held,
+                    "{formula}, {reader}, {edit:?}"
+                );
+                assert_eq!(value.as_number().map(f64::to_bits), Some(n.to_bits()));
+            }
+        }
+    }
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). I1 still owns I3 even
 /// when one of the source values needs the competing anchor F3.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
