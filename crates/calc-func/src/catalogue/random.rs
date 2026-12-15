@@ -1,8 +1,8 @@
 //! The random-number family fragment, after OxFunc (functions/rand_fn.rs, randbetween_fn.rs and
 //! misc_conversion_family.rs's RANDARRAY at 6fca3518): RAND, RANDBETWEEN and RANDARRAY. Each
-//! draws from the services' random source ([`crate::RandomSource`]); without one the call is
-//! refused as not modelled. A source that gives a number outside [0, 1) is a fault of the source
-//! and is refused too. Recalculating these volatile functions is the engine's business (L2).
+//! draws from the services' random source ([`crate::RandomSource`]). Without a source only a
+//! RANDBETWEEN with one possible integer can return a number. A source that gives a number
+//! outside [0, 1) is refused. Recalculating these volatile functions is the engine's business (L2).
 
 use super::kit::{fail, given, num, opt_flag, out_matrix};
 use crate::call::EvalServices;
@@ -52,6 +52,12 @@ ported_shared_family! {
         }
         let lo = bottom.ceil();
         let hi = top.floor().max(lo);
+        // A collapsed range has the same result for every unit draw.
+        // If a stream is present, still consume and validate its next draw
+        // so later calls see the same sequence (fb1 rand14a through c).
+        if lo == hi && sv.random().is_none() {
+            return s.number(lo);
+        }
         let unit = draw(s, sv)?;
         let range = hi - lo + 1.0;
         s.number((lo + (unit * range).floor()).min(hi))

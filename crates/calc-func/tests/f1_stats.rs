@@ -11883,6 +11883,13 @@ fn dc_ymjf_2_148_ets_five_point_monotone_and_x87_forecast_staging() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn randbetween_collapses_an_empty_integer_range_to_its_low_end() {
+    exact(call("RANDBETWEEN", vec![n(1.2), n(1.8)]), 2.0);
+    exact(call("RANDBETWEEN", vec![n(-1.5), n(-0.2)]), -1.0);
+    refused(call("RANDBETWEEN", vec![n(0.0), n(1.0)]));
+    let mut draws = Fixed(vec![0.25, 0.75]);
+    exact(call_random(&mut draws, "RANDBETWEEN", vec![n(2.0), n(2.0)]), 2.0);
+    exact(call_random(&mut draws, "RAND", vec![]), 0.75);
+    refused(call_random(&mut Fixed(vec![1.0]), "RANDBETWEEN", vec![n(2.0), n(2.0)]));
     for (lo, hi, unit, want) in [
         (1.2, 1.8, 0.0, 2.0),
         (1.2, 1.8, 0.99, 2.0),
