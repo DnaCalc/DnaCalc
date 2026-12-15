@@ -1202,13 +1202,25 @@ macro_rules! find_wildcard_case {
     };
 }
 
+// The name box renders before the initial selection arrives. Ctrl+A on an empty
+// field followed by Backspace on a newly arrived A1 leaves a stray A.
+const NAME_BOX_READY: Action = Action::Wait(Check::Js(
+    "the name box shows a selected worksheet cell",
+    r#"(() => {
+        const name = document.querySelector('[data-dnacalc=name-box]:enabled')?.value;
+        return !!name && document.querySelector('[data-cell="' + name + '"]')?.getAttribute('aria-selected') === 'true';
+    })()"#,
+));
+
 macro_rules! navigation_edge_case {
     ($description:literal, $start:literal, $expected:literal, [$($stroke:literal),+]) => {
         Case {
             name: concat!("Classic Navigation ", $description),
             actions: &[
                 Action::Wait(Check::Rendered("name-box", true)),
+                NAME_BOX_READY,
                 Action::Into("name-box", $start),
+                Action::Wait(Check::Value("name-box", $start)),
                 Action::Keys("name-box", "\u{e007}"),
                 Action::Wait(Check::Value("name-box", $start)),
                 Action::Wait(Check::Attr(concat!("[data-cell=", $start, "]"), "aria-selected", "true")),
@@ -1229,7 +1241,9 @@ macro_rules! physical_entry_case {
             name: concat!("Classic Formula Bar ", $description),
             actions: &[
                 Action::Wait(Check::Rendered("name-box", true)),
+                NAME_BOX_READY,
                 Action::Into("name-box", $at),
+                Action::Wait(Check::Value("name-box", $at)),
                 Action::Keys("name-box", "\u{e007}"),
                 Action::Wait(Check::Value("name-box", $at)),
                 Action::Wait(Check::Attr(concat!("[data-cell=", $at, "]"), "aria-selected", "true")),
@@ -7530,6 +7544,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
+        name: "Classic AutoFit ignores a merged cell entirely between selected columns",
+        actions: &[
+            Action::Drag("[data-cell=C3]", "[data-cell=D3]"),
+            Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
+            Action::Click("[data-command='classic.merge-cells']"),
+            Action::Wait(Check::Absent("[data-cell=D3]")),
+            Action::Click("[data-cell=B2]"),
+            Action::CtrlClick("[data-cell=E4]"),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::DoubleClick("[data-axis='column'][data-band='5']"),
+            Action::Wait(Check::Js("both widths fit despite the unselected merge", r#"(() => {
+                const w = col => document.querySelector('[data-cell='+col+'1]').getBoundingClientRect().width;
+                return __dnaProbe().stamp.model === 9 && w('B') > w('A') && w('E') < w('A') && w('C') === w('A') && w('D') === w('A');
+            })()"#)),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Js("one Undo restores both widths and leaves the merge", r#"(() => {
+                const w = col => document.querySelector('[data-cell='+col+'1]').getBoundingClientRect().width;
+                return __dnaProbe().stamp.model === 10 && ['B','C','D','E'].every(col => w(col) === w('A'))
+                    && document.querySelector('[data-cell=C3]').colSpan === 2;
+            })()"#),
+            Check::Text("[data-cell=C3]", "Leave this column alone"),
+        ],
+    },
+    Case {
         name: "Classic Ctrl+Space expands a rectangular worksheet selection to entire columns",
         actions: &[
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
@@ -11260,7 +11303,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Wait(Check::Js(
                 "the menu lists Excel's cell actions in order",
-                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.sort,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink'",
+                "[...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')].map(e => e.dataset.command).join() === 'classic.cut-cells,classic.copy-cells,classic.paste-all,classic.paste-special,classic.insert,classic.delete,grid.clear-contents,classic.sort-ascending,classic.sort-descending,classic.sort,classic.format-cells,grid.open-column-entry-list,classic.define-name,classic.hyperlink'",
             )),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.insert']"),
             Action::Wait(Check::Rendered("[data-dialog='insert'][data-dialog-ready='true']", true)),
@@ -11358,6 +11401,82 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=H1]", "Apricot"),
             Check::Text("[data-cell=H2]", "Blueberry"),
             Check::Js("only Sort and Undo changed the revision", "__dnaProbe().stamp.model === window.cellMenuPickModel + 2"),
+        ],
+    },
+    Case {
+        name: "Classic Sort Descending from one cell confirms the region and active column before review",
+        actions: &[
+            Action::Click("[data-cell=G1]"),
+            Action::Into("formula-bar", "2"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G1]", "2")),
+            Action::Click("[data-cell=G2]"),
+            Action::Into("formula-bar", "1"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=G2]", "1")),
+            Action::Click("[data-cell=H2]"),
+            Action::Wait(Check::Js("remember the unsorted revision", "(window.quickSortModel = __dnaProbe().stamp.model) > 0")),
+            Action::ContextClick("[data-cell=H2]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-descending']"),
+            Action::Wait(Check::Rendered("[data-dialog='sort'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Text("classic-sort-range", "$G$1:$H$2")),
+            Action::Wait(Check::Value("classic-sort-key", "1")),
+            Action::Wait(Check::TextContains("classic-sort-key", "Column H")),
+            Action::Wait(Check::Value("[data-dialog='sort'] .dna-sort-level label:nth-of-type(2) select", "descending")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
+            Action::Wait(Check::Text("[data-cell=H1]", "Apricot")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=H1]", "Blueberry")),
+            Action::Wait(Check::Text("[data-cell=G1]", "1")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=G1]", "2"),
+            Check::Text("[data-cell=H1]", "Apricot"),
+            Check::Js("one sort and one Undo", "__dnaProbe().stamp.model === window.quickSortModel + 2"),
+        ],
+    },
+    Case {
+        name: "Classic Sort Ascending on a rectangle reviews the row move and Undo restores both columns",
+        actions: &[
+            Action::Drag("[data-cell=G1]", "[data-cell=H2]"),
+            Action::Wait(Check::Attr("[data-cell=H2]", "aria-selected", "true")),
+            Action::ContextClick("[data-cell=G1]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.sort-ascending']"),
+            Action::Wait(Check::Rendered("[data-command='edit.apply-review']", true)),
+            Action::Wait(Check::Text("[data-cell=G1]", "2")),
+            Action::Click("[data-command='edit.apply-review']"),
+            Action::Wait(Check::Text("[data-cell=G1]", "1")),
+            Action::Wait(Check::Text("[data-cell=H1]", "Blueberry")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=G1]", "2"),
+            Check::Text("[data-cell=H1]", "Apricot"),
+            Check::Js("both sorts and both Undos", "__dnaProbe().stamp.model === window.quickSortModel + 4"),
+        ],
+    },
+    Case {
+        name: "Classic cell menu keeps the last command reachable near the bottom of a short window",
+        actions: &[
+            Action::Window(800, 600),
+            Action::Wait(Check::Rendered("[data-cell=H8]", true)),
+            Action::ContextClick("[data-cell=H8]", false),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']")),
+            Action::Wait(Check::Js("the open menu fits the viewport", r#"(() => {
+                const r = document.querySelector('[data-dnacalc=worksheet-cell-menu]').getBoundingClientRect();
+                return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
+            })()"#)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']", "\u{e013}"),
+            Action::Wait(Check::Focused("[data-dnacalc=worksheet-cell-menu] [data-command='classic.hyperlink']")),
+            Action::Wait(Check::Reachable("[data-dnacalc=worksheet-cell-menu] [data-command='classic.hyperlink']")),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.hyperlink']", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=worksheet-cell-menu]"),
+            Check::Focused("grid"),
+            Check::Value("name-box", "H8"),
         ],
     },
     Case {
@@ -18367,7 +18486,7 @@ classic_group_starts!(DIALOGS;
     PRINT_PREVIEW: 1,
     CELL_ALIGNMENT: 1,
     HEADINGS: 2,
-    CELL_CONTEXT: 9,
+    CELL_CONTEXT: 12,
     RANGE_ENTRY: 3,
     RANGE_WALK: 6,
     EDIT_ENTRY_UP: 1,
@@ -18476,7 +18595,7 @@ classic_group_starts!(DIALOGS;
     SHOW_FORMULAS: 1,
     TABLE_ROW_SPACE: 1,
     COLUMN_SPACE: 2,
-    DISJOINT_SPACE: 2,
+    DISJOINT_SPACE: 3,
     HOME_CLEAR: 1,
     HOME_AXIS: 1,
     SHEET_KEYS: 1,

@@ -226,8 +226,8 @@ query!(
     AutomaticRowContents { sheet: Sheet } => crate::AutoFitContents,
     |q: &AutomaticRowContents| WorkbookQuery::AutomaticRowContents { sheet: q.sheet });
 query!(
-    AutoFitContentsFor { area: Area, rows: bool } => crate::AutoFitContents,
-    |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows });
+    AutoFitContentsFor { area: Area, rows: bool, bands: Vec<(u32, u32)> } => crate::AutoFitContents,
+    |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows, bands: q.bands.clone() });
 query!(
     Formula { at: Key } => FormulaFacts, |q: &Formula| WorkbookQuery::Formula { at: q.at });
 query!(

@@ -289,7 +289,6 @@ pub(super) fn view(session: Session) -> impl IntoView {
                 "Range Drop",
                 target.x,
                 target.y,
-                "20rem",
                 CHOICES.into_iter().map(|(_, id, label)| (id, label)),
             )
         })

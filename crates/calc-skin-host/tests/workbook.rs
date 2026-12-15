@@ -3540,6 +3540,41 @@ fn revised(id: u64, stamp: Stamp, change: ModelChange) -> Batch {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(batch(1, vec![
+        enter(at(2, 2), "left"), enter(at(3, 3), "merged gap"), enter(at(5, 5), "right"),
+    ])).unwrap();
+    operator.commit(format_cells(2, stamp(), vec![Area(at(3, 3), at(4, 4))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    let before = stamp();
+    for rows in [true, false] {
+        let fit = |bands| query::AutoFitContentsFor { area: Area(at(1, 1), at(5, 5)), rows, bands };
+        let request = fit(vec![(1, 2), (5, 5)]);
+        let result = operator.ask(request.request(), Budget { cells: 2, ..BUDGET }).unwrap();
+        let samples = query::AutoFitContentsFor::decode(result).unwrap().body.samples;
+        assert_eq!(samples.iter().map(|s| (s.band, s.text.as_str())).collect::<Vec<_>>(),
+            [(2, "left"), (5, "right")]);
+        assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
+            Err(Refusal::OverBudget { .. })));
+        // A selected edge of the merge still refuses, even without the anchor.
+        for bands in [vec![], vec![(2, 2), (4, 5)]] {
+            let refused = operator.ask(fit(bands).request(), BUDGET);
+            assert!(matches!(refused, Err(Refusal::NotModelled { what, .. }) if what.contains("merged")));
+        }
+        for bands in [vec![(5, 5), (1, 2)], vec![(1, 2), (2, 2)], vec![(5, 6)], vec![(2, 1)]] {
+            assert!(matches!(operator.ask(fit(bands).request(), BUDGET),
+                Err(Refusal::NotModelled { what, .. }) if what.contains("bands")));
+        }
+    }
+    assert_eq!(stamp(), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn automatic_row_samples_skip_stored_hidden_and_merged_rows_without_editing() {
     let (host, sheet) = localized_workbook();
     let operator = port(&host);

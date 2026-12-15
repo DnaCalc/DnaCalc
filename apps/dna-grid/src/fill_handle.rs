@@ -427,7 +427,7 @@ pub(super) fn menu(session: Session) -> impl IntoView {
         }
     });
     move || menu.get().map(|menu| worksheet_menu::panel(
-        session, MENU_COMPONENT, "Fill Handle", menu.x, menu.y, "10rem",
+        session, MENU_COMPONENT, "Fill Handle", menu.x, menu.y,
         MENU_ITEMS.into_iter().map(|(_, command, label)| (command, label)),
     ))
 }

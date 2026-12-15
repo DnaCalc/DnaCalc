@@ -1134,6 +1134,7 @@ pub fn workbook(
                 chrome.views.with_value(|views| views.iter().any(|view| view.spec().id == id && !view.cell_editor()))
             }>
                 <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
+                    disabled=move || session.active().is_none()
                     prop:value=move || name_box_typed.get().unwrap_or_else(|| session.active().map(a1).unwrap_or_default())
                     on:input=move |event| name_box_typed.set(Some(event_target_value(&event)))
                     on:blur=move |_| name_box_typed.set(None)

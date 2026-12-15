@@ -81,7 +81,7 @@ pub(crate) fn fit(
         Some(super::axis_resize::divider_bands(areas, rows, index))
     };
     // A single bounded read keeps all measurements at the same revision and under
-    // the same sample budget. Omit the gaps before creating any measurement probes.
+    // the same sample budget. Skip gaps before the host checks for merges and styles.
     let area = if let Some(bands) = &bands {
         let at = Key(sheet.0, sheet.1, 1, 1);
         super::heading_area(at, rows, bands[0].0, bands[bands.len() - 1].1)
@@ -92,7 +92,7 @@ pub(crate) fn fit(
     };
     let view = session.view();
     session.ask_once(
-        query::AutoFitContentsFor { area, rows },
+        query::AutoFitContentsFor { area, rows, bands: bands.filter(|b| b.len() > 1).unwrap_or_default() },
         move |result| {
             if session.stamp() != Some(stamp)
                 || session.view() != view
@@ -101,17 +101,11 @@ pub(crate) fn fit(
             {
                 return;
             }
-            let mut answer = match result {
+            let answer = match result {
                 Ok(answer) if answer.stamp == stamp => answer,
                 Ok(_) => return,
                 Err(reason) => return session.refuse(reason),
             };
-            if let Some(bands) = bands.filter(|bands| bands.len() > 1) {
-                answer.body.samples.retain(|sample| {
-                    let i = bands.partition_point(|&(_, end)| end < sample.band);
-                    bands.get(i).is_some_and(|&(start, _)| start <= sample.band)
-                });
-            }
             if answer.body.samples.is_empty() {
                 return;
             }

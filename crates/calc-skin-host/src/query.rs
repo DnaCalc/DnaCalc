@@ -1397,10 +1397,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         }
         WorkbookQuery::AutomaticRowContents { sheet } => {
             let area = GridArea::full_sheet(checked_sheet(host, *sheet)?);
-            query::AutomaticRowContents::encode(&fit_contents(state, area, true, true, &mut meter)?)?
+            query::AutomaticRowContents::encode(&fit_contents(state, area, true, true, &[], &mut meter)?)?
         }
-        WorkbookQuery::AutoFitContents { area, rows } => {
-            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, false, &mut meter)?)?
+        WorkbookQuery::AutoFitContents { area, rows, bands } => {
+            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, false, bands, &mut meter)?)?
         }
         WorkbookQuery::Formula { at } => {
             let at = cell(*at)?;
@@ -1957,6 +1957,7 @@ fn fit_contents(
     target: GridArea,
     rows: bool,
     automatic: bool,
+    bands: &[(u32, u32)],
     meter: &mut QueryWork,
 ) -> Result<AutoFitContents, Refusal> {
     let held = state.session(); let host = held.host();
@@ -1999,7 +2000,9 @@ fn fit_contents(
         }
         keys
     } else {
-        let keys = calc_host::autofit_cells(host, target, visible).map_err(|reason| unsupported(&reason))?;
+        meter.work(0, bands.len() as u64, 0)?;
+        let keys = calc_host::autofit_band_cells(host, target, rows, bands, visible)
+            .map_err(|reason| unsupported(&reason))?;
         meter.work(keys.len() as u64, 0, 0)?;
         keys
     };

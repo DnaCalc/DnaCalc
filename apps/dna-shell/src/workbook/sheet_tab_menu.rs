@@ -144,7 +144,6 @@ impl SheetTabMenu {
                     "Worksheet tab commands",
                     target.x,
                     target.y,
-                    "3rem",
                     [(COMMAND, "Rename")],
                     move |_| {
                         if self.0.try_update(Option::take).flatten() == Some(target)
