@@ -903,6 +903,11 @@ pub enum ModelChange {
     ReapplyFilter {
         at: Key,
     },
+    /// Use the active data cell in a worksheet or table as the filter criterion.
+    FilterByCell {
+        at: Key,
+        by: CellFilter,
+    },
     /// Apply value choices to the filter at an exact worksheet or table header.
     SetColumnFilter {
         at: Key,
@@ -1086,6 +1091,13 @@ pub enum NameChange {
     Rename { name: String, to: String },
     SetFormula { name: String, formula: String },
     Remove { name: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CellFilter {
+    Value,
+    Fill,
+    Font,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
