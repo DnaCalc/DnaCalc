@@ -793,6 +793,12 @@ fn spaced_time(
     if tail.contains("::") {
         return Some(Err(Unread::Rejected));
     }
+    // A comma can separate or close a field only on its own.
+    // Check before replacing commas with spaces or dropping a final
+    // comma, so neither "/ , 4" nor ":, " loses the second separator.
+    if tail.rsplit(',').skip(1).any(|s| s.trim_end_matches(' ').ends_with(['-', '/', ':', '.'])) {
+        return Some(Err(Unread::Rejected));
+    }
     let tail = if trailing_blank {
         tail.strip_suffix(',').unwrap_or(tail).trim_end_matches(' ')
     } else {
@@ -986,20 +992,13 @@ fn shifted_spaced_date(
     date_fields: usize,
     date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
 ) -> Result<f64, Unread> {
-    // After the month a hyphen or a slash before a digit or a space separates as a space does
-    // (" 3 jan 12:00-5" reads as " 3 jan 12:00 5"), spaces count once (" 3 jan  12:00.5"), and an
-    // empty fraction is none (" 3 jan 12:00." reads as " 3 jan 12:00").
-    let spaced: String = tail
-        .char_indices()
-        .map(|(at, c)| {
-            let next = tail[at + c.len_utf8()..].chars().next();
-            if matches!(c, '-' | '/') && next.is_some_and(|n| n == ' ' || date_digit(n)) { ' ' } else { c }
-        })
-        .collect();
-    let parts: Vec<&str> = spaced
-        .split(' ')
-        .filter(|part| !part.is_empty())
-        .collect();
+    // Excel 20625 (dc-3k5n). A slash or dash can separate an extra
+    // number, with spaces on either side. Check before splitting so
+    // "/ /4" and "/ pm" cannot turn into "4" and "pm".
+    if tail.split(['-', '/']).skip(1).any(|s| !s.trim_start_matches(' ').starts_with(date_digit)) {
+        return Err(Unread::Rejected);
+    }
+    let parts: Vec<&str> = tail.split([' ', '-', '/']).filter(|part| !part.is_empty()).collect();
     let numbers = |part: &str| -> Option<Vec<(i64, usize)>> {
         part.split(':')
             .enumerate()
@@ -1041,10 +1040,10 @@ fn shifted_spaced_date(
         check_time_fields(hours, minutes as f64, seconds)?;
         return Ok(shifted_serial(date((0, 0))?, hours, minutes, seconds));
     }
-    // A time part holding anything but digits, colons, dots, hyphens and slashes is #VALUE!
+    // A time part holding anything but digits, colons and dots is #VALUE!
     // (" 3 jan 12:00pm", " 3 jan 12:00;5", " 3 jan 12:00,5", " 3 jan 12:00 5x").
     if parts.iter().any(|part| {
-        meridiem(part).is_none() && part.chars().any(|c| !(date_digit(c) || ":.-/".contains(c)))
+        meridiem(part).is_none() && part.chars().any(|c| !(date_digit(c) || ":.".contains(c)))
     }) {
         return Err(Unread::Rejected);
     }
@@ -1290,21 +1289,21 @@ fn time_at(tokens: &[Token], from: usize) -> Option<ParsedTime> {
     let mut colon = false;
     let mut extended = false;
     let mut named_field = matches!(tokens[from], Token::Word(_));
+    // Excel 20625 (dc-rypq7, dc-3k5n) reads one month name
+    // in a time, including seconds, as its negative ordinal in
+    // unsigned 32 bits. A time with such a field stands alone.
+    let mut field = |token: &Token| match token {
+        Token::Number(n, len) if time_field(*n, *len) => Some((*n, *len)),
+        Token::Word(word) if !named_field => {
+            let value = time_month(word)?;
+            named_field = true;
+            Some((value, 2))
+        }
+        _ => None,
+    };
     if tokens.get(at) == Some(&Token::Sep(':')) {
         colon = true;
         at += 1;
-        // Excel 20625 (dc-rypq7, dc-3k5n) reads one month name
-        // in a time, including seconds, as its negative ordinal in
-        // unsigned 32 bits. A time with such a field stands alone.
-        let mut field = |token: &Token| match token {
-            Token::Number(n, len) if time_field(*n, *len) => Some((*n, *len)),
-            Token::Word(word) if !named_field => {
-                let value = time_month(word)?;
-                named_field = true;
-                Some((value, 2))
-            }
-            _ => None,
-        };
         // A colon may end the text. Otherwise the next field is
         // required: "9:05:, 2001/01/16" cannot skip the seconds.
         if let Some(token) = tokens.get(at) {
@@ -1326,13 +1325,12 @@ fn time_at(tokens: &[Token], from: usize) -> Option<ParsedTime> {
                 }
             } else if let Some(Token::Fraction(f, len, whole)) = tokens.get(at) {
                 at += 1;
-                if let [Token::Sep(':'), Token::Number(n, width), ..] = &tokens[at..] {
+                if let [Token::Sep(':'), last, ..] = &tokens[at..] {
                     // With another colon field the digits supply both whole
                     // and fractional seconds ("1:2.30:4" is 1:02:30.3). The
-                    // final field must fit even though its value is ignored.
-                    if !time_field(*n, *width) {
-                        return None;
-                    }
+                    // last field must fit, including a month ("1:2.30:Jun"),
+                    // even though its value is ignored.
+                    field(last)?;
                     second = *whole;
                     at += 2;
                 } else {
@@ -1390,10 +1388,11 @@ fn time_at(tokens: &[Token], from: usize) -> Option<ParsedTime> {
             // the fraction supply whole seconds. The marker occupies
             // the one field allowed outside the ordinary range.
             at += 1;
-            if let [Token::Sep(':'), Token::Number(n, width), ..] = &tokens[at..] {
-                if !plain_hour || !time_field(*n, *width) {
+            if let [Token::Sep(':'), last, ..] = &tokens[at..] {
+                if !plain_hour {
                     return None;
                 }
+                field(last)?;
                 minute = value;
                 second = *whole;
                 at += 2;
@@ -1487,7 +1486,9 @@ fn time_at(tokens: &[Token], from: usize) -> Option<ParsedTime> {
             at = tokens.len();
         }
     }
-    if named_field && (from != 0 || !matches!(&tokens[at..], [] | [Token::Sep(','), Token::Sep(' ')])) {
+    // A month in the clock rules out a date, but the ordinary
+    // closing comma with optional preceding spaces still applies.
+    if named_field && (from != 0 || !after_time(&tokens[at..])?.is_empty()) {
         return None;
     }
     let seconds = (hour * 3600 + minute * 60) as f64 + (second + separated_fraction);

@@ -1218,6 +1218,44 @@ fn named_month_date_commas_in_numeric_arguments() {
     }
 }
 
+/// Excel 20625 en-ZA, dc-3k5n. A field after fractional minutes
+/// makes the digits supply both whole and fractional seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_month_after_fraction() {
+    let env = host();
+    for (text, bits) in [
+        ("1:02.03:April", 0x3fa6_0ff9_7247_4539),
+        ("1:02.03:April pm", 0x3fe1_60ff_9724_7453),
+        ("14:52.942:Aug , ", 0x3fe4_2be4_cd74_9279),
+        ("3 pm.4:April", 0x4146_c16c_24e5_396b),
+    ] {
+        for name in ["VALUE", "ABS"] {
+            exact(c(&env, name, vec![t(text)]), f64::from_bits(bits));
+        }
+    }
+    for text in ["1:02.03:zz", "1:02.03:April.2", "Mar:1.04:April", "2001/2/3 1:02.03:April"] {
+        error(c(&env, "VALUE", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. Spaces around one separator
+/// are allowed. A second separator or a marker cannot fill the field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_shifted_separators_require_a_number() {
+    let env = host();
+    for text in [" 16 Jan 2001:7 / 4", " 16 Jan 2001:7/ 4-5"] {
+        exact(c(&env, "ABS", vec![t(text)]), f64::from_bits(0x40e2_0569_6c16_c16c));
+    }
+    for text in [
+        " 16 Jan 2001:7/ /4", " 16 Jan 2001:7- -4 5", " 16 Jan 2001:7 / pm",
+        " 16 Jan 9:, ", " 9 Feb 2000:7- , ", " 16 Jan 2001:7/ , 4",
+    ] {
+        error(c(&env, "ABS", vec![t(text)]), Value);
+    }
+}
+
 /// Excel 16.0.20625.20206 en-ZA reads a month in the first time field as
 /// its negated ordinal in unsigned 32-bit arithmetic, as in the minutes.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
