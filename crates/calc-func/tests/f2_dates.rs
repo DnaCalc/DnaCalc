@@ -2360,6 +2360,9 @@ fn shifted_clock_before_a_day_and_month() {
     let env = host();
     for (input, bits) in [
         (" :3 7 4 Aug", 0x40e6_93c4_27d2_7d28),
+        (" :3 5, 4-Aug", 0x40e6_93c4_1c71_c71c),
+        (" :3 5 , 4 , Aug", 0x40e6_93c4_1c71_c71c),
+        (" :3 pm 5, 4/Aug", 0x4147_1bbb_24e5_73ad),
         (" :3 pm 7 4 Aug", 0x4147_1bbb_24e6_35db),
         (" :3:09 7 4 Aug", 0x40e6_93c4_33dd_1bb0),
         (" :3.09 7 4 Aug", 0x40e6_93c0_11ed_3816),
@@ -2373,9 +2376,18 @@ fn shifted_clock_before_a_day_and_month() {
     }
     for input in [
         " :3 pm 60 4 Aug", " :24 60 4 Aug", " :3:Aug 7 4 Aug", " :7.5:02 17 Jan",
+        " :3 5, 4 Aug", " :3 5 , 4Aug", " :3 5, 4 Aug, ",
         " :7.5:02.03 17 Jan 2001", " :7.5:02.03 Jan 17", " :7.5:02.03 29 Feb",
     ] {
         error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    // The leading blank shifts argument fields only. VALUE trims it.
+    let input = " :7 9, 16-Jan";
+    exact(c(&env, "DAY", vec![t(input)]), 16.0);
+    exact(c(&env, "MONTH", vec![t(input)]), 1.0);
+    exact(c(&env, "YEAR", vec![t(input)]), 2026.0);
+    for function in ["VALUE", "DATEVALUE", "TIMEVALUE"] {
+        error(c(&env, function, vec![t(input)]), Value);
     }
 }
 

@@ -858,13 +858,21 @@ fn meridiem(part: &str) -> Option<i64> {
     }
 }
 
-fn before_clock_separator(tokens: &[Token]) -> Option<&[Token]> {
+fn before_clock_separator(tokens: &[Token]) -> Option<(&[Token], char)> {
     match tokens {
         [head @ .., Token::Sep(' '), Token::Sep(','), Token::Sep(' ')]
-        | [head @ .., Token::Sep(','), Token::Sep(' ')]
-        | [head @ .., Token::Sep(' ' | '-' | '/')] => Some(head),
+        | [head @ .., Token::Sep(','), Token::Sep(' ')] => Some((head, ',')),
+        [head @ .., Token::Sep(c @ (' ' | '-' | '/'))] => Some((head, *c)),
         _ => None,
     }
+}
+
+// Excel 20625 en-ZA (dc-3k5n). A comma in the first separator
+// requires punctuation in the second, even when a leading blank
+// shifts the fields (" :3 5, 4-Aug" reads, " :3 5, 4 Aug" fails).
+fn named_date_separators(separators: &[Option<char>]) -> bool {
+    separators.first() != Some(&Some(','))
+        || matches!(separators, [_, Some('/' | '-' | ',')])
 }
 
 /// Excel 20625 (dc-3k5n). After a leading blank and colon, the
@@ -880,14 +888,18 @@ fn shifted_clock(
     if let [prefix @ .., Token::Word(word)] = tokens.as_slice()
         && let Some(month) = month_named(word)
     {
-        let prefix = before_clock_separator(prefix).unwrap_or(prefix);
-        if let [time @ .., Token::Sep(' ' | '-' | '/'), Token::Number(day, 1..=2)] = prefix {
+        let (prefix, month_sep) = before_clock_separator(prefix)
+            .map_or((prefix, None), |(head, sep)| (head, Some(sep)));
+        if let [head @ .., Token::Number(day, 1..=2)] = prefix
+            && let Some((time, day_sep)) = before_clock_separator(head)
+            && named_date_separators(&[Some(day_sep), month_sep])
+        {
             // A second point sets the scale of the seconds before
             // it. Otherwise a separate number follows the clock.
             let Some((follow, head)) = time.split_last() else { return Err(Unread::Rejected) };
             let fields = match follow {
                 Token::Fraction(..) if matches!(head, [_, Token::Fraction(..), Token::Sep(':'), Token::Number(..)]) => head,
-                Token::Number(n, width) if time_field(*n, *width) => before_clock_separator(head).ok_or(Unread::Rejected)?,
+                Token::Number(n, width) if time_field(*n, *width) => before_clock_separator(head).ok_or(Unread::Rejected)?.0,
                 _ => return Err(Unread::Rejected),
             };
             // Only one month name is allowed in the entire expression.
@@ -1702,9 +1714,7 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
             let month = month_named(word).ok_or(Unread::Rejected)?;
             // Excel 20625 en-ZA: a comma after the day requires an explicit
             // year separator ("2, Feb/2001" and "2, Feb, 2001", not "2, Feb 2001").
-            if separators.first() == Some(&Some(','))
-                && !matches!(separators.as_slice(), [_, Some('/' | '-' | ',')])
-            {
+            if !named_date_separators(&separators) {
                 return Err(Unread::Rejected);
             }
             if separators.iter().any(|s| matches!(s, Some(':' | '.'))) {
