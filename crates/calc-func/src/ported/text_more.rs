@@ -1350,14 +1350,24 @@ pub(crate) fn numbervalue(
     let mut sign = 1.0;
     let mut sign_taken = false;
     let mut group_removed = false;
-    if let Some(ch) = chars.peek().copied()
-        && (ch == '+' || ch == '-')
-        && decimal_separator != Some(ch)
-        && group_separator != Some(ch)
-    {
-        sign = if ch == '-' { -1.0 } else { 1.0 };
+    // Excel 20625 (dc-3k5n): a single prefix percent can fall on
+    // either side of the sign. As with the sign, an explicit separator
+    // takes priority. This numeric form needs no host date grammar.
+    let mut prefix_percent = false;
+    while let Some(ch) = chars.peek().copied() {
+        if decimal_separator == Some(ch) {
+            break;
+        }
+        match ch {
+            _ if group_separator == Some(ch) => group_removed = true,
+            '+' | '-' if !sign_taken => {
+                sign = if ch == '-' { -1.0 } else { 1.0 };
+                sign_taken = true;
+            }
+            '%' if !prefix_percent => prefix_percent = true,
+            _ => break,
+        }
         chars.next();
-        sign_taken = true;
     }
     let mut normalized = String::new();
     let mut seen_digit = false;
@@ -1429,8 +1439,10 @@ pub(crate) fn numbervalue(
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.len());
     let digits = mantissa.replace('.', "");
+    // The leading percent moves the decimal point before the range
+    // check ("%2e309" is 2e307). Trailing percents scale after storage.
     let scale = exponent
-        .checked_sub(fraction_digits as i64)
+        .checked_sub(fraction_digits as i64 + if prefix_percent { 2 } else { 0 })
         .ok_or(NumberValueError::Range)?;
     let position = scale
         .checked_add(digits.trim_start_matches('0').len() as i64)
@@ -1450,7 +1462,9 @@ pub(crate) fn numbervalue_percent(mut value: f64, percent_count: u32) -> f64 {
     for _ in 0..percent_count {
         value /= 100.0;
     }
-    value
+    // Excel 20625 (dc-3k5n) publishes a subnormal scaled amount as
+    // zero, just as it does when reading the decimal coefficient.
+    if value.is_subnormal() { 0.0 } else { value }
 }
 
 // --- TEXTBEFORE and TEXTAFTER (text_delim_family.rs) -------------------------------------------

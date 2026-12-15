@@ -96,7 +96,9 @@ fn poll(session: Session, target: &Target, state: &mut State, rows: bool) -> Liv
     match session.read(watch) {
         Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
             let size = shared_size(&answer.body, &bands(target, rows), rows);
-            state.set_text(SIZE, size.map(shown).unwrap_or_default());
+            state.set_text(SIZE, size.map(|size| {
+                shown(if rows { size } else { column_characters(size, answer.body.default_digit_px) })
+            }).unwrap_or_default());
             Live::Ready(())
         }
         Live::Refused(reason) => Live::Refused(reason),
@@ -106,8 +108,12 @@ fn poll(session: Session, target: &Target, state: &mut State, rows: bool) -> Liv
 
 /// The selected rows or columns as inclusive bands in ascending order, joined where they meet.
 pub fn bands(target: &Target, rows: bool) -> Vec<(u32, u32)> {
-    let mut bands: Vec<(u32, u32)> = target
-        .areas
+    area_bands(&target.areas, rows)
+}
+
+/// Use the same projection for keyboard selection, divider drags and the size dialogs.
+pub fn area_bands(areas: &[calc_skin::grid::Area], rows: bool) -> Vec<(u32, u32)> {
+    let mut bands: Vec<(u32, u32)> = areas
         .iter()
         .map(|area| if rows { (area.0.2, area.1.2) } else { (area.0.3, area.1.3) })
         .collect();
@@ -164,6 +170,18 @@ pub fn shared_size(geometry: &WorksheetGeometry, bands: &[(u32, u32)], rows: boo
         }
     }
     shared
+}
+
+/// The stored width includes padding. The dialog edits the character count
+/// inside it, with padding scaled proportionally for sub-character widths.
+fn column_characters(stored: f64, digit: f64) -> f64 {
+    use calc_skin::metrics::{SheetBands, sheet_metrics};
+    let pixels = sheet_metrics(Some(SheetBands {
+        default_column_width: Some(stored),
+        default_digit_px: Some(digit),
+        ..Default::default()
+    })).col_width;
+    if pixels < digit + 5. { pixels / (digit + 5.) } else { (pixels - 5.) / digit }
 }
 
 /// A size as the box shows it: at most two decimal places and no trailing zeros.
@@ -233,6 +251,10 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_box_opens_on_the_shared_size_and_is_empty_where_sizes_differ() {
+        assert_eq!(shown(column_characters(64. / 7., 7.)), "8.43");
+        assert_eq!(shown(column_characters(9.140625, 7.)), "8.43");
+        assert_eq!(shown(column_characters(6. / 7., 7.)), "0.5");
+        assert_eq!(shown(column_characters(0., 7.)), "0");
         let geometry = geometry();
         assert_eq!(shared_size(&geometry, &[(2, 3)], true), Some(30.0));
         assert_eq!(shared_size(&geometry, &[(1, 1)], true), Some(15.0), "a row with no height has the default");

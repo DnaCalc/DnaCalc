@@ -1,12 +1,14 @@
 //! The Classic Sort family uses published worksheet values and the shared review seam.
 
 use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::{Live, Session};
+use crate::{InputMode, Live, Seam, Session, ViewCommand};
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Interest, ModelChange, RowSort, address, query};
+use calc_skin::{Interest, ModelChange, Refusal, RowSort, SpecialCells, ViewId, address, query};
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
 
+pub const ASCENDING: &str = "classic.sort-ascending";
+pub const DESCENDING: &str = "classic.sort-descending";
 pub const OPEN: &str = "classic.sort";
 const REVIEW: FieldId = "sort.review";
 const HEADER: FieldId = "sort.header";
@@ -47,6 +49,68 @@ fn target(session: Session) -> Result<Target, String> {
         return Err("Select one rectangular range to sort.".into());
     }
     Ok(target)
+}
+
+pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 2] {
+    [(ASCENDING, "Sort Ascending", false), (DESCENDING, "Sort Descending", true)]
+        .map(|(id, label, descending)| {
+            ViewCommand::new(view, id, label, &[], move |_| quick_sort(session, descending))
+                .when(FAMILY.when)
+        })
+}
+
+fn active_key(target: &Target, descending: bool) -> RowSort {
+    RowSort { column: target.active.3 - target.areas[0].0.3, descending }
+}
+
+fn sort_batch(target: &Target, keys: Vec<RowSort>, header: bool, case_sensitive: bool) -> calc_skin::Batch {
+    target.batch("Sort rows", ModelChange::SortRows {
+        selected: target.areas[0], keys, header, case_sensitive,
+    })
+}
+
+fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
+    let mut target = target(session)?;
+    let Area(first, last) = target.areas[0];
+    if first != last {
+        if first.2 == last.2 {
+            return Err("Select at least two rows to sort.".into());
+        }
+        session.submit_for_review(sort_batch(&target, vec![active_key(&target, descending)], false, false));
+        return Ok(());
+    }
+
+    // When only a cell was selected, confirm the expanded region and the
+    // header choice in Sort before offering the same review as an explicit range.
+    let stamp = session.stamp();
+    let view = session.view();
+    let selection = session.selection();
+    session.ask_once(query::SpecialCellsOf {
+        areas: target.areas.clone(), active: target.active, kind: SpecialCells::CurrentRegion,
+    }, move |result| {
+        if session.stamp() != stamp || session.view() != view || session.selection() != selection
+            || session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle)
+            || dialog::open(session).is_some()
+        {
+            return;
+        }
+        let region = match result {
+            Ok(answer) if Some(answer.stamp) == stamp => answer.body,
+            Ok(_) => return,
+            Err(why) => return session.refuse(why),
+        };
+        let [Area(start, end)] = region.areas.as_slice() else { return };
+        if start.2 == end.2 || !(start.3..=end.3).contains(&target.active.3) {
+            return session.refuse(Refusal::Invalid { reason: "Select at least two rows to sort.".into() });
+        }
+        target.areas = region.areas;
+        let key = active_key(&target, descending);
+        match dialog::open_with_target(session, &FAMILY, || Ok(target)) {
+            Ok(()) => session.local::<SortDialog>().levels.set(vec![key]),
+            Err(reason) => session.refuse(Refusal::Invalid { reason }),
+        }
+    });
+    Ok(())
 }
 
 fn spec(_: &Target) -> Spec {
@@ -95,15 +159,13 @@ fn review(session: Session, state: &State, field: FieldId) {
     let Some(target) = dialog::target(session) else {
         return;
     };
-    let change = ModelChange::SortRows {
-        selected: target.areas[0],
-        keys: session.local::<SortDialog>().levels.get_untracked(),
-        header: state.flag(HEADER) == Some(true),
-        case_sensitive: state.flag(CASE_SENSITIVE) == Some(true),
-    };
-    if let Err(message) =
-        dialog::complete(session, Commit::Review(target.batch("Sort rows", change)))
-    {
+    let batch = sort_batch(
+        &target,
+        session.local::<SortDialog>().levels.get_untracked(),
+        state.flag(HEADER) == Some(true),
+        state.flag(CASE_SENSITIVE) == Some(true),
+    );
+    if let Err(message) = dialog::complete(session, Commit::Review(batch)) {
         dialog::say(session, message);
     }
 }
@@ -138,6 +200,7 @@ fn sort_levels(session: Session, _: FieldId) -> AnyView {
     let full = move || level_count() >= columns.min(32) as usize;
     view! {
         <div class="dna-dialog-fields">
+            <span data-dnacalc="classic-sort-range">{crate::dialogs::absolute_area(target.areas[0])}</span>
             <For each=move || 0..level_count() key=|index| *index
                 children=move |index| sort_level(dialog.levels, index, labels) />
             <button type="button" data-dnacalc="classic-sort-add-level" disabled=full

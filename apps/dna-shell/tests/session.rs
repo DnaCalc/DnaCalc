@@ -2359,6 +2359,42 @@ fn classic_sheet_keys_skip_hidden_worksheets_and_keep_the_view() {
     assert_eq!(session.stamp().unwrap().model, revision);
 }
 
+/// Native-only: exercises sheet keys and the merge toggle through the Classic shell.
+#[test]
+fn classic_merge_selects_the_whole_starting_cell_on_sheet_switch() {
+    use calc_skin::{SourceRef, grid::Area};
+    let page = Page::open();
+    let session = page.session;
+    let anchor = page.at(1, 1);
+    let merged = Area(anchor, page.at(2, 3));
+    session.go_to("A1:C2".into());
+    page.settle();
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let other = session.summary().unwrap().sheets[0].sheet;
+    assert_ne!(other, page.sheet);
+    session.select_cell(Key(other.0, other.1, 1, 1));
+    page.settle();
+    let revision = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+PageDown", Focus::Stage));
+    assert_eq!(session.active(), Some(anchor));
+    assert_eq!(session.selection().unwrap().target, SourceRef::Cells { sheet: page.sheet, areas: vec![merged] });
+    assert_eq!(session.stamp().unwrap().model, revision);
+    let geometry = session.watch(query::Geometry { sheet: page.sheet });
+    page.settle();
+    let merges = || {
+        let Live::Ready(answer) = session.read(geometry) else { panic!("missing geometry") };
+        answer.body.merges
+    };
+    assert_eq!(merges(), [merged]);
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    assert!(merges().is_empty());
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    assert_eq!(merges(), [merged]);
+}
+
 /// Native-only: drives Classic row visibility through the shell and real worksheet geometry.
 #[test]
 fn classic_visibility_hides_and_unhides_disjoint_rows_in_one_edit_each() {
@@ -4227,6 +4263,45 @@ fn classic_chart_selection_keeps_the_active_cell_and_model() {
     });
     assert_eq!(session.active(), Some(active));
     assert_eq!(session.stamp().unwrap().model, model);
+}
+
+/// Native-only: runs the Classic keymap and object commands on a workbook with charts.
+#[test]
+fn classic_merge_returns_from_object_selection_to_the_whole_cell() {
+    use calc_skin::{SourceRef, grid::Area};
+    let page = Page::open();
+    let session = page.session;
+    session.open(
+        "Charts.xlsx".into(),
+        include_bytes!("../../../crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_vec(),
+    );
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let active = Key(sheet.0, sheet.1, 15, 2);
+    let merged = SourceRef::Cells { sheet, areas: vec![Area(active, Key(sheet.0, sheet.1, 16, 4))] };
+    session.navigate(calc_skin::Target::Source(merged.clone()));
+    page.settle();
+    session.command("classic.merge-center").unwrap();
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    for escape in [true, false] {
+        assert!(page.press("Ctrl+Alt+5", Focus::Stage));
+        assert_eq!(session.mode(), InputMode::Object);
+        if escape {
+            assert!(page.press("Escape", Focus::Stage));
+        } else {
+            let chart = session.selection().unwrap().target;
+            session.run(&dna_kit::Invocation {
+                command: dna_kit::commands::CommandId::new("grid.select-object"),
+                args: serde_json::json!((chart, true)),
+            }).unwrap();
+            page.settle();
+        }
+        assert_eq!(session.mode(), InputMode::Ready);
+        assert_eq!(session.active(), Some(active));
+        assert_eq!(session.selection().unwrap().target, merged);
+        assert_eq!(session.stamp().unwrap().model, model);
+    }
 }
 
 /// Native-only: drives the chart shortcut and AltGr through the live Classic keymap.

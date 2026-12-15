@@ -240,6 +240,85 @@ fn dc_1yqlq__array_constants_at_toolpak_arguments_are_dynamic() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). With only a row selector,
+/// INDEX of an expanded rectangle spills a row, including through T
+/// and ISFORMULA. Infer dynamic evaluation from the observed spills.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_of_an_array_can_return_a_row_with_a_literal_selector() {
+    for (entered, dynamic) in [
+        ("INDEX(EXPAND(A5,2,2,B1),1)", true),
+        ("INDEX(EXPAND(2,2,2,10),2)", true),
+        ("T(INDEX(EXPAND(A5,2,2,B1),1))", true),
+        ("ISFORMULA(INDEX(EXPAND(A5,2,2,B1),1))", true),
+        ("INDEX(SEQUENCE(2,3),2)", true),
+        ("INDEX({1,2;3,4},1)", true),
+        ("INDEX({1,2},1)", false),
+        ("INDEX({1;2},1)", false),
+        ("INDEX(EXPAND(A5,2,2,B1),1,1)", false),
+        ("INDEX(A1:A3,1)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). A fractional INDEX selector
+/// can select a whole row or column even when both arguments are present.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_fractional_selectors_can_spill() {
+    for (entered, dynamic) in [
+        ("INDEX({1,2;3,4},0.5,1)", true),
+        ("INDEX(SEQUENCE(2,3),1,.5)", true),
+        ("ISFORMULA(INDEX(A5:B6,0.1,0.2))", true),
+        ("INDEX(A5:A6,0.5)", true),
+        ("INDEX(A5:B6,1E-5,1)", true),
+        ("INDEX(A5:B6,1.5,1.9)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). LET can pass a matrix on
+/// through a second binding. Both lookups can then spill an entire row.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn lookups_keep_the_shape_of_a_let_result() {
+    for (entered, dynamic) in [
+        ("INDEX(LET(mat,{1,2;3,4},mat),1)", true),
+        ("T(INDEX(LET(mat,{1,2;3,4},LET(other,mat,other)),2))", true),
+        ("INDEX(LET(mat,{1;2},mat),1)", false),
+        ("INDEX(LET(mat,{1,2},mat),1)", false),
+        ("XLOOKUP(1,{1;2},LET(mat,A5:B6,mat))", true),
+        ("XLOOKUP(2,{1;2},LET(mat,{1,2;3,4},(mat)))", true),
+        ("XLOOKUP(1,{1;2},LET(mat,SEQUENCE(2,2),mat))", true),
+        ("XLOOKUP(1,{1;2},LET(mat,{1;2},mat))", false),
+        ("XLOOKUP(1,{1;2},LET(mat,A5:A6,mat))", false),
+        ("XLOOKUP(1,{1;2},OFFSET(A5,0,0,2,2))", true),
+        ("ISFORMULA(XLOOKUP(2,{1;2},EXPAND(A5,2,2,10)))", true),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). One lookup key can
+/// select either a whole row or a whole column of return values.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xlookup_with_one_key_can_spill_a_vector() {
+    for (entered, dynamic) in [
+        ("XLOOKUP(1,{1},{1;2})", true),
+        ("XLOOKUP(A1,A1:A1,A5:B5)", true),
+        ("ISFORMULA(XLOOKUP(1,LET(key,{1},key),A5:A6))", true),
+        ("XLOOKUP(1,SEQUENCE(1,1),{1,2})", true),
+        ("XLOOKUP(A1,OFFSET(A1,0,0,1,1),A5:A7)", true),
+        ("XLOOKUP(1,{1;2;3},{7;8;9})", false),
+        ("XLOOKUP(1,{1,2,3},A5:C5)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// AGGREGATE runs once for each element of an array constant given as ref2 or later, so the call
 /// is a dynamic array: Excel 16.0.20625 (cell-context reference-arrays, refarray-probe-102 to
 /// -121) spills AGGREGATE(9,0,A1:A2,{1;2}) as #VALUE!|#VALUE! and AGGREGATE(14,0,A1:A6,{1;2}) as
@@ -315,5 +394,25 @@ fn trim_reference_file_forms_retain_the_measured_names() {
         ("C1.:.C20", "_xlfn._TRO_ALL(C1:C20)"),
     ] {
         assert_eq!(form(entered, &[]).0, saved);
+    }
+}
+
+/// Excel 20625 (dc-mlhgn) spills a row or column for these scalar
+/// lookups. The dynamic form is inferred from worksheet results.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn xlookup_returns_a_row_or_column_from_a_rectangle() {
+    for (entered, dynamic) in [
+        ("XLOOKUP(30,B1:B3,A1:B3)", true),
+        ("XLOOKUP(10,A1:B1,A1:B4)", true),
+        ("XLOOKUP(30,B1:B3,(A1:B3))", true),
+        ("XLOOKUP(30,B1:B3,Block)", true),
+        ("XLOOKUP(30,B1:B3,Data!$A$1:$B$3)", true),
+        ("XLOOKUP(30,B1:B3,{1,2;3,4;5,6})", true),
+        ("ISFORMULA(XLOOKUP(30,B1:B3,A1:B3))", true),
+        ("XLOOKUP(50,B1:B5,A1:A5)", false),
+    ] {
+        let names = [name("Block", "Sheet1!$A$1:$B$3")];
+        assert_eq!(form(entered, &names).1, dynamic, "{entered}");
     }
 }

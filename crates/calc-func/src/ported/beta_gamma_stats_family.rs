@@ -60,9 +60,8 @@ pub(crate) fn beta_dist_kernel(
     beta_dist_at(x, alpha, beta, cumulative, lower, upper, false)
 }
 
-/// BETA.DIST as the worksheet calls it: the stored coordinate flushes when subnormal on every
-/// interval, the unit interval included (Excel 16.0.20527.20150 through Touchstone, dc-exlvh: an
-/// in-formula subnormal x is 0 for density and cumulative, 6 of 6 rows).
+/// BETA.DIST and BETADIST flush a subnormal stored coordinate even on the unit interval
+/// (dc-exlvh, dc-0l4pr). The inverse solver still needs the unflushed coordinate.
 pub(crate) fn beta_dist_worksheet(
     x: f64,
     alpha: f64,
@@ -81,7 +80,7 @@ fn beta_dist_at(
     cumulative: bool,
     lower: f64,
     upper: f64,
-    flush_unit_coordinate: bool,
+    worksheet: bool,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_beta_shape(alpha, beta, lower, upper)?;
     if !x.is_finite() {
@@ -119,7 +118,7 @@ fn beta_dist_at(
     // live (the PDF-overflow edge of dc-iuwct.50); the worksheet's call flushes there too (dc-exlvh).
     let z = excel_x87_div(excel_x87_sub(x, lower), width);
     let unit = lower == 0.0 && upper == 1.0;
-    let z = if unit && !flush_unit_coordinate { z } else { flush_subnormal(z) };
+    let z = if unit && !worksheet { z } else { flush_subnormal(z) };
     if cumulative {
         // Excel 16.0.20625 (dc-hq2ec): a stored shape sum that overflows gives
         // #NUM! when scaling sends an interior input to either endpoint.
@@ -146,6 +145,9 @@ fn beta_dist_at(
     }
     if z > 0.0 && z < 1.0 {
         let pdf = crate::ported::discrete_dist::beta_density_checked(z, alpha, beta)?;
+        // dc-e3wup: the worksheet stores the unit density before scaling.
+        // A narrow interval cannot recover a subnormal lost at this store.
+        let pdf = if worksheet { flush_subnormal(pdf) } else { pdf };
         let pdf = excel_x87_div(pdf, width);
         return if pdf.is_finite() {
             Ok(pdf)
@@ -170,8 +172,8 @@ enum BetaStart {
 
 fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     use crate::ported::excel_numeric::{
-        excel_exp, excel_log, excel_log1p_times, excel_sqrt_staged, excel_x87_add, excel_x87_div,
-        excel_x87_mul, excel_x87_sub,
+        excel_exp, excel_log, excel_log1p_times, excel_pow_chain, excel_sqrt_staged, excel_x87_add,
+        excel_x87_div, excel_x87_mul, excel_x87_sub,
     };
     let z = -crate::ported::normal_log_family::norm_s_inv_kernel(p).ok()?;
     if a > 1.0 && b > 1.0 {
@@ -186,7 +188,10 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         let inner = excel_x87_sub(excel_x87_add(al, 5.0 / 6.0), excel_x87_div(2.0, excel_x87_mul(3.0, h)));
         let w = excel_x87_sub(first, excel_x87_mul(excel_x87_sub(rb, ra), inner));
         let x = excel_x87_div(a, excel_x87_add(a, excel_x87_mul(b, excel_exp(2.0 * w))));
-        return if x == 1.0 && a + b == a {
+        // dc-2j4uy: the absorption test uses the same stored sum as the CDF.
+        // Just below half an ulp of an odd a, PC64 can round the sum up to
+        // the midpoint, then the binary64 store rounds it to the next even word.
+        return if x == 1.0 && excel_x87_add(a, b) == a {
             Some(BetaStart::Failed)
         } else if x.is_subnormal() {
             // Excel 20625 (dc-j9k.797): a start that stores below the normal range reads as zero and the
@@ -219,8 +224,16 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         excel_x87_mul(z, excel_sqrt_staged(correction)),
     );
     let log_beta = || crate::ported::special_math_common::excel_ln_beta(a, b);
-    if base <= 0.0 {
-        if !(base * base * base).is_finite() {
+    // dc-980ck: Excel stores EXP(3 * LN(|base|)) before choosing the
+    // starting approximation. For a negative base this can overflow
+    // even when multiplying three factors would give a finite cube.
+    let cube_magnitude = if base == 0.0 {
+        0.0
+    } else {
+        excel_pow_chain(base.abs(), 3.0)
+    };
+    if base < 0.0 {
+        if !cube_magnitude.is_finite() {
             return Some(BetaStart::Interior(0.5));
         }
         let t = excel_x87_div(
@@ -241,12 +254,13 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             (x > 0.0 && x < 1.0).then_some(BetaStart::Interior(x))
         };
     }
-    // Excel stores EXP(3 * LN(base)) here. Multiplying the three factors
-    // gives a different seed even when the mathematical cube is finite.
-    let chi = excel_x87_mul(2.0 * b, excel_exp(excel_x87_mul(3.0, excel_log(base))));
+    let chi = excel_x87_mul(2.0 * b, cube_magnitude);
     let numerator = excel_x87_sub(excel_x87_add(4.0 * a, 2.0 * b), 2.0);
-    let ratio = excel_x87_div(numerator, chi);
-    if ratio <= 1.0 {
+    // dc-krfl1: compare the stored operands before dividing. Even when
+    // numerator is one word above chi, the PC64 quotient can store as 1.
+    // Exact cancellation in base gives chi = 0, so a nonpositive
+    // numerator still takes the lower power proposal, including 0/0.
+    if numerator <= chi {
         let x = if b == 1.0 {
             excel_exp(excel_x87_div(excel_log(p), a))
         } else {
@@ -268,6 +282,11 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
             BetaStart::LowerPower(x)
         });
     }
+    if chi == 0.0 {
+        // With no divisor for the upper proposal, start at the midpoint.
+        return Some(BetaStart::Interior(0.5));
+    }
+    let ratio = excel_x87_div(numerator, chi);
     if ratio.is_nan() {
         return Some(BetaStart::Interior(0.5));
     }
@@ -282,6 +301,25 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
     } else {
         (x > 0.0 && x < 1.0).then_some(BetaStart::Interior(x))
     }
+}
+
+/// dc-vrs6u, Touchstone Excel 16.0.20625.20206. For the stopping test
+/// square the stored residual and density separately, then divide. The
+/// Newton update itself still uses the unsquared quotient. Near equality,
+/// squaring that quotient instead changes 67 of 773 stopping decisions.
+fn beta_correction_squared(residual: f64, density: f64) -> f64 {
+    use crate::ported::excel_numeric::{excel_exp, excel_log, excel_x87_div, excel_x87_mul, excel_x87_sub};
+
+    let numerator = excel_x87_mul(residual, residual);
+    let denominator = excel_x87_mul(density, density);
+    if numerator.is_normal() && denominator.is_normal() {
+        return excel_x87_div(numerator, denominator);
+    }
+    // The quotient can be in range when a square is not. With a
+    // subnormal or zero numerator, 663 separating Excel cases use
+    // the difference of the stored logs before doubling it.
+    let log_step = excel_x87_sub(excel_log(residual.abs()), excel_log(density.abs()));
+    excel_exp(2.0 * log_step)
 }
 
 /// AS 109 damped Newton corrections on the lower beta coordinate. On sign
@@ -300,10 +338,23 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
 ///   cdf's cliff above x = 0.7 (cdf 1e-33 where the root needs 1e-260) costs 579 thirdings on the
 ///   way back, which is what turns such rows into #NUM!.
 fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
+    use crate::ported::excel_numeric::{excel_pow_chain, excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
     const STEP_LIMIT: usize = 500;
     const STEP_TOLERANCE: f64 = 1e-12;
+    // dc-j9k.558-561, dc-vrs6u. The searched shape must have a finite
+    // square and a finite 10/a². Both stores round through x87.
+    let square = excel_x87_mul(a, a);
+    let shape_term = excel_x87_div(10.0, square);
+    if !square.is_finite() || !shape_term.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    // AS 109 bounds the squared correction. Use the distribution power
+    // chain for both powers, including 10^(-300) at the exponent floor.
+    // A literal 1e-300 has different bits (dc-vrs6u).
+    let exponent = excel_x87_sub(excel_x87_sub(-26.0, shape_term), 2.0 * excel_pow_chain(p, -0.2));
+    let tolerance_squared = excel_pow_chain(10.0, exponent.max(-300.0)).min(f64::EPSILON * f64::EPSILON);
+
     let mut iters = 0usize;
     let Some(start) = beta_inverse_start(p, a, b) else {
         return Ok(None);
@@ -316,10 +367,6 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         BetaStart::LowerPower(_) => return Ok(None),
         BetaStart::UpperEndpoint => 1.0 - 1e-6,
     };
-    // The 1,040 frozen boundary controls separate the unrounded exponent
-    // from its floor and truncation. Both tails use an absolute correction.
-    let exponent = (-13.0 - 5.0 / (a * a) - libm::pow(p, -0.2)).max(-150.0);
-    let tolerance = libm::pow(10.0, exponent).min(f64::EPSILON);
     let mut last_correction = 0.0;
     let mut last_adjustment: f64 = 1.0;
     let mut step_limit = f64::INFINITY;
@@ -357,7 +404,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             return Ok(Some(best_x));
         }
         let correction = excel_x87_div(df, density);
-        if !correction.is_finite() || correction.abs() <= tolerance {
+        if !correction.is_finite() || beta_correction_squared(df, density) <= tolerance_squared {
             return Ok(Some(best_x));
         }
         // Test the residual against the previous Newton correction before dividing
@@ -367,7 +414,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         if last_correction != 0.0 && flush_subnormal(excel_x87_mul(df, last_correction)) <= 0.0 {
             step_limit = last_adjustment.abs().max(1e-300);
             // AS 109 tests both the full correction and the bound on the next step.
-            if step_limit <= tolerance {
+            if excel_x87_mul(step_limit, step_limit) <= tolerance_squared {
                 return Ok(Some(best_x));
             }
         }
@@ -390,15 +437,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             let next = excel_x87_sub(x, last_adjustment);
             if last_adjustment.abs() < step_limit && next > 0.0 && next < 1.0 {
                 if next == x {
-                    // A full correction that rounds back to x ends the search
-                    // at the best iterate (Excel 16.0.20625.20142, dc-j9k.74).
-                    // Excel also keeps the best iterate after a stalled
-                    // damped correction for a unit second shape (dc-mtage).
-                    return if factor == 1.0 || b == 1.0 || x >= 1.0 - f64::EPSILON || best_err <= 1e-3 * p {
-                        Ok(Some(best_x))
-                    } else {
-                        Err(WorksheetErrorCode::Num)
-                    };
+                    // dc-hkoks: even a damped step ends the search when it
+                    // rounds back to x. The CDF can jump by more than p in
+                    // one ulp of x. The residual test belongs to the step
+                    // and trial limits above.
+                    return Ok(Some(best_x));
                 }
                 x = next;
                 iters += 1;
@@ -451,12 +494,6 @@ pub(crate) fn beta_inv_unit_root(probability: f64, alpha: f64, beta: f64) -> Res
     } else {
         (probability, alpha, beta, false)
     };
-    // Excel 16.0.20527 (dc-j9k.558-561): the searched shape's square must stay in binary64
-    // range: a*a overflows from 2^512, and 10/(a*a) overflows below 2.3585344276198308e-154.
-    let square = alpha * alpha;
-    if square.is_infinite() || (10.0 / square).is_infinite() {
-        return Err(WorksheetErrorCode::Num);
-    }
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
     let z = beta_newton_lower(probability, alpha, beta)?.unwrap_or_else(|| {
         bisect_inverse_closest(probability, 0.0, 1.0, |v| regularized_beta(v, alpha, beta))
@@ -2794,10 +2831,9 @@ mod tests {
 
     /// Excel 16.0.20625.20142 (dc-7me49, Touchstone Probe 8 frozen SHA-256 `35ab6ab539e88472`,
     /// 32/32 out-of-sample across `y > 0.99` and `0.71 <= y < 0.99`, and 710/710 Newton trajectory
-    /// evaluations): when `x > 0.99` and `a < 1 || b < 1`, `beta_density_at_checked(x, y, a, b)`
-    /// reflects both log terms to the exact complement `y` (`excel_log1p_times(a - 1, -y)` and
-    /// `(b - 1) * excel_log(y)`), keeping `bup_140` exact on tiny shapes and resolving all 7
-    /// negative-damping / negative-midpoint `BETA.INV` witness-bank rows (`du = -160..+135 -> 0`).
+    /// evaluations): the recurrence above 0.99 evaluates the density at
+    /// the supplied complement with exchanged shapes. This keeps the tiny
+    /// coordinate through the Newton search (dc-7me49, dc-v6m2c).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_7me49_beta_density_complement_above_099_and_tiny_shape_betainv() {

@@ -113,11 +113,21 @@ struct Inner {
 
 #[derive(Default)]
 struct TypeAhead {
-    keys: RefCell<VecDeque<KeyInput>>,
+    pending: RefCell<VecDeque<AfterEntry>>,
     /// The next draft needs the model revision from the committed edit's frame.
     edit_frame: Cell<Option<Stamp>>,
     replaying: Cell<bool>,
 }
+
+enum AfterEntry {
+    Key(KeyInput),
+    Select(Box<dyn FnOnce()>),
+    Format(Invocation),
+}
+
+/// Page measurements, never an authored axis size, history entry or saved custom height.
+#[derive(Clone, Copy, Default)]
+struct AutomaticRows(RwSignal<Option<(WorkbookId, Sheet, Vec<(u32, f64)>)>>);
 
 struct OpeningEdit {
     at: Key,
@@ -235,12 +245,12 @@ impl Session {
         let inner = self.inner();
         let mut changes = {
             let mut client = inner.client.borrow_mut();
-            let cell_edit = client.edit().is_some_and(|edit| edit.surface == EditSurface::Cell);
+            let entering = client.edit().is_some();
             let changes = call(&mut client);
-            if cell_edit && let Some(stamp) = changes.committed {
+            if entering && let Some(stamp) = changes.committed {
                 inner.type_ahead.edit_frame.set(Some(stamp));
             } else if changes.seam && matches!(client.seam(), Seam::Idle | Seam::Review(_)) {
-                inner.type_ahead.keys.borrow_mut().clear();
+                inner.type_ahead.pending.borrow_mut().clear();
             }
             changes
         };
@@ -305,14 +315,18 @@ impl Session {
             if let Some(expected) = input.edit_frame.get() {
                 let Some(shown) = self.peek(Client::stamp) else { break };
                 if shown.workbook != expected.workbook {
-                    input.keys.borrow_mut().clear();
+                    input.pending.borrow_mut().clear();
                 } else if shown.model < expected.model {
                     break;
                 }
                 input.edit_frame.set(None);
             }
-            let Some(key) = input.keys.borrow_mut().pop_front() else { break };
-            self.key(&key, Focus::Stage);
+            let Some(next) = input.pending.borrow_mut().pop_front() else { break };
+            match next {
+                AfterEntry::Key(key) => { self.key(&key, Focus::Stage); }
+                AfterEntry::Select(select) => select(),
+                AfterEntry::Format(invocation) => { let _ = self.run(&invocation); }
+            }
         }
         input.replaying.set(false);
     }
@@ -573,7 +587,31 @@ impl Session {
     /// The active worksheet geometry shared by grid rendering and keyboard navigation.
     pub fn worksheet_geometry(self) -> Live<Answer<WorksheetGeometry>> {
         self.geometry.track();
-        self.inner().geometry.get().map_or(Live::Idle, |(_, watch)| self.read(watch))
+        let Some((sheet, watch)) = self.inner().geometry.get() else { return Live::Idle };
+        let mut geometry = self.read(watch);
+        if let Live::Ready(answer) = &mut geometry {
+            self.local::<AutomaticRows>().0.with(|measured| {
+                let Some((workbook, source, sizes)) = measured else { return };
+                if *workbook != answer.stamp.workbook || *source != sheet { return; }
+                let rows = &mut answer.body.rows;
+                for &(row, height) in sizes {
+                    match rows.binary_search_by_key(&row, |entry| entry.0) {
+                        Ok(index) if rows[index].1.is_none() && !rows[index].2 => rows[index].1 = Some(height),
+                        Ok(_) => {}
+                        Err(index) => rows.insert(index, (row, Some(height), false)),
+                    }
+                }
+            });
+        }
+        geometry
+    }
+
+    pub fn set_automatic_rows(self, workbook: WorkbookId, sheet: Sheet, sizes: Vec<(u32, f64)>) {
+        let signal = self.local::<AutomaticRows>().0;
+        let next = (!sizes.is_empty()).then_some((workbook, sheet, sizes));
+        if signal.with_untracked(|current| current != &next) {
+            signal.set(next);
+        }
     }
 
     pub fn edit(self) -> Option<EditSession> {
@@ -799,6 +837,10 @@ impl Session {
         };
         let view = self.view();
         let mode = self.mode();
+        let single_destination = matches!(request.kind,
+            calc_skin::SpecialCells::Formulas(_) | calc_skin::SpecialCells::Constants(_)
+            | calc_skin::SpecialCells::Notes | calc_skin::SpecialCells::LastCell
+            | calc_skin::SpecialCells::Precedents { .. } | calc_skin::SpecialCells::Dependents { .. });
         self.ask_once(request, move |answer| {
             if self.view() != view || self.mode() != mode
                 || !self.selection().is_some_and(|current| {
@@ -811,7 +853,15 @@ impl Session {
             match answer {
                 Ok(found) if found.stamp.workbook == stamp.workbook && found.stamp.model == stamp.model => {
                     let active = found.body.active;
-                    selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas: found.body.areas };
+                    let areas = found.body.areas;
+                    let lone_hit = matches!(areas.as_slice(), [Area(a, b)] if a == b);
+                    selection.target = SourceRef::Cells { sheet: Sheet(active.0, active.1), areas };
+                    // Navigate to a lone hit just like Go To, so a merged destination
+                    // selects the whole cell. Keep multi-cell sets and masks exact.
+                    if single_destination && lone_hit {
+                        self.navigate(Target::Source(selection.target));
+                        return;
+                    }
                     selection.active = Some(active);
                     selection.grouped.clear();
                     selection.item = None;
@@ -828,6 +878,12 @@ impl Session {
             client.go_to(address);
             Changes::default()
         });
+    }
+
+    /// Follow a worksheet address through the host, including a merged cell
+    /// on another sheet whose geometry the current view does not have.
+    pub fn navigate_cell(self, at: Key) {
+        self.navigate(Target::Source(dna_skin_runtime::client::cell_source(at)));
     }
 
     pub fn navigate(self, target: Target) {
@@ -1067,6 +1123,22 @@ impl Session {
         self.update(Client::commit_legacy_array);
     }
 
+    fn awaiting_entry(self) -> bool {
+        self.inner().type_ahead.edit_frame.get().is_some() || self.peek(|client| {
+            client.edit().is_some() && matches!(client.seam(), Seam::Queued | Seam::Previewing | Seam::Committing)
+        })
+    }
+
+    /// Keep a click after Enter in input order, even a click back on the draft cell.
+    /// The commit's own navigation runs first, then the click, then any queued keys.
+    pub fn defer_grid_click(self, select: impl FnOnce() + 'static) -> bool {
+        if !self.awaiting_entry() {
+            return false;
+        }
+        self.inner().type_ahead.pending.borrow_mut().push_back(AfterEntry::Select(Box::new(select)));
+        true
+    }
+
     /// Runs a navigation or other follow-up only after the carrier confirms the edit.
     pub fn commit_edit_then(self, after: impl FnOnce() + 'static) {
         if !matches!(self.seam(), Seam::Idle) || self.edit().is_none() {
@@ -1274,7 +1346,7 @@ impl Session {
         let previous = self.view.get_untracked();
         if previous != view {
             self.tip_path.set(None);
-            self.inner().type_ahead.keys.borrow_mut().clear();
+            self.inner().type_ahead.pending.borrow_mut().clear();
             if self.notebook_profile(&previous) && self.edit().is_some() && matches!(self.seam(), Seam::Idle) {
                 self.cancel();
             }
@@ -1585,6 +1657,11 @@ impl Session {
     /// sequence, a view request from a macro or an agent. A refusal is shown on the Strip.
     pub fn run(self, invocation: &Invocation) -> Result<(), CommandError> {
         let inner = self.inner();
+        use crate::dialogs::format_cells::{OPEN, OPEN_ALIGNMENT, OPEN_FONT, OPEN_NUMBER};
+        if matches!(invocation.command.as_str(), OPEN | OPEN_ALIGNMENT | OPEN_FONT | OPEN_NUMBER) && self.awaiting_entry() {
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Format(invocation.clone()));
+            return Ok(());
+        }
         let handler = inner
             .commands
             .borrow()
@@ -1645,11 +1722,20 @@ impl Session {
         let entry_key = input.text().is_some() || (!input.ctrl && !input.alt && !input.meta
             && !input.alt_graph && !input.composing && matches!(input.key.as_str(), "Enter" | "Tab"));
         if cell_commit && entry_key && component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) {
-            inner.type_ahead.keys.borrow_mut().push_back(input.clone());
+            inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
             return true;
         }
         let mut context = self.context();
         context.component = component.map(str::to_owned);
+        if component.is_none() && matches!(focus, Focus::Stage | Focus::Editor) && self.awaiting_entry() {
+            let ready = Context { mode: InputMode::Ready, ..context.clone() };
+            if let Resolution::Command(command) = inner.keymap.borrow().resolve(input, &ready)
+                && command.as_str() == crate::dialogs::format_cells::OPEN
+            {
+                inner.type_ahead.pending.borrow_mut().push_back(AfterEntry::Key(input.clone()));
+                return true;
+            }
+        }
         let deck_keys = component.is_none() && matches!(focus, Focus::Stage | Focus::KeyTip);
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)

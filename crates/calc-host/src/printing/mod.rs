@@ -20,7 +20,7 @@ pub struct Geometry {
 }
 
 impl Geometry {
-    fn bands(&self) -> SheetBands<'_> {
+    pub(crate) fn bands(&self) -> SheetBands<'_> {
         SheetBands {
             default_digit_px: self.default_digit_px,
             default_row_height: self.default_row_height,
@@ -421,7 +421,9 @@ pub fn paginate(
             if b.min > b.max {
                 return Err(fail("Invalid page-break span"));
             }
-            if b.id < first || b.id > last || b.max < cross_first || b.min > cross_last {
+            // id is the band *before* the cut. A cut just beyond the area
+            // (wh1, C5:H80 with row 81 or column I) cannot split it.
+            if b.id < first || b.id >= last || b.max < cross_first || b.min > cross_last {
                 continue;
             }
             spans.entry(b.id).or_default().push((b.min, b.max));
@@ -429,15 +431,23 @@ pub fn paginate(
         let mut out = BTreeSet::new();
         // Several stored spans can describe one cut. The pivot flag records its origin.
         for (id, mut spans) in spans {
+            // Combine touching or overlapping records before classifying the
+            // cut. Keep gaps distinct, even if all the pieces are interior.
             spans.sort_unstable();
-            let mut next = cross_first;
-            for (first, last) in spans {
-                if first > next {
+            let (lo, mut hi) = spans[0];
+            let mut continuous = true;
+            for &(first, last) in &spans[1..] {
+                if first > hi.saturating_add(1) {
+                    continuous = false;
                     break;
                 }
-                next = next.max(last.saturating_add(1));
+                hi = hi.max(last);
             }
-            if next <= cross_last {
+            // ww3 / ww21: even a one-cell interior manual span makes a
+            // complete cut through its area, including with pt=1.
+            let full = lo <= cross_first && hi >= cross_last;
+            let interior = continuous && title.is_none() && lo > cross_first && hi < cross_last;
+            if !full && !interior {
                 return Err(fail(
                     "A page break crossing only part of a print area needs Excel pagination measurements",
                 ));
@@ -568,8 +578,22 @@ pub fn paginate(
     } else {
         1
     };
+    // Only successive slices of the same range form a break. Looking at the
+    // minimum page origin across all ranges would turn every gap into a cut.
+    let mut row_breaks = BTreeMap::new();
+    let mut column_breaks = BTreeMap::new();
+    let record = |axis: &mut BTreeMap<u32, bool>, slices: &[Slice]| {
+        for pair in slices.windows(2) {
+            let line = if pair[0].manual { pair[0].last + 1 } else { pair[1].first };
+            *axis.entry(line).or_default() |= pair[0].manual;
+        }
+    };
     for area in areas {
         let (rows, columns) = dimensions(*area, scale)?;
+        if !columns.is_empty() && !rows.is_empty() {
+            record(&mut row_breaks, &rows);
+            record(&mut column_breaks, &columns);
+        }
         let sheet = area.0;
         let across = settings.get("pageSetup", "pageOrder") == Some("overThenDown");
         let mut positions = Vec::new();
@@ -663,6 +687,11 @@ pub fn paginate(
         margins,
         scale,
         pages,
+        note_pages: Vec::new(),
+        breaks: PlanBreaks {
+            rows: row_breaks.into_iter().collect(),
+            columns: column_breaks.into_iter().collect(),
+        },
     })
 }
 
@@ -781,6 +810,62 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn interior_manual_and_pivot_spans_match_the_four_excel_page_rectangles() {
+        let mut s = setup();
+        let g = Geometry::default();
+        let areas = [area(1, 1, 40, 16)];
+        for pivot in [false, true] {
+            for (row_end, column_end) in [(10, 24), (2, 3)] {
+                s.row_breaks = vec![PageBreak { id: 19, min: 2, max: row_end, manual: true, pivot }];
+                s.column_breaks = vec![PageBreak { id: 7, min: 3, max: column_end, manual: true, pivot }];
+                let plan = paginate(&s, &g, &areas, None, None).unwrap();
+                assert_eq!(
+                    plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(),
+                    [area(1, 1, 19, 7), area(20, 1, 40, 7), area(1, 8, 19, 16), area(20, 8, 40, 16)]
+                );
+                assert!(plan.pages[0].manual_bottom && plan.pages[0].manual_right);
+            }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn contiguous_interior_break_records_describe_one_cut_on_each_axis() {
+        let mut s = setup();
+        let g = Geometry::default();
+        let areas = [area(1, 1, 40, 16)];
+        let span = |id, min, max, pivot| PageBreak { id, min, max, manual: true, pivot };
+        s.row_breaks = vec![span(19, 2, 10, false)];
+        s.column_breaks = vec![span(7, 3, 24, true)];
+        let expected = paginate(&s, &g, &areas, None, None).unwrap();
+        s.row_breaks = vec![span(19, 6, 10, false), span(19, 2, 5, true)];
+        s.column_breaks = vec![span(7, 8, 24, true), span(7, 3, 10, false)];
+        assert_eq!(paginate(&s, &g, &areas, None, None).unwrap().pages, expected.pages);
+        // Keep a gap distinct from a single continuous span.
+        s.row_breaks[0].min = 7;
+        assert!(paginate(&s, &g, &areas, None, None).unwrap_err().contains("part of a print area"));
+        s.row_breaks[0].min = 6;
+        s.column_breaks[0].min = 12;
+        assert!(paginate(&s, &g, &areas, None, None).unwrap_err().contains("part of a print area"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn manual_breaks_just_past_a_print_area_do_not_cut_or_mark_its_last_page() {
+        let mut s = setup();
+        let g = Geometry::default();
+        let areas = [area(5, 3, 80, 8)];
+        let expected = paginate(&s, &g, &areas, None, None).unwrap();
+        for max in [5, 16383] {
+            s.row_breaks = vec![PageBreak { id: 80, min: 0, max, manual: true, pivot: false }];
+            s.column_breaks = vec![PageBreak { id: 8, min: 0, max, manual: true, pivot: true }];
+            let plan = paginate(&s, &g, &areas, None, None).unwrap();
+            assert_eq!(plan.pages, expected.pages);
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn fit_shrinks_without_enlargement_ignores_manual_breaks_and_honours_orientation() {
         let mut s = setup();
         set(&mut s, "pageSetUpPr", "fitToPage", "1");
@@ -834,6 +919,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(p.pages.len(), 2);
+        assert_eq!(p.breaks(), PlanBreaks::default());
         assert_eq!(p.pages[0].number, 7);
         assert_eq!(p.pages[1].number, 8);
         assert_eq!(p.pages[0].regions.len(), 4);

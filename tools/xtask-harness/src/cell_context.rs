@@ -20,7 +20,9 @@
 //! A cell is the witness form of a constant (`0x` and 16 hex digits for a number, `text:`,
 //! `logical:true|false`, `error:Value`) or a formula (`=`). The formula goes into the cell `at`
 //! as a dynamic-array formula; the cells right of and below it are empty unless the case fills
-//! them (that is the spill room).
+//! them (that is the spill room). A sheet can give `cell_order`, an array of all its cell
+//! addresses in entry order, when two spills compete. Both the Touchstone client and the
+//! judge use that order. Constants are still loaded before formulas.
 //!
 //! Excel answers a case set with `tools/excel-session/cell-context-job.ps1`, which builds each
 //! layout in a new workbook of an owned Excel and writes the set back with `answer` per case:
@@ -160,6 +162,11 @@ pub fn resolved(set: &Value, case: &Value) -> Value {
 /// The witness form of a projected cell value.
 fn projected_form(value: &ProjectedValue) -> String {
     match value {
+        // A circular hold can display the very zero Excel returned. As in the
+        // workbook judge, it supplies no calculated answer (dc-mlhgn).
+        ProjectedValue::Calculated { calculation, .. } if calculation.held_by_circular_rule() => {
+            "fault:CircularRule".to_owned()
+        }
         ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => {
             witness_form(value)
         }
@@ -239,6 +246,29 @@ impl LaidOut {
     }
 }
 
+/// A JSON object's key order is not a record of how competing formulas
+/// were entered. When present, the explicit sequence is part of layout_sha.
+fn layout_cells(sheet: &Value) -> Result<Vec<(&str, &Value)>, String> {
+    let cells = sheet["cells"].as_object().into_iter().flatten();
+    let Some(order) = sheet.get("cell_order") else {
+        return Ok(cells.map(|(at, cell)| (at.as_str(), cell)).collect());
+    };
+    let invalid = "cell_order must list every cell exactly once";
+    let order = order.as_array().ok_or(invalid)?;
+    let mut remaining: BTreeMap<_, _> = cells.map(|(at, cell)| (at.as_str(), cell)).collect();
+    if order.len() != remaining.len() {
+        return Err(invalid.to_owned());
+    }
+    order
+        .iter()
+        .map(|at| {
+            let at = at.as_str().ok_or(invalid)?;
+            let cell = remaining.remove(at).ok_or(invalid)?;
+            Ok((at, cell))
+        })
+        .collect()
+}
+
 /// Lay out a case's sheets, constants, names, formula cells and hidden axes in a new workbook, as
 /// Touchstone's worker does for a sheet case (`_CASE`).
 pub fn lay_out(
@@ -299,28 +329,26 @@ pub fn lay_out(
     let mut formulas = Vec::new();
     for sheet in sheets {
         let id = sheet_id(sheet["name"].as_str().unwrap_or_default()).ok_or("sheet id")?;
-        if let Some(cells) = sheet["cells"].as_object() {
-            for (at, content) in cells {
-                let (row, column) = a1(at).ok_or_else(|| format!("cell {at}"))?;
-                let key = CellKey::new(id, row, column).map_err(|e| format!("cell {at}: {e:?}"))?;
-                let content = content
-                    .as_str()
-                    .ok_or_else(|| format!("cell {at}: not a string"))?;
-                // Excel's side enters an error constant as its error formula (`=#N/A`), as the
-                // Touchstone worker and cell-context-job.ps1 do: the cell holds a formula.
-                if let Some(spelling) = content.strip_prefix("error:").and_then(error_formula) {
-                    formulas.push((key, spelling.to_owned()));
-                } else if content.starts_with('=') {
-                    formulas.push((key, content.to_owned()));
-                } else {
-                    if content.starts_with("text:") {
-                        text_cells.push(GridArea::cell(key));
-                    }
-                    edits.push(CellEdit::Set {
-                        at: key,
-                        input: constant(content)?,
-                    });
+        for (at, content) in layout_cells(sheet)? {
+            let (row, column) = a1(at).ok_or_else(|| format!("cell {at}"))?;
+            let key = CellKey::new(id, row, column).map_err(|e| format!("cell {at}: {e:?}"))?;
+            let content = content
+                .as_str()
+                .ok_or_else(|| format!("cell {at}: not a string"))?;
+            // Excel's side enters an error constant as its error formula (`=#N/A`), as the
+            // Touchstone worker and cell-context-job.ps1 do: the cell holds a formula.
+            if let Some(spelling) = content.strip_prefix("error:").and_then(error_formula) {
+                formulas.push((key, spelling.to_owned()));
+            } else if content.starts_with('=') {
+                formulas.push((key, content.to_owned()));
+            } else {
+                if content.starts_with("text:") {
+                    text_cells.push(GridArea::cell(key));
                 }
+                edits.push(CellEdit::Set {
+                    at: key,
+                    input: constant(content)?,
+                });
             }
         }
     }
@@ -948,6 +976,14 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
+/// Agreement on a rejected Formula2 assignment is useful evidence of entry
+/// rules, but supplies no worksheet result to count as a match (dc-mlhgn).
+fn refused_answer(answer: &Value) -> bool {
+    answer["value"]
+        .as_str()
+        .is_some_and(|v| v == "entry:refused" || v.starts_with("fault:"))
+}
+
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
@@ -1028,12 +1064,10 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             let ours = evaluate(excel, *locale, *clock)
                 .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
             let theirs = &excel["answer"];
-            if ours == *theirs {
+            let refused = refused_answer(&ours) || refused_answer(theirs);
+            if !refused && ours == *theirs {
                 entry[1] += 1;
             } else {
-                let refused = ours["value"]
-                    .as_str()
-                    .is_some_and(|v| v.starts_with("fault:"));
                 entry[if refused { 3 } else { 2 }] += 1;
                 differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
             }
@@ -1084,6 +1118,67 @@ mod tests {
             address("'My Sheet'!C3"),
             Some(("My Sheet".to_owned(), (3, 3)))
         );
+    }
+
+    #[test]
+    fn refused_entry_is_distinct_from_a_calculated_worksheet_error() {
+        let answer = |formula: &str| {
+            let case = json!({
+                "sheets": [{"name": "S", "cells": {}}],
+                "at": "S!C4", "formula": formula
+            });
+            evaluate(&case, None, None).unwrap()
+        };
+        let refused = answer("=ROW(7)");
+        assert_eq!(refused["value"], "entry:refused");
+        assert!(refused_answer(&refused));
+        let error = answer("=FORMULATEXT(B3)");
+        assert_eq!(error["value"], "error:NA");
+        assert!(!refused_answer(&error));
+    }
+
+    #[test]
+    fn a_held_zero_cannot_match_a_calculated_spill_element() {
+        let answer = |formula: &str| {
+            let case = json!({
+                "sheets": [{"name": "S", "cells": {}}],
+                "at": "S!B2", "formula": formula
+            });
+            evaluate(&case, None, None).unwrap()
+        };
+        let held = answer("=N(B2:B5)");
+        assert_eq!(held["value"], "fault:CircularRule");
+        assert!(refused_answer(&held));
+        let spill = answer("=B2:B5");
+        assert_eq!(spill["value"], "0x0000000000000000");
+        assert_eq!(spill["spill"].as_array().unwrap().len(), 4);
+        assert!(!refused_answer(&spill));
+    }
+
+    /// Native-only: uses the cell-context judge's HostSession.
+    #[test]
+    fn competing_spills_use_the_recorded_entry_order() {
+        // Excel 20625 (dc-mlhgn). Both spills reach I3. The second
+        // anchor shows #SPILL! even when its address sorts first.
+        let mut case = json!({
+            "sheets": [{"name": "S", "cells": {
+                "A1": "0x4040800000000000", "B1": "0x4026000000000000",
+                "F3": "=INDEX(A1:D1,1,0)", "I1": "=B1:B3"
+            }}],
+            "at": "S!L2", "formula": "=F3"
+        });
+        let value = |case: &Value| evaluate(case, None, None).unwrap()["value"].clone();
+        assert_eq!(value(&case), "0x4040800000000000");
+        case["sheets"][0]["cell_order"] = json!(["A1", "B1", "I1", "F3"]);
+        assert_eq!(value(&case), "error:Spill");
+        case["formula"] = json!("=I1");
+        assert_eq!(value(&case), "0x4026000000000000");
+        case["sheets"][0]["cell_order"] = json!(["A1", "B1", "F3", "I1"]);
+        assert_eq!(value(&case), "error:Spill");
+        for bad in [json!(["A1", "B1", "F3"]), json!(["A1", "B1", "F3", "F3"])] {
+            case["sheets"][0]["cell_order"] = bad;
+            assert!(evaluate(&case, None, None).is_err());
+        }
     }
 
     #[test]

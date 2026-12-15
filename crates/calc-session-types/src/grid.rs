@@ -63,3 +63,30 @@ impl Area {
         GridArea::new(self.0.cell()?, self.1.cell()?).ok()
     }
 }
+
+/// Enclose each merge touched by a selection, including those reached by an expansion.
+/// A new pass is needed when the rectangle grows into an earlier merge in the list.
+pub fn expand_for_merges(mut target: GridArea, merges: impl Iterator<Item = GridArea> + Clone) -> GridArea {
+    loop {
+        let expanded = merges.clone().fold(target, |current, merged| {
+            if current.intersection(merged).is_none() {
+                return current;
+            }
+            let first = CellKey::new(
+                current.sheet(),
+                current.first().row().min(merged.first().row()),
+                current.first().column().min(merged.first().column()),
+            ).expect("valid upper-left corner");
+            let last = CellKey::new(
+                current.sheet(),
+                current.last().row().max(merged.last().row()),
+                current.last().column().max(merged.last().column()),
+            ).expect("valid lower-right corner");
+            GridArea::new(first, last).expect("one worksheet")
+        });
+        if expanded == target {
+            return target;
+        }
+        target = expanded;
+    }
+}

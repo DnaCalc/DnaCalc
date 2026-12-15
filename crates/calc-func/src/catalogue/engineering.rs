@@ -80,10 +80,10 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
         CoreRef::Number(n) => Ok(ParsedComplex::new(n, 0.0, None)),
         CoreRef::Text(t) => match String::from_utf16(t.utf16_code_units()) {
             Ok(text) => {
-                // Coefficients the decimal grammar refuses are read as VALUE reads them (dc-j9k.693).
+                // Coefficients outside the decimal grammar use numeric argument coercion (dc-3k5n).
                 let mut refusal = None;
                 let parsed = parse_complex_text_with(&text, &mut |coefficient| {
-                    match site.read_text(index, &text_value(coefficient)) {
+                    match site.coerced_text(index, &text_value(coefficient)) {
                         // Without a locale profile text that could be a date, time or percentage is not
                         // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
                         Ok(None)

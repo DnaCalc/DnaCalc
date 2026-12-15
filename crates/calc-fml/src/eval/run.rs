@@ -218,6 +218,8 @@ pub enum EvalStep {
 
 #[derive(Debug, Default)]
 struct BlockCursor {
+    // Only the root block of a placed dynamic formula publishes a spill.
+    placed_result: bool,
     at: usize,
     base: Option<usize>,
     // Keep every retained call on the heap: nested LAMBDA/IF frames also create
@@ -504,6 +506,10 @@ pub fn evaluate(
     }
 }
 
+fn spill_past_edge(at: CellKey, area: GridArea) -> bool {
+    CellKey::new(at.sheet(), at.row() + area.row_count() - 1, at.column() + area.column_count() - 1).is_err()
+}
+
 /// Whether a dynamic-array formula at `at` whose result is `reference`, a range of one area that
 /// holds `at` itself, cannot spill: a cell of its spill area other than `at` is not blank. Excel
 /// checks the spill area before it reads the range (Excel 16.0.20527 serial recaptures,
@@ -521,6 +527,7 @@ fn spill_blocked_over_itself(
         return Ok(false);
     }
     let (rows, cols) = (area.row_count(), area.column_count());
+    let host = ReaderHost { shared: reader };
     for r in 0..rows {
         for c in 0..cols {
             let (Some(row), Some(column)) = (at.row().checked_add(r), at.column().checked_add(c))
@@ -533,6 +540,11 @@ fn spill_blocked_over_itself(
             let Ok(cell) = CellKey::new(at.sheet(), row, column) else {
                 return Ok(true);
             };
+            // A blocker can itself read the anchor. Asking for its
+            // value first would make placement circular (dc-mlhgn).
+            if host.formula_blocks_spill(cell) {
+                return Ok(true);
+            }
             let value = reader.value_of(&ReferenceLike::cell(cell))?;
             if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
                 return Ok(true);
@@ -550,6 +562,7 @@ fn evaluate_slice(
 ) -> EvalStep {
     let reference_result = services.reference_result;
     let placed = services.placed;
+    let reference_spill_blocked = services.reference_spill_blocked;
     let EvalFrame { instance, scratch } = frame;
     if cursor.base.is_none()
         && let Some(effects) = services.user_function_effects.as_deref_mut()
@@ -653,6 +666,7 @@ fn evaluate_slice(
     };
     let at = instance.anchor.cell();
     let mut remaining = quantum;
+    cursor.placed_result = placed && !reference_result && instance.plan.form == FormulaForm::Dynamic;
     let value = match run.block_slice(0, cursor, &mut remaining) {
         Ok(Some(value)) => Ok(value),
         Err(fault) => Err(fault),
@@ -678,6 +692,14 @@ fn evaluate_slice(
             // A reference stays a reference throughout expression evaluation. Only the final
             // cell result displays its blank positions as zero (dc-b1l.8, W111 cases 129/177).
             (FormulaForm::Dynamic, CoreRef::Reference(reference)) => {
+                // A source cell can depend on the result even when
+                // the source and destination are disjoint (dc-mlhgn).
+                if placed && let [area] = reference.areas()
+                    && area.cell_count() > 1
+                    && reference_spill_blocked.is_some_and(|blocked| blocked(*area))
+                {
+                    return Ok(CalcValue::error(WorksheetErrorCode::Spill));
+                }
                 if placed && spill_blocked_over_itself(&reader, reference, at)? {
                     return Ok(CalcValue::error(WorksheetErrorCode::Spill));
                 }
@@ -1189,6 +1211,39 @@ impl Run<'_, '_> {
                 *remaining -= 1;
             }
             at += 1;
+            // Excel 20625 (dc-mlhgn). Formula information has the
+            // dimensions of the first reference area. Only a final
+            // placed result can run past the edge. ROWS and COLUMNS
+            // need just the extent, even if a single cell would give
+            // FORMULATEXT #N/A. A failed reference has no such shape.
+            if let Instruction::Call { target, argc: 1, retain: false, synthetic, .. } = instruction
+                && matches!(
+                    target.0.id(),
+                    calc_catalogue::information::ISFORMULA | calc_catalogue::ported::host_facts::FORMULATEXT
+                )
+                && let Some(reference) = self.stack.last().and_then(CalcValue::as_reference)
+                && let Some(&area) = reference.areas().first()
+                && reference.areas().iter().all(|other| other.sheet() == area.sheet())
+            {
+                if cursor.placed_result && at == block.len() && spill_past_edge(instance.anchor.cell(), area) {
+                    self.show_call(*target, *synthetic);
+                    *self.stack.last_mut().unwrap() = CalcValue::error(WorksheetErrorCode::Spill);
+                    self.show_nodes(index, at - 1);
+                    continue;
+                }
+                if let Some(Instruction::Call { target: outer, argc: 1, retain: false, .. }) = block.get(at)
+                    && matches!(outer.0.id(), calc_catalogue::lookup::ROWS | calc_catalogue::lookup::COLUMNS)
+                    // A plain stored formula also has this extent when
+                    // there is only one cell to intersect.
+                    && (instance.plan.form == FormulaForm::Dynamic || area.first() == area.last())
+                {
+                    // Pass the shape to the regular extent kernel. There
+                    // is no intermediate array to display to the observer.
+                    self.show_call(*target, *synthetic);
+                    *self.stack.last_mut().unwrap() = CalcValue::reference(ReferenceLike::area(area));
+                    continue;
+                }
+            }
             let resume = ResumePoint {
                 depth: self.stack.len(),
                 user_calls: self
@@ -1354,6 +1409,27 @@ impl Run<'_, '_> {
                             _ => value,
                         };
                         self.stack.push(value);
+                        Ok(())
+                    }
+                    Instruction::FormulaTextSource => {
+                        // Excel 20625 (dc-mlhgn): even #N/A for a missing
+                        // formula is an element. A failed reference instead
+                        // supplies its error to INDEX before selection.
+                        let value = self.stack.pop().expect("FORMULATEXT result");
+                        let operand = self.stack.pop().expect("FORMULATEXT operand");
+                        let source = if let Some(reference) = operand.as_reference()
+                            && reference.areas()[0].cell_count() == 1
+                            && value.as_array().is_none()
+                        {
+                            CalcValue::array(
+                                CalcArray::from_rows(vec![vec![value]])
+                                    .expect("one cell")
+                                    .boxed(),
+                            )
+                        } else {
+                            value
+                        };
+                        self.stack.push(source);
                         Ok(())
                     }
                     Instruction::Spill => self.spill(),
@@ -1832,6 +1908,20 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
+        // A reference expression can yield a computed value instead
+        // (dc-mlhgn). ISFORMULA and FORMULATEXT propagate its error or
+        // give #VALUE!, both for a scalar and for each lifted element.
+        if target.0.traits().lift_computed_array
+            && target.0.parameter_class(0) == Some(ParameterClass::Reference)
+            && let [value] = arguments
+            && value.as_reference().is_none()
+        {
+            self.show_call(target, synthetic);
+            return Ok(match value.core_ref() {
+                CoreRef::Error(_) => value.clone(),
+                _ => CalcValue::error(WorksheetErrorCode::Value),
+            });
+        }
         let mut scratch = self.calls.pop().unwrap_or_default();
         let result = self.eager_chunk(
             target,
@@ -2045,6 +2135,19 @@ impl Run<'_, '_> {
         let mut previous_match: Option<(CalcValue, CalcValue)> = None;
         let mut cells = Vec::with_capacity(shape.rows * shape.cols);
         let mut element: Vec<CalcValue> = arguments.to_vec();
+        // A lifted XLOOKUP reads a match but passes if_not_found through
+        // unchanged. Keep a reference fallback as an array element so
+        // lifted_element can return it even when it names the same cells
+        // as a match (Excel 20625, dc-mlhgn).
+        let xlookup = target.0.id() == calc_catalogue::lookup::XLOOKUP;
+        if xlookup
+            && let Some(fallback) = element.get_mut(3)
+            && fallback.as_reference().is_some()
+        {
+            *fallback = CalcValue::array(
+                CalcArray::from_rows(vec![vec![fallback.clone()]]).expect("one fallback"),
+            );
+        }
         let sortby = target.0.id() == calc_catalogue::ported::arrays::SORTBY;
         for row in 0..shape.rows {
             for col in 0..shape.cols {
@@ -2147,15 +2250,13 @@ impl Run<'_, '_> {
                         [area] if area.cell_count() == 1 => self.reader.value_of(reference)?,
                         _ => CalcValue::error(WorksheetErrorCode::Value),
                     },
-                    // dc-ebb.11: XLOOKUP over an array of lookup values gives the array of the
-                    // cells' values, which a consumer such as HSTACK takes as values (Excel
-                    // 16.0.20527 `=LET(keys,A1:A5,labels,UNIQUE(keys),HSTACK(labels,
-                    // XLOOKUP(labels,keys,B1:B5,,,-1)))` spills 5|11|7 beside the labels).
+                    // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
+                    // or XLOOKUP key contributes the first cell's value even
+                    // when the selected reference is a whole row or column.
                     CoreRef::Reference(reference)
-                        if target.0.id() == calc_catalogue::lookup::XLOOKUP
-                            && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
+                        if xlookup || target.0.id() == calc_catalogue::lookup::INDEX =>
                     {
-                        self.reader.value_of(reference)?
+                        self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
                     }
                     _ => value,
                 };
@@ -3879,6 +3980,77 @@ mod tests {
                 crate::ReadRequest::DEPENDENCY,
             ),
         )
+    }
+
+    /// Excel 20625 (dc-mlhgn). Placement at the bottom right is
+    /// impossible even when the answer is too large to read per cell.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn placed_formula_information_checks_the_first_area_before_reading_cells() {
+        let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+        let anchor = FormulaAnchor::new(CellKey::new(ids.issue().unwrap(), 1_048_576, 16_384).unwrap());
+        for formula in ["=ISFORMULA(A:E)", "=FORMULATEXT(1:300)", "=ISFORMULA((A5:B6,B1))"] {
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Dynamic,
+            )
+            .unwrap();
+            let instance = instantiate(&plan, anchor);
+            let mut reader = Everywhere(CalcValue::empty(), 0);
+            let mut context = FormulaEvaluationContext::new(
+                &NumericMode::Fast,
+                &mut reader,
+                None,
+                None,
+                crate::ReadRequest::DEPENDENCY,
+            )
+            .placed_in_cell();
+            let mut scratch = EvalScratch::new();
+            let result = evaluate(EvalFrame::new(&instance, &mut scratch), &mut context);
+            assert_eq!(result.unwrap(), CalcValue::error(WorksheetErrorCode::Spill), "{formula}");
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). The host can store these non-spilling
+    /// formulas in legacy form even when they were entered with Formula2.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn plain_formula_keeps_the_extent_of_a_nonformula_cell() {
+        for formula in [
+            "=ROWS(FORMULATEXT(B1))",
+            "=COLUMNS(FORMULATEXT(INDEX(B1:B3,1)))",
+            "=ROWS(FORMULATEXT(OFFSET(B1,0,0)))",
+        ] {
+            let result = evaluated(formula, CalcValue::number(10.0));
+            assert_eq!(result.unwrap(), CalcValue::number(1.0), "{formula}");
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). Even a missing formula has a one-cell
+    /// extent, but an invalid reference still gives the original error.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formula_information_dimensions_use_the_first_reference_area() {
+        for (formula, expected) in [
+            ("=ROWS(FORMULATEXT(B1))", 1.0),
+            ("=COLUMNS(FORMULATEXT((B1,A5:B6)))", 1.0),
+            ("=ROWS(ISFORMULA(A:E))", 1_048_576.0),
+            ("=COLUMNS(FORMULATEXT((A:E,B1)))", 5.0),
+        ] {
+            let result = evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), FormulaForm::Dynamic);
+            assert_eq!(result.unwrap(), CalcValue::number(expected), "{formula}");
+        }
+        let result = evaluated_in_form(
+            &NumericMode::Fast,
+            "=ROWS(FORMULATEXT(INDEX(B1:B5,99)))",
+            CalcValue::empty(),
+            FormulaForm::Dynamic,
+        );
+        assert_eq!(result.unwrap(), CalcValue::error(WorksheetErrorCode::Ref));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

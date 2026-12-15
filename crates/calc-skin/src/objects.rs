@@ -164,3 +164,75 @@ pub struct FormControlObject {
     pub increment: Option<i64>,
     pub has_macro: bool,
 }
+
+/// One object in worksheet pixels, before clipping to a pane or print region.
+#[derive(Clone, Copy)]
+pub struct ObjectRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl ObjectRect {
+    fn centered(self, width: f64, height: f64) -> Self {
+        Self {
+            x: self.x + (self.width - width) * 0.5,
+            y: self.y + (self.height - height) * 0.5,
+            width,
+            height,
+        }
+    }
+
+    pub fn unturned(self, degrees: f64) -> Self {
+        if (45.0..135.0).contains(&degrees.rem_euclid(180.0)) {
+            self.centered(self.height, self.width)
+        } else {
+            self
+        }
+    }
+
+    pub fn turned_extent(self, degrees: f64) -> Self {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        self.centered(
+            self.width * cos.abs() + self.height * sin.abs(),
+            self.width * sin.abs() + self.height * cos.abs(),
+        )
+    }
+}
+
+impl ObjectRect {
+    pub fn intersects(self, layout: &crate::metrics::GridMetrics, region: &crate::print::PrintRegion) -> bool {
+        let left = self.x - layout.col_start(region.area.0.3);
+        let top = self.y - layout.row_start(region.area.0.2);
+        self.width > 0. && self.height > 0. && left < region.width && top < region.height
+            && left + self.width > 0. && top + self.height > 0.
+    }
+}
+
+impl ObjectFrame {
+    pub fn rect(self, layout: &crate::metrics::GridMetrics, column_scale: f64) -> ObjectRect {
+        let corner = |corner: ObjectCorner| {
+            (
+                layout.col_start(corner.cell.3) * column_scale + corner.dx * layout.scale,
+                layout.row_start(corner.cell.2) + corner.dy * layout.scale,
+            )
+        };
+        let (x, y, width, height) = match self {
+            ObjectFrame::Cells { from, to } => {
+                let (x, y) = corner(from);
+                let (right, bottom) = corner(to);
+                (x, y, right - x, bottom - y)
+            }
+            ObjectFrame::Sized { from, width, height } => {
+                let (x, y) = corner(from);
+                (x, y, width * layout.scale, height * layout.scale)
+            }
+            ObjectFrame::Absolute { x, y, width, height } => {
+                let scale = layout.scale;
+                (x * scale, y * scale, width * scale, height * scale)
+            }
+        };
+        ObjectRect { x, y, width, height }
+    }
+}

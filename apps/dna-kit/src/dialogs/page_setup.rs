@@ -12,27 +12,155 @@ use calc_skin::{
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.page-setup";
+pub const PRINT_TITLES: &str = "classic.print-titles";
 
 pub const SET_AREA: &str = "classic.set-print-area";
+pub const ADD_AREA: &str = "classic.add-print-area";
 pub const CLEAR_AREA: &str = "classic.clear-print-area";
 
-pub(super) fn area_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
-    [(SET_AREA, "Set Print Area"), (CLEAR_AREA, "Clear Print Area")]
-        .into_iter()
-        .map(|(command, label)| {
-            ViewCommand::new(view, command, label, &[], move |_| {
-                let target = Target::selection(session)?;
-                let area = if command == SET_AREA {
-                    target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
-                } else {
-                    String::new()
-                };
+pub const INSERT_BREAK: &str = "classic.insert-page-break";
+pub const REMOVE_BREAK: &str = "classic.remove-page-break";
+pub const RESET_BREAKS: &str = "classic.reset-page-breaks";
+
+pub fn selected_print_area(target: &Target) -> String {
+    target.areas.iter().copied().map(super::absolute_area).collect::<Vec<_>>().join(",")
+}
+
+/// The deck and print preview submit the same worksheet edits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PrintAreaEdit {
+    Set,
+    Add,
+    Clear,
+}
+
+impl PrintAreaEdit {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Set => "Set Print Area",
+            Self::Add => "Add to Print Area",
+            Self::Clear => "Clear Print Area",
+        }
+    }
+
+    pub fn batch(self, target: &Target) -> calc_skin::Batch {
+        let sheet = target.sheet;
+        let change = match self {
+            Self::Add => ModelChange::AddPrintArea { sheet, areas: target.areas.clone() },
+            Self::Set | Self::Clear => {
+                let area = if self == Self::Set { selected_print_area(target) } else { String::new() };
                 let settings = PageSettings { print_area: Some(area), ..Default::default() };
-                session.submit(target.batch(label, ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) }));
-                Ok(())
-            }).when("mode:ready && writable")
-        })
-        .collect()
+                ModelChange::PageSetup { sheet, settings: Box::new(settings) }
+            }
+        };
+        target.batch(self.label(), change)
+    }
+}
+
+/// The deck applies these changes directly. Preview applies them to the
+/// two draft fields first, so a user can review both axes before saving.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PageBreakEdit {
+    Insert,
+    Remove,
+    Reset,
+}
+
+impl PageBreakEdit {
+    pub fn available(self, target: &Target) -> bool {
+        self == Self::Reset || matches!(target.areas.as_slice(), [area] if area.0.2 > 1 || area.0.3 > 1)
+    }
+
+    pub fn patch(self, target: &Target, rows: Option<Vec<u32>>, columns: Option<Vec<u32>>) -> PageSettings {
+        if !self.available(target) {
+            return PageSettings::default();
+        }
+        // Whole rows start in column A and whole columns in row 1.
+        let corner = target.areas.first().map(|area| area.0);
+        let update = |lines: Option<Vec<u32>>, line: u32| {
+            let mut lines = lines?;
+            match self {
+                Self::Reset if !lines.is_empty() => lines.clear(),
+                Self::Insert if line > 1 && !lines.contains(&line) => {
+                    lines.push(line);
+                    lines.sort_unstable();
+                }
+                Self::Remove if lines.contains(&line) => lines.retain(|&n| n != line),
+                _ => return None,
+            }
+            Some(lines)
+        };
+        PageSettings {
+            row_breaks: update(rows, corner.map_or(1, |key| key.2)),
+            column_breaks: update(columns, corner.map_or(1, |key| key.3)),
+            ..Default::default()
+        }
+    }
+}
+
+pub(super) fn page_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+    [
+        (PRINT_TITLES, "Print Titles"),
+        (SET_AREA, PrintAreaEdit::Set.label()),
+        (ADD_AREA, PrintAreaEdit::Add.label()),
+        (CLEAR_AREA, PrintAreaEdit::Clear.label()),
+        (INSERT_BREAK, "Insert Page Break"),
+        (REMOVE_BREAK, "Remove Page Break"),
+        (RESET_BREAKS, "Reset All Page Breaks"),
+    ]
+    .into_iter()
+    .map(|(command, label)| {
+        ViewCommand::new(view, command, label, &[], move |_| {
+            if command == PRINT_TITLES {
+                session.command(OPEN).map_err(|error| format!("{error:?}"))?;
+                crate::dialog::show(session, "sheet");
+                return Ok(());
+            }
+            let target = Target::selection(session)?;
+            let submit = move |target: &Target, settings: PageSettings| {
+                let change = ModelChange::PageSetup { sheet: target.sheet, settings: Box::new(settings) };
+                session.submit(target.batch(label, change));
+            };
+            let edit = match command {
+                SET_AREA => Some(PrintAreaEdit::Set),
+                ADD_AREA => Some(PrintAreaEdit::Add),
+                CLEAR_AREA => Some(PrintAreaEdit::Clear),
+                _ => None,
+            };
+            if let Some(edit) = edit {
+                session.submit(edit.batch(&target));
+                return Ok(());
+            }
+            if command != RESET_BREAKS && target.areas.len() != 1 {
+                return Err("Select one cell, row or column for the page break.".into());
+            }
+            let view = session.view();
+            session.ask_once(query::PageSetupOf { sheet: target.sheet }, move |result| {
+                if session.view() != view || session.mode() != crate::InputMode::Ready
+                    || Target::selection(session).as_ref() != Ok(&target)
+                {
+                    return;
+                }
+                let current = match result {
+                    Ok(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => answer.body,
+                    Ok(_) => return,
+                    Err(reason) => return session.refuse(reason),
+                };
+                let edit = match command {
+                    INSERT_BREAK => PageBreakEdit::Insert,
+                    REMOVE_BREAK => PageBreakEdit::Remove,
+                    RESET_BREAKS => PageBreakEdit::Reset,
+                    _ => return,
+                };
+                let patch = edit.patch(&target, current.row_breaks, current.column_breaks);
+                if patch.row_breaks.is_some() || patch.column_breaks.is_some() {
+                    submit(&target, patch);
+                }
+            });
+            Ok(())
+        }).when("mode:ready && writable")
+    })
+    .collect()
 }
 
 pub static FAMILY: Family = Family {
@@ -57,7 +185,18 @@ pub static FAMILY: Family = Family {
         }
     },
     changed: Family::unlinked,
-    press: Family::unlinked,
+    press: |state, id| {
+        let field = match id {
+            "margins.normal" => return fill_margins(state, PageMargins::NORMAL),
+            "sheet.use-area" => "sheet.area",
+            "sheet.use-rows" => "sheet.rows",
+            "sheet.use-columns" => "sheet.columns",
+            _ => return,
+        };
+        if !state.text(id).is_empty() {
+            state.set_text(field, state.text(id).to_owned());
+        }
+    },
     act: Family::no_act,
     custom: Family::no_custom,
     commit,
@@ -65,8 +204,24 @@ pub static FAMILY: Family = Family {
     modal: true,
 };
 
+/// The same Cell errors as choices appear on the Sheet tab and in print preview.
+pub const PRINT_ERRORS: [(&str, &str, PrintErrors); 4] = [
+    ("displayed", "displayed", PrintErrors::Displayed),
+    ("blank", "<blank>", PrintErrors::Blank),
+    ("dashes", "--", PrintErrors::Dashes),
+    ("na", "#N/A", PrintErrors::NotAvailable),
+];
+
+pub fn print_error_id(mode: PrintErrors) -> &'static str {
+    PRINT_ERRORS.iter().find(|entry| entry.2 == mode).expect("a choice for each error mode").0
+}
+
+pub fn print_error_mode(id: &str) -> Option<PrintErrors> {
+    PRINT_ERRORS.iter().find(|entry| entry.0 == id).map(|entry| entry.2)
+}
+
 /// The papers the Paper size box lists, by the workbook file's code.
-const PAPERS: &[(u16, &str)] = &[
+pub const PAPERS: &[(u16, &str)] = &[
     (1, "Letter"),
     (2, "Letter Small"),
     (3, "Tabloid"),
@@ -153,6 +308,7 @@ fn spec(_: &Target) -> Spec {
                     .iter()
                     .map(|(id, label)| Field::new(id, label, Kind::Edit { max_length: 12 }))
                     .chain([
+                        Field::new("margins.normal", "Use Normal margins", Kind::Button),
                         Field::new("margins.horizontally", "Hori&zontally", Kind::Check).in_group("Center on page"),
                         Field::new("margins.vertically", "&Vertically", Kind::Check).in_group("Center on page"),
                     ])
@@ -191,8 +347,11 @@ fn spec(_: &Target) -> Spec {
                 label: "Sheet",
                 fields: vec![
                     text("sheet.area", "Print &area:"),
+                    Field::new("sheet.use-area", "Use current selection", Kind::Button),
                     text("sheet.rows", "&Rows to repeat at top:").in_group("Print titles"),
+                    Field::new("sheet.use-rows", "Use selected rows", Kind::Button).in_group("Print titles"),
                     text("sheet.columns", "&Columns to repeat at left:").in_group("Print titles"),
+                    Field::new("sheet.use-columns", "Use selected columns", Kind::Button).in_group("Print titles"),
                     Field::new("breaks.rows", "Before row numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
                     Field::new("breaks.columns", "Before column numbers:", Kind::Edit { max_length: 10000 }).in_group("Manual page breaks"),
                     Field::new("sheet.gridlines", "&Gridlines", Kind::Check).in_group("Print"),
@@ -205,12 +364,9 @@ fn spec(_: &Target) -> Spec {
                         Choice::new("as-displayed", "As displayed on sheet"),
                     ]))
                     .in_group("Print"),
-                    Field::new("sheet.errors", "Cell &errors as:", Kind::DropDown(vec![
-                        Choice::new("displayed", "displayed"),
-                        Choice::new("blank", "<blank>"),
-                        Choice::new("dashes", "--"),
-                        Choice::new("na", "#N/A"),
-                    ]))
+                    Field::new("sheet.errors", "Cell &errors as:", Kind::DropDown(
+                        PRINT_ERRORS.into_iter().map(|(id, label, _)| Choice::new(id, label)).collect(),
+                    ))
                     .in_group("Print"),
                     Field::new("sheet.order", "", Kind::Options(vec![
                         Choice::new("down", "&Down, then over"),
@@ -249,10 +405,33 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     match session.read(watch) {
         Live::Ready(answer) if answer.stamp.workbook == target.workbook && answer.stamp.model == target.revision => {
             fill(state, &answer.body);
+            state.set_text("sheet.use-area", selected_print_area(target));
+            selected_titles(state, target);
             Live::Ready(())
         }
         Live::Refused(reason) => Live::Refused(reason),
         _ => Live::Loading,
+    }
+}
+
+// A title is one contiguous band. Use the selection that opened the
+// dialog and leave both saved fields alone until the user picks a band.
+/// Page Setup and preview can repeat a single continuous selection
+/// along either axis. Never turn gaps into extra titles.
+pub fn selected_title_band(target: &Target, rows: bool) -> Option<String> {
+    use calc_skin::address::column_letters;
+    let limit = if rows { 1_048_576 } else { 16_384 };
+    match super::axis_size::bands(target, rows).as_slice() {
+        [(1, last)] if *last == limit => None,
+        [(first, last)] if rows => Some(format!("${first}:${last}")),
+        [(first, last)] => Some(format!("${}:${}", column_letters(*first), column_letters(*last))),
+        _ => None,
+    }
+}
+
+fn selected_titles(state: &mut State, target: &Target) {
+    for (id, rows) in [("sheet.use-rows", true), ("sheet.use-columns", false)] {
+        state.set_text(id, selected_title_band(target, rows).unwrap_or_default());
     }
 }
 
@@ -307,9 +486,19 @@ pub fn code(sections: [&str; 3]) -> String {
         .collect()
 }
 
-fn inches(value: f64) -> String {
-    let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').to_owned()
+fn fill_margins(state: &mut State, margins: PageMargins) {
+    for (id, value) in [
+        ("margins.top", margins.top),
+        ("margins.bottom", margins.bottom),
+        ("margins.left", margins.left),
+        ("margins.right", margins.right),
+        ("margins.header", margins.header),
+        ("margins.footer", margins.footer),
+    ] {
+        // The host commits all six margins together. Preserve fractional
+        // inches in fields the user leaves alone when changing another.
+        state.set_text(id, value.to_string());
+    }
 }
 
 fn fill(state: &mut State, settings: &PageSettings) {
@@ -327,28 +516,26 @@ fn fill(state: &mut State, settings: &PageSettings) {
     state.set_text("page.percent", percent.to_string());
     state.set_text("page.wide", wide.map(|pages| pages.to_string()).unwrap_or_default());
     state.set_text("page.tall", tall.map(|pages| pages.to_string()).unwrap_or_default());
-    let paper = settings.paper_size.unwrap_or(1);
     let mut papers: Vec<Choice> = PAPERS.iter().map(|(code, name)| Choice::new(code.to_string(), *name)).collect();
-    if !PAPERS.iter().any(|(code, _)| *code == paper) {
-        papers.push(Choice::new(paper.to_string(), format!("Paper {paper}")));
-    }
+    let selected = match settings.paper_size {
+        Some(paper) => {
+            if !PAPERS.iter().any(|(code, _)| *code == paper) {
+                papers.push(Choice::new(paper.to_string(), format!("Paper {paper}")));
+            }
+            paper.to_string()
+        }
+        None => {
+            papers.push(Choice::new("custom", "Custom Size"));
+            "custom".into()
+        }
+    };
     state.set_choices("page.paper", papers);
-    state.set_choice("page.paper", paper.to_string());
+    state.set_choice("page.paper", selected);
     state.set_text("page.first", match settings.first_page_number {
         Some(FirstPageNumber::Number(number)) => number.to_string(),
         _ => "Auto".into(),
     });
-    let margins = settings.margins.unwrap_or(PageMargins::NORMAL);
-    for (id, value) in [
-        ("margins.top", margins.top),
-        ("margins.bottom", margins.bottom),
-        ("margins.left", margins.left),
-        ("margins.right", margins.right),
-        ("margins.header", margins.header),
-        ("margins.footer", margins.footer),
-    ] {
-        state.set_text(id, inches(value));
-    }
+    fill_margins(state, settings.margins.unwrap_or(PageMargins::NORMAL));
     state.set("margins.horizontally", Value::Flag(Some(settings.center_horizontally.unwrap_or(false))));
     state.set("margins.vertically", Value::Flag(Some(settings.center_vertically.unwrap_or(false))));
     for (fields, code) in [
@@ -366,12 +553,9 @@ fn fill(state: &mut State, settings: &PageSettings) {
     state.set_flag("hf.scale", settings.scale_with_document.unwrap_or(true));
     state.set_flag("hf.align", settings.align_with_margins.unwrap_or(true));
     state.set_text("sheet.area", settings.print_area.clone().unwrap_or_default());
-    // Print titles hold whole rows and whole columns: the rows are the ranges with digits.
-    let titles = settings.print_titles.clone().unwrap_or_default();
-    let (rows, columns): (Vec<&str>, Vec<&str>) =
-        titles.split(',').filter(|range| !range.is_empty()).partition(|range| range.chars().any(|c| c.is_ascii_digit()));
-    state.set_text("sheet.rows", rows.join(","));
-    state.set_text("sheet.columns", columns.join(","));
+    let [rows, columns] = title_bands(settings.print_titles.as_deref().unwrap_or_default());
+    state.set_text("sheet.rows", rows);
+    state.set_text("sheet.columns", columns);
     for (id, lines) in [("breaks.rows", &settings.row_breaks), ("breaks.columns", &settings.column_breaks)] {
         let numbers = lines.iter().flatten().map(u32::to_string).collect::<Vec<_>>();
         state.set_text(id, numbers.join(", "));
@@ -385,12 +569,7 @@ fn fill(state: &mut State, settings: &PageSettings) {
         Some(PrintComments::AsDisplayed) => "as-displayed",
         _ => "none",
     });
-    state.set_choice("sheet.errors", match settings.errors {
-        Some(PrintErrors::Blank) => "blank",
-        Some(PrintErrors::Dashes) => "dashes",
-        Some(PrintErrors::NotAvailable) => "na",
-        _ => "displayed",
-    });
+    state.set_choice("sheet.errors", print_error_id(settings.errors.unwrap_or(PrintErrors::Displayed)));
     state.set_choice("sheet.order", match settings.page_order {
         Some(PageOrder::OverThenDown) => "over",
         _ => "down",
@@ -400,10 +579,83 @@ fn fill(state: &mut State, settings: &PageSettings) {
 fn enabled(state: &State, id: FieldId) -> bool {
     let fit = state.choice("page.scaling") == Some("fit");
     match id {
+        "sheet.use-area" | "sheet.use-rows" | "sheet.use-columns" => !state.text(id).is_empty(),
         "page.percent" => !fit,
         "page.wide" | "page.tall" => fit,
         _ => true,
     }
+}
+
+/// Page Setup and preview show the two axes separately, regardless of
+/// their order in the worksheet name. Keep unread entries visible.
+pub fn title_bands(titles: &str) -> [String; 2] {
+    let (rows, columns): (Vec<_>, Vec<_>) = titles.split(',').filter(|text| !text.is_empty())
+        .partition(|range| range.chars().any(|c| c.is_ascii_digit()));
+    [rows.join(","), columns.join(",")]
+}
+
+pub fn join_title_bands(rows: &str, columns: &str) -> String {
+    [rows.trim(), columns.trim()].into_iter().filter(|band| !band.is_empty()).collect::<Vec<_>>().join(",")
+}
+
+/// Page numbers in the worksheet file are unsigned. Check before submitting
+/// the edit so a rejected number stays in the dialog or preview.
+pub fn first_page_number(text: &str) -> Result<FirstPageNumber, String> {
+    let text = text.trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("auto") {
+        Ok(FirstPageNumber::Auto)
+    } else {
+        text.parse::<i32>().ok().filter(|n| *n >= 0)
+            .map(FirstPageNumber::Number)
+            .ok_or_else(|| "Enter Auto or a nonnegative whole number for the first page.".into())
+    }
+}
+
+/// Validate the Adjust to box in Page Setup and print preview.
+pub fn print_percentage(text: &str) -> Result<u16, String> {
+    text.trim().parse::<u16>().ok().filter(|n| (10..=400).contains(n))
+        .ok_or_else(|| "Adjust to a whole number from 10 to 400.".into())
+}
+
+/// A blank width or height leaves that axis unconstrained.
+pub fn fit_pages(text: &str) -> Result<Option<u16>, String> {
+    match text.trim() {
+        "" => Ok(None),
+        text => text.parse::<u16>().ok().filter(|pages| (1..=32_767).contains(pages))
+            .map(Some)
+            .ok_or_else(|| "Fit to a whole number of pages from 1 to 32767, or leave the box empty.".into()),
+    }
+}
+
+/// Page Setup and preview both list the one-based row or column after each break.
+pub fn manual_break_lines(text: &str, rows: bool) -> Result<Vec<u32>, String> {
+    let limit = if rows { 1_048_576 } else { 16_384 };
+    let mut lines = Vec::new();
+    for entry in text.split([',', ';', ' ']).filter(|s| !s.is_empty()) {
+        let Some(line) = entry.parse::<u32>().ok().filter(|n| (2..=limit).contains(n)) else {
+            return Err(format!("Enter page break numbers from 2 to {limit}, separated by commas."));
+        };
+        lines.push(line);
+    }
+    lines.sort_unstable();
+    lines.dedup();
+    if lines.len() > 1026 {
+        return Err("Use at most 1026 manual page breaks per axis.".into());
+    }
+    Ok(lines)
+}
+
+/// Parse inches in the order used by the print plan.
+pub fn print_margins([left, right, top, bottom, header, footer]: [&str; 6]) -> Result<PageMargins, String> {
+    let parse = |text: &str| {
+        text.trim().parse::<f64>().ok()
+            .filter(|inches| inches.is_finite() && (0.0..=100.0).contains(inches))
+            .ok_or("Enter each margin as a number of inches from 0 to 100.")
+    };
+    Ok(PageMargins {
+        left: parse(left)?, right: parse(right)?, top: parse(top)?,
+        bottom: parse(bottom)?, header: parse(header)?, footer: parse(footer)?,
+    })
 }
 
 /// The change the dialog's fields make: every setting that no longer holds what it opened with.
@@ -419,52 +671,26 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
     }
     if ["page.scaling", "page.percent", "page.wide", "page.tall"].iter().any(|id| state.changed(id)) {
         change.scaling = Some(if state.choice("page.scaling") == Some("fit") {
-            let pages = |id: &str| -> Result<Option<u16>, String> {
-                match state.text(id).trim() {
-                    "" => Ok(None),
-                    text => text
-                        .parse::<u16>()
-                        .ok()
-                        .filter(|pages| (1..=32_767).contains(pages))
-                        .map(Some)
-                        .ok_or_else(|| "Fit to a whole number of pages from 1 to 32767, or leave the box empty.".into()),
-                }
-            };
-            PageScaling::FitTo { wide: pages("page.wide")?, tall: pages("page.tall")? }
+            PageScaling::FitTo {
+                wide: fit_pages(state.text("page.wide"))?,
+                tall: fit_pages(state.text("page.tall"))?,
+            }
         } else {
-            let percent = state.number("page.percent").and_then(|n| u16::try_from(n).ok()).filter(|n| (10..=400).contains(n));
-            PageScaling::AdjustTo(percent.ok_or("Adjust to a whole number from 10 to 400.")?)
+            PageScaling::AdjustTo(print_percentage(state.text("page.percent"))?)
         });
     }
     if state.changed("page.paper") {
         change.paper_size = state.choice("page.paper").and_then(|code| code.parse().ok());
     }
     if state.changed("page.first") {
-        let text = state.text("page.first").trim();
-        change.first_page_number = Some(if text.is_empty() || text.eq_ignore_ascii_case("auto") {
-            FirstPageNumber::Auto
-        } else {
-            FirstPageNumber::Number(text.parse().map_err(|_| "First page number is Auto or a whole number.")?)
-        });
+        change.first_page_number = Some(first_page_number(state.text("page.first"))?);
     }
     if MARGINS.iter().any(|(id, _)| state.changed(id)) {
-        let margin = |id: &str| {
-            state
-                .text(id)
-                .trim()
-                .parse::<f64>()
-                .ok()
-                .filter(|inches| inches.is_finite() && (0.0..=100.0).contains(inches))
-                .ok_or("Enter each margin as a number of inches from 0 to 100.")
-        };
-        change.margins = Some(PageMargins {
-            top: margin("margins.top")?,
-            bottom: margin("margins.bottom")?,
-            left: margin("margins.left")?,
-            right: margin("margins.right")?,
-            header: margin("margins.header")?,
-            footer: margin("margins.footer")?,
-        });
+        change.margins = Some(print_margins([
+            state.text("margins.left"), state.text("margins.right"),
+            state.text("margins.top"), state.text("margins.bottom"),
+            state.text("margins.header"), state.text("margins.footer"),
+        ])?);
     }
     change.center_horizontally = flag("margins.horizontally");
     change.center_vertically = flag("margins.vertically");
@@ -485,27 +711,14 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         change.print_area = Some(state.text("sheet.area").trim().to_owned());
     }
     if state.changed("sheet.rows") || state.changed("sheet.columns") {
-        let titles: Vec<&str> = [state.text("sheet.rows").trim(), state.text("sheet.columns").trim()]
-            .into_iter()
-            .filter(|range| !range.is_empty())
-            .collect();
-        change.print_titles = Some(titles.join(","));
+        change.print_titles = Some(join_title_bands(state.text("sheet.rows"), state.text("sheet.columns")));
     }
-    for (id, limit, slot) in [
-        ("breaks.rows", 1_048_576, &mut change.row_breaks),
-        ("breaks.columns", 16_384, &mut change.column_breaks),
+    for (id, rows, slot) in [
+        ("breaks.rows", true, &mut change.row_breaks),
+        ("breaks.columns", false, &mut change.column_breaks),
     ] {
         if state.changed(id) {
-            let mut lines = Vec::new();
-            for entry in state.text(id).split([',', ';', ' ']).filter(|s| !s.is_empty()) {
-                let Some(line) = entry.parse::<u32>().ok().filter(|n| (2..=limit).contains(n)) else {
-                    return Err(format!("Enter page break numbers from 2 to {limit}, separated by commas."));
-                };
-                lines.push(line);
-            }
-            lines.sort_unstable();
-            lines.dedup();
-            *slot = Some(lines);
+            *slot = Some(manual_break_lines(state.text(id), rows)?);
         }
     }
     change.gridlines = flag("sheet.gridlines");
@@ -520,12 +733,7 @@ pub fn settings(state: &State) -> Result<PageSettings, String> {
         });
     }
     if state.changed("sheet.errors") {
-        change.errors = Some(match state.choice("sheet.errors") {
-            Some("blank") => PrintErrors::Blank,
-            Some("dashes") => PrintErrors::Dashes,
-            Some("na") => PrintErrors::NotAvailable,
-            _ => PrintErrors::Displayed,
-        });
+        change.errors = Some(state.choice("sheet.errors").and_then(print_error_mode).unwrap_or(PrintErrors::Displayed));
     }
     if state.changed("sheet.order") {
         change.page_order = Some(if state.choice("sheet.order") == Some("over") {
@@ -606,6 +814,51 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn selected_titles_join_adjacent_bands_and_never_fill_a_gap_or_repeat_a_whole_axis() {
+        let mut target = target();
+        let mut state = opened(&PageSettings { print_titles: Some("$1:$1,$A:$B".into()), ..defaults() });
+        let at = |r, c| Key(0, 1, r, c);
+        target.areas = vec![Area(at(4, 27), at(5, 28)), Area(at(2, 30), at(3, 30))];
+        selected_titles(&mut state, &target);
+        assert_eq!(settings(&state), Ok(PageSettings::default()));
+        assert!((FAMILY.enabled)(&state, "sheet.use-rows"));
+        assert!(!(FAMILY.enabled)(&state, "sheet.use-columns"));
+        (FAMILY.press)(&mut state, "sheet.use-rows");
+        (FAMILY.press)(&mut state, "sheet.use-columns");
+        assert_eq!(settings(&state).unwrap().print_titles.as_deref(), Some("$2:$5,$A:$B"));
+        target.areas = vec![Area(at(1, 27), at(1_048_576, 28))];
+        selected_titles(&mut state, &target);
+        assert!(!(FAMILY.enabled)(&state, "sheet.use-rows"));
+        (FAMILY.press)(&mut state, "sheet.use-columns");
+        assert_eq!(settings(&state).unwrap().print_titles.as_deref(), Some("$2:$5,$AA:$AB"));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn break_shortcuts_change_only_the_selected_axes_and_keep_other_lines() {
+        let mut target = target();
+        let at = |r, c| Key(0, 1, r, c);
+        let edit = |change: PageBreakEdit, target: &Target| change.patch(target, Some(vec![7]), Some(vec![3, 8]));
+        target.areas = vec![Area(at(4, 3), at(8, 6))];
+        let added = edit(PageBreakEdit::Insert, &target);
+        assert_eq!(added.row_breaks, Some(vec![4, 7]));
+        assert_eq!(added.column_breaks, None);
+        let removed = edit(PageBreakEdit::Remove, &target);
+        assert_eq!(removed.row_breaks, None);
+        assert_eq!(removed.column_breaks, Some(vec![8]));
+        target.areas = vec![Area(at(1, 5), at(1_048_576, 5))];
+        let column = edit(PageBreakEdit::Insert, &target);
+        assert_eq!(column.row_breaks, None);
+        assert_eq!(column.column_breaks, Some(vec![3, 5, 8]));
+        target.areas.push(Area(at(4, 1), at(4, 16_384)));
+        assert!(!PageBreakEdit::Insert.available(&target));
+        assert_eq!(edit(PageBreakEdit::Remove, &target), PageSettings::default());
+        let reset = edit(PageBreakEdit::Reset, &target);
+        assert_eq!((reset.row_breaks, reset.column_breaks), (Some(vec![]), Some(vec![])));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn page_variants_preserve_literal_sections_and_break_fields_only_change_their_axis() {
         let mut state = opened(&PageSettings {
             first_header: Some(r#"&L&&Right&C&"A&L,Bold"Title"#.into()),
@@ -659,6 +912,28 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn normal_margins_replace_all_six_fields_without_changing_centering() {
+        let custom = PageSettings {
+            margins: Some(PageMargins { left: 0.625, right: 0.5, top: 1., bottom: 1., header: 0.25, footer: 0.25 }),
+            center_horizontally: Some(true),
+            ..defaults()
+        };
+        let mut state = opened(&custom);
+        state.set_text("margins.top", "invalid");
+        state.set_flag("margins.vertically", true);
+        (FAMILY.press)(&mut state, "margins.normal");
+        assert_eq!(settings(&state), Ok(PageSettings {
+            margins: Some(PageMargins::NORMAL), center_vertically: Some(true), ..Default::default()
+        }));
+        assert_eq!(state.flag("margins.horizontally"), Some(true));
+        let mut state = opened(&defaults());
+        state.set_text("margins.header", "0.3125");
+        (FAMILY.press)(&mut state, "margins.normal");
+        assert_eq!(commit(&state, &target()), Ok(Commit::Nothing));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_changed_settings_are_committed_as_one_edit() {
         let mut state = opened(&defaults());
         state.set_choice("page.orientation", "landscape");
@@ -701,7 +976,10 @@ mod tests {
             sheet: Sheet(0, 1),
             settings: Box::new(expected),
         })]);
-        for (id, entry) in [("page.wide", "0"), ("page.wide", "many"), ("page.first", "one"), ("margins.left", "-1"), ("margins.left", "")] {
+        for (id, entry) in [
+            ("page.wide", "0"), ("page.wide", "many"), ("page.first", "one"),
+            ("page.first", "-1"), ("margins.left", "-1"), ("margins.left", ""),
+        ] {
             let mut state = opened(&defaults());
             state.set_choice("page.scaling", "fit");
             state.set_text(id, entry);

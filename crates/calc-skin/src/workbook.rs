@@ -255,9 +255,14 @@ pub enum WorkbookQuery {
     Geometry {
         sheet: Sheet,
     },
+    /// Wrapped inputs in visible bands with no stored row height.
+    AutomaticRowContents { sheet: Sheet },
     AutoFitContents {
         area: Area,
         rows: bool,
+        /// Disjoint row or column intervals within the rectangle. Empty means the entire area.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bands: Vec<(u32, u32)>,
     },
     Formula {
         at: Key,
@@ -343,12 +348,34 @@ pub enum WorkbookQuery {
     PrintPreview {
         sheet: Sheet,
     },
+    PrintIgnoringArea {
+        sheet: Sheet,
+    },
+    PrintSelection {
+        sheet: Sheet,
+        areas: Vec<Area>,
+    },
 }
 
 /// A single revision of the paginated worksheet, including repeated title bands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
     pub plan: crate::print::PrintPlan,
+    /// The saved worksheet print area, independent of temporary print scope and page limits.
+    #[serde(default)]
+    pub print_area: String,
+    /// Saved whole-row and whole-column bands, even when no page repeats them.
+    #[serde(default)]
+    pub print_titles: String,
+    /// Text of legacy notes in the printed areas, in the plan's page order.
+    #[serde(default)]
+    pub notes: Vec<String>,
+    /// One image per visible chart, clipped to each printed region by the view.
+    #[serde(default)]
+    pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
+    /// Printable raster pictures intersecting the page bodies or repeated titles.
+    #[serde(default)]
+    pub pictures: Vec<crate::DrawingObject>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
@@ -379,6 +406,8 @@ pub struct WorkbookSummary {
     pub layout_edited: bool,
     pub date1904: bool,
     pub macros: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_macros: Option<crate::FileMacros>,
     #[serde(default)]
     pub pending_proposals: u64,
     pub capabilities: Capabilities,
@@ -562,6 +591,9 @@ pub struct CellAlignment {
     pub horizontal: crate::HorizontalAlignment,
     pub vertical: crate::VerticalAlignment,
     pub indent: u16,
+    /// Shrink single-line ink to fit the cell without changing its stored font.
+    #[serde(default)]
+    pub shrink: bool,
 }
 
 impl Default for CellAlignment {
@@ -570,6 +602,7 @@ impl Default for CellAlignment {
             horizontal: crate::HorizontalAlignment::General,
             vertical: crate::VerticalAlignment::Bottom,
             indent: 0,
+            shrink: false,
         }
     }
 }
@@ -999,6 +1032,8 @@ pub enum ModelChange {
     InsertRange { from: Area, to: Area, shift: InsertShift, copy: bool },
     /// Apply the explicitly chosen Copy Cells or Fill Series path to an adjoining area.
     ExtendFillWithChoice { from: Area, to: Area, choice: FillHandleChoice },
+    /// Add the selected rectangles to the current worksheet print area.
+    AddPrintArea { sheet: Sheet, areas: Vec<Area> },
 }
 
 fn alert_before_overwriting_default() -> bool {
@@ -1409,6 +1444,8 @@ pub enum Operation {
     Redo,
     Revert(EntryId),
     SetMacroSecurity(crate::MacroSecurity),
+    /// A person's approval is limited to this open workbook.
+    EnableFileMacros { workbook: WorkbookId },
     RunMacro { approval: u64 },
     RestoreCheckpoint { workbook: WorkbookId, entry: EntryId },
     /// Stage model changes from an agent without changing the workbook.
@@ -1524,4 +1561,25 @@ pub trait WorkbookPort {
     fn commit(&self, batch: Batch) -> Result<Stamp, Refusal>;
     fn run(&self, operation: Operation) -> Result<Stamp, Refusal>;
     fn next_frame(&self) -> Result<Option<Frame>, Refusal>;
+}
+
+/// The grid and print regions use the same worksheet coordinates at 100% zoom.
+pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMetrics {
+    use crate::metrics::{self, SheetBands};
+    // The outline gutters, as DNA Calc's geometry counts them: one per level of the deepest
+    // group, none while the outline symbols are hidden (dc-1mume).
+    let symbols = geometry.show_outline_symbols != Some(false);
+    let levels = |groups: &[crate::OutlineBand]| {
+        if symbols { groups.iter().map(|group| group.level).max().unwrap_or(0) } else { 0 }
+    };
+    metrics::sheet_metrics(Some(SheetBands {
+        rows: &geometry.rows,
+        columns: &geometry.columns,
+        default_row_height: Some(geometry.default_row_height),
+        default_column_width: Some(geometry.default_column_width),
+        default_digit_px: Some(geometry.default_digit_px),
+        row_outline_levels: levels(&geometry.row_groups),
+        column_outline_levels: levels(&geometry.column_groups),
+        ..Default::default()
+    }))
 }

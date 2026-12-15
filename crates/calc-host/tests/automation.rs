@@ -8441,6 +8441,41 @@ fn dc_xki2a__print_titles_can_change_on_a_protected_sheet() {
     );
 }
 
+/// UI27 q4-manual and wh1 (Excel 16.0.20625). A break added from the sheet
+/// edge is bounded only if the print area reaches that edge.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57_manual_break_extents_follow_the_print_area_and_survive_reopen() {
+    for (area, row, column, row_max, column_max) in [
+        ("A1:P120", "A21", "E1", 15, 119),
+        ("C5:H80", "A30", "F1", 16_383, 1_048_575),
+    ] {
+        let (host, model, sheet) = blank_report();
+        let setup = obj(invoke(&model, &sheet, "PageSetup", vec![]).unwrap());
+        invoke_kind(&model, &setup, "PrintArea", InvokeKind::Put, vec![AutoValue::text(area)]).unwrap();
+        for (collection, address) in [("HPageBreaks", row), ("VPageBreaks", column)] {
+            let breaks = obj(invoke(&model, &sheet, collection, vec![]).unwrap());
+            let before = AutoValue::Object(range(&model, address));
+            let added = obj(invoke_kind(&model, &breaks, "Add", InvokeKind::Method, vec![before]).unwrap());
+            let extent = invoke(&model, &added, "Extent", vec![]).unwrap();
+            assert!(matches!(extent, AutoValue::I4(n) if n == if row_max == 15 { 2 } else { 1 }));
+        }
+        let mut bytes = Vec::new();
+        host.session.borrow_mut().save(&SavePolicy::default(), &mut bytes).unwrap();
+        let reopened = HostSession::open(
+            Arc::new(MemorySource::new(bytes)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        ).unwrap();
+        let sheet = reopened.host().sheets()[0].id();
+        let setup = reopened.host().model().definitions().page_setup(sheet);
+        for (breaks, max) in [(&setup.row_breaks, row_max), (&setup.column_breaks, column_max)] {
+            assert_eq!(breaks.len(), 1);
+            assert_eq!((breaks[0].min, breaks[0].max, breaks[0].manual), (0, max, true));
+        }
+    }
+}
+
 /// dc-oxh8w.8: a macro sets up a sheet for printing through the members and reads it back, and the
 /// same state is what the file saves.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

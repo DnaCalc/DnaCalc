@@ -223,8 +223,11 @@ query!(
     Geometry { sheet: Sheet } => WorksheetGeometry, |q: &Geometry| WorkbookQuery::Geometry { sheet: q.sheet });
 
 query!(
-    AutoFitContentsFor { area: Area, rows: bool } => crate::AutoFitContents,
-    |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows });
+    AutomaticRowContents { sheet: Sheet } => crate::AutoFitContents,
+    |q: &AutomaticRowContents| WorkbookQuery::AutomaticRowContents { sheet: q.sheet });
+query!(
+    AutoFitContentsFor { area: Area, rows: bool, bands: Vec<(u32, u32)> } => crate::AutoFitContents,
+    |q: &AutoFitContentsFor| WorkbookQuery::AutoFitContents { area: q.area, rows: q.rows, bands: q.bands.clone() });
 query!(
     Formula { at: Key } => FormulaFacts, |q: &Formula| WorkbookQuery::Formula { at: q.at });
 query!(
@@ -283,6 +286,14 @@ query!(
 query!(
     /// The print plan with the grid's display values and settings at the same revision.
     PrintPreviewOf { sheet: Sheet } => crate::WorksheetPrint, |q: &PrintPreviewOf| WorkbookQuery::PrintPreview { sheet: q.sheet });
+query!(
+    /// Use the sheet's normal print extent without applying the saved Print_Area.
+    PrintIgnoringAreaOf { sheet: Sheet } => crate::WorksheetPrint,
+    |q: &PrintIgnoringAreaOf| WorkbookQuery::PrintIgnoringArea { sheet: q.sheet });
+query!(
+    /// A preview for these cell areas, leaving the worksheet's saved print area unchanged.
+    PrintSelectionOf { sheet: Sheet, areas: Vec<Area> } => crate::WorksheetPrint,
+    |q: &PrintSelectionOf| WorkbookQuery::PrintSelection { sheet: q.sheet, areas: q.areas.clone() });
 query!(
     /// The one history: what Ctrl+Z and Ctrl+Y will do next, newest first.
     History => HistoryList, |_: &History| WorkbookQuery::History);

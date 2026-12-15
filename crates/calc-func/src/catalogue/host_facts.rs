@@ -400,11 +400,10 @@ fn shown_length_admitted(text: &str) -> bool {
 
 fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let at = first_cell(site, a, 0, sv)?;
-    // A range of one area gives one answer per cell (Excel 16.0.20527, 2026-11-16, Touchstone sheet
-    // cases: `=FORMULATEXT(B2:D4)` spills #N/A for the constants and the formula of C3); a legacy
-    // formula then reads its first cell.
+    // Excel 20625 (dc-mlhgn): FORMULATEXT((A5:A6,B1:B2)) spills
+    // the formulas of A5 and A6. As in ISFORMULA, take the first area.
     if let CoreRef::Reference(reference) = a[0].core_ref()
-        && let [area] = reference.areas()
+        && let Some(area) = reference.areas().first()
         && area.cell_count() > 1
     {
         // A larger range (whole columns) is refused rather than read cell by cell.
@@ -531,8 +530,19 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 // Excel documents visible pivot cells, caption or base field names and #REF for absent data:
 // https://support.microsoft.com/en-us/excel/functions/getpivotdata-function
 fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if a.len() % 2 != 0 {
-        return Err(Exit::Error(WorksheetErrorCode::Ref));
+    // Excel 16.0.20625 (dc-mlhgn): direct errors in either leading argument
+    // and errors in field names propagate before either pivot lookup. Keep
+    // references intact here. Items are inspected only during the lookup.
+    for arg in &a[..2] {
+        if let CoreRef::Error(e) = arg.core_ref() {
+            return Err(Exit::Error(e));
+        }
+    }
+    let mut filters = Vec::new();
+    for index in (2..a.len()).step_by(2) {
+        let field = super::kit::text(site, a, index)?;
+        let item = a.get(index + 1).ok_or(Exit::Error(WorksheetErrorCode::Ref))?;
+        filters.push((field, item.clone()));
     }
     // A reference first is the legacy order (pivot table, name): #REF! when it touches no pivot
     // table, else #N/A (Excel 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and
@@ -547,19 +557,10 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
             WorksheetErrorCode::NA
         }));
     }
-    let name = String::from_utf16(text_arg(site, a, 0)?.utf16_code_units())
-        .map_err(|_| site.not_modelled(Some(0)))?;
-    let reference = match a[1].core_ref() {
-        CoreRef::Reference(r) => r,
-        CoreRef::Error(e) => return Err(Exit::Error(e)),
-        _ => return Err(Exit::Error(WorksheetErrorCode::Ref)),
+    let name = super::kit::text(site, a, 0)?;
+    let CoreRef::Reference(reference) = a[1].core_ref() else {
+        return Err(Exit::Error(WorksheetErrorCode::Ref));
     };
-    let mut filters = Vec::new();
-    for index in (2..a.len()).step_by(2) {
-        let field = String::from_utf16(text_arg(site, a, index)?.utf16_code_units())
-            .map_err(|_| site.not_modelled(Some(index)))?;
-        filters.push((field, a[index + 1].clone()));
-    }
     let lookup = sv
         .host()
         .ok_or_else(|| site.not_modelled(None))?
@@ -680,6 +681,21 @@ mod getpivotdata_tests {
         let error = |code| Ok(CalcValue::error(code));
         assert_eq!(call(false, vec![area(1, 1, 2, 2), sales.clone()]), error(WorksheetErrorCode::Ref));
         assert_eq!(call(false, vec![area(2, 2, 2, 2), area(1, 2, 1, 2)]), error(WorksheetErrorCode::Ref));
+        // Touchstone 16.0.20625, dc-mlhgn. A direct error in the pivot argument wins
+        // over a field error. An item error does not preempt the next field or lookup.
+        let cell = area(1, 1, 1, 1);
+        let div = CalcValue::error(WorksheetErrorCode::Div0);
+        let na = CalcValue::error(WorksheetErrorCode::NA);
+        assert_eq!(call(false, vec![cell.clone(), div.clone()]), error(WorksheetErrorCode::Div0));
+        assert_eq!(call(false, vec![div.clone(), na.clone(), sales.clone()]), error(WorksheetErrorCode::Div0));
+        assert_eq!(call(false, vec![cell.clone(), na.clone(), div.clone(), sales.clone()]), error(WorksheetErrorCode::NA));
+        assert_eq!(call(false, vec![sales.clone(), cell.clone(), na.clone()]), error(WorksheetErrorCode::NA));
+        assert_eq!(call(false, vec![cell.clone(), sales.clone(), div.clone(), na.clone()]), error(WorksheetErrorCode::Div0));
+        assert_eq!(
+            call(false, vec![sales.clone(), sales.clone(), sales.clone(), na.clone(), div.clone(), na.clone()]),
+            error(WorksheetErrorCode::Div0),
+        );
+        assert_eq!(call(false, vec![cell.clone(), cell, sales.clone(), na]), error(WorksheetErrorCode::Ref));
         assert_eq!(call(true, vec![area(3, 1, 3, 1), sales]), error(WorksheetErrorCode::NA));
     }
     /// Excel 16.0.20625 (wh1 and na3, 2026-12-06): FORMULATEXT shows 372 terms of 1E20 (8,184

@@ -267,14 +267,14 @@ fn search(session: Session, target: Target, options: FindOptions, id: FieldId, r
                 }),
                 move || {
                     if let Some(next) = next.filter(|next| *next != target.active) {
-                        session.select_cell(next);
+                        session.navigate_cell(next);
                     }
                 },
             );
             return;
         }
         if let Some(next) = next {
-            session.select_cell(next);
+            session.navigate_cell(next);
         }
     });
 }
@@ -293,7 +293,7 @@ fn custom(session: Session, id: FieldId) -> AnyView {
                     <tr>
                         <td>{cell.sheet}</td>
                         <td>
-                            <button type="button" data-dnacalc="find-result" on:click=move |_| session.select_cell(at)>
+                            <button type="button" data-dnacalc="find-result" on:click=move |_| session.navigate_cell(at)>
                                 {cell.cell}
                             </button>
                         </td>

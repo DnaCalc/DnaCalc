@@ -228,13 +228,20 @@ fn payment_kernels_keep_the_low_bit_of_the_smallest_normal_rates() {
     }
 }
 
-/// Excel 16.0.20625 (lx5, dc-j9k.222): at a rate next to 2^-52 the annuity logarithm divides by the
-/// unstored `2 + rate` (the sum is a tie in binary64), so PMT, PPMT and IPMT read back the
-/// logarithm with its `-rate^2/2` term. 600 of 600 PMT, PPMT and IPMT random rows at 0x3cb0...,
-/// where the stored `2 + rate` held 69, 69 and 441.
+/// Excel 16.0.20625, dc-j9k.222 and dc-e702z. The stored factor
+/// 1 - rate/2 in the logarithm has different spacing on either side
+/// of one. A period of 1/16 keeps the exponential correction linear.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn annuity_logarithm_at_the_two_to_minus_52_tie_matches_excel() {
+    for (rate, expected) in [
+        (0xbcaf_ffff_ffff_fffe, 0xc030_0000_0000_0000),
+        (0x3cb7_ff00_0000_0000, 0xc030_0000_0000_0001),
+        (0x3cb8_0100_0000_0001, 0xc030_0000_0000_0001),
+    ] {
+        let args = vec![n(f64::from_bits(rate)), n(0.0625), n(1.0), n(0.0), n(0.0)];
+        exact(call("PMT", args), f64::from_bits(expected));
+    }
     let rate = 0x3cb0000000000000_u64;
     let pmt: [(u64, u64, u64, u64, u64); 6] = [
         (0x4026800000000000, 0x4024000000000000, 0x4024000000000000, 0xbff0000000000000, 0xbffc71c71c71c71c),
@@ -872,13 +879,13 @@ fn nper_rate_that_leaves_one_unchanged_is_div0_before_the_ratio_check() {
     error(call("NPER", vec![n(0.1), n(-100.0), n(1000.0), n(0.0)]), Num);
 }
 
-/// Excel 16.0.20527.20150 (Touchstone, AMD Ryzen 7 4800H, lane wj1, dc-rdyv3): FV, PV and NPER read a
-/// subnormal rate as zero and take the zero-rate formulas. The rates were computed in the formula
+/// Excel 16.0.20527.20150 (Touchstone, AMD Ryzen 7 4800H, lane wj1, dc-rdyv3): FV, PV and NPER read
+/// these positive rates below 2^-1026 as zero. The rates were computed in the formula
 /// (`POWER(2,-1022)*(1+m*2^-52)-POWER(2,-1022)`), since a cell write stores a subnormal as 0. A
 /// normal rate whose `1 + rate` rounds to 1 still takes the general route (NPER's #DIV/0!, above).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn fv_pv_nper_read_a_subnormal_rate_as_zero() {
+fn fv_pv_nper_read_positive_rates_below_the_high_word_boundary_as_zero() {
     let b = f64::from_bits;
     let (r1, r2) = (b(0x0000_1268_8b70_e62b), b(0x0000_008d_6057_ddf2)); // 1e-310, 3e-312
     for name in ["FV", "PV"] {
@@ -887,6 +894,27 @@ fn fv_pv_nper_read_a_subnormal_rate_as_zero() {
     }
     exact(call("NPER", vec![n(r1), n(-100.0), n(1000.0)]), 10.0);
     exact(call("NPER", vec![n(r2), n(-1.0), n(1e6)]), 1e6);
+}
+
+/// dc-4zpv9, Touchstone Excel 16.0.20625.20206. A computed rate or secant guess
+/// can be nonzero to the logical test and still be zero at division.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_distinguish_the_zero_test_from_the_divisor() {
+    let fv = |r| call("FV", vec![n(r), n(2.0), n(-1.0), n(1.0), n(0.0)]);
+    let rate = |g| call("RATE", vec![n(10.0), n(-100.0), n(1000.0), n(0.0), n(0.0), n(g)]);
+    let edge = f64::MIN_POSITIVE / 16.0;
+    let tiny = f64::from_bits(1);
+    for x in [tiny, edge - tiny] {
+        exact(fv(x), 1.0);
+        exact(rate(x), 0.0);
+    }
+    for x in [-tiny, -edge, edge, f64::MIN_POSITIVE - tiny] {
+        error(fv(x), Div0);
+        error(rate(x), Div0);
+    }
+    exact(fv(f64::MIN_POSITIVE), -1.0);
+    exact(rate(f64::MIN_POSITIVE), f64::from_bits(0xbe15_a616_4493_ac83));
 }
 
 /// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.681): AMORDEGRC with the purchase on the first period's end
@@ -1876,6 +1904,23 @@ fn negative_pmt_due_uses_the_stored_reciprocal_coefficient() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-d7zbn. The second rate in the
+/// secant search is -1.0005, so the growth base crosses zero. The two
+/// reciprocal ties change the odd-root decision in opposite directions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_store_the_odd_root_degree() {
+    let fv = |t| call("FV", vec![n(-3.25), n(t), n(-0.75), n(1.0), n(0.0)]);
+    let rate = |t| call("RATE", vec![n(t), n(0.0), n(1e-8), n(-9.99999e-9), n(0.0), n(-0.9995)]);
+    let admit = f64::from_bits(0xbe06_4fc8_d536_c8c7);
+    let reject = f64::from_bits(0x3e10_b2a4_855e_9c81);
+    exact(fv(admit), f64::from_bits(0x3ff7_6276_2735_eca8));
+    exact(rate(admit), f64::from_bits(0xbfef_fbe7_6d15_619c));
+    error(fv(reject), Num);
+    error(rate(reject), Num);
+    error(rate(-1.0 / 2_147_483_647.0), Num);
+}
+
 /// R31 Excel20527 isolated present-value product tie; independently pinned public growth.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -2334,6 +2379,50 @@ fn depreciation() {
         396.31,
         1e-5,
     );
+}
+
+/// Excel 16.0.20625.20206, dc-y4ahp. These differences lie just past a
+/// binary64 midpoint. The x87 rounds to the midpoint, then the store rounds
+/// to even. Both long intervals switch to straight-line depreciation at once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_stores_the_available_amount_and_interval_before_scaling() {
+    let salvage = f64::from_bits(0x3c90_0080_0000_0000);
+    let life = f64::from_bits(0x7e70_0000_0000_0000);
+    exact(
+        call("VDB", vec![n(1.0), n(salvage), n(life), n(0.0), n(1e300), n(0.25)]),
+        f64::from_bits(0x3fb7_e43c_8800_759c),
+    );
+    let start = f64::from_bits(0x7b10_0040_0000_0000);
+    exact(call("VDB", vec![n(life), n(0.0), n(life), n(start), n(life), n(0.25)]), life);
+    exact(call("VDB", vec![n(4.0), n(salvage), n(2.0), n(1.0), n(2.0), n(1.5)]), 1.0);
+    exact(call("VDB", vec![n(salvage), n(1.0), n(4.0), n(0.0), n(1.0), n(6.0)]), -1.0);
+}
+
+/// The same rounding applies to the fractional life and the absolute cursor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_stores_the_period_cursor_and_remaining_life() {
+    let start = f64::from_bits(0x3ca0_0080_0000_0000);
+    exact(
+        call("VDB", vec![n(1.0), n(0.0), n(1.5), n(start), n(0.5), n(1.0)]),
+        f64::from_bits(0x3fd5_5555_5555_5554),
+    );
+    exact(
+        call("VDB", vec![n(1.0), n(0.0), n(10.0), n(start), n(1.125), n(2.0)]),
+        f64::from_bits(0x3fcc_28f5_c28f_5c2a),
+    );
+}
+
+/// No-switch VDB shares DDB's salvage clipping and stores the unused tail
+/// before subtracting it from one (Excel 16.0.20625.20206).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn vdb_no_switch_stores_the_clip_and_unused_tail() {
+    let tiny = f64::from_bits(0x3c90_0080_0000_0000);
+    exact(call("DDB", vec![n(1.0), n(tiny), n(4.0), n(1.0), n(6.0)]), 1.0);
+    exact(call("VDB", vec![n(1.0), n(tiny), n(4.0), n(0.0), n(1.0), n(6.0), b(true)]), 1.0);
+    exact(call("VDB", vec![n(1.0), n(0.0), n(4.0), n(0.0), n(tiny), n(2.0), b(true)]), 0.0);
 }
 
 /// Excel 20625 stores each requested-period VDB book update with the same x87
@@ -3582,10 +3671,11 @@ fn duration_discounts_coupons_before_weighting_and_stores_its_sums() {
     }
 }
 
-/// Excel 20527: type is a zero test, including fractional and tiny signed values.
+/// Excel 20527 and 20625 (dc-4zpv9). The tests agree for normal timing values.
+/// Only the payment functions treat every nonzero subnormal as beginning of period.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn time_value_type_uses_every_nonzero_number() {
+fn time_value_type_distinguishes_logical_and_exact_zero() {
     for (function, args, end_bits, beginning_bits) in [
         ("FV", &[0.05, 24.0, -100.0, 1000.0][..], 0x4093_2466_57a5_1720, 0x4096_9e70_939b_ffd8),
         ("PV", &[0.05, 24.0, -100.0, 1000.0][..], 0x4090_b72f_612e_3b75, 0x4091_cb28_6cf4_0a3e),
@@ -3597,12 +3687,19 @@ fn time_value_type_uses_every_nonzero_number() {
     ] {
         let base: Vec<_> = args.iter().copied().map(n).collect();
         exact(call(function, base.clone()), f64::from_bits(end_bits));
-        for timing in [0.0, -0.0, 1e-100, -1e-100, 0.5, -0.5, 0.999, -0.999, 1.0, 2.0, -1.0] {
+        let edge = f64::MIN_POSITIVE / 16.0;
+        let tiny = f64::from_bits(1);
+        let logical = matches!(function, "FV" | "PV" | "RATE" | "NPER");
+        for timing in [
+            0.0, -0.0, 1e-100, -1e-100, 0.5, -0.5, 0.999, -0.999, 1.0, 2.0, -1.0,
+            tiny, -tiny, edge - tiny, edge, edge + tiny, -edge, f64::MIN_POSITIVE - tiny,
+        ] {
             let mut values = base.clone();
             values.push(n(timing));
+            let end = timing == 0.0 || (logical && timing > 0.0 && timing < edge);
             exact(
                 call(function, values),
-                f64::from_bits(if timing == 0.0 { end_bits } else { beginning_bits }),
+                f64::from_bits(if end { end_bits } else { beginning_bits }),
             );
         }
     }
@@ -3739,6 +3836,78 @@ fn rate_stores_underflow_before_the_secant_division() {
         call("RATE", vec![n(1.0), n(-1e-304), n(1e-304), n(0.0), n(1.0), n(0.0)]),
         Num,
     );
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. At -1 period
+/// the first two FV values have opposite signs and equal magnitudes.
+/// With a finite difference the next rate is -1 and its reciprocal
+/// power fails. At magnitude 2^1023 the stored difference overflows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_stores_the_difference_of_finite_balances_across_minus_one() {
+    let guess = -0.9995;
+    let pv = f64::from_bits(0x7f30_624d_d2f1_a800);
+    let limit = f64::from_bits(0x7fe0_0000_0000_0000);
+    for (principal, magnitude, expected) in [(pv.next_down(), limit.next_down().next_down(), Div0), (pv, limit, Num)] {
+        let fv = |r| call("FV", vec![n(r), n(-1.0), n(0.0), n(principal), n(0.0)]);
+        exact(fv(guess), -magnitude);
+        exact(fv(-1.0005), magnitude);
+        error(call("RATE", vec![n(-1.0), n(0.0), n(principal), n(0.0), n(0.0), n(guess)]), expected);
+    }
+}
+
+/// Excel 16.0.20625.20206, dc-geao9. The half-period growth is 1/64.
+/// One word above the cancelling FV leaves a positive subnormal balance.
+/// RATE then steps down by 0.001, crossing -1 and losing the real square root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_uses_the_sign_of_the_initial_subnormal_balance() {
+    let guess = -1.0 + 1.0 / 4096.0;
+    let pv = f64::MIN_POSITIVE * 16_777_216.0;
+    let target = -pv / 64.0;
+    exact(call("FV", vec![n(guess), n(0.5), n(0.0), n(pv), n(0.0)]), target);
+    let rate = |fv| call("RATE", vec![n(0.5), n(0.0), n(pv), n(fv), n(0.0), n(guess)]);
+    exact(rate(target.next_down()), guess);
+    exact(rate(target), guess);
+    error(rate(target.next_up()), Num);
+}
+
+/// Excel 16.0.20625.20206, dc-gn5ds. The first move from -0.001 reaches zero,
+/// where the payment cancels the principal. The next numerator is normal
+/// but the stored quotient has the magnitude of the largest subnormal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_flushes_the_secant_quotient_before_subtraction() {
+    let pv = f64::from_bits(0x7c7a_d358_6d93_98a6);
+    let fv = f64::from_bits(0x3c9a_d358_6d93_b2ff);
+    for residual in [fv, -fv] {
+        exact(call("RATE", vec![n(1.0), n(-pv), n(pv), n(residual), n(0.0), n(-0.001)]), 0.0);
+    }
+}
+
+/// Excel 16.0.20625.20206, dc-gn5ds. Two normal steps cancel. Both signs
+/// give the positive remainder below 2^-1026 and a division error at it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_keeps_the_remainder_of_the_secant_subtraction() {
+    let pv = f64::from_bits(0x747b_03f4_3cc4_6a48);
+    for sign in [1.0, -1.0] {
+        let rate = |bits| {
+            let fv = sign * f64::from_bits(bits);
+            call("RATE", vec![n(1.0), n(-pv), n(pv), n(fv), n(0.0), n(0.001)])
+        };
+        exact(rate(0x34a2_33d1_cfc8_e773), f64::from_bits(1));
+        exact(rate(0x3796_ff37_3667_762b), f64::from_bits(0x0000_8000_0000_0000));
+        error(rate(0x37a8_3cb3_2294_2829), Div0);
+    }
+
+    // At the looser final tolerance, a one-bit remainder has accumulated
+    // 66 times over 200 steps. Reversing the residual cancels it in pairs.
+    let pv = f64::from_bits(0x7e78_63f3_d071_2c16);
+    let fv = f64::from_bits(0x3e98_5db5_5cc4_3ce0);
+    let rate = |v| call("RATE", vec![n(2.0), n(-pv / 2.0), n(pv), n(v), n(1.0), n(-0.001)]);
+    exact(rate(-fv), f64::from_bits(66));
+    exact(rate(fv), 0.0);
 }
 
 /// Excel 16.0.20625.20142, dc-j9k.97: the stored cancellation from two
@@ -4337,6 +4506,44 @@ fn mirr_discount_and_root_stages_follow_native_controls() {
     error(mirr(&[-1.0, 0.0, 0.0, 0.0, 2.0], 1e100, 1e100), Div0);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. Dividing the
+/// smallest negative subnormal by 2^-52 gives a normal outlay.
+/// Doubling the divisor flushes the discounted term. Negating
+/// the divisor makes the ratio under the square root negative.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_discounts_the_subnormal_outlay_before_flushing() {
+    let flows = arr(vec![vec![1.25 * f64::MIN_POSITIVE, -f64::from_bits(1), 0.0]]);
+    let mirr = |rate| call("MIRR", vec![flows.clone(), n(rate), n(0.0)]);
+    exact(mirr(-1.0 + f64::EPSILON), f64::from_bits(0x3fbe_3779_b97f_4a80));
+    error(mirr(-1.0 + 2.0 * f64::EPSILON), Div0);
+    error(mirr(-1.0 - f64::EPSILON), Num);
+}
+
+/// Excel 16.0.20625.20206, dc-geao9. The finance base -1 makes the
+/// ratio negative. Its magnitude rounds first to the midpoint in x87,
+/// then to the smallest normal, so the square root fails. One word
+/// below, the stored ratio flushes to zero before the sign check.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_ratio_before_testing_the_root_sign() {
+    let outlay = -2.0_f64.next_down();
+    let receipt = f64::from_bits(0x001f_ffff_ffff_fffe);
+    let mirr = |x| call("MIRR", vec![arr(vec![vec![x, outlay, 0.0]]), n(-2.0), n(0.0)]);
+    exact(mirr(receipt.next_down()), -1.0);
+    error(mirr(receipt), Num);
+
+    // With the outlay first and zero rates the same ratio is positive.
+    // Its nineteenth root is large enough to move the answer off -1.
+    let mut flows = vec![0.0; 20];
+    flows[0] = outlay;
+    flows[1] = receipt;
+    exact(
+        call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]),
+        (-1.0_f64).next_up(),
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20108, dc-ypa4. With zero rates the
 /// discounted ratio is the last cashflow exactly. These roots round to a
 /// binary64 midpoint in x87 precision before the binary64 store.
@@ -4355,6 +4562,57 @@ fn mirr_degree_two_stores_the_x87_square_root() {
             f64::from_bits(expected),
         );
     }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-d3bsm. With both rates zero,
+/// the second flow gives the ratio and the trailing zeros set the root degree.
+/// Rounding 1/periods through x87 puts the stored exponent one binary64
+/// step above direct division at 2731 periods and one below at 4623.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_stores_the_x87_reciprocal_of_the_period_count() {
+    for (periods, exponent, expected) in [
+        (2731, 34, 0x3f81_bfe3_d25b_cb00),
+        (2731, -147, 0xbfa2_c025_98a6_caf0),
+        (4623, 189, 0x3f9d_6eca_b84b_7340),
+        (4623, -183, 0xbf9b_b6ee_12f6_e380),
+    ] {
+        let mut flows = vec![0.0; periods + 1];
+        flows[0] = -1.0;
+        flows[1] = 2.0_f64.powi(exponent);
+        exact(
+            call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-uod2w. With a base of ±2^-52
+/// the twentieth divisor is normal (2^-988), but the terminal power is
+/// subnormal (2^-1040). One more flow reads that power as a divisor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_flushes_the_terminal_power_before_compounding() {
+    let mut flows = [0.0; 21];
+    flows[0] = 1_048_576.0;
+    flows[1] = -1.0;
+    let eval = |count, base| {
+        call("MIRR", vec![arr(vec![flows[..count].to_vec()]), n(0.0), n(base - 1.0)])
+    };
+    for base in [f64::EPSILON, -f64::EPSILON] {
+        exact(eval(20, base), -1.0);
+        error(eval(21, base), Div0);
+    }
+    // At ±2^-51 even the terminal power is normal.
+    exact(eval(20, 2.0 * f64::EPSILON), f64::from_bits(0xbfef_ffff_ffff_fff8));
+    exact(eval(20, -2.0 * f64::EPSILON), f64::from_bits(0xbff0_0000_0000_0004));
+
+    // An odd-indexed positive flow gives a negative ratio for an even
+    // root. Flushing the power precedes that domain check.
+    flows[..3].copy_from_slice(&[0.0, 1.0, -1.0]);
+    let signed = |base| call("MIRR", vec![arr(vec![flows.to_vec()]), n(0.0), n(base - 1.0)]);
+    error(signed(-16.0 * f64::EPSILON), Num);
+    exact(signed(-8.0 * f64::EPSILON), -1.0);
 }
 
 /// Excel 20625 returns #NUM! for overflow in either function with a finite divisor.

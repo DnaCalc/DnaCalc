@@ -74,10 +74,15 @@ fn read_indent(alignment: &calc_doc_model::Alignment) -> Option<u16> {
 }
 
 pub(crate) fn grid_alignment(alignment: &calc_doc_model::Alignment) -> CellAlignment {
+    use HorizontalAlignment as H;
+    let horizontal = read_horizontal(alignment).unwrap_or(H::General);
     CellAlignment {
-        horizontal: read_horizontal(alignment).unwrap_or(HorizontalAlignment::General),
+        horizontal,
         vertical: read_vertical(alignment).unwrap_or(VerticalAlignment::Bottom),
         indent: read_indent(alignment).unwrap_or_default(),
+        shrink: alignment.shrink_to_fit && !alignment.wrap_text
+            && alignment.text_rotation.as_deref().unwrap_or("0") == "0"
+            && matches!(horizontal, H::General | H::Left | H::Center | H::Right),
     }
 }
 
@@ -138,6 +143,61 @@ fn reach(area: GridArea) -> (u32, u32, u32, u32) {
     )
 }
 
+/// A perimeter cannot cut a merge wholly inside the selection, including
+/// the separate rows of Merge Across. Keep checking facing neighbours and
+/// refuse internal lines that could pass through a merged cell.
+pub(crate) fn check_border_merges(
+    host: &HostState,
+    selected: GridArea,
+    affected: &[GridArea],
+    merging: bool,
+    allows: impl Fn(GridArea) -> bool,
+) -> Result<(), Refusal> {
+    let merges = host.merged_areas(selected.sheet());
+    // The host mirrors a stroke onto the facing strip. Match each complete
+    // side separately, so two Merge Across selections can meet row by row
+    // without treating several short edges as one long merged side.
+    let inside = |area: GridArea| selected.contains(area.first()) && selected.contains(area.last());
+    // Key by grid line (vertical or horizontal) and span. Facing sides
+    // use the same line, just beyond the last column or row of one cell.
+    let sides = |area: GridArea| {
+        let (top, left) = (area.first().row(), area.first().column());
+        let (bottom, right) = (area.last().row() + 1, area.last().column() + 1);
+        [
+            ((true, left), top, bottom), ((true, right), top, bottom),
+            ((false, top), left, right), ((false, bottom), left, right),
+        ]
+    };
+    let mut perimeter = BTreeSet::new();
+    if merging {
+        // Format Cells can create the facing merge in this same edit.
+        // Its outline replaces any shorter sides it absorbs.
+        if selected.cell_count() > 1 && allows(selected) {
+            perimeter.extend(sides(selected));
+        }
+    } else {
+        for area in merges.iter().copied().filter(|area| inside(*area)) {
+            for (edge, outer) in sides(area).into_iter().zip(sides(selected)) {
+                if edge.0 == outer.0 {
+                    perimeter.insert(edge);
+                }
+            }
+        }
+    }
+    for merge in merges {
+        if inside(merge) && allows(merge) {
+            continue;
+        }
+        if affected.iter().any(|area| merge.intersection(*area).is_some()) {
+            if merge.intersection(selected).is_none() && sides(merge).iter().any(|edge| perimeter.contains(edge)) {
+                continue;
+            }
+            return Err(unavailable(OWNER, "Applying borders at merged cells"));
+        }
+    }
+    Ok(())
+}
+
 /// The edits of one Format Cells commit, and the areas whose cells or formats they touch.
 pub(crate) fn prepare(
     state: &State,
@@ -146,12 +206,17 @@ pub(crate) fn prepare(
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
     let session = &state.session();
     let host = session.host();
-    let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    let mut areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
     let Some(first) = areas.first() else {
         return Err(invalid("Select cells to format"));
     };
     if areas.iter().any(|area| area.sheet() != first.sheet()) {
         return Err(invalid("Format cells on one worksheet at a time"));
+    }
+    // A single overlapping merge can move the retained cell outside the initial
+    // selection (ww23). Format and invalidate the same rectangle the command merges.
+    if format.merge == Some(true) && let [area] = areas.as_mut_slice() && area.cell_count() > 1 {
+        *area = calc_skin::grid::expand_for_merges(*area, host.merged_areas(area.sheet()).into_iter());
     }
     if format.justify_distributed.is_some() {
         return Err(unavailable(OWNER, "Format Cells: Justify distributed"));
@@ -224,12 +289,31 @@ pub(crate) fn prepare(
             }) {
                 return Err(unavailable(OWNER, "Format Cells: borders on selected areas that touch"));
             }
-            let affected = calc_host::border_affected_areas(*area, None);
-            if host.merged_areas(area.sheet()).iter().any(|merge| {
-                affected.iter().any(|part| merge.intersection(*part).is_some())
-            }) {
-                return Err(unavailable(OWNER, "Format Cells: borders at merged cells"));
+            // Format Cells writes a facing edge only for a changed outside
+            // border. An inside line never touches an adjacent merged cell.
+            let mut affected = vec![*area];
+            for (side, change) in [
+                (BorderSide::Left, &borders.left),
+                (BorderSide::Right, &borders.right),
+                (BorderSide::Top, &borders.top),
+                (BorderSide::Bottom, &borders.bottom),
+            ] {
+                if change.is_some() {
+                    let strips = calc_host::border_affected_areas(*area, Some(side));
+                    affected.extend(strips.into_iter().filter(|strip| area.intersection(*strip).is_none()));
+                }
             }
+            // Clearing hidden lines (including Format Cells > None) cannot
+            // split a merge. Only a new stroke must follow merge boundaries,
+            // unless this edit removes the merge too.
+            let draws = |edge: Option<EdgeStroke>| edge.is_some_and(|stroke| stroke.line != BorderLine::None);
+            check_border_merges(host, *area, &affected, format.merge == Some(true), |merge| {
+                format.merge == Some(false)
+                    || ((!draws(format.borders.inside_horizontal) || merge.row_count() == 1)
+                        && (!draws(format.borders.inside_vertical) || merge.column_count() == 1)
+                        && !draws(format.borders.diagonal_up)
+                        && !draws(format.borders.diagonal_down))
+            })?;
             for at in calc_host::format_samples(host, &affected).map_err(excel)? {
                 let border = calc_host::border_for_style(host.styles(), host.cell_style(at)).map_err(excel)?;
                 if border.is_some_and(|border| !border.other_children.is_empty()) {
@@ -245,10 +329,9 @@ pub(crate) fn prepare(
         && format.merge != Some(true)
         && let [area] = areas.as_slice()
         && area.cell_count() == 1
-        && let Some(calc_doc_model::CellInput::Number(n)) = host.model().cell(area.first())
+        && let Some(value) = current_number(host, area.first())
     {
-        let value = calc_host::value::CalcValue::number(n.get());
-        edits.extend(widen_for_number(host, area.first(), &value, code));
+        edits.extend(widen_for_number(host, area.first(), &value, code, format.shrink));
     }
     if let Some(merge) = format.merge {
         let command = if merge {
@@ -261,15 +344,23 @@ pub(crate) fn prepare(
     Ok((edits, touched))
 }
 
+/// Size the new format against the current result. Never recalculate for formatting
+/// or let a stale or file-cached result change the saved column width.
+fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::CalcValue> {
+    let request = calc_host::ProjectionRequest { cells: vec![at] };
+    let projected = calc_host::project_values(host, &request).ok()?.next()?;
+    crate::survey::current_value(&projected).filter(|value| value.as_number().is_some()).cloned()
+}
+
 /// Estimate the space a freshly applied number format needs in default-font characters.
 /// The grid checks actual glyph widths at paint time. Never resize a user-sized column,
 /// expose a hidden one, or change the width of one part of a merged cell.
-fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str) -> Vec<CellEdit> {
+fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str, shrink: Option<bool>) -> Vec<CellEdit> {
     let (sheet, column) = (at.sheet(), at.column());
     let axis = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Columns, column);
     if axis.custom() || axis.hidden() || host.sheet_contents_protected(sheet)
         || host.merged_areas(sheet).iter().any(|area| area.contains(at))
-        || host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit)
+        || shrink.unwrap_or_else(|| host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit))
     {
         return Vec::new();
     }
@@ -280,9 +371,21 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     };
     // A scientific exponent includes an E and a sign, both potentially wider than a digit.
     let exponent = text.contains("E+") || text.contains("E-");
-    let width = (text.chars().count() + usize::from(exponent)) as f64;
-    let default = axis.size().or_else(|| host.sheet_geometry(sheet).and_then(|g| g.default_column_width)).unwrap_or(8.43);
-    if width <= default || width > 255. {
+    // Decimal and grouping marks together take about one digit in the Normal
+    // font. Count them separately from digits so currency can fit without an edit.
+    // Round up an unpaired mark: a half digit can otherwise round down to
+    // fewer whole pixels than the browser needs for the last decimal.
+    let width = text.chars().map(|ch| if matches!(ch, '.' | ',') { 0.5 } else { 1. }).sum::<f64>().ceil()
+        + f64::from(exponent);
+    let digit = host.default_digit_px();
+    let geometry = host.loaded().sheet(sheet).map(|sheet| sheet.geometry());
+    let pixels = metrics::sheet_metrics(Some(metrics::SheetBands {
+        default_column_width: axis.size().or_else(|| geometry.and_then(|g| g.default_column_width)),
+        base_column_width: geometry.and_then(|g| g.base_column_width),
+        default_digit_px: Some(digit),
+        ..Default::default()
+    })).col_width;
+    if width * digit + 5. <= pixels || width > 255. {
         return Vec::new();
     }
     // A refusal to fit (for example a protected drawing) must not prevent the entry.
@@ -319,7 +422,7 @@ pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit
         CellInput::Number(n) => (n.get(), applied.or_else(|| host.number_format(*at)).unwrap_or("General")),
         _ => return Vec::new(),
     };
-    widen_for_number(host, *at, &calc_host::value::CalcValue::number(n), code)
+    widen_for_number(host, *at, &calc_host::value::CalcValue::number(n), code, None)
 }
 
 fn color(host: &HostState, color: Option<&StyleColor>) -> Option<FormatColor> {

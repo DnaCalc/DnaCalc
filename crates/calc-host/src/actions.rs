@@ -2448,7 +2448,6 @@ pub(crate) fn prepare_sort_rows_moving(
     if revision != host.revision().get() {
         return Err("The workbook changed before sorting; select the range again".into());
     }
-    crate::check_destination(host, area, crate::PasteMode::All).map_err(|e| e.to_string())?;
     if keys.is_empty() || keys.len() > 32 {
         return Err("Choose 1 to 32 sort keys".into());
     }
@@ -2470,6 +2469,9 @@ pub(crate) fn prepare_sort_rows_moving(
         area.last(),
     )
     .unwrap();
+    // The header never receives a copied row. Check intersecting array
+    // owners below, once we know which data rows cannot be written.
+    crate::copy::check_destination_bounds(host, data).map_err(|e| e.to_string())?;
     let block_height = check_sorted_merges(host, data, keys)?;
     for table in host
         .model()
@@ -2512,19 +2514,6 @@ pub(crate) fn prepare_sort_rows_moving(
             ));
         }
     }
-    if host
-        .model()
-        .definitions()
-        .axis_layouts()
-        .outline_groups(area.sheet(), Axis::Rows)
-        .iter()
-        .any(|group| {
-            group.first.min(group.summary) <= data.last().row()
-                && group.last.max(group.summary) >= data.first().row()
-        })
-    {
-        return Err(unavailable("outline groups or their summary rows"));
-    }
     // Excel Data Sort leaves hidden rows in place. Outline groups have separate rules.
     let mut fixed_rows: BTreeSet<u32> = host
         .model()
@@ -2553,7 +2542,8 @@ pub(crate) fn prepare_sort_rows_moving(
             }
         }
     }
-    if let Some(geometry) = host.sheet_geometry(area.sheet()) {
+    let geometry = host.sheet_geometry(area.sheet());
+    if let Some(geometry) = &geometry {
         fixed_rows.extend(
             geometry
                 .rows
@@ -2561,35 +2551,140 @@ pub(crate) fn prepare_sort_rows_moving(
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
     }
+    // Exclude only wholly hidden owners. Outside the data rectangle use
+    // worksheet visibility directly: adding those rows to fixed_rows would
+    // put positions outside the sort into the permutation and metadata map.
+    let fully_hidden = |extent: GridArea| {
+        (extent.first().row()..=extent.last().row()).all(|row| {
+            if (first..=data.last().row()).contains(&row) {
+                fixed_rows.contains(&row)
+            } else {
+                geometry.as_ref().and_then(|g| g.rows.get(&row)).is_some_and(|format| format.hidden)
+            }
+        })
+    };
+    crate::copy::check_array_destination(host, data, fully_hidden).map_err(|e| e.to_string())?;
     if block_height > 1 && !fixed_rows.is_empty() {
-        // A hidden tile stays put, just like a hidden single row. A change of
-        // visibility inside a tile would split it during the row permutation.
-        for row in first + 1..=data.last().row() {
-            if (row - first) % block_height != 0
-                && fixed_rows.contains(&row) != fixed_rows.contains(&(row - 1))
+        // A hidden anchor supplies no sort key. Skip the entire block
+        // only if all of its covered rows are also hidden.
+        for anchor in (first..=data.last().row()).step_by(block_height as usize) {
+            if fixed_rows.contains(&anchor)
+                && (anchor + 1..anchor + block_height).any(|row| !fixed_rows.contains(&row))
             {
-                return Err(unavailable("merged blocks with only some rows hidden or filtered"));
+                return Err(unavailable("merged blocks with hidden anchors and visible covered rows"));
             }
         }
     }
+    // A complete visible outline needs no block move or metadata rewrite
+    // when the stable permutation fixes every detail and summary row. Do
+    // not exclude these rows from ordering: that could hide a group move.
+    // The permutation below visits each row of a vertical merge, including
+    // covered rows that might themselves be the outline summary.
+    let mut outlined = BTreeSet::new();
+    let mut boundary_record = false;
+    for group in host
+        .model()
+        .definitions()
+        .axis_layouts()
+        .outline_groups(area.sheet(), Axis::Rows)
+    {
+        let start = group.first.min(group.summary);
+        let end = group.last.max(group.summary);
+        let from = start.max(first);
+        let to = end.min(data.last().row());
+        if from > to {
+            continue;
+        }
+        // Hidden rows already stay in place. Count all rows of a
+        // vertical merge as one record when only detail is selected.
+        let mut visible = (from..=to).filter(|row| !fixed_rows.contains(row));
+        let Some(front) = visible.next() else { continue };
+        if from != start || to != end {
+            let back = visible.next_back().unwrap_or(front);
+            let same_record = (front - first) / block_height == (back - first) / block_height;
+            // When the summary is visible, the permutation below can
+            // protect it and every selected detail just as for a complete
+            // expanded group. A collapsed group exposes only its summary.
+            let summary_visible = front == group.summary || back == group.summary;
+            let supported = if group.collapsed {
+                summary_visible && front == back
+            } else {
+                summary_visible || same_record
+            };
+            if !supported {
+                return Err(unavailable("partial outline groups"));
+            }
+            boundary_record = true;
+            outlined.extend(from..=to);
+            continue;
+        }
+        if group.collapsed {
+            return Err(unavailable("collapsed outline groups"));
+        }
+        // In an expanded group the hidden rows already map to themselves.
+        // Check every remaining detail and the summary against the actual
+        // permutation, including covered rows of a visible merge.
+        outlined.extend(start..=end);
+    }
+    // Keep the partial-group refusal unless there are at least two visible
+    // records to sort outside the outline. Count a vertical merge just once,
+    // and exclude the entire tile if any of its rows belongs to the group.
+    if boundary_record {
+        let mut records = (first..=data.last().row()).step_by(block_height as usize).filter(|&row| {
+            !fixed_rows.contains(&row) && outlined.range(row..row + block_height).next().is_none()
+        });
+        if records.nth(1).is_none() {
+            return Err(unavailable("partial outline groups"));
+        }
+    }
     // CopySnapshot relocates a whole legacy array or dynamic anchor with its row.
-    // Check both authored and live bounds: the two may differ after recalc. A blocked
-    // spill has no row-sized result we can safely move.
-    // A fully hidden owner is never read into a moving row or written over.
-    // check_destination above still requires the whole owner in the selection.
-    let crosses_row = |extent: GridArea| {
-        extent.intersection(data).is_some()
-            && (!data.contains(extent.first())
-                || !data.contains(extent.last())
-                || (extent.row_count() > 1
-                    && (extent.first().row()..=extent.last().row()).any(|row| !fixed_rows.contains(&row))))
+    // Check both authored and live bounds: the two may differ after recalc.
+    // A visible owner that cannot be copied can still stay put if the
+    // calculated permutation fixes every row.
+    let mut stationary = BTreeSet::new();
+    let mut require_stationary = |extent: GridArea, blocked: bool| {
+        let rows = extent.first().row()..=extent.last().row();
+        // A blocker outside the sort could affect the intended spill.
+        // Keep the full selection requirement for obstructed ranges.
+        if blocked && (!data.contains(extent.first()) || !data.contains(extent.last())) {
+            return Err(unavailable("partly selected array formulas"));
+        }
+        if fully_hidden(extent) {
+            return Ok(());
+        }
+        let partly_hidden = fixed_rows.range(rows.clone()).next().is_some();
+        // A visible, live array anchor can supply keys like any other
+        // visible row. Hidden members stay fixed and the permutation must
+        // leave every visible member in place too. Keep the key refusal
+        // for hidden anchors and for an obstructed spill's intended range.
+        if partly_hidden && (blocked || fixed_rows.contains(&extent.first().row()))
+            && keys.iter().any(|key| {
+                (extent.first().column()..=extent.last().column()).contains(&key.column)
+            })
+        {
+            return Err(unavailable("partly hidden array formulas"));
+        }
+        stationary.extend(rows);
+        Ok(())
     };
-    if host.model().definitions().arrays_meeting(data).any(|array| {
-        crosses_row(array.area()) || host.engine.blocked_spill_area(array.anchor()).is_some()
-    }) || host.engine.spills().any(|spill| crosses_row(spill.area())) {
-        return Err(unavailable(
-            "array formulas spanning rows, blocked or partly selected; select complete single-row arrays",
-        ));
+    for array in host.model().definitions().arrays_meeting(data) {
+        if array.area().row_count() > 1 {
+            require_stationary(array.area(), false)?;
+        }
+        // Even a single-row blocked spill needs its entire intended range
+        // (including the blocker) to stay put. Reject stale engine bounds.
+        if let Some(extent) = host.engine.blocked_spill_area(array.anchor()) {
+            if host.blocked_spill_area(array.anchor()) != Some(extent) {
+                return Err(unavailable("blocked array formulas without current results"));
+            }
+            require_stationary(extent, true)?;
+        }
+    }
+    for spill in host.engine.spills() {
+        let extent = spill.area();
+        if extent.row_count() > 1 && extent.intersection(data).is_some() {
+            require_stationary(extent, false)?;
+        }
     }
     if host
         .model()
@@ -2662,16 +2757,6 @@ pub(crate) fn prepare_sort_rows_moving(
     {
         return Err(unavailable("a sheet with conditional formatting"));
     }
-    for row in first..=area.last().row() {
-        for col in area.first().column()..=area.last().column() {
-            let at = CellKey::new(area.sheet(), row, col).unwrap();
-            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at) {
-                if !sort_formula_references_supported(host, formula, at, false) {
-                    return Err(unavailable("qualified or unsupported formula references"));
-                }
-            }
-        }
-    }
     let cells = (first..=data.last().row())
         .flat_map(|row| {
             keys.iter()
@@ -2695,11 +2780,11 @@ pub(crate) fn prepare_sort_rows_moving(
     if data.row_count() < 2 {
         return Ok((Vec::new(), BTreeMap::new()));
     }
-    let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options)?;
+    // The full projection above still has to be current. Only visible anchor
+    // rows participate in the sort, so only their labels need to be rankable.
+    let participates = |row: u32| !fixed_rows.contains(&row) && (row - first) % block_height == 0;
+    let (case_widths, custom) = sort_option_keys(host, data, keys, &page, options, participates)?;
     let count = data.row_count();
-    if count < 2 {
-        return Ok((Vec::new(), BTreeMap::new()));
-    }
     let label = sort_label;
     // Empty keys stay last in both directions. Original row index is an explicit tie key.
     // Grid sorting treats all errors as equal. Normalise their codes through the evaluator,
@@ -2710,6 +2795,7 @@ pub(crate) fn prepare_sort_rows_moving(
         "{}({sequence}({count})",
         file_call_name(calc_catalogue::ported::arrays::SORTBY)
     );
+    let first_key = formula.len();
     let mut sort_arguments = 3usize; // row indexes plus the final tie key/direction
     for (index, key) in keys.iter().enumerate() {
         let range = format!(
@@ -2750,10 +2836,70 @@ pub(crate) fn prepare_sort_rows_moving(
         return Err(unavailable("case-sensitive keys beyond 255 sort arguments"));
     }
     formula.push_str(&format!(",{sequence}({count}),1)"));
-    if formula.encode_utf16().count() > 8192 {
+    let length = formula.encode_utf16().count();
+    if length > 8192 {
         return Err(unavailable(
             "case-sensitive keys beyond the formula-length limit",
         ));
+    }
+    // A hidden label can have unknown collation. Give each hidden text row
+    // a distinct leading key and all other rows zero. SORTBY then never
+    // compares those labels, even with one another. Keep the existing sort
+    // for comparable ranges too large for this additional key.
+    if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
+        let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
+            let row = cell.at().row();
+            match cell.value() {
+                crate::ProjectedValue::Literal(v) | crate::ProjectedValue::Calculated { value: v, .. }
+                    if fixed_rows.contains(&row) && v.as_text().is_some() => Some(row - first + 1),
+                _ => None,
+            }
+        }).collect();
+        let encode = |positions: &BTreeSet<u32>| {
+            hidden_row_sort_key(positions, count, 8192 - length, &sequence, &xmatch)
+        };
+        // A single hidden spill may alternate text with thousands of numbers.
+        // If the text positions do not fit, isolating all fixed rows has the
+        // same effect on visible rows and can take just two boundaries.
+        let key = encode(&hidden_labels).or_else(|| {
+            if hidden_labels.is_empty() || hidden_labels.len() == fixed_rows.len() {
+                return None;
+            }
+            encode(&fixed_rows.iter().map(|row| row - first + 1).collect())
+        }).or_else(|| {
+            // If neither positions nor run boundaries fit, pack six flags
+            // per printable ASCII character. Codes 48..111 avoid quotes.
+            // CODE(MID(...)) recovers the flags even for non-numeric text.
+            // Keep each text literal within Excel's 255-character limit.
+            let remaining = 8192 - length;
+            let (&start, &end) = (hidden_labels.first()?, hidden_labels.last()?);
+            let rows = format!("{sequence}({count})");
+            let packed = |origin: u32, last: u32, bounded: bool| {
+                let digits = (last - origin + 1).div_ceil(6) as usize;
+                if digits > remaining {
+                    return None;
+                }
+                let mut mask = vec![b'0'; digits];
+                for &row in &hidden_labels {
+                    let index = (row - origin) as usize;
+                    mask[index / 6] += 1 << (index % 6);
+                }
+                let mask = mask.chunks(255).map(|part| std::str::from_utf8(part).expect("ASCII flags"))
+                    .collect::<Vec<_>>().join("\"&\"");
+                let code = format!("CODE(MID(\"{mask}\",INT(({rows}-{origin})/6)+1,1))");
+                // Outside the encoded interval MID has an invalid start or
+                // returns empty text. Both mean no flags (ASCII '0').
+                let code = if bounded { format!("IFERROR({code},48)") } else { code };
+                let key = format!(",MOD(INT(({code}-48)/2^MOD({rows}-{origin},6)),2)*{rows},1");
+                (key.len() <= remaining).then_some(key)
+            };
+            // Keep the shorter expression for dense masks. Long leading and
+            // trailing runs of visible rows need no space in a sparse mask.
+            packed(1, count, false).or_else(|| packed(start, end, true))
+        });
+        if let Some(key) = key {
+            formula.insert_str(first_key, &key);
+        }
     }
     let value = calc_engine::DetachedFormula::compile_dynamic(host.model(), &formula, data.first())
         .and_then(|f| f.evaluate(&host.engine, host.model(), data.first()))
@@ -2794,10 +2940,11 @@ pub(crate) fn prepare_sort_rows_moving(
     // The sort key of a vertical merge is its anchor. Restrict the stable order to
     // the anchor rows, then move every row of each block by the same displacement.
     // All merge rectangles remain in place because the tiles are identical.
-    let targets = (first..=data.last().row()).filter(|row| !fixed_rows.contains(row));
-    let sources = order_rows.into_iter()
-        .filter(|row| !fixed_rows.contains(row) && (row - first) % block_height == 0)
-        .flat_map(|row| row..row + block_height);
+    // Expand both sides from visible anchors. Omitting individual
+    // hidden covered rows on either side would shift all later pairs.
+    let block = |row| row..row + block_height;
+    let targets = (first..=data.last().row()).filter(|&row| participates(row)).flat_map(block);
+    let sources = order_rows.into_iter().filter(|&row| participates(row)).flat_map(block);
     for row in &fixed_rows {
         rows.insert(*row, *row);
     }
@@ -2805,6 +2952,25 @@ pub(crate) fn prepare_sort_rows_moving(
         rows.insert(source_row, target_row);
         if source_row == target_row {
             continue;
+        }
+        if block_height > 1 && (fixed_rows.contains(&source_row) || fixed_rows.contains(&target_row)) {
+            return Err(unavailable("moving merged blocks with hidden or filtered rows"));
+        }
+        if outlined.contains(&source_row) || outlined.contains(&target_row) {
+            return Err(unavailable("moving outline groups or their summary rows"));
+        }
+        if stationary.contains(&source_row) || stationary.contains(&target_row) {
+            return Err(unavailable("moving multirow or blocked array formulas"));
+        }
+        // A stationary formula is never copied. Its qualified references stay
+        // bound at their original address, including in an array or merge.
+        for col in data.first().column()..=data.last().column() {
+            let at = CellKey::new(data.sheet(), source_row, col).unwrap();
+            if let Some(crate::CellInput::Formula(formula)) = host.model().cell(at)
+                && !sort_formula_references_supported(host, formula, at, false)
+            {
+                return Err(unavailable("qualified or unsupported formula references"));
+            }
         }
         let band = |row| {
             GridArea::new(
@@ -2820,15 +2986,62 @@ pub(crate) fn prepare_sort_rows_moving(
                 edits.push(CellEdit::Clear { area: array.area() });
             }
         }
-        let copy =
-            crate::CopySnapshot::capture(host, band(source_row)).map_err(|e| e.to_string())?;
         edits.extend(
-            copy.sorted_row_edits(host, band(target_row))
+            crate::CopySnapshot::sorted_row_edits(host, band(source_row), band(target_row))
                 .map_err(|e| e.to_string())?,
         );
     }
     crate::copy_metadata::permute_rows(host, data, &rows, &mut edits).map_err(|e| e.to_string())?;
     Ok((edits, rows))
+}
+
+/// Give the specified hidden rows distinct numeric keys, with zero for every other row.
+/// Positions are one-based relative to the data, excluding any header.
+fn hidden_row_sort_key(
+    hidden: &BTreeSet<u32>,
+    count: u32,
+    remaining: usize,
+    sequence: &str,
+    xmatch: &str,
+) -> Option<String> {
+    if hidden.is_empty() {
+        return None;
+    }
+    let rows = format!("{sequence}({count})");
+    let fits = |key: String| (key.len() <= remaining).then_some(key);
+    if hidden.len() == count as usize {
+        return fits(format!(",{rows},1"));
+    }
+    let positions = |values: &BTreeSet<u32>| values.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+    if hidden.len() * 2 <= remaining {
+        let list = positions(hidden);
+        if let Some(key) = fits(format!(",IFERROR({xmatch}({rows},{{{list}}},0,2),0),1")) {
+            return Some(key);
+        }
+    }
+    if (count as usize - hidden.len()) * 2 <= remaining {
+        let others = (1..=count).filter(|n| !hidden.contains(n)).collect();
+        let list = positions(&others);
+        if let Some(key) = fits(format!(",IF(ISNUMBER({xmatch}({rows},{{{list}}},0,2)),0,{rows}),1")) {
+            return Some(key);
+        }
+    }
+    // Long spills can overflow both lists. Encode each run by its start
+    // and exclusive end. The last boundary at or before a position has an
+    // odd ordinal inside a run, even outside (zero before the first run).
+    let mut bounds = Vec::new();
+    for &row in hidden {
+        if let Some(end) = bounds.last_mut() && *end == row {
+            *end = row + 1;
+        } else {
+            bounds.extend([row, row + 1]);
+            if bounds.len() * 2 > remaining {
+                return None;
+            }
+        }
+    }
+    let list = bounds.iter().map(u32::to_string).collect::<Vec<_>>().join(";");
+    fits(format!(",MOD(IFERROR({xmatch}({rows},{{{list}}},-1,2),0),2)*{rows},1"))
 }
 
 fn check_sorted_merges(host: &HostState, data: GridArea, keys: &[SortKey]) -> Result<u32, String> {
@@ -2904,6 +3117,29 @@ pub(crate) fn sort_formula_references_supported(
     .unwrap();
     let mut nodes = vec![(tree.root(), false)];
     while let Some((node, mut reference_operator)) = nodes.pop() {
+        // A range endpoint can be a call. Keep reference checks on every
+        // possible source, including unchosen branches. Value arguments
+        // still undergo the normal qualifier, nested range and spill checks.
+        if reference_operator && node.kind() == SyntaxKind::CallExpr
+            && let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children()
+            && args.kind() == SyntaxKind::ArgumentList
+        {
+            let source: fn(usize) -> bool = match name.text().to_ascii_uppercase().as_str() {
+                // TRIMRANGE takes its reference from the first argument.
+                // Row and column trim modes are values, like INDEX selectors.
+                "INDEX" | "OFFSET" | "TRIMRANGE" | "_XLFN.TRIMRANGE" => |i| i == 0,
+                "IF" | "CHOOSE" => |i| i != 0,
+                // Both the address text and the optional A1 flag are values.
+                "INDIRECT" => |_| false,
+                // The lookup value, search vector and match/search modes
+                // never supply the endpoint. Protect both possible results,
+                // including the fallback even when the lookup succeeds.
+                "XLOOKUP" | "_XLFN.XLOOKUP" => |i| !matches!(i, 0 | 1 | 4 | 5),
+                _ => |_| true,
+            };
+            nodes.extend(args.child_nodes().enumerate().map(|(i, arg)| (arg, source(i))));
+            continue;
+        }
         match node.kind() {
             SyntaxKind::SheetSpan3DReferenceExpr => return false,
             // The authored file form of A1# is a call. Its argument still names
@@ -2914,6 +3150,11 @@ pub(crate) fn sort_formula_references_supported(
             {
                 reference_operator = true;
             }
+            // Percent consumes a scalar value. Unlike the postfix spill operator,
+            // it does not turn a fixed qualified operand into a range reference.
+            SyntaxKind::PostfixExpr
+                if matches!(node.children(), [SyntaxChild::Node(_), SyntaxChild::Token(op)]
+                    if op.kind() == calc_fml::syntax::TokenKind::Percent) => {}
             SyntaxKind::RangeExpr
             | SyntaxKind::TrimRangeExpr
             | SyntaxKind::IntersectionExpr
@@ -2985,15 +3226,17 @@ fn sort_option_keys(
     keys: &[SortKey],
     page: &crate::ProjectionPage,
     options: &SortOptions,
+    participates: impl Fn(u32) -> bool,
 ) -> Result<(Vec<usize>, Option<String>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
     if options.case_sensitive && !options.custom_order.is_empty() {
         return Err(unavailable("case-sensitive custom lists"));
     }
+    let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
-        for cell in page.cells() {
+        for cell in compared() {
             let value = match cell.value() {
                 crate::ProjectedValue::Literal(v)
                 | crate::ProjectedValue::Calculated { value: v, .. } => Some(v),
@@ -3079,11 +3322,7 @@ fn sort_option_keys(
     if ranks.shape().rows != data.row_count() as usize || ranks.shape().cols != 1 {
         return Err("The custom key returned an unexpected row count (dc-971p)".into());
     }
-    for cell in page
-        .cells()
-        .iter()
-        .filter(|c| c.at().column() == keys[0].column)
-    {
+    for cell in compared().filter(|c| c.at().column() == keys[0].column) {
         if matches!(cell.value(), crate::ProjectedValue::Empty) {
             continue;
         }

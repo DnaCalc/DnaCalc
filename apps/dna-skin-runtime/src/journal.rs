@@ -189,7 +189,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CopyCells { .. }
         | Operation::CopyAreas { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
-        Operation::RunMacro { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
+        Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
         Operation::SetMacroSecurity(_)
         | Operation::Propose(_)
@@ -398,6 +398,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Redo => "Redo",
         Operation::Revert(_) => "Revert",
         Operation::SetMacroSecurity(_) => "Macro security",
+        Operation::EnableFileMacros { .. } => "Enable file macros",
         Operation::RunMacro { .. } => "Macro run",
         Operation::RestoreCheckpoint { .. } => "Restore workbook",
         Operation::Propose(_) => "Proposal",

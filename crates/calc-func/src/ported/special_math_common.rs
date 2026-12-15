@@ -1308,6 +1308,19 @@ fn bratio_bpser(a: f64, b: f64, x: f64) -> f64 {
     crate::ported::excel_numeric::excel_beta_power_series(a, b, x, excel_ln_beta(a, b))
 }
 
+/// The recurrence and continued fraction select the density on the same
+/// side (dc-v6m2c, dc-m0wqw). Near one, subtracting x from one can lose
+/// bits of the caller's y. Exchange the shapes as well as the coordinates
+/// so the small argument enters LN in the fractional-shape recurrence.
+fn bratio_density(x: f64, y: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::discrete_dist::beta_density_checked;
+    if x > 0.99 {
+        beta_density_checked(y, b, a)
+    } else {
+        beta_density_checked(x, a, b)
+    }
+}
+
 /// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer.
 fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
     use crate::ported::excel_numeric::excel_x87_mul;
@@ -1326,7 +1339,8 @@ fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
             d = crate::ported::excel_numeric::excel_exp(-t);
         }
     }
-    let bp = match crate::ported::discrete_dist::beta_density_at(x, y, a, b)
+    let bp = match bratio_density(x, y, a, b)
+        .ok()
         .filter(|density| density.is_finite())
     {
         // Excel's own form has no scaling by exp(mu).
@@ -1616,11 +1630,7 @@ fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, Worksheet
     // directly (dc-j9k.571, dc-j9k.572); when the density itself overflows to +Inf or is NaN for
     // absorbed shapes above 0.99, retain the scaled beta prefactor.
     use crate::ported::excel_numeric::excel_x87_mul;
-    let density = if x > 0.99 {
-        crate::ported::discrete_dist::beta_density_checked(y, b, a)?
-    } else {
-        crate::ported::discrete_dist::beta_density_checked(x, a, b)?
-    };
+    let density = bratio_density(x, y, a, b)?;
     let raw_bf = excel_x87_mul(excel_x87_mul(x, y), density);
     let bf = if raw_bf.is_finite() {
         raw_bf
@@ -1768,28 +1778,30 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
         return Ok((0.0, 1.0));
     }
     let eps = eps0.max(1.0e-15);
+    use crate::ported::excel_numeric::{
+        excel_exp, excel_expm1_spilled, excel_log, excel_log1p_times, excel_x87_add as add,
+        excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
+    };
     // Excel 20527's half/half integral is the arcsine graph, with the
     // complementary coordinate at and above 0.9. Public controls also show that
     // this arm forms its own 1-x rather than retaining a wrapper's y.
     if a == 0.5 && b == 0.5 {
-        use crate::ported::excel_numeric::{
-            excel_sqrt_staged, excel_x87_div, excel_x87_mul, excel_x87_sub,
-        };
-        let coordinate = if x < 0.9 { x } else { excel_x87_sub(1.0, x) };
+        use crate::ported::excel_numeric::excel_sqrt_staged;
+        let coordinate = if x < 0.9 { x } else { sub(1.0, x) };
         let angle = crate::ported::asin::asin_kernel(excel_sqrt_staged(coordinate)).unwrap_or(f64::NAN);
-        let small = excel_x87_div(excel_x87_mul(2.0, angle), std::f64::consts::PI);
+        let small = div(mul(2.0, angle), std::f64::consts::PI);
+        // dc-cme2k: subtracting a small arcsine tail from 0.5 can hit a
+        // binary64 midpoint in PC64. Store that difference before adding
+        // the other half, as in the unit-shape arms below.
+        let complement = add(0.5, sub(0.5, small));
         return Ok(if x < 0.9 {
-            (small, 0.5 + (0.5 - small))
+            (small, complement)
         } else {
-            (0.5 + (0.5 - small), small)
+            (complement, small)
         });
     }
     // At the remote end of each unit-shape arm Excel forms the small tail
     // with the corrected exponential, then reflects around the stored half.
-    use crate::ported::excel_numeric::{
-        excel_exp, excel_expm1_spilled, excel_log, excel_log1p_times, excel_x87_add as add,
-        excel_x87_mul as mul, excel_x87_sub as sub,
-    };
     if b == 1.0 {
         // Both sides consume the same stored a * LN(x). At x > 0.9 the
         // corrected exponential is published through the opposite tail.
@@ -1828,14 +1840,17 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     // the series' result, 0.5 - 37 ULP at a = 0x3b0b9f379eb88bd6. The larger shape decides:
     // (a, b) = (2^-104, 2^-110) is the series.
     if a.max(b) < eps0 * eps0 {
-        let sum = a + b;
+        // dc-1r22l: the shape sum and each quotient round through PC64
+        // before the binary64 store. Even an exact sum can expose the
+        // second rounding, e.g. b / (a + b) = 1 / 2731.
+        let sum = add(a, b);
         // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at
         // a = b = 0x0008_0000_0000_0000 -> 0.5 vs 0x0007_ffff_ffff_ffff -> #DIV/0!):
         // dividing by a subnormal `a + b` flushes the divisor to 0.0 -> #DIV/0!.
         if sum == 0.0 || sum.is_subnormal() {
             return Err(WorksheetErrorCode::Div0);
         }
-        return Ok((b / sum, a / sum));
+        return Ok((div(b, sum), div(a, sum)));
     }
 
     let mut ind = 0;
@@ -1901,7 +1916,9 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             "bup_140" => {
                 let n = 20;
                 w1 = bratio_bup(b0, a0, y0, x0, n, eps);
-                b0 += n as f64;
+                // dc-zhkj7: adding 20 to a small shape can land on a
+                // binary64 midpoint in PC64 before the store for bgrat.
+                b0 = add(b0, n as f64);
                 let (nw1, _ie) = bratio_bgrat_checked(b0, a0, y0, x0, w1)?;
                 w1 = nw1;
                 w = add(0.5, sub(0.5, w1));
@@ -1943,13 +1960,6 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
     } else if b0 < 40.0 {
         branch = "bup_160";
     } else if min_ab > 10_000.0 && lambda_ <= mul(0.03, min_ab) {
-        // Excel 16.0.20625 (fc5, dc-fd5ey): the asymptotic expansion answers #NUM! once the offset is
-        // so small beside the larger shape that lambda / shape falls below 2.4520410029253013e-146
-        // (bisected at lambda 10, 100, 1000 and shapes 1e5, 1e6: the edge depends on that ratio alone);
-        // an offset of exactly 0 still answers.
-        if lambda_ != 0.0 && lambda_ / a0.max(b0) < 2.4520410029253013e-146 {
-            return Err(WorksheetErrorCode::Num);
-        }
         branch = "basym";
     } else {
         branch = "bfrac";
@@ -1960,12 +1970,16 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             w = bratio_bpser(a0, b0, x0);
         }
         "basym" => {
-            w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps);
+            w = crate::ported::excel_numeric::excel_beta_basym(a0, b0, lambda_, eps)
+                .ok_or(WorksheetErrorCode::Num)?;
         }
         "bfrac" => {
             w = bratio_bfrac_checked(a0, b0, x0, y0)?;
         }
         "bup_160" => {
+            // dc-r5av2: at DBL_MIN / EPSILON the gap to the previous
+            // binary64 is still subnormal. Both arms include equality.
+            const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
             let mut n = bratio_ftoi(b0);
             b0 -= n as f64;
             if b0 == 0.0 {
@@ -1974,11 +1988,11 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             }
             w = bratio_bup(b0, a0, y0, x0, n, eps);
             if x0 <= 0.7 {
-                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                // A subnormal series term flushes before addition even when w is
-                // normal. Below 2^-970 the log-domain sum recovers it (dc-a5vur).
-                let series = bratio_bpser(a0, b0, x0);
-                if w > 0.0 && w < TWO_TO_MINUS_970 && series == 0.0 {
+                // The exponent correction can turn a normal product into a subnormal
+                // series term. Flush it before adding to w or deciding to recover it
+                // in the log domain (dc-0mkzl, dc-a5vur).
+                let series = crate::ported::beta_gamma_stats_family::flush_subnormal(bratio_bpser(a0, b0, x0));
+                if w > 0.0 && w <= TWO_TO_MINUS_970 && series == 0.0 {
                     w = crate::ported::excel_numeric::excel_beta_bup160_rescaled(
                         a0,
                         b0,
@@ -1999,12 +2013,10 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                     a0 += nn as f64;
                 }
                 let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w)?;
-                // In this arm a bgrat whose correction flushed (or whose prefactor stored as 0)
-                // with a total below 2^-970 answers 0, not the seed (Excel 16.0.20625: the 8
-                // BETA.DIST rows of dc-iuwct.63 at a = 2000 .. 45000, b = 1.5 .. 3.5, seeds
-                // 7e-303 .. 9e-293; lane fxd1 2026-12-11). The bup_140 arm keeps the seed.
-                const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-                w = if ie == 1 && nw < TWO_TO_MINUS_970 { 0.0 } else { nw };
+                // If bgrat discarded the tail, test the remaining seed
+                // against the same boundary (dc-iuwct.63, dc-r5av2).
+                // The bup_140 arm keeps the seed.
+                w = if ie == 1 && nw <= TWO_TO_MINUS_970 { 0.0 } else { nw };
             }
         }
         _ => unreachable!(),
@@ -2346,8 +2358,8 @@ mod tests {
     /// Excel 16.0.20625.20142 through Touchstone (dc-71ndz, lane fbl2, 2026-12-05). BETA.DIST(x, a,
     /// DBL_MIN, TRUE) at x = 1/2 and 1/4 with a from 3e-16 to 1e-9, where the series sum is `1/a` plus
     /// a few terms and Excel's stored sum reads back uniquely from each answer (900 of 900 rows). The
-    /// sum stops after a term `n >= 2` once the power `c_n` is at most `10 * 2^-52 / a`; it does not
-    /// run on until the stored sum stops changing (that left us 1 to 4 ulp high on 301 of 900 rows).
+    /// power threshold here was indistinguishable from `10 * 2^-52 / a`. Closer probes
+    /// identify a strict comparison against the updated sum times `10 * 2^-52` (dc-skt2p).
     /// The last twelve rows sit on the tolerance: 152 of 152 rows at `c_n a` = 9.99 to 10.01 times
     /// 2^-52 fit `<= 10 * 2^-52` (2.22e-15 fits 96).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2523,11 +2535,7 @@ mod tests {
         ];
         for (x, a, b, excel) in rows {
             let v = beta_dist_kernel(x, a, b, true, 0.0, 1.0).unwrap();
-            // Exact before dc-6332.4's gamma-family bgrat pieces (which gained 75 bank rows and
-            // lost 35, these three among them): now 3, 5 and 3 units off, against 31, 33 and 13
-            // low at 15 * eps.
-            let off = (v.to_bits() as i64 - excel as i64).abs();
-            assert!(off <= 5, "BETA.DIST({x}, {a}, {b}, TRUE) is {off} units off");
+            assert_eq!(v.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, TRUE)");
         }
     }
 
@@ -2604,10 +2612,8 @@ mod tests {
                 "{label}: got {actual:#018x}, expected {expected:#018x}"
             );
         }
-        // nobasym_bfrac (min(a, b) > 100, lam <= 0.03 * min routed to bfrac): Excel 16.0.20527
-        // returns 0x3fd8b59226eee2a7; under Eq. (2.8) Modified-Lentz bfrac (cb18 / dc-j9k.89),
-        // the unmasked +2 ULP upstream beta_density_at prefactor residual (dc-j9k.55) is visible
-        // (0x3fd8b59226eee2a9, vs >30 ULP when routed to basym).
+        // The smaller shape is below 10,000. The continued fraction gives the
+        // exact word on both Excel 16.0.20527 and 16.0.20625.20206.
         let nobasym_actual = beta_dist_kernel(
             f64::from_bits(0x3fe8b39c264e61b9),
             f64::from_bits(0x408c13d0cc36028e),
@@ -2618,10 +2624,7 @@ mod tests {
         )
         .unwrap()
         .to_bits();
-        assert!(
-            nobasym_actual.abs_diff(0x3fd8b59226eee2a7) <= 2,
-            "nobasym_bfrac: got {nobasym_actual:#018x}, expected 0x3fd8b59226eee2a7"
-        );
+        assert_eq!(nobasym_actual, 0x3fd8_b592_26ee_e2a7);
         // bgrat_nonhalf_gt099 (z = 0.7569 < 1.1): Excel 16.0.20527 returns 0x3fd860408858b4c4;
         // exact gratio go200 arithmetic (Carbon cb23 / dc-j9k.5) resolves the prior +1 ULP
         // residual in gratio(0.82, 0.7569) to bit-exact 0 ULP.
@@ -3105,10 +3108,7 @@ mod tests {
                 beta_dist_kernel(f64::from_bits(x_nz), a, b, true, 0.0, 1.0).unwrap(),
             )
             .to_bits();
-            assert!(
-                got_nz != 0 && got_nz.abs_diff(ex_nz) < 0x1000,
-                "{label} nonzero-side ({x_nz:#018x}): got {got_nz:#018x}, expected ~{ex_nz:#018x}"
-            );
+            assert_eq!(got_nz, ex_nz, "{label} nonzero-side ({x_nz:#018x})");
         }
 
         // Deeper subnormal density (0.1 * DBL_MIN) with normal first term (~25 * DBL_MIN) flushes to 0.
@@ -3136,10 +3136,7 @@ mod tests {
                 .unwrap(),
         )
         .to_bits();
-        assert!(
-            got_b25_nz != 0 && got_b25_nz.abs_diff(0x009ac488062b5001) < 0x1000,
-            "b=2.5 first>DBL_MIN: got {got_b25_nz:#018x}, expected ~0x009ac488062b5001"
-        );
+        assert_eq!(got_b25_nz, 0x009a_c488_062b_5001, "b=2.5 first>DBL_MIN");
 
         // Original dc-j9k.45.1 F.DIST.RT controls (f-tail-zero-controls[21-23, 69-71]) stay 0.
         for &(x_bits, d1, d2) in &[
@@ -4183,7 +4180,7 @@ mod tests {
 
         // dc-j9k.86: all 18 ww2 near-DBL_MIN rows (15 NEGBINOM.DIST + 3 BETA.DIST, 0/18 -> 18/18)
         // plus frozen out-of-sample Touchstone verification (SHA-256 be338f95fea9fc5d..., 15/80 -> 78/80):
-        // when x0 <= 0.7 in bup_160, w > 0, w < 2^-970, and the normal-flushed bpser term is 0,
+        // when x0 <= 0.7 in bup_160, w > 0, w <= 2^-970, and the normal-flushed bpser term is 0,
         // Excel rescales both log-bup and log-bpser by -LN(2^-970) (whose binary64 rounding error
         // produces the uniform -1.0726e-14 offset), sums the normal exponentials, and scales by 2^-970.
         let cases: &[(&str, &[Arg], u64)] = &[
@@ -4237,6 +4234,26 @@ mod tests {
             ("BETADIST", &[N(0x3fe61190734dcc54), N(0x409d933b64c2d2d3), N(0x3ff4f14d9e5bd30f)], 0x00b3d9e944c66c31),
             ("BETADIST", &[N(0x3fe114db58426e82), N(0x4091b120da0433ff), N(0x4006d6f721659020)], 0x00d71a1616ca695a),
             ("BETADIST", &[N(0x3fc2025320cd64ba), N(0x4076b0191f0c78ce), N(0x401701c5febfc45f)], 0x01d09416102f4bee),
+            // dc-g23bu, Touchstone Excel 16.0.20625.20206. At an exact midpoint, subtracting
+            // ln B after adding LN(sum) raises the answer by one ulp.
+            ("BETADIST", &[N(0x3fe377f43a99de8b), N(0x40961c8bf6c25853), N(0x3ff3b4fef9abac79)], 0x00aa01d6836b1b2d),
+            // Exact residuals 2^-44 - 2^-55 and -(2^-44 + 2^-55). Adding them directly
+            // in binary64 loses one ulp on each result. PC64 recovers a tie in both cases.
+            ("BETA.DIST", &[N(0x3fe57416f4cb9247), N(0x409b8b7c18b7a4b6), N(0x3ff2f48fdffc0364), T], 0x007d7dc6df3622f1),
+            ("BETADIST", &[N(0x3fe3f802b8ce84f8), N(0x40976d0492547dd3), N(0x3ff2f73d2c9abf9a)], 0x004c7712ebd9aeac),
+            // dc-vginn. Adding the two rescaled exponentials in PC64 lands on a binary64
+            // midpoint. Rounding once gives one ulp too high on the first row and one too low on the second.
+            ("BETA.DIST", &[N(0x3fe2ca03a7ad875a), N(0x40948a25b95ebdd3), N(0x40180d734cf4243a), T], 0x033c74bfa33d8128),
+            ("BETADIST", &[N(0x3fe229694e0df8d4), N(0x409368c3ff6bf04c), N(0x4018289985882da4)], 0x02e911fed2e9d36e),
+            // dc-0mkzl, Touchstone Excel 16.0.20625.20206. The exponent correction takes a
+            // normal product below DBL_MIN. Rescale below 2^-970 and keep just the seed above it.
+            ("BETADIST", &[N(0x3fdcd1ac999ac682), N(0x408bb81130219e7b), N(0x3ffe5e10922b76fd)], 0x00a1005ed3636549),
+            ("BETA.DIST", &[N(0x3fe541101bf4ca4c), N(0x409b09795d49e596), N(0x401fcb8a1eb510dd), T], 0x03527b13e96b2965),
+            // A product already below DBL_MIN cannot be restored by a positive correction.
+            ("BETADIST", &[N(0x3fe322596ee9a9b2), N(0x40957765e79f78f9), N(0x400de4c172342ccb)], 0x01a71d0f6dd6bd54),
+            // The corrected product is the largest subnormal, then DBL_MIN itself.
+            ("BETA.DIST", &[N(0x3fe3d0e71ac16288), N(0x4096ffee608c0808), N(0x40126306dba5b075), T], 0x0224dce9fbdeb748),
+            ("BETADIST", &[N(0x3fde9c33946c7abf), N(0x408df1abded7feeb), N(0x400618f5131c68c4)], 0x0126d12a333fc69d),
         ];
         for (idx, &(name, args, expected)) in cases.iter().enumerate() {
             let got = eval(name, args);

@@ -19,11 +19,21 @@ fn flag(value: Option<&str>, default: bool) -> bool {
 /// A print name as the dialog shows it: without the sheet's own name before each range.
 fn shown(host: &calc_host::HostState, sheet: calc_host::value::SheetId, name: &str) -> String {
     let Some(formula) = print_name(host, sheet, name) else { return String::new() };
-    formula
-        .split(',')
-        .map(|range| range.rsplit_once('!').map_or(range, |(_, cells)| cells))
-        .collect::<Vec<_>>()
-        .join(",")
+    // A quoted worksheet name can itself contain a comma or an escaped
+    // apostrophe. Use the same resolver and A1 spelling as PageSetup.PrintArea.
+    // Keep an unread formula visible for correction.
+    match calc_host::print_references(host, sheet, &formula) {
+        Ok(areas) => areas.iter().map(calc_host::print_members::area_text).collect::<Vec<_>>().join(","),
+        Err(_) => formula,
+    }
+}
+
+pub(crate) fn print_area(host: &calc_host::HostState, sheet: calc_host::value::SheetId) -> String {
+    shown(host, sheet, AREA)
+}
+
+pub(crate) fn print_titles(host: &calc_host::HostState, sheet: calc_host::value::SheetId) -> String {
+    shown(host, sheet, TITLES)
 }
 
 /// Every setting of the sheet, with Excel's default where the file states none.
@@ -57,7 +67,12 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         } else {
             PageScaling::AdjustTo(get("pageSetup", "scale").and_then(|text| text.parse().ok()).unwrap_or(100))
         }),
-        paper_size: Some(get("pageSetup", "paperSize").and_then(|text| text.parse().ok()).unwrap_or(1)),
+        // Pagination uses explicit dimensions in preference to a paper code.
+        paper_size: if get("pageSetup", "paperWidth").is_some() && get("pageSetup", "paperHeight").is_some() {
+            None
+        } else {
+            Some(get("pageSetup", "paperSize").and_then(|text| text.parse().ok()).unwrap_or(1))
+        },
         first_page_number: Some(if flag(get("pageSetup", "useFirstPageNumber"), false) {
             FirstPageNumber::Number(get("pageSetup", "firstPageNumber").and_then(|text| text.parse().ok()).unwrap_or(1))
         } else {
@@ -85,8 +100,8 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
         different_first_page: Some(flag(get("headerFooter", "differentFirst"), false)),
         scale_with_document: Some(flag(get("headerFooter", "scaleWithDoc"), true)),
         align_with_margins: Some(flag(get("headerFooter", "alignWithMargins"), true)),
-        print_area: Some(shown(host, id, AREA)),
-        print_titles: Some(shown(host, id, TITLES)),
+        print_area: Some(print_area(host, id)),
+        print_titles: Some(print_titles(host, id)),
         gridlines: Some(flag(get("printOptions", "gridLines"), false) && flag(get("printOptions", "gridLinesSet"), true)),
         black_and_white: Some(flag(get("pageSetup", "blackAndWhite"), false)),
         draft_quality: Some(flag(get("pageSetup", "draft"), false)),
@@ -108,6 +123,53 @@ pub(crate) fn facts(state: &State, sheet: Sheet) -> Result<PageSettings, Refusal
             PageOrder::DownThenOver
         }),
     })
+}
+
+/// Join rectangles only when their union is rectangular. Keep the position
+/// of the original area, which determines the order of the printed pages.
+pub(crate) fn add_print_area(state: &State, sheet: Sheet, selected: &[grid::Area]) -> Result<PageSettings, Refusal> {
+    use calc_host::value::{CellKey, GridArea};
+    let held = state.session();
+    let host = held.host();
+    let id = crate::query::checked_sheet(host, sheet)?;
+    let saved = print_name(host, id, AREA).filter(|s| !s.is_empty())
+        .ok_or_else(|| invalid("Set a print area before adding to it."))?;
+    let mut ranges = calc_host::print_references(host, id, &saved).map_err(invalid)?;
+    if selected.is_empty() || selected.len() > 128 {
+        return Err(invalid("Select between 1 and 128 ranges to add to the print area."));
+    }
+    for &area in selected {
+        let mut next = crate::grid_area(area)?;
+        if next.sheet() != id {
+            return Err(invalid("Choose print ranges on one worksheet."));
+        }
+        // An already printed selection must not join existing adjacent pages.
+        if ranges.iter().any(|old| old.contains(next.first()) && old.contains(next.last())) {
+            continue;
+        }
+        let mut position = ranges.len();
+        // One addition can bridge two existing ranges. Only combine ranges
+        // touched by this addition, leaving unrelated page boundaries alone.
+        while let Some((index, joined)) = ranges.iter().enumerate().find_map(|(index, &old)| {
+            let (a, b) = (old.first(), old.last());
+            let (c, d) = (next.first(), next.last());
+            let first = CellKey::new(id, a.row().min(c.row()), a.column().min(c.column())).ok()?;
+            let last = CellKey::new(id, b.row().max(d.row()), b.column().max(d.column())).ok()?;
+            let bounds = GridArea::new(first, last).ok()?;
+            let overlap = old.intersection(next).map_or(0, |part| part.cell_count());
+            (bounds.cell_count() == old.cell_count() + next.cell_count() - overlap).then_some((index, bounds))
+        }) {
+            position = position.min(index);
+            ranges.remove(index);
+            next = joined;
+        }
+        if ranges.iter().any(|old| old.intersection(next).is_some()) {
+            return Err(crate::unavailable("dc-971p.57", "Overlapping print areas that do not form a rectangle"));
+        }
+        ranges.insert(position, next);
+    }
+    let area = ranges.iter().map(calc_host::print_members::area_text).collect::<Vec<_>>().join(",");
+    Ok(PageSettings { print_area: Some(area), ..Default::default() })
 }
 
 /// The edits of one Page Setup commit. Nothing to change is no edit, as OK without a change.
@@ -205,6 +267,12 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
             PageOrder::OverThenDown => "overThenDown".into(),
         });
     }
+    // Only an explicit choice of standard paper replaces imported dimensions.
+    if setup.paper_size.is_some() {
+        for name in ["paperWidth", "paperHeight"] {
+            attributes.push(("pageSetup".into(), name.into(), None));
+        }
+    }
     let headers = [
         ("oddHeader", &setup.header), ("oddFooter", &setup.footer),
         ("firstHeader", &setup.first_header), ("firstFooter", &setup.first_footer),
@@ -227,8 +295,13 @@ pub(crate) fn prepare(state: &State, sheet: Sheet, setup: &PageSettings, revisio
         for retained in stored.iter().filter(|b| b.manual) {
             wanted.remove(&(retained.id + 1));
         }
+        let areas = if wanted.is_empty() {
+            Vec::new()
+        } else {
+            calc_host::print_members::break_areas(host, id, setup.print_area.as_deref()).map_err(invalid)?
+        };
         for line in wanted {
-            let updated = calc_host::print_members::with_break(&current, rows, line)
+            let updated = calc_host::print_members::with_break_in_areas(&current, rows, line, &areas)
                 .map_err(|_| invalid("Manual breaks must be inside the worksheet after the first row or column."))?;
             if rows {
                 current.row_breaks = updated;

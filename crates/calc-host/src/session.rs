@@ -1064,6 +1064,27 @@ impl HostSession {
             .find(|tab| tab.visibility() == calc_doc_model::SheetVisibility::Visible)
     }
 
+    /// Excel selects the whole merged rectangle and uses its anchor as the active cell.
+    pub(crate) fn expand_selection_for_merges(&self, mut selection: Selection) -> Selection {
+        if let Some(active) = selection.active {
+            let merges = self.host.merged_areas(active.sheet());
+            let anchor = merges
+                .iter()
+                .find(|merged| merged.contains(active))
+                .map_or(active, |merged| merged.first());
+            selection.active = Some(anchor);
+            for area in &mut selection.areas {
+                *area = calc_session_types::grid::expand_for_merges(*area, merges.iter().copied());
+            }
+        }
+        selection
+    }
+
+    fn worksheet_start(&self, sheet: SheetId) -> Selection {
+        let at = CellKey::new(sheet, 1, 1).expect("A1 is in the worksheet");
+        self.expand_selection_for_merges(Selection::cell(at))
+    }
+
     /// A workbook with no selection opens at its saved chart sheet or on A1 of its first visible worksheet.
     /// It moves the selection and what follows it (the user view, the selection interests) but is not a
     /// selection the user made, so no SelectionChange is raised.
@@ -1092,7 +1113,7 @@ impl HostSession {
         let Some(sheet) = worksheet else {
             return;
         };
-        let at = calc_value::CellKey::new(sheet.id(), 1, 1).expect("A1 is in the worksheet");
+        let start = self.worksheet_start(sheet.id());
         let mut receipt = IntentReceipt {
             ingress: CommandIngress::UserInterface,
             seq: self.next_seq,
@@ -1103,7 +1124,7 @@ impl HostSession {
             revision: self.host.revision(),
             deltas: 0,
         };
-        self.select_quietly(Selection::cell(at), &mut receipt);
+        self.select_quietly(start, &mut receipt);
     }
 
     pub(crate) fn set_selection(&self, selection: Selection) {
@@ -1732,7 +1753,7 @@ impl HostSession {
                             .filter(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet)
                             .map(|tab| {
                                 self.remembered_selection(tab.id()).unwrap_or_else(|| {
-                                    Selection::cell(CellKey::new(tab.id(), 1, 1).expect("A1 is valid"))
+                                    self.worksheet_start(tab.id())
                                 })
                             })
                     }
@@ -1858,10 +1879,11 @@ impl HostSession {
                 history => {
                     let edits = self.authored_edits(edits);
                     let anchors = self.spills_entered_into(&edits);
+                    let selection = history.as_ref().and_then(|_| self.selection_after_merge(&edits));
                     let done = self.edit_with_history(
                         edits,
                         None,
-                        None,
+                        selection,
                         history.and_then(SkinHistory::single),
                         &mut receipt,
                     );
@@ -2458,6 +2480,22 @@ impl HostSession {
                 cells: count,
             }));
         }
+        let mut edits = Vec::new();
+        let mut seen = BTreeSet::new();
+        // Ctrl+Enter targets each merged cell once. Exclude covered addresses
+        // before relocating formulas or validating inputs, or Unmerge would
+        // expose entries the user never saw. Keep explicit automation writes
+        // (EnterEntries supplies the formula form) on their own target list.
+        if count > 1 && !matches!(entry, CellEntry::Text(_, Some(_))) {
+            let merges = self.host.merged_areas(origin.sheet());
+            for area in areas {
+                for merged in &merges {
+                    if let Some(part) = merged.intersection(*area) {
+                        seen.extend(cells_of(Some(part)).filter(|&at| at != merged.first()));
+                    }
+                }
+            }
+        }
         let (entry, text) = match entry {
             CellEntry::Text(text, form) => {
                 let mut entry = interpret_entry_in(text, Some(&self.host.entry_environment()))
@@ -2470,8 +2508,6 @@ impl HostSession {
             }
             CellEntry::Literal(input) => (Some(input), None),
         };
-        let mut edits = Vec::new();
-        let mut seen = BTreeSet::new();
         for area in areas {
             for at in cells_of(Some(*area)).filter(|at| seen.insert(*at)) {
                 let input = match &entry {
@@ -2956,6 +2992,22 @@ impl HostSession {
                 .map_err(IntentError::Command)?;
         }
         Ok(())
+    }
+
+    // A reverse drag can start in a cell the merge covers. Record the
+    // surviving anchor in the same history step so Redo selects it too.
+    fn selection_after_merge(&self, edits: &[CellEdit]) -> Option<Selection> {
+        let (sheet, merges) = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::Merges { sheet, areas } => Some((*sheet, areas)),
+            _ => None,
+        })?;
+        let mut selection = self.selection();
+        let active = selection.active.filter(|at| at.sheet() == sheet)?;
+        selection.active = Some(merges.iter().find(|area| area.contains(active))?.first());
+        for area in &mut selection.areas {
+            *area = calc_session_types::grid::expand_for_merges(*area, merges.iter().copied());
+        }
+        Some(selection)
     }
 
     fn edit_with_history(

@@ -185,8 +185,14 @@ pub const EXCEL_KEY_TIPS: &[KeyTip] = &[
     group("P S", "Page Setup"),
     group("P R", "Print Area"),
     command("P R S", "Set Print Area", dna_kit::dialogs::page_setup::SET_AREA),
+    command("P R A", "Add to Print Area", dna_kit::dialogs::page_setup::ADD_AREA),
     command("P R C", "Clear Print Area", dna_kit::dialogs::page_setup::CLEAR_AREA),
+    group("P B", "Breaks"),
+    command("P B I", "Insert Page Break", dna_kit::dialogs::page_setup::INSERT_BREAK),
+    command("P B R", "Remove Page Break", dna_kit::dialogs::page_setup::REMOVE_BREAK),
+    command("P B A", "Reset All Page Breaks", dna_kit::dialogs::page_setup::RESET_BREAKS),
     command("F P", "Print", dna_grid::printing::OPEN),
+    command("P I", "Print Titles", dna_kit::dialogs::page_setup::PRINT_TITLES),
     command("P S P", "Page Setup", dna_kit::dialogs::page_setup::OPEN),
     // Excel 2003 menu accelerators are accepted alongside the Deck's displayed paths.
     KeyTip {

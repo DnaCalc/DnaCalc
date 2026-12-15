@@ -140,12 +140,11 @@ fn exp_compensated<F: Fpu>(start: f64, terms: &[f64]) -> f64 {
     value
 }
 
-/// `exp(start - terms...)` with one correction: the difference is stored after every subtraction,
-/// what those binary64 stores dropped is accumulated as the exact sum of the terms less the stored
-/// difference (`exact_sum`, matching [`excel_exp_running_over`], dc-og4eb and dc-7me49), and the
-/// exponential is the public EXP of the last stored difference times the stored EXP of what was
-/// dropped. BINOM.DIST's normalizer, NEGBINOM.DIST's mass and beta density above 1 (`BETAINV` cb3
-/// $[662]).
+/// `exp(start - terms...)` with one correction. Store each difference and
+/// accumulate the rounding errors in a second stored sum. Multiply EXP of
+/// the final difference by EXP of that sum. Used by BINOM.DIST's normalizer,
+/// NEGBINOM.DIST's mass and the beta density on both sides of shape 1
+/// (`BETAINV` cb3 $[662], dc-defbz).
 ///
 /// The correction is EXP's chain, not the stored `1 + dropped` (dc-je54t, Excel 16.0.20625 through
 /// Touchstone, lane cbn1 with a Gemini 4 Carbon round): the two differ only where `1 + dropped` in
@@ -174,13 +173,16 @@ pub(crate) fn excel_exp_running_with_exp_correction(start: f64, terms: &[f64]) -
 
 fn exp_running_argument<F: Fpu>(start: f64, terms: &[f64]) -> (f64, f64) {
     let mut stored = start;
-    for term in terms {
-        stored = F::store(&F::sub(&load(stored), &load(*term), CW), CW);
+    let mut dropped = 0.0;
+    for &term in terms {
+        let (next, error) = compensated_subtract::<F>(stored, term);
+        stored = next;
+        // dc-aoab3. In the beta density a large deviance can absorb all
+        // five log terms. Adding half LN(n) and later subtracting it can
+        // still round the intervening half LN(k). Summing the errors
+        // exactly can then move the correction across EXP's overflow edge.
+        dropped = F::store(&F::add(&load(dropped), &load(error), CW), CW);
     }
-    let mut components = vec![start];
-    components.extend(terms.iter().map(|t| -t));
-    components.push(-stored);
-    let dropped = F::store(&load(exact_sum(&components)), CW);
     (stored, dropped)
 }
 
@@ -199,11 +201,8 @@ pub(crate) fn excel_exp_running_over(start: f64, terms: &[f64], x: f64) -> f64 {
 }
 
 fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
-    // What the stores dropped is the exact sum of the terms less the stored one. Read from Excel
-    // 16.0.20625 (dc-og4eb): where the exponent passes 256 in magnitude, rounding the running sum
-    // to 64 bits at each step fits 1,262 of 2,000 rows at four large
-    // pairs of degrees of freedom, and the exact sum 1,985; the other row sets (2,940 at large
-    // degrees, 1,759 of 1,760 adjacent pairs, 3,200 at x = 1) keep their counts.
+    // Keep the subtraction errors separate from the main sum. Carrying
+    // the entire exponent in PC64 loses low bits in the far tail (dc-og4eb).
     let (stored, dropped) = exp_running_argument::<F>(start, terms);
     let factor = exp_with::<F>(dropped, CW);
     let scaled = F::store(&F::div(&load(factor), &load(x), CW), CW);
@@ -319,10 +318,10 @@ fn stirling_recurrence<F: Fpu>(n: f64, steps: f64) -> f64 {
 }
 
 /// `ln(1 + u)` as Excel's internal logarithm forms it, times `c`, the product stored. For
-/// `|u| < 3/8` the logarithm is `2 S`: `2 + u` is stored, `v = u / (2 + u)` runs the series of
+/// `|u| / 2 <= EPSILON` the logarithm is the stored quadratic `u * (1 - u/2)`.
+/// Above that up to `|u| < 3/8` the logarithm is `2 S`: `2 + u` is stored, `v = u / (2 + u)` runs the series of
 /// `atanh v`, and `S` is the stored sum of the stored `v` and the tail, as in
-/// [`excel_deviance_series`]. At the smallest normal inputs the exact half
-/// survives until doubling. From `3/8` it is the public LN of the stored `1 + u`.
+/// [`excel_deviance_series`]. From `3/8` it is the public LN of the stored `1 + u`.
 ///
 /// `n ln(1 - p)` in BINOM.DIST's zero-success mass: 11,901 of 11,901 bank rows, where LN of the
 /// stored `1 - p` misses below `p = 3/8`, as the mass does for all `p` above. The bound was
@@ -342,37 +341,18 @@ fn log1p_times<F: Fpu>(c: &Ext80, u: f64) -> f64 {
     let logarithm = if u.is_subnormal() {
         // A subnormal argument reads as zero (dc-ymjf.2.38).
         load(0.0)
-    } else if (f64::MIN_POSITIVE..2.0 * f64::MIN_POSITIVE).contains(&u.abs()) {
-        // Here 2 + u rounds to 2 and the atanh tail rounds to zero.
-        // Doubling the exact half recovers u before the product is stored.
-        // Touchstone Excel 20625 distinguishes this in GAMMA.INV and BETA.DIST.
-        load(u)
+    } else if u.abs() <= 2.0 * f64::EPSILON {
+        // dc-e702z, dc-j9k.222: when the relative correction |u/2| is at most
+        // one ulp of unity, the next term u^2/3 is below PC64 precision.
+        // Store the factor before multiplying. Its two different spacings
+        // around 1 explain the asymmetric ties in BETA.DIST and PMT.
+        let half = F::mul(&load(u), &load(0.5), CW);
+        let factor = F::store(&F::sub(&ext_one(), &half, CW), CW);
+        load(F::store(&F::mul(&load(u), &load(factor), CW), CW))
     } else if u.abs() < 0.375 {
-        // Next to 2^-52 (T) the sum `2 + u` is a tie or near-tie in binary64 and Excel divides by
-        // the unstored extended sum. Measured on Excel 16.0.20625 (lx5, dc-j9k.222), PMT, PPMT and
-        // IPMT rows against each form, every row of the grid right (the stored sum is right
-        // everywhere else, 360 of 360 random small rates, and keeps the whole bank):
-        // - 0.5005 T < u <= T and -1.0005 T < u < -0.5005 T (0.5005 = 0.5 (1 + 2^-11)): the quotient
-        //   is stored rounding toward zero;
-        // - T < u < 1.0005 T: the quotient is stored to nearest;
-        // - at +-0.5 T, +1.5 T and +-2 T and beyond: the stored sum (the edges 1.0005 are bracketed
-        //   between 1.0004 and 1.001 on the positive side and 1.0004 and 1.001 on the negative side).
-        let t = f64::from_bits(0x3cb0_0000_0000_0000); // 2^-52
-        let edge = t * (1.0 + 1.0 / 2048.0);
-        let q_ext = F::add(&load(2.0), &load(u), CW);
-        let toward_zero = (u > 0.5 * edge && u <= t) || (u < -0.5 * edge && u > -edge);
-        let extended = u > t && u < edge;
-        let (v, stored_v) = if toward_zero {
-            let v = F::div(&load(u), &q_ext, CW);
-            (v, F::store(&v, CW_RZ))
-        } else if extended {
-            let v = F::div(&load(u), &q_ext, CW);
-            (v, F::store(&v, CW))
-        } else {
-            let q = F::store(&q_ext, CW);
-            let v = F::div(&load(u), &load(q), CW);
-            (v, F::store(&v, CW))
-        };
+        let q = F::store(&F::add(&load(2.0), &load(u), CW), CW);
+        let v = F::div(&load(u), &load(q), CW);
+        let stored_v = F::store(&v, CW);
         let sum = F::store(
             &F::add(&load(stored_v), &atanh_tail::<F>(&v), CW),
             CW,
@@ -410,11 +390,11 @@ fn rlog1<F: Fpu>(e: f64) -> f64 {
     F::store(&rlog1_ext::<F>(e), CW)
 }
 
-/// `e - ln(1 + e)` as Excel's asymptotic gamma/beta expansion (`gratio_temme` and `beta_basym`)
+/// `e - ln(1 + e)` as Excel's asymptotic beta expansion
 /// evaluates it for `|e| < 3/8`: `d2 = st(e + 2)`, `r = st(e / d2)`, `r2 = st(r * r)`,
 /// `sum = r^2/3 + r^4/5 + ...` (each term and partial sum stored to binary64), and
 /// `st(r * st(e - st(2 * sum)))`.
-fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
+fn basym_rlog1<F: Fpu>(e: f64) -> Option<f64> {
     if e.abs() < 0.375 {
         let st = |x: Ext80| -> Ext80 { load(F::store(&x, CW)) };
         let le = load(e);
@@ -435,12 +415,20 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
             p = st(F::mul(&p, &r2, CW));
             k += 2.0;
         }
+        // dc-fd5ey, dc-8t0nh: a nonzero offset needs a normal stored
+        // EPSILON * (2 * sum). Near underflow only r^2/3 contributes,
+        // so this measures EPSILON * e^2/6. The last half-ulp rounds
+        // up to DBL_MIN. Use the same PC64 quotient as the expansion.
+        let bound = F::store(&F::mul(&load(2.0 * f64::EPSILON), &sum, CW), CW);
+        if e != 0.0 && !bound.is_normal() {
+            return None;
+        }
         let inner = st(F::sub(&le, &st(F::mul(&two, &sum, CW)), CW));
-        return F::store(&F::mul(&r, &inner, CW), CW);
+        return Some(F::store(&F::mul(&r, &inner, CW), CW));
     }
     let u1 = F::store(&F::add(&ext_one(), &load(e), CW), CW);
     let lg = log_with::<F>(u1, &ext_ln2());
-    F::store(&F::sub(&load(e), &load(lg), CW), CW)
+    Some(F::store(&F::sub(&load(e), &load(lg), CW), CW))
 }
 
 /// Excel's large-shape near-median incomplete-beta asymptotic expansion (TOMS 708 `basym`,
@@ -448,11 +436,12 @@ fn basym_rlog1<F: Fpu>(e: f64) -> f64 {
 /// Evaluates `f = st(st(a * basym_rlog1(-lambda/a)) + st(b * basym_rlog1(lambda/b)))`, seeds
 /// `j0 = st(st(0.5 / E0) * st(EXP(st(z0 * z0)) * ERFC(z0)))`, flushes `raw = st(t * st(u * summ))` below `DBL_MIN`,
 /// and returns `st(E0 * raw)`.
-pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+pub(crate) fn excel_beta_basym(a: f64, b: f64, lambda_: f64, eps: f64) -> Option<f64> {
     beta_basym::<Native>(a, b, lambda_, eps)
 }
 
-pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 {
+pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> Option<f64> {
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
     use crate::ported::discrete_dist::stirling_error;
     use crate::ported::special_dist_family::erfc_kernel;
 
@@ -470,10 +459,13 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let e0 = load(E0);
     let e1_c = load(E1);
 
-    let e1 = F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW);
-    let e2 = F::store(&F::div(&llam, &lb, CW), CW);
-    let rl1 = load(basym_rlog1::<F>(e1));
-    let rl2 = load(basym_rlog1::<F>(e2));
+    // dc-hm3ci: each stored relative offset flushes independently. A
+    // subnormal quotient enters rlog1 as zero, while the smallest normal
+    // still needs a nonzero series bound. Keep lambda for the other side.
+    let e1 = flush_subnormal(F::store(&F::div(&ext_chs(&llam, CW), &la, CW), CW));
+    let e2 = flush_subnormal(F::store(&F::div(&llam, &lb, CW), CW));
+    let rl1 = load(basym_rlog1::<F>(e1)?);
+    let rl2 = load(basym_rlog1::<F>(e2)?);
     let f_ext = st(F::add(
         &st(F::mul(&la, &rl1, CW)),
         &st(F::mul(&lb, &rl2, CW)),
@@ -482,7 +474,7 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let f_f64 = F::store(&f_ext, CW);
     let t_f64 = exp_with::<F>(-f_f64, CW);
     if t_f64 == 0.0 {
-        return 0.0;
+        return Some(0.0);
     }
     let t = load(t_f64);
 
@@ -504,7 +496,10 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
 
     let z0_ext = st(F::sqrt(&f_ext, CW));
     let z0_f64 = F::store(&z0_ext, CW);
-    let z = st(F::mul(&half, &F::div(&z0_ext, &e1_c, CW), CW));
+    // dc-vloot: store the scale before multiplying by the root. Dividing
+    // z0 by E1 directly can move the second moment across a midpoint.
+    let scale = st(F::div(&half, &e1_c, CW));
+    let z = st(F::mul(&scale, &z0_ext, CW));
     let z2 = st(F::add(&f_ext, &f_ext, CW));
 
     let zero = load(0.0);
@@ -553,73 +548,49 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let mut znm1 = z;
     let mut zn = z2;
     let leps = load(eps);
+    // The recurrence stores each operation. Divide the geometric sum
+    // before multiplying by 2*r, and scale each moment before multiplying
+    // by its coefficient, as for j1 above. The second and third orders
+    // separate these associations in Excel 16.0.20625 (dc-vloot).
+    let mul = |x: &Ext80, y: &Ext80| st(F::mul(x, y, CW));
+    let add = |x: &Ext80, y: &Ext80| st(F::add(x, y, CW));
+    let div = |x: &Ext80, y: &Ext80| st(F::div(x, y, CW));
     let mut n = 2usize;
     while n <= NUM {
-        hn = st(F::mul(&h2, &hn, CW));
-        a0[n] = st(F::div(
-            &F::mul(
-                &F::mul(&two, &r0, CW),
-                &F::add(&one, &F::mul(&h, &hn, CW), CW),
-                CW,
-            ),
-            &load(n as f64 + 2.0),
-            CW,
-        ));
+        hn = mul(&h2, &hn);
+        let even = add(&one, &mul(&h, &hn));
+        a0[n] = mul(&mul(&two, &r0), &div(&even, &load(n as f64 + 2.0)));
         let np1 = n + 1;
-        s = st(F::add(&s, &hn, CW));
-        a0[np1] = st(F::div(
-            &F::mul(&F::mul(&two, &r1, CW), &s, CW),
-            &load(n as f64 + 3.0),
-            CW,
-        ));
+        s = add(&s, &hn);
+        a0[np1] = mul(&mul(&two, &r1), &div(&s, &load(n as f64 + 3.0)));
         for i in n..=np1 {
-            let r = F::mul(&load(-0.5), &load(i as f64 + 1.0), CW);
-            b0[1] = st(F::mul(&r, &a0[1], CW));
+            let r = load(-0.5 * (i as f64 + 1.0));
+            b0[1] = mul(&r, &a0[1]);
             for m in 2..=i {
                 let mut bsum = zero;
                 for jj in 1..m {
-                    let term = F::mul(
-                        &F::mul(
-                            &F::sub(&F::mul(&load(jj as f64), &r, CW), &load((m - jj) as f64), CW),
-                            &a0[jj],
-                            CW,
-                        ),
-                        &b0[m - jj],
-                        CW,
-                    );
-                    bsum = st(F::add(&bsum, &term, CW));
+                    let weight = F::sub(&mul(&load(jj as f64), &r), &load((m - jj) as f64), CW);
+                    let term = mul(&mul(&weight, &a0[jj]), &b0[m - jj]);
+                    bsum = add(&bsum, &term);
                 }
-                b0[m] = st(F::add(
-                    &F::mul(&r, &a0[m], CW),
-                    &F::div(&bsum, &load(m as f64), CW),
-                    CW,
-                ));
+                b0[m] = add(&mul(&r, &a0[m]), &div(&bsum, &load(m as f64)));
             }
-            c[i] = st(F::div(&b0[i], &load(i as f64 + 1.0), CW));
+            c[i] = div(&b0[i], &load(i as f64 + 1.0));
             let mut dsum = zero;
             for jj in 1..i {
-                dsum = st(F::add(&dsum, &F::mul(&d[i - jj], &c[jj], CW), CW));
+                dsum = add(&dsum, &mul(&d[i - jj], &c[jj]));
             }
-            d[i] = ext_chs(&st(F::add(&dsum, &c[i], CW)), CW);
+            d[i] = ext_chs(&add(&dsum, &c[i]), CW);
         }
-        j0 = st(F::add(
-            &F::mul(&e1_c, &znm1, CW),
-            &F::mul(&load(n as f64 - 1.0), &j0, CW),
-            CW,
-        ));
-        j1 = st(F::add(
-            &F::mul(&e1_c, &zn, CW),
-            &F::mul(&load(n as f64), &j1, CW),
-            CW,
-        ));
-        znm1 = st(F::mul(&z2, &znm1, CW));
-        zn = st(F::mul(&z2, &zn, CW));
-        w = st(F::mul(&w0, &w, CW));
-        let t0 = st(F::mul(&F::mul(&d[n], &w, CW), &j0, CW));
-        w = st(F::mul(&w0, &w, CW));
-        let t1 = st(F::mul(&F::mul(&d[np1], &w, CW), &j1, CW));
-        let correction = st(F::add(&t0, &t1, CW));
-        summ = st(F::add(&summ, &correction, CW));
+        j0 = add(&mul(&e1_c, &znm1), &mul(&load(n as f64 - 1.0), &j0));
+        j1 = add(&mul(&e1_c, &zn), &mul(&load(n as f64), &j1));
+        znm1 = mul(&z2, &znm1);
+        zn = mul(&z2, &zn);
+        w = mul(&w0, &w);
+        let t0 = mul(&d[n], &mul(&w, &j0));
+        w = mul(&w0, &w);
+        let t1 = mul(&d[np1], &mul(&w, &j1));
+        summ = add(&summ, &add(&t0, &t1));
         let sum_abs = F::add(&ext_abs(&t0, CW), &ext_abs(&t1, CW), CW);
         let bound = F::mul(&leps, &summ, CW);
         let gap = F::sub(&bound, &sum_abs, CW);
@@ -643,9 +614,9 @@ pub(super) fn beta_basym<F: Fpu>(a: f64, b: f64, lambda_: f64, eps: f64) -> f64 
     let raw = F::store(&F::mul(&t, &u_summ, CW), CW);
     // A stored product that rounds to 0.0 is below DBL_MIN too: keep the result monotone (nr3).
     if raw.abs() < f64::MIN_POSITIVE {
-        return 0.0;
+        return Some(0.0);
     }
-    F::store(&F::mul(&e0, &load(raw), CW), CW)
+    Some(F::store(&F::mul(&e0, &load(raw), CW), CW))
 }
 
 /// The tail `sum_{j >= 1} v^(2j+1) / (2j+1)` of atanh by its term recurrence: with `w` the stored
@@ -704,25 +675,6 @@ fn stirling_step<F: Fpu>(n: f64) -> f64 {
     F::store(&F::sub(&load(log1p_times::<F>(&half, u)), &one, CW), CW)
 }
 
-/// Whether `x` and `np` are in the deviance's series range: `|x - np| < 0.2 (x + np)` in the
-/// registers, so that the double 0.2, a little above a fifth, keeps `x/np = 3/2` inside. Of the
-/// 125 misses of 2,431 interior masses at `n` to 12 and `p = m/N`, 97 sat on that edge.
-pub(crate) fn excel_deviance_in_series(x: f64, np: f64) -> bool {
-    in_series::<Native>(x, np)
-}
-
-fn in_series<F: Fpu>(x: f64, np: f64) -> bool {
-    let (fx, fnp) = (load(x), load(np));
-    let d = F::sub(&fx, &fnp, CW);
-    let d = if d.0[9] & 0x80 != 0 {
-        ext_chs(&d, CW)
-    } else {
-        d
-    };
-    let gap = F::sub(&F::mul(&load(0.2), &F::add(&fx, &fnp, CW), CW), &d, CW);
-    gap.0[9] & 0x80 == 0 && gap.0[..8].iter().any(|&byte| byte != 0)
-}
-
 /// The upper tail's continued fraction as Moshier's Cephes writes igamc, in the 64-bit registers,
 /// the answer stored once: `Q(a, x) = r` times this, with `r = x^a exp(-x) / Gamma(a)`.
 pub(crate) fn excel_gamma_fraction(a: f64, x: f64) -> f64 {
@@ -764,7 +716,9 @@ fn gamma_fraction<F: Fpu>(a: f64, x: f64) -> f64 {
     }
 }
 
-/// The deviance `x ln(x/np) + np - x` inside its series range. With `d = x - np` and `x + np` stored
+/// The deviance `x ln(x/np) + np - x` inside its series range. Returns `None` for an
+/// overflowing denominator or a quotient outside [-0.2, 0.2].
+/// With `d = x - np` and `x + np` stored
 /// and `V` their stored quotient, `S` is the stored sum of `V` and the tail `v^3/3 + v^5/5 + ...` of
 /// `atanh v`, so that `ln(x/np) = 2 S`. The answer is the stored sum of the stored
 /// `(np - x) + st(2 x S) - st(2 x V)`, then `d`, then the stored `d V`.
@@ -778,16 +732,26 @@ fn gamma_fraction<F: Fpu>(a: f64, x: f64) -> f64 {
 /// `v`, `v^2`, each term and the tail are each stored (the term recurrence of `atanh_tail`), BINOM.DIST's bank 70,231 to 70,271 of 70,349.
 /// The sum of the stored parts then stays in the registers up to the last addition, 70,320:
 /// a store before `d` is 70,271 again, and each product left in the registers loses thousands.
-pub(crate) fn excel_deviance_series(x: f64, np: f64) -> f64 {
+pub(crate) fn excel_deviance_series(x: f64, np: f64) -> Option<f64> {
     deviance_series::<Native>(x, np)
 }
 
-fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
+fn deviance_series<F: Fpu>(x: f64, np: f64) -> Option<f64> {
     let (fx, fnp) = (load(x), load(np));
+    let sum = F::store(&F::add(&fx, &fnp, CW), CW);
+    if !sum.is_finite() {
+        return None;
+    }
     let d = F::store(&F::sub(&fx, &fnp, CW), CW);
-    let v = F::div(&load(d), &load(F::store(&F::add(&fx, &fnp, CW), CW)), CW);
-    let tail = atanh_tail::<F>(&v);
-    let quotient = load(F::store(&v, CW));
+    let v = F::store(&F::div(&load(d), &load(sum), CW), CW);
+    // dc-wt455: test the same stored argument that enters the atanh series.
+    // At count/mean near 2/3 or 3/2, |v| can round to 0.2 from above.
+    // Cross-multiplying by the sum changes which side of the tie is taken.
+    if !(-0.2..=0.2).contains(&v) {
+        return None;
+    }
+    let quotient = load(v);
+    let tail = atanh_tail::<F>(&quotient);
     let sum = load(F::store(&F::add(&quotient, &tail, CW), CW));
     let twice_x = load(2.0 * x);
     let gap = load(F::store(&F::sub(&fnp, &fx, CW), CW));
@@ -799,7 +763,7 @@ fn deviance_series<F: Fpu>(x: f64, np: f64) -> f64 {
     );
     let near = F::add(&near, &load(d), CW);
     let product = F::store(&F::mul(&load(d), &quotient, CW), CW);
-    F::store(&F::add(&near, &load(product), CW), CW)
+    Some(F::store(&F::add(&near, &load(product), CW), CW))
 }
 
 /// `constant * log2 x` by `FYL2X`, with the logarithm's special values.
@@ -1254,7 +1218,7 @@ mod tests {
             exp_with::<Soft>(1.25, CW)
         );
         let exact = 4.0 * (4.0_f64 / 3.0).ln() + 3.0 - 4.0;
-        assert!((deviance_series::<Soft>(4.0, 3.0) - exact).abs() < 1e-15);
+        assert!((deviance_series::<Soft>(4.0, 3.0).unwrap() - exact).abs() < 1e-15);
         assert_eq!(
             beta_fraction::<SoftTwin>(333.0, 668.0, 0.02, 0.98, 1.0).to_bits(),
             excel_beta_fraction(333.0, 668.0, 0.02, 0.98, 1.0).to_bits()
@@ -1535,8 +1499,8 @@ mod tests {
 
 fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
     let st = |e: &Ext80| F::store(e, CW);
-    let reciprocal = st(&F::div(&ext_one(), &load(a), CW));
-    let (mut sum, mut t, mut n) = (reciprocal, 1.0_f64, 1.0_f64);
+    let mut sum = st(&F::div(&ext_one(), &load(a), CW));
+    let (mut t, mut n) = (1.0_f64, 1.0_f64);
     loop {
         // The term factor is formed first, `x * (0.5 + (0.5 - b/n))`, then multiplied into the
         // running term (lx5, dc-j9k.329: 11,986 of 12,000 BETA.DIST(x, a, 0.5) rows against
@@ -1550,13 +1514,13 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
         let next = st(&F::add(&load(sum), &load(v), CW));
         let stationary = next == sum || !next.is_finite();
         sum = next;
-        // Excel 16.0.20625 (dc-71ndz, lane fbl2): after at least two terms the series stops once the
-        // power term is at most `10 * 2^-52 / a` (TOMS 708 tests the term `t / (a + n)` against
-        // `eps / a`). Read from BETA.DIST(1/2 and 1/4, a, DBL_MIN) for a = 3e-16 .. 1e-9, where the
-        // stored sum reads back from the answer: 900 of 900 rows, and 152 of 152 at the tolerance
-        // itself (2.22e-15 fits 96 of those; with the stationarity rule alone 599 and 45). With an
-        // ordinary first shape the stored sum stops changing first.
-        if n >= 2.0 && t.abs() <= 10.0 * f64::EPSILON * reciprocal {
+        // dc-71ndz, dc-skt2p. Test the power against the updated stored sum.
+        // At x = 1/2 and b = 2^-56 the second power is 1/4. The first two
+        // additions can lift the bound past it even when 10 * EPSILON / a
+        // is smaller. Equality after the binary64 store takes another term.
+        // The multiplier is 5 * 2^-51, so its product with a binary64 sum
+        // fits exactly in PC64 before that store.
+        if n >= 2.0 && t.abs() < 10.0 * f64::EPSILON * sum {
             break;
         }
         n += 1.0;
@@ -1571,14 +1535,15 @@ fn beta_power_series_sum<F: Fpu>(a: f64, b: f64, x: f64) -> f64 {
 /// given `ln_beta = ln B(a, b)` as Excel forms it. Read from BETA.DIST on Excel 16.0.20527
 /// (dc-6332.8, `docs/research/beta-family-2026-11-12.md`; dc-j9k.44.1; dc-7me49):
 ///
-/// - The prefactor is EXP of the stored `a LN(x) - ln_beta`, with `a LN(x)` stored first and what
-///   the stored difference dropped put back as the last factor `1 + dropped`.
+/// - Store `p = a LN(x)`, then `hi = p - ln_beta`. The rounding error of the subtraction is
+///   `dropped`. When the store absorbs all of `ln_beta`, the last factor `EXP(dropped)`
+///   can overflow even though `EXP(hi)` is zero (dc-j9k.813, dc-ljsto).
 /// - The sum starts from the stored `1/a` and takes the terms `t_n / (a + n)` in order, with
-///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`; every operation is stored. It stops after a term
-///   `n >= 2` whose power `t_n` is at most `10 * 2^-52 / a` (dc-71ndz), or once adding `v` leaves
-///   the stored `sum` unchanged (30/30 frozen Touchstone 16.0.20625.20142 separators against both
-///   `2^-53 / a` and `2^-53 |sum|` on the term, dc-7me49).
-/// - The answer is `(EXP * sum) * (1 + dropped)`, each product stored.
+///   `t_n = t_(n-1) (x (0.5 + (0.5 - b/n)))`. Each operation is stored. Stop after a term
+///   `n >= 2` whose `|t_n|` is below the stored `10 * 2^-52 * sum` after the addition
+///   (dc-71ndz, dc-skt2p). We also stop when an addition leaves the stored sum unchanged (dc-7me49).
+///   A stationary sum does not guarantee that Excel finishes if the bound underflows (dc-4pn60).
+/// - The answer is `(EXP(hi) * sum) * EXP(dropped)`, each product stored.
 /// - Excel flushes a subnormal `scaled = EXP(hi) * sum` before applying the dropped factor.
 ///   This also holds when the recurrence seed is normal (dc-j9k.44.1, dc-a5vur).
 pub(crate) fn excel_beta_power_series(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
@@ -1616,7 +1581,7 @@ fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
     st(&F::mul(&load(scaled), &load(factor), CW))
 }
 
-/// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup < 2^-970`
+/// Rescaled `bup + bpser` sum in `bup_160` (`x0 <= 0.7`) when `w_bup > 0`, `w_bup <= 2^-970`
 /// (`DBL_MIN / f64::EPSILON`), and the normal-flushed `bpser` term is `0.0`
 /// (Excel 16.0.20625, cx7 / dc-j9k.86: 18/18 ww2 rows and 78/80 frozen Touchstone holdouts).
 /// Take LN of the stored recurrence result `w`. Reconstructing its logarithm from the
@@ -1625,10 +1590,10 @@ fn beta_power_series<F: Fpu>(a: f64, b: f64, x: f64, ln_beta: f64) -> f64 {
 /// (dc-a5vur, Excel 16.0.20625.20206, 313 of 16,377 midpoint probes).
 /// `log(bpser)` is the direct power series' prefactor
 /// in logs: `hi = a LN(x) - ln B` stored, then `(hi + LN(sum)) + dropped`, each addition stored,
-/// with `dropped` the exact error of `hi` (fxd1 2026-12-12, dc-a5vur: 610 of 612 saved Touchstone
-/// rows on this path, including all 155 rows where `hi` or `a LN(x) + LN(sum)` is an exact rounding
-/// tie; 285 of 369 fresh rows for the exactly rounded sum, 368 without `dropped`; the other two are
-/// the `log(bup)` sum's). Both are shifted into the normal range by `-LN(2^-970)`
+/// with `dropped` recovered as `a LN(x) - (hi + ln B)` in PC64. Near -705 a binary64 half
+/// ulp is 2^-44. An exact error of magnitude 2^-44 ± 2^-55 can round to that same half ulp
+/// when adding back ln B. The last addition then rounds a tie to even (dc-g23bu).
+/// Both logarithms are shifted into the normal range by `-LN(2^-970)`
 /// (`0x4085_02d2_7688_07e1`, whose binary64 rounding error `-1.0726e-14` produces the measured
 /// uniform offset), exponentiated, summed, and scaled back by `2^-970`.
 pub(crate) fn excel_beta_bup160_rescaled(a0: f64, b0: f64, x0: f64, w: f64, lnb_bps: f64) -> f64 {
@@ -1805,7 +1770,13 @@ fn beta_up_sum_split<F: Fpu>(a: f64, b: f64, x: f64, y: f64, coeff: &mut [f64]) 
     let last = terms - 1;
     let mut top = last - 1;
     if b > 1.0 && y > 1.0e-4 {
-        let r = (b - 1.0) * x / y - a;
+        // dc-zhkj7: at an integer r the adjacent terms have equal weight.
+        // Either the product or quotient can round through a midpoint and
+        // move one term between Horner evaluation and forward summation.
+        let bm1 = st(&F::sub(&load(b), &ext_one(), CW));
+        let product = st(&F::mul(&load(bm1), &load(x), CW));
+        let quotient = st(&F::div(&load(product), &load(y), CW));
+        let r = st(&F::sub(&load(quotient), &load(a), CW));
         if r < 1.0 {
             top = 0;
         } else if r < last as f64 {
@@ -1854,8 +1825,8 @@ fn beta_bgrat_prefactor<F: Fpu>(b: f64, z: f64, ln_gamma_b: f64) -> f64 {
 /// `b < 1`, Bol'shev's leading incomplete gamma tail `q = Q(b, z)` already equals
 /// `q exp(g) (1 + sum_k d_k (b)_{2k} / (4 nu^2)^k)`: Excel scales the standalone `j_0 = 0`
 /// correction, stores it to binary64 (flushing subnormals below `DBL_MIN`), adds the
-/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). The unit shape
-/// drops its power term below `2^-970` and applies that cutoff to `w` alone.
+/// stored correction directly to `q`, stores the tail, and adds `w` (dc-7me49). When the
+/// correction flushes, the tail must reach `2^-970` on its own (dc-od6en).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn excel_beta_bgrat(
     a: f64,
@@ -1881,7 +1852,7 @@ fn beta_bgrat<F: Fpu>(
     q: f64,
     w: f64,
 ) -> (f64, i32) {
-    // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * total` flushes to zero.
+    // `DBL_MIN / f64::EPSILON = 2^-970`: below this, `eps * tail` flushes to zero.
     const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
     if b == 1.0 && q < TWO_TO_MINUS_970 {
         // Excel 16.0.20625.20142 (dc-7me49), adjacent BINOM.DIST rows at both
@@ -1896,6 +1867,21 @@ fn beta_bgrat<F: Fpu>(
     let lr = load(r);
     let lq = load(q);
     let lw = load(w);
+
+    // dc-od6en, Excel 16.0.20625. A finite shift cannot lift a discarded
+    // gamma tail into range. The bup_160 caller tests the remaining seed
+    // separately, while bup_140 keeps even a normal seed below 2^-970.
+    // dc-r5av2: Excel drops the stored tail at equality too. At 2^-970
+    // the gap to its predecessor is still subnormal (2^-1023). One step
+    // above, the gap is DBL_MIN. Test before adding the seed.
+    let discard_tail = |tail: f64| tail <= TWO_TO_MINUS_970;
+    let uncorrected_sum = |tail: f64| {
+        if discard_tail(tail) {
+            if b == 1.0 || w.is_subnormal() { 0.0 } else { w }
+        } else {
+            F::store(&F::add(&lw, &load(tail), CW), CW)
+        }
+    };
 
     let log_parts = |u: &Ext80| {
         let v = F::div(u, &F::add(&two, u, CW), CW);
@@ -1924,13 +1910,7 @@ fn beta_bgrat<F: Fpu>(
     let u = F::mul(&lr, &eg, CW);
     if F::store(&u, CW) == 0.0 {
         let qe = F::store(&F::mul(&lq, &eg, CW), CW);
-        let total = F::store(&F::add(&lw, &load(qe), CW), CW);
-        // Excel 16.0.20625 (dc-65vvn, lane fbl2; fc8, dc-j9k.676): a total below 2^-970 answers the seed
-        // `w` for a shape other than 1 (BETA.DIST(0.95, 0.1, DBL_MIN) is w = 2.79888e-307, not
-        // w + 9.4e-309; at x >= 0.99 the normal `q exp(g)` of 1.03 b to 11 b is not added either: 48
-        // rows); the unit shape answers 0 (dc-iuwct.63, dc-j9k.44.1). A larger total is kept (the
-        // 1e-31 of the cdf's cliff below x = 0.9465).
-        return (below_two_to_minus_970(total, w, b), 1);
+        return (uncorrected_sum(qe), 1);
     }
 
     if q <= 0.0 {
@@ -1940,26 +1920,16 @@ fn beta_bgrat<F: Fpu>(
         // All correction coefficients vanish for the unit shape.
         let prod = F::store(&F::mul(&u, &F::div(&lq, &lr, CW), CW), CW);
         let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-        if total >= TWO_TO_MINUS_970 {
-            return (total, 0);
-        }
-        return (below_two_to_minus_970(total, w, b), 1);
+        return if total < TWO_TO_MINUS_970 { (0.0, 1) } else { (total, 0) };
     }
 
     let correction = beta_bgrat_scaled_correction::<F>(a, b, nu, lnx, z);
     let corr_stored = F::store(&correction, CW);
-    let flushed = corr_stored.abs() < f64::MIN_POSITIVE;
-    let prod = F::store(&F::add(&lq, &load(corr_stored), CW), CW);
-    let total = F::store(&F::add(&lw, &load(prod), CW), CW);
-    if total < TWO_TO_MINUS_970 && flushed {
-        return (below_two_to_minus_970(total, w, b), 1);
+    if corr_stored.abs() < f64::MIN_POSITIVE {
+        return (uncorrected_sum(q), i32::from(discard_tail(q)));
     }
 
-    let tail = if flushed {
-        lq
-    } else {
-        F::add(&lq, &load(corr_stored), CW)
-    };
+    let tail = F::add(&lq, &load(corr_stored), CW);
     // Adding w to the extended tail moves answers in the seeded arm (dc-7me49).
     let stored_tail = F::store(&tail, CW);
     (F::store(&F::add(&lw, &load(stored_tail), CW), CW), 0)
@@ -2049,20 +2019,4 @@ fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f6
     let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
     let normalization = exp_compensated::<F>(-z, &[ln_nu, ln_beta]);
     F::mul(&load(normalization), &load(sum), CW)
-}
-
-/// What `bgrat` answers once its correction has flushed: the total when it is at least 2^-970
-/// (`DBL_MIN / f64::EPSILON`), else the seed `w` for a second shape other than 1 and 0 for the unit
-/// shape or a subnormal seed.
-fn below_two_to_minus_970(total: f64, w: f64, b: f64) -> f64 {
-    const TWO_TO_MINUS_970: f64 = f64::from_bits(0x0350_0000_0000_0000);
-    // The test is `total < 2^-970`, so a NaN total (a seed from an overflowed shift sum) stays
-    // NaN and answers #NUM! (dc-j9k.821).
-    if !(total < TWO_TO_MINUS_970) {
-        total
-    } else if b == 1.0 || w.is_subnormal() {
-        0.0
-    } else {
-        w
-    }
 }

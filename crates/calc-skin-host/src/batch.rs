@@ -510,15 +510,18 @@ fn plan_range_transfer(
     let excel = |reason| Refusal::Excel { reason };
     calc_host::check_destination(host, destination, mode)
         .map_err(|error| excel(error.to_string()))?;
-    let snapshot = calc_host::CopySnapshot::capture(host, moving)
-        .map_err(|error| excel(error.to_string()))?;
-    let source = if contents == Some(PasteContents::Link) {
-        PasteSource::Link(&snapshot)
+    let paste = if contents.is_none() {
+        host.prepare_range_drag(moving, destination, cut)
     } else {
-        PasteSource::Snapshot { snapshot: &snapshot, cut }
-    };
-    let paste = calc_host::prepare_paste(host, source, destination, mode)
-        .map_err(excel)?.with_target_selection();
+        let snapshot = calc_host::CopySnapshot::capture(host, moving)
+            .map_err(|error| excel(error.to_string()))?;
+        let source = if contents == Some(PasteContents::Link) {
+            PasteSource::Link(&snapshot)
+        } else {
+            PasteSource::Snapshot { snapshot: &snapshot, cut }
+        };
+        calc_host::prepare_paste(host, source, destination, mode)
+    }.map_err(excel)?.with_target_selection();
     let overwritten = if cut { destination.subtract(moving) } else { vec![destination] };
     let occupied = overwritten.into_iter().filter(|_| mode != PasteMode::Formats)
         .map(|area| host.model().cells(area).into_iter().flatten().count())
@@ -985,14 +988,14 @@ pub(crate) fn prepare(
                         continue;
                     };
                     let excel = |reason| Refusal::Excel { reason };
-                    let source = match contents {
-                        PasteContents::Link => PasteSource::Link(&copied.snapshot),
-                        _ => PasteSource::Snapshot {
-                            snapshot: &copied.snapshot,
-                            cut: false,
-                        },
-                    };
-                    let plan = prepare_paste_oriented(host, source, to, mode, transpose)
+                    let plan = if *contents == PasteContents::Link {
+                        prepare_paste_oriented(host, PasteSource::Link(&copied.snapshot), to, mode, transpose)
+                    } else if options == PasteCellOptions::default() {
+                        host.prepare_range_transfer(&copied.snapshot, to, false, transpose, mode)
+                    } else {
+                        let source = PasteSource::Snapshot { snapshot: &copied.snapshot, cut: false };
+                        prepare_paste_oriented(host, source, to, mode, transpose)
+                    }
                     .map_err(excel)?
                     .with_cell_options(host, options)
                     .map_err(|reason| match reason {
@@ -1256,12 +1259,19 @@ pub(crate) fn prepare(
                         ranges_with_metadata.push(selected);
                     }
                 }
-                ModelChange::PageSetup { sheet, settings } => {
+                ModelChange::PageSetup { sheet, .. } | ModelChange::AddPrintArea { sheet, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Apply Page Setup as one workbook change"));
                     }
-                    let prepared = crate::page_setup::prepare(state, *sheet, settings, base.model)?;
+                    let prepare = |settings| crate::page_setup::prepare(state, *sheet, settings, base.model);
+                    let prepared = match change {
+                        ModelChange::PageSetup { settings, .. } => prepare(settings),
+                        ModelChange::AddPrintArea { areas, .. } => {
+                            prepare(&crate::page_setup::add_print_area(state, *sheet, areas)?)
+                        }
+                        _ => unreachable!(),
+                    }?;
                     if !prepared.is_empty() {
                         page_setup = Some(*sheet);
                     }
@@ -1424,11 +1434,9 @@ pub(crate) fn prepare(
                         }
                         _ => calc_host::border_affected_areas(selected, None),
                     };
-                    if host.merged_areas(selected.sheet()).iter().any(|merge| {
-                        affected.iter().any(|area| merge.intersection(*area).is_some())
-                    }) {
-                        return Err(unavailable("dc-s2xup", "Applying borders at merged cells"));
-                    }
+                    crate::cell_format::check_border_merges(host, selected, &affected, false, |_| {
+                        !matches!(change, ModelChange::SetAllBorders { .. })
+                    })?;
                     let excel = |reason| Refusal::Excel { reason };
                     let border_edits = match change {
                         ModelChange::SetAllBorders { .. } => calc_host::prepare_all_borders(host, selected),

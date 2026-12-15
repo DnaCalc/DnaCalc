@@ -425,7 +425,9 @@ impl WorkbookAutomation {
         };
         self.print_change(sheet, call.label(), |s| {
             let setup = s.host().model().definitions().page_setup(sheet);
-            let breaks = print_members::with_break(&setup, horizontal, line).map_err(error)?;
+            let areas = print_members::break_areas(s.host(), sheet, None).map_err(|_| refused())?;
+            let breaks = print_members::with_break_in_areas(&setup, horizontal, line, &areas)
+                .map_err(error)?;
             Ok(Self::break_change(horizontal, breaks))
         })?;
         Ok(report(
@@ -563,8 +565,9 @@ impl WorkbookAutomation {
                 // An automatic break set to manual stays where it is and is stored.
                 self.print_change(sheet, call.label(), |s| {
                     let setup = s.host().model().definitions().page_setup(sheet);
-                    let breaks =
-                        print_members::with_break(&setup, horizontal, line).map_err(error)?;
+                    let areas = print_members::break_areas(s.host(), sheet, None).map_err(|_| refused())?;
+                    let breaks = print_members::with_break_in_areas(&setup, horizontal, line, &areas)
+                        .map_err(error)?;
                     Ok(Self::break_change(horizontal, breaks))
                 })
             }

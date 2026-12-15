@@ -232,7 +232,7 @@ ported_shared_family! {
         let beta = num_with_subnormal(s, a, 2)?;
         let lower = if given(a, 3) { num(s, a, 3)? } else { 0.0 };
         let upper = if given(a, 4) { num(s, a, 4)? } else { 1.0 };
-        let result = bg::beta_dist_kernel(x, alpha, beta, true, lower, upper);
+        let result = bg::beta_dist_worksheet(x, alpha, beta, true, lower, upper);
         if beta == 1.0 {
             out_with_subnormal(s, result)
         } else {

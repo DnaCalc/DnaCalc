@@ -10,6 +10,727 @@ use calc_func::SubtotalExclusions;
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Ref, Value};
 use f1_support::*;
 
+/// Touchstone Excel 16.0.20625.20206, dc-wt455. The stored deviance
+/// argument reaches -0.2 on the middle of three adjacent coordinates.
+/// The last density has |v| one ulp above 0.2 even though multiplying
+/// the stored sum by 0.2 gives exactly the magnitude of the difference.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_deviance_uses_the_stored_series_argument() {
+    let density = |x, alpha, beta| call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]);
+    let a = 5.0_f64.next_up();
+    let beta = 5.0_f64.next_down();
+    let x = 0.75_f64.next_up();
+    exact(density(x, a, beta), f64::from_bits(0x3fe8_eac0_0000_0002));
+    exact(
+        density(x.next_up(), a, beta),
+        f64::from_bits(0x3fe8_eabf_ffff_fff9),
+    );
+    exact(
+        density(x.next_up().next_up(), a, beta),
+        f64::from_bits(0x3fe8_eabf_ffff_fff2),
+    );
+    exact(
+        density(0.46875_f64.next_down(), 6.0_f64.next_down(), 12.0),
+        f64::from_bits(0x3ff9_93a9_9083_bab8),
+    );
+}
+
+/// dc-wt455. Here twice the count overflows. Only the series needs
+/// that product, so two adjacent coordinates expose the branch itself.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_deviance_series_boundary_exposes_the_overflow() {
+    let a = f64::from_bits(0x7fe0_0000_0000_0003);
+    let beta = f64::from_bits(0x7fa0_0000_0000_0000);
+    let x = f64::from_bits(0x3fe4_1414_1414_1414);
+    let density = |x| call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]);
+    exact(density(x.next_down()), 0.0);
+    error(density(x), Num);
+}
+
+/// dc-wt455. At +0.2 the density changes the continued fraction and
+/// which of two adjacent coordinates gives the smaller inverse residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_deviance_boundary_reaches_both_inverses() {
+    let x = f64::from_bits(0x3fce_50d7_8ea0_a0dc);
+    let a = f64::from_bits(0x405a_e3b7_be6d_8d12);
+    let beta = f64::from_bits(0x4068_4c43_33b3_549c);
+    let p = f64::from_bits(0x3ebd_4cee_1ed8_e693);
+    exact(
+        call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]),
+        f64::from_bits(0x3f37_b4af_f897_f173),
+    );
+    exact(call("BETA.DIST", vec![n(x), n(a), n(beta), b(true)]), p);
+    exact(call("BETADIST", vec![n(x), n(a), n(beta)]), p);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(beta)]), x);
+    }
+}
+
+/// dc-wt455. A fractional gamma shape exercises the same series
+/// boundary with just one deviance in the Poisson mass.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gamma_density_deviance_uses_the_stored_series_argument() {
+    for name in ["GAMMA.DIST", "GAMMADIST"] {
+        let x = f64::from_bits(0x402d_d673_c45a_6fe2);
+        let a = f64::from_bits(0x4036_60d6_d343_d3ea);
+        exact(
+            call(name, vec![n(x), n(a), n(1.0), b(false)]),
+            f64::from_bits(0x3f99_b043_580e_ea81),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-defbz. A positive correction
+/// of 2^-53 + 2^-64 distinguishes EXP from adding one. The next density
+/// has a negative correction, with both shapes below one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_exponentiates_the_dropped_terms_below_one() {
+    let density = |x, a, beta| call("BETA.DIST", vec![n(x), n(a), n(beta), b(false)]);
+    let x = f64::from_bits(0x3fea_dc1b_f2c9_0d3a);
+    let a = 1.00048828125;
+    let beta = 0.0625;
+    exact(
+        density(x.next_down(), a, beta),
+        f64::from_bits(0x3fd6_3625_c9b3_758c),
+    );
+    exact(density(x, a, beta), f64::from_bits(0x3fd6_3625_c9b3_7591));
+    exact(
+        density(x.next_up(), a, beta),
+        f64::from_bits(0x3fd6_3625_c9b3_7594),
+    );
+    exact(
+        density(
+            f64::from_bits(0x3fee_8681_aea0_df62),
+            0.9990234375,
+            f64::from_bits(0x3fd2_edb3_2292_d62f),
+        ),
+        f64::from_bits(0x4004_a85c_682e_bb08),
+    );
+    // Check the correction with the first coordinate close to one.
+    exact(
+        density(
+            f64::from_bits(0x3fef_fbe1_4013_3af1),
+            0.625,
+            f64::from_bits(0x3fe0_f660_7878_9aca),
+        ),
+        f64::from_bits(0x402b_8606_faba_7def),
+    );
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-v6m2c. In the first two
+/// cases LN(x) moves the density one ulp in opposite directions compared
+/// with a polynomial for log1p(x - 1). In the last two cases LN(x)
+/// itself differs from the once-rounded real logarithm.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_uses_worksheet_ln_near_one() {
+    for (x, expected) in [
+        (0x3fef_b802_8791_64c2, 0x402f_8277_af3d_217c),
+        (0x3fef_f7df_f827_3a23, 0x4048_c50f_94b7_f6b7),
+        (0x3fef_d311_ccee_53e6, 0x4034_6991_2eb6_9b05),
+    ] {
+        exact(
+            call("BETA.DIST", vec![n(f64::from_bits(x)), n(8.0), n(0.5), b(false)]),
+            f64::from_bits(expected),
+        );
+    }
+}
+
+/// dc-v6m2c. The finite shift uses the density at the supplied small
+/// coordinate. The first row distinguishes the logarithm series from
+/// both LN of the rounded complement and the log1p polynomial. The
+/// second keeps a bit that subtracting the complement from one loses.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_shift_uses_the_density_at_the_small_coordinate() {
+    for (x, a, beta, expected) in [
+        (0x3f84_01a2_487f_debd, 0x3fb8_3973_e5a1_890a, 0x4022_3bcb_b10b_9745, 0x3fea_6387_6cd6_4b67),
+        (0x3f80_998f_5e99_a5a8, 0x3fb4_12e8_e0bb_d658, 0x4022_33ea_2ddb_caf2, 0x3fea_ec36_0cb5_678f),
+        // At the first coordinate the complement rounds to 0.99.
+        // At its predecessor the complement is the next double up.
+        (0x3f84_7ae1_47ae_1460, 0x3fc3_84bb_c52a_87f0, 0x402d_3c5f_1e43_572c, 0x3fe9_0b72_3613_18f2),
+        (0x3f84_7ae1_47ae_145f, 0x3fc3_84bb_c52a_87f0, 0x402d_3c5f_1e43_572c, 0x3fe9_0b72_3613_18ee),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(f64::from_bits(a)), n(f64::from_bits(beta))];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+
+    // In the inverse, one step of the reflected iterate near one
+    // spans 64 representable values at the returned coordinate.
+    for name in ["BETAINV", "BETA.INV"] {
+        let p = f64::from_bits(0x3fe9_d478_8de2_7ac3);
+        let a = f64::from_bits(0x3fbb_1c3a_56e9_9890);
+        let beta = f64::from_bits(0x4026_f71f_09bb_bfc8);
+        exact(call(name, vec![n(p), n(a), n(beta)]), f64::from_bits(0x3f80_1cbd_0dca_4fc0));
+    }
+}
+
+/// dc-defbz. The density correction reaches the cumulative recurrence
+/// and changes which inverse coordinate is returned.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_correction_reaches_cumulative_and_inverse() {
+    let x = f64::from_bits(0x3fea_dc1b_f2c9_0d3a);
+    let a = 1.00048828125;
+    let beta = 0.0625;
+    let cumulative = f64::from_bits(0x3fbb_a36d_a1a4_0233);
+    exact(
+        call("BETA.DIST", vec![n(x), n(a), n(beta), b(true)]),
+        cumulative,
+    );
+    exact(call("BETADIST", vec![n(x), n(a), n(beta)]), cumulative);
+    // Reducing a shape above one also reaches the small-shape density.
+    let y = f64::from_bits(0x3fc7_4c8c_0c59_0bb8);
+    let c = f64::from_bits(0x400b_4bf7_fcd3_737f);
+    let d = 3.998046875;
+    let reduced = f64::from_bits(0x3fa8_dacc_72fc_6904);
+    exact(call("BETA.DIST", vec![n(y), n(c), n(d), b(true)]), reduced);
+    exact(call("BETADIST", vec![n(y), n(c), n(d)]), reduced);
+    let p = f64::from_bits(0x3fb5_fbf1_0442_418b);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(
+            call(name, vec![n(p), n(a), n(beta)]),
+            f64::from_bits(0x3fe8_65c7_8fc0_11e9),
+        );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-e702z. With b = 1/32 the
+/// exponential correction returns its argument, exposing the stored
+/// logarithm. The last pair distinguishes the ordinary atanh series.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_unit_shape_stores_the_small_logarithm_factor() {
+    for (x, expected) in [
+        (0x3caf_ffff_ffff_fffe, 0x3c5f_ffff_ffff_fffe),
+        (0x3cb8_00ff_ffff_ffff, 0x3c68_0100_0000_0000),
+        (0x3cb8_0100_0000_0000, 0x3c68_0100_0000_0002),
+        (0x3cc4_0080_0000_0000, 0x3c74_0080_0000_0001),
+        (0x3cc4_0080_0000_0001, 0x3c74_0080_0000_0003),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(1.0), n(1.0 / 32.0)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-e702z. The small log changes which inverse iterate has the
+/// smallest CDF residual, both below and above a second shape of one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_reads_the_small_logarithm() {
+    for (p, beta, expected) in [
+        (0x3c9f_ffff_ffff_ffe0, 0.5, 0x3caf_ffff_ffff_ffe0),
+        (0x3cb7_ffff_ffff_fff0, 1.5, 0x3caf_ffff_ffff_ffec),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(1.0), n(beta)];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-fwg2f. The two coordinates
+/// are normal. Their stored products with 3/8 straddle DBL_MIN.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_reads_the_stored_expected_count() {
+    let density = |x| call("BETA.DIST", vec![n(x), n(1.125), n(1.25), b(false)]);
+    let first = f64::from_bits(0x0025_5555_5555_5555);
+    error(density(first.next_down()), Num);
+    exact(density(first), f64::from_bits(0x37fe_cc77_f423_a696));
+}
+
+/// dc-fwg2f. At these adjacent probabilities the starting coordinates
+/// straddle the density boundary above. Even a tiny Newton correction
+/// needs a valid density before the starting coordinate can be returned.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_checks_the_starting_expected_count() {
+    let p = f64::from_bits(0x0e10_e338_d2dd_67ed);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p| call(name, vec![n(p), n(1.125), n(1.25)]);
+        error(inverse(p.next_down()), Num);
+        exact(inverse(p), f64::from_bits(0x0025_5555_5555_5b63));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-cme2k. The first pair checks
+/// the small arcsine tail and its complement. The next midpoint rounds
+/// the other way. The last case distinguishes a direct 1 - tail.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_arcsine_complement_stores_each_half() {
+    for (x, expected) in [
+        (0x3e17_ee82_8000_0000, 0x3ef8_ea2d_a71e_5ffe),
+        (0x3fef_ffff_ff40_8bec, 0x3fef_ffce_2ba4_b1c3),
+        (0x3fef_ffff_ffe9_7b02, 0x3fef_ffee_e909_495f),
+        (0x3fef_ffff_fff7_8922, 0x3fef_fff5_85cc_ab20),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(0.5), n(0.5)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-cme2k. Both F tails call the half-shape integral with the smaller
+/// coordinate first, so they read its second output on reciprocal inputs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_arcsine_complement_reaches_both_f_tails() {
+    let large = f64::from_bits(0x41c5_64ec_b193_dbee);
+    let small = f64::from_bits(0x3e17_ee82_808f_2e6b);
+    let expected = f64::from_bits(0x3fef_ffce_2ba4_b1c3);
+    exact(call("F.DIST", vec![n(large), n(1.0), n(1.0), b(true)]), expected);
+    for name in ["F.DIST.RT", "FDIST"] {
+        exact(call(name, vec![n(small), n(1.0), n(1.0)]), expected);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-zhkj7. The first three x values
+/// straddle a product tie at the recurrence split. The fourth separates
+/// the quotient store. The fifth row puts the shift by 20 on a PC64 tie.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_recurrence_stores_the_split_and_shift() {
+    let a = 0x4007_3cff_cc4b_dc38;
+    let b_shape = 0x4040_6bf4_c613_d12b;
+    for (x, alpha, beta, expected) in [
+        (0x3fae_b7e1_163a_f3be, a, b_shape, 0x3fd7_b8f6_93ea_b27d),
+        (0x3fae_b7e1_163a_f3bf, a, b_shape, 0x3fd7_b8f6_93ea_b27b),
+        (0x3fae_b7e1_163a_f3c0, a, b_shape, 0x3fd7_b8f6_93ea_b27b),
+        (0x3fc8_328c_fc92_86b8, 0x4021_b25d_badb_64bd, 0x4042_5581_e44d_8f28, 0x3fdf_9fe6_e3f4_7e7d),
+        (0x3fef_ffff_fff8_0000, 0x3f5f_eb7c_4e2f_dffe, 0x3f42_3192_dc2e_9396, 0x3fcd_aedb_ae4d_7156),
+        // dc-geao9, Excel 16.0.20625.20206. The last term uses
+        // EXP(2 LN(x)). Between these inputs the power goes from subnormal
+        // to normal. Its product with the coefficient is normal in both cases.
+        (0x1fff_ffff_ffff_ff7b, 0x4010_0000_0000_0000, 0x6001_0000_0000_0000, 0x3fe3_a427_a648_7158),
+        (0x1fff_ffff_ffff_ff7c, 0x4010_0000_0000_0000, 0x6001_0000_0000_0000, 0x3fe3_a427_a648_70a0),
+    ] {
+        let mut args = vec![n(f64::from_bits(x)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-zhkj7, Excel 16.0.20625.20206. Moving the recurrence split or
+/// rounding the shifted shape changes which Newton iterate wins.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_recurrence_stores_reach_both_inverses() {
+    for (p, alpha, beta, expected) in [
+        (0x3fe0_079f_5431_e6b1, 0x4020_477c_fae2_c987, 0x4033_9597_5021_887c, 0x3fd2_7b43_bc30_7fe4),
+        (0x3fd6_2da6_8772_f20e, 0x3f6f_ce2d_c609_2fff, 0x3f60_64ad_0699_f4cd, 0x3fef_c2d8_197f_9fbf),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// dc-skt2p, Touchstone Excel 16.0.20625.20206. The second power is
+/// exactly 1/4. Across these adjacent shapes the updated sum gives a
+/// bound one ulp above 1/4, equal to 1/4, then just below it. Only
+/// the first case stops at the second term.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_tests_the_updated_sum_strictly() {
+    let beta = f64::from_bits(0x3c70_0000_0000_0000);
+    for (alpha, expected) in [
+        (0x3d04_0000_0000_001e, 0x3f59_8f60_3fe6_707e),
+        (0x3d04_0000_0000_001f, 0x3f59_8f60_3fe6_7080),
+        (0x3d04_0000_0000_0020, 0x3f59_8f60_3fe6_707f),
+    ] {
+        let mut args = vec![n(0.5), n(f64::from_bits(alpha)), n(beta)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-ljsto. In each pair EXP of
+/// the dropped part of the exponent overflows at the larger shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_overflow_of_the_log_beta_correction() {
+    for (x, alpha_bits, beta) in [
+        // The store absorbs all of ln B. Cancelling the small shape's
+        // two contributions before rounding gives two zeros for 1.6
+        // and two #NUM! errors for 1.8.
+        (1.0 / 16.0, 0x67ed_d358_7f2d_b115, 1.6),
+        (1.0 / 16.0, 0x637c_7b12_98d8_99c0, 1.8),
+        // PC64 puts alpha * LN(x) at a midpoint. The store rounds to
+        // -2^63 or -2^64, where subtracting ln B still changes the word.
+        // Direct binary64 multiplication loses ln B at both shapes.
+        (f64::from_bits(0x3f32_dd60_0000_0000), 0x43af_6635_7f32_50b9, 19.0),
+        (f64::from_bits(0x3f1d_a200_0000_0000), 0x43bc_2b73_d81b_b02f, 38.0),
+    ] {
+        for name in ["BETADIST", "BETA.DIST"] {
+            let cdf = |bits| {
+                let mut args = vec![n(x), n(f64::from_bits(bits)), n(beta)];
+                if name == "BETA.DIST" {
+                    args.push(b(true));
+                }
+                call(name, args)
+            };
+            exact(cdf(alpha_bits), 0.0);
+            error(cdf(alpha_bits + 1), Num);
+        }
+    }
+}
+
+/// dc-skt2p. At this initial iterate the extra term moved the CDF by
+/// three ulps and sent Newton away from an exact match.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_power_series_at_the_first_inverse_iterate() {
+    let alpha = f64::from_bits(0x3d04_0000_0000_0001);
+    let beta = f64::from_bits(0x2880_0000_0000_0000);
+    let p = f64::from_bits(0x2b69_9999_9999_991a);
+    exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), p);
+    exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), p);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p| call(name, vec![n(p), n(alpha), n(beta)]);
+        exact(inverse(p), 0.5);
+        exact(inverse(p.next_down()), f64::from_bits(0x3fdf_bfff_ffff_fffe));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-1r22l. The first pair straddles
+/// the PC64 tie at half an ulp of 2^-110. The exact sum in the last row
+/// isolates the division, whose mathematical result is 1/2731.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_tiny_shapes_store_the_sum_and_quotient() {
+    let scale = f64::from_bits(0x3910_0000_0000_0000);
+    for (alpha, beta, expected) in [
+        (f64::from_bits(0x35c0_0200_0000_0000), scale, 0x3ff0_0000_0000_0000),
+        (f64::from_bits(0x35c0_0300_0000_0000), scale, 0x3fef_ffff_ffff_fffe),
+        (2730.0 * f64::MIN_POSITIVE, f64::MIN_POSITIVE, 0x3f37_ff40_05ff_d002),
+    ] {
+        exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), f64::from_bits(expected));
+        exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), f64::from_bits(expected));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-e3wup. The two unit-shape arms
+/// subtract one before taking the log product. The last two rows separate
+/// the final normalizer's sum and the binomial complement.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_stores_the_shape_arithmetic() {
+    let small = f64::from_bits(0x3c90_0100_0000_0000);
+    let large = 1_572_864.0_f64.next_up();
+    for (x, alpha, beta, expected) in [
+        (0.125, small, 1.0, 0x3cc0_0100_0000_0008),
+        (0.875, 1.0, small, 0x3cc0_0100_0000_0008),
+        (1.0 / 262_144.0, f64::from_bits(0x4010_0000_0001_ffe0), large, 0x4101_2210_dae6_c1b7),
+        (1.0 / 262_144.0, f64::from_bits(0x4010_0000_0002_0020), large, 0x4101_2210_dae6_c248),
+    ] {
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]), f64::from_bits(expected));
+    }
+}
+
+/// dc-e3wup, Excel 16.0.20625.20206. The density enters both the continued
+/// fraction and the Newton steps on this pair of unequal shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_stores_reach_the_cdf_and_inverse() {
+    let alpha = f64::from_bits(0x4049_016d_a66a_0040);
+    let beta = f64::from_bits(0x4161_78a8_339e_dbe3);
+    let x = f64::from_bits(0x3ed6_e64f_a7e1_07c2);
+    let cdf = f64::from_bits(0x3fe0_9a0f_2c21_93bb);
+    exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(false)]), f64::from_bits(0x411f_7cb0_0309_57fb));
+    exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), cdf);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), cdf);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(0.13), n(alpha), n(beta)]), f64::from_bits(0x3ed3_4e0e_b87e_1d5b));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-vginn. The success count is 5 - 1.
+/// Lowering s(4) by one ulp changes all five results in the first row.
+/// Raising it by one ulp changes all five in the second.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_stirling_error_at_four_reaches_the_density_cdf_and_inverse() {
+    for (x, beta, density, probability) in [
+        (1.0 / 128.0, 350.0, 0x404b_276c_d338_d2ed, 0x3fc2_b8d4_77cb_fa97),
+        (19.0 / 1024.0, 115.0, 0x4029_9817_5ed3_5053, 0x3fb2_5013_0c8d_283d),
+    ] {
+        let p = f64::from_bits(probability);
+        let dist = |cumulative| call("BETA.DIST", vec![n(x), n(5.0), n(beta), b(cumulative)]);
+        exact(dist(false), f64::from_bits(density));
+        exact(dist(true), p);
+        exact(call("BETADIST", vec![n(x), n(5.0), n(beta)]), p);
+        for name in ["BETAINV", "BETA.INV"] {
+            exact(call(name, vec![n(p), n(5.0), n(beta)]), x);
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. The first shape sum
+/// lies 2^-52 above a binary64 midpoint. It rounds to the midpoint
+/// on x87, then to 4097 on storage. The density's trial count and
+/// success count are both 4095. The CDF still has a finite value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_and_inverse_use_the_stored_complementary_count() {
+    let alpha = 4096.0;
+    let beta = f64::from_bits(0x3ff0_0000_0000_0801);
+    let x = 1.0 - 0.75 / alpha;
+    let dist = |shape, cumulative| call("BETA.DIST", vec![n(x), n(alpha), n(shape), b(cumulative)]);
+    let cdf = f64::from_bits(0x3fde_3ab8_de3d_6502);
+    exact(dist(beta, true), cdf);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), cdf);
+    error(dist(beta, false), Num);
+    exact(dist(beta.next_up(), false), f64::from_bits(0x409e_3c23_afe9_9d7d));
+
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p, shape| call(name, vec![n(p), n(alpha), n(shape)]);
+        error(inverse(0.5, beta), Num);
+        exact(inverse(0.5, beta.next_up()), f64::from_bits(0x3fef_fe9d_237f_e371));
+        // Above the median the solver exchanges the shapes before evaluating the density.
+        exact(inverse(0.5_f64.next_up(), beta), f64::from_bits(0x3fef_fe9d_237f_e370));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. The gamma argument
+/// is 9/8. The first continued fraction multipliers exceed one by
+/// one and two ulps. Stopping there gives the second CDF one ulp high.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_gamma_fraction_waits_for_a_unit_multiplier() {
+    let x = 1.0 - f64::EPSILON;
+    let alpha = 1.125 / f64::EPSILON;
+    let shape = 1e-30 * f64::EPSILON;
+    for (beta, expected) in [(shape, 0x399a_56c4_9813_e35c), (2.0 * shape, 0x399a_56c4_9813_e35d)] {
+        let want = f64::from_bits(expected);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), want);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), want);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-r5av2. With x = 1 - 2^-52
+/// and alpha = 2^53 the gamma tail has argument 2. In each pair the
+/// exact sum 1 + beta is 2^-64 from a binary64 midpoint, then 3 * 2^-65
+/// from it. Only the first reaches the midpoint in x87 precision.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_tail_stores_the_gamma_shape_plus_one() {
+    let x = 1.0 - f64::EPSILON;
+    let alpha = (1_u64 << 53) as f64;
+    for (shape, cdf, density) in [
+        (0x3ed0_d511_aefa_0040, 0x3e8a_56f1_a8cf_4082, 0x3eb8_c4e2_ea00_1391),
+        (0x3ed0_d511_aefa_0060, 0x3e8a_56f1_a8cf_40b4, 0x3eb8_c4e2_ea00_13c1),
+        (0x3f12_6485_6086_5ffc, 0x3ecc_c8c7_351b_ef66, 0x3efb_10f3_f032_2f08),
+        (0x3f12_6485_6086_5ffa, 0x3ecc_c8c7_351b_ef63, 0x3efb_10f3_f032_2f04),
+    ] {
+        let beta = f64::from_bits(shape);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), f64::from_bits(cdf));
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), f64::from_bits(cdf));
+        for name in ["GAMMA.DIST", "GAMMADIST"] {
+            exact(call(name, vec![n(1.0), n(beta), n(1.0), b(false)]), f64::from_bits(density));
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-r5av2. The stored gamma
+/// tails are 2^-970 and its successor. Adding one to the shape puts
+/// a recurrence seed in front of the same tail.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_uncorrected_tail_must_exceed_two_to_minus_970_before_adding_the_seed() {
+    let x = 1.0 - f64::EPSILON;
+    for (a, shape, direct, seeded) in [
+        (0x43c4_f72c_cea2_aecb, 0x3fe9_979e_df37_9c44, 0, 0x03ea_38fe_eb27_697e),
+        (0x43c4_cf17_b133_e4d0, 0x3fcc_7d60_4920_bc48, 0x0350_0000_0000_0001, 0x0407_686c_8a27_9638),
+    ] {
+        let alpha = f64::from_bits(a);
+        let beta = f64::from_bits(shape);
+        for (b_shape, expected) in [(beta, direct), (beta + 1.0, seeded)] {
+            let want = f64::from_bits(expected);
+            exact(call("BETA.DIST", vec![n(x), n(alpha), n(b_shape), b(true)]), want);
+            exact(call("BETADIST", vec![n(x), n(alpha), n(b_shape)]), want);
+        }
+    }
+    // Both tails drop out. The seed itself is 2^-970 or its successor.
+    for (a, shape, expected) in [
+        (0x43c5_2481_40c9_5361, 0x3ffa_1207_d762_9b3e, 0),
+        (0x43c5_23c9_5e66_3320, 0x3ff9_d85d_cd09_f100, 0x0350_0000_0000_0001),
+    ] {
+        let alpha = f64::from_bits(a);
+        let beta = f64::from_bits(shape);
+        let want = f64::from_bits(expected);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), want);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), want);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-r5av2. Just below x = 0.7,
+/// the reduced series term flushes. The first seed is 2^-970 and
+/// rescaling recovers one ulp. Two steps above, the seed stands alone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_rescales_the_power_series_at_the_seed_boundary() {
+    for (x, a, shape, expected) in [
+        (0x3fe6_6666_6666_657f, 0x409d_743a_d7bb_75fe, 0x3ff0_0000_0000_0133, 0x0350_0000_0000_0001),
+        (0x3fe6_6666_6666_65f2, 0x409d_743a_d7bb_77a5, 0x3ff0_0000_0000_0126, 0x0350_0000_0000_0002),
+    ] {
+        let x = f64::from_bits(x);
+        let alpha = f64::from_bits(a);
+        let beta = f64::from_bits(shape);
+        let want = f64::from_bits(expected);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), want);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), want);
+    }
+}
+
+/// dc-r5av2. The gamma shift changes the cumulative probability by
+/// two ulps here and moves the root returned by both inverse names.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_gamma_shift_reaches_the_inverse() {
+    let x = f64::from_bits(0x3feb_b710_2aeb_cdcf);
+    let alpha = f64::from_bits(0x4033_92a4_b137_333e);
+    let beta = f64::from_bits(0x3f20_0000_0000_afff);
+    let p = f64::from_bits(0x3ec2_948e_12c1_07f0);
+    exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), p);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), p);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(alpha), n(beta)]), x);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-0l4pr. The worksheet checks the domain before
+/// scaling, then flushes the stored coordinate. Scaling can make a subnormal input normal.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn betadist_flushes_the_scaled_coordinate_on_the_unit_interval() {
+    let last = f64::from_bits(f64::MIN_POSITIVE.to_bits() - 1);
+    for x in [f64::from_bits(1), last] {
+        exact(call("BETADIST", vec![n(x), n(1.0), n(1.0)]), 0.0);
+        exact(call("BETADIST", vec![n(x), n(0.5), n(2.0), n(0.0), n(1.0)]), 0.0);
+        error(call("BETADIST", vec![n(-x), n(1.0), n(1.0)]), Num);
+    }
+    exact(
+        call("BETADIST", vec![n(f64::MIN_POSITIVE), n(1.0), n(1.0)]),
+        f64::from_bits(0x0010_0000_0000_007c),
+    );
+    exact(
+        call("BETADIST", vec![n(last), n(1.0), n(1.0), n(0.0), n(0.5)]),
+        f64::from_bits(0x001f_ffff_ffff_ff08),
+    );
+}
+
+/// Excel 16.0.20625.20206, dc-2j4uy. Half an ulp of the first shape is 2.
+/// At 2 - 2^-10 the extended sum first rounds to a binary64 midpoint.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_upper_start_tests_the_stored_shape_sum() {
+    let odd = 0x435a_b6db_a662_d213;
+    let tie = 0x3fff_fc00_0000_0000;
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |a, b| call(name, vec![n(0.5), n(f64::from_bits(a)), n(f64::from_bits(b))]);
+        error(eval(odd - 1, tie), Num);
+        error(eval(odd, tie - 1), Num);
+        exact(eval(odd, tie), f64::from_bits(0x3fef_fffd_e721_0be9));
+        exact(eval(odd, tie + 1), f64::from_bits(0x3fef_fffd_e721_0be9));
+    }
+}
+
+/// dc-980ck, Excel 16.0.20625.20206. The two neighboring shapes
+/// give finite cubes by multiplication. Only the first overflows
+/// EXP(3 * LN(abs(base))). A zero density exposes the starting point.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_negative_cube_overflow_uses_the_stored_logarithm() {
+    let a = (1_u64 << 48) as f64;
+    let b = f64::from_bits(0x2a66_938d_04a8_6211);
+    for name in ["BETAINV", "BETA.INV"] {
+        let direct = |b| call(name, vec![n(0.375), n(a), n(b)]);
+        exact(direct(b), 0.5);
+        exact(direct(b.next_up()), f64::from_bits(0x3fef_fffd_e721_0be9));
+
+        let reflected = |b| call(name, vec![n(0.625), n(b), n(a), n(-0.5), n(0.5)]);
+        exact(reflected(b), 0.0);
+        exact(reflected(b.next_up()), f64::from_bits(0xbfdf_fffb_ce42_17d2));
+
+        let scaled = |b| call(name, vec![n(0.471), n(4000.0), n(b), n(-2.0), n(6.0)]);
+        exact(scaled(b), 2.0);
+        error(scaled(b.next_up()), Num);
+    }
+}
+
+/// dc-krfl1, Excel 16.0.20625.20206. At the median two adjacent
+/// shapes give a stored 9*b of one. The normal estimate then vanishes.
+/// With a = 2048 the density at the midpoint is zero, exposing the seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_zero_cube_keeps_the_midpoint_for_a_positive_numerator() {
+    let ninth = 0x3fbc_71c7_1c71_c71c;
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |shape| call(name, vec![n(0.5), n(2048.0), n(f64::from_bits(shape))]);
+        let near_one = f64::from_bits(0x3fef_fffe_c610_d2fb);
+        exact(eval(ninth - 1), near_one);
+        exact(eval(ninth), 0.5);
+        exact(eval(ninth + 1), 0.5);
+        exact(eval(ninth + 2), near_one);
+    }
+}
+
+/// dc-krfl1. For chi = 0 the first three numerators are -2^-51,
+/// zero and 2^-51. The fourth numerator is one ulp above a positive
+/// chi, but their quotient rounds through an x87 midpoint to one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_compares_the_stored_operands_before_division() {
+    let f = f64::from_bits;
+    let p = f(0x3fb0_3a1d_18e5_b95a);
+    let shape = f(0x3f9b_d6f5_e9ba_50a8);
+    for name in ["BETAINV", "BETA.INV"] {
+        let eval = |p, a, b| call(name, vec![n(p), n(f(a)), n(b)]);
+        exact(eval(p, 0x3fdf_2148_50b2_2d79, shape), f(0x3fe6_2061_0567_0fba));
+        exact(eval(p, 0x3fdf_2148_50b2_2d7b, shape), f(0x3fe6_2061_0567_0fbb));
+        exact(eval(p, 0x3fdf_2148_50b2_2d7d, shape), f(0x3fe6_2061_0567_0fbc));
+        exact(
+            eval(f(0x3fa7_ee81_c6e3_5f3b), 0x3ff3_c6cf_59c8_cd63, f(0x3fe0_e23e_9b0a_4808)),
+            f(0x3fc2_949e_6a45_1bd5),
+        );
+    }
+}
+
+/// dc-0i11d, Touchstone Excel 16.0.20625.20206. Scaling by 2^1020
+/// exposes the bits of a subnormal root. Increasing the second shape
+/// by one ulp overflows the density before the bounds are applied.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_scaled_root_at_density_overflow() {
+    let upper = 2.0_f64.powi(1020);
+    for name in ["BETAINV", "BETA.INV"] {
+        for (p, alpha, last, expected) in [
+            (0.0085, 0.18, 0x7e16_ae8c_86b2_f42f, 0x3f19_1148_fd9f_e000),
+            (0.0125, 0.27, 0x7ef3_00f7_43d4_e883, 0x3f2b_a5e3_53f7_d000),
+        ] {
+            let scaled = |beta| call(name, vec![n(p), n(alpha), n(beta), n(0.0), n(upper)]);
+            let beta = f64::from_bits(last);
+            exact(scaled(beta), f64::from_bits(expected));
+            error(scaled(beta.next_up()), Num);
+        }
+    }
+}
+
 /// dc-tvlcf, Excel 16.0.20625.20206. A subnormal scaled offset becomes
 /// zero before adding the lower bound. Cancellation in that addition can
 /// still produce the smallest subnormal of either sign.
@@ -42,6 +763,74 @@ fn beta_inverse_trials_distinguish_an_error_from_a_rounded_endpoint() {
             call(name, vec![n(0.6214510800483708), n(1.2772934962614314e-104), n(8372.215410016592)]),
             0.5,
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-vrs6u. In the first two rows
+/// the stored squared correction equals the bound, then exceeds it even
+/// though squaring the quotient would give equality. The adjacent second
+/// shapes below keep the starting point and take one step, respectively.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_compares_the_quotient_of_the_stored_squares() {
+    for (p, alpha, beta, expected) in [
+        (0x3e12_d210_6cd5_d3dd, 0x403c_8608_31cb_0424, 0x4f43_0a5d_d1ec_7cad, 0x30c8_1264_7cfe_9e75),
+        (0x3e36_3d4e_f331_f919, 0x4027_7d79_6a38_adc0, 0x4bc5_deaf_d615_cc9f, 0x341a_515e_964c_3663),
+        (0x3e35_b95b_1813_3975, 0x402b_cd0c_3209_9e03, 0x4bd4_c3db_fac9_148f, 0x3415_aada_6ab0_1c2e),
+        (0x3e35_b95b_1813_3975, 0x402b_cd0c_3209_9e03, 0x4bd4_c3db_fac9_1490, 0x3415_1b46_e968_0c20),
+        // The power of p and the outer power of ten each affect the decision.
+        (0x3e04_4ec3_4ad8_cd86, 0x4027_a645_e150_bc63, 0x50e6_1f56_28c1_735b, 0x2ef5_caa1_6fb4_7b25),
+        (0x3ee7_e839_1a13_9fb2, 0x4000_9dc7_abf0_f386, 0x4448_2316_965a_4b28, 0x3b20_b216_0265_451e),
+        // The shape square and the division by it can each round twice.
+        (0x3f63_8e9c_5cd9_42c2, 0x3ff8_cb87_0a37_e0bb, 0x4352_4ec1_f4e7_3570, 0x3c37_3165_fa61_9b70),
+        (0x3f51_2b8d_6e3f_dd82, 0x4001_0bc7_6298_55ea, 0x4340_148b_4a95_b9d8, 0x3c5e_bf17_a3c5_49ec),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// dc-vrs6u. The first residual squares to a subnormal, the second to
+/// a normal value. Only the former needs the difference of logarithms.
+/// The last two squares vanish, but the two steps straddle the bound.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_logarithms_when_the_squared_residual_underflows() {
+    for (p, alpha, beta, expected) in [
+        (0x196c_0525_e8db_b9ea, 0x403e_58cc_a48c_e70e, 0x5df1_8899_7b63_1fbf, 0x2118_d58e_c42c_afe7),
+        (0x1972_8c6f_f521_b9f9, 0x403e_9646_7d81_5369, 0x5df3_3ed4_d893_6186, 0x2118_365d_fd95_5812),
+        (0x1428_0c28_cafc_9dc6, 0x4038_122c_b590_fbb5, 0x5d83_f3ea_d043_48a9, 0x2112_e14d_d356_c14f),
+        (0x1147_b014_1be5_b4d5, 0x4036_93b5_9bda_46d7, 0x5d53_1bd9_86ea_9bab, 0x2112_79cf_c586_ba64),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hkoks. The damped step rounds
+/// back to the current x. In the first case the previous word has the
+/// smaller residual. The second keeps x and the third reflects the root.
+/// The last two cover a tiny second shape and the continued fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_damped_step_keeps_the_best_iterate() {
+    let a = 0x4355_7307_c6f1_9e98;
+    let b = 0x4026_c594_08c3_2a35;
+    for (p, alpha, beta, expected) in [
+        (0x3f3f_899d_d885_817f, a, b, 0x3fef_ffff_ffff_fff6),
+        (0x3ef0_3176_cc44_373b, 0x4372_f413_3111_6a5e, 0x4032_8579_42c2_550e, 0x3fef_ffff_ffff_fffb),
+        (0x3fef_fe07_6622_77a8, b, a, 0x3cd4_0000_0000_0000),
+        (0x025a_2dc9_da18_25aa, 0x3fd9_f4a9_8ebd_2a04, 0x0204_5aff_5c57_08ed, 0x3fef_ffff_ffff_fffd),
+        (0x37da_6ed2_0c38_01eb, 0x4356_3b91_600e_c166, 0x409a_d259_d72f_20de, 0x3fef_ffff_ffff_fcbe),
+    ] {
+        for name in ["BETAINV", "BETA.INV"] {
+            let args = vec![n(f64::from_bits(p)), n(f64::from_bits(alpha)), n(f64::from_bits(beta))];
+            exact(call(name, args), f64::from_bits(expected));
+        }
     }
 }
 
@@ -1030,6 +1819,29 @@ fn binomial_counts_validate_sign_before_truncation() {
         let mut args = vec![n(-0.25), n(3.0), n(0.5)];
         if name == "NEGBINOM.DIST" { args.push(b(false)); }
         error(call(name, args), Num);
+    }
+}
+
+/// Touchstone 16.0.20625.20206, dc-j9k.821. With no failures the exponent
+/// s * LN(p) can round to a midpoint, including the midpoint above DBL_MAX.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn negbinom_zero_failures_rounds_the_exponent_before_exp() {
+    for cumulative in [None, Some(false), Some(true)] {
+        let evaluate = |s, p| {
+            let mut args = vec![n(0.0), n(s), n(f64::from_bits(p))];
+            if let Some(flag) = cumulative {
+                args.push(b(flag));
+                call("NEGBINOM.DIST", args)
+            } else {
+                call("NEGBINOMDIST", args)
+            }
+        };
+        exact(evaluate(17235.0, 0x3feff9ff2bf3dfb3), f64::from_bits(0x3ecb522f27e4b824));
+        exact(evaluate(89261.0, 0x3fefe42a59a0869e), f64::from_bits(0x248a061d4d5699e2));
+        let p = 0x3fd2d5e2fc6814ed;
+        exact(evaluate(f64::from_bits(0x7fea29843122bb5a), p), 0.0);
+        error(evaluate(f64::from_bits(0x7fea29843122bb5b), p), Num);
     }
 }
 
@@ -4363,6 +5175,10 @@ fn t_test_uses_the_rounded_beta_complement() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn beta_density_scales_the_unit_interval() {
     for (x, alpha, beta, lower, upper, expected) in [
+        // dc-e3wup, Excel 16.0.20625.20206. At z = 1/2 the unit density
+        // a * 2^(1-a) first becomes subnormal at integer a = 1034.
+        (0.25, 1033.0, 1.0, 0.0, 0.5, 0x0020_2400_0000_0028),
+        (0.25, 1034.0, 1.0, 0.0, 0.5, 0),
         (2.0, 2.0 / 15.0, 2.0 / 15.0, 1.0, 6.0, 0x3fb1_1fa0_8dae_a546),
         (25.635113942405695, 2.0, 1.0, 0.0, 51.27022788481139, 0x3f93_f8fc_a0f5_b0ae),
         (20.109578089941277, 2.0, 1.0, 0.0, 95.71736304926452, 0x3f71_fb1c_5506_a16c),
@@ -6726,6 +7542,41 @@ fn gammaln_stores_the_b1_product_from_pc64() {
         ] {
             exact(call(name, vec![n(f64::from_bits(input))]), f64::from_bits(expected));
         }
+    }
+}
+
+/// dc-lmwbk, Touchstone Excel 16.0.20625.20206. The first pair
+/// isolates the store of x + 1. The second isolates the subtraction
+/// of LN(x). Each pair rounds in opposite directions.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn gammaln_lower_band_rounds_shift_and_difference_through_pc64() {
+    for (input, expected) in [
+        (0x3f29_fd1f_e165_9001, 0x4021_0d2b_9800_3a04),
+        (0x3f2d_dcea_7501_afff, 0x4020_c604_5982_bff3),
+        (0x3edf_426e_2d8d_e4fd, 0x4027_9d23_60ee_7db6),
+        (0x3edc_011f_6f9b_e602, 0x4027_d570_6012_48f0),
+    ] {
+        for name in ["GAMMALN", "GAMMALN.PRECISE"] {
+            exact(call(name, vec![n(f64::from_bits(input))]), f64::from_bits(expected));
+        }
+    }
+}
+
+/// dc-lmwbk. A one-ulp change in GAMMALN(alpha + beta) moves the
+/// cumulative result at 1/2 by 27 ulps and changes the Newton steps.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_normalizer_reads_the_lower_log_gamma_band() {
+    let alpha = f64::from_bits(0x3d84_0000_0000_8a22);
+    let beta = f64::from_bits(0x3d7c_44e3_58ec_5a56);
+    let p = f64::from_bits(0x3fda_8057_61ec_c995);
+    exact(call("BETA.DIST", vec![n(0.5), n(alpha), n(beta), b(true)]), p);
+    exact(call("BETADIST", vec![n(0.5), n(alpha), n(beta)]), p);
+    let density = call("BETA.DIST", vec![n(0.05), n(alpha), n(beta), b(false)]);
+    exact(density, f64::from_bits(0x3db5_cb3a_630e_756c));
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(alpha), n(beta)]), f64::from_bits(0x3fdf_ffee_00d6_9e8a));
     }
 }
 
@@ -10776,13 +11627,29 @@ fn dc_j9k_571_572_beta_dist_deviance_div0_and_num_overflow() {
     error(beta(1e-7, 5.73e307, 5.73e307, false), Num);
 }
 
-/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
-/// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
-/// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
-/// still #DIV/0!. The first call (the first shape) keeps #DIV/0! at the same size.
+/// dc-aoab3, Touchstone Excel 16.0.20625.20206. The deviance absorbs every
+/// log term. One step in the second shape takes EXP of the accumulated
+/// correction from finite to overflowing, changing zero to #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
+fn beta_density_stores_the_running_log_correction() {
+    let x = 2.0_f64.powi(-110);
+    for (alpha, last_finite) in [
+        (1.03125, 0x7fdc_5bf8_91b4_f255_u64), // Summing the lost terms exactly overflows here.
+        (1.03515625, 0x7fde_145c_aff1_3aa3), // Adding LN(n) first delays overflow.
+    ] {
+        let density = |bits| call("BETA.DIST", vec![n(x), n(alpha), n(f64::from_bits(bits)), b(false)]);
+        exact(density(last_finite), 0.0);
+        error(density(last_finite + 1), Num);
+    }
+}
+
+/// Excel 16.0.20625 (Touchstone, dc-j9k.659, dc-st7y6). At a = 2.5 * 2^1021 and
+/// b = DBL_MAX/2 the stored shape sum rounds up. Subtracting a leaves 2^1023.
+/// Doubling that count overflows, while doubling b itself would give DBL_MAX.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_j9k_659_beta_deviance_doubles_the_stored_count() {
     let b = f64::from_bits;
     let unit = 2.0_f64.powi(1021);
     let cdf = |x: f64, a: f64, bb: f64| call("BETADIST", vec![n(x), n(a), n(bb)]);
@@ -10798,6 +11665,30 @@ fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
     error(pdf(0.7, b(0x7fdf_ffff_ffff_ffff), 2.5 * unit), Div0);
     // dc-j9k.659 sweep representative.
     error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
+
+    // With the same second shape, two adjacent first shapes leave counts
+    // of 2^1023 and DBL_MAX/2. Both count + mean sums overflow.
+    let half = f64::MAX / 2.0;
+    let a = 1.25 * unit;
+    for (alpha, expected) in [(a.next_up(), Num), (a.next_up().next_up(), Div0)] {
+        error(cdf(0.15625, alpha, half), expected);
+        error(
+            call("BETA.DIST", vec![n(0.15625), n(alpha), n(half), f1_support::b(true)]),
+            expected,
+        );
+    }
+    // Here n - k rounds to a midpoint in PC64, then up to 2^1023 on
+    // storage. Direct binary64 subtraction gives DBL_MAX/2 in both rows.
+    let x = 2.0_f64.powi(-19);
+    let a = b(0x7ed0_0000_0000_8010);
+    error(cdf(x, a, half), Num);
+    error(cdf(x, a.next_up(), half), Div0);
+
+    // The same stored count can also come from a second shape of 2^1023.
+    let x = b(0x3fac_6e28_ce4b_b700);
+    let alpha = b(0x7f9e_1a0f_a912_31cc);
+    error(pdf(x, alpha, half), Div0);
+    error(pdf(x, alpha, half.next_up()), Div0);
 }
 
 /// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.776; 175 grid rows and 81 more, 0 mismatches): near
@@ -10940,23 +11831,209 @@ fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
 }
 
 /// Excel 16.0.20625 (Touchstone, fc5, dc-fd5ey): BETADIST's asymptotic arm (both shapes above 1e4, the
-/// offset within 3% of the smaller) answers #NUM! once `lambda / larger shape` is below
+/// offset within 3% of the smaller) answers #NUM! for a normal `lambda / larger shape` below
 /// 2.4520410029253013e-146, a ULP-exact edge at lambda 1000 with shapes 1e5 and 4.078e148.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     let b = f64::from_bits;
     let cdf = |x: u64, a: f64, bb: u64| call("BETADIST", vec![n(b(x)), n(a), n(b(bb))]);
-    // The answer just inside the edge is Excel's 0x3f48d1b2e5386d65; the expansion is one ULP off there
-    // (a separate, older difference), so only the edge itself is pinned bit for bit.
-    let inside = number(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335)).to_bits();
-    assert!(inside.abs_diff(0x3f48_d1b2_e538_6d65) <= 1, "{inside:#018x}");
+    exact(cdf(0x221e_4ffb_c6fe_1f53, 1e5, 0x5ec9_83f8_ff6b_e335), b(0x3f48_d1b2_e538_6d65));
     error(cdf(0x221e_4ffb_c6fe_1f52, 1e5, 0x5ec9_83f8_ff6b_e336), Num);
     // Live rows of the same family (shapes 1e5 and 1e160, 1e5 and 1e140): an offset of 0 answers, others are #NUM!.
     exact(call("BETADIST", vec![n(1e-155), n(1e5), n(1e160)]), b(0x3fe0_0371_e616_c2ac));
     error(call("BETADIST", vec![n(1.01e-155), n(1e5), n(1e160)]), Num);
     error(call("BETADIST", vec![n(0.99e-155), n(1e5), n(1e160)]), Num);
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-8t0nh. The middle quotient
+/// rounds up to the even word in PC64 followed by a binary64 store.
+/// Direct binary64 division gives the same word as the failing neighbor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_stores_the_relative_offset_before_testing_the_series() {
+    let x = 0x222f_b862_d00a_6b00;
+    let shape = 0x5ebe_eb0f_577a_62e8;
+    for (xb, bb, succeeds) in [(x + 1, shape - 1, true), (x, shape, true), (x - 1, shape + 1, false)] {
+        let mut args = vec![n(f64::from_bits(xb)), n(124928.0), n(f64::from_bits(bb))];
+        let legacy = call("BETADIST", args.clone());
+        args.push(b(true));
+        for result in [legacy, call("BETA.DIST", args)] {
+            if succeeds {
+                exact(result, f64::from_bits(0x3fee_9c52_bf6e_deaa));
+            } else {
+                error(result, Num);
+            }
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hm3ci. On either side of the
+/// mean, |lambda| is 5 * 2^-38. Its quotient by the larger shape goes
+/// from the smallest normal to the largest subnormal. The other quotient
+/// still distinguishes the two sides.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_flushes_each_relative_offset_separately() {
+    let f = f64::from_bits;
+    let a = f(0x40ca_a296_b14b_f2de);
+    let shape = 0x7d94_0000_0000_0000;
+    for (x, expected) in [
+        (0x0325_4ede_f43c_c243, 0x3fe0_0954_1f6f_5e80),
+        (0x0325_4ede_f43c_c253, 0x3fe0_0954_1f6f_62df),
+    ] {
+        for (xb, bb) in [(x, shape), (x - 1, shape + 1)] {
+            let mut args = vec![n(f(xb)), n(a), n(f(bb))];
+            let legacy = call("BETADIST", args.clone());
+            args.push(b(true));
+            for result in [legacy, call("BETA.DIST", args)] {
+                if bb == shape {
+                    error(result, Num);
+                } else {
+                    exact(result, f(expected));
+                }
+            }
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-od6en. Reducing 1.5 to 0.5
+/// exposes the gamma tail separately. Each pair advances x by one ulp.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_tests_the_gamma_tail_before_adding_the_shift() {
+    let f = f64::from_bits;
+    for (x, a, tail, shifted) in [
+        // The tail reaches 2^-970 while its correction stays subnormal.
+        (0x3fef_ffff_eb1b_c87e, 17179869184.0, 0, 0x03f4_e834_4f44_1ac6),
+        (0x3fef_ffff_eb1b_c87f, 17179869184.0, 0x0350_0000_b8ca_9b10, 0x03f4_ec36_ebf8_eb41),
+        // The shift itself reaches 2^-970. The discarded tail would
+        // have put both sums over that threshold.
+        (0x3fef_fffe_ae22_66f9, 1073741824.0, 0, 0),
+        (0x3fef_fffe_ae22_66fa, 1073741824.0, 0, 0x0350_0000_0ebc_ec2b),
+        // A normal correction preserves even a tail below 2^-970.
+        (0x3fef_fffe_afef_23b5, 1073741824.0, 0, 0x03a2_3dcc_efd6_4cf0),
+        (0x3fef_fffe_afef_23b6, 1073741824.0, 0x02fb_c536_4cd1_d203, 0x03a2_4145_bb14_90d9),
+    ] {
+        for (shape, expected) in [(0.5, tail), (1.5, shifted)] {
+            let mut args = vec![n(f(x)), n(a), n(shape)];
+            exact(call("BETADIST", args.clone()), f(expected));
+            args.push(b(true));
+            exact(call("BETA.DIST", args), f(expected));
+        }
+    }
+}
+
+/// dc-od6en. When the gamma prefactor vanishes, the twenty-step shift
+/// keeps its normal seed on either side of 2^-970. Adding the gamma
+/// term to the larger seed raises the result by one ulp.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_keeps_the_twenty_step_shift_when_the_prefactor_flushes() {
+    for (a, expected) in [
+        (0.5 * f64::EPSILON, 0x0360_0000_0000_007d),
+        (2.0 * f64::EPSILON, 0x0340_0000_0000_0082),
+    ] {
+        let mut args = vec![n(127.0 / 128.0), n(a), n(f64::MIN_POSITIVE)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// dc-od6en. Both coordinates miss p by one ulp in Excel. Adding the
+/// discarded tail would make the later coordinate look like an exact root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_keeps_the_earlier_root_when_the_gamma_tail_flushes() {
+    let f = f64::from_bits;
+    let a = f(0x3cb3_d340_86ac_d721);
+    let shape = f(0x0014_7037_f70b_eafb);
+    let p = f(0x0350_7eae_2f81_51bc);
+    let root = f(0x3fee_9cf0_c67f_e171);
+    for x in [root, f(0x3fef_a6d9_4820_751e)] {
+        exact(call("BETA.DIST", vec![n(x), n(a), n(shape), b(true)]), p.next_down());
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(shape)]), root);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-vloot. Near a midpoint of the
+/// partial sum, the second and third orders reveal stores in the moment,
+/// the geometric sum's quotient and the coefficient recurrence.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_stores_the_moment_and_coefficient_products() {
+    let f = f64::from_bits;
+    for (x, a, shape, expected) in [
+        (0x3fef_f7d6_be8a_b88e, 0x4190_1c19_1122_1ea5, 0x40f0_0493_d3e8_1d56, 0x3d8e_deea_aadd_7931),
+        (0x3fef_ed8c_4a94_0f0c, 0x416f_eb87_ade9_1c45, 0x40e1_ec1c_0c11_2cd1, 0x3e4d_c9eb_a910_acfb),
+        (0x3fd7_9fcb_56ad_7597, 0x40ec_0261_1cbf_cf1c, 0x40f6_e053_e52e_f067, 0x3c62_95b6_764b_bd2c),
+        (0x3fb2_cd3e_fc88_d82d, 0x40f7_ec33_e046_7984, 0x4132_47d1_a181_0754, 0x3bab_e0f9_d3d2_8aec),
+        (0x3fef_7706_8557_d5e2, 0x416a_6550_7afa_e765, 0x410b_f7b2_3ac4_04fc, 0x3844_1bb5_e1f9_35d1),
+    ] {
+        let mut args = vec![n(f(x)), n(f(a)), n(f(shape))];
+        exact(call("BETADIST", args.clone()), f(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f(expected));
+    }
+
+    // The binomial callers reach the same small tail from opposite sides.
+    let p = f(0x3fef_2d1d_9abd_bb54);
+    let tail = f(0x3f87_7e34_4a47_2e87);
+    exact(call("NEGBINOM.DIST", vec![n(10046.0), n(389033.0), n(p), b(true)]), tail);
+    for name in ["BINOM.DIST", "BINOMDIST"] {
+        exact(call(name, vec![n(10046.0), n(399079.0), n(1.0 - p), b(true)]), tail);
+    }
+}
+
+/// dc-vloot. The first CDF was two ulps high. That moved the Newton
+/// step by one ulp of the root, also visible after subtracting the seed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_stored_asymptotic_correction() {
+    let f = f64::from_bits;
+    let a = f(0x40c4_dc3a_9574_72f2);
+    let shape = f(0x4166_0cd4_3e7d_ad2e);
+    let seed = f(0x3f4d_8476_a271_5777);
+    let p = f(0x3f79_0f9e_9d7c_5511);
+    exact(call("BETA.DIST", vec![n(seed), n(a), n(shape), b(true)]), f(0x3f79_0f98_b8a2_1544));
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(a), n(shape)];
+        exact(call(name, args.clone()), f(0x3f4d_8476_a892_3ca4));
+        args.extend([n(-seed), n(1.0 - seed)]);
+        exact(call(name, args), f(0x3da8_8394_b400_0000));
+    }
+}
+
+/// dc-8t0nh. At the inverse's initial estimate the CDF reaches the
+/// same rounding boundary. The reflected search uses that CDF too.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_checks_the_asymptotic_series_at_the_start() {
+    let p = f64::from_bits(0x3f5c_7645_9d87_e476);
+    let a = f64::from_bits(0x4125_f54c_f713_e17a);
+    let shape = 0x5edf_97b1_9f35_e86f;
+    let b = f64::from_bits(shape);
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(call(name, vec![n(p), n(a), n(b)]), f64::from_bits(0x2236_2a33_bad4_9976));
+        error(call(name, vec![n(p), n(a), n(f64::from_bits(shape + 1))]), Num);
+        exact(call(name, vec![n(1.0 - p), n(b), n(a)]), 1.0);
+    }
+
+    // dc-hm3ci. The larger shape advances one word and the relative
+    // offset at the initial estimate drops below the normal range.
+    let p = f64::from_bits(0x3fdf_ecba_fa74_441a);
+    let a = f64::from_bits(0x40d0_4857_7613_3bbc);
+    let shape = 0x7fc6_d915_bfaf_0000;
+    for name in ["BETAINV", "BETA.INV"] {
+        error(call(name, vec![n(p), n(a), n(f64::from_bits(shape))]), Num);
+        let b = f64::from_bits(shape + 1);
+        exact(call(name, vec![n(p), n(a), n(b)]), f64::from_bits(0x00f6_cdc4_3c6e_ee60));
+        exact(call(name, vec![n(1.0 - p), n(b), n(a)]), 1.0);
+    }
 }
 
 /// Excel 20527 (dc-j9k.309, .354): a significance of 309 or more places is #DIV/0! (10^309

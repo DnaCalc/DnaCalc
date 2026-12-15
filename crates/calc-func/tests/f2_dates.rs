@@ -51,6 +51,51 @@ fn c(
     call_in(env, None, None, spelling, args)
 }
 
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). The 255-unit limit applies
+/// before trimming, including when a locale is needed to read the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_text_width_before_locale_coercion() {
+    let env = host();
+    for (function, left, right, expected) in [
+        ("ABS", "12", "%", 0.12),
+        ("ABS", "R", "42", 42.0),
+        ("YEAR", "16", "January 2001", 2001.0),
+        ("DATEVALUE", "2001-01-16", "", 36907.0),
+        ("TIMEVALUE", "2001-01-16", "12:00", 0.5),
+        ("ABS", " 16", "Jan 1:00", f64::from_bits(0x40e2_0481_c71c_71c7)),
+    ] {
+        let padded = |width: usize| {
+            let spaces = " ".repeat(width - left.len() - right.len());
+            t(&format!("{left}{spaces}{right}"))
+        };
+        exact(c(&env, function, vec![padded(255)]), expected);
+        error(c(&env, function, vec![padded(256)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). Typographic spaces and
+/// the paragraph separator neither trim nor separate numeric fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_text_rejects_typographic_spaces() {
+    let mut env = host();
+    env.profile = Some(env.profile.unwrap().with_separators(".", ",").unwrap());
+    for space in ('\u{2000}'..='\u{200a}').chain(['\u{2029}']) {
+        for (function, input) in [
+            ("ABS", format!("{space}12")),
+            ("VALUE", format!("1{space}234")),
+            ("YEAR", format!("1{space}Jan 2001")),
+            ("DATEVALUE", format!("2001/01/16{space}13:15")),
+            ("TIMEVALUE", format!("3{space}pm")),
+        ] {
+            error(c(&env, function, vec![t(&input)]), Value);
+        }
+    }
+    exact(c(&env, "ABS", vec![t(" 12")]), 12.0);
+    exact(c(&env, "YEAR", vec![t("1 Jan 2001")]), 2001.0);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dates_without_an_environment_are_refused() {
@@ -837,6 +882,102 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
     }
 }
 
+/// Excel 20625 (dc-3k5n) publishes zero below the normal range after
+/// percent scaling, including amounts read through the host grammar.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_percent_underflow() {
+    let env = host();
+    let read = |s: &str| c(&env, "NUMBERVALUE", vec![t(s), t("."), t(",")]);
+    exact(read("2.22507385850720e-306%"), 0.0);
+    exact(read("2.22507385850721e-306%"), f64::from_bits(0x0010_0000_0000_0011));
+    exact(read("-2.22507385850719e-306%"), 0.0);
+    exact(read("1e-305%%"), 0.0);
+    exact(read("(2.2e-306)%"), 0.0);
+    exact(read("R2.2e-306%"), 0.0);
+}
+
+/// Excel 20625 (dc-3k5n). A leading percent changes the decimal
+/// position before the exponent range check. A trailing one scales
+/// the stored value. Neither needs a date or currency profile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_prefix_percent_with_explicit_separators() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    exact(read("%12e3", ".", ","), 120.0);
+    exact(read("%12e3", "_", "e"), 1.23);
+    exact(read("%12e3", "e", "_"), 0.123);
+    exact(read("-%3.51", "x", "-"), f64::from_bits(0x3fa1_f8a0_902d_e00d));
+    exact(read("%2e309", ".", ","), f64::from_bits(0x7fbc_7b1f_3cac_7433));
+    error(read("%2e310", ".", ","), Value);
+    for s in ["-%1.247123456789129%", "%-1.247123456789129%"] {
+        exact(read(s, ".", ","), f64::from_bits(0xbf20_58a6_e467_018e));
+    }
+}
+
+/// Excel 20625 (dc-3k5n). With captured dot-decimal separators,
+/// NUMBERVALUE reads numeric times after removing groups and before
+/// applying trailing percents. A date still needs the host profile.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_time_with_captured_separators() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let target = catalogue().resolve_surface(Notation::Call, "NUMBERVALUE").unwrap();
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    for group in [",", "\u{a0}"] {
+        let read = |args| {
+            let mut services = EvalServices::new(&NumericMode::Fast)
+                .with_environment(&env)
+                .with_number_separators(".", group);
+            invoke(target, &mut Given(args), &mut services, &mut FunctionCallScratch::new())
+        };
+        exact(read(vec![t("7:03")]), f64::from_bits(0x3fd2_cccc_cccc_cccd));
+        exact(read(vec![t("05:47.007"), t("2"), t("5")]), f64::from_bits(0x3f41_d3ed_527e_5215));
+        exact(read(vec![t("11:22:33.45%")]), f64::from_bits(0x3f73_6a3b_66ae_a29f));
+        error(read(vec![t("7:8::0")]), Value);
+        refused(read(vec![t("1/3")]));
+        refused(read(vec![t("1/3 7:03")]));
+    }
+}
+
+/// Excel 20625 (dc-3k5n, Touchstone). Distinct supplementary
+/// characters can share the first UTF-16 unit of a separator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_uses_one_utf16_unit_per_separator() {
+    let env = host();
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    error(read("12", "😀", "🙁"), Value);
+    error(read("12", "𝟛", "𝟠"), Value);
+    exact(read("1.25", "😀", "𝟛"), 1.25);
+    error(read("12😀34", "😀", ","), Value);
+    error(read("12😀34", ".", "😀"), Value);
+    exact(read("12४34", "४", ","), 12.34);
+    let bare = CalcEnvironment::dates(DateSystem::System1900);
+    error(c(&bare, "NUMBERVALUE", vec![t("12😀34"), t("."), t("😀")]), Value);
+}
+
+/// Excel 20625 (dc-3k5n). A Unicode space used as a group
+/// separator survives on the fractional side and invalidates the text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_group_space_after_the_decimal() {
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
+    error(read("12\u{a0}34", "123", "\u{a0}"), Value);
+    for group in ["\u{a0}", "\u{2009}", "\u{200b}", "\u{2060}"] {
+        exact(read(&format!("4{group}.02"), ".", group), 4.02);
+        error(read(&format!("4.0{group}2"), ".", group), Value);
+        error(read(&format!("4,02{group}%"), ",", group), Value);
+    }
+    for group in [" ", "\t"] {
+        exact(read(&format!("4.0{group}2"), ".", group), 4.02);
+    }
+}
+
 /// With no measured host grammar (no locale profile), NUMBERVALUE text holding a digit that the
 /// separators do not read is refused: Excel re-reads it as VALUE does, so "12:30" is 0.5208... and
 /// "1/3" a date (sweep bank rows, Excel 16.0.20625.20142). Text with no digit stays #VALUE!.
@@ -869,6 +1010,270 @@ fn two_number_dates_take_short_months_and_days() {
         error(c(&e, "DATEVALUE", vec![t(text)]), Value);
         error(c(&e, "IMSEC", vec![t(text)]), Num);
         error(c(&e, "IMREAL", vec![t(text)]), Num);
+    }
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. The same decimal digits work
+/// in a time, in a date with a time and on either side of a fraction bar.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_script_digits_in_times_and_fractions() {
+    let e = host();
+    for s in ["١٢:٣٤", "۱۲:۳۴", "१२:३४", "๑๒:๓๔", "12:3٤"] {
+        let time = f64::from_bits(0x3fe0_c16c_16c1_6c17);
+        exact(c(&e, "VALUE", vec![t(s)]), time);
+        exact(c(&e, "TIMEVALUE", vec![t(s)]), time);
+        exact(c(&e, "ABS", vec![t(s)]), time);
+    }
+    let date = "२००१-०१-१६ १२:४५";
+    exact(c(&e, "YEAR", vec![t(date)]), 2001.0);
+    exact(c(&e, "MONTH", vec![t(date)]), 1.0);
+    exact(c(&e, "DATEVALUE", vec![t(date)]), 36907.0);
+    exact(c(&e, "VALUE", vec![t("١ 1/2")]), 1.5);
+    exact(c(&e, "VALUE", vec![t("๓ ๑/๘%")]), 0.03125);
+    error(c(&e, "VALUE", vec![t("۲ ۳/۰")]), Value);
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. Test the same digits in number,
+/// date and time fields, including a mixture of scripts within a number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_decimal_scripts() {
+    let e = host();
+    for zero in "০੦૦୦௦౦೦൦໐༠၀០᠐".chars() {
+        let local = |s: &str| {
+            s.chars()
+                .map(|c| match c.to_digit(10) {
+                    Some(d) => char::from_u32(zero as u32 + d).unwrap(),
+                    None => c,
+                })
+                .collect::<String>()
+        };
+        exact(c(&e, "VALUE", vec![t(&local("9876543210"))]), 9876543210.0);
+        exact(c(&e, "ABS", vec![t(&local("+2.01E3"))]), 2010.0);
+        let date = local("16-Jan-2001 14:30");
+        exact(c(&e, "DATEVALUE", vec![t(&date)]), 36907.0);
+        exact(c(&e, "YEAR", vec![t(&date)]), 2001.0);
+        exact(c(&e, "MONTH", vec![t(&date)]), 1.0);
+        exact(c(&e, "TIMEVALUE", vec![t(&date)]), f64::from_bits(0x3fe3_5555_5555_0000));
+    }
+    exact(c(&e, "VALUE", vec![t("੦௧២၃")]), 123.0);
+    exact(c(&e, "VALUE", vec![t("೧ ೧/೨")]), 1.5);
+    for text in ["1²", "1½", "߁߂:߃߄", "𝟙𝟚:𝟛𝟜", "1᪁", "፲"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 20625 reads Ethiopic units as digits in the mantissa. In a date
+/// or time field the code point is offset from ASCII zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_ethiopic_units() {
+    let e = host();
+    exact(c(&e, "VALUE", vec![t("፩፪.፭%")]), 0.125);
+    exact(c(&e, "VALUE", vec![t("፩E2")]), 100.0);
+    exact(c(&e, "VALUE", vec![t("፩:00")]), f64::from_bits(0x4069_a155_5555_5555));
+    exact(c(&e, "VALUE", vec![t("፪001-01-16")]), 1790071.0);
+    exact(c(&e, "VALUE", vec![t("0:0:0.፩")]), f64::from_bits(0x3f77_5445_7af4_b2b5));
+    for text in ["1E፪", "1 ፪/7", "1 2/፯", "፩፪:፫፬", "0:0:0.፩0"] {
+        error(c(&e, "VALUE", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. A leading blank shifts the clock,
+/// but the year still stores in 16 bits and the hour does not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_dates_keep_ethiopic_field_values_and_widths() {
+    let e = host();
+    for (text, bits) in [
+        (" 16 Jan ፪001:05", 0x413b_5070_438e_38e4),
+        (" 16 Jan ፩:05", 0x4130_d630_438e_38e4),
+        (" /፪001-02 16:00", 0x413b_508f_0e38_e38e),
+        (" 16 Jan 2001:፩", 0x40e2_1e23_1c71_c71c),
+        (" 16 Jan 2001:፪001:23.9", 0x410d_8a33_20ec_a864),
+        (" 13 Dec 2001:2.፩:3", 0x40e2_2f30_0600_7482),
+        (" 13 Dec 2001:2.03, ፩", 0x40e2_2ec0_1053_fbb1),
+    ] {
+        exact(c(&e, "ABS", vec![t(text)]), f64::from_bits(bits));
+    }
+    for text in [" 16 Jan ፩0:05", " 16 Jan 2001:፩:01 pm"] {
+        error(c(&e, "ABS", vec![t(text)]), Value);
+    }
+    // Three ASCII digits cannot reach 1900, but 00፩ is year 4921.
+    exact(c(&e, "YEAR", vec![t(" 22 May 00፩:03:02.03")]), 4921.0);
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A zero coefficient still
+/// has a decimal position, including in currency and accounting text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn zero_amounts_must_have_a_readable_decimal_position() {
+    let e = host();
+    for (inside, outside) in [
+        ("R0e-308", "R0e-309"),
+        ("R0e308", "R0e309"),
+        ("(0.0e-307)", "(0.0e-308)"),
+        ("(0.0e309)", "(0.0e310)"),
+        ("00.00e310€", "00.00e311€"),
+        ("0.0e311%", "0.0e312%"),
+    ] {
+        for function in ["VALUE", "ABS", "YEAR"] {
+            let expected = if function == "YEAR" { 1900.0 } else { 0.0 };
+            exact(c(&e, function, vec![t(inside)]), expected);
+            error(c(&e, function, vec![t(outside)]), Value);
+        }
+    }
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A space after leading zeros
+/// can introduce a fraction, but grouping needs a significant digit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn space_grouping_starts_after_a_significant_digit() {
+    let e = host();
+    for text in ["0 000", "000 100", "-0 124%", "R00 234", "0 001 100", "० १२३"] {
+        for function in ["VALUE", "ABS", "YEAR", "MONTH"] {
+            error(c(&e, function, vec![t(text)]), Value);
+        }
+    }
+    exact(c(&e, "VALUE", vec![t("01 000")]), 1000.0);
+    exact(c(&e, "VALUE", vec![t("00010 200.00")]), 10200.0);
+    exact(c(&e, "ABS", vec![t("-0 222/3")]), 74.0);
+}
+
+/// Touchstone Excel 20625. The two fraction fields reach 32767. A space
+/// starts a group of digits when the whole part is nonzero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_fields() {
+    let e = host();
+    for (s, expected) in [
+        ("0 32767/1", 32767.0),
+        ("0 32767/32767", 1.0),
+        ("0 00001/00001", 1.0),
+        ("0 123/2", 61.5),
+        ("1 234 567 1/2", 1234567.5),
+        ("1234567890123456 1/1", 1234567890123451.0),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), expected);
+    }
+    for s in ["0 32768/1", "1 1/32768", "1 1/000001", "0 000001/2", "1 123/2", "1  1/2"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// The same sign, currency and percent markers surround a mixed
+/// fraction as an ordinary number (Excel 20625 en-ZA).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_markers() {
+    let e = host();
+    for (s, expected) in [
+        ("(1 1/2)", -1.5),
+        ("R1 1/2", 1.5),
+        ("1 1/2€", 1.5),
+        ("(1 1/2)%", -0.015),
+        ("%1 1/2", 0.015),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), expected);
+    }
+    for s in ["1 1/2E2", "1.0 1/2", "1 1/2.5", "R1 1/2%", "1 1/2R", "0 123 1/2"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// Excel 20625. Midpoints discriminate the quotient and sum stores.
+/// A percent scales the two components before addition.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coercion_of_mixed_fraction_rounding() {
+    let e = host();
+    for (s, bits) in [
+        ("0 82/4134", 0x3f94_4fc2_91e5_7ef2),
+        ("48 28/16908", 0x4048_0036_43b5_a0ea),
+        ("12 7/32 %", 0x3fbf_47ae_147a_e147),
+        ("1 2/7%", 0x3f8a_54d8_80bb_3ee7),
+        ("65 51/30207%", 0x3fe4_ccf0_350f_e57e),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A date comma needs a following
+/// space. After a comma before the month the year also needs punctuation.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn named_month_date_commas_in_numeric_arguments() {
+    let e = host();
+    for s in ["02, Feb/2001", "02, Feb-2001", "02, Feb, 2001", "2 Feb , 2001"] {
+        exact(c(&e, "VALUE", vec![t(s)]), 36924.0);
+        exact(c(&e, "DATEVALUE", vec![t(s)]), 36924.0);
+        exact(c(&e, "YEAR", vec![t(s)]), 2001.0);
+        exact(c(&e, "MONTH", vec![t(s)]), 2.0);
+        exact(c(&e, "ABS", vec![t(s)]), 36924.0);
+    }
+    for s in ["2, Feb 2001", "2,Feb-2001", "2 Feb,2001", "2, Feb", "Jan, 2022"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. A field after fractional minutes
+/// makes the digits supply both whole and fractional seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_month_after_fraction() {
+    let env = host();
+    for (text, bits) in [
+        ("1:02.03:April", 0x3fa6_0ff9_7247_4539),
+        ("1:02.03:April pm", 0x3fe1_60ff_9724_7453),
+        ("14:52.942:Aug , ", 0x3fe4_2be4_cd74_9279),
+        ("3 pm.4:April", 0x4146_c16c_24e5_396b),
+    ] {
+        for name in ["VALUE", "ABS"] {
+            exact(c(&env, name, vec![t(text)]), f64::from_bits(bits));
+        }
+    }
+    for text in ["1:02.03:zz", "1:02.03:April.2", "Mar:1.04:April", "2001/2/3 1:02.03:April"] {
+        error(c(&env, "VALUE", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. Spaces around one separator
+/// are allowed. A second separator or a marker cannot fill the field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_shifted_separators_require_a_number() {
+    let env = host();
+    for text in [" 16 Jan 2001:7 / 4", " 16 Jan 2001:7/ 4-5"] {
+        exact(c(&env, "ABS", vec![t(text)]), f64::from_bits(0x40e2_0569_6c16_c16c));
+    }
+    for text in [
+        " 16 Jan 2001:7/ /4", " 16 Jan 2001:7- -4 5", " 16 Jan 2001:7 / pm",
+        " 16 Jan 9:, ", " 9 Feb 2000:7- , ", " 16 Jan 2001:7/ , 4",
+    ] {
+        error(c(&env, "ABS", vec![t(text)]), Value);
+    }
+}
+
+/// Excel 16.0.20625.20206 en-ZA reads a month in the first time field as
+/// its negated ordinal in unsigned 32-bit arithmetic, as in the minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn named_month_in_the_first_time_field() {
+    let e = host();
+    for (s, bits) in [
+        ("Jan:3", 0x41a5_5555_5541_1111),
+        ("Dec:2.3", 0x4146_c16c_15b1_3a54),
+        ("October:2:5.125", 0x41a5_5555_5480_bdd2),
+    ] {
+        exact(c(&e, "VALUE", vec![t(s)]), f64::from_bits(bits));
+        exact(c(&e, "ABS", vec![t(s)]), f64::from_bits(bits));
+        error(c(&e, "YEAR", vec![t(s)]), Num);
+    }
+    exact(c(&e, "TIMEVALUE", vec![t("Jan:3")]), f64::from_bits(0x3fe4_1111_1000_0000));
+    for s in ["Mar:60", "Jan:1 pm", "Jan:", "Mon:1", "2001/2/3 Jan:02", "Jan:0001"] {
+        error(c(&e, "VALUE", vec![t(s)]), Value);
     }
 }
 
@@ -972,6 +1377,47 @@ fn value_datevalue_timevalue() {
     let mut services = EvalServices::new(&mode).with_environment(&partial)
         .with_number_separators(".", "\u{a0}");
     refused(invoke(dollar, &mut Given(vec![n(1.0), n(2.0)]), &mut services, &mut FunctionCallScratch::new()));
+}
+
+/// Excel 20625 (dc-3k5n). The leading time field has the same width
+/// rule as minutes and seconds, even when it supplies minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_rejects_padding_into_an_extended_field() {
+    let env = host();
+    for input in ["000:", "001:17", "012:02.5", "0099:17", "00100:17", "001 pm"] {
+        for name in ["VALUE", "TIMEVALUE", "ABS", "YEAR"] {
+            error(c(&env, name, vec![t(input)]), Value);
+        }
+    }
+    error(c(&env, "ABS", vec![t("16 Jan 2001 001:17")]), Value);
+    for (input, bits) in [
+        ("01:17", 0x3fab_60b6_0b60_b60b),
+        ("99:17", 0x4010_8c16_c16c_16c1),
+        ("0100:17", 0x4010_b6c1_6c16_c16c),
+        ("16 Jan 2001 0100:17", 0x40e2_05e5_b60b_60b6),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 20625 (dc-3k5n). A marker in the middle of a time
+/// occupies the one field allowed to exceed its ordinary range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_checks_fields_beside_a_numeric_marker() {
+    let env = host();
+    for (input, bits) in [
+        ("59 pm.5", 0x40e8_45c9_ee81_b4e8),
+        ("23 pm:14", 0x4146_c16c_8f93_8827),
+        ("23:59 am.231", 0x40e8_45e8_990d_9248),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["60 pm.5", "24 pm:14", "1 pm:60", "1 pm:123", "1:60 am.231", "24:59 am.231"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
 }
 
 /// Touchstone Excel 16.0.20527 confirmed the Batch 1 time text and nearby controls.
@@ -1078,6 +1524,366 @@ fn time_text_borrows_the_number_after_trailing_punctuation() {
     }
     for input in ["0:40:59. Jan 2020", "0:240: 2020/01/02", "0:40:59. 1/1/2020"] {
         error(c(&env, "TIMEVALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 16.0.20625 en-ZA, dc-3k5n. Both directions of rounding at a
+/// midpoint when a fractional day is added to the date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_text_rounds_the_combined_serial_before_extracting_time() {
+    let env = host();
+    for (input, serial, time) in [
+        ("2001-01-16 7:42:53.225", 0x40e2_056a_4950_2ce8, 0x3fd4_92a0_59d0_0000),
+        ("2001-01-16 1:25:8.343", 0x40e2_0561_e458_ba7c, 0x3fae_458b_a7c0_0000),
+    ] {
+        for name in ["VALUE", "ABS"] {
+            exact(c(&env, name, vec![t(input)]), f64::from_bits(serial));
+        }
+        exact(c(&env, "TIMEVALUE", vec![t(input)]), f64::from_bits(time));
+        exact(c(&env, "DATEVALUE", vec![t(input)]), 36907.0);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. A leading blank shifts the fields of
+/// a named date in numeric arguments, including non-ASCII digits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fields_in_number_arguments() {
+    let env = host();
+    for (input, bits) in [
+        (" -1 Jan", 0x40e6_78e0_0000_0000),
+        (" /1Jan", 0x40e6_78e0_0000_0000),
+        (" , 1-Jan", 0x40e6_78e0_0000_0000),
+        (" :0", 0x401b_c71c_71c7_1c72),
+        (" :12:34", 0x3fda_1a8c_536f_e1a9),
+        (" :12:34.05", 0x3fe0_c1e5_73ac_901e),
+        (" :12 pm", 0x4146_c16c_4612_f685),
+        (" 16, Jan", 0x40e6_7ac0_0000_0000),
+        (" ०५, Feb १:००", 0x40e2_0701_c71c_71c7),
+        (" 16 Jan 1:00/", 0x40e2_0481_c71c_71c7),
+        (" 5 Feb 1:00 1234", 0x40e2_07fb_6c16_c16c),
+        (" 5 Feb 1:00 pm 5", 0x4147_098b_94e5_73ad),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 16,Jan", " 5--Feb 1:00", " 5 Feb 1:00 0099", " 5 Feb 12:34:56 60", " 5 Feb 1:00//"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" 16, Jan")]), Value);
+    for input in [" , 1 Jan", " :1:2:3", " :25:60", " :001", " :25 pm"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" :12:34")]), Value);
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). The year completes the date before
+/// a bare colon or a marker occupying the hour field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_year_before_clock() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for (input, bits) in [
+        (" 8 Mar 1:", 0x40e1_d7aa_aaaa_aaab),
+        (" 8-Mar 2001 :", 0x40e1_d7aa_aaaa_aaab),
+        (" 29 Feb 1900:", 0x4076_4aaa_aaaa_aaab),
+        (" 8 Mar 2001 pm:01", 0x41a5_5676_0f5a_6dfc),
+        (" 8-Mar 2001 am:30.02 04", 0x41a5_5676_0f8a_adc3),
+        (" 8 Mar 1 pm:01 2 3 4", 0x41a5_5676_0f95_b364),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "INT", vec![t(" 29 Feb 1900:")]), -357.0);
+    for input in [
+        " 8-Mar pm", " 8Mar am:01", " 8, Mar pm", " 8 Mar 001:", " 29 Feb 2001:",
+        " 8 Mar 2001 pm:60", " 8 Mar 2001 am:03.4 1 2 3",
+    ] {
+        error(c(&host(), "ABS", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A comma and space separate extra
+/// numeric fields. The field count still includes the year and fraction.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_comma_after_clock() {
+    let env = host();
+    for (input, bits) in [
+        (" 7 Jun pm, 3", 0x41a5_56be_1b96_6666),
+        (" 7 Jun:12, 3", 0x40e6_8c90_1111_1111),
+        (" Jun 7 pm:01.2 , 03, 04", 0x41a5_56be_1b95_b3d9),
+        (" /2004/1 7 pm, 3, 4", 0x41a5_567e_2596_6666),
+        (" 7-Jun 04:12:34.5, 3", 0x40e2_a030_c1ec_bbcf),
+        (" 7-Jun 04:12, 3, 4, 5, 6", 0x40e2_a030_1111_1111),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [
+        " 7 Jun pm,3", " 7 Jun pm, 001", " 7 Jun pm, , 3", " 7 Jun:12, pm",
+        " 7 Jun:12, 1:02", " 7-Jun 04:12:34, 3, 4, 5, 6",
+    ] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the time
+/// after a month name and a day or year in an arithmetic argument.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_month_before_number() {
+    let env = host();
+    for (input, bits) in [
+        (" Jan 16:", 0x40e6_46aa_aaaa_aaab),
+        (" SEPT 1900:", 0x4065_7555_5555_5556),
+        (" May 4 pm-14", 0x41a5_56bd_d79a_4fa5),
+        (" May 4 pm/14", 0x41a5_56bd_d79a_4fa5),
+        (" May 4 pm:14", 0x41a5_56bd_d75f_0d46),
+        (" 3 Jan pm:14 11", 0x41a5_56bc_e59a_6055),
+        (" 3 Jan pm:14.4", 0x41a5_56bc_e59a_55b6),
+        (" Jan 16:12:34", 0x40e6_7acd_0d46_29b8),
+        (" Jan 16 PM", 0x41a5_56bc_f1b1_c71c),
+        (" Jan 16 AM 1", 0x41a5_56bc_ff80_5b06),
+        (" May 4:01:02.30", 0x40e6_8841_638e_38e4),
+        (" Feb 29:00", 0x40e7_04e1_c71c_71c7),
+        (" Jan 0:00", 0x40e1_d4e1_c71c_71c7),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" Jan 16", " Jan 16 12:34", " Jan-16:12", " Jan16 PM", " May 4:24:60", " May 4 pm:60"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    let no_clock = CalcEnvironment { now: None, ..env };
+    refused(c(&no_clock, "ABS", vec![t(" Jan 16:12:34")]));
+    exact(c(&no_clock, "ABS", vec![t(" Jan 2001:00")]), f64::from_bits(0x40e2_02a1_c71c_71c7));
+}
+
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). Two numeric date
+/// fields require a nonzero first number, including in other scripts.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn two_number_date_rejects_zero_before_expanding_the_year() {
+    let env = host();
+    for input in ["00-05", "1:02 00/03", "00-04 13:15", "००/05", "٠٠-05"] {
+        for function in ["ABS", "YEAR", "VALUE", "DATEVALUE", "TIMEVALUE"] {
+            error(c(&env, function, vec![t(input)]), Value);
+        }
+    }
+    error(c(&env, "ABS", vec![t(" /00 5:00")]), Value);
+    for (input, serial) in [("00-05-01", 36647.0), ("00-2-29", 36585.0), ("Jan-00", 36526.0)] {
+        exact(c(&env, "DATEVALUE", vec![t(input)]), serial);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n, Touchstone). After a blank and
+/// a date separator, a space closes the numeric date before the
+/// shifted clock. Its last date field can look like the hour.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_numeric_date_before_clock() {
+    let env = host();
+    for (input, bits) in [
+        (" -16/01 1:02", 0x40e4_af64_71c7_1c72),
+        (" /16/01 01:02:03.4", 0x40e4_b042_bc1c_d2de),
+        (" /1900/02 29:05", 0x404a_a1c7_1c71_c71c),
+        (" -2001/01 12:", 0x40e1_d0ca_aaaa_aaab),
+        (" -1 16 :1", 0x40e6_79e3_1c71_c71c),
+        (" -16 1 PM", 0x41a5_56bc_f1b1_c71c),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" -2 29:12", " -16 1 1:02", " 16/01 1:02", " /2001/02 29:05"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    error(c(&env, "VALUE", vec![t(" /2001/01 16:00")]), Value);
+    // Only the two-field date has room for a fourth trailing number.
+    for (input, bits) in [
+        (" /2001-1 16:10:20 3 4 5", 0x40e2_056d_c765_4321),
+        (" /1 16:10:20 3 4 5 6", 0x40e6_7acd_c765_4321),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "ABS", vec![t(" /2001-1 16:10:20 3 4 5 6")]), Value);
+    let no_clock = CalcEnvironment { now: None, ..env };
+    exact(c(&no_clock, "YEAR", vec![t(" /2001/01 16:00")]), 2001.0);
+    refused(c(&no_clock, "ABS", vec![t(" -1 16 :1")]));
+}
+
+/// Excel 20625 (dc-3k5n). After the leading blank and named date
+/// the first colon field is a year, followed by hours and minutes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_extended_time_fields() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Apr 12:100", 0x40e4_0687_1c71_c71c),
+        (" 16 Apr 12:0100", 0x40e4_0687_1c71_c71c),
+        (" 16 Apr 12:100:02", 0x40e4_0761_ac90_1e57),
+        (" 16 Apr 12:03:100", 0x40e4_06e2_84bd_a12f),
+        (" 16 Apr 12:03:100 5", 0x40e4_06e6_395c_eb24),
+        (" 16 Apr 12:100:02.5", 0x40e4_0765_612f_684c),
+        (" 16 Apr 1:13 pm", 0x4147_09ae_cb68_4bda),
+        (" 16 Apr 1:23 am", 0x4147_09af_00a6_dfc3),
+        (" 16 Apr 1:23 pm 5", 0x4147_09af_0f90_1e57),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["12:099", "12:10000", "12:24:100", "12:100:60", "12:03:04:100", "1:24 pm", "1:23 pm 60"] {
+        error(c(&env, "ABS", vec![t(&format!(" 16 Apr {input}"))]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A colon after a space-separated
+/// day and month leaves the year empty. Spaces around colons do
+/// not use another field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_time_separators() {
+    let env = host();
+    for (input, bits) in [
+        (" 6 Nov:", 0x40e6_6b6a_aaaa_aaab),
+        (" 6 Nov:23:45", 0x40e6_9f9b_f684_bda1),
+        (" 6 Nov : 1 : 2 . 5", 0x40e6_9f81_612f_684c),
+        (" 6 Nov:1:2 3", 0x40e6_9f81_60fe_dcbb),
+        (" 6 Nov:1 pm", 0x4147_1bea_0b68_4bda),
+        (" 28Feb 01 : 02", 0x40e2_09e4_71c7_1c72),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" 7Mar :11", " 7-Mar:11", " 17 Aug -1:23", " 17 Aug / 1:23", " 17 Aug 1::23", " 6 Nov:24:60"] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    refused(c(&CalcEnvironment { now: None, ..env }, "ABS", vec![t(" 6 Nov:23:45")]));
+}
+
+/// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A slash or dash can
+/// separate a complete time from a date. A colon starts another field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_time_punctuation() {
+    let env = host();
+    for (input, bits) in [
+        ("9:05/2001/01/16", 0x40e2_056c_1c71_c71c),
+        ("9:05-16-Jan-2001", 0x40e2_056c_1c71_c71c),
+        ("9: 2001-01-16", 0x40e6_7af8_7777_7777),
+        ("9:00: 2001-01-16", 0x40e6_7acc_bdb9_7531),
+        ("9:01:December", 0x40e8_45d4_a55b_66c7),
+        ("9:01:Jan.001", 0x40e8_45d4_a666_6c9c),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["9::", "9:05:/", "9:, 2001/01/16", "9:05:, 2001/01/16", "9:Jan 01/02", "9:Jan:Feb"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A change between letters and
+/// digits can separate a completed time from the following date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_time_without_punctuation() {
+    let env = host();
+    for (input, bits) in [
+        ("3 pm2001-01-16", 0x40e2_0574_0000_0000),
+        ("3:59 pm2001-01-16", 0x40e2_0575_4fa4_fa50),
+        ("8:03Jan 2001", 0x40e2_038a_bbbb_bbbc),
+        ("15:12.45Jan 2001", 0x40e2_0380_5683_86f1),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["3 pmJan 16", "3 pmJan 2001", "8:032001-01-16"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n). After a date and time a digit run
+/// adjacent to AM/PM counts towards the same nine-field limit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_before_time_with_adjacent_numbers() {
+    let env = host();
+    for input in ["2001-01-16 2 pm1", "2001-01-16 2 pm0100", "2001-01-16 2 pm1 2 3 4"] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(0x40e2_0572_aaaa_aaab));
+    }
+    for input in ["2001-01-16 2 pm007", "2001-01-16 3:59 am1 2 3 4", "2001-01-16 2 pm1:02"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n). An AM/PM field before a colon supplies
+/// minutes even with a date or fractional seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_marker_minutes_with_date_and_fraction() {
+    let env = host();
+    for (input, bits) in [
+        ("2 am:3 2Oct2002", 0x4147_0ab9_9f78_9abd),
+        ("2 am:5.12 2Oct2002", 0x4147_0ab9_9f79_6892),
+        ("2Oct2002 2 am:5.12", 0x4147_0ab9_9f79_6892),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["1 p:60 2Oct2002", "1 pm:007 2Oct2002", "2 pm:05:02 2Oct2002"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA, dc-3k5n. A comma followed by a space ends a
+/// time. With no preceding date the next fields supply the date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn comma_after_time_in_date_text() {
+    let env = host();
+    for input in ["1:00, 2001/01/16", "2001/01/16 1:00 , ", "2001/01/16 1:00:00, 1 2 3"] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(0x40e2_0561_5555_5555));
+    }
+    exact(c(&env, "VALUE", vec![t("1:00.5/")]), f64::from_bits(0x3f46_f1f7_a803_08b9));
+    exact(c(&env, "VALUE", vec![t("16 Jan 2001 1:00 pm 60")]), f64::from_bits(0x40e2_0571_5555_5555));
+    for input in ["1:00,", "1:00, 1", "2001/01/16 1:00:00, 1 2 3 4", "2001/01/16 1:00, 12:00"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A space before a comma is optional
+/// between extra fields too. The third example exceeds nine fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_time_extra_fields_with_spaced_commas() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for function in ["ABS", "VALUE"] {
+        for text in ["2001-08-13 8:03 3 , 4 , 5", "2001-08-13 8:03 3 , 4, 5 6"] {
+            exact(c(&env, function, vec![t(text)]), f64::from_bits(0x40e2_1f8a_bbbb_bbbc));
+        }
+        for text in ["2001-08-13 8:03 3 , 4 5 6 7", "2001-08-13 8:03 3 ,4", "2001-08-13 8:03 3 , 004"] {
+            error(c(&env, function, vec![t(text)]), Value);
+        }
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A second point on a later time
+/// field gives both the scale of the first fraction and the date's
+/// first number. The year uses its value even with leading zeroes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_after_second_time_point() {
+    let env = CalcEnvironment { now: None, ..host() };
+    for (input, bits) in [
+        ("4:27:16.125 am.1/1/1", 0x40e2_0385_f1a2_b3c5),
+        ("4:27:16.125 am.01/1/1", 0x40e2_0385_f091_a2b4),
+        ("4:27:16.125 am.0001/1/1", 0x40e2_0385_f073_9c40),
+        ("4:27:16.125 am.1900/2/29", 0x404e_17c1_ce71_01d3),
+        ("11:04.05:02.2001/1/16", 0x40e2_056e_c1e5_79e3),
+        ("8:03.5 pm.1-Feb-01", 0x40e2_0770_2dd7_cc6c),
+        ("7:08:09.125 pm.67537/4/2", 0x40e2_0ef9_83b2_a7c7),
+        ("9:20:14.3 pm.2147420113/10/13", 0x40e2_273c_731a_ed6b),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "YEAR", vec![t("4:27:16.125 am.0001/1/1")]), 2001.0);
+    for input in [
+        "8:03.5 pm.1", "8:03.5.1/5/7", "11:04:05.125 pm 0001/3/4",
+        "7:08:09.125 pm.65537/4/2", "9:20:14.3 pm.2147485649/10/13",
+    ] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
     }
 }
 
@@ -1275,6 +2081,14 @@ fn the_host_reads_date_text_under_its_other_group_separators() {
         c(env, "NUMBERVALUE", args.iter().map(|a| t(a)).collect())
     };
     let comma = host_with(",");
+    // Excel 20625 (dc-3k5n) starts a comma group only after a significant digit.
+    for text in ["0,001", "(0,123)", "R00,001", "0,123 1/2", "0,001,100"] {
+        for function in ["VALUE", "ABS"] {
+            error(c(&comma, function, vec![t(text)]), Value);
+        }
+    }
+    exact(c(&comma, "VALUE", vec![t("01,000")]), 1000.0);
+    exact(c(&comma, "VALUE", vec![t("1,123 1/2")]), 1123.5);
     for (args, bits) in [
         (&["1/3"][..], 0x40e6_7920_0000_0000),
         (&["12:30"], 0x3fe0_aaaa_aaaa_aaab),
@@ -1378,6 +2192,244 @@ fn time_text_minutes_seconds_fraction_milliseconds_and_two_overflows() {
     ] {
         error(c(&env, "VALUE", vec![t(input)]), Value);
     }
+}
+
+/// Excel 20625 (dc-3k5n) checks the width of the field after the
+/// fraction even though its value makes no contribution to the time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_checks_the_field_after_a_fraction() {
+    let env = host();
+    for input in ["1:02.0:001", "1:02.0:0000", "1:02.0:10000"] {
+        for name in ["VALUE", "ABS", "YEAR", "DATEVALUE", "TIMEVALUE", "NUMBERVALUE"] {
+            error(c(&env, name, vec![t(input)]), Value);
+        }
+    }
+    exact(c(&env, "VALUE", vec![t("1:02.0:100")]), f64::from_bits(0x3fa6_0b60_b60b_60b6));
+}
+
+/// Excel 20625 (dc-3k5n) allows spaces on either side of the
+/// fractional point, including after a date and before another colon.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_spaces_around_the_fractional_point() {
+    let env = host();
+    for (input, bits) in [
+        ("3:12 . 7:4", 0x3fc1_13fc_a99a_d04a),
+        ("3:12:07 . 014", 0x3fc1_13ba_0efb_753f),
+        ("3:12. 12345678912345678:4", 0x4240_a272_acf9_2da0),
+        ("2001/01/16 3:12. 150:4", 0x40e2_0564_5280_cbe4),
+        ("2001/01/16 3:12:07. 12345678912345678", 0x40e2_0564_44f1_290c),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "VALUE", vec![t("3:12 . 7:001")]), Value);
+}
+
+/// Excel 20625 (dc-3k5n). A fraction can also supply whole seconds.
+/// The digit-by-digit reading differs from converting the integer once.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_reads_all_whole_seconds_digits() {
+    let env = host();
+    for (input, bits) in [
+        ("1:02.4294967296", 0x3f47_ad41_361b_4cf4),
+        ("1:02.4294967296:4", 0x40e8_45ca_018e_c640),
+        ("1:02.1234567891:0", 0x40cb_e882_fabc_ad4b),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for (input, bits) in [
+        (" :03:12.12345678901234567", 0x4240_a272_acb8_e0b9),
+        (" 3 Jan 12:03:12.50969429867812036", 0x4261_2b46_bb02_506e),
+        (" 3 Jan 12:03:12.496843221247965504587", 0x4334_6e0c_ac71_0e66),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 20625 (dc-3k5n). A fraction makes the AM/PM marker a
+/// numeric field even when a closing separator or date follows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_numeric_marker_before_a_date_or_another_field() {
+    let env = host();
+    for (input, bits) in [
+        ("2 am.4:09", 0x4146_c16c_1f79_22aa),
+        ("2 am.4 2004-01-02", 0x40f5_6924_5511_5ebd),
+        ("11:08 pm.4:", 0x40e8_45d7_7707_d00f),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["2 am.4:099", "2 am.60:09", "11:08 pm.4:09"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n). After a date, the last point gives
+/// the scale of the seconds read after the first point.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn date_before_time_with_two_fractional_points() {
+    let env = host();
+    for (input, bits) in [
+        ("1:2.3:4.", 0x3fa6_1062_4dd2_f1aa),
+        ("2-Jan-2012 1:2.3:4.25", 0x40e3_f9c1_60ff_9724),
+        ("2-Jan-2012 1:2.30:4.1", 0x40e3_f9c1_63d7_0a3d),
+        ("3 Apr 2012 1:02.30 pm.1", 0x40e4_0550_0629_b7f1),
+        ("3 Apr 2012 1:02:03.30 am.1", 0x40e4_0541_6147_ae14),
+        ("2-Jan-2012 1:02.32767:07.1", 0x40e3_f9ce_ba30_170f),
+        ("2-Jan-2012 1:02.65536:07.1", 0x40e3_f9d9_a67e_ac2f),
+        ("2-Jan-2012 1:02.1234567890:07.1", 0x40ea_f3e0_c56c_646e),
+    ] {
+        exact(c(&env, "VALUE", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in ["1:2.3:4.25", "2-Jan-2012 1:02.32768:07.1", "2-Jan-2012 1:2.3:4.2:", "2-Jan-2012 1:2.3:4.2 pm"] {
+        error(c(&env, "VALUE", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A marker before the point fills
+/// minutes, or hours if a colon after the point supplies seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_marker_before_the_fractional_point() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Jan 01 am.4", 0x4147_0981_94ce_5129),
+        (" 16 Jan 01 am.4 5", 0x4147_0981_94ce_81b5),
+        (" 16 Jan 01:23 am.4", 0x4147_0982_0f78_fbd4),
+        (" 16 Jan 01 pm.4:05", 0x41a5_5675_a996_c9c4),
+        (" /2001/01 16 am.4:05.001", 0x41a5_5675_a981_73af),
+        (" Jan 16 am.4:5 6 7 8", 0x41a5_56bc_ff81_746f),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "YEAR", vec![t(" 16 Jan 01 am.4")]), Num);
+    for tail in [":24 am.4", ":2 am.4:05", " am.60:5", " am.4:60", " am.4:5 6 7 8", " am.:4"] {
+        error(c(&env, "ABS", vec![t(&format!(" 16 Jan 01{tail}"))]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the year into
+/// the first time field. A colon after the point puts the digits
+/// between them in minutes and the final field in seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fraction_before_seconds() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Jan 01:02.30:4", 0x40e2_0563_55b7_6505),
+        (" 16 Jan:01.1:4", 0x40e6_7ac1_5b70_7d01),
+        (" 9 Sep 01 : 02 . 30 : 4", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01 : 02. 30 : 4", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01 : 02. 30", 0x40e2_22e0_0e38_e38e),
+        (" 9 Sep 01:02.0005:105", 0x40e2_22e2_d111_556b),
+        (" 9 Sep 01:02.30:4 5", 0x40e2_22e3_55b7_6505),
+        (" 9 Sep 01:02.30:4.5", 0x40e2_22e3_55c0_21fb),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    exact(c(&env, "YEAR", vec![t(" 16 Jan 01:02.30:4")]), 2001.0);
+    for tail in ["01:02.30:0001", "01:02.30:10000", "01:02:30.3:4", "01:02.30:4:5", "01:02.30:4 pm"] {
+        error(c(&env, "ABS", vec![t(&format!(" 9 Sep {tail}"))]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n) stores the time fraction before adding the
+/// day through x87, including when a leading space shifted the fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn spaced_date_fraction_rounds_at_the_serial_midpoint() {
+    let env = host();
+    for (input, bits) in [
+        (" 2 Dec 1905:6:6.40 23", 0x40a0_e682_5f29_ea6e),
+        (" 2 Dec 2066:0:2.12 23", 0x40ed_c500_0c89_909e),
+        (" 2 Dec 1905:6.21:27", 0x40a0_e687_a0d6_1592),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A leading blank and colon shift a
+/// month name or marker into the same clock fields as numbers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_named_fields_and_terminators() {
+    let env = host();
+    for (input, bits) in [
+        (" :7 pm.5", 0x4146_c16c_3a3a_c902),
+        (" :Jan:08.3", 0x41a5_5555_5542_dcbb),
+        (" :Jan.003:01", 0x41a5_5555_5541_1296),
+        (" :7:Jan", 0x4146_c16c_2d2f_684c),
+        (" :7:Jan.3", 0x4146_c16c_3c01_2345),
+        (" :7 . ", 0x401a_9c71_c71c_71c7),
+        (" :7:05.25, ", 0x3fd2_e84b_da12_f685),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [" :Jan", " :Jan:60", " :24:Mar", " :7 pm.60", " :7:pm", " :8,", " :7.05.", " :7:05.25."] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 en-ZA (dc-3k5n). A second point sets the scale.
+/// A separate number leaves the first scale in effect. The day and
+/// month following either one are in the calculation year.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_before_a_day_and_month() {
+    let env = host();
+    for (input, bits) in [
+        (" :3 7 4 Aug", 0x40e6_93c4_27d2_7d28),
+        (" :3 5, 4-Aug", 0x40e6_93c4_1c71_c71c),
+        (" :3 5 , 4 , Aug", 0x40e6_93c4_1c71_c71c),
+        (" :3 pm 5, 4/Aug", 0x4147_1bbb_24e5_73ad),
+        (" :3 pm 7 4 Aug", 0x4147_1bbb_24e6_35db),
+        (" :3:09 7 4 Aug", 0x40e6_93c4_33dd_1bb0),
+        (" :3.09 7 4 Aug", 0x40e6_93c0_11ed_3816),
+        (" :3:09.2 7 4 Aug", 0x40e6_93c4_3374_bc6a),
+        (" :9.13:22, 7 18 Feb", 0x40e6_7eec_4c0f_f590),
+        (" :7.5:02.03 17 Jan", 0x40e6_7ae9_71f8_244a),
+        (" :2.3:4 2001 4 Jun", 0x40e6_8c22_bc26_8862),
+        (" :2.03:9999.00001 4 Jun", 0x40e6_8c26_6fcb_d05d),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    for input in [
+        " :3 pm 60 4 Aug", " :24 60 4 Aug", " :3:Aug 7 4 Aug", " :7.5:02 17 Jan",
+        " :3 5, 4 Aug", " :3 5 , 4Aug", " :3 5, 4 Aug, ",
+        " :7.5:02.03 17 Jan 2001", " :7.5:02.03 Jan 17", " :7.5:02.03 29 Feb",
+    ] {
+        error(c(&env, "ABS", vec![t(input)]), Value);
+    }
+    // The leading blank shifts argument fields only. VALUE trims it.
+    let input = " :7 9, 16-Jan";
+    exact(c(&env, "DAY", vec![t(input)]), 16.0);
+    exact(c(&env, "MONTH", vec![t(input)]), 1.0);
+    exact(c(&env, "YEAR", vec![t(input)]), 2026.0);
+    for function in ["VALUE", "DATEVALUE", "TIMEVALUE"] {
+        error(c(&env, function, vec![t(input)]), Value);
+    }
+}
+
+/// Excel 20625 (dc-3k5n) rounds a following field to milliseconds
+/// using the width of the fraction in a shifted time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn time_text_shifted_fraction_with_a_following_field() {
+    let env = host();
+    for (input, bits) in [
+        (" :2.5:04", 0x3fb6_3c39_f368_9986),
+        (" :2.12345678901234567:5", 0x429f_3097_03da_85b0),
+        (" 6 May 12:07:26.0023 4", 0x40e4_0969_eb6c_d8f0),
+        (" 6 May 12:07:26.0023 5", 0x40e4_0969_eb6c_df26),
+        (" 6 May 12:07:26.05432 45", 0x40e4_096b_ec47_4cfd),
+        (" 6 May 12:07:26.05432 50", 0x40e4_096b_ec47_5334),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "ABS", vec![t(" :2.12345678901234567:60")]), Value);
 }
 
 /// dc-5q9br (Touchstone, Excel 16.0.20625.20142, 2026-12-06): after "h:m.f" a further colon field
@@ -2000,6 +3052,42 @@ fn eomonth_checks_start_date_range_before_months() {
         error(eo(vec![n(start), t("bad")]), Value);
         error(eo(vec![n(start), e(Ref)]), Ref);
         error(eo(vec![n(start), e(NA)]), NA);
+    }
+}
+
+/// Excel 20625 (dc-mlhgn), ISFORMULA((A5:A6,B1:B2)) and FORMULATEXT
+/// return two rows from the first area.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn formula_information_spills_the_first_area_of_a_union() {
+    use calc_func::value::{GridArea, ReferenceLike};
+
+    let env = host();
+    let sheet = Sheet::new();
+    let mut facts = Host {
+        sheet: sheet.id,
+        formulas: vec![
+            (sheet.key(5, 1), "=A1+1".to_owned()),
+            (sheet.key(6, 1), r#"="x"&A2"#.to_owned()),
+        ],
+    };
+    let areas = vec![
+        GridArea::new(sheet.key(5, 1), sheet.key(6, 1)).unwrap(),
+        GridArea::new(sheet.key(1, 2), sheet.key(2, 2)).unwrap(),
+    ];
+    let union = CalcValue::reference(ReferenceLike::from_areas(areas).unwrap());
+    for name in ["ISFORMULA", "FORMULATEXT"] {
+        let value = call_in(&env, None, Some(&mut facts), name, vec![union.clone()]).unwrap();
+        let array = value.as_array().expect("two rows of formula information");
+        assert_eq!((array.shape().rows, array.shape().cols), (2, 1));
+        for (row, formula) in ["=A1+1", r#"="x"&A2"#].into_iter().enumerate() {
+            let cell = array.get(row, 0).unwrap();
+            if name == "ISFORMULA" {
+                assert_eq!(cell.as_logical(), Some(true));
+            } else {
+                assert_eq!(cell.as_text().unwrap().to_string_lossy(), formula);
+            }
+        }
     }
 }
 

@@ -48,16 +48,6 @@ pub(super) fn busy() -> String {
     "DNA Calc is busy: a calculation or a macro is still running".to_owned()
 }
 
-/// What the page sends after a person chose a file in the program's Open dialog: the page opens it
-/// as its own file input does, and the program then knows where the file is.
-#[derive(Clone)]
-pub(super) struct PendingOpen {
-    /// The workbook on show when the person chose the file.
-    from: Option<calc_skin::WorkbookId>,
-    name: String,
-    path: PathBuf,
-}
-
 impl App {
     /// A command Classic's page asked of the program (`desktop:<command>`).
     pub(super) fn desktop_command(&self, command: &str) {
@@ -183,41 +173,14 @@ impl App {
             return Ok(());
         };
         let opened = super::read_open_file(&path)?;
-        let from = self.shown_workbook();
-        *self.pending_open.borrow_mut() = Some(PendingOpen {
-            from,
-            name: opened.name.clone(),
-            path,
-        });
+        let skin = self.skin.try_borrow().map_err(|_| busy())?;
+        let primary = skin.primary().ok_or_else(busy)?;
+        primary.host().stage_desktop_file(
+            opened.name.clone(), path.to_string_lossy().into_owned(), opened.bytes.clone(), opened.origin,
+        );
+        drop(skin);
         self.post_in_order(0, &format!("desktop:open:{}", opened.name), Some(&opened.bytes), true);
         Ok(())
-    }
-
-    /// Classic's workbook identity, or `None` while busy or when the old page is shown.
-    fn shown_workbook(&self) -> Option<calc_skin::WorkbookId> {
-        let skin = self.skin.try_borrow().ok()?;
-        skin.primary()?.host().workbook_id()
-    }
-
-    /// After a page message: when the page has opened the file the person chose in the program's
-    /// Open dialog, the workbook learns where its file is (Save then writes there).
-    pub(super) fn settle_pending_open(&self) {
-        let Some(pending) = self.pending_open.borrow().clone() else {
-            return;
-        };
-        let Some(now) = self.shown_workbook() else {
-            return;
-        };
-        if Some(now) == pending.from {
-            return;
-        }
-        self.pending_open.borrow_mut().take();
-        let skin = self.skin.borrow();
-        if let Some(primary) = skin.primary()
-            && primary.host().file().is_some_and(|file| file.name == pending.name)
-        {
-            primary.host().set_file_location(pending.path.to_string_lossy().into_owned());
-        }
     }
 
     /// Tells the person something went wrong.

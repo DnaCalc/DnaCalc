@@ -1,5 +1,5 @@
 use crate::ported::excel_numeric::{
-    excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul, excel_x87_recip,
+    excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul, excel_x87_recip, excel_x87_round_15,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -19,18 +19,15 @@ fn exact_integer_magnitude(power: f64) -> Option<u32> {
 
 /// Excel's real-root acceptance for a negative base with a fractional exponent.
 /// Excel accepts `POWER(x<0, y)` only when `1/y`, rounded to **15 significant
-/// decimal digits**, is an odd integer within signed `int32`; the result is then
+/// decimal digits**, is an odd integer of magnitude below `i32::MAX`. The result is then
 /// `-POWER(|x|, y)`, evaluated at the ORIGINAL `y`. (Round-1 live-Excel finding:
 /// the acceptance band around `n=101` is exactly 100x the band around `n=3` — a
 /// decimal signature no binary tolerance reproduces. BUG-FUNC-042 / W108.)
 fn accept_negative_base_odd_root(power: f64) -> bool {
-    // 15 significant decimal digits == 14 after the point in scientific form,
-    // matching Excel's `%.14e` fuzz on 1/y.
-    let n: f64 = match format!("{:.14e}", 1.0 / power).parse() {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    n.fract() == 0.0 && (-2_147_483_648.0..=2_147_483_647.0).contains(&n) && (n as i64) % 2 != 0
+    // dc-d7zbn: the reciprocal stores from PC64 before decimal rounding.
+    // Excel rejects the signed 32-bit sentinel for either exponent sign.
+    let degree = excel_x87_round_15(excel_x87_recip(power)).abs();
+    degree < i32::MAX as f64 && degree.fract() == 0.0 && (degree as i32) % 2 == 1
 }
 
 /// LSB-first (right-to-left) square-and-multiply `base^n` for `n >= 0`, with

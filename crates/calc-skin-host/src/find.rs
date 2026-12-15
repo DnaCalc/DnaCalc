@@ -38,7 +38,11 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
             match_case: options.match_case,
         });
     }
-    let several = areas.len() > 1 || areas.first().is_some_and(|area| area.first() != area.last());
+    // A single merged cell is one Find destination. Restricting the next
+    // search to its rectangle would keep returning the same match.
+    let several = areas.len() > 1 || areas.first().is_some_and(|area| {
+        area.first() != area.last() && !host.merged_areas(sheet).contains(area)
+    });
     Ok(SearchOptions {
         sheet,
         scope: match options.within {

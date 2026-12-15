@@ -1,4 +1,4 @@
-use calc_skin::{Refusal, Selection, ViewId, ViewRequest, WorkbookId, grid::Key};
+use calc_skin::{Refusal, Selection, ViewId, ViewRequest, WorkbookId};
 use dna_kit::commands::{CommandId, Layer, When};
 use dna_kit::{Invocation, Registry, Session, view::PanelSpec};
 use leptos::prelude::*;
@@ -117,7 +117,7 @@ fn switch_view(session: Session, view: ViewId, sheet: Option<String>) -> Option<
     if let Some(sheet) = sheet
         && !session.active().is_some_and(|at| (at.0, at.1) == (sheet.0, sheet.1))
     {
-        session.select_cell(Key(sheet.0, sheet.1, 1, 1));
+        super::select_sheet_start(session, sheet);
     }
     Some(Navigation::View {
         view: previous,

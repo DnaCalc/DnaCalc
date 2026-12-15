@@ -33,12 +33,14 @@ class Family:
         self.layouts[key] = {'sheets': sheets, 'names': names or {}}
         return key
 
-    def case(self, cid, function, layout, at, formula):
+    def case(self, cid, function, layout, at, formula, *, page_column=None):
         resolved = dict(self.layouts[layout], at=at, formula=formula)
         sha = hashlib.sha256(json.dumps(resolved, sort_keys=True, separators=(',', ':'),
                                         ensure_ascii=True).encode()).hexdigest()
         self.cases.append({'id': cid, 'function': function, 'layout': layout, 'at': at, 'formula': formula,
                            'layout_sha': sha})
+        if page_column is not None:
+            self.cases[-1]['page_column'] = page_column
 
 
 # The shared layout of the reference family: a formula sheet with every kind of cell, a data
@@ -166,7 +168,9 @@ def spill_placement():
                 fam.case(f'{function.lower()}-{j}-{bname}', function, sheets, 'Sheet1!H10', formula)
             for at in ('Sheet1!XFD1048576', 'Sheet1!XFD1', 'Sheet1!A1048576'):
                 sheets = fam.layout('free', [{'name': 'Sheet1', 'cells': dict(data)}])
-                fam.case(f'{function.lower()}-{j}-edge-{at[7:]}', function, sheets, at, formula)
+                # Only deterministic single columns with unused space for the read probes.
+                pages = 1048576 if at == 'Sheet1!XFD1' and formula == '=SEQUENCE(1048576)' else None
+                fam.case(f'{function.lower()}-{j}-edge-{at[7:]}', function, sheets, at, formula, page_column=pages)
     # A spill over cells its own result reads (Excel's P05, dc-hsa5): the formula in A1, its
     # source below or beside it, the arguments of the serial bank layout in B1:E1.
     own = fam.layout('own', [{'name': 'Sheet1', 'cells': {'B1': n(0.9), 'C1': n(1), 'D1': t('-1'), 'E1': n(365),
@@ -175,7 +179,7 @@ def spill_placement():
                                  '=A2:A4*1', '=A2:A4&""', '=SEQUENCE(3)+A3', '=SUM(A2:A3)+SEQUENCE(3)',
                                  '=A2:A6', '=OFFSET(A1,1,0,6)', '=TRANSPOSE(B1:B3)', '=IF(TRUE,A2:A4)',
                                  '=INDEX(A2:A10,0)', '=ROWS(A2:A4)+SEQUENCE(3)', '=ISBLANK(A2:A4)']):
-        fam.case(f'own-{j:02}', 'SPILL', own, 'Sheet1!A1', formula)
+        fam.case(f'own-{j:02}', 'SPILL', own, 'Sheet1!A1', formula, page_column=365 if j == 0 else None)
     for j, formula in enumerate(['=G2:G7', '=G2:H7', '=OFFSET(G2,0,0,3,2)']):
         fam.case(f'own-g-{j:02}', 'SPILL', own, 'Sheet1!G1', formula)
     # The own-spill formula already in place and calculated again (fn8 2026-11-17): the layout

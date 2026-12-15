@@ -136,23 +136,6 @@ impl WorkbookAutomation {
         }
     }
 
-    /// Excel selects the whole merged rectangle and uses its anchor as the active cell.
-    fn range_selection_with_merges(session: &HostSession, areas: &[GridArea]) -> Selection {
-        let mut selection = Self::range_selection(areas);
-        if let Some(active) = selection.active {
-            let merges = session.host().merged_areas(active.sheet());
-            let anchor = merges
-                .iter()
-                .find(|merged| merged.contains(active))
-                .map_or(active, |merged| merged.first());
-            selection.active = Some(anchor);
-            for area in &mut selection.areas {
-                *area = crate::merge::expand_for_merges(*area, &merges);
-            }
-        }
-        selection
-    }
-
     /// Select a worksheet range in this workbook for the late-bound DNA Calc view verb.
     pub fn select_view_range(&self, address: &str) -> Reply {
         self.with_write(|session| {
@@ -202,7 +185,7 @@ impl WorkbookAutomation {
             if Self::session_active_sheet(session) != Some(sheet) {
                 return Err(Self::failed("Range", "Select"));
             }
-            let selection = Self::range_selection_with_merges(session, areas);
+            let selection = session.expand_selection_for_merges(Self::range_selection(areas));
             self.select_intent(session, selection, "Range", "Select")?;
             self.context_changed(session);
             Ok(AutoValue::Bool(true))
@@ -225,7 +208,7 @@ impl WorkbookAutomation {
                     OWNER,
                 ));
             };
-            let mut selection = Self::range_selection_with_merges(session, &[*area]);
+            let mut selection = session.expand_selection_for_merges(Self::range_selection(&[*area]));
             let cell = selection
                 .active
                 .expect("a range with one area has an active cell");

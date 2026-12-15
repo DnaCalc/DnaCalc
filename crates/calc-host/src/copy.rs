@@ -468,6 +468,7 @@ mod tests {
 #[derive(Clone, Debug)]
 pub struct CopySnapshot {
     shape: CopyShape,
+    pub(crate) merges: Vec<GridArea>,
     model: Arc<calc_doc_model::ModelRoot>,
     styles: BTreeMap<CellKey, u32>,
     values: BTreeMap<CellKey, Result<Option<CellInput>, CopyRefusal>>,
@@ -478,12 +479,16 @@ pub struct CopySnapshot {
 impl CopySnapshot {
     /// Capture source cells and styles at the current workbook revision.
     pub fn capture(host: &HostState, from: GridArea) -> Result<Self, CopyRefusal> {
-        Self::capture_shape(host, CopyShape::rectangle(from))
+        Self::capture_areas(host, &[from])
     }
 
     /// Capture aligned ranges as one clipboard grid, keeping their original cell coordinates.
     pub fn capture_areas(host: &HostState, areas: &[GridArea]) -> Result<Self, CopyRefusal> {
-        Self::capture_shape(host, CopyShape::pack(areas)?)
+        let mut snapshot = Self::capture_shape(host, CopyShape::pack(areas)?)?;
+        snapshot.merges = host.merged_areas(snapshot.area().sheet()).into_iter()
+            .filter(|area| snapshot.shape.project(*area).is_some())
+            .collect();
+        Ok(snapshot)
     }
 
     fn capture_shape(host: &HostState, shape: CopyShape) -> Result<Self, CopyRefusal> {
@@ -528,6 +533,7 @@ impl CopySnapshot {
                 .collect();
         Ok(Self {
             shape,
+            merges: Vec::new(),
             model: Arc::clone(&host.model),
             values,
             styles: cells.iter().map(|&at| (at, host.cell_style(at))).collect(),
@@ -576,18 +582,21 @@ impl CopySnapshot {
     /// Sort cell inputs/styles through the clipboard relocator. The complete permutation
     /// applies metadata once, after every source row has been read from immutable snapshots.
     pub(crate) fn sorted_row_edits(
-        &self,
         host: &HostState,
+        from: GridArea,
         to: GridArea,
     ) -> Result<Vec<CellEdit>, CopyRefusal> {
-        let to = self.target(to)?;
+        // Sort has already checked the complete tiling. Avoid rescanning
+        // every merge on the worksheet for each individual row.
+        let row = Self::capture_shape(host, CopyShape::rectangle(from))?;
+        let to = row.target(to)?;
         check_destination(host, to, PasteMode::All)?;
         copy_edits_from(
             host,
-            self.area(),
+            from,
             to,
             false,
-            Some(self),
+            Some(&row),
             PasteMode::All,
             None,
             false,
@@ -764,6 +773,14 @@ pub fn check_destination(
     to: GridArea,
     mode: PasteMode,
 ) -> Result<(), CopyRefusal> {
+    check_destination_bounds(host, to)?;
+    if mode.writes_contents() {
+        check_array_destination(host, to, |_| false)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn check_destination_bounds(host: &HostState, to: GridArea) -> Result<(), CopyRefusal> {
     if host.model.sheet_by_id(to.sheet()).is_none() {
         return Err(CopyRefusal::UnknownSheet);
     }
@@ -778,9 +795,16 @@ pub fn check_destination(
             cells: to.cell_count(),
         });
     }
-    if !mode.writes_contents() {
-        return Ok(());
-    }
+    Ok(())
+}
+
+// Sorting leaves hidden rows untouched. Other content writes cover the
+// entire destination, so they cannot exclude any intersecting owner.
+pub(crate) fn check_array_destination(
+    host: &HostState,
+    to: GridArea,
+    untouched: impl Fn(GridArea) -> bool,
+) -> Result<(), CopyRefusal> {
     for area in host
         .engine
         .spills()
@@ -792,7 +816,7 @@ pub fn check_destination(
             && to.first().row() <= area.last().row()
             && area.first().column() <= to.last().column()
             && to.first().column() <= area.last().column();
-        if overlaps && !(to.contains(area.first()) && to.contains(area.last())) {
+        if overlaps && !(to.contains(area.first()) && to.contains(area.last())) && !untouched(area) {
             return Err(CopyRefusal::PartialSpill {
                 anchor: area.first(),
             });

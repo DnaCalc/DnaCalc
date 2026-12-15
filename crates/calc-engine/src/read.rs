@@ -11,7 +11,7 @@
 
 use crate::result::{Calculation, FormulaResult};
 use crate::spill::{Spill, SpillIndex};
-use crate::state::EngineState;
+use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{CellInput, ExternalSheet, FormulaText, ModelRoot, NameScope, RowHidden};
 use calc_fml::reference::{
     CellRead, CellRun, ExternalBookRef, NameDefinition, NameScope as FmlNameScope,
@@ -1339,7 +1339,7 @@ impl<'a> RecalcView<'a> {
 }
 
 /// Whether two areas share a cell.
-fn areas_meet(a: GridArea, b: GridArea) -> bool {
+pub(crate) fn areas_meet(a: GridArea, b: GridArea) -> bool {
     a.sheet() == b.sheet()
         && a.first().row() <= b.last().row()
         && b.first().row() <= a.last().row()
@@ -1380,6 +1380,9 @@ pub(crate) struct WorkbookReader<'a> {
     /// ([`Calculation::reads_external_links`], dc-ylr).
     external: Cell<bool>,
     denial: Cell<Option<calc_fml::ReadDenial>>,
+    pub(crate) spill_anchor_read: Option<&'a Cell<bool>>,
+    pub(crate) prior_blank_read: Option<&'a Cell<bool>>,
+    pub(crate) manual_entry: bool,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
 }
 
@@ -1394,6 +1397,9 @@ impl<'a> WorkbookReader<'a> {
             batch: Vec::new(),
             external: Cell::new(false),
             denial: Cell::new(None),
+            spill_anchor_read: None,
+            prior_blank_read: None,
+            manual_entry: false,
             iterative: None,
         }
     }
@@ -1608,6 +1614,10 @@ impl<'a> WorkbookReader<'a> {
                         ControlFlow::Continue(()) => sink(CellRun::Missing(1)),
                         stop => stop,
                     },
+                    Err(Unread::Waits(node)) if self.read_spill_anchor(node, at) => {
+                        batch.push(CalcValue::number(0.0));
+                        ControlFlow::Continue(())
+                    }
                     Err(unread) => match flush(batch, sink) {
                         ControlFlow::Continue(()) => {
                             self.unread(at, unread);
@@ -1649,15 +1659,23 @@ impl<'a> WorkbookReader<'a> {
         }
     }
 
-    /// [`WorkbookReader::formula_value`] of the formula cell `at`, whose node is `node`.
-    fn node_value(&mut self, node: NodeId, at: CellKey) -> Option<&'a CalcValue> {
-        match self.node_lookup(node, at) {
-            Ok(value) => value,
-            Err(unread) => {
-                self.unread(at, unread);
-                None
-            }
+    /// Excel 20625 (dc-mlhgn, Touchstone). A spill can read its own anchor as
+    /// numeric zero, distinct from its blank children. Only try this on entry
+    /// or for a known spill. Manual entry can also retain a scalar result.
+    fn read_spill_anchor(&self, node: NodeId, at: CellKey) -> bool {
+        let Some(read) = self.spill_anchor_read else {
+            return false;
+        };
+        let state = self.view.state;
+        if self.view.caller == Some(node)
+            && (state.entered.contains(&node)
+                || state.spills.get(at).is_some()
+                || state.blocked_spill_area(at).is_some())
+        {
+            read.set(true);
+            return true;
         }
+        false
     }
 
     /// The effect of reading a cell [`WorkbookReader::formula_lookup`] gives no value for.
@@ -1823,6 +1841,20 @@ impl<'a> WorkbookReader<'a> {
         }
         match view.spill_at(at) {
             Ok(Some(spill)) => {
+                // Excel 20625 (dc-mlhgn). When expansion first creates a
+                // circular spill, a reader of a newly covered cell can
+                // still evaluate against the blank before placement. This
+                // display cannot certify a read of the new spill.
+                if let Some(read) = self.prior_blank_read
+                    && let Some((kept, _)) = view.kept
+                    && let Some(node) = view.state.node_at(spill.anchor())
+                    && kept.contains(&node)
+                    && !view.state.entered.contains(&node)
+                    && view.state.spills.covering(at).is_none()
+                {
+                    read.set(true);
+                    return Overlay::Blank;
+                }
                 // A child carries its producer's qualifications just like an anchor read.
                 let _ = self.formula_value(spill.anchor());
                 return Overlay::Value(spill.value_at(at));
@@ -1985,9 +2017,16 @@ impl<'a> WorkbookReader<'a> {
         }
 
         if let Some(node) = self.view.state.node_at(at) {
-            return Some(match self.node_value(node, at) {
-                Some(value) => Single::Formula(value),
-                None => Single::Missing,
+            return Some(match self.node_lookup(node, at) {
+                Ok(Some(value)) => Single::Formula(value),
+                Ok(None) => Single::Missing,
+                Err(Unread::Waits(node)) if self.read_spill_anchor(node, at) => {
+                    Single::Literal(CalcValue::number(0.0))
+                }
+                Err(unread) => {
+                    self.unread(at, unread);
+                    Single::Missing
+                }
             });
         }
         let input = self.view.inputs.cell(at)?;
@@ -2439,8 +2478,28 @@ impl ReferenceReader for WorkbookReader<'_> {
             }
             return SpillExtent::NotModelled;
         }
-        // Shape-only consumers inherit source provenance without consuming the value.
-        let _ = self.formula_lookup(anchor);
+        // Excel 20625 (dc-mlhgn). A held spill supplies its old dimensions,
+        // so its shape readers hold too. A scalar formula's one-cell
+        // extent is independent of its held value. A later value read
+        // through the reference still encounters the circular dependency.
+        let scalar = |node| {
+            matches!(
+                view.state.bindings.get(&node),
+                Some(Binding::Placed(_, ArrayRole::Cell))
+            )
+        };
+        match self.formula_lookup(anchor) {
+            Err(Unread::Kept) if view.state.node_at(anchor).is_some_and(scalar) => {}
+            Err(Unread::Waits(node))
+                if view.caller == Some(node)
+                    && view.kept.is_some()
+                    && (scalar(node) || self.manual_entry && self.read_spill_anchor(node, anchor)) =>
+            {
+                return SpillExtent::Area(GridArea::cell(anchor));
+            }
+            Err(unread) => self.unread(anchor, unread),
+            Ok(_) => {}
+        }
         if view.cached_observation {
             return view
                 .boundary_caches

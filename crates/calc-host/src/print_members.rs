@@ -608,6 +608,32 @@ pub fn with_break(
     horizontal: bool,
     line: u32,
 ) -> Result<Vec<PageBreak>, PrintError> {
+    with_break_in_areas(setup, horizontal, line, &[])
+}
+
+/// Resolve the print ranges for manual breaks. The dialog may replace the print
+/// area and add breaks in the same commit, including clearing the print area.
+pub fn break_areas(
+    host: &HostState,
+    sheet: SheetId,
+    replacement: Option<&str>,
+) -> Result<Vec<GridArea>, String> {
+    let stored = print_name(host, sheet, "_xlnm.Print_Area");
+    match replacement.or(stored.as_deref()) {
+        Some(text) if !text.trim().is_empty() => print_references(host, sheet, text),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// Add a break from column A or row 1. Excel UI27 q4-manual and wh1 (build
+/// 20625) bound it to the print range at that edge. If no such range contains
+/// the location, Excel saves a full-sheet span, even beside another print area.
+pub fn with_break_in_areas(
+    setup: &PageSetup,
+    horizontal: bool,
+    line: u32,
+    areas: &[GridArea],
+) -> Result<Vec<PageBreak>, PrintError> {
     let limit = if horizontal { ROWS } else { COLUMNS };
     if line < 2 || line > limit {
         return Err(PrintError::Refused);
@@ -623,7 +649,16 @@ pub fn with_break(
         None => breaks.push(PageBreak {
             id,
             min: 0,
-            max: if horizontal { COLUMNS - 1 } else { ROWS - 1 },
+            max: areas.iter().find_map(|area| {
+                let (first, last) = (area.first(), area.last());
+                if horizontal {
+                    (first.column() == 1 && (first.row()..=last.row()).contains(&line))
+                        .then(|| last.column() - 1)
+                } else {
+                    (first.row() == 1 && (first.column()..=last.column()).contains(&line))
+                        .then(|| last.row() - 1)
+                }
+            }).unwrap_or(if horizontal { COLUMNS - 1 } else { ROWS - 1 }),
             manual: true,
             pivot: false,
         }),

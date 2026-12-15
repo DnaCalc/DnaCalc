@@ -1,6 +1,6 @@
 //! Measures the displayed text of occupied cells, including cells outside the viewport.
 
-use calc_skin::grid::{Area, Key};
+use calc_skin::grid::Key;
 use calc_skin::{AutoFitContents, Batch, Change, ModelChange, Refusal, SourceRef, query};
 use dna_kit::{InputMode, Session};
 use leptos::{
@@ -13,6 +13,50 @@ use web_sys::HtmlElement;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct GridElement(pub NodeRef<Div>);
+
+/// Use the same unzoomed probes as manual AutoFit. The service supplies sparse
+/// offscreen inputs as well as visible text, without preparing a workbook edit.
+pub(crate) fn automatic_rows(session: Session, grid: NodeRef<Div>) {
+    use leptos::{prelude::*, wasm_bindgen::closure::Closure};
+    let samples = session.following_with_budget::<query::AutomaticRowContents>(calc_skin::Budget {
+        cells: 65_536,
+        millis: 500,
+        ..dna_kit::PAGE_BUDGET
+    });
+    let fonts = document().fonts();
+    let revision = RwSignal::new(0u64);
+    let loaded = Closure::<dyn FnMut()>::new(move || {
+        revision.try_update(|value| *value += 1);
+    });
+    for name in ["loadingdone", "loadingerror"] {
+        let _ = fonts.add_event_listener_with_callback(name, loaded.as_ref().unchecked_ref());
+    }
+    let listener = StoredValue::new_local((fonts, loaded));
+    on_cleanup(move || listener.with_value(|(fonts, loaded)| {
+        for name in ["loadingdone", "loadingerror"] {
+            let _ = fonts.remove_event_listener_with_callback(name, loaded.as_ref().unchecked_ref());
+        }
+    }));
+    let sheet = Memo::new(move |_| session.active().map(|Key(id, generation, _, _)| calc_skin::grid::Sheet(id, generation)));
+    Effect::new(move |_| {
+        revision.track();
+        let (Some(grid), Some(sheet)) = (grid.get(), sheet.get()) else { return };
+        match samples.at(Some(query::AutomaticRowContents { sheet })) {
+            dna_kit::Live::Ready(answer) => {
+                let sizes = if answer.body.samples.is_empty() { Vec::new() } else {
+                    measure(&grid, true, &answer.body).unwrap_or_default()
+                };
+                session.set_automatic_rows(answer.stamp.workbook, sheet, sizes);
+            }
+            dna_kit::Live::Refused(_) => {
+                if let Some(stamp) = session.stamp() {
+                    session.set_automatic_rows(stamp.workbook, sheet, Vec::new());
+                }
+            }
+            _ => {}
+        }
+    });
+}
 
 pub(crate) fn fit(
     session: Session,
@@ -27,21 +71,28 @@ pub(crate) fn fit(
         return Err("Select one worksheet range to fit.".into());
     };
     let sheet = *sheet;
-    let area = if args.is_null() {
-        let [area] = areas.as_slice() else {
-            return Err("Select one worksheet range to fit.".into());
-        };
-        *area
+    let bands = if args.is_null() {
+        super::axis_resize::selected_bands(areas, rows)
     } else {
         let last_band = if rows { super::LAST_ROW } else { super::LAST_COLUMN };
         let index = args.as_u64().and_then(|value| u32::try_from(value).ok())
             .filter(|index| (1..=last_band).contains(index))
             .ok_or("Choose a worksheet divider.")?;
-        divider_area(sheet, areas, rows, index)
+        Some(super::axis_resize::divider_bands(areas, rows, index))
+    };
+    // A single bounded read keeps all measurements at the same revision and under
+    // the same sample budget. Skip gaps before the host checks for merges and styles.
+    let area = if let Some(bands) = &bands {
+        let at = Key(sheet.0, sheet.1, 1, 1);
+        super::heading_area(at, rows, bands[0].0, bands[bands.len() - 1].1)
+    } else if let [area] = areas.as_slice() {
+        *area
+    } else {
+        return Err("Select one range or entire rows or columns to fit.".into());
     };
     let view = session.view();
     session.ask_once(
-        query::AutoFitContentsFor { area, rows },
+        query::AutoFitContentsFor { area, rows, bands: bands.filter(|b| b.len() > 1).unwrap_or_default() },
         move |result| {
             if session.stamp() != Some(stamp)
                 || session.view() != view
@@ -85,26 +136,6 @@ pub(crate) fn fit(
         },
     );
     Ok(())
-}
-
-pub(crate) fn divider_area(sheet: calc_skin::grid::Sheet, areas: &[Area], rows: bool, index: u32) -> Area {
-    let (mut first, mut last) = (index, index);
-    if let [Area(start, end)] = areas {
-        let (start, end, whole) = if rows {
-            (start.2, end.2, start.3 == 1 && end.3 == super::LAST_COLUMN)
-        } else {
-            (start.3, end.3, start.2 == 1 && end.2 == super::LAST_ROW)
-        };
-        if whole && (start..=end).contains(&index) {
-            (first, last) = (start, end);
-        }
-    }
-    let at = |row, column| Key(sheet.0, sheet.1, row, column);
-    if rows {
-        Area(at(first, 1), at(last, super::LAST_COLUMN))
-    } else {
-        Area(at(1, first), at(super::LAST_ROW, last))
-    }
 }
 
 fn measure(grid: &HtmlElement, rows: bool, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {

@@ -83,10 +83,15 @@ pub struct PrintPlan {
     pub margins: [f64; 6],
     pub scale: f64,
     pub pages: Vec<PrintPage>,
+    /// Legacy note anchors on the trailing pages. These have no grid regions or breaks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_pages: Vec<Vec<crate::grid::Key>>,
+    /// Cuts within each print area. Gaps between separate ranges are not breaks.
+    pub breaks: PlanBreaks,
 }
 /// A plan's page breaks as Excel lists them (`Worksheet.HPageBreaks` and `VPageBreaks`): the first row, or the
 /// first column, of every page after the first in that direction, with whether the break is a stored manual one.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanBreaks {
     /// `(first row of the next page, manual)`, in row order.
     pub rows: Vec<(u32, bool)>,
@@ -94,36 +99,18 @@ pub struct PlanBreaks {
     pub columns: Vec<(u32, bool)>,
 }
 impl PrintPlan {
-    /// The breaks between this plan's pages. A print area of several ranges gives the breaks of each range, merged.
-    /// The positions of the automatic ones follow the UI27 and UI30 device sizes, NOT an Excel break list (assumed
-    /// until the PB1 macro of ~/codex-runs/eng13 is answered); the manual ones are the stored breaks.
+    pub fn page_count(&self) -> usize {
+        self.pages.len() + self.note_pages.len()
+    }
+
+    /// The displayed number of a worksheet or trailing notes page.
+    pub fn page_number(&self, index: usize) -> u32 {
+        self.pages.first().map_or(1, |page| page.number).saturating_add(index as u32)
+    }
+
+    /// The breaks between pages, combined across the sheet's print areas.
     pub fn breaks(&self) -> PlanBreaks {
-        let mut rows: BTreeMap<u32, bool> = BTreeMap::new();
-        let mut columns: BTreeMap<u32, bool> = BTreeMap::new();
-        let first_row = self.pages.iter().map(|p| p.body.0.2).min().unwrap_or(0);
-        let first_column = self.pages.iter().map(|p| p.body.0.3).min().unwrap_or(0);
-        for page in &self.pages {
-            let (top, left) = (page.body.0.2, page.body.0.3);
-            if top > first_row {
-                // The page above this one ends in a manual break when it says so: the same cut, either way.
-                let manual = self.pages.iter().any(|above| {
-                    above.body.1.2 + 1 == top && above.body.0.3 == left && above.manual_bottom
-                });
-                let entry = rows.entry(top).or_insert(false);
-                *entry |= manual;
-            }
-            if left > first_column {
-                let manual = self.pages.iter().any(|before| {
-                    before.body.1.3 + 1 == left && before.body.0.2 == top && before.manual_right
-                });
-                let entry = columns.entry(left).or_insert(false);
-                *entry |= manual;
-            }
-        }
-        PlanBreaks {
-            rows: rows.into_iter().collect(),
-            columns: columns.into_iter().collect(),
-        }
+        self.breaks.clone()
     }
 
     /// The lines the PB1 macro records for a case, from this plan: `tag  pages  n` and `tag  H|V  i  address  type`
@@ -132,7 +119,7 @@ impl PrintPlan {
         let breaks = self.breaks();
         let first_row = self.pages.iter().map(|p| p.body.0.2).min().unwrap_or(1);
         let first_column = self.pages.iter().map(|p| p.body.0.3).min().unwrap_or(1);
-        let mut out = format!("{tag}\tpages\t{}\n", self.pages.len());
+        let mut out = format!("{tag}\tpages\t{}\n", self.page_count());
         for (i, (row, manual)) in breaks.rows.iter().enumerate() {
             out += &format!(
                 "{tag}\tH\t{}\t{}\t{}\n",

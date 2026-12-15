@@ -29,9 +29,9 @@
 //! to give #BLOCKED! or #CONNECT! runs offline, and Excel refuses to enter either as a literal, so
 //! no capture measures these rows.
 //!
-//! ISFORMULA asks the host whether the reference's first cell holds a formula
-//! ([`crate::HostFacts::is_formula`]); a call whose services hold no host, or whose host cannot
-//! say, is refused as not modelled.
+//! ISFORMULA asks the host which cells of the first area hold formulas
+//! ([`crate::HostFacts::is_formula`] or [`crate::HostFacts::formula_kinds`]).
+//! Without those host facts the call is refused as not modelled.
 
 use super::FunctionId;
 use super::aggregate::{read_reference, reader};
@@ -212,10 +212,8 @@ fn isref(
 /// #SPILL! by the placement check (Excel 16.0.20527, Touchstone 2026-11-16, reference-info).
 pub(crate) const PER_CELL_LIMIT: u64 = 1 << 22;
 
-/// ISFORMULA: whether the reference's cell holds a formula, as the host says (one answer per cell
-/// of a range of one area); see the
-/// module documentation. The call interface refuses any other argument at admission, as Excel refuses
-/// such a formula at entry.
+/// ISFORMULA asks the host about each cell of the first reference area.
+/// The call interface requires a reference, as Excel does at entry.
 fn isformula(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -225,17 +223,12 @@ fn isformula(
         CoreRef::Reference(reference) => (reference.areas()[0].first(), reference.areas()[0]),
         _ => return Site::finish(Err(site.not_modelled(Some(0)))),
     };
-    // A range of one area gives one answer per cell (Excel 16.0.20527, 2026-11-16, Touchstone
-    // sheet cases: `=ISFORMULA(B2:D4)` spills a 3 by 3 array, `=ISFORMULA(D1#)` one per spilled
-    // cell); a legacy formula then reads its first cell.
-    if area.cell_count() > PER_CELL_LIMIT && arguments[0].as_reference().is_some_and(|r| r.areas().len() == 1) {
+    // Excel 20625 (dc-mlhgn): even in a union the entire first area
+    // spills. ISFORMULA((A5:A6,B1:B2)) gives two rows, as does FORMULATEXT.
+    if area.cell_count() > PER_CELL_LIMIT {
         return Site::finish(Err(site.not_modelled(Some(0))));
     }
-    if area.cell_count() > 1
-        && area.cell_count() <= PER_CELL_LIMIT
-        && let CoreRef::Reference(reference) = arguments[0].core_ref()
-        && reference.areas().len() == 1
-    {
+    if area.cell_count() > 1 {
         let (rows, cols) = (area.row_count() as usize, area.column_count() as usize);
         let cells = if services
             .host()

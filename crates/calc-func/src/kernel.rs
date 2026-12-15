@@ -133,35 +133,25 @@ impl<'m> Site<'m> {
     /// aggregate's value): as VALUE does, except that date or time text after a leading space is
     /// #VALUE! (Excel 16.0.20625.20142, dc-h8xb0: " 1/3"+0, ABS(" 12:30") and SUM(" 1/3") are
     /// #VALUE! and COUNT(" 1/3") is 0, while VALUE(" 1/3") is 46025; " 1 1/2", " 1%" and " R1"
-    /// still read, and of dates only a day and a month name, [`value_text::spaced_date`]).
+    /// still read. A day and a month name or an initial colon after the blank
+    /// shift the fields as in [`value_text::spaced_date`]).
     pub(crate) fn coerced_text(&self, index: usize, value: &CalcValue) -> Step<Option<f64>> {
-        let spaced = match value.core_ref() {
-            CoreRef::Text(text) if text.utf16_code_units().first() == Some(&u16::from(b' ')) => {
-                Some(value_text::spaced_date(&text.to_string_lossy()))
-            }
-            _ => None,
-        };
-        if spaced == Some(value_text::SpacedDate::NotModelled) {
-            let Some(environment) = self.environment.as_ref() else {
-                return Err(self.not_modelled(Some(index)));
-            };
-            let CoreRef::Text(text) = value.core_ref() else {
-                return Err(self.not_modelled(Some(index)));
-            };
+        let spaced = matches!(value.core_ref(), CoreRef::Text(text)
+            if text.utf16_code_units().first() == Some(&u16::from(b' ')));
+        if spaced
+            && let CoreRef::Text(text) = value.core_ref()
+            && let Some(environment) = self.environment()
+            && let Some(result) = value_text::spaced_date(&text.to_string_lossy(), environment)
+        {
             self.rounding()?;
-            let text = text.to_string_lossy();
-            return match value_text::shifted_spaced_date(&text, environment.date_system, environment.now) {
+            return match result {
                 Ok(number) => Ok(Some(number)),
                 Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
                 Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),
             };
         }
         match self.reading(index, value)? {
-            Some(value_text::Reading::DateTime(_))
-                if spaced.is_some_and(|spaced| spaced != value_text::SpacedDate::Reads) =>
-            {
-                Err(Exit::Error(WorksheetErrorCode::Value))
-            }
+            Some(value_text::Reading::DateTime(_)) if spaced => Err(Exit::Error(WorksheetErrorCode::Value)),
             reading => Ok(reading.map(value_text::Reading::value)),
         }
     }
@@ -169,11 +159,6 @@ impl<'m> Site<'m> {
     /// Text read as VALUE reads it under the call's locale profile: `Some` number, #VALUE! when
     /// the grammar does not read it, `None` when the call has no profile, and the refusal of text
     /// whose reading is not modelled. Reading rounds once to binary64, an arithmetic site.
-    pub(crate) fn read_text(&self, index: usize, value: &CalcValue) -> Step<Option<f64>> {
-        Ok(self.reading(index, value)?.map(value_text::Reading::value))
-    }
-
-    /// [`Site::read_text`] keeping whether the text read as a number or as a date or time.
     fn reading(&self, index: usize, value: &CalcValue) -> Step<Option<value_text::Reading>> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);

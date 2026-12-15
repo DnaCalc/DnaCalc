@@ -25,6 +25,11 @@ use calc_catalogue::ported::text_format::{CODE, ENTRIES as DECLARATIONS};
 pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
     match a[index].core_ref() {
         CoreRef::Text(text) => {
+            // DATEVALUE and TIMEVALUE share VALUE's limit, including
+            // spaces around the date or between fields (Excel 20625).
+            if text.len_utf16_code_units() > MAX_READER_TEXT {
+                return fail(WorksheetErrorCode::Value);
+            }
             // Empty text and ASCII words without digits are not number, date, or time
             // strings, even without a locale profile. A blank cell is distinct.
             if text.utf16_code_units().iter().all(|&unit| {
@@ -80,10 +85,7 @@ fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             site.number(site.number_argument(0, &a[0])?)
         }
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
-        CoreRef::Text(text) => {
-            if text.len_utf16_code_units() > MAX_READER_TEXT {
-                return fail(WorksheetErrorCode::Value);
-            }
+        CoreRef::Text(_) => {
             if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0]) {
                 return site.number(site.argument(0, decimal.nearest())?);
             }
@@ -698,17 +700,17 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if text.len_utf16_code_units() > MAX_READER_TEXT {
         return fail(WorksheetErrorCode::Value);
     }
-    // A separator is its text's first character. A slot that is present but left empty
+    // A separator is its text's first UTF-16 unit. A slot that is present but left empty
     // (NUMBERVALUE(x,,",")) is empty text, #VALUE! as "" is (Excel 16.0.20625.20206, lane fxo4
     // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!).
-    let separator = |index: usize| -> Step<Option<char>> {
+    let separator = |index: usize| -> Step<Option<u16>> {
         if index >= a.len() {
             return Ok(None);
         }
         let first = if a[index].is_missing() {
             None
         } else {
-            text_arg(site, a, index)?.to_string_lossy().chars().next()
+            text_arg(site, a, index)?.utf16_code_units().first().copied()
         };
         match first {
             Some(c) => Ok(Some(c)),
@@ -722,7 +724,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         (given_decimal, given_group) => {
             let (locale_decimal, locale_group) =
                 site.number_separators().ok_or_else(|| site.not_modelled(None))?;
-            let locale_decimal = locale_decimal.chars().next();
+            let locale_decimal = locale_decimal.encode_utf16().next();
             let decimal = given_decimal.or(locale_decimal);
             // The default group is the locale's thousands separator as International reports
             // it, a space where Application's is a no-break space; a decimal that is that
@@ -732,9 +734,9 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             // the group "."; ("12.34", U+00A0) and ("12.34", TAB) are 12.34).
             let group = given_group.or_else(|| {
                 let group = locale_group
-                    .chars()
+                    .encode_utf16()
                     .next()
-                    .map(|c| if c == '\u{a0}' { ' ' } else { c });
+                    .map(|c| if c == 0xa0 { 0x20 } else { c });
                 if group.is_some() && group == decimal {
                     locale_decimal
                 } else {
@@ -748,6 +750,17 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if decimal.is_some() && decimal == group {
         return fail(WorksheetErrorCode::Value);
     }
+    // Excel 20625 (dc-3k5n) checks equality even for two high surrogates.
+    // Replacing or removing just the high unit in the amount leaves
+    // a low surrogate. Neither reader accepts it, even without a locale.
+    for unit in [decimal, group].into_iter().flatten() {
+        if (0xd800..=0xdbff).contains(&unit) && text.utf16_code_units().contains(&unit) {
+            return fail(WorksheetErrorCode::Value);
+        }
+    }
+    let scalar = |unit: u16| char::from_u32(u32::from(unit));
+    let decimal = decimal.and_then(scalar);
+    let group = group.and_then(scalar);
     // Excel 20527 en-ZA (dc-7ofm locale answers): text the separators cannot read falls back to
     // the host's VALUE grammar (R12 is 12, (12) is -12).
     // The host reads the text with the group separator removed before the first decimal
@@ -767,11 +780,20 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // separators (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" for U+00A0, U+1680,
     // U+2002, U+2003, U+2007, U+2009, U+2028, U+202F, U+205F, U+3000, U+0085, VT, FF, U+00AD,
     // U+180E, U+200B, U+200C and U+FEFF is #VALUE!, and 12.34 with c as the decimal separator).
+    // A group character is removed only before the explicit decimal.
+    // After it a Unicode space or control survives as invalid text, even
+    // without a locale profile (Excel 20625, dc-3k5n).
+    let mut before_decimal = true;
     if text.to_string_lossy().chars().any(|ch| {
-        !k::numbervalue_ignores(ch)
+        if k::numbervalue_ignores(ch) {
+            return false;
+        }
+        if Some(ch) == decimal {
+            before_decimal = false;
+            return false;
+        }
+        !(before_decimal && Some(ch) == group)
             && (ch.is_whitespace() || ch.is_control() || is_format_character(ch))
-            && Some(ch) != decimal
-            && Some(ch) != group
     }) {
         return fail(WorksheetErrorCode::Value);
     }
@@ -781,20 +803,22 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         Err(k::NumberValueError::Range) => return fail(WorksheetErrorCode::Value),
         result => result.map_err(|_| WorksheetErrorCode::Value),
     };
-    let Some(profile) = host_reader else {
-        // With no measured host grammar to fall back to, text holding a digit that the
-        // separators do not read may still be a date, a time, a percentage or a currency amount
-        // to Excel (NUMBERVALUE("12:30") is 0.5208..., ("1/3") a date, ("%1e3") 10): not modelled.
-        // Text with no digit is #VALUE! in every grammar.
-        if result.is_err() && matches!(a[0].core_ref(), CoreRef::Text(_)) && coerce::holds_digit(&text) {
-            return Err(site.not_modelled(Some(0)));
-        }
-        return out_number(site, result);
-    };
     if result.is_ok() || !matches!(a[0].core_ref(), CoreRef::Text(_)) {
         return out_number(site, result);
     }
-    let host_decimal = profile.decimal_separator.chars().next().unwrap_or('.');
+    // Both measured host profiles and the partial time readings below
+    // use a decimal point. Explicit argument separators do not establish
+    // the host's separators.
+    if host_reader.is_none() {
+        if !coerce::holds_digit(&text) {
+            return out_number(site, result);
+        }
+        if site.environment().is_some_and(|env| env.profile.is_some())
+            || !matches!(site.number_separators(), Some((".", "," | " " | "\u{a0}")))
+        {
+            return Err(site.not_modelled(Some(0)));
+        }
+    }
     // The measured host admits the same currency, digit and date grammar as
     // VALUE after ASCII spaces and trailing percents are removed. Keep the
     // existing numeric parser and its percent arithmetic for its prior forms.
@@ -806,7 +830,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .filter_map(|ch| {
             if Some(ch) == decimal {
                 after_decimal = true;
-                Some(host_decimal)
+                Some('.')
             } else if Some(ch) == group && !after_decimal {
                 None
             } else {
@@ -822,6 +846,15 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // #VALUE! because spaces were already removed.
     let base = compact.trim_end_matches('%');
     let percent_count = (compact.len() - base.len()) as u32;
+    if host_reader.is_none() {
+        // Excel 20625 (dc-3k5n). A standalone numeric time uses no
+        // calendar, clock or currency facts. Keep refusing other forms.
+        return match value_text::numeric_time(base) {
+            Ok(time) => site.number(k::numbervalue_percent(time, percent_count)),
+            Err(Unread::Rejected) => fail(WorksheetErrorCode::Value),
+            Err(Unread::NotModelled) => Err(site.not_modelled(Some(0))),
+        };
+    }
     // Percent signs and group separators alone are 0, as percent signs alone are (Excel
     // 16.0.20625.20206, lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
     if base.is_empty() {

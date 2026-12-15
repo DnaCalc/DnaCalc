@@ -35,10 +35,10 @@
 //!   `1 + u` (`excel_log1p_times`), all 11,901 rows of the bank.
 
 use crate::ported::excel_numeric::{
-    excel_deviance_in_series, excel_deviance_series, excel_exp, excel_exp_compensated,
-    excel_exp_running, excel_expm1_spilled, excel_log, excel_log1p, excel_log1p_times,
-    excel_sqrt_staged, excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul,
-    excel_x87_sub, gammaln_excel,
+    excel_deviance_series, excel_exp, excel_exp_compensated, excel_exp_running,
+    excel_expm1_spilled, excel_log, excel_log1p_times, excel_sqrt_staged,
+    excel_stirling_recurrence, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
+    gammaln_excel,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -48,10 +48,11 @@ const NUM: WorksheetErrorCode = WorksheetErrorCode::Num;
 /// `ln(sqrt(2 pi))`, rounded to binary64.
 const LN_SQRT_2PI: f64 = 0.9189385332046728;
 
-/// `stirling_error(n)` for n = 0..6, each the exact value cut to 16 decimals, not rounded: with the
-/// rest of the model in place the bank and live rows hold `n = 1, 2, 3, 5, 6` on these digits to
-/// within a few units of 2^-60. `n = 4` reads one unit in the last place above its digits, which
-/// is not explained and is not taken.
+/// For counts 1 through 6, truncate the Stirling error to 16 decimal places
+/// before converting to binary64. For example, s(4) starts 0.020790672103765093…
+/// and the table uses 0.0207906721037650. Moving any of these six entries
+/// one ulp either way changes beta densities, CDFs and quantiles that match
+/// Excel 16.0.20625.20206 (Touchstone, dc-vginn).
 const STIRLING_ERROR: [f64; 7] = [
     0.0,
     0.0810614667953272,
@@ -86,12 +87,12 @@ pub(crate) fn stirling_error(n: f64) -> f64 {
     excel_stirling_recurrence(n, steps)
 }
 
-/// Loader's deviance `x ln(x/np) + np - x`. Measured on POISSON.DIST: the series range is
-/// `|x - np| < 0.2 (x + np)`, that is `x/np` inside `(2/3, 3/2)`, where Loader has 0.1. Outside it
+/// Loader's deviance `x ln(x/np) + np - x`. Excel uses the series when the stored
+/// `(x - np)/(x + np)` has magnitude at most 0.2 (dc-wt455). Outside it
 /// the quotient, its logarithm, the product and `np - x` are each stored and then summed.
 pub(crate) fn deviance(x: f64, np: f64) -> f64 {
-    if excel_deviance_in_series(x, np) {
-        return excel_deviance_series(x, np);
+    if let Some(value) = excel_deviance_series(x, np) {
+        return value;
     }
     excel_x87_add(
         excel_x87_mul(x, excel_log(excel_x87_div(x, np))),
@@ -99,27 +100,32 @@ pub(crate) fn deviance(x: f64, np: f64) -> f64 {
     )
 }
 
-/// Checked Loader deviance matching Excel 16.0 b20625 (dc-j9k.571, dc-j9k.572):
-/// inside the series range (`|x - np| < 0.2*(x + np)` in x87), `x + np` overflowing binary64
-/// turns the guarded division `d / (x + np)` into `#DIV/0!`; outside it, non-finite deviance
-/// returns `#NUM!`.
+/// Checked Loader deviance for the beta density. An overflowing denominator
+/// can give #DIV/0! even when the direct logarithm would be finite
+/// (Excel 16.0.20625, dc-j9k.571, dc-j9k.572).
 pub(crate) fn deviance_checked(x: f64, np: f64) -> R {
-    // Excel 16.0.20625.20174 (pt9a, dc-hq2ec: 400 random BETA.DIST densities with both shapes in
-    // 1e306..DBL_MAX): a stored `x + np` that overflows takes the series, whatever the extended test
-    // says: #NUM! when `2x` overflows, #DIV/0! otherwise.
-    if excel_deviance_in_series(x, np) || !excel_x87_add(x, np).is_finite() {
+    if let Some(value) = excel_deviance_series(x, np) {
+        return if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(NUM)
+        };
+    }
+    // dc-hq2ec: check the stored denominator before taking the direct logarithm.
+    if !excel_x87_add(x, np).is_finite() {
         // Excel 16.0.20625 (fuzz dc-j9k.776, bisected to the ULP at x = 2^1023): the series' `2x`
         // overflowing is #NUM!, and it comes before the sum's #DIV/0!. At x = 0x7fdfffffffffffff,
         // where `2x` is finite, the sum's #DIV/0! stands.
         if !(2.0 * x).is_finite() {
             return Err(NUM);
         }
-        let sum = excel_x87_add(x, np);
-        if !sum.is_finite() {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        let value = excel_deviance_series(x, np);
-        return if value.is_finite() { Ok(value) } else { Err(NUM) };
+        return Err(WorksheetErrorCode::Div0);
+    }
+    // dc-fwg2f: with both beta shapes just above 1 the stored expected
+    // count n*p can be subnormal even for a normal p. The division reads
+    // it as zero, leaving no finite logarithm for the deviance.
+    if np.is_subnormal() {
+        return Err(NUM);
     }
     // Excel 16.0.20625 (fuzz sweep BETA.DIST densities, pt9a dc-hq2ec): a stored ratio below DBL_MIN
     // is #NUM!, as POISSON.DIST's is (dc-6hlvj). Only huge counts reach it (np > x / DBL_MIN).
@@ -153,12 +159,16 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
     if x < 0.0 || x > n {
         return 0.0;
     }
-    excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n))
+    excel_exp_running(binom_exponent(x, n, p, q), &binom_normalizer(x, n, n - x))
 }
 
-/// The beta density at `0 < x < 1`, as BETA.DIST(x, a, b, FALSE) gives it on the unit interval and
-/// as the cumulative's recurrence arm uses it (dc-6332.8, Excel 16.0.20527; 100 random `x` per
-/// shape pair unless said otherwise, `docs/research/beta-family-2026-11-12.md`):
+/// Density at the coordinate selected by the caller. The worksheet and
+/// Newton iteration supply x directly. The incomplete beta can instead
+/// supply the opposite coordinate and exchange the shapes (dc-v6m2c).
+/// Loader's exponent can propagate #DIV/0! or #NUM! (dc-j9k.571, dc-j9k.572).
+///
+/// The counts below are from dc-6332.8, Excel 16.0.20527, with 100 random
+/// x per shape pair (docs/research/beta-family-2026-11-12.md).
 ///
 /// - Both shapes above 1: the binomial mass of `a - 1` successes in `a + b - 2` trials, its stored
 ///   exponent and running normalizer, with one more running term, `-LN(a + b - 1)`: all rows at
@@ -167,81 +177,46 @@ fn binom_mass(x: f64, n: f64, p: f64, q: f64) -> f64 {
 ///   stored `(a - 1) LN(x)`, with the running term `-LN(b)` or `-LN(a)`: all rows at 18 shapes.
 /// - A shape below 1: `exp((a - 1) LN(x) + (b - 1) ln(1 - x) - ln B)`, the first product stored,
 ///   the second by the internal logarithm, `ln B` from [`excel_ln_beta`], as running terms.
-pub(crate) fn beta_density(x: f64, a: f64, b: f64) -> Option<f64> {
-    beta_density_at(x, excel_x87_sub(1.0, x), a, b)
-}
-
 pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
-    beta_density_at_checked(x, excel_x87_sub(1.0, x), a, b)
-}
-
-/// [`beta_density`] at the pair `(x, y)` the incomplete beta holds. Both shapes above 1 take `y`;
-/// the `a == 1` and `b == 1` forms use `x` alone; for `a < 1 || b < 1` both log terms use `x` up
-/// to `0.99` (`(a - 1) LN(x)` and `excel_log1p_times(b - 1, -x)`) and reflect to `y` above `0.99`
-/// (`(a - 1) log1p(-y)` and `(b - 1) LN(y)`, dc-7me49: 32/32 on frozen Probe 8
-/// SHA-256 `35ab6ab539e88472`, keeping `bup_140` and tiny-shape `BETA.INV` exact). The reflected
-/// `log1p(-y)` is a stored binary64 logarithm then multiplied ([`excel_log1p`]), not the atanh
-/// series of `excel_log1p_times` that the `x <= 0.99` call keeps
-/// (dc-beta-density-reflected-log1p-8x8s8).
-pub(crate) fn beta_density_at(x: f64, y: f64, a: f64, b: f64) -> Option<f64> {
-    beta_density_at_checked(x, y, a, b).ok()
-}
-
-/// Checked variant of [`beta_density_at`] propagating intermediate `#DIV/0!` (series sum overflow)
-/// and `#NUM!` (deviance or `a + b` overflow) from Loader's binomial saddle-point exponent
-/// (Excel 16.0 b20625, dc-j9k.571 and dc-j9k.572).
-pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
     if a == 1.0 {
         return Ok(excel_exp_running(
-            excel_log1p_times(b - 1.0, -x),
+            excel_log1p_times(excel_x87_sub(b, 1.0), -x),
             &[-excel_log(b)],
         ));
     }
     if b == 1.0 {
         return Ok(excel_exp_running(
-            excel_x87_mul(a - 1.0, excel_log(x)),
+            excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
             &[-excel_log(a)],
         ));
     }
     if a < 1.0 || b < 1.0 {
         let ln_beta = crate::ported::special_math_common::excel_ln_beta(a, b);
-        let (t1, log_y_term) = if x > 0.99 {
-            (
-                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log1p(-y)),
-                excel_x87_mul(excel_x87_sub(b, 1.0), excel_log(y)),
-            )
-        } else {
-            (
-                excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x)),
-                excel_log1p_times(excel_x87_sub(b, 1.0), -x),
-            )
-        };
-        let two_sum = |u: f64, v: f64| -> (f64, f64) {
-            let s = excel_x87_add(u, v);
-            let b_part = excel_x87_sub(s, u);
-            let e = excel_x87_add(
-                excel_x87_sub(u, excel_x87_sub(s, b_part)),
-                excel_x87_sub(v, b_part),
-            );
-            (s, e)
-        };
-        let (s1, d1) = two_sum(t1, log_y_term);
-        let (s2, d2) = two_sum(s1, -ln_beta);
-        return Ok(excel_x87_mul(
-            crate::ported::excel_numeric::excel_exp(s2),
-            excel_x87_add(1.0, excel_x87_add(d1, d2)),
-        ));
+        // Even next to one, the first logarithm is worksheet LN(x).
+        // Forming it from the complement can change the last bit near a tie.
+        let t1 = excel_x87_mul(excel_x87_sub(a, 1.0), excel_log(x));
+        let log_y_term = excel_log1p_times(excel_x87_sub(b, 1.0), -x);
+        // dc-defbz. Store the sum of the log terms, then subtract ln_beta.
+        // Apply EXP to the combined rounding error. At 2^-53 + 2^-64
+        // the x87 addition of 1 rounds twice to 1, while EXP gives 1 + 2^-52.
+        return Ok(excel_exp_running(t1, &[-log_y_term, ln_beta]));
     }
     let k = excel_x87_sub(a, 1.0);
-    let n = excel_x87_sub(excel_x87_add(a, b), 2.0);
+    let sum = excel_x87_add(a, b);
+    let n = excel_x87_sub(sum, 2.0);
     if !n.is_finite() {
         return Err(NUM);
     }
     if !(n > k) {
         return Ok(f64::NAN);
     }
-    let exponent = binom_exponent_checked(k, n, x, y)?;
-    let normalizer = binom_normalizer(k, n);
+    // dc-e3wup: both the deviance and normalizer read the same stored
+    // complement. Nonintegral beta shapes can put n - k on an x87 tie.
+    // The final logarithm uses the stored shape sum again.
+    let remaining = excel_x87_sub(n, k);
+    let y = excel_x87_sub(1.0, x);
+    let exponent = binom_exponent_checked(k, n, remaining, x, y)?;
+    let normalizer = binom_normalizer(k, n, remaining);
     Ok(excel_exp_running(
         exponent,
         &[
@@ -249,7 +224,7 @@ pub(crate) fn beta_density_at_checked(x: f64, y: f64, a: f64, b: f64) -> R {
             normalizer[1],
             normalizer[2],
             normalizer[3],
-            -excel_log(a + b - 1.0),
+            -excel_log(excel_x87_sub(sum, 1.0)),
         ],
     ))
 }
@@ -263,16 +238,14 @@ fn binom_exponent(x: f64, n: f64, p: f64, q: f64) -> f64 {
     excel_x87_sub(lc, deviance(n - x, excel_x87_mul(n, q)))
 }
 
-fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
+fn binom_exponent_checked(x: f64, n: f64, remaining: f64, p: f64, q: f64) -> R {
     let lc = excel_x87_sub(stirling_error(n), stirling_error(x));
     let d1 = deviance_checked(x, excel_x87_mul(n, p));
-    // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
-    // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
-    // call keeps #DIV/0! at that size.
-    let d2 = match deviance_checked(n - x, excel_x87_mul(n, q)) {
-        Err(WorksheetErrorCode::Div0) if n - x >= f64::MAX / 2.0 => Err(NUM),
-        other => other,
-    };
+    // dc-st7y6: both calls test their own doubled count. Rounding the shape
+    // sum can leave n - k at 2^1023 even when the second shape is DBL_MAX/2.
+    // If n - k itself is DBL_MAX/2, doubling is finite and a denominator
+    // overflow still gives #DIV/0!.
+    let d2 = deviance_checked(remaining, excel_x87_mul(n, q));
     // Excel 16.0.20625.20174 (pt9a, dc-hq2ec): both calls run, and a #NUM! from either wins over a
     // #DIV/0! from the other (BETA.DIST(0.9745, 6.6e307, 8.05e307, FALSE): the first call's sum
     // overflows, the second call's product overflows; Excel answers #NUM!).
@@ -281,7 +254,7 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
         (d1, d2) => (d1?, d2?),
     };
     let lc = excel_x87_sub(lc, d1);
-    let lc = excel_x87_sub(lc, stirling_error(n - x));
+    let lc = excel_x87_sub(lc, stirling_error(remaining));
     let lc = excel_x87_sub(lc, d2);
     if lc.is_finite() {
         Ok(lc)
@@ -292,11 +265,11 @@ fn binom_exponent_checked(x: f64, n: f64, p: f64, q: f64) -> R {
 
 /// `sqrt(n / (2 pi x (n - x)))` as halves of stored logarithms, in this order: outside the series
 /// range 41,430 of 41,437 bank and live rows.
-fn binom_normalizer(x: f64, n: f64) -> [f64; 4] {
+fn binom_normalizer(x: f64, n: f64, remaining: f64) -> [f64; 4] {
     [
         -excel_log(n) / 2.0,
         excel_log(x) / 2.0,
-        excel_log(n - x) / 2.0,
+        excel_log(remaining) / 2.0,
         LN_SQRT_2PI,
     ]
 }
@@ -327,7 +300,11 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
     }
     let raw = if x <= 1.1 || lambda <= 1.1 {
         let t = excel_x87_mul(x, excel_log(lambda));
-        excel_exp_compensated(t, &[lambda, gammaln_excel(x + 1.0)])
+        // dc-r5av2: the gamma density and the incomplete beta tail pass
+        // fractional counts. The x87 sum can reach a binary64 midpoint
+        // before the store rounds GAMMALN's argument to even.
+        let shifted = excel_x87_add(x, 1.0);
+        excel_exp_compensated(t, &[lambda, gammaln_excel(shifted)])
     } else {
         // The gamma density and cumulative routes both expose overflow of `2*pi*x`
         // as #DIV/0! ahead of deviance overflow (Excel 20625, dc-j9k.459).
@@ -772,8 +749,10 @@ fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
     // The complement as BINOM.DIST forms it: the x87 difference, stored (dc-j9k.76, dc-7me49).
     let q = excel_x87_sub(1.0, p);
     if f == 0.0 {
-        // A product that overflows is #NUM! (dc-j9k.821), not the exponential's 0.
-        let power = s * excel_log(p);
+        // Store the x87 product before EXP. Rounding through 64 significant bits can put
+        // the product on a binary64 midpoint, even the one that rounds to infinity.
+        // Excel reports that overflow as #NUM! (dc-j9k.821, Touchstone 16.0.20625.20206).
+        let power = excel_x87_mul(s, excel_log(p));
         return if power.is_finite() { excel_exp(power) } else { f64::NAN };
     }
     let n = s + f;
@@ -782,7 +761,7 @@ fn negbinom_mass(f: f64, s: f64, p: f64) -> f64 {
     let body = if x == 0.0 {
         excel_exp_running(excel_log1p_times(trials, -p), &[-ln_n])
     } else {
-        let [a, b, c, d] = binom_normalizer(x, trials);
+        let [a, b, c, d] = binom_normalizer(x, trials, trials - x);
         excel_exp_running(binom_exponent(x, trials, p, q), &[a, b, c, d, -ln_n])
     };
     // `p / n` below the normal range is gone before the product (NEGBINOM.DIST(1, 1, DBL_MIN, 0) = 0).
@@ -1150,22 +1129,17 @@ mod tests {
             (0.25, 0.5, 20.45, 0x3f934ae2696443d9),
         ];
         for (x, a, b, excel) in rows {
-            let density = beta_density(x, a, b).unwrap();
+            let density = beta_density_checked(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x}, {a}, {b}, FALSE)");
         }
     }
 
-    /// Above `x = 0.99` with a shape below 1 the density's `(a - 1) ln(1 - x)` is the stored
-    /// binary64 `log1p(-y)` times `a - 1`, stored: Excel 16.0.20625 through Touchstone
-    /// (dc-beta-density-reflected-log1p-8x8s8, lane fxd1, 2026-12-12) on 2,484 random rows where
-    /// the forms of that term differ (x in 0.99 .. 1 - 1e-9, a or b below 1): this form 2,484, the
-    /// atanh series with stored quotient and sum 1,341, the quotient kept in the register 2,006.
-    /// The first two rows are crb2's recorded rows (a = 77449.5, both one ulp high before), the
-    /// other four fresh rows of that ask (before +2, -1, -1 and +5 ulp). The same form on the
-    /// `x <= 0.99` call loses 488 FDIST and 95 BETA.DIST bank rows.
+    /// Touchstone 16.0.20625, dc-beta-density-reflected-log1p-8x8s8.
+    /// These six rows separate the stored logarithm from the atanh series.
+    /// The midpoint cases in dc-v6m2c identify that logarithm as LN(x).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn beta_density_reflected_log1p_is_a_stored_logarithm() {
+    fn beta_density_above_099_uses_a_stored_logarithm() {
         #[rustfmt::skip]
         let rows: &[(u64, u64, u64, u64)] = &[
             (0x3fefffe4ec1ee382, 0x40f2e898bed8cf88, 0x3fec57f50c1c6c95, 0x40d9c0ed092d8e30),
@@ -1177,7 +1151,7 @@ mod tests {
         ];
         for &(x, a, b, excel) in rows {
             let (x, a, b) = (f64::from_bits(x), f64::from_bits(a), f64::from_bits(b));
-            let density = beta_density(x, a, b).unwrap();
+            let density = beta_density_checked(x, a, b).unwrap();
             assert_eq!(density.to_bits(), excel, "BETA.DIST({x:e}, {a:e}, {b:e}, FALSE)");
         }
     }

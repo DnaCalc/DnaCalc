@@ -290,10 +290,10 @@ pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), 
         Direction::Left => (Axis::Column, false),
         Direction::Right => (Axis::Column, true),
     };
-    pan(session, axis, forward, Distance::Band)
+    pan(session, axis, forward, Distance::Band, false)
 }
 
-fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Result<(), String> {
+fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: bool) -> Result<(), String> {
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let workbook = session
         .stamp()
@@ -355,6 +355,20 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
     let key = |row, column| Key(at.0, at.1, row, column);
     let column_scale = super::column_display_scale(geometry.show_formulas);
 
+    // Keep the active anchor fixed while paging the free corner. A merge can
+    // have expanded the selection on either axis since the last page key.
+    let locked = session.scroll_lock();
+    let adding = session.adding_selection();
+    let cursor = if locked || !extend {
+        at
+    } else if adding {
+        super::added_corner(session, at)
+    } else {
+        match super::selected_areas(session).as_slice() {
+            [area] => area.opposite(at),
+            _ => at,
+        }
+    };
     let (area, scroll, target) = match axis {
         Axis::Row => {
             let bands = BandMeasurement {
@@ -371,14 +385,14 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
                     head.offset_height()
                 });
             let Some((start, end, residual, next)) =
-                bands.project(grid.client_height(), heading, top, at.2, forward, distance)
+                bands.project(grid.client_height(), heading, top, cursor.2, forward, distance)
             else {
                 return Ok(());
             };
             (
                 Area(key(start, first.3), key(end, last.3)),
                 (left, residual),
-                key(next, at.3),
+                key(next, cursor.3),
             )
         }
         Axis::Column => {
@@ -394,23 +408,22 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
             let heading = lookup_heading("tbody th")
                 .map_or(measures.header_w.round() as i32, |head| head.offset_width());
             let Some((start, end, residual, next)) =
-                bands.project(grid.client_width(), heading, left, at.3, forward, distance)
+                bands.project(grid.client_width(), heading, left, cursor.3, forward, distance)
             else {
                 return Ok(());
             };
             (
                 Area(key(first.2, start), key(last.2, end)),
                 (residual, top),
-                key(at.2, next),
+                key(cursor.2, next),
             )
         }
     };
-    let locked = session.scroll_lock();
     let page = Page {
         workbook,
         area,
         scroll,
-        stationary: locked.then_some(at),
+        stationary: (locked || extend).then_some(at),
     };
     if fill_viewport(session, area) != drawn {
         model.pending.set(Some(page));
@@ -420,33 +433,37 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance) -> Resul
     }
     model.current.set(Some(page));
     if !locked {
-        super::select_cell_or_merge(session, target, &geometry.merges);
+        if adding {
+            super::move_added_range(session, at, |range| {
+                if extend {
+                    range.cursor = target;
+                } else {
+                    range.land(target, &geometry.merges);
+                }
+            });
+        } else if extend {
+            super::select_range(session, at, target);
+        } else {
+            super::select_cell_or_merge(session, target, &geometry.merges);
+        }
     }
     Ok(())
 }
 
-pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewCommand; 4] {
+pub(super) fn commands(view: &calc_skin::ViewId, session: Session) -> [ViewCommand; 8] {
     [
-        ("grid.page-down", "Page Down", "PageDown", Axis::Row, true),
-        ("grid.page-up", "Page Up", "PageUp", Axis::Row, false),
-        (
-            "grid.page-right",
-            "Page Right",
-            "Alt+PageDown",
-            Axis::Column,
-            true,
-        ),
-        (
-            "grid.page-left",
-            "Page Left",
-            "Alt+PageUp",
-            Axis::Column,
-            false,
-        ),
+        ("grid.page-down", "Page Down", "PageDown", Axis::Row, true, false),
+        ("grid.page-up", "Page Up", "PageUp", Axis::Row, false, false),
+        ("grid.page-right", "Page Right", "Alt+PageDown", Axis::Column, true, false),
+        ("grid.page-left", "Page Left", "Alt+PageUp", Axis::Column, false, false),
+        ("grid.extend-page-down", "Extend down one page", "Shift+PageDown", Axis::Row, true, true),
+        ("grid.extend-page-up", "Extend up one page", "Shift+PageUp", Axis::Row, false, true),
+        ("grid.extend-page-right", "Extend right one page", "Alt+Shift+PageDown", Axis::Column, true, true),
+        ("grid.extend-page-left", "Extend left one page", "Alt+Shift+PageUp", Axis::Column, false, true),
     ]
-    .map(|(id, label, chord, axis, forward)| {
+    .map(|(id, label, chord, axis, forward, extend)| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
-            pan(session, axis, forward, Distance::Viewport)
+            pan(session, axis, forward, Distance::Viewport, extend || session.extending_selection())
         })
         .when("mode:ready")
     })

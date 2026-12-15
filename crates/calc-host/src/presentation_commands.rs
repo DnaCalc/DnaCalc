@@ -228,10 +228,22 @@ pub fn autofit_cells(
     target: GridArea,
     visible: impl Fn(CellKey) -> bool,
 ) -> Result<Vec<CellKey>, String> {
+    autofit_band_cells(host, target, true, &[], visible)
+}
+
+/// Collect AutoFit samples from ordered, disjoint row or column bands within
+/// the target. An empty band list requests the entire rectangle.
+pub fn autofit_band_cells(
+    host: &HostState,
+    target: GridArea,
+    rows: bool,
+    bands: &[(u32, u32)],
+    visible: impl Fn(CellKey) -> bool,
+) -> Result<Vec<CellKey>, String> {
     if host.sheet_edit_refused(target.sheet()) {
         return Err("Fitting a protected sheet is unavailable here".to_owned());
     }
-    autofit_samples(host, target, visible)
+    selected_samples(host, target, rows, bands, visible)
 }
 
 /// Collect samples after the caller has checked its axis-specific protection rule.
@@ -240,14 +252,38 @@ pub(crate) fn autofit_samples(
     target: GridArea,
     visible: impl Fn(CellKey) -> bool,
 ) -> Result<Vec<CellKey>, String> {
+    selected_samples(host, target, true, &[], visible)
+}
+
+fn selected_samples(
+    host: &HostState,
+    target: GridArea,
+    rows: bool,
+    bands: &[(u32, u32)],
+    visible: impl Fn(CellKey) -> bool,
+) -> Result<Vec<CellKey>, String> {
     if host.model().sheet_by_id(target.sheet()).is_none() {
         return Err("The sheet is unavailable".to_owned());
     }
+    // Clip each occupied or merged rectangle to the selected bands before
+    // checking it. Scan the sheet once and share one limit across the selection.
+    let axis = |at: CellKey| if rows { at.row() } else { at.column() };
+    let extent = (axis(target.first()), axis(target.last()));
+    let bands = if bands.is_empty() { std::slice::from_ref(&extent) } else { bands };
+    if bands.iter().any(|&(first, last)| first < extent.0 || first > last || last > extent.1)
+        || bands.windows(2).any(|pair| pair[0].1 >= pair[1].0)
+    {
+        return Err("Choose ordered, non-overlapping bands within the AutoFit range".into());
+    }
+    let selected = |area: GridArea| {
+        let start = axis(area.first());
+        let end = axis(area.last());
+        let i = bands.partition_point(|&(_, last)| last < start);
+        bands[i..].iter().take_while(move |&&(first, _)| first <= end)
+            .map(move |&(first, last)| (first.max(start), last.min(end)))
+    };
     if host.merged_areas(target.sheet()).iter().any(|merge| {
-        merge.first().row() <= target.last().row()
-            && merge.last().row() >= target.first().row()
-            && merge.first().column() <= target.last().column()
-            && merge.last().column() >= target.first().column()
+        merge.intersection(target).is_some_and(|area| selected(area).next().is_some())
     }) {
         return Err(
             "AutoFit with merged cells is unavailable; choose an unmerged range".to_owned(),
@@ -255,24 +291,27 @@ pub(crate) fn autofit_samples(
     }
     let mut keys = std::collections::BTreeSet::new();
     for occupied in host.occupied_areas(target.sheet()) {
-        let top = target.first().row().max(occupied.first().row());
-        let left = target.first().column().max(occupied.first().column());
-        let bottom = target.last().row().min(occupied.last().row());
-        let right = target.last().column().min(occupied.last().column());
-        if top > bottom || left > right {
-            continue;
-        }
-        if u64::from(bottom - top + 1) * u64::from(right - left + 1) > AUTOFIT_CELLS as u64 {
-            return Err("Fit at most 10000 occupied cells at once".to_owned());
-        }
-        for row in top..=bottom {
-            for column in left..=right {
-                if !visible(CellKey::new(target.sheet(), row, column).unwrap()) {
-                    continue;
-                }
-                keys.insert(CellKey::new(target.sheet(), row, column).unwrap());
-                if keys.len() > AUTOFIT_CELLS {
-                    return Err("Fit at most 10000 occupied cells at once".to_owned());
+        let Some(area) = occupied.intersection(target) else { continue };
+        let mut workload = 0;
+        for (first, last) in selected(area) {
+            let (top, left, bottom, right) = if rows {
+                (first, area.first().column(), last, area.last().column())
+            } else {
+                (area.first().row(), first, area.last().row(), last)
+            };
+            workload += u64::from(bottom - top + 1) * u64::from(right - left + 1);
+            if workload > AUTOFIT_CELLS as u64 {
+                return Err("Fit at most 10000 occupied cells at once".to_owned());
+            }
+            for row in top..=bottom {
+                for column in left..=right {
+                    let at = CellKey::new(target.sheet(), row, column).unwrap();
+                    if visible(at) {
+                        keys.insert(at);
+                        if keys.len() > AUTOFIT_CELLS {
+                            return Err("Fit at most 10000 occupied cells at once".to_owned());
+                        }
+                    }
                 }
             }
         }

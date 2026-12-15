@@ -6,7 +6,7 @@
 //! its motion and its edit keys are commands ([`commands`]) the keymap resolves.
 
 use calc_skin::grid::{Area, Direction, Key, Sheet};
-use calc_skin::metrics::{self, GridMetrics, SheetBands};
+use calc_skin::{metrics::GridMetrics, worksheet_metrics};
 use calc_skin::{
     Batch, BorderSide, BorderStroke, CellBorder, CellFormatting, CellWindow, Change, FillDirection,
     FreezeBand, Interest,
@@ -74,6 +74,15 @@ struct AdditionalRange {
     cursor: Key,
 }
 
+impl AdditionalRange {
+    // Landing on a covered corner selects the merge. A subsequent turn
+    // must start at its active cell, just as in single-range navigation.
+    fn land(&mut self, at: Key, merges: &[Area]) {
+        self.anchor = merge_at(merges, at).map_or(at, |area| area.0);
+        self.cursor = self.anchor;
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct AddSelection(RwSignal<Option<AdditionalRange>>);
 
@@ -128,25 +137,6 @@ pub fn page_of(at: Key) -> Area {
             (column + PAGE_COLUMNS - 1).min(LAST_COLUMN),
         ),
     )
-}
-
-fn worksheet_metrics(geometry: &WorksheetGeometry) -> GridMetrics {
-    // The outline gutters, as DNA Calc's geometry counts them: one per level of the deepest
-    // group, none while the outline symbols are hidden (dc-1mume).
-    let symbols = geometry.show_outline_symbols != Some(false);
-    let levels = |groups: &[calc_skin::OutlineBand]| {
-        if symbols { groups.iter().map(|group| group.level).max().unwrap_or(0) } else { 0 }
-    };
-    metrics::sheet_metrics(Some(SheetBands {
-        rows: &geometry.rows,
-        columns: &geometry.columns,
-        default_row_height: Some(geometry.default_row_height),
-        default_column_width: Some(geometry.default_column_width),
-        default_digit_px: Some(geometry.default_digit_px),
-        row_outline_levels: levels(&geometry.row_groups),
-        column_outline_levels: levels(&geometry.column_groups),
-        ..Default::default()
-    }))
 }
 
 fn worksheet_display_zoom(zoom: u16) -> f64 {
@@ -206,6 +196,50 @@ fn next_cell(at: Key, direction: Direction, layout: &GridMetrics, merges: &[Area
     }
     let next = visible_step(edge, direction, layout);
     if next == edge { at } else { next }
+}
+
+// A shrinking side can cut a merge anywhere along its length, even when
+// the moving corner itself is unmerged. Walk inward past every such cut.
+// Each step advances toward the anchor, which must stay selected in full.
+fn shift_corner(selected: Area, anchor: Key, direction: Direction, layout: &GridMetrics, merges: &[Area]) -> Key {
+    let from = selected.opposite(anchor);
+    let vertical = matches!(direction, Direction::Up | Direction::Down);
+    let forward = matches!(direction, Direction::Down | Direction::Right);
+    let axis = |k: Key| if vertical { k.2 } else { k.3 };
+    let aligned = |mut k: Key| {
+        if vertical { k.3 = from.3 } else { k.2 = from.2 }
+        k
+    };
+    let fixed = merge_at(merges, anchor).unwrap_or(Area(anchor, anchor));
+    let shrinking = if forward { axis(from) < axis(fixed.0) } else { axis(from) > axis(fixed.1) };
+    if !shrinking {
+        return next_cell(from, direction, layout, merges);
+    }
+    let mut edge = from;
+    loop {
+        let next = visible_step(edge, direction, layout);
+        if next == edge {
+            return from;
+        }
+        let cut = axis(next);
+        if (forward && cut >= axis(fixed.0)) || (!forward && cut <= axis(fixed.1)) {
+            // Hidden rows or columns can take a visible step beyond the anchor.
+            return aligned(anchor);
+        }
+        let Some(&Area(first, last)) = merges.iter().find(|&&Area(first, last)| {
+            if first.2 < selected.0.2 || last.2 > selected.1.2 || first.3 < selected.0.3 || last.3 > selected.1.3 {
+                return false;
+            }
+            if forward {
+                axis(first) < cut && cut <= axis(last)
+            } else {
+                axis(first) <= cut && cut < axis(last)
+            }
+        }) else {
+            return next;
+        };
+        edge = aligned(if forward { last } else { first });
+    }
 }
 
 fn select_cell_or_merge(session: Session, at: Key, merges: &[Area]) -> Key {
@@ -337,6 +371,10 @@ fn rgb_css([red, green, blue]: [u8; 3]) -> String {
 }
 
 fn border_css(border: CellBorder) -> String {
+    border_css_with(border, rgb_css)
+}
+
+fn border_css_with(border: CellBorder, color_css: impl FnOnce([u8; 3]) -> String) -> String {
     let (width, line, rgb) = match border {
         CellBorder::Automatic => (1, "solid", None),
         CellBorder::Rgb(rgb) => (1, "solid", Some(rgb)),
@@ -345,13 +383,24 @@ fn border_css(border: CellBorder) -> String {
     };
     let color = rgb.map_or_else(
         || "var(--dna-ink)".into(),
-        rgb_css,
+        color_css,
     );
     format!("{width}px {line} {color}")
 }
 
+fn selection_rectangle(session: Session, anchor: Key, to: Key) -> Area {
+    let mut area = rectangle(anchor, to);
+    if let Live::Ready(answer) = untrack(|| session.worksheet_geometry())
+        && let Some(target) = area.area()
+    {
+        let merges = answer.body.merges.iter().filter_map(|merge| merge.area());
+        area = Area::of(calc_skin::grid::expand_for_merges(target, merges));
+    }
+    area
+}
+
 fn select_range(session: Session, anchor: Key, to: Key) {
-    select_areas(session, anchor, vec![rectangle(anchor, to)]);
+    select_areas(session, anchor, vec![selection_rectangle(session, anchor, to)]);
 }
 
 fn select_areas(session: Session, active: Key, areas: Vec<Area>) {
@@ -387,17 +436,20 @@ fn subtract_selection(session: Session, active: Key, previous: &[Area], removed:
 }
 
 /// Look for the stroke on the outside of the selected rectangle at the pointer.
-fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) -> Option<Direction> {
+fn selected_border(session: Session, drawn: Area, event: &leptos::ev::MouseEvent) -> Option<Direction> {
     if !matches!(event.button(), 0 | 2) || event.meta_key() || event.alt_key()
         || session.mode() != InputMode::Ready
     {
         return None;
     }
     let areas = selected_areas(session);
-    let [Area(first, last)] = areas.as_slice() else { return None; };
-    if !contains_cell(&areas, at) {
+    let [selected] = areas.as_slice() else { return None; };
+    if !contains_cell(&areas, drawn.0) {
         return None;
     }
+    // A merged cell can span several rows and columns, or be split at a
+    // frozen pane. Hit-test only the outside edges painted on this piece.
+    let (top, bottom, left, right) = merged::edges(*selected, drawn);
     let target = event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?;
     if target.closest("[data-dnacalc=fill-handle]").ok()?.is_some() {
         return None;
@@ -406,10 +458,10 @@ fn selected_border(session: Session, at: Key, event: &leptos::ev::MouseEvent) ->
     let x = f64::from(event.client_x());
     let y = f64::from(event.client_y());
     [
-        (at.2 == first.2, y - bounds.top(), Direction::Up),
-        (at.2 == last.2, bounds.bottom() - y, Direction::Down),
-        (at.3 == first.3, x - bounds.left(), Direction::Left),
-        (at.3 == last.3, bounds.right() - x, Direction::Right),
+        (top, y - bounds.top(), Direction::Up),
+        (bottom, bounds.bottom() - y, Direction::Down),
+        (left, x - bounds.left(), Direction::Left),
+        (right, bounds.right() - x, Direction::Right),
     ].into_iter()
         .filter(|(on_border, distance, _)| *on_border && (0.0..=3.0).contains(distance))
         .min_by(|left, right| left.1.total_cmp(&right.1))
@@ -421,6 +473,14 @@ fn pointer_cell(
     event: &leptos::ev::PointerEvent,
     sheet: Sheet,
 ) -> Option<Key> {
+    pointer_hit(viewport, event, sheet).map(|(key, _)| key)
+}
+
+fn pointer_hit(
+    viewport: &leptos::web_sys::Element,
+    event: &leptos::ev::PointerEvent,
+    sheet: Sheet,
+) -> Option<(Key, leptos::web_sys::Element)> {
     let (x, y) = (event.client_x() as f32, event.client_y() as f32);
     let covering_cell = |element: leptos::web_sys::Element| {
         let cell = element.closest("td[data-cell]").ok()??;
@@ -439,7 +499,7 @@ fn pointer_cell(
     })?;
     let row = cell.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
     let column = cell.get_attribute("aria-colindex")?.parse().ok()?;
-    Some(Key(sheet.0, sheet.1, row, column))
+    Some((Key(sheet.0, sheet.1, row, column), cell))
 }
 
 fn data_edge_command(direction: Direction, extend: bool) -> &'static str {
@@ -462,19 +522,20 @@ fn extend_selection(session: Session, at: Key) {
         Some(SourceRef::Cells { sheet: selected, areas }) if selected == sheet => areas,
         _ => Vec::new(),
     };
-    let added = Area(at, at);
-    if contains_cell(&areas, at) {
+    let added = selection_rectangle(session, at, at);
+    if covers_area(&areas, added) {
         if !session.adding_selection() {
             subtract_selection(session, session.active().unwrap_or(at), &areas, added);
             return;
         }
     } else {
-        areas.push(added);
+        let Some(next) = add_disjoint_rectangle(session, areas, added) else { return };
+        areas = next;
     }
-    select_areas(session, at, areas);
+    select_areas(session, added.0, areas);
 }
 
-fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, extend: bool) {
+fn move_added_range(session: Session, active: Key, update: impl FnOnce(&mut AdditionalRange)) {
     let pending = session.local::<AddSelection>().0;
     let mut range = pending.get_untracked().filter(|range| range.anchor == active)
         .unwrap_or_else(|| AdditionalRange {
@@ -482,17 +543,124 @@ fn add_selection_step(session: Session, active: Key, direction: Direction, layou
             anchor: active,
             cursor: active,
         });
-    range.cursor = visible_step(range.cursor, direction, layout);
-    if !extend {
-        range.anchor = range.cursor;
-    }
-    let next = rectangle(range.anchor, range.cursor);
+    update(&mut range);
+    let next = selection_rectangle(session, range.anchor, range.cursor);
     let Some(areas) = add_disjoint_rectangle(session, range.previous.clone(), next) else {
         return;
     };
     let anchor = range.anchor;
     pending.set(Some(range));
     select_areas(session, anchor, areas);
+}
+
+fn add_selection_step(session: Session, active: Key, direction: Direction, layout: &GridMetrics, merges: &[Area], extend: bool) {
+    move_added_range(session, active, |range| {
+        if extend {
+            // A merge away from the cursor may have expanded the added rectangle.
+            // Shift its visible edge just as for a single selection.
+            let selected = selection_rectangle(session, range.anchor, range.cursor);
+            range.cursor = shift_corner(selected, range.anchor, direction, layout, merges);
+        } else {
+            range.land(next_cell(range.cursor, direction, layout, merges), merges);
+        }
+    });
+}
+
+// A delayed navigation reply must still belong to this added range.
+fn add_selection_query<Q: query::Query>(
+    session: Session,
+    active: Key,
+    extend: bool,
+    request: Q,
+    destination: impl FnOnce(Result<Q::Answer, Refusal>) -> Result<Key, Refusal> + 'static,
+) -> Result<(), String> {
+    let geometry = match session.worksheet_geometry() {
+        Live::Ready(answer) => answer.body,
+        Live::Refused(reason) => {
+            session.refuse(reason);
+            return Ok(());
+        }
+        _ => return Err("The worksheet is still loading.".into()),
+    };
+    let stamp = session.stamp().ok_or("The worksheet is still loading.")?;
+    let view = session.view();
+    let selection = session.selection();
+    session.ask_once(request, move |answer| {
+        if !session.adding_selection() || session.view() != view || session.mode() != InputMode::Ready
+            || session.stamp() != Some(stamp) || session.selection() != selection
+        {
+            return;
+        }
+        let result = match answer {
+            Ok(found) if found.stamp == stamp && found.coverage == calc_skin::Coverage::Complete => Ok(found.body),
+            Ok(_) => return,
+            Err(reason) => Err(reason),
+        };
+        let to = match destination(result) {
+            Ok(to) => to,
+            Err(reason) => return session.refuse(reason),
+        };
+        move_added_range(session, active, |range| {
+            if extend {
+                range.cursor = to;
+            } else {
+                range.land(to, &geometry.merges);
+            }
+        });
+    });
+    Ok(())
+}
+
+fn added_corner(session: Session, active: Key) -> Key {
+    let cursor = session.local::<AddSelection>().0.with_untracked(|pending| {
+        pending.as_ref().filter(|range| range.anchor == active).map_or(active, |range| range.cursor)
+    });
+    selection_rectangle(session, active, cursor).opposite(active)
+}
+
+fn add_selection_edge(session: Session, active: Key, direction: Direction, extend: bool) -> Result<(), String> {
+    // Match single-area navigation. Shift starts at the free corner of
+    // the expanded rectangle. Ctrl+Arrow alone starts at the active cell.
+    let at = if extend { added_corner(session, active) } else { active };
+    add_selection_query(session, active, extend, query::DataEdgeFrom { at, direction }, std::convert::identity)
+}
+
+fn add_selection_boundary(session: Session, destination: SheetBoundary, extend: bool) -> Result<(), String> {
+    let active = session.active().ok_or("No cell is selected.")?;
+    if destination == SheetBoundary::UsedEnd {
+        let request = query::SpecialCellsOf {
+            areas: vec![Area(active, active)], active, kind: calc_skin::SpecialCells::LastCell,
+        };
+        return add_selection_query(session, active, extend, request, move |result| match result {
+            Ok(found) => Ok(found.active),
+            // Go To Special finds nothing on an empty sheet. Ctrl+End still targets A1.
+            Err(Refusal::Excel { reason }) if reason == "No cells were found." => Ok(Key(active.0, active.1, 1, 1)),
+            Err(reason) => Err(reason),
+        });
+    }
+    let geometry = match session.worksheet_geometry() {
+        Live::Ready(answer) => answer.body,
+        Live::Refused(reason) => {
+            session.refuse(reason);
+            return Ok(());
+        }
+        _ => return Err("The worksheet is still loading.".into()),
+    };
+    move_added_range(session, active, |range| {
+        // Keep the free corner's row when extending, just as Shift+Arrow
+        // does. Home alone starts a new rectangle on the cursor's row.
+        if extend {
+            range.cursor = selection_rectangle(session, range.anchor, range.cursor).opposite(range.anchor);
+        }
+        range.cursor.3 = geometry.frozen_columns + 1;
+        if destination == SheetBoundary::SheetStart {
+            range.cursor.2 = geometry.frozen_rows + 1;
+        }
+        if !extend {
+            range.land(range.cursor, &geometry.merges);
+        }
+    });
+    Ok(())
 }
 
 fn add_disjoint_rectangle(session: Session, mut areas: Vec<Area>, next: Area) -> Option<Vec<Area>> {
@@ -587,25 +755,71 @@ impl Walk {
         if matches!(areas.as_slice(), [area] if area.0 == area.1 || merges.contains(area)) {
             return false;
         }
-        let Some((index, &Area(first, last))) = areas.iter().enumerate().find(|(_, area)| {
-            area.area().zip(from.cell()).is_some_and(|(area, cell)| area.contains(cell))
-        }) else {
+        let Some(mut index) = areas.iter().position(|area| contains_cell(&[*area], from)) else {
             return false;
         };
-        let Key(sheet, generation, row, column) = from;
-        selection.active = Some(match self {
-            Self::Down if row < last.2 => self.step(from),
-            Self::Down if column < last.3 => Key(sheet, generation, first.2, column + 1),
-            Self::Up if row > first.2 => self.step(from),
-            Self::Up if column > first.3 => Key(sheet, generation, last.2, column - 1),
-            Self::Right if column < last.3 => self.step(from),
-            Self::Right if row < last.2 => Key(sheet, generation, row + 1, first.3),
-            Self::Left if column > first.3 => self.step(from),
-            Self::Left if row > first.2 => Key(sheet, generation, row - 1, last.3),
-            Self::Down | Self::Right => areas[(index + 1) % areas.len()].0,
-            Self::Up | Self::Left => areas[(index + areas.len() - 1) % areas.len()].1,
-        });
-        true
+        let mut cursor = from;
+        // Walk anchor cells in row order for Tab and column order for Enter. A
+        // covered run on a later row/column contains no stop, even in reverse.
+        loop {
+            let Area(first, last) = areas[index];
+            let Key(sheet, generation, row, column) = cursor;
+            let next = match self {
+                Self::Down if row < last.2 => self.step(cursor),
+                Self::Down if column < last.3 => Key(sheet, generation, first.2, column + 1),
+                Self::Up if row > first.2 => self.step(cursor),
+                Self::Up if column > first.3 => Key(sheet, generation, last.2, column - 1),
+                Self::Right if column < last.3 => self.step(cursor),
+                Self::Right if row < last.2 => Key(sheet, generation, row + 1, first.3),
+                Self::Left if column > first.3 => self.step(cursor),
+                Self::Left if row > first.2 => Key(sheet, generation, row - 1, last.3),
+                Self::Down | Self::Right => {
+                    index = (index + 1) % areas.len();
+                    areas[index].0
+                }
+                Self::Up | Self::Left => {
+                    index = (index + areas.len() - 1) % areas.len();
+                    areas[index].1
+                }
+            };
+            let Some(Area(anchor, end)) = merge_at(merges, next) else {
+                selection.active = Some(next);
+                return true;
+            };
+            // A partial selection supplied by another view may omit the anchor.
+            if !contains_cell(&[areas[index]], anchor) {
+                return false;
+            }
+            if next == anchor || matches!(self, Self::Left) && next.2 == anchor.2
+                || matches!(self, Self::Up) && next.3 == anchor.3
+            {
+                selection.active = Some(anchor);
+                return true;
+            }
+            cursor = next;
+            let Area(start, limit) = areas[index];
+            match self {
+                Self::Right => cursor.3 = end.3.min(limit.3),
+                Self::Left => cursor.3 = anchor.3,
+                Self::Down => cursor.2 = end.2.min(limit.2),
+                Self::Up => cursor.2 = anchor.2,
+            }
+            // Skip the other covered bands of a full-width or full-height merge.
+            if matches!(self, Self::Right | Self::Left) && anchor.3 == start.3 && end.3 >= limit.3 {
+                if matches!(self, Self::Left) {
+                    selection.active = Some(anchor);
+                    return true;
+                }
+                cursor.2 = end.2.min(limit.2);
+            }
+            if matches!(self, Self::Down | Self::Up) && anchor.2 == start.2 && end.2 >= limit.2 {
+                if matches!(self, Self::Up) {
+                    selection.active = Some(anchor);
+                    return true;
+                }
+                cursor.3 = end.3.min(limit.3);
+            }
+        }
     }
 
     fn navigate(self, session: Session, tab_run: StoredValue<Option<TabRun>>, layout: &GridMetrics, merges: &[Area]) {
@@ -701,14 +915,6 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let SourceRef::Cells { areas, .. } = &mut selection.target else {
                 return Err("Select worksheet cells first.".into());
             };
-            let [selected] = areas.as_mut_slice() else {
-                refuse_selection(session, if rows {
-                    "Selecting entire rows from disjoint areas"
-                } else {
-                    "Selecting entire columns from disjoint areas"
-                });
-                return Ok(());
-            };
             let geometry = match session.worksheet_geometry() {
                 Live::Ready(answer) => answer.body,
                 Live::Refused(reason) => {
@@ -717,17 +923,31 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 }
                 _ => return Err("The worksheet is still loading.".into()),
             };
-            if rows {
-                let (first, last) = row_selection_columns(*selected, &geometry);
-                selected.0.3 = first;
-                selected.1.3 = last;
-            } else {
-                let (first, last) = column_selection_rows(*selected, &geometry);
-                selected.0.2 = first;
-                selected.1.2 = last;
-                if let Some(active) = selection.active.as_mut() {
-                    active.2 = active.2.clamp(first, last);
+            if let [selected] = areas.as_mut_slice() {
+                if rows {
+                    let (first, last) = row_selection_columns(*selected, &geometry);
+                    selected.0.3 = first;
+                    selected.1.3 = last;
+                } else {
+                    let (first, last) = column_selection_rows(*selected, &geometry);
+                    selected.0.2 = first;
+                    selected.1.2 = last;
+                    if let Some(active) = selection.active.as_mut() {
+                        active.2 = active.2.clamp(first, last);
+                    }
                 }
+            } else {
+                let Some(&Area(at, _)) = areas.first() else {
+                    return Err("Select worksheet cells first.".into());
+                };
+                if areas.iter().any(|area| containing_table(*area, &geometry).is_some()) {
+                    refuse_selection(session, "Expanding multiple selections inside a table");
+                    return Ok(());
+                }
+                // Project first so areas that share rows or columns never count a cell twice.
+                *areas = dna_kit::dialogs::axis_size::area_bands(areas, rows).into_iter()
+                    .map(|(first, last)| heading_area(at, rows, first, last))
+                    .collect();
             }
             tab_run.set_value(None);
             session.local::<AddSelection>().0.set(None);
@@ -746,9 +966,9 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             let to_edge = session.consume_end_mode() || data_edge;
             if session.adding_selection() {
                 if to_edge {
-                    refuse_selection(session, "Data-edge navigation in Add to Selection mode");
+                    return add_selection_edge(session, anchor, direction, extend);
                 } else {
-                    axes.with_untracked(|(layout, _)| add_selection_step(session, anchor, direction, layout, extend));
+                    axes.with_untracked(|(layout, merges)| add_selection_step(session, anchor, direction, layout, merges, extend));
                 }
                 return Ok(());
             }
@@ -756,11 +976,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             if to_edge {
                 session.navigate(Target::DataEdge { direction, extend });
             } else if extend {
-                let from = match selected_areas(session).as_slice() {
-                    [selected] => selected.opposite(anchor),
-                    _ => anchor,
-                };
-                let to = axes.with_untracked(|(layout, _)| visible_step(from, direction, layout));
+                let areas = selected_areas(session);
+                let to = axes.with_untracked(|(layout, merges)| match areas.as_slice() {
+                    [selected] => shift_corner(*selected, anchor, direction, layout, merges),
+                    _ => next_cell(anchor, direction, layout, merges),
+                });
                 select_range(session, anchor, to);
             } else {
                 axes.with_untracked(|(layout, merges)| {
@@ -772,19 +992,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         })
         .when("mode:ready")
     };
-    let boundary = |id, label, chord, destination| {
+    let boundary = |id, label, chord, destination, extend: bool| {
         ViewCommand::new(view, id, label, &[chord], move |_| {
             tab_run.set_value(None);
             let end = session.consume_end_mode();
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
             let destination = match (destination, end) {
                 (SheetBoundary::RowStart, true) => SheetBoundary::UsedEnd,
                 (destination, _) => destination,
             };
-            session.navigate(Target::Boundary(destination));
+            if session.adding_selection() {
+                return add_selection_boundary(session, destination, extend);
+            }
+            session.navigate(if extend || session.extending_selection() {
+                Target::ExtendToBoundary(destination)
+            } else {
+                Target::Boundary(destination)
+            });
             Ok(())
         })
         .when("mode:ready")
@@ -1035,7 +1258,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.select-active-cell", "Select only the active cell", &["Shift+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);
-            session.select_cell(active);
+            axes.with_untracked(|(_, merges)| select_cell_or_merge(session, active, merges));
             Ok(())
         })
         .when("mode:ready"),
@@ -1170,29 +1393,12 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             Ok(())
         })
         .when("mode:ready"),
-        boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart),
-        boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart),
-        boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd),
-        ViewCommand::new(view, "grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", &["Ctrl+Shift+Home"], move |_| {
-            tab_run.set_value(None);
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
-            session.navigate(Target::ExtendToBoundary(SheetBoundary::SheetStart));
-            Ok(())
-        })
-        .when("mode:ready"),
-        ViewCommand::new(view, "grid.extend-to-used-end", "Extend the selection to the last used cell", &["Ctrl+Shift+End"], move |_| {
-            tab_run.set_value(None);
-            if session.adding_selection() {
-                refuse_selection(session, "Worksheet boundaries in Add to Selection mode");
-                return Ok(());
-            }
-            session.navigate(Target::ExtendToBoundary(SheetBoundary::UsedEnd));
-            Ok(())
-        })
-        .when("mode:ready"),
+        boundary("grid.row-start", "Go to the start of the row", "Home", SheetBoundary::RowStart, false),
+        boundary("grid.sheet-start", "Go to the start of the worksheet", "Ctrl+Home", SheetBoundary::SheetStart, false),
+        boundary("grid.used-end", "Go to the last used cell", "Ctrl+End", SheetBoundary::UsedEnd, false),
+        boundary("grid.extend-to-row-start", "Extend the selection to the start of the row", "Shift+Home", SheetBoundary::RowStart, true),
+        boundary("grid.extend-to-sheet-start", "Extend the selection to the start of the worksheet", "Ctrl+Shift+Home", SheetBoundary::SheetStart, true),
+        boundary("grid.extend-to-used-end", "Extend the selection to the last used cell", "Ctrl+Shift+End", SheetBoundary::UsedEnd, true),
         ViewCommand::new(view, "grid.reveal-active", "Scroll to the active cell", &["Ctrl+Backspace"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<ViewportScroll>().reveal_active.set(Some(active));
@@ -1268,7 +1474,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
                 Key(first.0, first.1, first.2, last.3),
                 *last,
                 Key(first.0, first.1, last.2, first.3),
-            ];
+            ].map(|at| axes.with_untracked(|(_, merges)| merge_at(merges, at).map_or(at, |area| area.0)));
             let Some(position) = corners.iter().position(|&corner| corner == active) else {
                 refuse_selection(session, "Cycling corners from inside a selection");
                 return Ok(());
@@ -1870,7 +2076,8 @@ fn InlineCellEditor(
 fn reclaim_keys(session: Session, assist: FormulaAssist) {
     let field = assist.field;
     request_animation_frame(move || {
-        let Some(input) = field.get_untracked() else { return };
+        // A quick Enter or another redraw may already have disposed this editor.
+        let Some(input) = field.try_get_untracked().flatten() else { return };
         if !session.edit().is_some_and(|draft| draft.surface == EditSurface::Cell) {
             return;
         }
@@ -2096,7 +2303,16 @@ fn heading_click(session: Session, event: leptos::ev::MouseEvent, heading: Optio
     });
 }
 
-fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
+fn axis_dividers(session: Session, rows: bool, index: u32, hidden_before: bool) -> impl IntoView {
+    // The leading edge belongs to the hidden band immediately before this heading.
+    // Test its actual size so scrolled-out bands never get an unhide handle.
+    view! {
+        {hidden_before.then(|| autofit_divider(session, rows, index - 1, true))}
+        {autofit_divider(session, rows, index, false)}
+    }
+}
+
+fn autofit_divider(session: Session, rows: bool, index: u32, reveal: bool) -> impl IntoView {
     let (axis, command) = if rows {
         ("row", "grid.autofit-rows")
     } else {
@@ -2104,8 +2320,8 @@ fn autofit_divider(session: Session, rows: bool, index: u32) -> impl IntoView {
     };
     view! {
         <span class="dna-axis-divider" data-axis=axis data-band=index
-            aria-hidden="true"
-            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index)
+            aria-hidden="true" class:dna-axis-reveal=reveal
+            on:pointerdown=move |event| axis_resize::begin(session, event, rows, index, reveal)
             on:pointermove=move |event| axis_resize::update(session, event)
             on:pointerup=move |event| axis_resize::finish(session, event)
             on:pointercancel=move |event| axis_resize::cancel(session, event)
@@ -2137,6 +2353,9 @@ fn worksheet(
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
     let focus = if editable { session.local::<autofit::GridElement>().0 } else { NodeRef::new() };
+    if editable {
+        autofit::automatic_rows(session, focus);
+    }
     let content = NodeRef::<leptos::html::Div>::new();
     let active = Memo::new(move |_| session.active());
     let bridge = editable.then(|| session.local::<dna_kit::formula_bar::FormulaBar>());
@@ -2523,7 +2742,7 @@ fn worksheet(
                         }>
                         {letters.clone()}
                         {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, false, column, editable)}
-                        {editable.then(|| autofit_divider(session, false, column))}
+                        {editable.then(|| axis_dividers(session, false, column, column > 1 && layout.width(column - 1) == 0.))}
                     </th> }
                 }).collect_view();
                 // A merged area is one cell (dc-971p.73): each band and pane draws its part of it.
@@ -2572,14 +2791,7 @@ fn worksheet(
                         });
                         // Center Across Selection retains each cell's independent hit target.
                         let across = if horizontal == H::CenterAcrossSelection && piece.is_none() && !text.is_empty() {
-                            columns.iter().copied().skip_while(|&c| c <= column).take_while(|&c| {
-                                (c <= frozen_columns) == (column <= frozen_columns)
-                                    && !merge_slots.contains_key(&(row, c))
-                                    && cells.get(&Key(key.0, key.1, row, c)).is_some_and(|next| {
-                                        next.alignment.horizontal == H::CenterAcrossSelection
-                                            && next.input.is_empty() && matches!(next.shown.value, RawValue::Blank)
-                                    })
-                            }).map(column_width).sum::<f64>()
+                            alignment::across_width(key, &column_segments, &cells, &merge_slots, column_width)
                         } else { 0. };
                         let font = cell.map(|cell| cell.font_effects).unwrap_or_default();
                         let double = matches!(font.underline, Some(UnderlineStyle::Double | UnderlineStyle::DoubleAccounting));
@@ -2591,15 +2803,12 @@ fn worksheet(
                         // Keep the strike on the text when the cell's underline is double.
                         let stale_text = double && stale_value;
                         let number = matches!(value, Some(RawValue::Number { .. }));
-                        let entry = if (horizontal == H::Fill || number) && !text.is_empty() && across == 0. {
-                            let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
-                            alignment::fitted(text, general, horizontal == H::Fill, stale_text, separate_strike)
-                        } else if across > 0. {
-                            view! {
-                                <span class="dna-across-text" class:dna-stale-text=stale_text
-                                    style:width=format!("calc(100% + {across}px)")
-                                    style:text-decoration-line=separate_strike>{text}</span>
-                            }.into_any()
+                        let shrink = align.shrink && piece.is_none() && !displays_formula;
+                        let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
+                        let entry = if across > 0. {
+                            alignment::across_text(text, general, across, stale_text, separate_strike)
+                        } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
+                            alignment::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
                         } else if wrap {
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
@@ -2612,26 +2821,9 @@ fn worksheet(
                             text.into_any()
                         };
                         let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
-                        let mut borders = cell.map(|cell| cell.borders).unwrap_or_default();
-                        if piece.is_some() {
-                            // The merged cell's bottom and end edges are those of its last cell.
-                            let corner = cells.get(&drawn.1).map(|corner| corner.borders).unwrap_or_default();
-                            (borders.bottom, borders.right) = (corner.bottom, corner.right);
-                        }
-                        let top = borders.top.filter(|_| {
-                            let previous = row - 1;
-                            let painted = row_bands.iter().any(|&(a, b)| (a..=b).contains(&previous))
-                                && layout.height(previous) > 0.
-                                && cells.get(&Key(key.0, key.1, previous, column))
-                                    .is_some_and(|above| above.borders.bottom.is_some());
-                            !painted
-                        });
-                        let left = borders.left.filter(|_| {
-                            let previous = column - 1;
-                            let painted = columns.binary_search(&previous).is_ok()
-                                && cells.get(&Key(key.0, key.1, row, previous))
-                                    .is_some_and(|before| before.borders.right.is_some());
-                            !painted
+                        let borders = merged::borders(drawn, &cells, |at| {
+                            row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
+                                && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
                         });
                         let error = !displays_formula && cell.is_some_and(|cell| matches!(cell.shown.value, RawValue::Error(_)));
                         // Use the print plan's body on the editable sheet. A repeated title
@@ -2688,6 +2880,11 @@ fn worksheet(
                         }).unwrap_or("empty");
                         let occupied = cell.is_some_and(|cell| !cell.input.is_empty()
                             || !matches!(cell.shown.value, RawValue::Blank));
+                        // A click in any pane selects the complete merge, like arrow navigation.
+                        let select_drawn = move || match piece {
+                            Some(piece) => select_areas(session, piece.merge.0, vec![piece.merge]),
+                            None => session.select_cell(key),
+                        };
                         let location = format!("{}{row}", address::column_letters(column));
                         let is_selected = move || active.get() == Some(key)
                             || selected.with(|areas| areas.iter().any(|Area(first, last)| {
@@ -2707,8 +2904,8 @@ fn worksheet(
                                 style:inset-inline-start=pinned_left(column)
                                 style=("--dna-sheet-cell-fill", fill)
                                 style=("--dna-cell-indent", indent)
-                                style:border-block-start=top.map(border_css)
-                                style:border-inline-start=left.map(border_css)
+                                style:border-block-start=borders.top.map(border_css)
+                                style:border-inline-start=borders.left.map(border_css)
                                 style:border-block-end=borders.bottom.map(border_css)
                                 style:border-inline-end=borders.right.map(border_css)
                                 data-cell=location data-provenance=provenance
@@ -2724,7 +2921,7 @@ fn worksheet(
                                     let mode = session.mode();
                                     if event.button() != 0 {
                                         if event.button() == 2 && editable && mode == InputMode::Ready
-                                            && range_drag::begin(session, key, &event)
+                                            && range_drag::begin(session, drawn, &event)
                                         {
                                             event.prevent_default();
                                         }
@@ -2749,7 +2946,7 @@ fn worksheet(
                                     }
                                     if mode != InputMode::Ready || editable
                                         && !dna_kit::paste_special::painter_active(session)
-                                        && range_drag::begin(session, key, &event)
+                                        && range_drag::begin(session, drawn, &event)
                                     {
                                         link_press.set(None);
                                         return;
@@ -2796,7 +2993,7 @@ fn worksheet(
                                     if let Some(drag) = dragging.get_untracked() {
                                         if let Some(previous) = drag.previous {
                                             dragged_addition.set(true);
-                                            let area = rectangle(drag.anchor, key);
+                                            let area = selection_rectangle(session, drag.anchor, key);
                                             if let Some(active) = drag.subtract_from {
                                                 subtract_selection(session, active, &previous, area);
                                             } else if let Some(areas) = add_disjoint_rectangle(session, previous, area) {
@@ -2814,6 +3011,10 @@ fn worksheet(
                                     if editable && session.mode() == InputMode::Point {
                                         return;
                                     }
+                                    if editable && session.defer_grid_click(select_drawn) {
+                                        if let Some(grid) = focus.get() { let _ = grid.focus(); }
+                                        return;
+                                    }
                                     // A click on another cell enters the draft there and then selects
                                     // that cell, as Excel does; it used to move the selection away from
                                     // the draft, which then refused ("The selection changed during this
@@ -2822,7 +3023,7 @@ fn worksheet(
                                     if editable && session.mode().editing()
                                         && session.edit().is_some_and(|draft| draft.at != key)
                                     {
-                                        session.commit_edit_then(move || session.select_cell(key));
+                                        session.commit_edit_then(select_drawn);
                                         return;
                                     }
                                     if let Some(grid) = focus.get() { let _ = grid.focus(); }
@@ -2831,7 +3032,7 @@ fn worksheet(
                                         return;
                                     }
                                     if editable && dna_kit::paste_special::painter_active(session) {
-                                        session.select_cell(key);
+                                        select_drawn();
                                         let _ = session.command(dna_kit::paste_special::PAINT_FORMATS);
                                         return;
                                     }
@@ -2851,7 +3052,7 @@ fn worksheet(
                                         return;
                                     }
                                     if editable && preferences::cell_dragging(session).enabled()
-                                        && !event.ctrl_key() && selected_border(session, key, &event).is_some()
+                                        && !event.ctrl_key() && selected_border(session, drawn, &event).is_some()
                                     {
                                         return;
                                     }
@@ -2865,12 +3066,12 @@ fn worksheet(
                                             args: serde_json::json!(key),
                                         });
                                     } else {
-                                        session.select_cell(key);
+                                        select_drawn();
                                     }
                                 }
                                 on:dblclick=move |event| {
                                     if editable && session.mode() != InputMode::Point {
-                                        if let Some(direction) = selected_border(session, key, &event).filter(|_| !event.ctrl_key()) {
+                                        if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
                                             let _ = session.run(&Invocation {
                                                 command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                                 args: serde_json::Value::Null,
@@ -2957,7 +3158,7 @@ fn worksheet(
                             }>
                             {row}
                             {outline::heading_marks(session, Sheet(first.0, first.1), &geometry, true, row, editable)}
-                            {editable.then(|| autofit_divider(session, true, row))}
+                            {editable.then(|| axis_dividers(session, true, row, row > 1 && layout.height(row - 1) == 0.))}
                         </th>
                         {contents}</tr> }
                 }).collect_view();

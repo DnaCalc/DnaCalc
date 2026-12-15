@@ -51,12 +51,13 @@ pub(crate) fn chart_image(
     let chart = state.session().host().chart_named(sheet.id(), name)
         .ok_or_else(|| invalid("Source missing"))?;
     let previous = bound.and_then(|bound| crate::comparison::chart(state, bound, object));
-    render_chart_image(&chart, previous, meter)
+    render_chart_image(&chart, previous, false, meter)
 }
 
 pub(crate) fn render_chart_image(
     chart: &calc_host::ChartView,
     previous: Option<&calc_host::ChartView>,
+    printing: bool,
     meter: &mut QueryWork,
 ) -> Result<ChartImage, Refusal> {
     use base64::Engine as _;
@@ -76,6 +77,9 @@ pub(crate) fn render_chart_image(
     };
     let compares_baseline = overlay.is_some();
     let svg = overlay.unwrap_or_else(|| calc_chart_render::chart_svg(chart, 640.0, 360.0));
+    if printing && (uses_saved_values || svg.contains("data-dnacalc=\"chart-notice\"")) {
+        return Err(unavailable("dc-971p.57", "Printing charts with saved data or unsupported plots"));
+    }
     let prefix = "data:image/svg+xml;base64,";
     meter.charge_payload(prefix.len() as u64 + (svg.len().div_ceil(3) as u64) * 4)?;
     let data = base64::engine::general_purpose::STANDARD.encode(svg);
@@ -492,9 +496,10 @@ pub(crate) fn invalidated(
             authored || recalculated || rtd_changed
         }
         WorkbookQuery::Geometry { .. } => authored || presentation,
-        WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
+        WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::PrintPlan { .. } => authored,
-        WorkbookQuery::PrintPreview { .. } => authored || presentation || recalculated || rtd_changed,
+        WorkbookQuery::PrintPreview { .. } | WorkbookQuery::PrintIgnoringArea { .. }
+        | WorkbookQuery::PrintSelection { .. } => authored || presentation || recalculated || rtd_changed,
         WorkbookQuery::ViewPart => presentation || recalculated,
         WorkbookQuery::Notes { .. } => presentation,
         WorkbookQuery::Resolve { .. } => authored || selection_changed,
@@ -1121,7 +1126,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::Contributions { .. } => Some("Increase the contribution scan budget"),
         WorkbookQuery::TrialFor { .. } => Some("Choose a formula that reads fewer cells"),
         WorkbookQuery::FormulaNames { .. } => Some("Choose fewer formula cells"),
-        WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
+        WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
         WorkbookQuery::CloseSummary => Some("Review remaining edits before closing"),
         _ => None,
     };
@@ -1155,6 +1160,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
                 macros: host.model().definitions().macro_enabled(),
+                file_macros: state.macros.status(),
                 pending_proposals: state.proposals.values().filter(|proposal| {
                     proposal.review.units.iter().any(|unit| unit.status == ProposalStatus::Pending)
                 }).count() as u64,
@@ -1244,7 +1250,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::OutputCandidates::encode(&structure::outputs(state, scope, &mut meter)?)?
         }
         WorkbookQuery::Objects { sheet } => {
-            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, &mut meter)?)?
+            query::Objects::encode(&crate::objects::worksheet_objects(host, *sheet, None, &mut meter)?)?
         }
         WorkbookQuery::ChartImage { object, comparison } => {
             if let Some(bound) = comparison && &bound_source(state, bound)? != object {
@@ -1389,8 +1395,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let id = checked_sheet(host, *sheet)?;
             query::Geometry::encode(&geometry(host, id))?
         }
-        WorkbookQuery::AutoFitContents { area, rows } => {
-            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, &mut meter)?)?
+        WorkbookQuery::AutomaticRowContents { sheet } => {
+            let area = GridArea::full_sheet(checked_sheet(host, *sheet)?);
+            query::AutomaticRowContents::encode(&fit_contents(state, area, true, true, &[], &mut meter)?)?
+        }
+        WorkbookQuery::AutoFitContents { area, rows, bands } => {
+            query::AutoFitContentsFor::encode(&fit_contents(state, grid_area(*area)?, *rows, false, bands, &mut meter)?)?
         }
         WorkbookQuery::Formula { at } => {
             let at = cell(*at)?;
@@ -1652,32 +1662,22 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 writable,
             })?
         }
-        WorkbookQuery::PrintPreview { sheet } => {
-            let id = checked_sheet(host, *sheet)?;
-            let objects = crate::objects::worksheet_objects(host, *sheet, &mut meter)?;
-            if objects.unread_charts + objects.unread_drawings > 0 || !objects.charts.is_empty()
-                || !objects.drawings.is_empty() || !objects.controls.is_empty() || !objects.sparklines.is_empty()
-            {
-                return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
-            }
-            query::PrintPreviewOf::encode(&print_preview(state, host, id, budget)?)?
+        WorkbookQuery::PrintPreview { sheet } | WorkbookQuery::PrintIgnoringArea { sheet }
+        | WorkbookQuery::PrintSelection { sheet, .. } => {
+            let selected = match query {
+                WorkbookQuery::PrintSelection { areas, .. } => PrintScope::Selection(areas),
+                WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
+                _ => PrintScope::Sheet,
+            };
+            query::PrintPreviewOf::encode(&print_preview(state, host, *sheet, selected, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
-            let areas = source_areas(state, source)?;
-            let sheet = areas
-                .first()
-                .map(|area| area.sheet())
-                .ok_or_else(|| invalid("Nothing to print"))?;
-            if !matches!(source, SourceRef::Sheet(_)) {
-                return Err(unavailable(
-                    "dc-s2xup",
-                    "Print plan for a selection or workbook",
-                ));
-            }
-            let geometry = calc_host::print_plan::print_geometry(host, sheet);
-            let plan = calc_host::print_plan::print_plan(host, sheet, &geometry, (0, 0))
-                .map_err(|reason| Refusal::Excel { reason })?;
-            query::PrintPlanOf::encode(&plan)?
+            let (sheet, selected) = match source {
+                SourceRef::Sheet(sheet) => (*sheet, PrintScope::Sheet),
+                SourceRef::Cells { sheet, areas } => (*sheet, PrintScope::Selection(areas)),
+                _ => return Err(unavailable("dc-971p.57", "Print plan outside a worksheet or cell selection")),
+            };
+            query::PrintPlanOf::encode(&print_plan(host, checked_sheet(host, sheet)?, selected)?)?
         }
     };
     let bytes = serde_json::to_vec(&body)
@@ -1705,21 +1705,107 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
     Ok(answer)
 }
 
-/// Apply the same admission policy as the worker's print preview. Held values
-/// need a visible warning. Never silently print an incomplete or stale projection.
-fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId, budget: Budget) -> Result<WorksheetPrint, Refusal> {
+enum PrintScope<'a> {
+    Sheet,
+    IgnoreArea,
+    Selection(&'a [Area]),
+}
+
+fn print_plan(
+    host: &HostState,
+    id: calc_host::value::SheetId,
+    scope: PrintScope<'_>,
+) -> Result<calc_skin::print::PrintPlan, Refusal> {
+    let layout = calc_host::print_plan::print_geometry(host, id);
+    match scope {
+        PrintScope::Selection(areas) => {
+            if areas.is_empty() || areas.len() > calc_skin::print::MAX_PRINT_PAGES {
+                return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
+            }
+            let ranges = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+            calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)
+        }
+        PrintScope::IgnoreArea => calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
+            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)),
+        PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0)),
+    }
+    .map_err(|reason| match reason.strip_suffix(" (dc-971p.57)") {
+        Some(what) => unavailable("dc-971p.57", what),
+        None => Refusal::Excel { reason },
+    })
+}
+
+/// Held values need a visible warning. Never silently print an incomplete or stale projection.
+fn print_preview(
+    state: &State,
+    host: &HostState,
+    sheet: Sheet,
+    scope: PrintScope<'_>,
+    meter: &mut QueryWork,
+) -> Result<WorksheetPrint, Refusal> {
+    let id = checked_sheet(host, sheet)?;
     if state.session().has_pending_calculation() {
         return Err(invalid("Wait for calculation to finish before printing."));
     }
     let settings = calc_host::print_plan::page_settings(host, id);
-    if settings.flag("pageSetup", "draft", false)
-        || settings.get("pageSetup", "cellComments").is_some_and(|mode| mode != "none")
+    let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
+    if comments != "none" && (comments != "atEnd"
+        || host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()))
     {
-        return Err(unavailable("dc-971p.57", "Draft or comment printing"));
+        return Err(unavailable("dc-971p.57", "Printing displayed comments or unread review fields"));
     }
-    let layout = calc_host::print_plan::print_geometry(host, id);
-    let plan = calc_host::print_plan::print_plan(host, id, &layout, (0, 0))
-        .map_err(|reason| Refusal::Excel { reason })?;
+    let explicit = match scope {
+        PrintScope::Selection(_) => true,
+        PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
+        PrintScope::IgnoreArea => false,
+    };
+    let plan = print_plan(host, id, scope)?;
+    let geometry = geometry_with_plan(host, id, Some(&plan));
+    let layout = worksheet_metrics(&geometry);
+    let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
+    regions.check_controls_and_sparklines(host, sheet, meter)?;
+    // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
+    // picture and grouped chart. Do not fetch or render images for those pages.
+    let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {
+        (Vec::new(), Vec::new())
+    } else {
+        host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
+        let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
+        if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
+            return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
+        }
+        if objects.unread_charts + objects.unread_drawings > 0 {
+            return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
+        }
+        (objects.charts, objects.drawings)
+    };
+    let budget = meter.limit;
+    let mut notes = Vec::new();
+    if comments == "atEnd" {
+        if plan.note_pages.is_empty() {
+            return Err(unavailable("dc-971p.57", "Comment printing without legacy notes in the printed areas"));
+        }
+        let mut texts = BTreeMap::new();
+        for note in host.model().definitions().review_notes(id) {
+            meter.work(0, 1, 0)?;
+            if !note.compatibility {
+                texts.insert(Key::of(note.at), &note.text);
+            }
+        }
+        for at in plan.note_pages.iter().flatten() {
+            let text = texts.get(at).ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
+            meter.charge_payload(text.len() as u64)?;
+            notes.push(text.to_string());
+        }
+    }
+    for drawing in &drawings {
+        if drawing.kind != DrawingKind::Picture || drawing.frame.is_none()
+            || drawing.geometry.as_deref() != Some("rect")
+            || drawing.picture.as_ref().and_then(|picture| picture.data_url.as_ref()).is_none()
+        {
+            return Err(unavailable("dc-971p.57", &format!("Printing worksheet object {}", drawing.name)));
+        }
+    }
     let areas = plan.pages.iter().flat_map(|page| &page.regions)
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
     let page = project_areas(host, &areas, budget)?;
@@ -1739,8 +1825,16 @@ fn print_preview(state: &State, host: &HostState, id: calc_host::value::SheetId,
         }
     }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
+    let print_area = crate::page_setup::print_area(host, id);
+    let print_titles = crate::page_setup::print_titles(host, id);
+    meter.charge_payload(print_area.len() as u64 + print_titles.len() as u64)?;
     Ok(WorksheetPrint {
-        geometry: geometry_with_plan(host, id, Some(&plan)),
+        print_area,
+        print_titles,
+        notes,
+        charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
+        pictures: drawings,
+        geometry,
         plan,
         settings,
         cells: display_window(state, host, areas, &page, budget),
@@ -1789,6 +1883,16 @@ fn geometry_with_plan(
     let page_bodies = plan.filter(|_| matches!(mode,
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout)))
         .into_iter().flat_map(|plan| plan.pages.iter().map(|page| page.body)).collect();
+    // Grid, AutoFit and print all take stored widths, including the cell padding.
+    // The Column Width dialog displays 8.43 for the standard 64 px column.
+    let digit = host.default_digit_px();
+    let default_column_width = size.and_then(|g| g.default_column_width).unwrap_or_else(|| {
+        metrics::sheet_metrics(Some(metrics::SheetBands {
+            base_column_width: size.and_then(|g| g.base_column_width),
+            default_digit_px: Some(digit),
+            ..Default::default()
+        })).col_width / digit
+    });
     WorksheetGeometry {
         rows: size
             .into_iter()
@@ -1803,8 +1907,8 @@ fn geometry_with_plan(
         default_row_height: size
             .and_then(|g| g.default_row_height)
             .unwrap_or_else(|| host.default_font_row_points()),
-        default_column_width: size.and_then(|g| g.default_column_width).unwrap_or(8.43),
-        default_digit_px: host.default_digit_px(),
+        default_column_width,
+        default_digit_px: digit,
         merges: host.merged_areas(id).into_iter().map(Area::of).collect(),
         frozen_rows: panes.map_or(0, |p| p.rows()),
         frozen_columns: panes.map_or(0, |p| p.columns()),
@@ -1852,6 +1956,8 @@ fn fit_contents(
     state: &State,
     target: GridArea,
     rows: bool,
+    automatic: bool,
+    bands: &[(u32, u32)],
     meter: &mut QueryWork,
 ) -> Result<AutoFitContents, Refusal> {
     let held = state.session(); let host = held.host();
@@ -1870,10 +1976,36 @@ fn fit_contents(
         default_digit_px: Some(geometry.default_digit_px),
         ..Default::default()
     }));
-    let keys = calc_host::autofit_cells(host, target, |at| {
-        metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0
-    }).map_err(|reason| unsupported(&reason))?;
-    meter.work(keys.len() as u64, 0, 0)?;
+    let visible = |at: CellKey| metrics.width(at.column()) > 0.0 && metrics.height(at.row()) > 0.0;
+    let keys = if automatic {
+        // This is a read, including on protected sheets. Skip the merged cells themselves,
+        // not an unrelated wrapped row elsewhere in the workbook.
+        let mut keys = Vec::new();
+        let formats = host.styles();
+        if formats.cell_formats.iter().chain(&formats.cell_style_formats)
+            .any(|format| format.alignment.as_ref().is_some_and(|alignment| alignment.wrap_text))
+        {
+            let stored: BTreeSet<_> = geometry.rows.iter()
+                .filter_map(|&(row, height, _)| height.map(|_| row)).collect();
+            let merges = host.merged_areas(sheet);
+            for (at, _) in host.model().sheet_cells(sheet).into_iter().flatten() {
+                meter.work(1, 0, 0)?;
+                if !stored.contains(&at.row()) && visible(at)
+                    && host.cell_alignment(at).is_some_and(|alignment| alignment.wrap_text)
+                    && !merges.iter().any(|area| area.contains(at))
+                {
+                    keys.push(at);
+                }
+            }
+        }
+        keys
+    } else {
+        meter.work(0, bands.len() as u64, 0)?;
+        let keys = calc_host::autofit_band_cells(host, target, rows, bands, visible)
+            .map_err(|reason| unsupported(&reason))?;
+        meter.work(keys.len() as u64, 0, 0)?;
+        keys
+    };
     let projection = calc_host::project(host, &ProjectionRequest { cells: keys })
         .map_err(|error| invalid(error.to_string()))?;
     let conditional = host.conditional_formats(sheet);
@@ -1885,6 +2017,9 @@ fn fit_contents(
             continue;
         }
         let wrap = rows && cell.wrap_text && matches!(cell.shown.value, RawValue::Text(_));
+        if automatic && !wrap {
+            continue;
+        }
         let aligned = host.cell_alignment(at).is_some_and(|alignment| {
             (!rows && alignment.wrap_text) || alignment.shrink_to_fit
                 || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
@@ -1902,6 +2037,9 @@ fn fit_contents(
                     || look.icon.is_some()
             })
         {
+            if automatic {
+                continue;
+            }
             return Err(unsupported(&format!("{label} for this cell's display format")));
         }
         let sample = AutoFitSample {

@@ -73,6 +73,37 @@ pub fn print_areas(
         return crate::print_references(host, sheet, print_area);
     }
     let (mut bottom, mut right) = extent;
+    // Chart and picture anchors can extend beyond the last populated cell.
+    // Read only the frames so break queries need no rendering or calculation.
+    let charts = host.model().definitions().charts(sheet).iter()
+        .filter(|c| !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
+    let pictures = host.shapes(sheet).iter()
+        .filter(|s| s.kind == crate::ShapeKind::Picture && s.prints && !s.hidden)
+        .map(|s| (&s.anchor, s.edit_as.as_deref()));
+    let mut frames = charts.chain(pictures).peekable();
+    if frames.peek().is_some() {
+        let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
+        let corner = |point: crate::ChartCorner| (
+            metrics.col_start(point.cell.column()) + point.dx,
+            metrics.row_start(point.cell.row()) + point.dy,
+        );
+        for (anchor, edit_as) in frames {
+            let Some(place) = host.frame_place(sheet, anchor, edit_as) else {
+                continue;
+            };
+            let (x, y) = match place {
+                crate::ChartPlace::Cells { to, .. } => corner(to),
+                crate::ChartPlace::Sized { from, width, height } => {
+                    let (x, y) = corner(from);
+                    (x + width, y + height)
+                }
+                crate::ChartPlace::Absolute { x, y, width, height } => (x + width, y + height),
+            };
+            // A frame ending exactly on a grid line does not reach the next cell.
+            bottom = bottom.max(metrics.row_at(y - 1e-7, calc_value::MAX_ROWS));
+            right = right.max(metrics.col_at(x - 1e-7, calc_value::MAX_COLUMNS));
+        }
+    }
     if let Some(a) = host.used_area(sheet) {
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());
@@ -129,22 +160,93 @@ pub fn print_plan(
     geometry: &Geometry,
     extent: (u32, u32),
 ) -> Result<PrintPlan, String> {
-    let settings = page_settings(host, sheet);
     let area = crate::print_name(host, sheet, "_xlnm.Print_Area").unwrap_or_default();
+    let areas = print_areas(host, sheet, &area, geometry, extent)?;
+    plan_for_areas(host, sheet, geometry, &areas)
+}
+
+/// Print Selection substitutes the chosen rectangles for Print_Area only.
+/// Titles, breaks, scaling and page numbering still come from this sheet.
+pub fn plan_for_areas(
+    host: &HostState,
+    sheet: SheetId,
+    geometry: &Geometry,
+    areas: &[GridArea],
+) -> Result<PrintPlan, String> {
+    if areas.iter().any(|a| a.sheet() != sheet) {
+        return Err("Choose print ranges on one worksheet".into());
+    }
+    let settings = page_settings(host, sheet);
     let titles = crate::print_name(host, sheet, "_xlnm.Print_Titles").unwrap_or_default();
     let (rows, cols) = print_titles(host, sheet, &titles)?;
-    let areas = print_areas(host, sheet, &area, geometry, extent)?;
-    paginate(
+    let mut plan = paginate(
         &settings,
         geometry,
-        &areas.into_iter().map(Area::of).collect::<Vec<_>>(),
+        &areas.iter().copied().map(Area::of).collect::<Vec<_>>(),
         rows,
         cols,
-    )
+    )?;
+    if settings.get("pageSetup", "cellComments") == Some("atEnd") && !plan.pages.is_empty() {
+        append_note_pages(host, sheet, areas, &mut plan)?;
+    }
+    Ok(plan)
+}
+
+// UI27 q8-comments-end puts the address and the note on consecutive lines
+// after the worksheet pages. Keep the note text out of geometry queries.
+// Reserve one line between entries. Until wrapping is measured, only fit
+// explicit lines with room for a full em per UTF-16 unit.
+fn append_note_pages(
+    host: &HostState,
+    sheet: SheetId,
+    areas: &[GridArea],
+    plan: &mut PrintPlan,
+) -> Result<(), String> {
+    use crate::printing::{MAX_PRINT_CELLS, MAX_PRINT_PAGES};
+    use calc_session_types::grid::Key;
+
+    let [left, right, top, bottom, ..] = plan.margins;
+    let width = plan.paper_width - left - right;
+    let lines = ((plan.paper_height - top - bottom) / 20.).floor() as usize;
+    let mut notes = Vec::new();
+    for note in host.model().definitions().review_notes(sheet) {
+        if note.compatibility || !areas.iter().any(|area| area.contains(note.at)) {
+            continue;
+        }
+        if note.source.as_ref().is_some_and(|source| source.threaded()) || note.annotated {
+            return Err("Printing threaded or annotated comments is not modelled (dc-971p.57)".into());
+        }
+        if notes.len() == MAX_PRINT_CELLS {
+            return Err("Too many notes to print (dc-971p.57)".into());
+        }
+        notes.push(note);
+    }
+    notes.sort_by_key(|note| (note.at.row(), note.at.column()));
+    let mut remaining = 0;
+    for note in notes {
+        let address = calc_session_types::address::address(note.at.row(), note.at.column());
+        let fits = |text: &str| 36. + 16. * text.encode_utf16().count() as f64 <= width;
+        let needed = 1 + note.text.split('\n').count();
+        if needed > lines || !fits(&address) || note.text.contains(['\t', '\r'])
+            || !note.text.split('\n').all(fits)
+        {
+            return Err(format!("Printing a note requiring wrapping or splitting at {address} is not modelled (dc-971p.57)"));
+        }
+        if needed > remaining {
+            if plan.page_count() >= MAX_PRINT_PAGES {
+                return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
+            }
+            plan.note_pages.push(Vec::new());
+            remaining = lines;
+        }
+        plan.note_pages.last_mut().expect("allocated a notes page").push(Key::of(note.at));
+        remaining = remaining.saturating_sub(needed + 1);
+    }
+    Ok(())
 }
 
 /// `PageSetup.Pages.Count`: the pages of the sheet's pagination (Excel PB1 `pages` lines).
 pub fn page_count(host: &HostState, sheet: SheetId) -> Result<u32, String> {
     let geometry = print_geometry(host, sheet);
-    print_plan(host, sheet, &geometry, (0, 0)).map(|plan| plan.pages.len() as u32)
+    print_plan(host, sheet, &geometry, (0, 0)).map(|plan| plan.page_count() as u32)
 }

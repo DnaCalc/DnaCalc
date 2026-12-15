@@ -131,7 +131,7 @@ impl HostState {
     /// Where the sparkline whose cell the file writes as `cell` (its `xm:sqref`, a cell of `sheet` with no sheet
     /// name) is now: moved through the session's row and column inserts and deletes on `sheet`, in order; `None`
     /// when an edit deleted it.
-    fn sparkline_cell(&self, sheet: SheetId, cell: &str) -> Option<CellKey> {
+    pub fn sparkline_cell(&self, sheet: SheetId, cell: &str) -> Option<CellKey> {
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let crate::ReferenceTarget::Area(area) = self.resolve_reference_text(origin, cell) else {
             return None;

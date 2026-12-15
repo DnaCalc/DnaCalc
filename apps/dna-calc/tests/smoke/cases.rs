@@ -4940,8 +4940,16 @@ pub(crate) const CALC_CASES: &[Case] = &[
     Case {
         name: "atlas: all 33 actual refusal reasons are counted, with an explicit first page",
         actions: &[
+            // One missing sheet calculates #REF! (dc-s2nf4). A missing span still
+            // produces a named refusal, as in the workbook projection tests.
+            Action::Into(BAR, "=Lost!A1\u{E007}"),
+            Action::Into("name-box", "A1\u{E007}"),
+            Action::Wait(Check::Text(cell!("A1"), "#REF!")),
+            Action::Wait(Check::PlanCell("A1", "provenance", "calculated")),
+            Action::Keys("grid", DELETE),
+            Action::Wait(Check::Value(BAR, "")),
             Action::ExternalClipboard(
-                "=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Lost!A1\n=Missing00!A1\n=Missing01!A1\n=Missing02!A1\n=Missing03!A1\n=Missing04!A1\n=Missing05!A1\n=Missing06!A1\n=Missing07!A1\n=Missing08!A1\n=Missing09!A1\n=Missing10!A1\n=Missing11!A1\n=Missing12!A1\n=Missing13!A1\n=Missing14!A1\n=Missing15!A1\n=Missing16!A1\n=Missing17!A1\n=Missing18!A1\n=Missing19!A1\n=Missing20!A1\n=Missing21!A1\n=Missing22!A1\n=Missing23!A1\n=Missing24!A1\n=Missing25!A1\n=Missing26!A1\n=Missing27!A1\n=Missing28!A1\n=Missing29!A1\n=Missing30!A1\n=Missing31!A1\n=1+1",
+                "=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Lost:Lost!A1\n=Missing00:Missing00!A1\n=Missing01:Missing01!A1\n=Missing02:Missing02!A1\n=Missing03:Missing03!A1\n=Missing04:Missing04!A1\n=Missing05:Missing05!A1\n=Missing06:Missing06!A1\n=Missing07:Missing07!A1\n=Missing08:Missing08!A1\n=Missing09:Missing09!A1\n=Missing10:Missing10!A1\n=Missing11:Missing11!A1\n=Missing12:Missing12!A1\n=Missing13:Missing13!A1\n=Missing14:Missing14!A1\n=Missing15:Missing15!A1\n=Missing16:Missing16!A1\n=Missing17:Missing17!A1\n=Missing18:Missing18!A1\n=Missing19:Missing19!A1\n=Missing20:Missing20!A1\n=Missing21:Missing21!A1\n=Missing22:Missing22!A1\n=Missing23:Missing23!A1\n=Missing24:Missing24!A1\n=Missing25:Missing25!A1\n=Missing26:Missing26!A1\n=Missing27:Missing27!A1\n=Missing28:Missing28!A1\n=Missing29:Missing29!A1\n=Missing30:Missing30!A1\n=Missing31:Missing31!A1\n=1+1",
                 false,
             ),
             Action::Keys("grid", "\u{E009}v\u{E000}"),
@@ -4979,7 +4987,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
         actions: &[Action::Keys("atlas-open-grid", "\u{E007}")],
         checks: &[
             Check::Value("name-box", "A51"),
-            Check::Value(BAR, "=Lost!A1"),
+            Check::Value(BAR, "=Lost:Lost!A1"),
             Check::Text("result-state", "Refused"),
             Check::Focused("grid"),
         ],
@@ -5017,7 +5025,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
             Action::Click("[data-dnacalc=sheet-tools] summary"),
             Action::Into("sheet-new-name", "Hidden recovery"),
             Action::Click("sheet-add"),
-            Action::Into(BAR, "=NoSheet!A1\u{E007}"),
+            Action::Into(BAR, "=NoSheet:NoSheet!A1\u{E007}"),
             Action::Click("sheet-hide"),
             Action::Click("[data-dnacalc=sheet-tools] summary"),
             Action::Click("skin-atlas"),
@@ -5044,7 +5052,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
                 "[data-dnacalc=sheet-tab][aria-selected=true]",
                 "Hidden recovery",
             ),
-            Check::Value(BAR, "=NoSheet!A1"),
+            Check::Value(BAR, "=NoSheet:NoSheet!A1"),
             Check::Text("result-state", "Refused"),
             Check::Focused("grid"),
         ],
@@ -5106,7 +5114,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
             Action::DiscardReplacement,
             Action::Click("skin-grid"),
             Action::ExternalClipboard(
-                "=1/0\n=NoSheet!A1\n=3\n=4\n=5\n=6\n=7\n=8\n=9\n=10\n=11\n=12\n=13\n=14\n=15\n=16\n=17\n=18\n=19\n=20\n=21\n=22\n=23\n=24\n=25\n=26\n=27\n=28\n=29\n=30\n=31\n=32\n=33\n=34\n=35\n=36\n=37\n=38\n=39\n=40\n=41\n=42\n=43\n=44\n=45\n=46\n=47\n=48\n=49\n=50\n=51\n=52\n=53\n=54\n=55\n=56\n=57\n=58\n=59\n=60\n=61\n=62\n=63\n=64\n=65\n=66\n=67\n=68\n=69\n=70\n=71\n=72\n=73\n=74\n=75\n=76\n=77\n=78\n=79\n=80\n=81\n=82\n=83\n=84\n=85\n=86\n=87\n=88\n=89\n=90\n=91\n=92\n=93\n=94\n=95\n=96\n=97\n=98\n=99\n=100\n=101\n=102\n=103\n=104\n=105",
+                "=1/0\n=NoSheet:NoSheet!A1\n=3\n=4\n=5\n=6\n=7\n=8\n=9\n=10\n=11\n=12\n=13\n=14\n=15\n=16\n=17\n=18\n=19\n=20\n=21\n=22\n=23\n=24\n=25\n=26\n=27\n=28\n=29\n=30\n=31\n=32\n=33\n=34\n=35\n=36\n=37\n=38\n=39\n=40\n=41\n=42\n=43\n=44\n=45\n=46\n=47\n=48\n=49\n=50\n=51\n=52\n=53\n=54\n=55\n=56\n=57\n=58\n=59\n=60\n=61\n=62\n=63\n=64\n=65\n=66\n=67\n=68\n=69\n=70\n=71\n=72\n=73\n=74\n=75\n=76\n=77\n=78\n=79\n=80\n=81\n=82\n=83\n=84\n=85\n=86\n=87\n=88\n=89\n=90\n=91\n=92\n=93\n=94\n=95\n=96\n=97\n=98\n=99\n=100\n=101\n=102\n=103\n=104\n=105",
                 false,
             ),
             Action::Keys("grid", "\u{E009}v\u{E000}"),
@@ -5643,7 +5651,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
         actions: &[
             Action::Window(1440, 1000),
             Action::Into("name-box", "E20\u{E007}"),
-            Action::Into(BAR, "=NoSheet!A1\u{E007}"),
+            Action::Into(BAR, "=NoSheet:NoSheet!A1\u{E007}"),
             Action::Into("name-box", "E20\u{E007}"),
             Action::Click("tree-details-toggle"),
             Action::Window(390, 844),
@@ -5679,7 +5687,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
         name: "tree: one workbook Undo restores the refusal source and Redo restores the error",
         actions: &[
             Action::Click("undo"),
-            Action::Wait(Check::Value(BAR, "=NoSheet!A1")),
+            Action::Wait(Check::Value(BAR, "=NoSheet:NoSheet!A1")),
             Action::Wait(Check::Text("result-state", "Refused")),
             Action::Click("redo"),
             Action::Wait(Check::Value(BAR, "=1/0")),
@@ -7509,7 +7517,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
             Action::Window(390, 844),
             Action::Into(BAR, "=2+3\u{E007}"),
             Action::Into("name-box", "A2\u{E007}"),
-            Action::Into(BAR, "=NoSheet!A1\u{E007}"),
+            Action::Into(BAR, "=NoSheet:NoSheet!A1\u{E007}"),
             Action::Into("name-box", "A3\u{E007}"),
             Action::Into(BAR, "17\u{E007}"),
             Action::Into("name-box", "A1\u{E007}"),
@@ -7696,7 +7704,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
         actions: &[
             Action::Window(390, 844),
             Action::Into(BAR, "=2+3\u{E007}"),
-            Action::Into(BAR, "=NoSheet!A1\u{E007}"),
+            Action::Into(BAR, "=NoSheet:NoSheet!A1\u{E007}"),
             Action::Click("skin-notebook"),
             Action::Click("[data-dnacalc=block][data-cell=A1] [data-dnacalc=block-select]"),
         ],
@@ -7725,7 +7733,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
             ),
             Check::Text(
                 "[data-dnacalc=block][data-cell=A2] [data-dnacalc=block-source]",
-                "=NoSheet!A1",
+                "=NoSheet:NoSheet!A1",
             ),
             Check::Text(
                 "[data-dnacalc=block][data-cell=A1] [data-dnacalc=block-value]",
@@ -7763,7 +7771,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
                 "",
             ),
             Check::Absent("[data-dnacalc=block][data-cell=A1] [data-dnacalc=block-actions][open]"),
-            Check::Value("[data-dnacalc=block][data-cell=A2] textarea", "=NoSheet!A1"),
+            Check::Value("[data-dnacalc=block][data-cell=A2] textarea", "=NoSheet:NoSheet!A1"),
             Check::Fits,
         ],
     },
@@ -7776,7 +7784,7 @@ pub(crate) const CALC_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Focused("[data-dnacalc=block][data-cell=A2] [data-dnacalc=block-select]"),
-            Check::Value(BAR, "=NoSheet!A1"),
+            Check::Value(BAR, "=NoSheet:NoSheet!A1"),
             Check::Attr(
                 "[data-dnacalc=block][data-cell=A2]",
                 "data-provenance",
@@ -8412,16 +8420,20 @@ pub(crate) const CALC_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "numeric sort limits: array cells refuse without flattening the source",
+        name: "numeric sort limits: reversing spill rows is refused without flattening the source",
         actions: &[
             Action::Keys("grid", DELETE),
             Action::Into("name-box", "A1\u{E007}"),
             Action::Into(BAR, "=SEQUENCE(2,2)\u{E007}"),
             Action::Into("name-box", "A1:B2\u{E007}"),
+            // Ascending leaves the spill in place. Descending would split it.
             Action::Click("sort-ascending"),
+            Action::Wait(Check::TextContains("status", "Sorted Sheet1!A1:B2 smallest to largest")),
+            Action::Click("sort-descending"),
         ],
         checks: &[
-            Check::TextContains("status", "Sorting array formulas"),
+            Check::TextContains("status", "Sorting moving multirow or blocked array formulas"),
+            Check::PlanCell("A1", "formula", "true"),
             Check::Text(cell!("A1"), "1"),
             Check::Text(cell!("B2"), "4"),
             Check::PlanCell("B2", "provenance", "calculated"),

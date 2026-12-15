@@ -773,6 +773,33 @@ fn dc_amhpx__weeknum_reads_the_week_start_its_formula_left() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn). B1 holds no formula. Its #N/A is the
+/// element of a valid INDEX source, while a failed reference has no shape.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__index_of_formula_text_keeps_one_cell() {
+    let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let at = CellKey::new(session.host().sheets()[0].id(), 10, 8).unwrap();
+    for (formula, value) in [
+        ("=ROWS(INDEX(FORMULATEXT(B1),0))", "1"),
+        ("=COLUMNS(INDEX(FORMULATEXT(OFFSET(B1,0,0)),0,0))", "1"),
+        ("=N(INDEX(FORMULATEXT(B1),0,0))", "Value"),
+        ("=TYPE(INDEX(FORMULATEXT(B1),0,0))", "16"),
+        ("=ROWS(INDEX(FORMULATEXT(B1),1,1))", "NA"),
+        ("=SUM(INDEX(FORMULATEXT(B1),2,1))", "Ref"),
+        ("=ROWS(INDEX(FORMULATEXT(INDEX(B1:B2,3)),0))", "Ref"),
+        ("=ROWS(INDEX(IF(TRUE,FORMULATEXT(B1)),0))", "NA"),
+    ] {
+        let entered = session.dispatch(SkinIntent::EnterCell {
+            at,
+            text: formula.to_owned(),
+        });
+        assert!(entered.accepted(), "{formula}");
+        assert_eq!(shown(&session, at), value, "{formula}");
+    }
+}
+
 /// ROW, ISFORMULA and FORMULATEXT of whole columns build their arrays, so a spill that passes the
 /// sheet's edge is #SPILL! by the placement check and a consumer reads the whole array (Excel
 /// 16.0.20527, Touchstone sheet cases, 2026-11-16/17, cell-context family reference-info, H10).
@@ -805,6 +832,589 @@ fn dc_mlhgn__whole_columns_are_built_and_placed() {
         });
         assert!(entered.accepted(), "{formula}");
         assert_eq!(shown(&session, h10), value, "{formula}");
+    }
+}
+
+fn assert_calculated_spill_error(session: &HostSession, anchor: CellKey, formula: &str) {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
+    let result = page.cells()[0].value();
+    assert!(
+        matches!(result, ProjectedValue::Calculated { value, calculation }
+            if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
+                && !calculation.held_by_circular_rule()),
+        "{formula} at {anchor:?}: {result:?}"
+    );
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). A source that reads the anchor
+/// cannot change whether the final reference extends beyond the grid.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__an_oversized_reference_does_not_wait_for_its_source() {
+    for (row, column, source_row, source_column, reader, formula) in [
+        (3, 16_383, 1, 3, "=IFERROR(XFC3+101,-17)", "=OFFSET(A1,0,0,1,4)"),
+        (1_048_575, 6, 3, 1, "=IFERROR(F1048575+101,-17)", "=INDEX(A1:A4,0)"),
+        (2, 16_384, 2, 2, "=IFERROR(XFD2+101,-17)", "=A1:B3"),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let anchor = at(row, column);
+        let source = at(source_row, source_column);
+        for (cell, text) in [(at(1, 1), "9"), (source, reader), (anchor, formula)] {
+            assert!(session.dispatch(SkinIntent::EnterCell { at: cell, text: text.to_owned() }).accepted());
+        }
+        assert_calculated_spill_error(&session, anchor, formula);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        assert_calculated_spill_error(&session, anchor, formula);
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). D5 spills across F5, so
+/// the reference at F3 is blocked even though F5 has no authored cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    let anchor = at(3, 6);
+    let formula = "=INDEX(A1:A4,0)";
+    let enter = |session: &mut HostSession, at, text: &str| {
+        assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+    };
+    enter(&mut session, at(1, 1), "27");
+    enter(&mut session, at(3, 1), "=IFERROR(F3+3,-9)");
+    enter(&mut session, at(5, 4), "=SEQUENCE(1,3)");
+    enter(&mut session, anchor, formula);
+    assert_calculated_spill_error(&session, anchor, formula);
+    assert_eq!(shown(&session, at(5, 6)), "3");
+    // Break the cycle and shorten D5's spill. F3 must now fill F5.
+    enter(&mut session, at(3, 1), "=IFERROR(A1+3,-9)");
+    assert_calculated_spill_error(&session, anchor, formula);
+    enter(&mut session, at(5, 4), "=SEQUENCE(1,2)");
+    assert_eq!(shown(&session, anchor), "27");
+    assert_eq!(shown(&session, at(5, 6)), "30");
+}
+
+fn manual_entry_cases() -> impl Iterator<Item = &'static str> + Clone {
+    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-entry.tsv");
+    std::str::from_utf8(data)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+}
+
+fn open_manual() -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Manual),
+            ..HostOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+fn check_manual_value(session: &HostSession, line: &str, key: CellKey, expected: &str, held: bool) {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![key] }).unwrap();
+    let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
+        panic!("{line} {key:?}")
+    };
+    assert_eq!(
+        value.as_number().map(f64::to_bits),
+        Some(expected.parse::<f64>().unwrap().to_bits()),
+        "{line} {key:?}"
+    );
+    assert_eq!(calculation.held_by_circular_rule(), held, "{line} {key:?}");
+}
+
+/// K2 makes B2 read its previous spill or a blank it is about to fill.
+/// A read of the previous spill leaves the old cells in place even when
+/// the new result would be shorter or obstructed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__manual_edit_reads_the_previous_spill() {
+    let rows = manual_entry_cases().filter_map(|line| line.strip_prefix("prior\t"));
+    assert_eq!(rows.clone().count(), 123);
+    for line in rows {
+        let mut fields = line.split('\t');
+        let blocker = fields.next().unwrap();
+        let first = fields.next().unwrap() == "first";
+        let formula = fields.next().unwrap();
+        let spill = fields.next().unwrap().split(',').collect::<Vec<_>>();
+        let mut session = open_manual();
+        // The volatile NOW control multiplies the clock by zero.
+        session.set_clock(Some(46371.0));
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let mut enter = |at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted(),
+                "{line}"
+            );
+        };
+        for r in 1..=4 {
+            enter(at(r, 4), &(40 + r).to_string());
+            enter(at(r, 1), &(70 + r).to_string());
+        }
+        let readers = match blocker {
+            "blank" => [
+                "IF(ISBLANK(B4),11,12)",
+                "IF(ISNUMBER(B4),13,14)",
+                "B4+15",
+                "SUM(B4:B5)+16",
+                "B2+B4+17",
+            ],
+            _ => {
+                if blocker != "-" {
+                    enter(at(5, 2), blocker);
+                }
+                ["ROWS(B2#)", "B2", "B3", "B4", "SUM(B2#)"]
+            }
+        };
+        let anchor = at(2, 2);
+        enter(anchor, formula);
+        if first {
+            enter(at(2, 11), "=1");
+        }
+        for (r, term) in (1..).zip(readers) {
+            enter(at(r, 5), &format!("=IFERROR({term},-100)+K2*100"));
+        }
+        if !first {
+            enter(at(2, 11), "=1");
+        }
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        let area = session.host().spill_area(anchor).expect(line);
+        assert_eq!(
+            (area.row_count(), area.column_count()),
+            (spill.len() as u32, 1),
+            "{line}"
+        );
+        for (r, n) in (2..).zip(spill) {
+            check_manual_value(&session, line, at(r, 2), n, true);
+        }
+        for r in 1..=5 {
+            check_manual_value(
+                &session,
+                line,
+                at(r, 5),
+                fields.next().unwrap(),
+                r != 4 || area.contains(at(4, 2)),
+            );
+        }
+        assert!(fields.next().is_none());
+    }
+}
+
+/// Excel 20625, Touchstone. A Manual entry reads its own value once as
+/// numeric zero. K2 changes before or after entry, but before CalculateFull.
+/// The scalar extent can be read independently of the circular value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__manual_entry_holds_the_first_self_read() {
+    let cases = manual_entry_cases().filter(|line| !line.starts_with("prior\t"));
+    let (deferred, entries): (Vec<_>, Vec<_>) =
+        cases.partition(|line| line.starts_with("deferred\t"));
+    assert_eq!(entries.len(), 79);
+    assert_eq!(deferred.len(), 4);
+    // A batch Edit, unlike EnterCell, leaves the first evaluation to
+    // the workbook command. A self-read still sees zero on that pass.
+    for line in deferred {
+        let (_, fields) = line.split_once('\t').unwrap();
+        let (formula, expected) = fields.split_once('\t').unwrap();
+        let mut session = open_manual();
+        let at = CellKey::new(session.host().sheets()[0].id(), 2, 32).unwrap();
+        let edits = session.prepare_cell_entry(at, formula).unwrap();
+        assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+        assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+        let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+        let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
+            panic!("{line}");
+        };
+        assert_eq!(
+            value.as_number().map(f64::to_bits),
+            Some(expected.parse::<f64>().unwrap().to_bits()),
+            "{line}"
+        );
+        assert!(calculation.held_by_circular_rule(), "{line}");
+    }
+    for line in entries {
+        let mut fields = line.split('\t');
+        let previous = fields.next().unwrap();
+        let first = fields.next().unwrap() == "first";
+        let (held, array) = match fields.next().unwrap() {
+            "shape" => (false, false),
+            "scalar" => (true, false),
+            "array" => (true, true),
+            _ => panic!("{line}"),
+        };
+        let formula = fields.next().unwrap();
+        let values = fields.next().unwrap();
+        let height = values.split(',').count() as u32;
+        let width = values.split(' ').count() as u32;
+        let child = height > 1;
+        let readers = fields.collect::<Vec<_>>();
+        let mut session = open_manual();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let mut enter = |at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted(),
+                "{line}"
+            );
+        };
+        let anchor = at(2, 2);
+        enter(at(1, 2), "23");
+        if previous != "-" {
+            enter(anchor, previous);
+        }
+        if first {
+            enter(at(2, 11), "=1");
+        }
+        enter(anchor, formula);
+        // A one-cell dynamic array can hold its shape without filling B3.
+        let probes: &[_] = match readers.len() {
+            7 => &[
+                (at(1, 5), "=B2+100", held),
+                (at(2, 5), "=IFERROR(ROWS(B2#),-115)", array),
+                (at(3, 5), "=B3+200", child),
+                (at(4, 5), "=IFERROR(INDEX(B2:B4,1)+300,-117)", held),
+                (at(1, 6), "=B2+K2*400", held),
+                (at(2, 6), "=E1+K2*500", held),
+                (at(3, 6), "=B3+K2*600", child),
+            ],
+            5 => &[
+                (at(1, 5), "=IFERROR(ROWS(B2#),-9)+K2*20", array),
+                (at(2, 5), "=IFERROR(COLUMNS(B2#),-7)+K2*30", array),
+                (at(3, 5), "=B2+K2*40", held),
+                (at(4, 5), "=IFERROR(SUM(B2#),-5)+K2*50", held),
+                (at(5, 5), "=B3+K2*60", child),
+            ],
+            _ => panic!("{line}"),
+        };
+        let (before, after) = probes.split_at(if readers.len() == 7 { 4 } else { 5 });
+        for &(key, text, _) in before {
+            enter(key, text);
+        }
+        if !first {
+            enter(at(2, 11), "=1");
+        }
+        for &(key, text, _) in after {
+            enter(key, text);
+        }
+        if held {
+            let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
+            let ProjectedValue::Stale(pending) = page.cells()[0].value() else {
+                panic!("entry must still require calculation: {line}");
+            };
+            let first_value = values.split([',', ' ']).next().unwrap().parse::<f64>().unwrap();
+            assert_eq!(
+                pending.displayed_value().and_then(|v| v.as_number()).map(f64::to_bits),
+                Some(first_value.to_bits()),
+                "{line}"
+            );
+            assert!(pending.last_calculation().unwrap().held_by_circular_rule());
+        }
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        let area = session.host().spill_area(anchor);
+        assert_eq!(
+            area.map(|a| (a.row_count(), a.column_count()))
+                .unwrap_or((1, 1)),
+            (height, width),
+            "{line}"
+        );
+        for (row, cells) in (2..).zip(values.split(',')) {
+            for (col, n) in (2..).zip(cells.split(' ')) {
+                check_manual_value(&session, line, at(row, col), n, held);
+            }
+        }
+        for (&(key, _, held), n) in probes.iter().zip(readers) {
+            check_manual_value(&session, line, key, n, held);
+        }
+    }
+}
+
+/// Excel 16.0.20625.20206, Touchstone 2026-12-15 (dc-mlhgn). K2 moves
+/// the source onto B2 and exchanges its dimensions. B2 reads the anchor
+/// or a child. Both edits leave the previous six cells on display.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_circular_edit_holds_the_published_reference_spill() {
+    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-spill.tsv");
+    let cases = std::str::from_utf8(data)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'));
+    assert_eq!(cases.clone().count(), 8);
+    for line in cases {
+        let mut fields = line.split('\t');
+        let formula = fields.next().unwrap();
+        let reader = fields.next().unwrap();
+        let rows: u32 = fields.next().unwrap().parse().unwrap();
+        let cols: u32 = fields.next().unwrap().parse().unwrap();
+        let expected: Vec<f64> = fields.map(|v| v.parse().unwrap()).collect();
+        assert_eq!(expected.len(), 15);
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted()
+            );
+        };
+        let anchor = at(4, 6);
+        for c in 1..=6 {
+            for r in 1..=3 {
+                if (r, c) != (2, 2) {
+                    enter(&mut session, at(r, c), &(10 * c + r).to_string());
+                }
+            }
+        }
+        enter(&mut session, anchor, formula);
+        enter(&mut session, at(2, 2), reader);
+        // The extra term distinguishes a held reader from one recalculated
+        // against the old dimensions or old values after the edit.
+        for (row, expr) in (1..).zip(["ROWS(F4#)", "COLUMNS(F4#)", "F4", "G5", "SUM(F4#)"]) {
+            enter(&mut session, at(row, 13), &format!("={expr}+K2*100"));
+        }
+        for (edit, held) in [(None, false), (Some("=1"), true), (Some(""), false)] {
+            if let Some(text) = edit {
+                enter(&mut session, at(2, 11), text);
+            }
+            let area = session
+                .host()
+                .spill_area(anchor)
+                .expect("F4 still owns its spill");
+            assert_eq!((area.row_count(), area.column_count()), (rows, cols));
+            let mut cells = vec![at(2, 2)];
+            cells.extend((0..9).map(|i| at(4 + i / 3, 6 + i % 3)));
+            cells.extend((1..=5).map(|r| at(r, 13)));
+            let page = project(session.host(), &ProjectionRequest { cells }).unwrap();
+            for (cell, n) in page.cells().iter().zip(&expected) {
+                if *n == 0.0 {
+                    assert!(matches!(cell.value(), ProjectedValue::Empty), "{cell:?}");
+                    continue;
+                }
+                let ProjectedValue::Calculated { value, calculation } = cell.value() else {
+                    panic!("{formula}, {reader}, {edit:?}: {cell:?}");
+                };
+                assert_eq!(
+                    calculation.held_by_circular_rule(),
+                    held,
+                    "{formula}, {reader}, {edit:?}"
+                );
+                assert_eq!(value.as_number().map(f64::to_bits), Some(n.to_bits()));
+            }
+        }
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). I1 still owns I3 even
+/// when one of the source values needs the competing anchor F3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_pending_reference_keeps_its_spill_shape() {
+    for (owner, reader) in [
+        ("=C1:C4", 1),
+        ("=INDEX(C1:C4,0)", 1),
+        ("=OFFSET(C1,0,0,4)", 1),
+        ("=IF(K1,C1:C4,C1:C2)", 2),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let anchor = at(3, 6);
+        let formula = "=INDEX(A1:D1,1,0)";
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+        };
+        enter(&mut session, at(1, 1), "37");
+        enter(&mut session, at(1, 11), "1");
+        enter(&mut session, at(1, 3), "19");
+        enter(&mut session, at(2, 3), "17");
+        enter(&mut session, at(3, 3), "31");
+        enter(&mut session, at(reader, 3), "=IFERROR(F3+43,-67)");
+        enter(&mut session, at(1, 9), owner);
+        assert_eq!(shown(&session, at(3, 9)), "31");
+        enter(&mut session, anchor, formula);
+        assert_calculated_spill_error(&session, anchor, formula);
+        assert_eq!(shown(&session, at(3, 9)), "31");
+        // C2 reads F3 but is outside its source. K1 can shorten
+        // the first spill without changing either spill formula.
+        if reader == 2 {
+            assert_eq!(shown(&session, at(2, 3)), "-67");
+            enter(&mut session, at(1, 11), "0");
+            assert_eq!(shown(&session, at(2, 3)), "80");
+        } else {
+            enter(&mut session, at(1, 3), "19");
+            enter(&mut session, at(1, 9), "=C1:C2");
+        }
+        assert_eq!(shown(&session, anchor), "37");
+        assert_eq!(shown(&session, at(3, 9)), "0");
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). A3 needs F3's result, but
+/// F3 can establish that its range will not fit without reading A3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__blocked_reference_does_not_wait_for_its_source() {
+    for formula in ["=INDEX(A1:A4,0)", "=OFFSET(A1,0,0,4)", "=A1:A4"] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+        };
+        let anchor = at(3, 6);
+        for (cell, text) in [(at(1, 1), "9"), (at(6, 6), "blocked"), (at(3, 1), "=IFERROR(F3,-17)"), (anchor, formula)] {
+            enter(&mut session, cell, text);
+        }
+        let check = |session: &HostSession| {
+            assert_calculated_spill_error(session, anchor, formula);
+            assert_eq!(session.host().blocked_spill_area(anchor).map(|a| a.last()), Some(at(6, 6)));
+        };
+        check(&session);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        check(&session);
+        // Remove the cycle, then the blocker. The reservation must be
+        // invalidated and the original source read on the next spill.
+        enter(&mut session, at(3, 1), "12");
+        check(&session);
+        enter(&mut session, at(6, 6), "");
+        assert_eq!(shown(&session, anchor), "9");
+        assert_eq!(shown(&session, at(5, 6)), "12");
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). A formula occupying a spill
+/// cell blocks B2 even when that formula itself needs B2's value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_formula_reading_the_anchor_blocks_its_spill() {
+    for formula in ["=INDEX(B1:B4,0)", "=OFFSET(B1,0,0,4)", "=B1:B4"] {
+        for blocker in [3, 5] {
+            let mut session = HostSession::open(
+                Arc::new(MemorySource::new(calc_host::blank_package())),
+                &OpenPolicy::default(),
+                HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+            )
+            .unwrap();
+            let sheet = session.host().sheets()[0].id();
+            let at = |row| CellKey::new(sheet, row, 2).unwrap();
+            for (row, text) in [(1, "12"), (blocker, "=IFERROR(B2,-11)"), (2, formula)] {
+                let entered = session.dispatch(SkinIntent::EnterCell { at: at(row), text: text.to_owned() });
+                assert!(entered.accepted(), "{formula}");
+            }
+            let check = |session: &HostSession| {
+                let page = project(session.host(), &ProjectionRequest { cells: vec![at(2)] }).unwrap();
+                let result = page.cells()[0].value();
+                assert!(
+                    matches!(result, ProjectedValue::Calculated { value, calculation }
+                        if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
+                            && !calculation.held_by_circular_rule()),
+                    "{formula} with B{blocker}: {result:?}"
+                );
+            };
+            check(&session);
+            assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+            check(&session);
+        }
+    }
+}
+
+/// Excel 20625 (dc-mlhgn, Touchstone). In a range that includes
+/// the new spill's anchor the anchor is numeric zero. Children are
+/// empty, and a source preceding the anchor keeps its value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__a_dynamic_range_can_include_its_anchor() {
+    for (formula, expected) in [
+        ("=OFFSET(B1:B3,0,0)", &["10", "0", "0"][..]),
+        ("=INDEX(B1:B3,0,0)", &["10", "0", "0"]),
+        ("=XLOOKUP(1,{1},B1:B3)", &["10", "0", "0"]),
+        ("=B1:B3+1", &["11", "1", "1"]),
+        ("=ISBLANK(B1:B3)", &["false", "false", "true"]),
+        ("=B1:B3&\"!\"", &["\"10!\"", "\"0!\"", "\"!\""]),
+        ("=B2+SEQUENCE(2)", &["1", "2"]),
+        ("=SUM(B1:B4)+SEQUENCE(2)", &["11", "12"]),
+    ] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Automatic),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |row| CellKey::new(sheet, row, 2).unwrap();
+        for (row, text) in [(1, "10"), (2, formula)] {
+            let entered = session.dispatch(SkinIntent::EnterCell {
+                at: at(row),
+                text: text.to_owned(),
+            });
+            assert!(entered.accepted(), "{formula}");
+        }
+        let check = |session: &HostSession| {
+            assert_eq!(
+                session.host().spill_area(at(2)).map(|a| a.last()),
+                Some(at(1 + expected.len() as u32)),
+                "{formula}"
+            );
+            for (index, value) in expected.iter().enumerate() {
+                assert_eq!(shown(session, at(2 + index as u32)), *value, "{formula}");
+            }
+        };
+        check(&session);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        check(&session);
     }
 }
 

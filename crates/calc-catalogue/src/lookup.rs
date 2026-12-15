@@ -258,5 +258,5 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             .legacy(super::LegacyPlace::ArrayAlwaysLiftReferences)],
     )
     .with_three_d(super::ThreeD::new(None, Some(&[]), None))
-    .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
+    .with_traits(super::EntryTraits::NONE.lift_dynamic_references().lift_computed_array()),
 ];

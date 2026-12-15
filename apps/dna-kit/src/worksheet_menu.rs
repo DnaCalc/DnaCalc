@@ -29,7 +29,6 @@ pub fn panel_with_handler(
     title: &'static str,
     x: i32,
     y: i32,
-    height: &'static str,
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
     run: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
@@ -42,11 +41,15 @@ pub fn panel_with_handler(
             }
         })
         .collect_view();
+    // Percentages in translate resolve against the rendered menu itself.
+    // Keep the last command reachable even near the lower-right corner.
+    let (x, y) = (x.max(0), y.max(0));
     view! {
         <div class="dna-worksheet-menu" role="menu" aria-label=title
             data-dnacalc=component data-dna-key-component=component
-            style:left=format!("clamp(0px, {x}px, max(0px, calc(100vw - 13rem)))")
-            style:top=format!("clamp(0px, {y}px, max(0px, calc(100vh - {height})))")>
+            style:left=format!("{x}px")
+            style:top=format!("{y}px")
+            style:translate=format!("min(0px, 100vw - {x}px - 100%) min(0px, 100vh - {y}px - 100%)")>
             {buttons}
         </div>
     }

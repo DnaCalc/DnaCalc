@@ -569,6 +569,153 @@ mod arrays {
         assert_eq!(book.dynamic("={1,2}%"), numbers(&[&[0.01, 0.02]]));
     }
 
+    /// Excel's Formula2 readback of catalogue dcb1l_language!D123 puts
+    /// the intersection on OFFSET's row selector, below T (dc-mlhgn).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn legacy_t_intersects_offset_selectors_before_reading_text() {
+        let mut book = data();
+        book.set("B1", t("x"));
+        book.set("B2", t("y"));
+        for (selector, expected) in [("{0;1}", t("x")), ("{1;0}", t("y")), ("{-1;0}", e(W::Ref))] {
+            let formula = format!("=T(OFFSET(B1,{selector},0))");
+            assert_eq!(book.legacy_at(&formula, "D123"), expected, "{formula}");
+        }
+        assert_eq!(
+            book.dynamic("=T(OFFSET(B1,{0;1},0))"),
+            rows(&[&[t("x")], &[t("y")]])
+        );
+    }
+
+    /// Excel 20625 (dc-mlhgn). A reference expression can evaluate to
+    /// a scalar value or error after the formula has been admitted.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn computed_values_at_formula_information_arguments() {
+        let mut book = data();
+        for name in ["ISFORMULA", "FORMULATEXT"] {
+            for (expr, error) in [
+                ("XLOOKUP(30,B1:B3,{1;2;3})", W::Value),
+                ("XLOOKUP(99,B1:B3,A1:A3)", W::NA),
+                ("INDEX({1;2;3},1)", W::Value),
+                ("CHOOSE(1,1/0,B2)", W::Div0),
+            ] {
+                let formula = format!("={name}({expr})");
+                assert_eq!(book.dynamic(&formula), e(error), "{formula}");
+            }
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). Each lookup key in an array takes the
+    /// first value of its selected row or column, including errors.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn xlookup_array_keys_take_the_first_value_of_each_match() {
+        let mut book = data();
+        assert_eq!(
+            book.dynamic("=XLOOKUP(30,B1:B3,A1:B3)"),
+            numbers(&[&[3.0, 30.0]])
+        );
+        assert_eq!(
+            book.dynamic("=XLOOKUP({10;30},B1:B3,A1:B3)"),
+            numbers(&[&[1.0], &[3.0]])
+        );
+        assert_eq!(
+            book.dynamic("=XLOOKUP({1,10},A1:B1,A1:B3)"),
+            numbers(&[&[1.0, 10.0]])
+        );
+        // Both keys produce the same area, but only the missing key
+        // gives its fallback reference to ROW.
+        assert_eq!(
+            book.dynamic("=ROW(XLOOKUP({30;99},B1:B3,A1:B3,A3:B3))"),
+            rows(&[&[e(W::Value)], &[n(3.0)]])
+        );
+        book.set("A2", e(W::NA));
+        for name in ["ISFORMULA", "FORMULATEXT", "ROW", "COLUMN", "AREAS"] {
+            let formula = format!("={name}(XLOOKUP({{20;30;99}},B1:B3,A1:B3))");
+            assert_eq!(
+                book.dynamic(&formula),
+                rows(&[&[e(W::NA)], &[e(W::Value)], &[e(W::NA)]]),
+                "{formula}"
+            );
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). Selecting the whole of a scalar with
+    /// INDEX gives an aggregate one cell, while TYPE sees the value.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn index_whole_scalar_and_element_selections() {
+        let mut book = data();
+        for (formula, expected) in [
+            (r#"=SUM(INDEX("123",0))"#, n(0.0)),
+            (r#"=SUM(INDEX("123",1,1))"#, n(123.0)),
+            ("=COUNT(INDEX(TRUE,1,0))", n(0.0)),
+            ("=AVERAGE(INDEX(FALSE,0,0))", e(W::Div0)),
+            ("=N(INDEX(123,0))", e(W::Value)),
+            ("=N(INDEX(INDEX(123,0),0))", e(W::Value)),
+            ("=N(INDEX(123,1,1))", n(123.0)),
+            (r#"=TYPE(INDEX("xyz",0,0))"#, n(2.0)),
+            (r#"=TYPE(INDEX({"123"},0))"#, n(64.0)),
+            ("=ROWS(INDEX(NA(),0,0))", e(W::NA)),
+            ("=N(INDEX(1/0,2,1))", e(W::Div0)),
+        ] {
+            assert_eq!(book.dynamic(formula), expected, "{formula}");
+        }
+    }
+
+    /// Excel 20625 (dc-mlhgn). A scalar INDEX still returns a reference.
+    /// An array selector returns values, even with one selector or a zero
+    /// selecting an entire row. A reference consumer keeps element errors.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn index_array_selectors_give_cell_values_to_reference_consumers() {
+        let mut book = data();
+        book.set("A2", e(W::NA));
+        for name in ["ISFORMULA", "FORMULATEXT", "ROW", "COLUMN", "AREAS"] {
+            let formula = format!("={name}(INDEX(A1:B3,{{2;3;4}},1))");
+            assert_eq!(
+                book.dynamic(&formula),
+                rows(&[&[e(W::NA)], &[e(W::Value)], &[e(W::Ref)]]),
+                "{formula}"
+            );
+        }
+        assert_eq!(book.dynamic("=INDEX(A1:B3,{1;3},0)"), numbers(&[&[1.0], &[3.0]]));
+        assert_eq!(book.dynamic("=INDEX(A1:B3,0,{1,2})"), numbers(&[&[1.0, 10.0]]));
+        assert_eq!(book.dynamic("=ROW(INDEX(A1:B3,3,1))"), n(3.0));
+        // Formula evaluation retains a one-element array until placement.
+        assert_eq!(book.dynamic("=ROW(INDEX(A1:B3,{3},1))"), rows(&[&[e(W::Value)]]));
+        assert_eq!(book.dynamic("=ROW(OFFSET(A1,{0;1},0))"), numbers(&[&[1.0], &[2.0]]));
+    }
+
+    /// Touchstone 16.0.20625, dc-mlhgn. A single range stays whole.
+    /// Computed arrays and arrays of references each supply one argument
+    /// per position, including the errors returned by OFFSET.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn getpivotdata_lifts_the_data_field_and_pivot_table() {
+        let mut book = data();
+        assert_eq!(
+            book.dynamic(r#"=GETPIVOTDATA({"Sales",#NUM!},{#DIV/0!;1})"#),
+            rows(&[&[e(W::Div0), e(W::Num)], &[e(W::Ref), e(W::Num)]])
+        );
+        assert_eq!(book.dynamic("=GETPIVOTDATA(1/0,A1:A2)"), e(W::Div0));
+        assert_eq!(
+            book.dynamic("=GETPIVOTDATA(OFFSET(A1,{-1;0},0),1/0)"),
+            rows(&[&[e(W::Ref)], &[e(W::Div0)]])
+        );
+        assert_eq!(
+            book.dynamic("=GETPIVOTDATA(1/0,OFFSET(A1,{0;1},0))"),
+            rows(&[&[e(W::Div0)], &[e(W::Div0)]])
+        );
+        // A field name takes a value. Reference elements there give
+        // #VALUE!, while an out-of-sheet OFFSET keeps its own #REF!.
+        assert_eq!(
+            book.dynamic(r#"=GETPIVOTDATA("Sum",A2,OFFSET(A1,{-1;0},0),1)"#),
+            rows(&[&[e(W::Ref)], &[e(W::Value)]])
+        );
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn functions_of_single_values_lift() {

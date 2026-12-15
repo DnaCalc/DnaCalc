@@ -561,6 +561,10 @@ fn impower_parts_are_stored_x87_products() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn circular_complex_reciprocals_divide_by_the_exponential_past_354() {
     for (input, secant, cosecant) in [
+        // Touchstone 16.0.20625.20206, dc-f566q. The sine and cosine quotients respectively
+        // round to a binary64 midpoint in extended precision.
+        ("30+409i", "7.29148777710242E-179-4.67043941286392E-178i", "-4.67043941286392E-178-7.29148777710242E-179i"),
+        ("3701-409i", "4.62913472122866E-178-9.56960804831771E-179i", "9.56960804831771E-179+4.62913472122866E-178i"),
         ("100000+700i", "-1.97067486237027E-304+7.04943169664628E-306i", "7.04943169664628E-306+1.97067486237027E-304i"),
         (
             "0.151747768852237+361.773512649352i",
@@ -576,6 +580,16 @@ fn circular_complex_reciprocals_divide_by_the_exponential_past_354() {
         text(call("IMSEC", vec![t(input)]), secant);
         text(call("IMCSC", vec![t(input)]), cosecant);
     }
+}
+
+/// Touchstone 16.0.20625.20206, dc-f566q. The stored square in the denominator
+/// changes the last digit even when cosh(2y) rounds to one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn circular_complex_reciprocals_round_the_circular_square() {
+    text(call("IMCSC", vec![t("1.1549072265625+1E-5i")]), "1.09318591973493-4.82806468325123E-06i");
+    text(call("IMCSC", vec![t("5.7325439453125+1E-5i")]), "-1.91119115809759-0.0000311274997205938i");
+    text(call("IMSEC", vec![t("3.7554931640625+1E-9i")]), "-1.22338029544589-8.62165792948853E-10i");
 }
 
 /// Excel 16.0.20625 (dc-j9k.398) retains the real axis and applies two off-axis limits.
@@ -3312,6 +3326,20 @@ fn complex_coefficients_read_as_value_reads_them() {
         assert_eq!(got.map(f64::to_bits), Some(f64::to_bits(expected)), "{text:?}: {got:?}");
     }
     exact(real("12:30"), f64::from_bits(0x3fe0_aaaa_aaaa_aaab));
+    // Excel 20625 (dc-3k5n). Only the first coefficient is scanned
+    // for the exponent and the sign separating the two coefficients.
+    exact(real("- 1 Jan"), -46023.0);
+    exact(real("+ 12%"), 0.12);
+    exact(real("2020-01-16i"), 2020.0);
+    let imaginary = |text: &str| call_in(&env, None, None, "IMAGINARY", vec![t(text)]);
+    exact(imaginary("2020-01-16i"), -46038.0);
+    exact(imaginary("1+2020-01-16i"), 43846.0);
+    exact(imaginary("1+Feb 1i"), 46054.0);
+    exact(imaginary("1+ 1 Jani"), 46023.0);
+    exact(imaginary("1--12%i"), 0.12);
+    for input in ["Feb 1", "9:01:December", "- 1/2", "1+-1/2i", "1+ 12:34i"] {
+        error(real(input), calc_func::value::WorksheetErrorCode::Num);
+    }
     let text_of = |name: &str, arg: &str| match call_in(&env, None, None, name, vec![t(arg)]).unwrap().core() {
         calc_func::value::CoreValue::Text(x) => String::from_utf16(x.utf16_code_units()).unwrap(),
         other => format!("{other:?}"),

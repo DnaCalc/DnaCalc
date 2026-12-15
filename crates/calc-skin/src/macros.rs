@@ -1,7 +1,16 @@
 use crate::{Refusal, Stamp, ViewId};
 use serde::{Deserialize, Serialize};
 
-pub use calc_macro_security::MacroSecurity;
+pub use calc_macro_security::{MacroPolicy, MacroSecurity};
+
+/// Status of the project in this file. Only the native carrier supplies its origin.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileMacros {
+    pub policy: MacroPolicy,
+    pub enabled: bool,
+    pub blocked: Option<String>,
+    pub error: Option<String>,
+}
 
 /// The operator's preflight for one named procedure in the current workbook.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

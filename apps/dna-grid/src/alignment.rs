@@ -1,6 +1,9 @@
 //! Text placement in the worksheet. Keep the unabridged text in the workbook projection.
-use calc_skin::{HorizontalAlignment as H, RawValue, VerticalAlignment as V};
+use super::merged;
+use calc_skin::grid::Key;
+use calc_skin::{HorizontalAlignment as H, RawValue, VerticalAlignment as V, WorkbookCell};
 use leptos::prelude::*;
+use std::collections::BTreeMap;
 
 pub(super) fn horizontal(format: H, value: Option<&RawValue>) -> H {
     match (format, value) {
@@ -33,6 +36,60 @@ pub(super) fn vertical_class(format: V) -> &'static str {
     }
 }
 
+/// Extra width for Center Across Selection. Stay within one visible pane or
+/// printed region. A merge, a formula returning empty text or a different
+/// alignment ends the run even when the next cell looks blank.
+pub(super) fn across_width(
+    key: Key,
+    columns: &[(u32, usize)],
+    cells: &BTreeMap<Key, &WorkbookCell>,
+    slots: &BTreeMap<(u32, u32), merged::Slot>,
+    width: impl Fn(u32) -> f64,
+) -> f64 {
+    let Ok(start) = columns.binary_search_by_key(&key.3, |&(col, _)| col) else {
+        return 0.;
+    };
+    let segment = columns[start].1;
+    columns[start + 1..]
+        .iter()
+        .copied()
+        .take_while(|&(col, part)| {
+            part == segment
+                && !slots.contains_key(&(key.2, col))
+                && cells
+                    .get(&Key(key.0, key.1, key.2, col))
+                    .is_some_and(|next| {
+                        next.alignment.horizontal == H::CenterAcrossSelection
+                            && next.input.is_empty()
+                            && matches!(next.shown.value, RawValue::Blank)
+                    })
+        })
+        .map(|(col, _)| width(col))
+        .sum()
+}
+
+/// Leave the individual cells available for selection. Fit the number
+/// inside the extended span so the browser measures the entire run.
+pub(super) fn across_text(
+    text: String,
+    number: Option<bool>,
+    extra: f64,
+    stale: bool,
+    strike: Option<&'static str>,
+) -> AnyView {
+    let ink = if number.is_some() {
+        fitted(text, number, false, false, false, None)
+    } else {
+        text.into_any()
+    };
+    view! {
+        <span class="dna-across-text" class:dna-stale-text=stale
+            style:width=format!("calc(100% + {extra}px)")
+            style:text-decoration-line=strike>{ink}</span>
+    }
+    .into_any()
+}
+
 fn copies(width: f64, unit: f64) -> usize {
     if unit <= 0. {
         return 1;
@@ -54,6 +111,7 @@ pub(super) fn fitted(
     text: String,
     number: Option<bool>,
     fill: bool,
+    shrink: bool,
     stale: bool,
     strike: Option<&'static str>,
 ) -> AnyView {
@@ -66,6 +124,22 @@ pub(super) fn fitted(
         let width = container.get_bounding_client_rect().width();
         let unit = span.get_bounding_client_rect().width();
         if width <= 0. || unit <= 0. {
+            return;
+        }
+        // Match the render plan's display-only shrink. Font hinting can
+        // change the advance at the new size, so measure the result again.
+        // An unshowable date still needs a mask at the normal size.
+        if shrink && unit > width && !(number.is_some() && text == "#####") {
+            let mut percent = 100. * width / unit;
+            for _ in 0..4 {
+                let _ = web_sys::HtmlElement::style(&span)
+                    .set_property("font-size", &format!("{percent}%"));
+                let measured = span.get_bounding_client_rect().width();
+                if measured <= width {
+                    break;
+                }
+                percent *= width / measured * 0.995;
+            }
             return;
         }
         if let Some(general) = number.filter(|_| unit > width || text == "#####") {
@@ -103,6 +177,55 @@ pub(super) fn fitted(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn across_uses_visible_blanks_in_the_same_region_and_stops_before_a_merge() {
+        let key = |column| Key(1, 0, 1, column);
+        let blank = WorkbookCell {
+            at: key(2),
+            input: String::new(),
+            showable_formula: false,
+            shown: calc_skin::Shown {
+                value: RawValue::Blank,
+                provenance: calc_skin::Provenance::Empty,
+            },
+            text: String::new(),
+            spill: None,
+            style: 0,
+            borders: Default::default(),
+            alignment: calc_skin::CellAlignment {
+                horizontal: H::CenterAcrossSelection,
+                ..Default::default()
+            },
+            general_number: false,
+            wrap_text: false,
+            font_effects: Default::default(),
+            conditional_fill: None,
+            pivot_reference: None,
+            hyperlink: None,
+        };
+        let fourth = WorkbookCell {
+            at: key(4),
+            ..blank.clone()
+        };
+        let fifth = WorkbookCell {
+            at: key(5),
+            ..blank.clone()
+        };
+        let cells = BTreeMap::from([(key(2), &blank), (key(4), &fourth), (key(5), &fifth)]);
+        let columns = [(1, 0), (2, 0), (4, 0), (5, 1)];
+        let width = |col| f64::from(col * 10);
+        let slots = BTreeMap::new();
+        assert_eq!(across_width(key(1), &columns, &cells, &slots, width), 60.);
+        assert_eq!(
+            across_width(key(1), &columns[..2], &cells, &slots, width),
+            20.
+        );
+        let merge = calc_skin::grid::Area(key(4), key(5));
+        let slots = merged::slots(&[merge], &[(1, 0)], &columns);
+        assert_eq!(across_width(key(1), &columns, &cells, &slots, width), 20.);
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

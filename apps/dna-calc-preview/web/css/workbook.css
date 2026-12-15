@@ -486,6 +486,14 @@
     block-size: 5px;
     cursor: row-resize;
 }
+.dna-axis-divider.dna-axis-reveal[data-axis="column"] {
+    inset-inline: 0 auto;
+    border-inline-start: 1px solid currentColor;
+}
+.dna-axis-divider.dna-axis-reveal[data-axis="row"] {
+    inset-block: 0 auto;
+    border-block-start: 1px solid currentColor;
+}
 .dna-axis-resize-tooltip {
     position: fixed;
     z-index: 5;
@@ -588,7 +596,13 @@
     position: fixed;
     z-index: 40;
     display: grid;
-    min-inline-size: 11rem;
+    grid-auto-rows: min-content;
+    box-sizing: border-box;
+    inline-size: max-content;
+    min-inline-size: min(11rem, 100vw);
+    max-inline-size: 100vw;
+    max-block-size: 100vh;
+    overflow: auto;
     padding: 0.25rem;
     border: 1px solid var(--dna-ink-3);
     background: var(--dna-paper);
@@ -936,8 +950,33 @@
     flex-direction: column;
     background: var(--dna-bg);
 }
-.dna-print-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .75rem; }
+.dna-print-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem;
+    padding: .75rem;
+    max-height: 50vh;
+    overflow-y: auto;
+}
+.dna-print-options summary { cursor: pointer; }
+.dna-print-options form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding-top: .5rem; }
+.dna-print-headers[open] { flex-basis: 100%; }
+.dna-print-headers form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+.dna-print-headers span { grid-column: 1 / -1; }
+.dna-print-headers textarea { display: block; width: 100%; box-sizing: border-box; }
+.dna-print-margin-editor input { width: 5rem; }
 .dna-sheet.dna-print-pages { overflow: auto; color: black; background: var(--dna-paper-2); }
+.dna-print-guides { display: none; }
+/* Zoom and guides are screen aids. Printed dimensions belong to Page Setup. */
+@media screen {
+    .dna-print-paper { zoom: var(--preview-zoom, 100%); }
+    .dna-show-margins .dna-print-guides { display: block; position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+    .dna-print-guides > div { position: absolute; inset: 0; }
+    .dna-guide-sides { border-inline: 1px dashed var(--dna-accent-ink); }
+    .dna-guide-body { border-block: 1px dashed var(--dna-accent-ink); }
+    .dna-guide-headings { border-block: 1px dotted var(--dna-ink); }
+}
 .dna-print-paper {
     position: relative;
     margin: 1rem auto;
@@ -945,7 +984,18 @@
     background: white;
     box-shadow: 0 2px 6px #0003;
 }
+.dna-print-monochrome { --dna-ink: black; --dna-line: #ddd; }
 .dna-print-body { position: absolute; transform-origin: top left; }
+.dna-print-note {
+    display: grid;
+    grid-template-columns: minmax(33px, max-content) auto;
+    column-gap: 3px;
+    white-space: pre;
+    font: 11pt/20px "Aptos Narrow", Calibri, sans-serif;
+    color: black;
+}
+.dna-print-note + .dna-print-note { margin-top: 20px; }
+.dna-print-note > span:nth-child(odd) { text-align: right; font-weight: bold; }
 .dna-print-region { position: absolute; }
 .dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }
 .dna-print-heading > span:nth-child(2) { text-align: center; }
@@ -972,5 +1022,5 @@
     }
     .dna-print-actions { display: none; }
     .dna-print-paper { margin: 0; box-shadow: none; break-inside: avoid; }
-    .dna-print-paper + .dna-print-paper { break-before: page; }
+    .dna-print-paper:not([hidden]) + .dna-print-paper:not([hidden]) { break-before: page; }
 }

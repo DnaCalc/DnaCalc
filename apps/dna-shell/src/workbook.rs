@@ -180,6 +180,16 @@ fn selected_tab(session: Session) -> Option<Sheet> {
     selection.active.map(|at| Sheet(at.0, at.1))
 }
 
+// A1 can be the anchor of a merge on a sheet whose geometry is not in the view.
+fn select_sheet_start(session: Session, sheet: Sheet) {
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    if session.view().0 == "classic" {
+        session.navigate_cell(at);
+    } else {
+        session.select_cell(at);
+    }
+}
+
 fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
     let sheet = entry.sheet;
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
@@ -205,7 +215,7 @@ fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
         matches!(selection.target, SourceRef::Sheet(_)) && selection.active.is_none()
     });
     if entry.worksheet && !active_chart {
-        session.select_cell(Key(sheet.0, sheet.1, 1, 1));
+        select_sheet_start(session, sheet);
     } else if selected_tab(session) != Some(sheet) {
         session.select(Selection {
             seq: 0,
@@ -1124,6 +1134,7 @@ pub fn workbook(
                 chrome.views.with_value(|views| views.iter().any(|view| view.spec().id == id && !view.cell_editor()))
             }>
                 <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
+                    disabled=move || session.active().is_none()
                     prop:value=move || name_box_typed.get().unwrap_or_else(|| session.active().map(a1).unwrap_or_default())
                     on:input=move |event| name_box_typed.set(Some(event_target_value(&event)))
                     on:blur=move |_| name_box_typed.set(None)

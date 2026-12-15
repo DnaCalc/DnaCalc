@@ -116,6 +116,19 @@ fn growth_from_base_with_pos_overflow(
     }
 }
 
+/// Excel 16.0.20625.20206, dc-4zpv9. The linear branch tests the high word
+/// of the rate. A subnormal that passes as nonzero (including every negative
+/// one) then encounters a zero divisor in the general formula.
+fn zero_annuity_rate(rate: f64) -> Result<bool, FinancialError> {
+    if !crate::coerce::number_is_true(rate) {
+        Ok(true)
+    } else if rate.is_subnormal() {
+        Err(FinancialError::Div0)
+    } else {
+        Ok(false)
+    }
+}
+
 pub fn pv(
     periodic_rate: f64,
     periods: f64,
@@ -124,11 +137,8 @@ pub fn pv(
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, periods, payment_value, future_value])?;
-    // Only zero takes the linear route. For a nonzero rate whose
-    // stored growth base rounds to one, the annuity term is zero, not nper.
-    // A subnormal rate reads as zero here (Excel 16.0.20527 through Touchstone, dc-rdyv3: an
-    // in-formula PV(2^-1022 m - 2^-1022, 10, -100, 1000) is 0, the linear answer).
-    if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
+    // A normal rate whose stored growth base rounds to one has a zero annuity term.
+    if zero_annuity_rate(periodic_rate)? {
         return Ok(-(future_value + payment_value * periods));
     }
     // As FV: the growth of the stored 1 + rate, then the stored quotient of the balances, every step
@@ -169,12 +179,9 @@ pub fn fv(
     // leaves confirm the same input stage at the remaining multi-period cases.
     let factor = growth_from_base(excel_x87_add(1.0, periodic_rate), periods)?;
     // R31 paired end/beginning unit calls identify division before timing,
-    // with each operation stored from PC64. Small-rate controls keep only
-    // exact zero on the linear route, including measured cancellation at 2^-53.
+    // with each operation stored from PC64.
     // Reuse FV's growth stage; PV retains its own composition above.
-    // A subnormal rate reads as zero for the term (Excel 16.0.20527 through Touchstone, dc-rdyv3:
-    // an in-formula FV(1e-310, 10, -100, 1000) is 0); its stored growth base is already 1.
-    let term = if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
+    let term = if zero_annuity_rate(periodic_rate)? {
         periods
     } else {
         // `factor - 1` is the x87 difference stored, as in PV and RATE (Excel 16.0.20625.20174, lane
@@ -348,9 +355,7 @@ pub fn nper(
     };
 
     validate_finite(&[periodic_rate, payment_value, present_value, future_value])?;
-    // A subnormal rate takes the zero-rate route (Excel 16.0.20527 through Touchstone, dc-rdyv3:
-    // an in-formula NPER(1e-310, -100, 1000) is 10).
-    if periodic_rate == 0.0 || periodic_rate.is_subnormal() {
+    if zero_annuity_rate(periodic_rate)? {
         if payment_value == 0.0 {
             return Err(FinancialError::Div0); // live-probed: #DIV/0!
         }
@@ -483,7 +488,7 @@ fn rate_secant(
     let balance = |rate: f64| -> Result<(f64, bool), FinancialError> {
         // Use FV's `(pv * factor + pmt * term) + fv` stage at every rate, including rate == 0.0,
         // and reject a nonfinite balance immediately as #NUM! (Excel 16.0.20625.20108, dc-ztvv.21).
-        let (factor, term, pos_overflow) = if rate == 0.0 {
+        let (factor, term, pos_overflow) = if zero_annuity_rate(rate)? {
             if tracing {
                 crate::trace::hit(1);
             }
@@ -616,7 +621,8 @@ fn rate_secant(
         if tracing && raw_num != 0.0 && numerator == 0.0 {
             crate::trace::hit(13);
         }
-        let quotient = excel_x87_div(numerator, divisor);
+        // dc-gn5ds: the stored division flushes even with a normal numerator.
+        let quotient = excel_underflow_to_zero(excel_x87_div(numerator, divisor));
         // With negative periods the balance at +infinity has growth factor 0, and
         // its annuity term `(-1 / rate) * timing` flushes `-1 / current` to zero
         // above `1 / f64::MIN_POSITIVE` (`2^1022`), turning beginning-of-period's
@@ -644,6 +650,10 @@ fn rate_secant(
             return Ok(current);
         }
         let next = excel_x87_sub(current, quotient);
+        // Cancellation of two normal values can leave a subnormal rate.
+        // Excel keeps its magnitude when the high word of that magnitude
+        // is zero. The remainder can accumulate across subsequent steps.
+        let next = if crate::catalogue::excel_hi16_zero(next.abs()) { next.abs() } else { next };
         if !next.is_finite() {
             if tracing {
                 crate::trace::hit(16);
@@ -1295,7 +1305,9 @@ pub fn mirr(
         return Err(FinancialError::Div0);
     }
     let positive_time_zero = reinvest.total;
-    let growth = reinvest.terminal_power;
+    // dc-uod2w: the terminal power itself flushes before compounding.
+    // Even a large time-zero sum cannot bring that power back into range.
+    let growth = financial_daz(reinvest.terminal_power);
     let finance_pv = financial_daz(finance_discount.total);
     if finance_pv == 0.0 {
         return Err(FinancialError::Div0);

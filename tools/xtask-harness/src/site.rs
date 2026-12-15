@@ -33,7 +33,8 @@
 //!   publish would send (the tar, its size and sha256, the command) and how the release differs
 //!   from the live build.json. Without `--dry-run` it needs `--local`: it runs on the site host
 //!   itself (dna-koderbot, where the release is packed and smoked), needs a terminal on standard
-//!   input and output and a clean release whose smoke passed, and then feeds the tar to the
+//!   input and output and a clean release whose smoke passed (or `--before-smoke`, the owner's
+//!   choice to switch first and smoke in parallel, recorded in published.json), and then feeds the tar to the
 //!   installed receiver, `~/bin/dnacalc-site-receive publish <site>`
 //!   (`deploy/host/dnacalc-site-receive`), recording the release in `deploy/site/published.json`.
 //! - `site status <site>` and `site rollback <site> --local --release <release>` ask the installed
@@ -61,7 +62,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local)\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
+pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
 
 /// The site snippet every host imports and the local serve reads.
 pub const HEADERS_FILE: &str = "deploy/caddy/headers.caddy";
@@ -312,7 +313,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" => {
+            "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" | "--before-smoke" => {
                 flags.insert(arg.clone());
             }
             "--release" | "--port" | "--browser" | "--url" | "--live" | "--out" => {
@@ -387,7 +388,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             };
             match (flags.contains("--dry-run"), flags.contains("--local")) {
                 (true, false) => dry_run(&ws, &key, &dir, option("--live").as_deref()),
-                (false, true) => publish(&ws, &key, &dir),
+                (false, true) => publish(&ws, &key, &dir, flags.contains("--before-smoke")),
                 _ => return usage(raw),
             }
         }
@@ -1288,7 +1289,7 @@ fn dry_run(ws: &Workspace, site: &Site, dir: &Path, live: Option<&str>) -> Resul
         site.key,
         pack["tar"]["file"].as_str().unwrap_or_default()
     );
-    for refusal in refusals(&pack) {
+    for refusal in refusals(&pack, false) {
         println!("SITE a publish would refuse: {refusal}");
     }
     let Some(live) = live else {
@@ -1337,8 +1338,9 @@ fn dry_run(ws: &Workspace, site: &Site, dir: &Path, live: Option<&str>) -> Resul
     Ok(())
 }
 
-/// Why a release cannot be published.
-fn refusals(pack: &Value) -> Vec<String> {
+/// Why a release cannot be published. `before_smoke` is the owner's choice to switch the site
+/// while the release's smoke still runs (2026-12-14): only the smoke condition is waived.
+fn refusals(pack: &Value, before_smoke: bool) -> Vec<String> {
     let mut out = Vec::new();
     if pack["dirty"] != json!(false) {
         out.push("the release was packed from a tree with changes".to_owned());
@@ -1346,7 +1348,7 @@ fn refusals(pack: &Value) -> Vec<String> {
     if pack["include_drafts"] == json!(true) {
         out.push("it includes local blog drafts".to_owned());
     }
-    if pack["smoke"]["passed"] != json!(true) {
+    if pack["smoke"]["passed"] != json!(true) && !before_smoke {
         out.push("its smoke has not passed (cargo xtask site smoke)".to_owned());
     }
     out
@@ -1423,11 +1425,11 @@ fn attended() -> Result<(), String> {
     }
 }
 
-fn publish(ws: &Workspace, site: &Site, dir: &Path) -> Result<(), String> {
+fn publish(ws: &Workspace, site: &Site, dir: &Path, before_smoke: bool) -> Result<(), String> {
     attended()?;
     let program = receiver(ws, true)?;
     let pack = pack_record(dir)?;
-    let refusals = refusals(&pack);
+    let refusals = refusals(&pack, before_smoke);
     if !refusals.is_empty() {
         return Err(refusals.join("; "));
     }
@@ -1456,7 +1458,11 @@ fn publish(ws: &Workspace, site: &Site, dir: &Path) -> Result<(), String> {
         "build_json_sha256": pack["build_json_sha256"],
         "tar_sha256": pack["tar"]["sha256"],
         "published_utc": utc_now(),
+        "smoke": if pack["smoke"]["passed"] == json!(true) { "passed" } else { "pending at publish (--before-smoke)" },
     });
+    if before_smoke && pack["smoke"]["passed"] != json!(true) {
+        println!("SITE published before its smoke passed (--before-smoke): run cargo xtask site smoke {} --release {} and republish a fix if it fails", site.key, dir.display());
+    }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
@@ -1494,6 +1500,19 @@ fn rollback(ws: &Workspace, site: &Site, release: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn before_smoke_waives_only_the_smoke_refusal() {
+        let pack = json!({ "dirty": true, "include_drafts": false, "smoke": { "passed": false } });
+        assert_eq!(refusals(&pack, false).len(), 2);
+        assert_eq!(
+            refusals(&pack, true),
+            vec!["the release was packed from a tree with changes".to_owned()]
+        );
+        let clean = json!({ "dirty": false, "include_drafts": false, "smoke": { "passed": false } });
+        assert!(refusals(&clean, true).is_empty());
+        assert_eq!(refusals(&clean, false).len(), 1);
+    }
 
     /// Native-only: the site's page rewriting, a packaging step that runs on the build machine.
     #[test]

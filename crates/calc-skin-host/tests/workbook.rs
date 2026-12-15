@@ -15,10 +15,18 @@ const BUDGET: Budget = Budget {
 };
 
 fn workbook() -> (SkinHost, Sheet) {
+    workbook_with_options(HostOptions::default())
+}
+
+fn localized_workbook() -> (SkinHost, Sheet) {
+    workbook_with_options(HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() })
+}
+
+fn workbook_with_options(options: HostOptions) -> (SkinHost, Sheet) {
     let session = HostSession::open(
         Arc::new(MemorySource::new(blank_package())),
         &OpenPolicy::default(),
-        HostOptions::default(),
+        options,
     )
     .unwrap();
     let sheet = Sheet::of(session.host().sheets()[0].id());
@@ -3256,16 +3264,95 @@ fn format_cells(id: u64, stamp: Stamp, areas: Vec<Area>, format: CellFormatting)
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn format_cells_shrink_and_number_format_use_the_new_alignment_in_one_edit() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = Key(sheet.0, sheet.1, 1, 1);
+    let area = Area(at, at);
+    let geometry = || ask(&operator, query::Geometry { sheet }).columns;
+    let format = |id, shrink, code: &str| {
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(format_cells(id, stamp, vec![area], CellFormatting {
+            number_format: Some(code.into()), shrink: Some(shrink), ..Default::default()
+        })).unwrap();
+        while host.advance() {}
+    };
+    operator.commit(batch(1, vec![enter(at, "=1234.5")])).unwrap();
+    while host.advance() {}
+    let shrink = || ask(&operator, query::Cells { interest: Interest::Area(area) }).cells[0].alignment.shrink;
+    let original = geometry();
+    assert!(!shrink());
+    format(2, true, "$#,##0.0000000000");
+    assert_eq!(geometry(), original, "shrink the ink and keep the standard width");
+    assert!(shrink());
+    format(3, false, "$#,##0.00000000000");
+    assert!(!shrink());
+    assert_ne!(geometry(), original, "switching off shrink allows the new format to grow");
+    operator.run(Operation::Undo).unwrap();
+    assert!(shrink());
+    assert_eq!(geometry(), original);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn format_cells_sizes_calculated_numbers_together_with_the_format() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let key = |col| Key(sheet.0, sheet.1, 1, col);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let widths = || ask(&operator, query::Geometry { sheet }).columns;
+    let format = |id, col, code: &str| {
+        operator.commit(format_cells(id, stamp(), vec![Area(key(col), key(col))], CellFormatting {
+            number_format: Some(code.into()),
+            ..Default::default()
+        })).unwrap();
+        while host.advance() {}
+    };
+    operator.commit(batch(1, vec![
+        enter(key(1), "=1234.5"), enter(key(2), "=45322"), enter(key(3), "=\"123456789012\""),
+    ])).unwrap();
+    while host.advance() {}
+    let original = widths();
+    format(2, 1, "$#,##0.00");
+    assert_eq!(widths(), original, "currency fits the standard column");
+    assert_eq!(worksheet_metrics(&ask(&operator, query::Geometry { sheet })).width(1), 64.);
+    format(3, 2, "yyyy-mm-dd");
+    let dated = widths();
+    assert!(dated.iter().any(|&(first, last, size, hidden)| {
+        first == 2 && last == 2 && !hidden && size.is_some_and(|width| width >= 10.)
+    }), "{dated:?}");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(widths(), original);
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(widths(), dated);
+    while host.advance() {}
+    format(4, 3, "0.0000000000");
+    assert_eq!(widths(), dated, "text results do not resize a column");
+    operator.commit(revised(5, stamp(), ModelChange::SetAxisSize {
+        sheet, rows: false, bands: vec![(1, 1)], size: 3.,
+    })).unwrap();
+    while host.advance() {}
+    let narrow = widths();
+    format(6, 1, "$#,##0.0000000000");
+    assert_eq!(widths(), narrow, "preserve an explicit column width");
+
+    operator.commit(batch(7, vec![enter(key(4), "45351.5625")])).unwrap();
+    let geometry = ask(&operator, query::Geometry { sheet });
+    assert!(worksheet_metrics(&geometry).width(4) >= 72., "reserve the final fractional pixel");
+    let before_manual = widths();
+    host.with_session(SelectionCause::Open, |session| {
+        assert!(session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual)).accepted());
+    });
+    operator.commit(batch(8, vec![enter(key(2), "=1")])).unwrap();
+    format(9, 2, "0.000000000000000");
+    assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properties() {
     // The Sample is the grid's text, which is formatted only under a locale.
-    let session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
-        &OpenPolicy::default(),
-        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
-    )
-    .unwrap();
-    let sheet = Sheet::of(session.host().sheets()[0].id());
-    let host = SkinHost::new(session);
+    let (host, sheet) = localized_workbook();
     let operator = port(&host);
     let key = |row, column| Key(sheet.0, sheet.1, row, column);
     operator.commit(batch(1, vec![enter(key(2, 2), "1234.5"), enter(key(3, 2), "=B2*2")])).unwrap();
@@ -3453,6 +3540,72 @@ fn revised(id: u64, stamp: Stamp, change: ModelChange) -> Batch {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(batch(1, vec![
+        enter(at(2, 2), "left"), enter(at(3, 3), "merged gap"), enter(at(5, 5), "right"),
+    ])).unwrap();
+    operator.commit(format_cells(2, stamp(), vec![Area(at(3, 3), at(4, 4))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    let before = stamp();
+    for rows in [true, false] {
+        let fit = |bands| query::AutoFitContentsFor { area: Area(at(1, 1), at(5, 5)), rows, bands };
+        let request = fit(vec![(1, 2), (5, 5)]);
+        let result = operator.ask(request.request(), Budget { cells: 2, ..BUDGET }).unwrap();
+        let samples = query::AutoFitContentsFor::decode(result).unwrap().body.samples;
+        assert_eq!(samples.iter().map(|s| (s.band, s.text.as_str())).collect::<Vec<_>>(),
+            [(2, "left"), (5, "right")]);
+        assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
+            Err(Refusal::OverBudget { .. })));
+        // A selected edge of the merge still refuses, even without the anchor.
+        for bands in [vec![], vec![(2, 2), (4, 5)]] {
+            let refused = operator.ask(fit(bands).request(), BUDGET);
+            assert!(matches!(refused, Err(Refusal::NotModelled { what, .. }) if what.contains("merged")));
+        }
+        for bands in [vec![(5, 5), (1, 2)], vec![(1, 2), (2, 2)], vec![(5, 6)], vec![(2, 1)]] {
+            assert!(matches!(operator.ask(fit(bands).request(), BUDGET),
+                Err(Refusal::NotModelled { what, .. }) if what.contains("bands")));
+        }
+    }
+    assert_eq!(stamp(), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn automatic_row_samples_skip_stored_hidden_and_merged_rows_without_editing() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let key = |row| Key(sheet.0, sheet.1, row, 2);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(batch(1, vec![
+        enter(key(1), "ordinary"), enter(key(2), "fixed"), enter(key(3), "hidden"),
+        enter(key(4), "merged"), enter(key(50000), "offscreen wrapped text"),
+    ])).unwrap();
+    operator.commit(format_cells(2, stamp(), vec![Area(key(2), key(4)), Area(key(50000), key(50000))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    operator.commit(format_cells(3, stamp(), vec![Area(key(4), Key(sheet.0, sheet.1, 4, 3))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (row, size) in [(2, 22.5), (3, 0.0)] {
+        operator.commit(revised(row as u64 + 2, stamp(), ModelChange::SetAxisSize {
+            sheet, rows: true, bands: vec![(row, row)], size,
+        })).unwrap();
+    }
+    let before = stamp();
+    let geometry = ask(&operator, query::Geometry { sheet });
+    let samples = ask(&operator, query::AutomaticRowContents { sheet }).samples;
+    assert_eq!(samples.len(), 1);
+    assert_eq!(samples[0].band, 50000);
+    assert_eq!(samples[0].text, "offscreen wrapped text");
+    assert!(samples[0].wrap_width.is_some_and(|width| width > 0.0));
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, query::Geometry { sheet }), geometry);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn row_height_and_column_width_set_every_band_and_zero_hides() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -3568,6 +3721,31 @@ fn go_to_special_blanks_excludes_live_spill_cells() {
     operator.commit(batch(2, vec![enter(key(4, 2), "block"), enter(key(2, 2), "=SEQUENCE(3)")])).unwrap();
     while host.advance() {}
     assert_eq!(find().areas, vec![area((1, 2), (1, 2)), area((3, 1), (3, 2))]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn go_to_special_compares_each_band_at_the_active_cells_row_or_column() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(key(2, 2), "1"), enter(key(2, 3), "1"), enter(key(2, 4), "2"),
+        enter(key(3, 2), "3"), enter(key(3, 3), "4"), enter(key(3, 4), "4"),
+        enter(key(4, 2), "=1"),
+    ])).unwrap();
+    while host.advance() {}
+    let find = |end, kind| {
+        let query = query::SpecialCellsOf { areas: vec![Area(key(2, 2), end)], active: key(3, 3), kind };
+        operator.ask(query.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body)
+    };
+    assert_eq!(find(key(3, 4), SpecialCells::RowDifferences).unwrap(), SpecialCellsFound {
+        areas: vec![Area(key(2, 4), key(2, 4)), Area(key(3, 2), key(3, 2))],
+        active: key(2, 4),
+    });
+    assert_eq!(find(key(3, 4), SpecialCells::ColumnDifferences).unwrap().areas,
+        vec![Area(key(2, 2), key(2, 4))]);
+    assert!(matches!(find(key(4, 4), SpecialCells::ColumnDifferences), Err(Refusal::NotModelled { .. })));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3789,11 +3967,28 @@ fn classic_replace_accepts_escaped_wildcard_characters_in_find_text() {
     assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
 }
 
+fn add_review_note(host: &SkinHost, at: Key, text: &str, threaded: bool) {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+
+    let receipt = host.with_session(SelectionCause::Open, |session| {
+        session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+            at: at.cell().unwrap(),
+            revision: session.host().revision().get(),
+            action: ReviewAction::Create {
+                parent: None,
+                threaded,
+                author: "Scratch author".into(),
+                text: text.into(),
+                timestamp: "2026-11-29T00:00:00Z".into(),
+            },
+        }))
+    });
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
-    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
-
     let (host, sheet) = workbook();
     let key = |row, column| Key(sheet.0, sheet.1, row, column);
     for (at, text, threaded) in [
@@ -3801,20 +3996,7 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
         (key(3, 5), "north BUDGET", false),
         (key(2, 2), "North budget", true),
     ] {
-        let receipt = host.with_session(SelectionCause::Open, |session| {
-            session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
-                at: at.cell().unwrap(),
-                revision: session.host().revision().get(),
-                action: ReviewAction::Create {
-                    parent: None,
-                    threaded,
-                    author: "Scratch author".into(),
-                    text: text.into(),
-                    timestamp: "2026-11-29T00:00:00Z".into(),
-                },
-            }))
-        });
-        assert!(receipt.accepted(), "{receipt:?}");
+        add_review_note(&host, at, text, threaded);
     }
     let operator = port(&host);
     operator.commit(batch(1, vec![enter(key(1, 1), "North budget")])).unwrap();
@@ -3836,6 +4018,34 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
     assert_eq!(search(one_cell.clone(), FindOrder::ByColumns, false, "North*b?dget"), [key(4, 2), key(3, 5)]);
     assert_eq!(search(one_cell, FindOrder::ByRows, true, "North budget"), [key(4, 2)]);
     assert_eq!(search(vec![Area(key(1, 1), key(4, 2))], FindOrder::ByRows, false, "North budget"), [key(4, 2)]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn page_setup_keeps_print_areas_and_titles_on_a_sheet_with_a_quoted_comma() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::RenameSheet { sheet, name: "Q1, O'Brien".into() })).unwrap();
+    let settings = PageSettings {
+        print_area: Some("A1:C8,E1:G8".into()),
+        print_titles: Some("$1:$2,$A:$A".into()),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let shown = ask(&operator, request.clone());
+    assert_eq!(shown.print_area.as_deref(), Some("$A$1:$C$8,$E$1:$G$8"));
+    assert_eq!(shown.print_titles.as_deref(), Some("$1:$2,$A:$A"));
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.plan.pages.len(), 2);
+    assert_eq!(preview.plan.pages[1].body.0.3, 5);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, _) = object_fixture(&bytes);
+    assert_eq!(ask(&port(&reopened), request), shown);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5643,15 +5853,7 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     fn noon() -> Option<f64> {
         Some(46_000.5)
     }
-    // The program's Classic formats under en-US regional settings.
-    let session = HostSession::open(
-        Arc::new(MemorySource::new(blank_package())),
-        &OpenPolicy::default(),
-        HostOptions { locale: calc_host::FormatProfile::for_culture("en-US"), ..HostOptions::default() },
-    )
-    .unwrap();
-    let sheet = Sheet::of(session.host().sheets()[0].id());
-    let host = SkinHost::new(session);
+    let (host, sheet) = localized_workbook();
     host.set_wall_clock(noon);
     let operator = port(&host);
     let key = |row| Key(sheet.0, sheet.1, row, 1);
@@ -5698,4 +5900,397 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     }), "{:?}", widths());
     operator.run(Operation::Undo).unwrap();
     assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_confines_object_checks_to_the_selected_regions_and_repeated_titles() {
+    for (bytes, column, row, omitted_in_draft) in [
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true),
+    ] {
+        let (host, sheet) = object_fixture(bytes);
+        let operator = port(&host);
+        let at = |r, c| Key(sheet.0, sheet.1, r, c);
+        let request = |areas| query::PrintSelectionOf { sheet, areas };
+        let plain = Area(at(1, 1), at(2, 1));
+        let overlap = Area(at(row, column), at(row, column));
+        let selection = ask(&operator, request(vec![plain]));
+        assert_eq!(selection.plan.pages[0].body, plain);
+        let layout = worksheet_metrics(&selection.geometry);
+        assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
+        assert!(selection.pictures.is_empty() && selection.charts.is_empty());
+        let refused = |query| assert!(matches!(operator.ask(query, BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+        refused(request(vec![plain, overlap]).request());
+        refused(query::PrintPreviewOf { sheet }.request());
+
+        let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let settings = PageSettings {
+            print_area: Some("A35:A36".into()),
+            print_titles: Some(format!("${row}:${row}")),
+            ..Default::default()
+        };
+        operator.commit(revised(1, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+        let before = stamp();
+        let saved = ask(&operator, query::PrintPreviewOf { sheet });
+        assert_eq!(saved.plan.pages[0].body, Area(at(35, 1), at(36, 1)));
+        assert_eq!(saved.plan.pages[0].regions[0].area, Area(at(row, 1), at(row, 1)));
+        refused(query::PrintIgnoringAreaOf { sheet }.request());
+        // The object is outside this body but inside its repeated title row.
+        let below = Area(at(35, column), at(36, column));
+        let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Cells { sheet, areas: vec![below] } });
+        assert_eq!(plan.pages[0].regions[0].area, overlap);
+        refused(request(vec![below]).request());
+        assert_eq!(stamp(), before);
+
+        if !omitted_in_draft {
+            // The same scope applies to Draft. These controls and sparklines
+            // are still unsupported when they appear in a body or title.
+            let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
+            operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
+            let preview = ask(&operator, query::PrintPreviewOf { sheet });
+            assert!(preview.settings.flag("pageSetup", "draft", false));
+            assert_eq!(preview.plan, saved.plan);
+            let selected = Area(at(35, 1), at(35, 1));
+            assert_eq!(ask(&operator, request(vec![selected])).plan.pages[0].body, selected);
+            refused(request(vec![below]).request());
+            // Clear titles before testing the body and the full worksheet.
+            let no_titles = PageSettings { print_titles: Some(String::new()), ..Default::default() };
+            operator.commit(revised(3, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(no_titles) })).unwrap();
+            assert_eq!(ask(&operator, request(vec![plain])).plan.pages[0].body, plain);
+            refused(request(vec![plain, overlap]).request());
+            refused(query::PrintIgnoringAreaOf { sheet }.request());
+            operator.run(Operation::Undo).unwrap();
+            operator.run(Operation::Undo).unwrap();
+            assert!(!ask(&operator, query::PrintPreviewOf { sheet }).settings.flag("pageSetup", "draft", false));
+        }
+        operator.run(Operation::Undo).unwrap();
+        refused(query::PrintPreviewOf { sheet }.request());
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_selection_includes_cropped_pictures_and_refuses_unrenderable_media_in_scope() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = |area| query::PrintSelectionOf { sheet, areas: vec![area] };
+    let before = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let selected = Area(at(16, 6), at(31, 9));
+    let preview = ask(&operator, request(selected));
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.pages[0].body, selected);
+    let objects = read_objects(&operator, sheet);
+    let picture = |name| objects.drawings.iter().find(|drawing| drawing.name == name).unwrap().clone();
+    // Rotating the picture at J24 brings its left corner across the I/J boundary.
+    assert_eq!(preview.pictures, [picture("Pic PNG"), picture("Pic PNG crop"), picture("Pic PNG rot 30 outlined")]);
+    let clipped = ask(&operator, request(Area(at(16, 6), at(31, 8))));
+    assert_eq!(clipped.pictures, [picture("Pic PNG"), picture("Pic PNG crop")]);
+    let rotated = ask(&operator, request(Area(at(34, 15), at(43, 16))));
+    assert_eq!(rotated.pictures, [picture("Pic PNG rot 90 crop")]);
+    let plain = ask(&operator, request(Area(at(1, 1), at(15, 9))));
+    assert!(plain.pictures.is_empty());
+    let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) });
+    assert!(plan.pages.iter().any(|page| page.body.1.2 >= 43));
+    assert!(plan.pages.iter().any(|page| page.body.1.3 >= 21));
+    // The full drawing includes bare metafiles Classic cannot render.
+    for query in [query::PrintPreviewOf { sheet }.request(), request(Area(at(26, 18), at(31, 21))).request()] {
+        assert!(matches!(operator.ask(query, BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    }
+    assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before.model);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
+    let (host, sheet) = workbook();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    add_review_note(&host, at(3, 2), "COMMENT Q8 B3", false);
+    add_review_note(&host, at(1, 1), "First line\nSecond line", false);
+    let operator = port(&host);
+    operator.commit(batch(1, vec![enter(at(1, 1), "Title"), enter(at(5, 2), "=6*7")])).unwrap();
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let request = query::PrintPreviewOf { sheet };
+    let normal = ask(&operator, request.clone());
+    let settings = PageSettings {
+        comments: Some(PrintComments::AtEndOfSheet),
+        first_page_number: Some(FirstPageNumber::Number(4)),
+        print_titles: Some("$1:$1".into()),
+        row_breaks: Some(vec![4]),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let before = stamp();
+    let preview = ask(&operator, request.clone());
+    assert_eq!(preview.plan.pages.len(), 2);
+    assert_eq!(preview.plan.page_count(), 3);
+    assert_eq!(preview.plan, ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) }));
+    assert_eq!(preview.plan.page_number(2), 6);
+    assert_eq!(preview.plan.note_pages, [vec![at(1, 1), at(3, 2)]]);
+    assert_eq!(preview.notes, ["First line\nSecond line", "COMMENT Q8 B3"]);
+    assert_eq!(preview.plan.breaks.rows, [(4, true)]);
+    assert!(matches!(operator.ask(request.request(), Budget { nodes: 1, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    let selected = ask(&operator, query::PrintSelectionOf { sheet, areas: vec![Area(at(3, 2), at(5, 2))] });
+    assert_eq!(selected.notes, ["COMMENT Q8 B3"]);
+    assert_eq!(selected.plan.note_pages, [vec![at(3, 2)]]);
+    assert!(preview.cells.cells.iter().any(|cell| cell.at == at(5, 2) && cell.text == "42"));
+    assert_eq!(stamp().model, before.model);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        assert_eq!(calc_host::print_plan::page_count(session.host(), sheet.id()), Ok(3));
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, id) = object_fixture(&bytes);
+    let restored = ask(&port(&reopened), query::PrintPreviewOf { sheet: id });
+    assert_eq!(restored.notes, preview.notes);
+    assert_eq!(restored.plan, preview.plan);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request).plan, normal.plan);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_scope() {
+    let (host, sheet) = workbook();
+    let at = |r| Key(sheet.0, sheet.1, r, 1);
+    let long = "Line\n".repeat(30);
+    add_review_note(&host, at(1), &long, false);
+    add_review_note(&host, at(2), &long, false);
+    add_review_note(&host, at(3), &"W".repeat(100), false);
+    add_review_note(&host, at(4), "Thread", true);
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let setup = |id, comments| operator.commit(revised(id, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(PageSettings { comments: Some(comments), ..Default::default() }),
+    })).unwrap();
+    let selected = |start, end| query::PrintSelectionOf { sheet, areas: vec![Area(at(start), at(end))] };
+    setup(1, PrintComments::AtEndOfSheet);
+    let preview = ask(&operator, selected(1, 2));
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.note_pages, [vec![at(1)], vec![at(2)]]);
+    assert_eq!(preview.notes, [long.clone(), long]);
+    let before = stamp();
+    for row in [3, 4] {
+        assert!(matches!(operator.ask(selected(row, row).request(), BUDGET),
+            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    }
+    assert_eq!(stamp().model, before.model);
+    setup(2, PrintComments::AsDisplayed);
+    assert!(matches!(operator.ask(selected(1, 2).request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_draft_omits_graphics_but_keeps_cells_budgets_and_page_setup() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/pictures-paint.xlsx"));
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let selected = Area(at(16, 6), at(31, 9));
+    let request = query::PrintSelectionOf { sheet, areas: vec![selected] };
+    operator.commit(batch(1, vec![enter(selected.0, "=6*7")])).unwrap();
+    let normal = ask(&operator, request.clone());
+    assert_eq!(normal.pictures.len(), 3);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let setup = |id, settings| operator.commit(revised(id, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(settings),
+    })).unwrap();
+    setup(2, PageSettings { draft_quality: Some(true), ..Default::default() });
+    let before = stamp();
+    let draft = ask(&operator, request.clone());
+    assert!(draft.settings.flag("pageSetup", "draft", false));
+    assert_eq!(draft.plan, normal.plan);
+    assert!(draft.pictures.is_empty() && draft.charts.is_empty());
+    assert!(draft.cells.cells.iter().any(|cell| cell.at == selected.0 && cell.text == "42"));
+    assert!(matches!(operator.ask(request.request(), Budget { cells: 1, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    assert_eq!(stamp().model, before.model);
+    // A bare metafile needs no renderer on a draft page.
+    let emf = query::PrintSelectionOf { sheet, areas: vec![Area(at(26, 18), at(31, 21))] };
+    assert!(ask(&operator, emf.clone()).pictures.is_empty());
+    setup(3, PageSettings { comments: Some(PrintComments::AtEndOfSheet), ..Default::default() });
+    assert!(matches!(operator.ask(request.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    operator.run(Operation::Undo).unwrap();
+    assert!(ask(&operator, request.clone()).pictures.is_empty());
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request).pictures, normal.pictures);
+    assert!(matches!(operator.ask(emf.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
+    use calc_host::{Points, SkinIntent, WorkbookCommand as W};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let data = Area(at(1, 1), at(3, 2));
+    operator.commit(batch(1, vec![
+        enter(at(1, 1), "Batch"), enter(at(1, 2), "Units"),
+        enter(at(2, 1), "North"), enter(at(2, 2), "=2+2"),
+        enter(at(3, 1), "South"), enter(at(3, 2), "9"),
+    ])).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let created = session.dispatch(SkinIntent::Command(W::ChartCreate {
+            revision: session.host().revision().get(),
+            area: data.area().unwrap(),
+            kind: "column".into(), rows: false, headers: true, categories: true,
+        }));
+        assert!(created.accepted(), "{created:?}");
+        let chart = &session.host().model().definitions().charts(sheet.id())[0];
+        let placed = session.dispatch(SkinIntent::Command(W::ChartFrame {
+            sheet: sheet.id(), revision: session.host().revision().get(),
+            part: chart.part.clone(), name: None,
+            place: Some([360., 15., 240., 150.].map(Points::new)),
+        }));
+        assert!(placed.accepted(), "{placed:?}");
+    });
+    while host.advance() {}
+    let before = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let objects = read_objects(&operator, sheet);
+    assert_eq!(objects.charts.len(), 1);
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    let chart = &objects.charts[0];
+    assert!(!chart.image.uses_saved_values);
+    assert_eq!(preview.charts, [(chart.frame, chart.image.clone())]);
+    let selected = ask(&operator, query::PrintSelectionOf { sheet, areas: vec![data] });
+    assert_eq!(selected.plan.pages.len(), 1);
+    assert_eq!(selected.plan.pages[0].body, data);
+    assert!(selected.charts.is_empty());
+    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), Budget { nodes: 0, ..BUDGET }),
+        Err(Refusal::OverBudget { .. })));
+    let plan = ask(&operator, query::PrintPlanOf { source: SourceRef::Sheet(sheet) });
+    assert_eq!(preview.plan, plan);
+    assert_eq!(plan.pages.len(), 2);
+    assert!(plan.pages.last().unwrap().body.1.3 > 2);
+    assert_eq!(operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model, before.model);
+    host.with_session(SelectionCause::Open, |session| {
+        session.set_display_objects(calc_host::DisplayObjects::Hidden);
+    });
+    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
+        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Outside"),
+        enter(at(1, 2), "Region"),
+        enter(at(3, 2), "West"),
+        enter(at(6, 3), "=6*7"),
+        enter(at(9, 5), "East"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let settings = PageSettings {
+        print_area: Some("A1:A2".into()),
+        print_titles: Some("$1:$1".into()),
+        row_breaks: Some(vec![5]),
+        ..Default::default()
+    };
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let saved = ask(&operator, request.clone());
+    let before = stamp();
+    let areas = vec![Area(at(3, 2), at(6, 3)), Area(at(9, 5), at(10, 6))];
+    let source = SourceRef::Cells { sheet, areas: areas.clone() };
+    let plan = ask(&operator, query::PrintPlanOf { source });
+    assert_eq!(plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
+        Area(at(3, 2), at(4, 3)), Area(at(5, 2), at(6, 3)), areas[1],
+    ]);
+    assert_eq!(plan.pages[1].regions[0].area, Area(at(1, 2), at(1, 3)));
+    let selection = query::PrintSelectionOf { sheet, areas };
+    let preview = ask(&operator, selection.clone());
+    assert_eq!(preview.plan, plan);
+    let text = |at| preview.cells.cells.iter().find(|c| c.at == at).map(|c| c.text.as_str());
+    assert_eq!(text(at(1, 1)), None);
+    assert_eq!(text(at(1, 2)), Some("Region"));
+    assert_eq!(text(at(3, 2)), Some("West"));
+    assert_eq!(text(at(6, 3)), Some("42"));
+    assert_eq!(text(at(9, 5)), Some("East"));
+    let tiny = Budget { cells: 3, ..BUDGET };
+    assert!(matches!(operator.ask(selection.request(), tiny), Err(Refusal::OverBudget { .. })));
+    for areas in [vec![], vec![Area(Key(99, 0, 1, 1), Key(99, 0, 1, 2))]] {
+        assert!(operator.ask(query::PrintSelectionOf { sheet, areas }.request(), BUDGET).is_err());
+    }
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, request.clone()), saved);
+    let whole = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(whole.plan.pages.len(), 1);
+    assert_eq!(whole.plan.pages[0].body, Area(at(1, 1), at(2, 1)));
+
+    // Ignore Print Area substitutes the normal sheet extent, including cells
+    // outside both the selection and the stored area. Breaks and titles stay.
+    let ignore = query::PrintIgnoringAreaOf { sheet };
+    let full = ask(&operator, ignore.clone());
+    for doc in [&preview, &whole, &full] {
+        assert_eq!(Some(&doc.print_area), saved.print_area.as_ref());
+    }
+    assert_eq!(full.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>(), [
+        Area(at(1, 1), at(4, 5)), Area(at(5, 1), at(9, 5)),
+    ]);
+    assert_eq!(full.plan.pages[1].regions[0].area, Area(at(1, 1), at(1, 5)));
+    for (key, value) in [(at(1, 1), "Outside"), (at(6, 3), "42"), (at(9, 5), "East")] {
+        assert!(full.cells.cells.iter().any(|c| c.at == key && c.text == value));
+    }
+    assert!(matches!(operator.ask(ignore.request(), tiny), Err(Refusal::OverBudget { .. })));
+    assert_eq!(stamp(), before);
+    assert_eq!(ask(&operator, request), saved);
+    assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }), whole);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn add_print_area_bridges_rectangles_and_refuses_incomplete_or_stale_edits() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let request = query::PageSetupOf { sheet };
+    let stamp = || operator.ask(request.request(), BUDGET).unwrap().stamp;
+    let add = |areas| ModelChange::AddPrintArea { sheet, areas };
+    let middle = Area(at(2, 3), at(4, 3));
+    let before = stamp();
+    assert!(operator.commit(revised(1, before, add(vec![middle]))).is_err());
+    let settings = PageSettings {
+        print_area: Some("B2:B4,D2:D4,G2:G4,H2:H4".into()),
+        print_titles: Some("$1:$1".into()),
+        ..Default::default()
+    };
+    operator.commit(revised(2, before, ModelChange::PageSetup { sheet, settings: Box::new(settings) })).unwrap();
+    let saved = ask(&operator, request.clone());
+    let current = stamp();
+    assert!(operator.commit(revised(3, before, add(vec![middle]))).is_err());
+    for (n, areas) in [
+        vec![],
+        vec![Area(Key(99, 0, 1, 1), Key(99, 0, 1, 2))],
+        vec![middle, Area(at(4, 4), at(5, 5))],
+    ].into_iter().enumerate() {
+        assert!(operator.commit(revised(4 + n as u64, current, add(areas))).is_err());
+        assert_eq!(stamp(), current);
+        assert_eq!(ask(&operator, request.clone()), saved);
+    }
+    let changes = add(vec![middle, Area(at(2, 7), at(4, 7))]);
+    operator.commit(revised(7, current, changes)).unwrap();
+    let result = ask(&operator, request.clone());
+    assert_eq!(result.print_area.as_deref(), Some("$B$2:$D$4,$G$2:$G$4,$H$2:$H$4"));
+    assert_eq!(result.print_titles, saved.print_titles);
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(Some(&preview.print_area), result.print_area.as_ref());
+    assert_eq!(preview.plan.pages.len(), 3);
+    assert_eq!(preview.plan.pages[0].body, Area(at(2, 2), at(4, 4)));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(ask(&operator, request), saved);
 }

@@ -10,9 +10,62 @@ use calc_skin::{
 };
 use std::collections::BTreeMap;
 
+/// Include every repeated title strip as well as each worksheet body.
+/// Only explicit ranges can exclude objects that do not extend the used area.
+pub(crate) struct PrintRegions<'a> {
+    pub layout: &'a calc_skin::metrics::GridMetrics,
+    pub plan: &'a calc_skin::print::PrintPlan,
+    pub explicit: bool,
+}
+
+impl PrintRegions<'_> {
+    /// Draft and normal output both need the locations, never the linked
+    /// control values or sparkline data. Unknown locations stay in scope.
+    pub(crate) fn check_controls_and_sparklines(
+        &self,
+        host: &HostState,
+        sheet: Sheet,
+        meter: &mut QueryWork,
+    ) -> Result<(), Refusal> {
+        let id = sheet.id();
+        let definitions = host.model().definitions();
+        for control in definitions.controls(id) {
+            meter.work(0, 1, 0)?;
+            if !control.hidden && (!self.explicit || host.frame_place(id, &control.anchor, None)
+                .is_none_or(|place| self.intersects(place, 0)))
+            {
+                return Err(crate::unavailable("dc-971p.57", "Printing worksheet controls"));
+            }
+        }
+        for line in definitions.sparklines(id).iter().flat_map(|group| &group.sparklines) {
+            meter.work(0, 1, 0)?;
+            let Some(cell) = host.sparkline_cell(id, &line.cell) else {
+                return Err(crate::unavailable("dc-971p.57", "Printing with unresolved sparkline locations"));
+            };
+            if !self.explicit || self.plan.pages.iter().flat_map(|page| &page.regions)
+                .any(|region| region.area.area().is_some_and(|area| area.contains(cell)))
+            {
+                return Err(crate::unavailable("dc-971p.57", "Printing worksheet sparklines"));
+            }
+        }
+        Ok(())
+    }
+
+    fn intersects(&self, place: ChartPlace, rotation: i64) -> bool {
+        let degrees = rotation as f64 / 60_000.;
+        let bounds = frame(place).rect(self.layout, 1.).unturned(degrees).turned_extent(degrees);
+        // Keep unknown or degenerate frames, including horizontal and vertical
+        // connectors. Their ink cannot be excluded from a rectangle by area.
+        !(bounds.width > 0. && bounds.height > 0. && bounds.x.is_finite() && bounds.y.is_finite())
+            || self.plan.pages.iter().flat_map(|page| &page.regions)
+                .any(|region| bounds.intersects(self.layout, region))
+    }
+}
+
 pub(crate) fn worksheet_objects(
     host: &HostState,
     sheet: Sheet,
+    print: Option<&PrintRegions<'_>>,
     meter: &mut QueryWork,
 ) -> Result<WorksheetObjects, Refusal> {
     let id = checked_sheet(host, sheet)?;
@@ -20,19 +73,15 @@ pub(crate) fn worksheet_objects(
     let unread_drawings = loaded.map_or(0, |sheet| sheet.shapes().unread);
     let definitions = host.model().definitions();
     let chart_count = definitions.charts(id).len();
-    let sparkline_count = definitions
-        .sparklines(id)
-        .iter()
-        .map(|group| group.sparklines.len())
-        .sum::<usize>();
-    let control_count = loaded.map_or(0, |sheet| sheet.shapes().controls.len());
-    meter.work(0, (chart_count + sparkline_count + control_count) as u64, 0)?;
+    meter.work(0, chart_count as u64, 0)?;
 
+    let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = host.charts(id);
     let charts = views
         .into_iter()
+        .filter(|chart| print.is_none_or(|regions| regions.intersects(chart.place, 0)))
         .map(|chart| {
-            let image = render_chart_image(&chart, None, meter)?;
+            let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             let plots = chart
                 .plots
                 .into_iter()
@@ -68,12 +117,30 @@ pub(crate) fn worksheet_objects(
         })
         .collect::<Result<_, Refusal>>()?;
 
-    let drawings = host
-        .shapes(id)
-        .iter()
-        .map(|shape| drawing(host, sheet, shape, meter))
-        .collect::<Result<_, _>>()?;
+    let mut drawings = Vec::new();
+    for shape in host.shapes(id) {
+        if print.is_some() && (!shape.prints || shape.hidden) {
+            continue;
+        }
+        let scope = if shape.kind == ShapeKind::Picture { print } else { restricted };
+        if let Some(regions) = scope
+            && let Some(place) = host.frame_place(id, &shape.anchor, shape.edit_as.as_deref())
+            && !regions.intersects(place, shape.rotation)
+        {
+            meter.work(0, 1, 0)?;
+            continue;
+        }
+        drawings.push(drawing(host, sheet, shape, meter)?);
+    }
 
+    // Print preview has already checked these objects against all page regions.
+    if print.is_some() {
+        return Ok(WorksheetObjects {
+            charts, drawings, sparklines: Vec::new(), controls: Vec::new(), unread_charts, unread_drawings,
+        });
+    }
+    let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
+    meter.work(0, (sparkline_count + definitions.controls(id).len()) as u64, 0)?;
     let mut sparklines = Vec::new();
     for (group, views) in host.sparklines(id) {
         let kind = group.kind.as_deref().unwrap_or("line");

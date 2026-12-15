@@ -273,6 +273,7 @@ impl CompiledPlan {
                     | Instruction::Union(_)
                     | Instruction::Implicit
                     | Instruction::ImplicitReference
+                    | Instruction::FormulaTextSource
                     | Instruction::Copy(_)
                     | Instruction::NearZeroGuard { .. }
                     | Instruction::NearZeroCheck => None,
@@ -845,6 +846,9 @@ enum Instruction {
     /// of it (#VALUE! when there is none), and any other value as it is: the `@` a legacy formula
     /// writes before a reference given to TYPE or TRANSPOSE (`legacy::intersects_reference`).
     ImplicitReference,
+    /// Replace FORMULATEXT's retained operand and result by the INDEX
+    /// source, preserving the shape of a valid one-cell reference.
+    FormulaTextSource,
     /// Pops a reference to one cell and pushes the reference to the range spilled from it (`#`).
     Spill,
     /// Pushes local `.0` of the current frame: a LET name or a LAMBDA parameter.

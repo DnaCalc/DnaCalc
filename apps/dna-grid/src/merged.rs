@@ -96,6 +96,31 @@ pub(crate) fn extent(key: Key, slot: Option<Slot>) -> Area {
     }
 }
 
+/// The far edges belong to the last cell of the drawn piece. Each
+/// shared edge is drawn once, unless the neighbour is off the page.
+pub(crate) fn borders(
+    drawn: Area,
+    cells: &BTreeMap<Key, &calc_skin::WorkbookCell>,
+    visible: impl Fn(Key) -> bool,
+) -> calc_skin::CellBorders {
+    let Area(first, last) = drawn;
+    let mut edges = cells.get(&first).map(|cell| cell.borders).unwrap_or_default();
+    if first != last {
+        let corner = cells.get(&last).map(|cell| cell.borders).unwrap_or_default();
+        (edges.bottom, edges.right) = (corner.bottom, corner.right);
+    }
+    let Key(sheet, generation, row, column) = first;
+    let above = Key(sheet, generation, row - 1, column);
+    let left = Key(sheet, generation, row, column - 1);
+    if edges.top.is_some() && row > 1 && visible(above) && cells.get(&above).is_some_and(|cell| cell.borders.bottom.is_some()) {
+        edges.top = None;
+    }
+    if edges.left.is_some() && column > 1 && visible(left) && cells.get(&left).is_some_and(|cell| cell.borders.right.is_some()) {
+        edges.left = None;
+    }
+    edges
+}
+
 /// Whether two areas of one sheet share a cell.
 pub(crate) fn overlaps(a: Area, b: Area) -> bool {
     a.0.2 <= b.1.2 && b.0.2 <= a.1.2 && a.0.3 <= b.1.3 && b.0.3 <= a.1.3
@@ -118,6 +143,34 @@ mod tests {
 
     fn shown(positions: impl IntoIterator<Item = u32>, segment: usize) -> Vec<(u32, usize)> {
         positions.into_iter().map(|position| (position, segment)).collect()
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn tab_and_enter_cycle_through_anchors_in_both_directions() {
+        use super::super::{Selection, Sheet, SourceRef, Walk};
+        let key = |(r, c)| Key(1, 0, r, c);
+        let merges = [area((2, 2), (3, 4)), area((5, 1), (6, 2))];
+        let mut selection = Selection {
+            seq: 0,
+            active: Some(key((2, 1))),
+            target: SourceRef::Cells { sheet: Sheet(1, 0), areas: vec![area((2, 1), (3, 5)), merges[1]] },
+            grouped: Vec::new(),
+            item: None,
+        };
+        for (forward, backward, stops) in [
+            (Walk::Right, Walk::Left, [(2, 1), (2, 2), (2, 5), (3, 1), (3, 5), (5, 1)]),
+            (Walk::Down, Walk::Up, [(2, 1), (3, 1), (2, 2), (2, 5), (3, 5), (5, 1)]),
+        ] {
+            for next in stops.iter().cycle().skip(1).take(stops.len()) {
+                assert!(forward.in_selection(&mut selection, &merges));
+                assert_eq!(selection.active, Some(key(*next)));
+            }
+            for next in stops.iter().rev() {
+                assert!(backward.in_selection(&mut selection, &merges));
+                assert_eq!(selection.active, Some(key(*next)));
+            }
+        }
     }
 
     /// Merge & Center over B2:D3 draws one cell: B2 spans two rows and three columns and the five

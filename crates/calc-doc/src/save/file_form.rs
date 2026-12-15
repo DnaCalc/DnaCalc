@@ -72,6 +72,35 @@ struct Shape {
     group_cells: bool,
     /// It is an array constant.
     constant_array: bool,
+    vector: VectorShape,
+    /// A function can return an array of values without lifting an argument.
+    array_result: bool,
+}
+
+/// A one-cell key array can select either axis in XLOOKUP.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum VectorShape {
+    #[default]
+    UnknownOrMatrix,
+    Single,
+    Multiple,
+}
+
+impl VectorShape {
+    fn from_axes(more_rows: bool, more_columns: bool) -> Self {
+        match (more_rows, more_columns) {
+            (false, false) => Self::Single,
+            (true, true) => Self::UnknownOrMatrix,
+            _ => Self::Multiple,
+        }
+    }
+}
+
+fn vector_address(text: &str) -> VectorShape {
+    let address = text.rsplit('!').next().unwrap_or(text).trim().trim_start_matches('=');
+    crate::load::address::area(&address.replace('$', ""))
+        .map(|(top, left, bottom, right)| VectorShape::from_axes(top != bottom, left != right))
+        .unwrap_or_default()
 }
 
 struct Walk<'n, 'd> {
@@ -206,18 +235,17 @@ impl Walk<'_, '_> {
         self.edits.push((span.start, span.end(), written));
     }
 
-    fn name_is_multi(&self, text: &str) -> bool {
-        if text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") {
-            return false;
+    fn name_shape(&self, sheet: Option<&str>, text: &str) -> Shape {
+        if sheet.is_none()
+            && (text.eq_ignore_ascii_case("TRUE") || text.eq_ignore_ascii_case("FALSE") || is_cell(text))
+        {
+            return Shape::default();
         }
-        if is_cell(text) {
-            return false;
-        }
-        match (self.name_formula)(None, text) {
-            Some(formula) => !is_constant(formula),
-            // A name the workbook does not define, a whole column (`A`), or a structured
-            // reference: possibly more than one value.
-            None => true,
+        let formula = (self.name_formula)(sheet, text);
+        Shape {
+            multi: formula.is_none_or(|formula| !is_constant(formula)),
+            vector: formula.map(vector_address).unwrap_or_default(),
+            ..Shape::default()
         }
     }
 
@@ -236,7 +264,15 @@ impl Walk<'_, '_> {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                Ok(Shape { multi: true, constant_array: true, ..Shape::default() })
+                // Keep the literal's dimensions through parentheses and LET
+                // bindings, including a second name bound to the first (dc-mlhgn).
+                let separators = |kind| {
+                    node.children()
+                        .iter()
+                        .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
+                };
+                let vector = VectorShape::from_axes(separators(TokenKind::Semicolon), separators(TokenKind::Comma));
+                Ok(Shape { multi: true, constant_array: true, vector, ..Shape::default() })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
                 let tokens = node.tokens();
@@ -266,7 +302,7 @@ impl Walk<'_, '_> {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);
                     return multi(false);
                 }
-                multi(self.name_is_multi(token.text()))
+                Ok(self.name_shape(None, token.text()))
             }
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
@@ -275,10 +311,7 @@ impl Walk<'_, '_> {
                         && !is_cell(name.text())
                     {
                         // A sheet-qualified identifier is a name, never a bare function value.
-                        return multi(
-                            (self.name_formula)(Some(&sheet), name.text())
-                                .is_none_or(|formula| !is_constant(formula)),
-                        );
+                        return Ok(self.name_shape(Some(&sheet), name.text()));
                     }
                 }
                 let mut shape = Shape::default();
@@ -286,13 +319,18 @@ impl Walk<'_, '_> {
                     shape = self.walk(child, depth + 1)?;
                 }
                 // A qualified name or cell keeps its own shape.
-                multi(shape.multi)
+                Ok(Shape { multi: shape.multi, vector: shape.vector, ..Shape::default() })
             }
             SyntaxKind::RangeExpr | SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr => {
                 for child in node.child_nodes() {
                     self.walk(child, depth + 1)?;
                 }
-                multi(true)
+                let vector = if node.kind() == SyntaxKind::RangeExpr {
+                    vector_address(&node.text())
+                } else {
+                    VectorShape::default()
+                };
+                Ok(Shape { multi: true, vector, ..Shape::default() })
             }
             SyntaxKind::GroupingExpr => {
                 let mut shape = Shape::default();
@@ -526,6 +564,9 @@ impl Walk<'_, '_> {
             multi = true;
             self.dynamic = true;
         }
+        // Excel 20625 (dc-mlhgn): INDEX(A5:B6,0.5,1) spills the whole
+        // first column. Only selectors of at least one are sure to
+        // select a single position. Leave rounding near one to INDEX.
         let literal_index = rule == FileShapeRule::IndexNumbers
             && arguments.len() >= 2
             && arguments.iter().skip(1).take(2).all(|argument| {
@@ -534,10 +575,23 @@ impl Walk<'_, '_> {
                         .text()
                         .trim()
                         .parse::<f64>()
-                        .is_ok_and(|n| n != 0.0)
+                        .is_ok_and(|n| n >= 1.0)
             });
-        let lookup_range = rule == FileShapeRule::LookupRange
-            && shapes.get(1).is_some_and(|shape| shape.multi);
+        // Excel 20625 (dc-mlhgn): INDEX(matrix, 1) returns a whole row
+        // from a value array, even under T. A range uses reference
+        // selection instead. Keep two positive integer selectors scalar.
+        if literal_index && count == 2
+            && (shapes[0].array_result || (shapes[0].constant_array && shapes[0].vector == VectorShape::UnknownOrMatrix))
+        {
+            multi = true;
+            self.dynamic = true;
+        }
+        // Excel 20625 (dc-mlhgn): XLOOKUP(1,{1},{1;2}) spills both
+        // values. Only multiple keys constrain a return vector to one
+        // value. A computed key array may have just one element.
+        let lookup_vector = rule == FileShapeRule::LookupRange
+            && shapes.get(1).is_some_and(|shape| shape.vector == VectorShape::Multiple)
+            && shapes.get(2).is_some_and(|shape| shape.vector != VectorShape::UnknownOrMatrix);
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
@@ -545,7 +599,7 @@ impl Walk<'_, '_> {
                 || takes_ranges
                 || entry.positions.is_empty()
                 || (literal_index && position == 0)
-                || (lookup_range && position == 2)
+                || (lookup_vector && position == 2)
             {
                 continue;
             }
@@ -585,7 +639,8 @@ impl Walk<'_, '_> {
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
-        Ok(Shape { multi, group_cells, constant_array: false })
+        let array_result = base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
+        Ok(Shape { multi, group_cells, array_result, ..Shape::default() })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets

@@ -18,7 +18,48 @@ coverage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(coverage)
 
 
+spec = importlib.util.spec_from_file_location("cell_context_ask", Path(__file__).with_name("cell-context-ask.py"))
+cells = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cells)
+
+
+class ColumnReadTests(unittest.TestCase):
+    def test_final_page_preserves_observed_na_and_requires_padding(self):
+        na = {"type": "error", "code": "#N/A"}
+        n = {"type": "number", "bits": "3ff0000000000000"}
+        page = {"type": "array", "rows": 2, "cols": 64, "values": [[n] * 64, [na] * 64]}
+        self.assertEqual(cells.column_page({"spill": page}, 65), [["0x3ff0000000000000"]] * 64 + [["error:NA"]])
+        page["values"][1][-1] = n
+        self.assertIsNone(cells.column_page({"spill": page}, 65))
+        self.assertIsNone(cells.column_page({"spill": None, "value": n}, 2))
+        self.assertEqual(cells.column_page({"spill": None, "value": n}, 1), [["0x3ff0000000000000"]])
+
+    def test_column_read_rejects_changed_shape_and_environment(self):
+        case = {"at": "Sheet1!A1", "formula": "=SEQUENCE(65)", "sheets": [{"name": "Sheet1"}], "page_column": 65}
+        relay = mock.Mock()
+        probes = [{"value": {"type": "number", "bits": "3ff0000000000000"}}] * 3
+        relay.ask.return_value = {"id": "test", "timestamp": "test", "env_id": "host",
+                                  "rows": [{"type": "sheet_case", "probes": probes}]}
+        self.assertIsNone(cells.read_column(relay, {}, case, "host", "bulk"))
+        self.assertIsNone(cells.read_column(relay, {}, case, "other", "bulk"))
+
+
 class CaptureArgumentTests(unittest.TestCase):
+    def test_competing_spills_reach_touchstone_in_the_declared_order(self):
+        sheet = {"name": "S", "cells": {"F3": "=A1:D1", "I1": "=B1:B3"}}
+        case = {"sheets": [sheet], "at": "S!L2", "formula": "=F3"}
+
+        def addresses():
+            return list(cells.to_case({}, case)["value"]["sheets"][0]["cells"])
+
+        self.assertEqual(addresses(), ["F3", "I1"])
+        sheet["cell_order"] = ["I1", "F3"]
+        self.assertEqual(addresses(), ["I1", "F3"])
+        for invalid in (["F3"], ["I1", "I1"], ["F3", "A1"], ["F3", []]):
+            sheet["cell_order"] = invalid
+            with self.assertRaisesRegex(ValueError, "cell_order"):
+                addresses()
+
     def test_choose_materialization_preserves_the_range_distinction(self):
         # Excel20527: TOCOL(CHOOSE({1;2},blank,6),1) starts with zero;
         # TOCOL(the same two source cells as a range,1) starts with six.
