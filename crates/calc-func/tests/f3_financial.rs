@@ -4205,6 +4205,32 @@ fn rate_nudges_at_a_tiny_negative_balance_change() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-it1ff. After 200 steps
+/// the rate change is between 1e-7 and 1e-4. Consecutive principals
+/// place the balance on either side of the inclusive final limit.
+/// FV measures that balance at the same rate with the opposite sign.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_accepts_balance_equality_after_the_last_step() {
+    let principal = f64::from_bits(0x4b5f_d772_80bc_a967);
+    let guess = f64::from_bits(0x3fe2_a2da_fb50_6308);
+    let last = f64::from_bits(0xbfef_fe56_a982_734e);
+    let limit = 1e-4_f64;
+    let fv = |pv| call("FV", vec![n(last), n(16.0), n(0.0), n(pv), n(0.0)]);
+    let rate = |pv| {
+        call(
+            "RATE",
+            vec![n(16.0), n(0.0), n(pv), n(0.0), n(0.0), n(guess)],
+        )
+    };
+    exact(fv(principal.next_down()), -limit.next_down());
+    exact(fv(principal), -limit);
+    exact(fv(principal.next_up()), -limit.next_up());
+    exact(rate(principal.next_down()), last);
+    exact(rate(principal), last);
+    error(rate(principal.next_up()), Num);
+}
+
 /// Excel20527 adjacent words isolate RATE's three post-budget checks (fix1 batch4 service packets).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -4769,6 +4795,19 @@ fn mirr_rounds_the_ratio_before_testing_the_root_sign() {
         call("MIRR", vec![arr(vec![flows]), n(0.0), n(0.0)]),
         (-1.0_f64).next_up(),
     );
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-it1ff. The last receipt
+/// is discounted by the stored square of the reinvestment base.
+/// Multiplying that square by the base through x87 gives the terminal
+/// power. Rounding the product only once exchanges the two answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_third_reinvestment_product_through_x87() {
+    let flows = arr(vec![vec![-1.0, 0.0, 1.0]]);
+    let mirr = |rate| call("MIRR", vec![flows.clone(), n(0.0), n(f64::from_bits(rate))]);
+    exact(mirr(0x3fd5_3a48_4b17_4d28), -f64::EPSILON / 2.0);
+    exact(mirr(0xbfda_3afe_fe8a_b3c8), 0.0);
 }
 
 /// Touchstone Excel 16.0.20625.20108, dc-ypa4. With zero rates the
@@ -5963,6 +6002,29 @@ fn accrintm_double_rounds_both_products() {
             f64::from_bits(expected),
         );
     }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-it1ff. Walking back from
+/// August 31, 9999 fixes the day at 28. February 28 is a month end
+/// in 9995 but not in 9996. Only the first schedule shifts the start
+/// of the following period to August 31 or November 30.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_clamped_february_before_a_leap_year() {
+    let days = |settlement, frequency| {
+        dated(
+            "COUPDAYS",
+            vec![n(settlement), n(2_958_343.0), n(frequency), n(1.0)],
+        )
+    };
+    // August 30 and 31 of 9994, then August 31 of 9995.
+    exact(days(2_956_516.0, 2.0), 184.0);
+    exact(days(2_956_517.0, 2.0), 181.0);
+    exact(days(2_956_882.0, 2.0), 184.0);
+    // November 29 and 30 of 9994, then November 30 of 9995.
+    exact(days(2_956_607.0, 4.0), 91.0);
+    exact(days(2_956_608.0, 4.0), 90.0);
+    exact(days(2_956_973.0, 4.0), 92.0);
 }
 
 /// Excel 20430 (dc-j9k.369, relay 2026-11-25, 225-row grid): COUPDAYS with Actual/Actual counts a

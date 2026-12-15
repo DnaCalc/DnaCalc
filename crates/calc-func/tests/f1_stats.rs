@@ -359,6 +359,66 @@ fn beta_power_series_tests_the_updated_sum_strictly() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-it1ff. The smaller shape
+/// is one word either side of 39 + half an ulp of 2^31. Rounding the
+/// sum through x87 selects the even neighbor in both directions.
+/// Crossing the mean reflects the inputs and the 38th coefficient
+/// in the finite shift overflows. Neither shape is absorbed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_rounds_the_shape_sum_before_selecting_the_side() {
+    let large = 2_147_483_648.0_f64;
+    let small = f64::from_bits(0x4043_8000_0200_0000);
+    for (last, alpha, beta, expected) in [
+        (
+            0x3e53_7fff_fc0f_0002,
+            small.next_up(),
+            large,
+            0x3fe0_ae76_ac41_5039,
+        ),
+        (
+            0x3e53_7fff_fc0e_fffe,
+            small.next_down(),
+            large.next_up(),
+            0x3fe0_ae76_ac41_503a,
+        ),
+    ] {
+        let last = f64::from_bits(last);
+        let expected = f64::from_bits(expected);
+        let legacy = |x| call("BETADIST", vec![n(x), n(alpha), n(beta)]);
+        let cumulative = |x| call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]);
+        exact(legacy(last), expected);
+        exact(cumulative(last), expected);
+        error(legacy(last.next_up()), Num);
+        error(cumulative(last.next_up()), Num);
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-it1ff. With the larger
+/// shape first, the stored sum puts (a+b)(1-x) one word below b.
+/// Single rounding gives equality and moves the root two words up.
+/// Translating the interval by -x exposes the difference at zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_same_side_of_the_mean_as_the_cdf() {
+    let alpha = f64::from_bits(0x4124_9ee9_1bac_831f);
+    let beta = f64::from_bits(0x4067_3999_e4e9_3801);
+    let x = f64::from_bits(0x3fef_fdbf_7f14_0365);
+    let cdf = f64::from_bits(0x3fdf_6038_9517_96ea);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), cdf);
+    exact(
+        call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]),
+        cdf,
+    );
+    let p = f64::from_bits(0x3fdf_6038_9517_e42b);
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(alpha), n(beta)];
+        exact(call(name, args.clone()), x);
+        args.extend([n(-x), n(1.0 - x)]);
+        exact(call(name, args), 0.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-666py. The exact product
 /// alpha * LN(x) lies just below a binary64 midpoint. Rounding it
 /// through x87 lands on the midpoint, then stores LN(0.9). Equality
