@@ -2410,13 +2410,28 @@ fn beta_dist_subnormal_x_on_the_unit_interval_is_the_bound() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn bill_discount_and_currency_position_overflow() {
-    for data in [
+    check_excel_differences(&[
         include_bytes!("fixtures/fb1-TBILLPRICE.json").as_slice(),
         include_bytes!("fixtures/fb1-TEXT.json").as_slice(),
         include_bytes!("fixtures/fb1-ROUND.json").as_slice(),
         include_bytes!("fixtures/fb1-DOLLAR.json").as_slice(),
         include_bytes!("fixtures/fb1-USDOLLAR.json").as_slice(),
-    ] {
+    ]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_hyperbolic_reciprocals_and_series() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-IMSINH.json"),
+        include_bytes!("fixtures/fb1-IMCOSH.json"),
+        include_bytes!("fixtures/fb1-IMCSCH.json"),
+        include_bytes!("fixtures/fb1-IMSECH.json"),
+    ]);
+}
+
+fn check_excel_differences(fixtures: &[&[u8]]) {
+    for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
         assert!(!set.witnesses.is_empty());
         for row in &set.witnesses {

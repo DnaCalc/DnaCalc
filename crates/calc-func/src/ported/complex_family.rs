@@ -3,7 +3,7 @@
 
 use crate::ported::excel_numeric::{
     crt_atan2, crt_cos, crt_cosh, crt_exp, crt_hypot, crt_log, crt_pow, crt_sin, crt_sinh,
-    excel_x87_div, excel_x87_mul, excel_x87_sub,
+    excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_recip, excel_x87_sub,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -113,7 +113,6 @@ impl ParsedComplex {
     /// 1,500 fresh complex products of two to seven factors match, where keeping both products
     /// in the registers before one store matched 1,428).
     pub(crate) fn mul(self, other: Self) -> Self {
-        use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
         Self::new(
             excel_x87_sub(excel_x87_mul(self.re, other.re), excel_x87_mul(self.im, other.im)),
             excel_x87_add(excel_x87_mul(self.re, other.im), excel_x87_mul(self.im, other.re)),
@@ -387,16 +386,19 @@ impl ParsedComplex {
             return (crt_sinh(x), crt_cosh(x));
         }
         let em = crate::ported::exp_fn::exp_kernel(-x);
-        let inv = 1.0 / em;
+        let inv = excel_x87_recip(em);
         let sinh = if x.abs() <= 0.01 {
-            x + (x * x * x) / 6.0 + (x * x * x * x * x) / 120.0
+            // Either sum can land on a binary64 midpoint after extended rounding.
+            // Store the cubic correction before adding the fifth-order term (dc-07t5x).
+            let cubic = excel_x87_add(x, (x * x * x) / 6.0);
+            excel_x87_add(cubic, (x * x * x * x * x) / 120.0)
         } else {
-            (inv - em) / 2.0
+            excel_x87_sub(inv, em) / 2.0
         };
         let cosh = if x.abs() <= HYPERBOLIC_COSH_SERIES_MAX {
-            1.0 + (x * x) / 2.0
+            excel_x87_add(1.0, (x * x) / 2.0)
         } else {
-            (inv + em) / 2.0
+            excel_x87_add(inv, em) / 2.0
         };
         (sinh, cosh)
     }
@@ -615,7 +617,10 @@ impl ParsedComplex {
         let (sinh, cosh) = Self::hyperbolic_parts(self.re);
         if self.im == 0.0 {
             let real = if cosecant { sinh } else { cosh };
-            return Self::new(real, 0.0, None).reciprocal();
+            if real == 0.0 {
+                return Err(WorksheetErrorCode::Num);
+            }
+            return Ok(Self::quotient(excel_x87_recip(real), 0.0));
         }
         let (sin, cos) = complex_circular_parts(self.im);
         let (real, imaginary, trig) = if cosecant {

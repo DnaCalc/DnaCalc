@@ -907,33 +907,15 @@ fn admit_argument(
     }
 }
 
-/// Arguments whose subnormal value Excel 16.0.20625 answers differently from the entry's kernel
-/// (na5's catalogue sweep, 2026-12-06: each listed position and sign gave at least one differing
-/// answer for the least or largest subnormal). A subnormal there is refused as not
-/// modelled until the kernel follows Excel's arithmetic, so the call never publishes a value
-/// Excel does not give. Everywhere else a computed subnormal reaches the kernel as it is
-/// (NUM.SUBNORMAL.ARGUMENT). Owners: dc-hlpbw (division and product) and dc-0nrwp (the rest):
-/// - a kernel division by the subnormal, which Excel answers #DIV/0! (RRI, the significance of CEILING.MATH, CEILING.PRECISE, FLOOR.MATH, FLOOR.PRECISE and
-///   ISO.CEILING (na5 rounding3),
-///   ISPMT, SLN, DB, GAMMA, GAMMA.DIST, F.DIST and the standard deviations of NORM.DIST,
-///   STANDARDIZE and WEIBULL);
-/// - domain checks and flushed products on the least subnormal (#NUM! in BINOM.INV,
-///   CONFIDENCE, EXPON.DIST, NORM.INV, NORM.S.INV, LOGNORM.INV, DDB and SYD);
-/// - kernel values: ERF's largest subnormal differs in the last bit,
-///   BESSELJ and BESSELY, SERIESSUM, T.INV and TIME.
+/// Computed subnormal inputs still awaiting kernel support (dc-0nrwp).
+/// Only the positions and signs with measured differences are refused.
 const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
-    use SubnormalSign::{Any, Negative, Positive};
+    use SubnormalSign::{Any, Positive};
     &[
         ("BESSELJ", &[(0, Any)]),
         ("BESSELY", &[(0, Positive)]),
-        ("DB", &[(2, Positive), (3, Positive)]),
-        ("DDB", &[(3, Positive)]),
         ("ERF", &[(0, Any)]),
         ("ERF.PRECISE", &[(0, Any)]),
-        ("ISPMT", &[(2, Any)]),
-        ("RRI", &[(0, Positive), (1, Positive), (2, Negative)]),
-        ("SLN", &[(2, Any)]),
-        ("SYD", &[(3, Positive)]),
     ]
 };
 
@@ -943,7 +925,6 @@ const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
 enum SubnormalSign {
     Any,
     Positive,
-    Negative,
 }
 
 /// Whether `value` is a subnormal number of a refused sign at a position listed in
@@ -962,7 +943,6 @@ fn subnormal_argument_refused(id: FunctionId, index: usize, value: &CalcValue) -
                     && match sign {
                         SubnormalSign::Any => true,
                         SubnormalSign::Positive => n > 0.0,
-                        SubnormalSign::Negative => n < 0.0,
                     }
             })
     })

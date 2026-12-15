@@ -1256,7 +1256,7 @@ pub fn ispmt(
     present_value: f64,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, period_index, periods, present_value])?;
-    if periods == 0.0 {
+    if periods == 0.0 || periods.is_subnormal() {
         return Err(FinancialError::Div0);
     }
     // Excel stores the scaled period difference before applying the rate,
@@ -1389,6 +1389,30 @@ pub fn pduration(
     }
 }
 
+/// RRI on worksheet arguments. A computed subnormal survives the sign
+/// checks, unlike one written to a cell. Excel 20625 (dc-hlpbw) handles
+/// a zero future value before either division, but does divide equal
+/// nonzero balances. A tiny numerator can yield a normal ratio.
+pub fn rri_computed(periods: f64, present: f64, future: f64) -> Result<f64, FinancialError> {
+    if !periods.is_subnormal() && !present.is_subnormal() && !future.is_subnormal() {
+        return rri(periods, present, future);
+    }
+    validate_finite(&[periods, present, future])?;
+    if periods <= 0.0 {
+        return Err(FinancialError::Num);
+    }
+    if future == 0.0 {
+        return Ok(if present == 0.0 { 0.0 } else { -1.0 });
+    }
+    if present == 0.0 || (present < 0.0) != (future < 0.0) {
+        return Err(FinancialError::Num);
+    }
+    if present.is_subnormal() || periods.is_subnormal() {
+        return Err(FinancialError::Div0);
+    }
+    rri_from_balances(periods, present, future)
+}
+
 pub fn rri(periods: f64, present_value: f64, future_value: f64) -> Result<f64, FinancialError> {
     validate_finite(&[periods, present_value, future_value])?;
     // W109's live edge-domain batteries pin the guard order as tightly as the
@@ -1415,6 +1439,10 @@ pub fn rri(periods: f64, present_value: f64, future_value: f64) -> Result<f64, F
         return Err(FinancialError::Num);
     }
 
+    rri_from_balances(periods, present_value, future_value)
+}
+
+fn rri_from_balances(periods: f64, present_value: f64, future_value: f64) -> Result<f64, FinancialError> {
     // W109 G6-13 / BUG-FUNC-044: RRI is a legacy x87 spill body. Its wrapper
     // division, reciprocal, and final subtraction are each RN53(RN64(op)); the
     // power itself is the raw x87 chain

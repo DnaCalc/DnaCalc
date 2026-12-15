@@ -16,10 +16,10 @@ fn validate_finite(values: &[f64]) -> Result<(), WorksheetErrorCode> {
 
 pub fn sln_kernel(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
     validate_finite(&[cost, salvage, life])?;
-    if life == 0.0 {
+    if life == 0.0 || life.is_subnormal() {
         return Err(WorksheetErrorCode::Div0);
     }
-    // SLN admits either sign and every nonzero life. The observed quotient is
+    // SLN admits either sign and every normal life. The observed quotient is
     // rounded through the existing extended-precision division substrate.
     // Preserve subnormal differences until division: only the published result
     // is flushed to positive zero (Excel 16.0 build 20430, CV2, W111 probes).
@@ -33,9 +33,20 @@ pub fn sln_kernel(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetEr
     }
 }
 
+// Excel 20625 (dc-hlpbw): the depreciation domain check uses the high
+// word of positive periods. The neighbours of 2^-1026 separate a zero
+// period (#NUM!) from an admitted one. Division then flushes a subnormal
+// divisor, even one whose high word was nonzero.
+fn positive_period(x: f64) -> bool {
+    x > 0.0 && crate::coerce::number_is_true(x)
+}
+
 pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, WorksheetErrorCode> {
     validate_finite(&[cost, salvage, life, per])?;
-    if salvage < 0.0 || life <= 0.0 || per <= 0.0 || (per > life && per - life >= f64::MIN_POSITIVE)
+    if salvage < 0.0
+        || !positive_period(life)
+        || !positive_period(per)
+        || (per > life && per - life >= f64::MIN_POSITIVE)
     {
         return Err(WorksheetErrorCode::Num);
     }
@@ -164,13 +175,16 @@ pub fn db_kernel(
     let whole_life = (life as u32) as i32;
     if cost < 0.0
         || salvage < 0.0
-        || life <= 0.0
-        || period <= 0.0
+        || !positive_period(life)
+        || !positive_period(period)
         || month < 1.0
         || month > 12.0
         || i64::from(whole_period) > i64::from(whole_life) + if month < 12.0 { 1 } else { 0 }
     {
         return Err(WorksheetErrorCode::Num);
+    }
+    if life.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
     if cost == 0.0 {
         return Ok(0.0);
@@ -647,9 +661,12 @@ pub fn ddb_kernel(
     factor: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     validate_finite(&[cost, salvage, life, period, factor])?;
-    if cost < 0.0 || salvage < 0.0 || life <= 0.0 || period <= 0.0 || period > life || factor <= 0.0
+    if cost < 0.0 || salvage < 0.0 || !positive_period(life) || !positive_period(period) || period > life || factor <= 0.0
     {
         return Err(WorksheetErrorCode::Num);
+    }
+    if life.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
     ddb_period_depreciation(cost, salvage, life, period, factor)
 }

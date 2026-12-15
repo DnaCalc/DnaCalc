@@ -1,0 +1,43 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "IMCSCH",
+  "selection": "fb1, Excel 16.0.20625.20206 via Touchstone. Only differences on 04642a2cb.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/imr2IMCSCH.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:20:13.864325+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/gridim2IMCSCH.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:32:07.866753+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r2","lane":"fb1","source":"fb1/smallim2IMCSCH.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:33:06.593882+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r3","lane":"fb1","source":"fb1/addim2IMCSCH.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:38:45.987437+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-imr2IMCSCH-0","args":["0x3f926cc33efeed0f"],"expected_bits":"text:55.5741031542862","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-1","args":["0x3fdda5db292b36fa"],"expected_bits":"text:2.08335291560044","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-2","args":["0x400f368ee328aef8"],"expected_bits":"text:0.0404340079966058","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-3","args":["0xc0860fe16014152c"],"expected_bits":"text:-4.96157977666569E-307","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-25","args":["0x3f926cc33efeecf4"],"expected_bits":"text:55.5741031542862","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-32","args":["0x3f926cc33efeecfb"],"expected_bits":"text:55.5741031542862","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-40","args":["0x3f926cc33efeed03"],"expected_bits":"text:55.5741031542862","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-47","args":["0x3f926cc33efeed0a"],"expected_bits":"text:55.5741031542862","reading":"r0"},
+    {"id":"fb1-imr2IMCSCH-150","args":["0x3fdda5db292b36fd"],"expected_bits":"text:2.08335291560044","reading":"r0"},
+    {"id":"fb1-gridim2IMCSCH-21","args":["0x3f926cc33efeecf0"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-26","args":["0x3f926cc33efeecf5"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-30","args":["0x3f926cc33efeecf9"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-35","args":["0x3f926cc33efeecfe"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-39","args":["0x3f926cc33efeed02"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-44","args":["0x3f926cc33efeed07"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-48","args":["0x3f926cc33efeed0b"],"expected_bits":"text:55.5741031542862","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-148","args":["0x3fdda5db292b36fb"],"expected_bits":"text:2.08335291560044","reading":"r1"},
+    {"id":"fb1-gridim2IMCSCH-577","args":["0xbf4da275431ba2de"],"expected_bits":"text:-1105.73429595492","reading":"r1"},
+    {"id":"fb1-smallim2IMCSCH-146","args":["0x3f70dc84bd02559a"],"expected_bits":"text:242.921010596371","reading":"r2"},
+    {"id":"fb1-smallim2IMCSCH-297","args":["0x3f5079641128dde8"],"expected_bits":"text:994.525621593501","reading":"r2"},
+    {"id":"fb1-smallim2IMCSCH-369","args":["0xbf7331ced75101b1"],"expected_bits":"text:-213.392987262221","reading":"r2"},
+    {"id":"fb1-smallim2IMCSCH-381","args":["0xbf6b61a9dbb0b47c"],"expected_bits":"text:-299.179567256759","reading":"r2"},
+    {"id":"fb1-smallim2IMCSCH-420","args":["0x3f612504b6e3f0f0"],"expected_bits":"text:477.817650885606","reading":"r2"},
+    {"id":"fb1-smallim2IMCSCH-542","args":["0xbf6eade5e06a25d8"],"expected_bits":"text:-267.019906509754","reading":"r2"},
+    {"id":"fb1-addim2IMCSCH-55","args":["0x402941dc595f9274"],"expected_bits":"text:0.0000065536587612985","reading":"r3"},
+    {"id":"fb1-addim2IMCSCH-64","args":["0x401a30f8d4751644"],"expected_bits":"text:0.00286646712012784","reading":"r3"},
+    {"id":"fb1-addim2IMCSCH-69","args":["0xc030e1e4feabe39b"],"expected_bits":"text:-9.31315103448298E-08","reading":"r3"},
+    {"id":"fb1-addim2IMCSCH-76","args":["0x4010f99881a5aba4"],"expected_bits":"text:0.0287133646549662","reading":"r3"},
+    {"id":"fb1-addim2IMCSCH-97","args":["0x40173b1c4c1cb528"],"expected_bits":"text:0.00600856740726742","reading":"r3"},
+    {"id":"fb1-addim2IMCSCH-105","args":["0xc02a7d8f4ed4bf5a"],"expected_bits":"text:-3.53751237346018E-06","reading":"r3"}
+  ]
+}

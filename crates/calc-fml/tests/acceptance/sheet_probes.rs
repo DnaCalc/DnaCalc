@@ -15,8 +15,10 @@
 //! - `variance_edges.json` (dc-9k8rt; 846 probes, the same Excel, 2026-12-12): the sample and
 //!   population variance and deviation forms, SKEW, SKEW.P, KURT, DEVSQ, AVEDEV, SUMSQ and the
 //!   D-functions over one to four values, one of them near sqrt(DBL_MAX), 1e200 or DBL_MAX.
-//! - `subnormal_arguments.json` (dc-hlpbw, dc-0nrwp; 620 probes, the same Excel, 2026-12-12): CEILING.MATH,
-//!   FLOOR.MATH, CEILING.PRECISE, FLOOR.PRECISE and ISO.CEILING with a computed subnormal
+//! - `subnormal_arguments.json` (dc-hlpbw, dc-0nrwp) includes 153 financial probes from fb1
+//!   (Excel 20625.20206, 2026-12-15) for DB, DDB, SYD, SLN, ISPMT and RRI. The original 620
+//!   probes (2026-12-12) cover CEILING.MATH, FLOOR.MATH, CEILING.PRECISE, FLOOR.PRECISE
+//!   and ISO.CEILING with a computed subnormal
 //!   significance or number, GAMMA, TIME and SERIESSUM of computed subnormals, and RANDARRAY's
 //!   bounds below DBL_MIN (a block of 121 RANDARRAY, GAMMA, TIME and SERIESSUM probes ran past
 //!   Excel's deadline and is not held; GAMMA, TIME and SERIESSUM were asked again alone).
@@ -268,7 +270,7 @@ pub(super) fn variance_edges() {
 }
 
 pub(super) fn subnormal_arguments() {
-    check(include_bytes!("../fixtures/sheet_probes/subnormal_arguments.json"), 620, &[]);
+    check(include_bytes!("../fixtures/sheet_probes/subnormal_arguments.json"), 773, &[]);
 }
 
 pub(super) fn subnormal_distributions() {
