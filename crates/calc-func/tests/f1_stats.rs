@@ -480,6 +480,48 @@ fn beta_stirling_error_at_four_reaches_the_density_cdf_and_inverse() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. The first shape sum
+/// lies 2^-52 above a binary64 midpoint. It rounds to the midpoint
+/// on x87, then to 4097 on storage. The density's trial count and
+/// success count are both 4095. The CDF still has a finite value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_density_and_inverse_use_the_stored_complementary_count() {
+    let alpha = 4096.0;
+    let beta = f64::from_bits(0x3ff0_0000_0000_0801);
+    let x = 1.0 - 0.75 / alpha;
+    let dist = |shape, cumulative| call("BETA.DIST", vec![n(x), n(alpha), n(shape), b(cumulative)]);
+    let cdf = f64::from_bits(0x3fde_3ab8_de3d_6502);
+    exact(dist(beta, true), cdf);
+    exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), cdf);
+    error(dist(beta, false), Num);
+    exact(dist(beta.next_up(), false), f64::from_bits(0x409e_3c23_afe9_9d7d));
+
+    for name in ["BETAINV", "BETA.INV"] {
+        let inverse = |p, shape| call(name, vec![n(p), n(alpha), n(shape)]);
+        error(inverse(0.5, beta), Num);
+        exact(inverse(0.5, beta.next_up()), f64::from_bits(0x3fef_fe9d_237f_e371));
+        // Above the median the solver exchanges the shapes before evaluating the density.
+        exact(inverse(0.5_f64.next_up(), beta), f64::from_bits(0x3fef_fe9d_237f_e370));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. The gamma argument
+/// is 9/8. The first continued fraction multipliers exceed one by
+/// one and two ulps. Stopping there gives the second CDF one ulp high.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_gamma_fraction_waits_for_a_unit_multiplier() {
+    let x = 1.0 - f64::EPSILON;
+    let alpha = 1.125 / f64::EPSILON;
+    let shape = 1e-30 * f64::EPSILON;
+    for (beta, expected) in [(shape, 0x399a_56c4_9813_e35c), (2.0 * shape, 0x399a_56c4_9813_e35d)] {
+        let want = f64::from_bits(expected);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), want);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), want);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-r5av2. With x = 1 - 2^-52
 /// and alpha = 2^53 the gamma tail has argument 2. In each pair the
 /// exact sum 1 + beta is 2^-64 from a binary64 midpoint, then 3 * 2^-65

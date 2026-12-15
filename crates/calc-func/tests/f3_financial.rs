@@ -3838,6 +3838,24 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. At -1 period
+/// the first two FV values have opposite signs and equal magnitudes.
+/// With a finite difference the next rate is -1 and its reciprocal
+/// power fails. At magnitude 2^1023 the stored difference overflows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_stores_the_difference_of_finite_balances_across_minus_one() {
+    let guess = -0.9995;
+    let pv = f64::from_bits(0x7f30_624d_d2f1_a800);
+    let limit = f64::from_bits(0x7fe0_0000_0000_0000);
+    for (principal, magnitude, expected) in [(pv.next_down(), limit.next_down().next_down(), Div0), (pv, limit, Num)] {
+        let fv = |r| call("FV", vec![n(r), n(-1.0), n(0.0), n(principal), n(0.0)]);
+        exact(fv(guess), -magnitude);
+        exact(fv(-1.0005), magnitude);
+        error(call("RATE", vec![n(-1.0), n(0.0), n(principal), n(0.0), n(0.0), n(guess)]), expected);
+    }
+}
+
 /// Excel 16.0.20625.20206, dc-geao9. The half-period growth is 1/64.
 /// One word above the cancelling FV leaves a positive subnormal balance.
 /// RATE then steps down by 0.001, crossing -1 and losing the real square root.
@@ -4486,6 +4504,20 @@ fn mirr_discount_and_root_stages_follow_native_controls() {
     );
     error(mirr(&[-1.0, 0.0, 0.0, 2.0], 1e80, 0.0), Num);
     error(mirr(&[-1.0, 0.0, 0.0, 0.0, 2.0], 1e100, 1e100), Div0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-by5d5. Dividing the
+/// smallest negative subnormal by 2^-52 gives a normal outlay.
+/// Doubling the divisor flushes the discounted term. Negating
+/// the divisor makes the ratio under the square root negative.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_discounts_the_subnormal_outlay_before_flushing() {
+    let flows = arr(vec![vec![1.25 * f64::MIN_POSITIVE, -f64::from_bits(1), 0.0]]);
+    let mirr = |rate| call("MIRR", vec![flows.clone(), n(rate), n(0.0)]);
+    exact(mirr(-1.0 + f64::EPSILON), f64::from_bits(0x3fbe_3779_b97f_4a80));
+    error(mirr(-1.0 + 2.0 * f64::EPSILON), Div0);
+    error(mirr(-1.0 - f64::EPSILON), Num);
 }
 
 /// Excel 16.0.20625.20206, dc-geao9. The finance base -1 makes the
