@@ -2702,7 +2702,8 @@ fn worksheet(
                 let layout = geometry.as_ref().map(|g| headings::excel_headings(
                     worksheet_metrics(g).scaled(worksheet_display_zoom(g.zoom)), g.default_digit_px, last_shown_row))
                     .unwrap_or_default();
-                let heading_digit = format!("{}px", headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px)));
+                let digit = headings::digit(geometry.as_ref().map_or(7., |g| g.default_digit_px));
+                let heading_digit = format!("{digit}px");
                 let column_scale = column_display_scale(show_formulas);
                 let column_width = |column| layout.width(column) * column_scale;
                 let cells: BTreeMap<_, _> = window.cells.iter().map(|cell| (cell.at, cell)).collect();
@@ -2815,7 +2816,9 @@ fn worksheet(
                         let stale_text = double && stale_value;
                         let number = matches!(value, Some(RawValue::Number { .. }));
                         let shrink = align.shrink && piece.is_none() && !displays_formula;
-                        let general = number.then(|| cell.is_some_and(|cell| cell.general_number));
+                        let general = number.then(|| alignment::NumberFit {
+                            general: cell.is_some_and(|cell| cell.general_number), digit, zoom: layout.scale,
+                        });
                         let entry = if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
                         } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {

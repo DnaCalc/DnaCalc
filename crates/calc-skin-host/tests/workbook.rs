@@ -3348,6 +3348,58 @@ fn format_cells_sizes_calculated_numbers_together_with_the_format() {
     assert_eq!(widths(), before_manual, "a stale formula result must not drive resizing");
 }
 
+// dc-edciq, Excel 16.0.20625 at 96 dpi. Entering a number in the grid
+// and applying Format Cells to an existing formula are separate operations.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_numeric_entry_and_format_cells_use_the_measured_column_widths() {
+    let mut profile = calc_host::FormatProfile::for_culture("en-ZA").unwrap();
+    profile = profile.with_separators(".", ",").unwrap();
+    let (host, sheet) = workbook_with_options(HostOptions { locale: Some(profile), ..Default::default() });
+    host.set_wall_clock(|| Some(46_006.5));
+    let operator = port(&host);
+    let at = |col| Key(sheet.0, sheet.1, 1, col);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let widths = || {
+        let geometry = ask(&operator, query::Geometry { sheet });
+        let layout = worksheet_metrics(&geometry);
+        [1, 2, 3, 4, 5].map(|c| layout.width(c))
+    };
+    operator.commit(batch(1, vec![enter(at(1), "123456789012")])).unwrap();
+    operator.commit(batch(2, vec![enter(at(2), "=NOW()")])).unwrap();
+    operator.commit(batch(3, vec![
+        enter(at(3), "=45322"), enter(at(4), "=1234.5"), enter(at(5), "=1234.5"),
+    ])).unwrap();
+    while host.advance() {}
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells;
+    assert_eq!(cells[0].text, "2025/12/15 12:00");
+    operator.commit(revised(4, stamp(), ModelChange::SetAxisSize {
+        sheet, rows: false, bands: vec![(5, 5)], size: 8.43,
+    })).unwrap();
+    for (id, col, code) in [
+        (5, 3, "yyyy-mm-dd"),
+        (6, 4, "$#,##0.00"),
+        (7, 5, "$#,##0.0000000000"),
+        (8, 4, "$#,##0.0000000000"),
+    ] {
+        while host.advance() {}
+        operator.commit(format_cells(id, stamp(), vec![Area(at(col), at(col))], CellFormatting {
+            number_format: Some(code.into()),
+            ..Default::default()
+        })).unwrap();
+        if id == 6 {
+            assert_eq!(widths()[3], 64.);
+        }
+    }
+    assert_eq!(widths(), [84., 109., 73., 122., 122.]);
+    let geometry = ask(&operator, query::Geometry { sheet });
+    assert!(geometry.columns.contains(&(1, 1, Some(12.), false)));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(widths(), [84., 109., 73., 64., 122.]);
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(widths(), [84., 109., 73., 122., 122.]);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn format_cells_applies_every_tab_in_one_undo_step_and_reads_back_mixed_properties() {

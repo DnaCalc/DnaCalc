@@ -358,10 +358,24 @@ fn current_number(host: &HostState, at: CellKey) -> Option<calc_host::value::Cal
 fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::CalcValue, code: &str, shrink: Option<bool>) -> Vec<CellEdit> {
     let (sheet, column) = (at.sheet(), at.column());
     let axis = host.model().definitions().axis_layouts().get(sheet, calc_doc_model::Axis::Columns, column);
-    if axis.custom() || axis.hidden() || host.sheet_contents_protected(sheet)
+    if axis.hidden() || host.sheet_contents_protected(sheet)
         || host.merged_areas(sheet).iter().any(|area| area.contains(at))
         || shrink.unwrap_or_else(|| host.cell_alignment(at).is_some_and(|alignment| alignment.shrink_to_fit))
     {
+        return Vec::new();
+    }
+    let digit = host.default_digit_px();
+    let geometry = host.loaded().sheet(sheet).map(|sheet| sheet.geometry());
+    let pixels = |width: Option<f64>| metrics::sheet_metrics(Some(metrics::SheetBands {
+        default_column_width: width.or_else(|| geometry.and_then(|g| g.default_column_width)),
+        base_column_width: geometry.and_then(|g| g.base_column_width),
+        default_digit_px: Some(digit),
+        ..Default::default()
+    })).col_width;
+    let current = pixels(axis.size());
+    // Excel still reports UseStandardWidth after explicitly assigning the
+    // standard width. Compare screen pixels after the file width conversion.
+    if axis.custom() && current != pixels(None) {
         return Vec::new();
     }
     let text = if code.eq_ignore_ascii_case("general") && host.number_format(at).is_none() {
@@ -369,23 +383,29 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     } else {
         sample_text(host, Some(value), code)
     };
-    // A scientific exponent includes an E and a sign, both potentially wider than a digit.
-    let exponent = text.contains("E+") || text.contains("E-");
-    // Decimal and grouping marks together take about one digit in the Normal
-    // font. Count them separately from digits so currency can fit without an edit.
-    // Round up an unpaired mark: a half digit can otherwise round down to
-    // fewer whole pixels than the browser needs for the last decimal.
-    let width = text.chars().map(|ch| if matches!(ch, '.' | ',') { 0.5 } else { 1. }).sum::<f64>().ceil()
-        + f64::from(exponent);
-    let digit = host.default_digit_px();
-    let geometry = host.loaded().sheet(sheet).map(|sheet| sheet.geometry());
-    let pixels = metrics::sheet_metrics(Some(metrics::SheetBands {
-        default_column_width: axis.size().or_else(|| geometry.and_then(|g| g.default_column_width)),
-        base_column_width: geometry.and_then(|g| g.base_column_width),
-        default_digit_px: Some(digit),
-        ..Default::default()
-    })).col_width;
-    if width * digit + 5. <= pixels || width > 255. {
+    // dc-edciq, Excel 16.0.20625, 96 dpi. Estimate the run in whole
+    // pixels before deciding to grow. The date and currency controls
+    // fit a four-pixel punctuation advance and four extra pixels on
+    // growth, in addition to the five already included by axis sizing.
+    let mark = (digit / 2.).ceil();
+    let mut ink = text.chars().map(|ch| match ch {
+        '.' | ',' | '-' | '/' | ':' | ' ' => mark,
+        '+' => digit + 1.,
+        _ => digit,
+    }).sum::<f64>();
+    if ink + 5. <= current {
+        return Vec::new();
+    }
+    // Reserve space for two-digit days, months and hours when sizing
+    // a live entry. The sample clock can be in a single-digit field.
+    if let Some(profile) = &host.options().locale
+        && let Some(date) = code.strip_suffix(" h:mm")
+        && date.eq_ignore_ascii_case(profile.short_date_pattern)
+    {
+        ink += 12usize.saturating_sub(text.chars().filter(char::is_ascii_digit).count()) as f64 * digit;
+    }
+    let width = (ink + mark) / digit;
+    if width > 255. {
         return Vec::new();
     }
     // A refusal to fit (for example a protected drawing) must not prevent the entry.
@@ -410,7 +430,7 @@ pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit
     let session = state.session();
     let host = session.host();
     let applied = formats.iter().find_map(|edit| match edit {
-        CellEdit::Styles(table) => table.runs.get(*at).and_then(|style| table.number_format_code(style)),
+        CellEdit::Styles(table) => table.runs.get(*at).and_then(|style| host.style_number_format(table, style)),
         _ => None,
     });
     let (n, code) = match input {
