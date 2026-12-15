@@ -4251,6 +4251,36 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-gashj. The principal times
+/// the growth factor rounds to the midpoint below the smallest normal
+/// in x87 precision and then to the smallest normal on storage. A
+/// single rounding would give a subnormal that flushes to zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_rate_and_mirr_round_to_the_smallest_normal_before_flushing() {
+    let principal = f64::from_bits(0x0019_7bd3_4869_c2ec);
+    let unit = f64::MIN_POSITIVE;
+    let guess = f64::from_bits(0xbfd7_d143_c5df_5f22);
+    let fv = |pv| call("FV", vec![n(guess), n(1.0), n(-unit), n(pv), n(0.0)]);
+    exact(fv(principal.next_down()), unit);
+    exact(fv(principal), 0.0);
+
+    let rate = |pv| {
+        call(
+            "RATE",
+            vec![n(1.0), n(-unit), n(pv), n(unit), n(0.0), n(guess)],
+        )
+    };
+    error(rate(principal.next_down()), Div0);
+    exact(rate(principal), f64::from_bits(0xbfd7_e1a6_13b2_50cc));
+
+    // The second running power is the same growth factor as in FV.
+    let reinvest = f64::from_bits(0xbfca_9392_a01d_27b4);
+    let mirr = |v| call("MIRR", vec![arr(vec![vec![v, -unit]]), n(0.0), n(reinvest)]);
+    exact(mirr(principal.next_down()), -1.0);
+    exact(mirr(principal), f64::from_bits(0x3fd0_c52b_dfc6_24d8));
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-1zy5e. The exact product
 /// of principal and 1 + rate lies just below the overflow midpoint.
 /// It rounds to that midpoint in x87 precision, then overflows on
@@ -6199,6 +6229,21 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-gashj. At September 30
+/// the next coupon is March 31 for the nearer maturity. A further
+/// year crosses another September, reducing that March day to 30.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_september_settlement_depends_on_the_intervening_september() {
+    for (sept, march) in [(274.0_f64, 456.0_f64), (2_957_643.0, 2_957_825.0)] {
+        let days = |s, m: f64| dated("COUPDAYS", vec![n(s), n(m.next_up()), n(2.0), n(1.0)]);
+        exact(days(sept.next_down(), march), 183.0);
+        exact(days(sept.next_down(), march + 365.0), 183.0);
+        exact(days(sept, march), 182.0);
+        exact(days(sept, march + 365.0), 181.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-1zy5e. On a June 30

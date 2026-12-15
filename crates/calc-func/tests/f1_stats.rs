@@ -741,6 +741,66 @@ fn beta_tail_stores_the_gamma_shape_plus_one() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-gashj. Within each pair,
+/// varying x and alpha together keeps the gamma argument fixed.
+/// The negative correction is normal in the first row and subnormal
+/// in the second. Only an uncorrected tail must exceed 2^-970.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_normal_correction_keeps_a_tail_at_the_discard_boundary() {
+    let f = f64::from_bits;
+    let cutoff = 0x0350_0000_0000_0000;
+    for (shape, x, first, second, corrected, uncorrected) in [
+        // The raw tail is 2^-970. One minimum normal spans two steps below it.
+        (
+            0x3fe9_7850_80e8_4f1c,
+            0x3fef_ffff_a95e_cc6f,
+            0x41ee_f9f3_0dfe_9292,
+            0x41ee_f9f3_0e5a_1c6b,
+            cutoff - 2,
+            0,
+        ),
+        // The raw tail is the next word above 2^-970.
+        (
+            0x3fdd_6aa7_fb6c_bb94,
+            0x3fef_ffff_cac3_aab7,
+            0x41f9_1a4e_9713_68d2,
+            0x41f9_1a4e_978c_1fae,
+            cutoff,
+            cutoff + 1,
+        ),
+    ] {
+        for (coord, alpha, expected) in [(x, first, corrected), (x + 1, second, uncorrected)] {
+            let mut args = vec![n(f(coord)), n(f(alpha)), n(f(shape))];
+            exact(call("BETADIST", args.clone()), f(expected));
+            args.push(b(true));
+            exact(call("BETA.DIST", args), f(expected));
+        }
+    }
+}
+
+/// dc-gashj. The initial proposal has a corrected probability below
+/// 2^-970. Discarding it before the first Newton step gives #NUM!.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_corrected_tail_at_the_first_proposal() {
+    let f = f64::from_bits;
+    let a = f(0x40f5_37a1_4991_4a98);
+    let shape = f(0x3f1e_8c07_15d8_5e9f);
+    let start = f(0x3fef_c213_b39c_1ede);
+    let p = f(0x0313_28be_0481_3fa2);
+    exact(
+        call("BETADIST", vec![n(start), n(a), n(shape)]),
+        f(0x0312_db76_78d6_930e),
+    );
+    for name in ["BETAINV", "BETA.INV"] {
+        exact(
+            call(name, vec![n(p), n(a), n(shape)]),
+            f(0x3fef_c214_14d4_cda5),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-r5av2. The stored gamma
 /// tails are 2^-970 and its successor. Adding one to the shape puts
 /// a recurrence seed in front of the same tail.
