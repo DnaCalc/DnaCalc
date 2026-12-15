@@ -206,7 +206,7 @@ fn same_interval(a: f64, b: f64) -> bool {
     difference <= 3e-7 && difference < a.min(b) * 0.01
 }
 
-/// The step for four or more intervals, none repeated, that no single bin holds a majority of
+/// The step for four or more intervals that no single bin holds a majority of
 /// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
 /// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
 /// can sit in bin `bins`) count their intervals; the window of a bin start `x` holds the intervals
@@ -307,10 +307,7 @@ enum Slotting {
     Consecutive,
     /// Walked from each slot's first time, with no anchor needed: the shortest of up to three bins.
     Walk,
-    /// Walked from each slot's first time, on a timeline that must hold an anchor
-    /// (`anchored_positions`); a step that is a bin start rather than an interval is counted from it.
-    AnchoredWalk,
-    /// Every time counted from the anchor: the first interval of pass 4 below.
+    /// Count outwards from a run of observations spaced about one step apart.
     Anchored,
 }
 
@@ -390,7 +387,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         return fail(WorksheetErrorCode::Div0);
     }
     if majority {
-        return Ok((intervals[best.1], Slotting::AnchoredWalk));
+        return Ok((intervals[best.1], Slotting::Anchored));
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
     // #NUM! (timelines 1, 2, 4, 5, 7, 9, 10 and 1, 2, 4, 5, 7, 8, ...: SEASONALITY bank rows).
@@ -461,16 +458,31 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         let lo = bin.1.iter().copied().fold(f64::INFINITY, f64::min);
         let hi = bin.1.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if hi - lo <= 3e-7 {
-            return Ok((bin.1[0], Slotting::AnchoredWalk));
+            return Ok((bin.1[0], Slotting::Anchored));
         }
-        return Ok((start(bin.0), Slotting::AnchoredWalk));
+        return Ok((start(bin.0), Slotting::Anchored));
     }
-    // Four or more intervals, none repeated: windows of +-10% counted over bin starts decide.
-    if count >= 4 && best.0 < 2 && bins <= (1u64 << 50) as f64 {
-        return match window_step(intervals, minimum, width, bins) {
-            Some(step) => Ok((step, Slotting::AnchoredWalk)),
-            None => fail(WorksheetErrorCode::Num),
-        };
+    // A repeated interval can also be the center of the fullest window. For
+    // example, 92,100,39,100,108 has step 100, although the forward window
+    // starting at 92 reaches both 100s.
+    if count >= 4 && bins <= (1u64 << 50) as f64 {
+        // The coarse histogram has at most 3000 starts including the maximum.
+        // On 2999 intervals of width one, a moving gap crosses a new bin at
+        // every integer even as the minimum shrinks. The finer displacement
+        // from an empty bin's start on wide ranges remains open (dc-d53zp).
+        let windows = bins.min(2999.0);
+        if let Some(step) = window_step(intervals, minimum, (maximum - minimum) / windows, windows) {
+            // A lone additional gap cannot displace a repeated mode. Excel
+            // rejects 100,100,111,3 but accepts 100,100,110,111,3. Exact
+            // endpoints of the band do not contribute to this majority.
+            let support = intervals.iter().filter(|&&d| d > 0.9 * step && d < 1.1 * step).count();
+            if best.0 < 2 || (2 * support > count && (support > best.0 + 1 || same_interval(step, intervals[best.1]))) {
+                return Ok((step, Slotting::Anchored));
+            }
+        }
+        if best.0 < 2 {
+            return fail(WorksheetErrorCode::Num);
+        }
     }
     // 2. Every interval within 10% of a bin's start: the earliest interval of the first such
     //    filled bin, else the start of the first such empty bin. Only the first few bins can
@@ -482,13 +494,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.into_iter().find(|bin| within(start(bin.0))) {
-        return Ok((earliest(&bin.1), Slotting::AnchoredWalk));
+        return Ok((earliest(&bin.1), Slotting::Anchored));
     }
     let last = ((minimum / 0.9 - minimum) / width).floor().min(bins - 1.0) + 1.0;
     let mut k = 0.0;
     while k <= last && k < bins {
         if !filled.iter().any(|bin| bin.0 == k) && within(start(k)) {
-            return Ok((start(k), Slotting::AnchoredWalk));
+            return Ok((start(k), Slotting::Anchored));
         }
         k += 1.0;
     }
@@ -518,7 +530,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     if let (held, Some(bin)) = forward
         && 2 * held > count
     {
-        return Ok((earliest(&bin.1), Slotting::AnchoredWalk));
+        return Ok((earliest(&bin.1), Slotting::Anchored));
     }
     // 4. The first interval, when it is the shortest and a strict majority of the intervals lie
     //    below the fourth bin's start: the one place the order of the timeline enters (lane cbn1:
@@ -531,7 +543,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     //    130.6..166 and above 174 though the same times scaled by 0.5, 0.8, 1.2 or 2, or shifted below 0
     //    or by 2.2 or more, answer a; the values play no part. That absolute effect of the times was
     //    the evidence for the earlier test (17 cells of the (a, 100, c) grid at a = 89.5, which now
-    //    differ). This step slots every time from one anchor, as a bin start does (lane cbn1: times
+    //    differ). This step also needs an anchor (lane cbn1: times
     //    10, 108.78, 218.78, 455.28 are #NUM!, the last 4.508 steps after the first though 2.4 after
     //    the time before it; 500 cells of a scan over the last time, no other row changed).
     let first = intervals[0];
@@ -560,7 +572,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
             && d <= (periods * minimum) * 1.1
             && d >= (periods * minimum) * 0.9
     }) {
-        return Ok((minimum, Slotting::AnchoredWalk));
+        return Ok((minimum, Slotting::Anchored));
     }
     fail(WorksheetErrorCode::Num)
 }
@@ -615,23 +627,9 @@ fn prepare(
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
-    // Each time is counted in steps from the first time of the slot before it, not from the time
-    // just before it, in time order whatever order the timeline is given in (lane cbn1, run 7: given
-    // as 1, 11.5, 3, 4, 5, 6, 7, 8 the times are #NUM!, 11.5 three and a half steps after 8, and
-    // answer with 8.008 for 8; 6.5, 2, 3, 4 are #NUM! and 6.5, 2, 3, 4.001 answer; slotting in the
-    // order given lost 1,187 STAT and 390 SEASONALITY rows of fuzz seed 20261217 and fitted two
-    // shuffled timelines of the completion probe whose sorted copies the walk still slots wrong:
-    // -0.3, 2.4, 3, 4, 5, 6 is slotted 0, 2, 3, 4, 5, 6 in Excel in either order, dc-d53zp); times
-    // that fall in the first slot move its anchor along (Excel 16.0.20625,
-    // fzx1's second-pass rows, lane cbn1: [1, 10, 100, 1000] at times 0, 100, 149, 253 fits slots
-    // 0, 1, 1, 3 on all 12 statistics that differed, and at 0, 49, 153, 253 slots 0, 0, 1, 2).
-    // A gap of 2^31 or more whole steps counts as one step when it is the timeline's only such gap
-    // and lies below 2^53 steps or overflows to infinity (lane cbn1, run 7, Excel 16.0.20625: times
-    // 1, ..., 7, X answer the statistics of the evenly spaced 1, ..., 8 for X - 7 from 2^31 - 0.5 up to
-    // 2^56; times -1e-307, -DBL_MAX, 0.001 forecast to the bit; re-asked fuzz seed
-    // 20261217 FORECAST.ETS +7, SEASONALITY +925, CONFINT +14, none lost). A lone finite gap from 2^53
-    // steps stays #NUM! here, where Excel is #DIV/0! or #NUM! from about 2^56 steps (open, dc-d53zp);
-    // two or more such gaps are below.
+    // A walk from the first slot also checks the gap lengths before any
+    // allocation for missing observations. Oversized gaps use the special
+    // counts below and cannot be projected onto a finite grid.
     let huge_gaps = intervals.iter().filter(|&&d| oversized_gap((d / step).round())).count();
     let lone_huge_gap = huge_gaps == 1;
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
@@ -709,14 +707,18 @@ fn prepare(
     // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
     // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
-    if matches!(slotting, Slotting::AnchoredWalk | Slotting::Anchored) {
-        let Some(slots) = anchored_positions(&times, step) else {
+    let grid = if slotting == Slotting::Anchored {
+        let Some(origin) = anchor_index(&times, step) else {
             return fail(WorksheetErrorCode::Num);
         };
-        if slotting == Slotting::Anchored || !intervals.contains(&step) {
-            positions = slots;
+        if huge_gaps == 0 {
+            anchored_positions(&times, step, origin, &mut positions)
+        } else {
+            None
         }
-    }
+    } else {
+        None
+    };
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
     let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
@@ -728,12 +730,11 @@ fn prepare(
         return fail(WorksheetErrorCode::Num);
     }
 
-    // Exact duplicates and observations that snap to the same grid slot use
-    // the same aggregation, in their original (sorted) time order.
-    // Excel measures the forecast horizon from the first timestamp in the last
-    // fitted slot (dc-j9k.838). Later timestamps can collapse into that slot.
-    let last = times[positions.partition_point(|&position| position < last_position)];
-    let slotted: Vec<(f64, usize)> = times.iter().copied().zip(positions.iter().copied()).collect();
+    let last = match &grid {
+        Some(grid) => times[grid.last],
+        None => times[positions.partition_point(|&position| position < last_position)],
+    };
+    // Aggregate duplicates and readings in one slot in sorted time order.
     let mut time_positions = times.iter().copied().zip(positions);
     let mut current = time_positions.next().unwrap();
     let pairs: Vec<_> = pairs
@@ -796,29 +797,29 @@ fn prepare(
     completed.push(values[0]);
     for (i, pair) in positions.windows(2).enumerate() {
         let gap = pair[1] - pair[0];
-        let anchored = if gap > 1 && completion != 0.0 {
-            completion_origin(&slotted, pair[0], pair[1], step)
-        } else {
-            None
-        };
-        if anchored.is_some() {
-            preparation_exact = false;
-        }
-        for j in 1..gap {
-            match anchored {
-                Some(Completion::Positions(origin)) => {
-                    let fraction = ((pair[0] + j) as f64 - origin) / (pair[1] as f64 - origin);
-                    completed.push(values[i] + (values[i + 1] - values[i]) * fraction);
-                    continue;
+        let start = completed.len();
+        completed.resize(start + gap - 1, 0.0);
+        if completion != 0.0 && gap > 1 {
+            let endpoints = grid.as_ref().map(|g| (g.times[i], g.times[i + 1]));
+            let mut time = endpoints.map_or(0.0, |(_, next)| next);
+            // Count back one step at a time. Storing each subtraction matters
+            // when two or more slots need filling (Excel 16.0.20625).
+            for j in (1..gap).rev() {
+                let cell = &mut completed[start + j - 1];
+                if let Some((previous, next)) = endpoints
+                    && previous < next
+                {
+                    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
+                    time = excel_x87_sub(time, step);
+                    let change = excel_x87_sub(values[i + 1], values[i]);
+                    let product = excel_x87_mul(change, excel_x87_sub(time, previous));
+                    let delta = excel_x87_div(product, excel_x87_sub(next, previous));
+                    if delta.is_finite() {
+                        preparation_exact = false;
+                        *cell = excel_x87_add(values[i], delta);
+                        continue;
+                    }
                 }
-                Some(Completion::Times { previous, next }) => {
-                    let time = next - (pair[1] - (pair[0] + j)) as f64 * step;
-                    completed.push(values[i] + ((values[i + 1] - values[i]) * (time - previous)) / (next - previous));
-                    continue;
-                }
-                None => {}
-            }
-            if completion != 0.0 {
                 let exact = exact_sum(values[i + 1], -values[i]).and_then(|difference| {
                     let fraction = exact_ratio(j as f64, gap as f64)?;
                     let product = difference * fraction;
@@ -828,12 +829,8 @@ fn prepare(
                     exact_sum(values[i], product)
                 });
                 preparation_exact &= exact.is_some();
+                *cell = values[i] + (values[i + 1] - values[i]) * (j as f64 / gap as f64);
             }
-            completed.push(if completion == 0.0 {
-                0.0
-            } else {
-                values[i] + (values[i + 1] - values[i]) * (j as f64 / gap as f64)
-            });
         }
         completed.push(values[i + 1]);
     }
@@ -852,23 +849,88 @@ fn prepare(
     })
 }
 
-/// The slots of a timeline whose step is a histogram bin start rather than one of its intervals, or
-/// the first interval of `timeline_step`'s pass 4 (dc-d53zp; lane cbn1, from Excel's answers):
-/// every time is counted from one anchor, the first
-/// time of the last run of three or more times spaced within a tenth of a step of one step apart,
-/// else the first time when the first interval lies within that tenth, and takes the nearest whole
-/// number of steps from it. With neither there is no anchor (`None`: #NUM!, see `prepare`). Measured: times given as -771.39, 315.86, 473.06, 913.37, 70.17, 690.87 (step 226.26)
-/// answer exactly while 473.06, the first time of the run 473.06, 690.87, 913.37, lies less than
-/// 5.5 steps after -771.39, the slots 0, 3, 4, 5, 6, 7 (Excel's value from them to the ulp), and are
-/// #NUM! beyond, where -771.39 takes a slot of its own below (3 of 9 missing); the walk counted
-/// each time from the one before and answered #NUM! on both sides. 6,000 re-asked fuzz rows +9/-0;
-/// witness banks and the measured step sets unchanged. Steps that are intervals keep the walk (the
-/// same anchor there loses fuzz rows such as 181.06, 393.23, -78.88, 251.05, 47.94).
-fn anchored_positions(times: &[f64], step: f64) -> Option<Vec<usize>> {
-    let anchor = anchor_index(times, step)?;
-    let slots: Vec<f64> = times.iter().map(|&time| ((time - times[anchor]) / step).round()).collect();
-    let lowest = slots[0];
-    Some(slots.iter().map(|&slot| (slot - lowest) as usize).collect())
+struct GridTimes {
+    /// Time of each occupied slot, used to complete gaps.
+    times: Vec<f64>,
+    /// Observation used to measure the forecast horizon.
+    last: usize,
+}
+
+/// Excel 16.0.20625, dc-d53zp. Count in both directions from the run.
+/// A reading within a tenth of a step of a new slot becomes the anchor
+/// for later readings in that direction. More distant readings occupy
+/// their nearest slot without changing the anchor. For example, on 0,100,200,300,370,422 the two
+/// final readings share slot four. The nearest, 422, sets the horizon.
+/// With 390 in place of 370, the horizon is measured from 390 instead.
+fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [usize]) -> Option<GridTimes> {
+    let mut slots = vec![0.0; times.len()];
+    let mut grid = times.to_vec();
+    let mut last = origin;
+    for reverse in [true, false] {
+        let mut anchor = origin;
+        let mut nearest = origin;
+        let mut best = 0.0;
+        let count = if reverse { origin } else { times.len() - origin - 1 };
+        for j in 1..=count {
+            let i = if reverse { origin - j } else { origin + j };
+            let distance = times[i] - times[anchor];
+            let raw = distance / step;
+            if !raw.is_finite() {
+                // A long span can overflow even with finite individual gaps.
+                // Keep the walk in this case.
+                return None;
+            }
+            // Short interior half steps fall toward the anchor. A forward
+            // half step in either of the last two observations rounds up.
+            let shift = if raw.abs() < 2.0 && raw.fract().abs() == 0.5 && (reverse || i + 2 < times.len()) {
+                raw.trunc()
+            } else {
+                raw.round()
+            };
+            slots[i] = slots[anchor] + shift;
+            let offset = shift * step;
+            let error = (distance - offset).abs();
+            if shift != 0.0 && error <= 0.1 * step {
+                anchor = i;
+                nearest = i;
+                best = 0.0;
+            } else {
+                // Outside the alignment band, the later reading wins an
+                // equal-distance tie (370 and 430 around slot 400).
+                if slots[i] != slots[nearest] || (best != 0.0 && error <= best) {
+                    nearest = i;
+                    best = error;
+                }
+                let prev = if reverse { i + 1 } else { i - 1 };
+                grid[i] = grid[prev] + (slots[i] - slots[prev]) * step;
+            }
+        }
+        if !reverse {
+            last = nearest;
+        }
+    }
+    // Keep one time per occupied slot. A forward gap can align its own
+    // endpoints even if the earlier one was off the preceding grid.
+    let mut before = 0;
+    let mut occupied = 1;
+    for i in 1..slots.len() {
+        positions[i] = (slots[i] - slots[0]) as usize;
+        let gap = slots[i] - slots[before];
+        if gap == 0.0 {
+            continue;
+        }
+        let error = (times[i] - times[before]) - gap * step;
+        if i > origin && gap > 1.0 && error.abs() <= 0.1 * step {
+            grid[occupied - 1] = times[before];
+            grid[occupied] = times[i];
+        } else {
+            grid[occupied] = grid[i];
+        }
+        occupied += 1;
+        before = i;
+    }
+    grid.truncate(occupied);
+    Some(GridTimes { times: grid, last })
 }
 
 /// The anchor `anchored_positions` counts from, by index.
@@ -890,68 +952,6 @@ fn anchor_index(times: &[f64], step: f64) -> Option<usize> {
         None if runs[0].1 >= 2 => Some(0),
         None => None,
     }
-}
-
-/// Where a run of missing slots is completed from: the real position of the first time of the slot
-/// before it, when a later time anchors the grid (dc-d53zp; lane cbn1, from Excel's answers). Of the
-/// times after the first time beyond the run (that first time itself when it is the last time), the
-/// one closest to a whole number of steps from the slot before the run (the earliest on ties)
-/// anchors when it lies within a tenth of a step of it; the slot before the run then sits
-/// `(t - anchor) / step` from the anchor's slot, the time beyond at its own slot, and each missing
-/// slot interpolates linearly between them. Otherwise (`None`) the missing slots are the plain
-/// average of their neighbours. Measured: times 1, 2, 4.001, 5, 6 (step 0.999) complete slot 2 at the
-/// fraction 1002/2001 (recorded rows for 4.001, 4.002 and 4.01 all to the bit); on each of 236
-/// re-asked fuzz timelines where the completion matters, every anchor was tried and the one this rule
-/// picks reproduces Excel (the next time itself must not anchor while later times follow: 0.092 of a
-/// step from the grid it would give 0.522 where Excel averages, and times -0.3, 1.6, 3, 4, 5, 6
-/// average; 0.0878 from a later time anchors, 0.188 does not). When the time beyond the run is the
-/// last, it anchors (lane cbn1, run 7: times -492.96, -257.90, 3.27, 459.91, step 235.06, complete
-/// slot 3 at 0.9427/1.9427 of the way from 3.27, Excel's four error statistics to 1e-6, and 2,457
-/// of 27,353 re-asked fuzz rows of seed 20261217 move to Excel's answer, none away); the missing
-/// slots then interpolate in time, `v0 + ((v1 - v0)(t - t0)) / (t1 - t0)` with `t` the slot's time on
-/// the last time's grid (598 more of those rows to the bit, where the slot-position form is 1-7 ulps
-/// off; with a later anchor the slot-position form is the one exact to the bit). The slot before
-/// the run is measured from its first time, as the walk counts steps (times 0, 100, 149, 253 average
-/// slot 2: 253 lies 0.04 of a step from the grid of 149 but 0.47 from that of 100). On 233 of the
-/// 236 the anchor is also the first time of the last run of three or more times about a step apart
-/// (as in `anchored_positions`) when that lies after the gap; the other three need 690.87 where both
-/// take 473.06, a whole step before it (1 ulp). Open: 12 of the six-point fuzz rows stay 1-2 ulps
-/// off; no arithmetic form of the completion moves them.
-enum Completion {
-    /// The real position of the slot before the run on the anchor's grid.
-    Positions(f64),
-    /// The time beyond the run anchors itself: interpolate in time between the two times.
-    Times { previous: f64, next: f64 },
-}
-
-fn completion_origin(slotted: &[(f64, usize)], before: usize, after: usize, step: f64) -> Option<Completion> {
-    let previous = slotted.iter().find(|time| time.1 == before)?.0;
-    let next = slotted.iter().position(|time| time.1 == after)?;
-    let from = if next + 1 == slotted.len() { next } else { next + 1 };
-    let mut closest: Option<(f64, f64, usize)> = None;
-    for j in from..slotted.len() {
-        let (time, slot) = slotted[j];
-        // Only a slot's first time can anchor: a later time sharing it is averaged away (lane cbn1,
-        // run 7, fuzz seed 20261219: times -561.18, -1.64, 230.96, 462.08, 660.04, 731.88, step
-        // 212.41, average slots 1 and 2 though 731.88, sharing slot 6, lies 0.088 of a step from the
-        // grid of -561.18; 81 rows move to Excel's answer, none away).
-        if slotted[j - 1].1 == slot {
-            continue;
-        }
-        let steps = (time - previous) / step - (slot - before) as f64;
-        let distance = (steps - steps.round()).abs();
-        if closest.is_none_or(|best| distance < best.0) {
-            closest = Some((distance, time, slot));
-        }
-    }
-    let (distance, anchor, slot) = closest?;
-    if distance > 0.1 {
-        return None;
-    }
-    if slot == after {
-        return Some(Completion::Times { previous, next: anchor });
-    }
-    Some(Completion::Positions(slot as f64 + (previous - anchor) / step))
 }
 
 /// Sufficient exact-arithmetic region for the initial ordinary least-squares
