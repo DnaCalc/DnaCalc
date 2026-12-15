@@ -177,7 +177,19 @@ fn subannual_grid(months: i64, step: f64, minimum: f64, width: f64, intervals: &
         // Check for the missing companion length. December through
         // March is the longest run without a 30-day month.
         let (short, long) = (count(30.0), count(31.0));
-        return !(short >= 3 && long == 0 || long >= 5 && short == 0);
+        if short >= 3 && long == 0 || long >= 5 && short == 0 {
+            return false;
+        }
+        // Two intervals touch February (January to February and
+        // February to March). Before another pair there are ten
+        // ordinary intervals, March to January. Count a bin that
+        // can also represent 30 days only on the ordinary side.
+        // In fb1 feb20, 28.75 shares that bin with a maximum of
+        // 31 days, but falls below it with a maximum of 30.
+        let february = index(27.5)..index(29.5);
+        let ordinary = index(29.5)..=index(31.5);
+        let touches = intervals.iter().filter(|&&gap| february.contains(&index(gap))).count();
+        return touches <= 2 || intervals.iter().filter(|&&gap| ordinary.contains(&index(gap))).count() >= 12 - 2;
     }
     // A full year must include both 91 and 92 days. Repeated
     // 90-day quarters need evidence of both longer lengths.
