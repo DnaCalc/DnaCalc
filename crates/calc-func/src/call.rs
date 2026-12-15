@@ -85,7 +85,8 @@ pub struct SubtotalExclusions {
 }
 
 /// A source of uniform random numbers for RAND, RANDBETWEEN and RANDARRAY, which the caller
-/// supplies with the services. Without one those functions are refused as not modelled.
+/// supplies with the services. Without one a call requiring a random choice is refused.
+/// RANDBETWEEN can still return the only possible integer in a collapsed range.
 pub trait RandomSource {
     /// A number in [0, 1).
     fn next_unit(&mut self) -> f64;

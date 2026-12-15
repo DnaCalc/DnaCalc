@@ -2610,6 +2610,12 @@ fn negative_binomial_mass_uses_stored_density_arguments() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn randbetween_with_a_single_possible_integer() {
+    check_excel_differences(&[include_bytes!("fixtures/fb1-RANDBETWEEN.json")]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
