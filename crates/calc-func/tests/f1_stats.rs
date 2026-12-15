@@ -13531,11 +13531,11 @@ fn poisson_and_gamma_density_reject_a_subnormal_count_to_mean_ratio() {
 }
 
 /// Excel 16.0.20625 (Touchstone, lt2, dc-mw0yz): five-point period-two histories with explicit
-/// seasonality 2. The seasonal initial state adds each detrended value `e - T` to its phase sum
-/// from the x87 register, unstored. Fitted timestamps, forecasts and error statistics then match.
+/// seasonality 2. These rows exclude adding a separately stored detrended value.
+/// The longer fb1 examples also distinguish storing the sum before subtracting the trend.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_period_two_phase_sums_add_the_unstored_detrended_value() {
+fn ets_period_two_phase_sums_match_fitted_values_and_errors() {
     let timeline = [1.0, 2.0, 3.0, 4.0, 5.0];
     let cases: [([u64; 5], [(f64, u64); 3], [(f64, u64); 2]); 2] = [
         (

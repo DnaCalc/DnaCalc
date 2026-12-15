@@ -2411,6 +2411,7 @@ const SHORT_TWO_PARAMETERS: &[(f64, f64, f64)] = &[
 ///   (extended) history e_j - seasons_(j mod p).
 /// Returns the initial states and the (extended) history.
 fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
+    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let p = period;
     let start = (7 * p).div_ceil(2);
     let mut e = y.to_vec();
@@ -2447,13 +2448,15 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     }
     let mut phase_sum = vec![0.0; p];
     let mut phase_cnt = vec![0usize; p];
-    // Each detrended value is added to its phase sum from the x87 register, unstored (Excel
-    // 16.0.20625, lt2 dc-mw0yz: five-point period-two histories, 549 of 600 fresh Touchstone
-    // histories on every forecast and STAT 4-7 against 504 with a stored difference).
+    // Store the sum with the observation before subtracting its moving
+    // average. Rounding e - tr first, or keeping the difference in a
+    // register, changes the phase whenever the larger sum drops low bits.
+    // Excel 16.0.20625, dc-mw0yz, fb1 phase10a: periods six and seven on
+    // twelve observations separate these orders in STAT and CONFINT.
     for (t, &tr) in trend.iter().enumerate() {
         let pos = t + pivot;
         let q = pos % p;
-        phase_sum[q] = crate::ported::excel_numeric::excel_x87_sub_add(e[pos], tr, phase_sum[q]);
+        phase_sum[q] = sub(add(phase_sum[q], e[pos]), tr);
         phase_cnt[q] += 1;
     }
     let mut raw = Vec::with_capacity(p);
