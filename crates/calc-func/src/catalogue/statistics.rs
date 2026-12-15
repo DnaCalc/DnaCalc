@@ -684,26 +684,25 @@ fn regression(
         });
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
-    // LINEST's intercept and TREND's final addition can retain subnormal
-    // differences (dc-f41n9). GROWTH finishes with a product. Keep the
-    // existing statistics and LOGEST coefficient publication rules.
-    let number = |n: f64, first_row: bool| match publication {
-        RegressionNumbers::LinearForecast => out_with_subnormal(site, Ok(n)),
-        RegressionNumbers::Coefficients if first_row && n.is_subnormal() => {
+    // The fit stores products and quotients itself. Keep subnormal
+    // differences in the intercept, SSreg and TREND's final addition
+    // (dc-f41n9, dc-zis2b). GROWTH finishes with a product.
+    let number = |n: f64| match publication {
+        RegressionNumbers::LinearForecast | RegressionNumbers::Coefficients => {
             out_with_subnormal(site, Ok(n))
         }
         RegressionNumbers::ExponentialForecast if n.is_subnormal() => site.number(0.0),
         _ => site.number(n),
     };
     match result.core_ref() {
-        CoreRef::Number(n) => number(n, true),
+        CoreRef::Number(n) => number(n),
         CoreRef::Array(array) => {
             let mut rows = Vec::with_capacity(array.shape().rows);
             for r in 0..array.shape().rows {
                 let mut row = Vec::with_capacity(array.shape().cols);
                 for cell in array.row_slice(r).unwrap_or(&[]) {
                     row.push(match cell.core_ref() {
-                        CoreRef::Number(n) => match number(n, r == 0) {
+                        CoreRef::Number(n) => match number(n) {
                             Ok(v) => v,
                             Err(Exit::Error(code)) => CalcValue::error(code),
                             Err(fault) => return Err(fault),

@@ -595,13 +595,11 @@ fn prediction_input_from_optional(
 ///
 /// 5. Collinearity: at a predictor column's step, after the pivot is chosen, its remaining sum
 ///    of squares is taken as its sum of squares before the steps less the square of each entry
-///    above the diagonal (a forward running difference), and the column is left out of the fit
-///    (coefficient 0, standard error 0, not counted in the degrees of freedom) when that remainder
-///    is below 2^-41 times its sum of squares before the steps, or its entries from the diagonal
-///    down are all zero. While other columns are still to come the test reads the reflector's
-///    `vv` in place of that remainder (R43). The decomposition then stops: every column not yet
-///    stepped is left out with it (R42). A column that was zero before the steps and is stepped before that is kept
-///    with a zero coefficient and counts in the degrees of freedom.
+///    above the diagonal (a forward running difference). Each column's bound is 2^-41 times
+///    its initial sum of squares. Stop if every remaining column's remainder is below its
+///    bound or the pivot's `vv` is below its bound (R43, dc-zis2b). All unstepped columns are left
+///    out of the fit (zero coefficient and standard error, excluded from the rank, R42).
+///    A stepped zero column has coefficient zero and counts towards the rank.
 ///    Identified on the degrees of freedom of 1,121 fits: the 1,025 captured ones and 96 fits
 ///    asked of Excel 16.0.20527 on 2026-11-07 (dc-j9k.14, n = 3, 4, 8 and 16, with and without a
 ///    constant, the tested column the larger or the smaller one, the remainder ratio at
@@ -627,6 +625,17 @@ fn regression_intermediate(value: f64) -> f64 {
     if value.is_infinite() { 0.0 } else { value }
 }
 
+// Both the fit and its statistics store each product and quotient, flushing
+// subnormals. Differences (centred response, intercept and SSreg) can retain
+// cancellation below the normal range (dc-f41n9, dc-zis2b, Excel 16.0.20625).
+fn mul(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b))
+}
+
+fn div(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(excel_numeric::excel_x87_div(a, b))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FitKind {
     Linear,
@@ -641,11 +650,6 @@ fn least_squares(
 ) -> Result<RegressionFit, WorksheetErrorCode> {
     use excel_numeric::{excel_sqrt_staged, excel_x87_add as add, excel_x87_sub as sub};
 
-    // Stored products and quotients lose subnormals. Differences do not:
-    // the centred response and the intercept can both retain cancellation
-    // below the normal range (dc-f41n9, Excel 16.0.20625).
-    let mul = |a, b| excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b));
-    let div = |a, b| excel_underflow_to_zero(excel_numeric::excel_x87_div(a, b));
     let n = y.len();
     // LINEST and TREND replace a running sum overflow with zero (dc-j9k.656).
     // LOGEST and GROWTH fail the fit on the first such addition, even without
@@ -714,14 +718,9 @@ fn least_squares(
             })
     };
     // Each column's sum of squares before the steps, the scale its remainder is judged against.
-    let initial: Vec<f64> = matrix
+    let mut initial: Vec<f64> = matrix
         .iter()
         .map(|(_, column)| squares_from(column, 0))
-        .collect();
-    let mut scale: Vec<(Option<usize>, f64)> = matrix
-        .iter()
-        .map(|(predictor, _)| *predictor)
-        .zip(initial)
         .collect();
     let mut diagonal = vec![0.0; p];
     // Pivot by the remaining sum of squares, then apply the collinearity test (5 above).
@@ -729,87 +728,55 @@ fn least_squares(
     while j < matrix.len() {
         if j >= n {
             matrix.truncate(j);
-            scale.truncate(j);
             break;
         }
         if matrix[j].0.is_some() {
-            // The pivot is the column with the largest running remainder, the same quantity
-            // the collinearity test reads (R42 fresh designs where a small independent column
-            // competes with a collinear column's remainder). An exact tie goes to the later
-            // column with a constant and to the earlier one without.
-            let remainder = |k: usize| {
-                matrix[k].1[..j]
-                    .iter()
-                    .fold(scale[k].1, |rest, r| {
-                        regression_intermediate(excel_numeric::excel_x87_sub(
-                            rest,
-                            regression_intermediate(mul(*r, *r)),
-                        ))
-                    })
-                    .max(0.0)
-            };
+            // Negative remainders tie with zero for pivot selection but
+            // retain their sign for the rank test. A zero column meets its
+            // own zero bound even when every other column fails (R43).
             let mut best = j;
-            let mut best_remainder = remainder(j);
-            for k in (j + 1)..matrix.len() {
-                let candidate = remainder(k);
-                if candidate > best_remainder {
-                    best_remainder = candidate;
+            let mut largest = 0.0;
+            let mut all_small = true;
+            for k in j..matrix.len() {
+                let remainder = matrix[k].1[..j].iter().fold(initial[k], |rest, r| {
+                    regression_intermediate(sub(rest, regression_intermediate(mul(*r, *r))))
+                });
+                if all_small && remainder >= mul(initial[k], COLLINEAR_REMAINDER) {
+                    all_small = false;
+                }
+                if remainder > largest {
+                    largest = remainder;
                     best = k;
                 }
             }
+            if all_small {
+                matrix.truncate(j);
+                break;
+            }
             matrix.swap(j, best);
-            scale.swap(j, best);
+            initial.swap(j, best);
         }
         let x0 = matrix[j].1[j];
         let rest = squares_from(&matrix[j].1, j + 1);
-        let squares = squares_from(&matrix[j].1, j);
-        let collinear = scale[j].1 > 0.0 && matrix[j].0.is_some() && {
-            let before = scale[j].1;
-            if j + 1 == matrix.len() {
-                let remainder = matrix[j].1[..j]
-                    .iter()
-                    .fold(before, |rest, r| {
-                        regression_intermediate(sub(rest, regression_intermediate(mul(*r, *r))))
-                    });
-                remainder < mul(before, COLLINEAR_REMAINDER)
-            } else {
-                // With columns still to come the test reads the reflector's normaliser
-                // `vv = rest + (x0 - alpha)^2` (R43: near-collinear pairs beside a zero or tiny
-                // third column switch at vv = 2^-41 times the initial sum of squares, n = 4 to
-                // 32, with and without a constant; the last column switches on its remainder).
-                let norm = excel_sqrt_staged(squares);
-                let alpha = if x0 > 0.0 { -norm } else { norm };
-                let v0 = sub(x0, alpha);
-                let vv = regression_intermediate(add(rest, regression_intermediate(mul(v0, v0))));
-                vv < mul(before, COLLINEAR_REMAINDER)
-            }
-        };
-        if scale[j].1 > 0.0 && matrix[j].0.is_some() && (squares == 0.0 || collinear) {
-            // Rank-revealing stop: the pivot is the largest remaining column, so once it fails
-            // the test every column not yet stepped is left out with it, a column that was
-            // zero before the steps included (R42, dc-j9k.14).
+        let norm = excel_sqrt_staged(squares_from(&matrix[j].1, j));
+        // A zero diagonal entry reflects as a negative one (R42).
+        let alpha = if x0 > 0.0 { -norm } else { norm };
+        let v0 = sub(x0, alpha);
+        let vv = regression_intermediate(add(rest, regression_intermediate(mul(v0, v0))));
+        // The reflector can lose its normaliser to overflow even with
+        // a finite, nonzero column norm. The reverse can also happen.
+        if matrix[j].0.is_some() && vv < mul(initial[j], COLLINEAR_REMAINDER) {
             matrix.truncate(j);
-            scale.truncate(j);
             break;
         }
-        if squares == 0.0 {
-            diagonal[j] = 0.0;
+        diagonal[j] = alpha;
+        if vv == 0.0 {
             j += 1;
             continue;
         }
-        let norm = excel_sqrt_staged(squares);
-        // A zero diagonal entry reflects as a negative one (R42: mirrored designs whose entry
-        // is exactly zero after the ones column's step).
-        let alpha = if x0 > 0.0 { -norm } else { norm };
+        // Householder's I - 2vv'/(v'v), with each operation stored.
         let mut v = matrix[j].1[j..].to_vec();
-        // Householder's I - 2vv'/(v'v), with every reflector operation
-        // stored as RN53(RN64(operation)). Use the shared native/software
-        // arithmetic, including each dot-product term and vector update.
-        v[0] = excel_numeric::excel_x87_sub(x0, alpha);
-        let vv = regression_intermediate(excel_numeric::excel_x87_add(
-            rest,
-            regression_intermediate(mul(v[0], v[0])),
-        ));
+        v[0] = v0;
         // Excel 20625 replaces an overflowing dot-product term, running sum,
         // or doubled sum with zero before continuing the reflector.
         let reflect = |a: &mut [f64]| {
@@ -828,7 +795,6 @@ fn least_squares(
             reflect(column);
         }
         reflect(&mut target);
-        diagonal[j] = alpha;
         j += 1;
     }
     let rank = matrix.len();
@@ -1064,63 +1030,65 @@ fn one_observation_statistics(first: Vec<f64>) -> CalcValue {
 /// of y, F and the degrees of freedom, and the regression and residual sums of squares. LOGEST's
 /// statistics are those of the fit to ln y.
 fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> CalcValue {
-    use excel_numeric::{
-        excel_sqrt_staged, excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul,
-        excel_x87_sub as sub,
-    };
+    use excel_numeric::{excel_sqrt_staged, excel_x87_add as add, excel_x87_sub as sub};
 
-    if fit.order.is_empty() {
+    if fit.observations == 1 && use_const {
         return one_observation_statistics(first);
     }
     let n = fit.observations;
     let p = fit.order.len();
     let predictors = p - usize::from(use_const);
+    let product = |a, b| regression_intermediate(mul(a, b));
     // R41 coordinate predictors leave the response tail unchanged, exposing
     // the residual square and accumulation without an approximate QR factor.
     // Both SSresid and SStotal use forward RN53(RN64) products and additions.
     let squares = |values: &[f64]| {
-        values.iter().fold(0.0, |sum, v| {
-            regression_intermediate(add(sum, regression_intermediate(mul(*v, *v))))
-        })
+        values
+            .iter()
+            .fold(0.0, |sum, v| regression_intermediate(add(sum, product(*v, *v))))
     };
     let ss_resid = squares(&fit.qty[p..]);
     let ss_total = squares(&fit.y);
     let ss_reg = sub(ss_total, ss_resid);
     let df = (n - p) as f64;
-    // With no degrees of freedom left Excel gives R squared 1, every standard error 0 and F
-    // #NUM! (an exact fit of as many columns as observations). When ss_total == 0.0 with n > p
-    // (constant y with const=TRUE, or y == 0 / ln(y) == 0 with const=FALSE), Excel also returns
-    // R squared 1.0 and F #NUM! (Carbon cb12 / dc-j9k.69).
+    // With no degrees of freedom Excel gives R squared 1, every standard
+    // error 0 and F #NUM!. Zero total variation also gives R squared 1
+    // (Carbon cb12 / dc-j9k.69).
     let exact = n == p;
     let r2 = if exact || ss_total == 0.0 {
         1.0
     } else {
         div(ss_reg, ss_total)
     };
-    let se_y = if exact {
+    let residual_ms = if exact { 0.0 } else { div(ss_resid, df) };
+    let se_y = excel_sqrt_staged(residual_ms);
+    // Excel tests SSresid itself for zero. A nonzero SSresid whose mean
+    // square underflows gives F = 0 (dc-zis2b), as does a fit with no
+    // retained predictor (dc-kfhrd).
+    let f = if exact || ss_resid == 0.0 {
+        f64::NAN
+    } else if predictors == 0 || residual_ms == 0.0 {
         0.0
     } else {
-        excel_sqrt_staged(div(ss_resid, df))
+        div(div(ss_reg, predictors as f64), residual_ms)
     };
-    // With no retained predictor the regression mean square is zero even
-    // when the two sums of squares differ by rounding (dc-kfhrd). A zero
-    // residual mean square still gives #NUM! from the final division.
-    let f = if exact {
-        f64::NAN
-    } else if predictors == 0 {
-        div(0.0, div(ss_resid, df))
-    } else {
-        div(div(ss_reg, predictors as f64), div(ss_resid, df))
-    };
-    // The inverse of the triangular factor over the columns with a nonzero diagonal (a column
-    // kept as zero comes last and has standard error 0), column by column.
-    let nz = (0..p).take_while(|j| fit.r[*j][*j] != 0.0).count();
+    // A zero diagonal leaves its row and column zero in the inverse.
+    // A norm can overflow before a later, independent column (dc-zis2b).
+    let nz = (0..p)
+        .rfind(|&j| fit.r[j][j] != 0.0)
+        .map_or(0, |j| j + 1);
     let mut inverse = vec![vec![0.0; nz]; nz];
     for j in 0..nz {
+        if fit.r[j][j] == 0.0 {
+            continue;
+        }
         inverse[j][j] = div(1.0, fit.r[j][j]);
         for i in (0..j).rev() {
+            if fit.r[i][i] == 0.0 {
+                continue;
+            }
             let sum = ((i + 1)..=j).fold(0.0, |sum, k| {
-                regression_intermediate(add(sum, regression_intermediate(mul(fit.r[i][k], inverse[k][j]))))
+                regression_intermediate(add(sum, product(fit.r[i][k], inverse[k][j])))
             });
             inverse[i][j] = div(-sum, fit.r[i][i]);
         }
@@ -1129,9 +1097,9 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
     // each entry by the residual sum of squares and then divides by df.
     let scaled_covariance = |a: usize, b: usize| {
         let entry = (0..nz).fold(0.0, |sum, k| {
-            regression_intermediate(add(sum, regression_intermediate(mul(inverse[a][k], inverse[b][k]))))
+            regression_intermediate(add(sum, product(inverse[a][k], inverse[b][k])))
         });
-        div(regression_intermediate(mul(ss_resid, entry)), df)
+        div(product(ss_resid, entry), df)
     };
     let mut se = vec![0.0; fit.model.coefficients.len()];
     for (position, predictor) in fit.order.iter().enumerate().take(nz) {
@@ -1173,18 +1141,18 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
                 .filter_map(|pred| fit.order.iter().take(nz).position(|p| *p == Some(pred)))
                 .collect();
             let mut variance = active_preds.iter().fold(scaled_covariance(0, 0), |sum, &pos| {
-                let squared_weight = mul(weights[pos], weights[pos]);
-                add(sum, mul(squared_weight, scaled_covariance(pos, pos)))
+                let squared_weight = product(weights[pos], weights[pos]);
+                add(sum, product(squared_weight, scaled_covariance(pos, pos)))
             });
             for (idx_a, &a) in active_preds.iter().enumerate() {
                 for &b in &active_preds[(idx_a + 1)..] {
-                    let weight = mul(2.0, mul(weights[a], weights[b]));
-                    variance = add(variance, mul(weight, scaled_covariance(a, b)));
+                    let weight = product(2.0, product(weights[a], weights[b]));
+                    variance = add(variance, product(weight, scaled_covariance(a, b)));
                 }
             }
             for &a in &active_preds {
-                let weight = mul(2.0, mul(weights[a], weights[0]));
-                variance = add(variance, mul(weight, scaled_covariance(a, 0)));
+                let weight = product(2.0, product(weights[a], weights[0]));
+                variance = add(variance, product(weight, scaled_covariance(a, 0)));
             }
             excel_sqrt_staged(variance)
         };

@@ -2435,6 +2435,174 @@ fn linest_statistics_reset_overflowing_squares() {
     }
 }
 
+/// Excel 16.0.20625.20206, dc-zis2b. A coordinate predictor leaves the
+/// response tail unchanged. Its squared entries straddle the normal range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_store_each_square_and_mean_square() {
+    let s = f64::from_bits(0x2000_0000_0000_0000); // 2^-511
+    let fit = |tail: [f64; 3]| {
+        call(
+            "LINEST",
+            vec![
+                col(&[s, tail[0], tail[1], tail[2]]),
+                col(&[1.0, 0.0, 0.0, 0.0]),
+                b(false),
+                b(true),
+            ],
+        )
+        .unwrap()
+    };
+    let result = fit([s, 0.0, 0.0]);
+    let stats = result.as_array().unwrap();
+    // SSresid is normal but SSresid / 3 underflows. Both errors and F are zero.
+    for (row, column) in [(1, 0), (2, 1), (3, 0)] {
+        exact(Ok(stats.get(row, column).unwrap().clone()), 0.0);
+    }
+    exact(Ok(stats.get(4, 1).unwrap().clone()), f64::MIN_POSITIVE);
+
+    let result = fit([s / 2.0; 3]);
+    let stats = result.as_array().unwrap();
+    // Here SSresid itself is zero and F is undefined.
+    error(Ok(stats.get(3, 0).unwrap().clone()), Num);
+    exact(Ok(stats.get(4, 1).unwrap().clone()), 0.0);
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. Unlike a product, the difference
+/// SSreg = SStotal - SSresid survives below the normal range.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_retain_a_subnormal_regression_sum_of_squares() {
+    let s = f64::from_bits(0x2000_0000_0000_0000);
+    let result = call(
+        "LINEST",
+        vec![
+            col(&[s, -s, 0.0, 0.0]),
+            col(&[1.0, 1.0, 0.0, 0.0]),
+            b(false),
+            b(true),
+        ],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(4, 0).unwrap().clone()), f64::from_bits(2));
+    exact(Ok(stats.get(2, 0).unwrap().clone()), f64::EPSILON);
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. Scaling the predictor downscales
+/// its coefficient variance before that variance enters the intercept error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn logest_statistics_store_covariance_before_weighting() {
+    let s = f64::from_bits(0x5fc0_0000_0000_0000); // 2^509
+    let result = call(
+        "LOGEST",
+        vec![
+            col(&[1.0, 3.0, 2.0, 4.0, 3.0]),
+            col(&[-s, 0.0, s, 2.0 * s, 3.0 * s]),
+            b(true),
+            b(true),
+        ],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(1, 0).unwrap().clone()), 0.0);
+    exact(
+        Ok(stats.get(1, 1).unwrap().clone()),
+        f64::from_bits(0x3fc8_4d63_cd63_ad2c),
+    );
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. The predictor norm fits, but
+/// squaring the first Householder entry (2^512) overflows. The fit
+/// through the origin has rank zero and retains every observation.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_rank_zero_after_reflector_overflow() {
+    let s = f64::from_bits(0x5fe0_0000_0000_0000);
+    let result = call(
+        "LINEST",
+        vec![
+            col(&[2.0, 1.0, 0.0, 0.0]),
+            col(&[s, 0.0, 0.0, 0.0]),
+            b(false),
+            b(true),
+        ],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    for (row, column, expected) in [(0, 0, 0.0), (3, 1, 4.0), (4, 1, 5.0)] {
+        exact(Ok(stats.get(row, column).unwrap().clone()), expected);
+    }
+    error(Ok(stats.get(1, 1).unwrap().clone()), NA);
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. Squaring the predictor mean
+/// overflows while the centred predictor still has a finite norm.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_store_squared_intercept_weights() {
+    let s = f64::from_bits(0x5fc0_0000_0000_0000);
+    let x = [8.0 * s, 9.0 * s, 10.0 * s, 11.0 * s];
+    let result = call(
+        "LINEST",
+        vec![col(&[1.0, 3.0, 2.0, 4.0]), col(&x), b(true), b(true)],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    exact(
+        Ok(stats.get(1, 1).unwrap().clone()),
+        f64::from_bits(0x3fde_5b9d_136c_6d96),
+    );
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. An overflowing sum of squares
+/// leaves a zero diagonal before an independent predictor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_retain_predictors_after_a_zero_diagonal() {
+    let s = f64::from_bits(0x5fd0_0000_0000_0000); // 2^510
+    let x = arr((0..7)
+        .map(|i| vec![i as f64 * s, f64::from(i == 3)])
+        .collect());
+    let y = col(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+    let result = call("LINEST", vec![y, x, b(true), b(true)]).unwrap();
+    let stats = result.as_array().unwrap();
+    exact(
+        Ok(stats.get(1, 0).unwrap().clone()),
+        f64::from_bits(0x405b_9e57_3298_7f33),
+    );
+    exact(
+        Ok(stats.get(1, 2).unwrap().clone()),
+        f64::from_bits(0x4044_c3e0_0f7f_ed42),
+    );
+}
+
+/// Excel 16.0.20625.20206, dc-zis2b. The second predictor differs from
+/// half the first by 2.5 * 2^-18 in one entry. The third is an exact
+/// multiple. Both running remainders fall below their respective bounds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_rank_stops_when_all_remaining_columns_are_dependent() {
+    let y = col(&[7.0, -14.0, 12.0, 11.0, 3.0, 2.0]);
+    let x = arr(vec![
+        vec![25.0, 12.5, 6.25],
+        vec![-11.0, -5.5, -2.75],
+        vec![18.0, 9.0, 4.5],
+        vec![10.0, 5.0 + 2.5 / 262144.0, 2.5],
+        vec![0.0; 3],
+        vec![0.0; 3],
+    ]);
+    let result = call("LINEST", vec![y, x, b(false), b(true)]).unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(0, 1).unwrap().clone()), 0.0);
+    exact(
+        Ok(stats.get(0, 2).unwrap().clone()),
+        f64::from_bits(0x3fe1_ea1e_a1ea_1ea2),
+    );
+    exact(Ok(stats.get(3, 1).unwrap().clone()), 5.0);
+}
+
 /// Excel 20527 treats blank regression flags as false, not omitted defaults.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
