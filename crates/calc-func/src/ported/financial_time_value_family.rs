@@ -621,7 +621,8 @@ fn rate_secant(
         if tracing && raw_num != 0.0 && numerator == 0.0 {
             crate::trace::hit(13);
         }
-        let quotient = excel_x87_div(numerator, divisor);
+        // dc-gn5ds: the stored division flushes even with a normal numerator.
+        let quotient = excel_underflow_to_zero(excel_x87_div(numerator, divisor));
         // With negative periods the balance at +infinity has growth factor 0, and
         // its annuity term `(-1 / rate) * timing` flushes `-1 / current` to zero
         // above `1 / f64::MIN_POSITIVE` (`2^1022`), turning beginning-of-period's
@@ -649,6 +650,10 @@ fn rate_secant(
             return Ok(current);
         }
         let next = excel_x87_sub(current, quotient);
+        // Cancellation of two normal values can leave a subnormal rate.
+        // Excel keeps its magnitude when the high word of that magnitude
+        // is zero. The remainder can accumulate across subsequent steps.
+        let next = if crate::catalogue::excel_hi16_zero(next.abs()) { next.abs() } else { next };
         if !next.is_finite() {
             if tracing {
                 crate::trace::hit(16);

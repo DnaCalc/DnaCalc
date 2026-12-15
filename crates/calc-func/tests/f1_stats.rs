@@ -11693,7 +11693,7 @@ fn dc_j9k_672_confidence_t_subnormal_scale_flushes_to_zero() {
 }
 
 /// Excel 16.0.20625 (Touchstone, fc5, dc-fd5ey): BETADIST's asymptotic arm (both shapes above 1e4, the
-/// offset within 3% of the smaller) answers #NUM! once `lambda / larger shape` is below
+/// offset within 3% of the smaller) answers #NUM! for a normal `lambda / larger shape` below
 /// 2.4520410029253013e-146, a ULP-exact edge at lambda 1000 with shapes 1e5 and 4.078e148.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -11726,6 +11726,35 @@ fn beta_basym_stores_the_relative_offset_before_testing_the_series() {
                 exact(result, f64::from_bits(0x3fee_9c52_bf6e_deaa));
             } else {
                 error(result, Num);
+            }
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hm3ci. On either side of the
+/// mean, |lambda| is 5 * 2^-38. Its quotient by the larger shape goes
+/// from the smallest normal to the largest subnormal. The other quotient
+/// still distinguishes the two sides.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_flushes_each_relative_offset_separately() {
+    let f = f64::from_bits;
+    let a = f(0x40ca_a296_b14b_f2de);
+    let shape = 0x7d94_0000_0000_0000;
+    for (x, expected) in [
+        (0x0325_4ede_f43c_c243, 0x3fe0_0954_1f6f_5e80),
+        (0x0325_4ede_f43c_c253, 0x3fe0_0954_1f6f_62df),
+    ] {
+        for (xb, bb) in [(x, shape), (x - 1, shape + 1)] {
+            let mut args = vec![n(f(xb)), n(a), n(f(bb))];
+            let legacy = call("BETADIST", args.clone());
+            args.push(b(true));
+            for result in [legacy, call("BETA.DIST", args)] {
+                if bb == shape {
+                    error(result, Num);
+                } else {
+                    exact(result, f(expected));
+                }
             }
         }
     }
@@ -11853,6 +11882,18 @@ fn beta_inverse_checks_the_asymptotic_series_at_the_start() {
     for name in ["BETAINV", "BETA.INV"] {
         exact(call(name, vec![n(p), n(a), n(b)]), f64::from_bits(0x2236_2a33_bad4_9976));
         error(call(name, vec![n(p), n(a), n(f64::from_bits(shape + 1))]), Num);
+        exact(call(name, vec![n(1.0 - p), n(b), n(a)]), 1.0);
+    }
+
+    // dc-hm3ci. The larger shape advances one word and the relative
+    // offset at the initial estimate drops below the normal range.
+    let p = f64::from_bits(0x3fdf_ecba_fa74_441a);
+    let a = f64::from_bits(0x40d0_4857_7613_3bbc);
+    let shape = 0x7fc6_d915_bfaf_0000;
+    for name in ["BETAINV", "BETA.INV"] {
+        error(call(name, vec![n(p), n(a), n(f64::from_bits(shape))]), Num);
+        let b = f64::from_bits(shape + 1);
+        exact(call(name, vec![n(p), n(a), n(b)]), f64::from_bits(0x00f6_cdc4_3c6e_ee60));
         exact(call(name, vec![n(1.0 - p), n(b), n(a)]), 1.0);
     }
 }
