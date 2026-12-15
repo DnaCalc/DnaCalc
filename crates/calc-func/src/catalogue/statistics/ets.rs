@@ -1025,6 +1025,8 @@ fn strictly_curved_five(y: &[f64]) -> bool {
 // ascending `beta` then descending `alpha` under strict `<` (Excel 16.0.20625,
 // Touchstone cx3 / dc-5xl4u: 160/160 fc14, 24/24 fc13, 80/80 fresh 2-point and
 // 30/30 fresh 3-4-point histories).
+// The nonseasonal fit also selects (0.833333, 0.0833333), measured directly
+// by STAT 1 and 2 on the histories in fb1 ets10i (Excel 16.0.20625).
 // The later trend correction can report beta .001 for other alpha values;
 // those corrected pairs must not become additional optimisation candidates.
 const PARAMETERS: &[(f64, f64)] = &[
@@ -1035,6 +1037,7 @@ const PARAMETERS: &[(f64, f64)] = &[
     (0.126, 0.001),
     (0.1, 0.001),
     (0.002, 0.001),
+    (0.833333, 0.0833333),
     (0.166667, 0.0833333),
     (0.998, 0.099),
     (0.1, 0.099),
@@ -1054,22 +1057,15 @@ const PARAMETERS: &[(f64, f64)] = &[
     (0.9, 0.899),
 ];
 
-/// The least-squares slope of the history on 1..n. When its binary64 moments overflow, Excel's slope is
-/// the one the moments give on the history times a power of two, scaled back; the recursion, the squared
-/// errors and the trend-stability test stay unscaled, so with values near DBL_MAX the errors overflow, the
-/// search keeps its first candidate and the stability test (NaN) does not reset (lane cbn1, run 7, Excel
-/// 16.0.20625: values 1e-4, -DBL_MAX, -0.5 at times -10, 1e-10, 10 forecast -1.6179417983074361e307 at the
-/// middle slot; fuzz seed 20261219 +1,303 FORECAST.ETS rows, none lost, the same with 2^-512 or 2^-1000).
-fn regression_slope(y: &[f64]) -> f64 {
-    let slope = raw_regression_slope(y);
-    if !slope.is_finite() && y.iter().all(|v| v.is_finite()) {
-        let scaled: Vec<f64> = y.iter().map(|&v| v * 2f64.powi(-512)).collect();
-        return raw_regression_slope(&scaled) * 2f64.powi(512);
-    }
-    slope
+/// A stored overflow in the fit contributes zero. In particular the two products
+/// in the slope numerator overflow independently. For [0, v] extended to seven
+/// points they are 784v and 588v. Excel 16.0.20625 returns slopes v, -3v and
+/// zero as first one and then both overflow (fb1, adjacent inputs at each limit).
+fn stored(value: f64) -> f64 {
+    if value.is_finite() { value } else { 0.0 }
 }
 
-fn raw_regression_slope(y: &[f64]) -> f64 {
+fn regression_slope(y: &[f64]) -> f64 {
     let mut sx = 0.0;
     let mut sy = 0.0;
     let mut sxx = 0.0;
@@ -1077,12 +1073,12 @@ fn raw_regression_slope(y: &[f64]) -> f64 {
     for (i, &v) in y.iter().enumerate() {
         let x = (i + 1) as f64;
         sx += x;
-        sy += v;
+        sy = stored(sy + v);
         sxx += x * x;
-        sxy += x * v;
+        sxy = stored(sxy + stored(x * v));
     }
     let n = y.len() as f64;
-    (n * sxy - sx * sy) / (n * sxx - sx * sx)
+    stored(stored(n * sxy) - stored(sx * sy)) / (n * sxx - sx * sx)
 }
 
 /// Verify that the moment-based slope is the correctly rounded centered
@@ -1161,16 +1157,21 @@ fn resolved_five_point_curvature(y: &[f64]) -> bool {
 /// R40's short-history impulse response identifies the first two phases plus
 /// the original regression trend as the extension to seven observations.
 /// The search runs on that extension; final state updates use the real history.
-fn initial_slope(y: &[f64]) -> f64 {
-    if y.len() >= 7 {
-        return regression_slope(y);
-    }
+fn extended_history(y: &[f64]) -> Vec<f64> {
     let trend = regression_slope(y);
     let mut extended = y.to_vec();
     for j in y.len()..7 {
-        extended.push(y[j % 2] + (j - j % 2) as f64 * trend);
+        extended.push(stored(y[j % 2] + stored((j - j % 2) as f64 * trend)));
     }
-    regression_slope(&extended)
+    extended
+}
+
+fn initial_slope(y: &[f64]) -> f64 {
+    if y.len() >= 7 {
+        regression_slope(y)
+    } else {
+        regression_slope(&extended_history(y))
+    }
 }
 
 /// The parameter search validates on the last min(floor(0.4 N), max(10, 2p,
@@ -1233,6 +1234,8 @@ impl Model {
         use crate::ported::excel_numeric::{
             excel_x87_add as add, excel_x87_mul as mul, excel_x87_sub as sub,
         };
+        let add = |a, b| stored(add(a, b));
+        let sub = |a, b| stored(sub(a, b));
         let mut model = Self {
             level: sub(initial.level, initial.trend),
             trend: initial.trend,
@@ -1262,9 +1265,18 @@ impl Model {
         model
     }
 
-    fn squared_errors(&self) -> f64 {
+    // Keep the search score separate from the published residual variance.
+    // The stopping rule when partial scores tie and later overflow is still
+    // open (dc-drf14, fb1 ets10l). Applying the publication rule here loses
+    // earlier matches.
+    fn search_score(&self) -> f64 {
         use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
         self.errors.iter().fold(0.0, |sum, &v| add(sum, mul(v, v)))
+    }
+
+    fn squared_errors(&self) -> f64 {
+        use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
+        self.errors.iter().fold(0.0, |sum, &v| stored(add(sum, stored(mul(v, v)))))
     }
 
     /// Excel's trend-stability test over the final half of the fitted trends;
@@ -1290,10 +1302,13 @@ impl Model {
         let divisor_window = if y.len() <= 10 { y.len() } else { y.len() / 2 };
         let divisor = (divisor_window - 1) as f64;
         let total = trends.iter().fold(0.0, |sum, &v| add(sum, v));
-        let squares = trends.iter().fold(0.0, |sum, &v| add(sum, mul(v, v)));
+        let squares = trends.iter().fold(0.0, |sum, &v| stored(add(sum, stored(mul(v, v)))));
         let mean = div(total, divisor);
-        let variance = sub(div(squares, divisor), mul(mean, mean));
-        mean.abs() < div(mul(variance.sqrt(), divisor_window as f64), divisor)
+        // Square the total before dividing. For x = 2^513 on [x, -x, x/2]
+        // the total's square overflows while the mean's does not (fb1 ets10f).
+        // If only the sum of squares overflows the difference can be negative.
+        let variance = sub(div(squares, divisor), div(stored(mul(total, total)), divisor * divisor));
+        mean.abs() < div(mul(variance.abs().sqrt(), divisor_window as f64), divisor)
     }
 
     fn finish(&mut self, y: &[f64], beta: &mut f64) -> bool {
@@ -1304,7 +1319,9 @@ impl Model {
             *beta = 0.001;
         }
         let center = (self.seasons[0] + self.seasons[1]) / 2.0;
-        self.level += center;
+        // The half-ulp center in [MAX, -MAX, MAX/2] distinguishes this
+        // PC64 store from a binary64 addition at the following timestamp.
+        self.level = crate::ported::excel_numeric::excel_x87_add(self.level, center);
         for season in &mut self.seasons[..self.period] {
             *season -= center;
         }
@@ -1321,12 +1338,14 @@ impl Model {
         let start = y.len() - count;
         let mae = self.errors[start..]
             .iter()
-            .fold(0.0, |sum, &v| sum + v.abs())
+            .fold(0.0, |sum, &v| stored(sum + v.abs()))
             / count as f64;
-        let rmse =
-            (self.errors[start..].iter().fold(0.0, |sum, &v| sum + v * v) / count as f64).sqrt();
+        let squares = self.errors[start..]
+            .iter()
+            .fold(0.0, |sum, &v| stored(sum + stored(v * v)));
+        let rmse = (squares / count as f64).sqrt();
         let smape = (start..y.len()).fold(0.0, |sum, j| {
-            let denominator = (y[j].abs() + self.predictions[j].abs()) / 2.0;
+            let denominator = stored(y[j].abs() + self.predictions[j].abs()) / 2.0;
             sum + if denominator == 0.0 {
                 0.0
             } else {
@@ -1336,7 +1355,7 @@ impl Model {
         let prefix = if start == 0 { y.len() } else { start };
         let scale = y[..prefix]
             .windows(2)
-            .fold(0.0, |sum, v| sum + (v[1] - v[0]).abs())
+            .fold(0.0, |sum, v| stored(sum + stored(v[1] - v[0]).abs()))
             / (prefix - 1) as f64;
         [
             if scale == 0.0 {
@@ -1528,14 +1547,7 @@ fn nonseasonal_fit(
     // recorded short histories (199 of 204 cells; the other five are 1-3 ulp).
     let extended;
     let search_history = if y.len() < 7 {
-        extended = {
-            let trend = regression_slope(y);
-            let mut e = y.to_vec();
-            for j in y.len()..7 {
-                e.push(y[j % 2] + (j - j % 2) as f64 * trend);
-            }
-            e
-        };
+        extended = extended_history(y);
         &extended[..]
     } else {
         y
@@ -1550,7 +1562,7 @@ fn nonseasonal_fit(
     let mut best = f64::INFINITY;
     let mut chosen = PARAMETERS[0];
     for &(alpha, beta) in PARAMETERS {
-        let score = Model::run(search_history, alpha, beta, validation).squared_errors();
+        let score = Model::run(search_history, alpha, beta, validation).search_score();
         if score < best {
             best = score;
             chosen = (alpha, beta);
@@ -1564,6 +1576,11 @@ fn nonseasonal_fit(
     let squared_errors = model.squared_errors();
     let statistics = model.statistics(y, 1);
     model.finish(y, &mut beta);
+    // A flat fit with no innovations forecasts from the last observation.
+    // These can differ when a subtraction overflowed (e.g. [MAX, -MAX]).
+    if model.trend == 0.0 && model.errors.iter().all(|&e| e == 0.0) {
+        model.level = *y.last().unwrap();
+    }
     match output {
         Output::Forecast => {
             // A target inside the history extrapolates the final state
@@ -1574,10 +1591,9 @@ fn nonseasonal_fit(
             // unspilled 80-bit) and stored x87 PC64 level addition (16/16 vs 0/16 binary64 `+`)
             // before adding the seasonal term.
             use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul};
-            let value = excel_x87_add(
-                excel_x87_add(model.level, excel_x87_mul(horizon, model.trend)),
-                model.seasons[phase],
-            );
+            let increment = stored(excel_x87_mul(horizon, model.trend));
+            let level = stored(excel_x87_add(model.level, increment));
+            let value = stored(excel_x87_add(level, model.seasons[phase]));
             if general {
                 return finite(site, value);
             }
@@ -1669,7 +1685,7 @@ fn confidence_interval(
     };
     // Both the root and the product are stored from PC64 (dc-j9k.61 and R40).
     use crate::ported::excel_numeric::{excel_sqrt_staged, excel_x87_mul};
-    let value = excel_x87_mul(z, excel_sqrt_staged(forecast_variance));
+    let value = excel_x87_mul(z, excel_sqrt_staged(stored(forecast_variance)));
     if require_finite {
         finite(site, value)
     } else {
@@ -2487,7 +2503,7 @@ fn seasonal_general(
     let mut best = f64::INFINITY;
     let mut chosen = candidates[0];
     for &candidate in candidates {
-        let score = run_on(&search_history, candidate, validation).squared_errors();
+        let score = run_on(&search_history, candidate, validation).search_score();
         if score < best {
             best = score;
             chosen = candidate;
