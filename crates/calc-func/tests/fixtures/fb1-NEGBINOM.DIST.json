@@ -1,0 +1,29 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "NEGBINOM.DIST",
+  "selection": "Touchstone via fb1. Only prior differences verified at ccf020d16.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/nb9big0-NEGBINOM.DIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T11:01:01.541475+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/nb9hold210-NEGBINOM.DIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T11:01:09.902723+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r2","lane":"fb1","source":"fb1/deep/nb9over0-NEGBINOM.DIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T11:01:00.664862+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r3","lane":"fb1","source":"fb1/deep/nb9tiny0-NEGBINOM.DIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T11:01:05.958897+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r4","lane":"fb1","source":"fb1/deep/nb9mode0-NEGBINOM.DIST.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T11:02:24.874999+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-nb9big0-NEGBINOM.DIST-0","args":["0x3ff0000000000000","0x433fffffffffffff","0x3d719799812dea11",false],"expected_bits":"error:Num","reading":"r0"},
+    {"id":"fb1-nb9big0-NEGBINOM.DIST-7","args":["0x4000000000000000","0x433fffffffffffff","0x3fefffffffffffff",false],"expected_bits":"0x3fc78b56362cef33","reading":"r0"},
+    {"id":"fb1-nb9big0-NEGBINOM.DIST-36","args":["0x3ff0000000000000","0x4340000000000000","0x3d719799812dea11",false],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-nb9hold210-NEGBINOM.DIST-21","args":["0x40485963236e1f2a","0x55a566e52d174974","0x1481dd9401dafe0a",false],"expected_bits":"error:Num","reading":"r1"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-0","args":["0x7e37e43c8800759c","0x7fefffffffffffff","0x3f50624dd2f1a9fd",false],"expected_bits":"error:Div0","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-2","args":["0x432fffffffffffff","0x7f30000000000000","0x3e7ad7f29abcaf48",false],"expected_bits":"error:Num","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-7","args":["0x7fefffffffffffff","0x41c0000000000000","0x3fb3333333333333",false],"expected_bits":"error:Num","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-11","args":["0x3ff0000000000000","0x4340000000000000","0x0ed0000000000000",false],"expected_bits":"0x0000000000000000","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-12","args":["0x4068000000000000","0x4340000000000000","0x3feffffffffffffc",false],"expected_bits":"0x0de4d233c7c5b3a9","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-13","args":["0x7fefffffffffffff","0x7e37e43c8800759c","0x0031fa182c40c60d",false],"expected_bits":"error:Div0","reading":"r2"},
+    {"id":"fb1-nb9over0-NEGBINOM.DIST-19","args":["0x433fffffffffffff","0x4008000000000000","0x3cd203af9ee75616",false],"expected_bits":"0x3c56ebc2708d67bd","reading":"r2"},
+    {"id":"fb1-nb9tiny0-NEGBINOM.DIST-4","args":["0x433fffffffffffff","0x4000000000000000","0x3cd203af9ee75616",false],"expected_bits":"0x3c345b9e0d09f75c","reading":"r3"},
+    {"id":"fb1-nb9mode0-NEGBINOM.DIST-5","args":["0x4054800000000000","0x434cd6a86ced6b24","0x3fefffffffffffdd",false],"expected_bits":"0x3f6b15e48ff334c7","reading":"r4"},
+    {"id":"fb1-nb9mode0-NEGBINOM.DIST-60","args":["0x4340000000000003","0x4055400000000000","0x3d0361c21818d9b9",false],"expected_bits":"0x3cb4bbdfc7119001","reading":"r4"}
+  ]
+}
