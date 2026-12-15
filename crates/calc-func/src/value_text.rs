@@ -542,15 +542,37 @@ enum Token {
     Sep(char),
 }
 
+// In both ordinary and shifted dates the field width counts digits,
+// even when a digit occupies several UTF-8 bytes. Excel 20625 subtracts
+// ASCII zero from Ethiopic units here, so ፩ contributes 4921.
+fn date_digit(c: char) -> bool {
+    c.is_ascii_digit() || ethiopic_unit(c)
+}
+
+// Keep the first nine digits for millisecond rounding (dc-sw4x8).
+// The caller checks the full width for every other field.
+fn date_number(digits: &str) -> Option<(i64, usize)> {
+    let mut value = 0;
+    let mut width = 0;
+    for c in digits.chars() {
+        if !date_digit(c) {
+            return None;
+        }
+        width += 1;
+        if width <= 9 {
+            value = value * 10 + (c as i64 - '0' as i64);
+        }
+    }
+    (width != 0).then_some((value, width))
+}
+
 fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
         let b = bytes[at];
-        if b.is_ascii_digit() || text[at..].starts_with(ethiopic_unit) {
-            // Excel 20625 subtracts ASCII zero even from an Ethiopic
-            // unit here. Thus ፩:00 gives U+1369 - U+0030 = 4921 hours.
+        if text[at..].starts_with(date_digit) {
             let start = at;
             // Blanks on either side of a fractional point are absorbed
             // (Excel 20625, dc-3k5n). A bare trailing point stays a separator.
@@ -564,23 +586,13 @@ fn tokens(text: &str) -> Result<Vec<Token>, Unread> {
                     out.pop();
                 }
             }
-            let mut value = 0i64;
-            let mut len = 0;
-            for c in text[at..].chars().take_while(|&c| c.is_ascii_digit() || ethiopic_unit(c)) {
-                at += c.len_utf8();
-                len += 1;
-                if len > 9 {
-                    // After a point keep the first nine digits for millisecond
-                    // rounding (dc-sw4x8). Other fields reject longer runs.
-                    if !fraction {
-                        return Err(Unread::Rejected);
-                    }
-                    continue;
-                }
-                value = value * 10 + (c as i64 - '0' as i64);
-            }
+            at = text.len() - text[start..].trim_start_matches(date_digit).len();
+            let digits = &text[start..at];
+            let (value, len) = date_number(digits).ok_or(Unread::Rejected)?;
             out.push(if fraction {
-                Token::Fraction(value, len, whole_seconds(&text[start..at]))
+                Token::Fraction(value, len, whole_seconds(digits))
+            } else if len > 9 {
+                return Err(Unread::Rejected);
             } else {
                 Token::Number(value, len)
             });
@@ -638,6 +650,9 @@ pub(crate) fn spaced_date(
         text
     };
     let body = text.trim_matches(' ');
+    if body.contains(ethiopic_unit) && !environment.profile.as_ref().is_some_and(measured_host_reader) {
+        return None;
+    }
     if let Some(clock) = body.strip_prefix(':') {
         return Some(shifted_clock(clock.trim_start_matches(' '), text.ends_with(' '), environment));
     }
@@ -702,7 +717,7 @@ pub(crate) fn spaced_date(
     }
     let tail = tail.trim_start_matches(' ');
     if tail.starts_with(['/', '-'])
-        || (!tail.starts_with(|c: char| c.is_ascii_digit()) && (separated.is_some() || !body[digits..].starts_with(' ')))
+        || (!tail.starts_with(date_digit) && (separated.is_some() || !body[digits..].starts_with(' ')))
     {
         return None;
     }
@@ -711,7 +726,7 @@ pub(crate) fn spaced_date(
     // (" 8-Mar 2001 pm:01"). It takes one of the nine fields.
     if let Some((year, time)) = number_before_clock(tail) {
         return spaced_time(time, text.ends_with(' '), environment.date_system, 3, |_| {
-            let field = (year.parse().map_err(|_| Unread::Rejected)?, year.len());
+            let field = date_number(year).ok_or(Unread::Rejected)?;
             serial_1900(shifted_year(field, environment.now)?, month, day)
         });
     }
@@ -722,10 +737,10 @@ pub(crate) fn spaced_date(
 
 /// A space before a colon is optional. A marker needs a separating space.
 fn number_before_clock(text: &str) -> Option<(&str, &str)> {
-    let digits = text.bytes().take_while(u8::is_ascii_digit).count();
-    let (field, tail) = text.split_at(digits);
+    let tail = text.trim_start_matches(date_digit);
+    let field = &text[..text.len() - tail.len()];
     let time = tail.trim_start_matches(' ');
-    (digits != 0 && starts_clock(time, tail.starts_with(' '))).then_some((field, time))
+    (!field.is_empty() && starts_clock(time, tail.starts_with(' '))).then_some((field, time))
 }
 
 fn starts_clock(time: &str, space_before: bool) -> bool {
@@ -743,7 +758,7 @@ fn spaced_numeric_date(
     environment: &crate::locale::CalcEnvironment,
 ) -> Option<Result<f64, Unread>> {
     let profile = environment.profile.as_ref().filter(|p| measured_host_reader(p))?;
-    let at = body.find(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '/' | '-'))?;
+    let at = body.find(|c: char| !date_digit(c) && !matches!(c, ' ' | '/' | '-'))?;
     let (prefix, time) = body.split_at(at);
     if !starts_clock(time, prefix.ends_with(' ')) {
         return None;
@@ -789,8 +804,8 @@ fn spaced_time(
     let normalized;
     let tail = if tail.contains(',') {
         for field in tail.split(',').skip(1) {
-            if !field.starts_with(' ') || !field.trim_start_matches(' ').starts_with(|c: char| c.is_ascii_digit())
-                || !field.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'-' | b'/'))
+            if !field.starts_with(' ') || !field.trim_start_matches(' ').starts_with(date_digit)
+                || !field.chars().all(|c| date_digit(c) || matches!(c, ' ' | '-' | '/'))
             {
                 return Some(Err(Unread::Rejected));
             }
@@ -807,7 +822,7 @@ fn spaced_time(
         // point yet, even if an earlier field already has one.
         let follows = time.rsplit_once(' ').is_some_and(|(first, last)| {
             (first.contains(':') || first.split_whitespace().any(|s| meridiem(s).is_some()))
-                && !last.is_empty() && last.bytes().all(|c| c.is_ascii_digit())
+                && !last.is_empty() && last.chars().all(date_digit)
         });
         if time.ends_with(['-', '/', ':', '.'])
             || (tail.ends_with('.') && time.split(':').next_back().is_some_and(|s| s.contains('.')))
@@ -959,8 +974,8 @@ fn check_time_fields(hours: i64, minutes: f64, seconds: f64) -> Result<(), Unrea
 /// AM/PM marker in a number argument. Excel 16.0.20625 through Touchstone (dc-rypq7, lane
 /// fxc1, 2026-12-11; 53 of 53 rows of these shapes bit-exact). The fields after the month go one
 /// place earlier than a time puts them, into the year, hours, minutes and seconds of the date: the
-/// first number is a two- or four-digit year (" 3 jan 12:00" is in 2012, " 3 jan 30:00" in 1930,
-/// a three-digit one is #VALUE!), the next ones hours and minutes; an AM/PM marker takes the next
+/// first number is the year (" 3 jan 12:00" is in 2012, " 3 jan 30:00" in 1930),
+/// the next ones hours and minutes; an AM/PM marker takes the next
 /// field as minus 22 (am) or minus 21 (pm, p) in 32 unsigned bits (as a month name in a time's
 /// minutes, [`time_at`]), and the field after the last one given holds -10000 (" 3 jan 12:00" is
 /// 3 Jan 2012 less 10000 minutes, " 3 jan 12:00:30" 3 Jan 2012 0:30 less 10000 seconds). Without a
@@ -978,7 +993,7 @@ fn shifted_spaced_date(
         .char_indices()
         .map(|(at, c)| {
             let next = tail[at + c.len_utf8()..].chars().next();
-            if matches!(c, '-' | '/') && next.is_some_and(|n| n == ' ' || n.is_ascii_digit()) { ' ' } else { c }
+            if matches!(c, '-' | '/') && next.is_some_and(|n| n == ' ' || date_digit(n)) { ' ' } else { c }
         })
         .collect();
     let parts: Vec<&str> = spaced
@@ -992,8 +1007,7 @@ fn shifted_spaced_date(
                 if index == 0 && field.is_empty() {
                     return Some((0, 0)); // No year before the first colon.
                 }
-                (!field.is_empty() && field.bytes().all(|b| b.is_ascii_digit()))
-                    .then(|| (field.parse().unwrap_or(i64::MAX), field.len()))
+                date_number(field)
             })
             .collect()
     };
@@ -1017,8 +1031,8 @@ fn shifted_spaced_date(
             field?;
         }
         let (minutes, seconds) = match rest.split_once('.') {
-            Some((minutes, digits)) if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) => {
-                let fraction = milliseconds(next.unwrap_or(0), digits.len()).ok_or(Unread::Rejected)?;
+            Some((minutes, digits)) if !digits.is_empty() && digits.chars().all(date_digit) => {
+                let fraction = milliseconds(next.unwrap_or(0), digits.chars().count()).ok_or(Unread::Rejected)?;
                 (minutes, whole_seconds(digits) + fraction)
             }
             _ => (rest, next.unwrap_or(-10_000) as f64),
@@ -1030,7 +1044,7 @@ fn shifted_spaced_date(
     // A time part holding anything but digits, colons, dots, hyphens and slashes is #VALUE!
     // (" 3 jan 12:00pm", " 3 jan 12:00;5", " 3 jan 12:00,5", " 3 jan 12:00 5x").
     if parts.iter().any(|part| {
-        meridiem(part).is_none() && part.bytes().any(|b| !(b.is_ascii_digit() || b":.-/".contains(&b)))
+        meridiem(part).is_none() && part.chars().any(|c| !(date_digit(c) || ":.-/".contains(c)))
     }) {
         return Err(Unread::Rejected);
     }
@@ -1139,11 +1153,8 @@ fn shifted_serial(date: i64, hours: i64, minutes: i64, seconds: f64) -> f64 {
 }
 
 fn extra_time_field(text: &str) -> Result<i64, Unread> {
-    if !text.bytes().all(|c| c.is_ascii_digit()) {
-        return Err(Unread::Rejected);
-    }
-    let value = text.parse().map_err(|_| Unread::Rejected)?;
-    time_field(value, text.len()).then_some(value).ok_or(Unread::Rejected)
+    let (value, width) = date_number(text).ok_or(Unread::Rejected)?;
+    time_field(value, width).then_some(value).ok_or(Unread::Rejected)
 }
 
 /// A [`shifted_spaced_date`] whose time ends in a fraction (dc-3bdic, Excel 16.0.20625 through
@@ -1153,7 +1164,7 @@ fn extra_time_field(text: &str) -> Result<i64, Unread> {
 /// without a field holding -10000 and without a range check on the serial. A `follow` number adds
 /// that many units of the fraction's last digit. An empty first field is this year
 /// (" 3 jan :00.5"). A colon after the point shifts the digits into minutes
-/// (see [`shifted_colon_time`]). Another empty field, a first field of three or
+/// (see [`shifted_colon_time`]). Another empty field, a first field of
 /// more than four digits, an invalid time field, or an AM/PM marker after the fraction
 /// are #VALUE!, and so are two fields beyond their range (hours from 24, minutes or seconds from
 /// 60), as for a time ([`time_at`]).
@@ -1167,23 +1178,24 @@ fn shifted_fraction(
         Some((minutes, seconds)) => (minutes, Some(seconds)),
         None => (digits, None),
     };
-    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) || !clock.contains(':') {
+    if digits.is_empty() || !digits.chars().all(date_digit) || !clock.contains(':') {
         return Err(Unread::Rejected);
     }
     let fields: Vec<&str> = clock.split(':').collect();
-    if !fields[0].bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Unread::Rejected);
-    }
-    let value = |f: &str| f.parse::<i64>().unwrap_or(0);
+    let year = if fields[0].is_empty() {
+        (0, 0)
+    } else {
+        date_number(fields[0]).ok_or(Unread::Rejected)?
+    };
     let time = if let Some(last) = after_colon {
         // " 16 Jan 01:02.30:4" is 16 Jan 2001 at 02:30:04.04.
         // A second point changes the scale only. Further fields have
         // already been checked and do not supply the fraction here.
         let [_, hours] = fields.as_slice() else { return Err(Unread::Rejected) };
         let (seconds, places) = match last.split_once('.') {
-            Some((s, f)) if !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()) => (s, f.len()),
+            Some((s, f)) if !f.is_empty() && f.chars().all(date_digit) => (s, f.chars().count()),
             Some(_) => return Err(Unread::Rejected),
-            None => (last, digits.len()),
+            None => (last, digits.chars().count()),
         };
         shifted_colon_time(extra_time_field(hours)?, whole_seconds(digits), extra_time_field(seconds)?, places)?
     } else {
@@ -1194,26 +1206,20 @@ fn shifted_fraction(
         };
         let seconds = whole_seconds(digits);
         check_time_fields(hours, minutes as f64, seconds)?;
-        let fraction = milliseconds(follow.unwrap_or(0), digits.len()).ok_or(Unread::Rejected)?;
+        let fraction = milliseconds(follow.unwrap_or(0), digits.chars().count()).ok_or(Unread::Rejected)?;
         let whole = (hours * 3_600 + minutes * 60) as f64 + (seconds + fraction);
         whole / 86_400.0
     };
-    let date = date((value(fields[0]), fields[0].len()))?;
+    let date = date(year)?;
     // The time is a fraction of a day added to the date (12:00.4294967296 is 3 Jan 2012 plus
     // 4294967296 / 86400, one unit in the last place from (date * 86400 + seconds) / 86400).
     Ok(crate::ported::excel_numeric::excel_x87_add(date as f64, time))
 }
 
-/// The year a [`shifted_spaced_date`]'s first field names: two digits or one in 1930..=2029, four
-/// as written, empty for the clock year; three or more than four are #VALUE!.
+/// Only an empty year uses the clock. As in an ordinary date, validate
+/// the stored year, so even a three-digit field can read (00፩ is 4921).
 fn shifted_year((year, len): (i64, usize), now: Option<f64>) -> Result<i64, Unread> {
-    match len {
-        0 => clock_year(now),
-        1 | 2 if year < 30 => Ok(2000 + year),
-        1 | 2 => Ok(1900 + year),
-        4 => Ok(year),
-        _ => Err(Unread::Rejected),
-    }
+    if len == 0 { clock_year(now) } else { year_field(year, len) }
 }
 
 fn month_named(word: &str) -> Option<i64> {

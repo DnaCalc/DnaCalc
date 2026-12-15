@@ -1080,6 +1080,30 @@ fn coercion_of_ethiopic_units() {
     }
 }
 
+/// Excel 20625 en-ZA, dc-3k5n. A leading blank shifts the clock,
+/// but the year still stores in 16 bits and the hour does not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_dates_keep_ethiopic_field_values_and_widths() {
+    let e = host();
+    for (text, bits) in [
+        (" 16 Jan ፪001:05", 0x413b_5070_438e_38e4),
+        (" 16 Jan ፩:05", 0x4130_d630_438e_38e4),
+        (" /፪001-02 16:00", 0x413b_508f_0e38_e38e),
+        (" 16 Jan 2001:፩", 0x40e2_1e23_1c71_c71c),
+        (" 16 Jan 2001:፪001:23.9", 0x410d_8a33_20ec_a864),
+        (" 13 Dec 2001:2.፩:3", 0x40e2_2f30_0600_7482),
+        (" 13 Dec 2001:2.03, ፩", 0x40e2_2ec0_1053_fbb1),
+    ] {
+        exact(c(&e, "ABS", vec![t(text)]), f64::from_bits(bits));
+    }
+    for text in [" 16 Jan ፩0:05", " 16 Jan 2001:፩:01 pm"] {
+        error(c(&e, "ABS", vec![t(text)]), Value);
+    }
+    // Three ASCII digits cannot reach 1900, but 00፩ is year 4921.
+    exact(c(&e, "YEAR", vec![t(" 22 May 00፩:03:02.03")]), 4921.0);
+}
+
 /// Excel 16.0.20625.20206 en-ZA, dc-3k5n. A zero coefficient still
 /// has a decimal position, including in currency and accounting text.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
