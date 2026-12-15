@@ -5914,16 +5914,33 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
 /// keeps the value the file stored for it, and an empty text when the file stored none (Excel
 /// 16.0.20527, 2026-10-30, tests/fixtures/dc_y2o: stored 77 and 55, 999 in a reader, "abc", #N/A
 /// stay after a full rebuild, and a formula stored without a value holds an empty text, which
-/// Excel saves as `t="str"`). A formula whose result spilled, or the anchor of a legacy array
-/// formula over several cells that this engine has not calculated, is refused as not modelled.
+/// Excel saves as `t="str"`). A previously calculated dynamic spill keeps its displayed cells
+/// under the same circular rule as its anchor while its old area is still available.
 fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId) {
     work.kept.insert(node);
     work.add_cyclic(state, [node]);
     let at = live_anchor(state, node);
     let rule = work.calculation.clone().with_circular_rule();
-    let held = if state.entered.contains(&node) {
+    let entered = state.entered.contains(&node);
+    let spill = state.spills.get(at).filter(|_| !entered);
+    let held = if entered {
         Some((CalcValue::number(0.0), rule))
-    } else if state.spills.get(at).is_some() {
+    } else if spill.is_some_and(|previous| {
+        // Excel 20625 (dc-mlhgn). Even if the new reference has different
+        // dimensions, the cycle leaves the old image in place. Do not
+        // reinstall it over an edit or a competing spill.
+        previous.is_fixed()
+            || !matches!(
+                collision(
+                    shared_of!(work).view(state, inputs, &work.local),
+                    &work.waits_on,
+                    node,
+                    at,
+                    previous.area()
+                ),
+                Collision::Free
+            )
+    }) {
         None
     } else {
         match state.result(at) {
@@ -5953,9 +5970,13 @@ fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: No
     let done = match held {
         Some((value, calculation)) => Done {
             result: FormulaResult::Calculated { value, calculation },
-            spill: None,
+            spill: spill.cloned(),
             blocked: None,
-            dynamic: Vec::new(),
+            dynamic: spill
+                .into_iter()
+                .flat_map(|previous| spill::beside_anchor(previous.area()))
+                .map(Prerequisite::Area)
+                .collect(),
         },
         None => refused(work, circular()),
     };
@@ -5963,8 +5984,7 @@ fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: No
 }
 
 /// The refusal of a formula on a circular reference while iterative calculation is off whose held
-/// value this engine does not model: one whose result spilled, or a legacy array formula over
-/// several cells it never calculated.
+/// value this engine does not model, including an unavailable spill area or a legacy array.
 fn circular() -> NotModeled {
     NotModeled::Evaluation(EvalFault::NotModelled {
         construct: "a spilled or multi-cell array formula on a circular reference with iterative calculation off",
