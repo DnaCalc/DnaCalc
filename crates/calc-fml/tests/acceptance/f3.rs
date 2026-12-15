@@ -343,6 +343,24 @@ fn linest_and_logest_fit_paired_matrix_cells() {
     );
 }
 
+/// Excel 16.0.20625.20142, na4 (dc-0nrwp). The least positive subnormal
+/// reads as FALSE in both LOGEST flag positions, inline and through a cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn logest_reads_computed_subnormal_flags_as_logicals() {
+    let mut book = Book::new();
+    let tiny = "(POWER(2,-1022)*(1+2^-52)-POWER(2,-1022))";
+    let value = book.dynamic(&format!("={tiny}"));
+    book.set("A1", value);
+    let expected = numbers(&[&[f64::from_bits(0x3fe5_e9bc_4941_ea7a), 1.0]]);
+    for flag in [tiny, "A1", &format!("SIN({tiny})")] {
+        for (constant, stats) in [(flag, "0"), ("0", flag)] {
+            let formula = format!("=LOGEST({{2,13.9772821755028,0.25,32}},{{1,-5,-2,-0.5}},{constant},{stats})");
+            assert_eq!(book.dynamic(&formula), expected, "{formula}");
+        }
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn switch_compares_blanks_as_numeric_zero() {

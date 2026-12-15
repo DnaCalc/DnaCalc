@@ -34,6 +34,19 @@ fn complex_functions_distinguish_empty_text_from_blank() {
     error(call("IMPRODUCT", vec![n(1.0), t("")]), Num);
 }
 
+/// Excel 16.0.20625.20142, na4 (dc-0nrwp). Subtracting two normal numbers
+/// supplies a real component that cannot be written directly to a cell.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_numeric_results_keep_computed_subnormals() {
+    for magnitude in [f64::from_bits(1), f64::MIN_POSITIVE.next_down()] {
+        for x in [magnitude, -magnitude] {
+            exact(call("IMREAL", vec![n(x)]), x);
+            exact(call("IMABS", vec![n(x)]), magnitude);
+        }
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20108, dc-j9k.522.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
