@@ -3,9 +3,7 @@
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::grid::Area;
-use calc_skin::{Coverage, HyperlinkTarget, Interest, ModelChange, RawValue, Refusal, query};
-use dna_skin_runtime::client::Watch;
-use leptos::prelude::*;
+use calc_skin::{HyperlinkTarget, ModelChange, RawValue};
 
 pub const OPEN: &str = "classic.hyperlink";
 
@@ -26,9 +24,9 @@ pub static FAMILY: Family = Family {
     when: "mode:ready && writable",
     target,
     spec,
-    begin,
+    begin: super::cell_read::begin,
     poll,
-    end,
+    end: super::cell_read::end,
     enabled: |state, id| {
         !matches!(id, DISPLAY | INTERNAL_DISPLAY) || state.flag(LABEL_LOCKED) != Some(true)
     },
@@ -89,90 +87,51 @@ fn spec(_: &Target) -> Spec {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct Reading(RwSignal<Option<Watch<query::Cells>>>);
-
-fn begin(session: Session, target: &Target) {
-    let interest = Interest::Areas(vec![Area(target.active, target.active)]);
-    session
-        .local::<Reading>()
-        .0
-        .set(Some(session.watch(query::Cells { interest })));
-}
-
-fn end(session: Session) {
-    if let Some(watch) = session
-        .local::<Reading>()
-        .0
-        .try_update(Option::take)
-        .flatten()
-    {
-        session.unwatch(watch);
-    }
-}
-
 fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
-    let Some(watch) = session.local::<Reading>().0.get() else {
-        return Live::Loading;
-    };
-    match session.read(watch) {
-        Live::Ready(answer)
-            if answer.stamp.workbook == target.workbook
-                && answer.stamp.model == target.revision =>
-        {
-            if answer.coverage != Coverage::Complete {
-                return Live::Refused(Refusal::Invalid {
-                    reason: "Cannot read the linked cell.".into(),
-                });
-            }
-            if let Some(cell) = answer
-                .body
-                .cells
-                .iter()
-                .find(|cell| cell.at == target.active)
-            {
-                let text = match &cell.shown.value {
-                    RawValue::Text(units) if !cell.showable_formula => {
-                        String::from_utf16_lossy(units)
-                    }
-                    _ => cell.text.clone(),
-                };
-                state.set_text(DISPLAY, text.clone());
-                state.set_text(INTERNAL_DISPLAY, text);
-                state.set_flag(
-                    LABEL_LOCKED,
-                    cell.showable_formula
-                        || !matches!(cell.shown.value, RawValue::Text(_) | RawValue::Blank),
-                );
-                if let Some(link) = &cell.hyperlink {
-                    match &link.target {
-                        HyperlinkTarget::Internal(location) => {
-                            state.tab = 1;
-                            state.set_choice(OPENED_TAB, "internal");
-                            state.set_text(LOCATION, location);
-                        }
-                        HyperlinkTarget::External { address, location } => {
-                            state.tab = 0;
-                            state.set_choice(OPENED_TAB, "external");
-                            let value = location.as_ref().map_or_else(
-                                || address.clone(),
-                                |location| {
-                                    format!(
-                                        "{}#{location}",
-                                        address.split('#').next().unwrap_or(address)
-                                    )
-                                },
-                            );
-                            state.set_text(ADDRESS, value);
-                        }
-                    }
-                    let tooltip = link.tooltip.as_deref().unwrap_or_default();
-                    state.set_text(TOOLTIP, tooltip);
-                    state.set_text(INTERNAL_TOOLTIP, tooltip);
+    match super::cell_read::read(session, target) {
+        Live::Ready(Some(cell)) => {
+            let text = match &cell.shown.value {
+                RawValue::Text(units) if !cell.showable_formula => {
+                    String::from_utf16_lossy(units)
                 }
+                _ => cell.text.clone(),
+            };
+            state.set_text(DISPLAY, text.clone());
+            state.set_text(INTERNAL_DISPLAY, text);
+            state.set_flag(
+                LABEL_LOCKED,
+                cell.showable_formula
+                    || !matches!(cell.shown.value, RawValue::Text(_) | RawValue::Blank),
+            );
+            if let Some(link) = &cell.hyperlink {
+                match &link.target {
+                    HyperlinkTarget::Internal(location) => {
+                        state.tab = 1;
+                        state.set_choice(OPENED_TAB, "internal");
+                        state.set_text(LOCATION, location);
+                    }
+                    HyperlinkTarget::External { address, location } => {
+                        state.tab = 0;
+                        state.set_choice(OPENED_TAB, "external");
+                        let value = location.as_ref().map_or_else(
+                            || address.clone(),
+                            |location| {
+                                format!(
+                                    "{}#{location}",
+                                    address.split('#').next().unwrap_or(address)
+                                )
+                            },
+                        );
+                        state.set_text(ADDRESS, value);
+                    }
+                }
+                let tooltip = link.tooltip.as_deref().unwrap_or_default();
+                state.set_text(TOOLTIP, tooltip);
+                state.set_text(INTERNAL_TOOLTIP, tooltip);
             }
             Live::Ready(())
         }
+        Live::Ready(None) => Live::Ready(()),
         Live::Refused(reason) => Live::Refused(reason),
         _ => Live::Loading,
     }

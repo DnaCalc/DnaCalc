@@ -50,6 +50,7 @@ pub enum Kind {
     /// A list box showing this many rows.
     List(Vec<Choice>, u8),
     Edit { max_length: u16 },
+    Multiline { max_length: u16 },
     /// An edit box with spin buttons over whole numbers.
     Spin { min: i32, max: i32 },
     /// An edit box over a list: the Font tab's Font, Font style and Size.
@@ -71,7 +72,7 @@ impl Kind {
     fn takes_text(&self) -> bool {
         matches!(
             self,
-            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
+            Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }
         )
     }
 }
@@ -196,7 +197,7 @@ impl State {
                     Kind::Options(_) | Kind::DropDown(_) | Kind::List(..) | Kind::Toggle | Kind::Color { .. } => {
                         Value::Choice(None)
                     }
-                    Kind::Edit { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
+                    Kind::Edit { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) => Value::Text(String::new()),
                     Kind::Button | Kind::Custom | Kind::Note => return None,
                 }))
             })
@@ -382,9 +383,9 @@ impl State {
         match input.key.as_str() {
             "Escape" if plain => return KeyAction::Cancel,
             "Enter" if plain && !input.shift => {
-                let on_button = matches!(focus, Focus::Field(id)
-                    if self.field(id).is_some_and(|field| matches!(field.kind, Kind::Button | Kind::Toggle)));
-                return if on_button { KeyAction::Keep } else { KeyAction::Accept };
+                let handles_enter = matches!(focus, Focus::Field(id)
+                    if self.field(id).is_some_and(|field| matches!(field.kind, Kind::Button | Kind::Toggle | Kind::Multiline { .. })));
+                return if handles_enter { KeyAction::Keep } else { KeyAction::Accept };
             }
             "Tab" if input.ctrl && !input.alt && tabs > 1 => return step(!input.shift),
             "PageDown" if input.ctrl && !input.alt && tabs > 1 => return step(true),

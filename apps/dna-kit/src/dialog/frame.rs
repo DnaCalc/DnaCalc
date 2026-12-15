@@ -802,7 +802,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
         Kind::Options(_) => "options",
         Kind::DropDown(_) => "drop-down",
         Kind::List(..) => "list",
-        Kind::Edit { .. } => "edit",
+        Kind::Edit { .. } | Kind::Multiline { .. } => "edit",
         Kind::Spin { .. } => "spin",
         Kind::Combo(_) => "combo",
         Kind::Color { .. } => "color",
@@ -853,6 +853,12 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
             <label class=class hidden=hidden>{label(field.label)}
                 <input type="text" data-field=id maxlength=max_length.to_string() disabled=move || !enabled()
                     prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event)))/>
+            </label>
+        }.into_any(),
+        Kind::Multiline { max_length } => view! {
+            <label class=class hidden=hidden>{label(field.label)}
+                <textarea data-field=id rows="5" maxlength=max_length.to_string() disabled=move || !enabled()
+                    prop:value=text on:input=move |event| host.change(id, Value::Text(event_target_value(&event))) />
             </label>
         }.into_any(),
         Kind::Spin { min, max } => view! {

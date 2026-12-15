@@ -2777,6 +2777,9 @@ fn worksheet(
                         let drawn_height = pixels((row..=drawn.1.2).map(|row| layout.height(row)).sum::<f64>());
                         let hyperlink = editable.then(|| cell.and_then(|cell| cell.hyperlink.clone())).flatten();
                         let has_hyperlink = hyperlink.is_some();
+                        let review = cell.and_then(|cell| cell.review.as_deref());
+                        let marker = review.map(|review| if review.threaded { "comment" } else { "note" });
+                        let tooltip = review.filter(|review| !review.messages.is_empty()).map(|review| review.transcript());
                         let displays_formula = show_formulas && cell.is_some_and(|cell| cell.showable_formula);
                         let text = cell.map(|cell| if displays_formula { &cell.input } else { &cell.text })
                             .cloned().unwrap_or_default();
@@ -2908,9 +2911,9 @@ fn worksheet(
                                 style:border-inline-start=borders.left.map(border_css)
                                 style:border-block-end=borders.bottom.map(border_css)
                                 style:border-inline-end=borders.right.map(border_css)
-                                data-cell=location data-provenance=provenance
+                                data-cell=location data-provenance=provenance data-review=marker
                                 data-filter-header=filter_header.to_string()
-                                title=filter_header.then(|| "AutoFilter is enabled for this column".to_owned())
+                                title=tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
                                     .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()))
                                 on:pointerdown=move |event: leptos::ev::PointerEvent| {
                                     let press = has_hyperlink && event.button() == 0 && session.mode() == InputMode::Ready;
@@ -3090,6 +3093,9 @@ fn worksheet(
                                 }
                             >
                                 {entry}
+                                {marker.map(|kind| view! {
+                                    <span class="dna-review-marker" role="img" aria-label=kind />
+                                })}
                                 {move || clipboard_outline.get()
                                     .and_then(|areas| areas.iter().copied().find(|area| merged::overlaps(*area, drawn)))
                                     .and_then(|area| {

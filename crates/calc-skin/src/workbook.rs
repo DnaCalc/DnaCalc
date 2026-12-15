@@ -561,6 +561,30 @@ pub struct WorkbookCell {
     /// A saved hyperlink placed on this worksheet cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hyperlink: Option<CellHyperlink>,
+    /// A worksheet note or thread, including on an otherwise empty cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<Box<CellReview>>,
+}
+
+/// The root and replies in worksheet order. An oversized conversation retains its marker
+/// but no partial editable text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CellReview {
+    pub threaded: bool,
+    pub messages: Vec<ReviewMessage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewMessage {
+    pub author: String,
+    pub text: String,
+}
+
+impl CellReview {
+    pub fn transcript(&self) -> String {
+        self.messages.iter().map(|message| format!("{}: {}", message.author, message.text))
+            .collect::<Vec<_>>().join("\n")
+    }
 }
 
 /// The navigation target and tool tip for one workbook hyperlink.
@@ -1034,6 +1058,15 @@ pub enum ModelChange {
     ExtendFillWithChoice { from: Area, to: Area, choice: FillHandleChoice },
     /// Add the selected rectangles to the current worksheet print area.
     AddPrintArea { sheet: Sheet, areas: Vec<Area> },
+    /// Edit one worksheet annotation at the batch's model revision.
+    ReviewCell { at: Key, change: ReviewChange },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewChange {
+    NewNote { author: String, text: String },
+    EditNote { text: String },
+    Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 
 fn alert_before_overwriting_default() -> bool {

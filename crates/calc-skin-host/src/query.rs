@@ -744,6 +744,15 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
         .filter(|link| areas.iter().any(|area| area.intersection(link.area).is_some()))
         .collect();
     let mut link_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
+    let mut reviews = BTreeMap::<_, Vec<_>>::new();
+    for (_, notes) in host.model().definitions().all_review_notes() {
+        for note in notes {
+            if !note.compatibility && areas.iter().any(|area| area.contains(note.at)) {
+                reviews.entry(note.at).or_default().push(note);
+            }
+        }
+    }
+    let mut review_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
     let cells = page
         .cells()
         .iter()
@@ -791,9 +800,25 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                     link_bytes -= bytes;
                     Some(hyperlink)
                 });
-            (visible || pivot_reference.is_some() || hyperlink.is_some()).then(|| {
+            let review = reviews.remove(&at).map(|notes| {
+                let threaded = notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded);
+                let bytes = notes.iter().fold(64usize, |n, note| {
+                    n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
+                });
+                let messages = if bytes <= review_bytes.min(calc_skin::tiles::MAX_TILE_BYTES / 2) {
+                    review_bytes -= bytes;
+                    notes.into_iter().map(|note| ReviewMessage {
+                        author: note.author.clone(), text: note.text.clone(),
+                    }).collect()
+                } else {
+                    Vec::new()
+                };
+                Box::new(CellReview { threaded, messages })
+            });
+            (visible || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
                 let mut cell = show_cell(state, projected);
                 cell.hyperlink = hyperlink;
+                cell.review = review;
                 cell.conditional_fill = fill;
                 cell.pivot_reference = pivot_reference;
                 cell
@@ -1045,6 +1070,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         conditional_fill: None,
         pivot_reference: None,
         hyperlink: None,
+        review: None,
     }
 }
 

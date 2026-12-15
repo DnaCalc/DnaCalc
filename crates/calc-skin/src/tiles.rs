@@ -38,6 +38,19 @@ impl TileCell for WorkbookCell {
             .saturating_add(source)
             .saturating_add(self.pivot_reference.as_ref().map_or(0, PivotReference::retained_bytes))
             .saturating_add(self.hyperlink.as_ref().map_or(0, CellHyperlink::retained_bytes))
+            .saturating_add(self.review.as_deref().map_or(0, crate::CellReview::retained_bytes))
+    }
+}
+
+impl crate::CellReview {
+    pub fn retained_bytes(&self) -> usize {
+        self.messages.iter().fold(64, |bytes, message| {
+            bytes.saturating_add(Self::message_bytes(&message.author, &message.text))
+        })
+    }
+
+    pub fn message_bytes(author: &str, text: &str) -> usize {
+        author.len().saturating_add(text.len()).saturating_mul(6).saturating_add(64)
     }
 }
 

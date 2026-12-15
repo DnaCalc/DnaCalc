@@ -2,7 +2,7 @@
 
 use super::worksheet_menu::{self, focus_grid, focus_item_in};
 use calc_skin::{Refusal, SourceRef, ViewId, WorkbookId, address, grid::Key};
-use dna_kit::{InputMode, Seam, Session, ViewCommand};
+use dna_kit::{InputMode, Seam, Session, ViewCommand, dialogs::review};
 use leptos::{
     ev::{MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -14,7 +14,7 @@ use leptos::{
 const COMPONENT: &str = "worksheet-cell-menu";
 const COPY: &str = "classic.copy-cells";
 /// The actions of Excel's cell menu that the Classic skin has, in Excel's order (dc-971p.74).
-const ITEMS: [(&str, &str); 14] = [
+const ITEMS: [(&str, &str); 16] = [
     ("classic.cut-cells", "Cut"),
     (COPY, "Copy"),
     ("classic.paste-all", "Paste"),
@@ -25,6 +25,8 @@ const ITEMS: [(&str, &str); 14] = [
     (dna_kit::sort_dialog::ASCENDING, "Sort Ascending"),
     (dna_kit::sort_dialog::DESCENDING, "Sort Descending"),
     (dna_kit::sort_dialog::OPEN, "Custom Sort…"),
+    (review::COMMENT.command, "New Comment"),
+    (review::NOTE.command, "New Note"),
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
     (super::column_entries::OPEN, "Pick From Drop-down List…"),
     (dna_kit::dialogs::define_name::OPEN, "Define Name…"),
@@ -35,6 +37,7 @@ const ITEMS: [(&str, &str); 14] = [
 struct Menu {
     workbook: WorkbookId,
     target: SourceRef,
+    threaded: Option<bool>,
     x: i32,
     y: i32,
 }
@@ -46,8 +49,26 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
     let read_only = session
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
+    let threaded = session.local::<CellMenu>().0.with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
     ITEMS
         .into_iter()
+        .filter_map(move |(command, label)| {
+            if command == review::NOTE.command {
+                return match threaded {
+                    Some(true) => None,
+                    Some(false) => Some((command, "Edit Note")),
+                    None => Some((command, label)),
+                };
+            }
+            if command == review::COMMENT.command {
+                return match threaded {
+                    Some(false) => None,
+                    Some(true) => Some((command, "Reply")),
+                    None => Some((command, label)),
+                };
+            }
+            Some((command, label))
+        })
         .filter(move |&(command, _)| !read_only || command == COPY)
 }
 
@@ -61,7 +82,16 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
         .map(|selection| selection.target)
         .filter(|target| matches!(target, SourceRef::Cells { .. }))
         .ok_or("Select worksheet cells first.")?;
+    // A right click inside the selection keeps its active cell. Use that marker for the
+    // menu caption. The dialog reads the cell again at its opening revision before editing.
+    let threaded = session.active().and_then(|Key(_, _, row, column)| {
+        let grid = session.local::<super::autofit::GridElement>().0.get_untracked()?;
+        let selector = format!("[data-cell='{}']", address::address(row, column));
+        let kind = grid.query_selector(&selector).ok()??.get_attribute("data-review")?;
+        Some(kind == "comment")
+    });
     session.local::<CellMenu>().0.set(Some(Menu {
+        threaded,
         workbook,
         target,
         x,

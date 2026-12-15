@@ -42,14 +42,15 @@ pub fn panel_with_handler(
         })
         .collect_view();
     // Percentages in translate resolve against the rendered menu itself.
-    // Keep the last command reachable even near the lower-right corner.
+    // Leave one CSS pixel at the trailing edges. A translated fractional menu
+    // height can otherwise round past the viewport in Firefox at 100% zoom.
     let (x, y) = (x.max(0), y.max(0));
     view! {
         <div class="dna-worksheet-menu" role="menu" aria-label=title
             data-dnacalc=component data-dna-key-component=component
             style:left=format!("{x}px")
             style:top=format!("{y}px")
-            style:translate=format!("min(0px, 100vw - {x}px - 100%) min(0px, 100vh - {y}px - 100%)")>
+            style:translate=format!("min(0px, 100vw - 1px - {x}px - 100%) min(0px, 100vh - 1px - {y}px - 100%)")>
             {buttons}
         </div>
     }

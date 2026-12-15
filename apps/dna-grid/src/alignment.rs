@@ -204,6 +204,7 @@ mod tests {
             conditional_fill: None,
             pivot_reference: None,
             hyperlink: None,
+            review: None,
         };
         let fourth = WorkbookCell {
             at: key(4),

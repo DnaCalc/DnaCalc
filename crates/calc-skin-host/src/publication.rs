@@ -93,7 +93,17 @@ mod tests {
             target: HyperlinkTarget::Internal("'Details Sheet'!D4".into()),
             tooltip: Some("\u{1}".repeat(2_400)),
         };
-        for (pivot, hyperlink) in [(Some(reference), None), (None, Some(link))] {
+        let thread = Box::new(calc_skin::CellReview {
+            threaded: true,
+            messages: vec![calc_skin::ReviewMessage {
+                author: "Lee".into(), text: "\u{1}".repeat(2_400),
+            }],
+        });
+        for (pivot, hyperlink, review) in [
+            (Some(reference), None, None),
+            (None, Some(link), None),
+            (None, None, Some(thread)),
+        ] {
             let cells: Vec<_> = (1..=80).map(|row| WorkbookCell {
                 at: Key(1, 0, row, 3),
                 input: row.to_string(),
@@ -113,6 +123,7 @@ mod tests {
                 conditional_fill: None,
                 pivot_reference: pivot.clone(),
                 hyperlink: hyperlink.clone(),
+                review: review.clone(),
             }).collect();
             let stamp = Stamp {
                 workbook: WorkbookId(1),

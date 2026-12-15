@@ -1,6 +1,7 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod axis_size;
+mod cell_read;
 pub mod conditional_formatting;
 mod create_names;
 pub mod data_validation;
@@ -17,6 +18,7 @@ pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
+pub mod review;
 pub mod zoom;
 
 use crate::dialog::Family;
@@ -37,6 +39,8 @@ pub const FAMILIES: &[&Family] = &[
     &outline_group::HIDE_DETAIL_FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
+    &review::NOTE,
+    &review::COMMENT,
     &go_to::SPECIAL_FAMILY,
     &paste_name::FAMILY,
     &create_names::FAMILY,

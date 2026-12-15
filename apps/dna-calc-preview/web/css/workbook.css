@@ -189,7 +189,22 @@
 .dna-sheet-picture { overflow: hidden; background: transparent; }
 .dna-sheet-object img { display: block; position: absolute; max-width: none; max-height: none; pointer-events: none; }
 
-.dna-sheet td:has(> :is(.dna-formula-reference, .dna-copy-outline)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-sheet td:has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-review-marker {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    border-block-start: 6px solid #c51725;
+    border-inline-start: 6px solid transparent;
+    pointer-events: none;
+    z-index: 2;
+}
+.dna-sheet td[data-review=comment] > .dna-review-marker { border-block-start-color: #7a36b1; }
+:is([data-dialog=cell-note], [data-dialog=cell-comment]) textarea {
+    font: inherit;
+    min-inline-size: 18rem;
+    resize: vertical;
+}
 .dna-copy-outline {
     position: absolute;
     inset: 0;
@@ -599,9 +614,9 @@
     grid-auto-rows: min-content;
     box-sizing: border-box;
     inline-size: max-content;
-    min-inline-size: min(11rem, 100vw);
-    max-inline-size: 100vw;
-    max-block-size: 100vh;
+    min-inline-size: min(11rem, 100vw - 1px);
+    max-inline-size: calc(100vw - 1px);
+    max-block-size: calc(100vh - 1px);
     overflow: auto;
     padding: 0.25rem;
     border: 1px solid var(--dna-ink-3);

@@ -3967,6 +3967,77 @@ fn classic_replace_accepts_escaped_wildcard_characters_in_find_text() {
     assert_eq!(inputs(), ["slot*?~code", "slotXYZcode", "=\"slot*?~code\""]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_cell_reviews_follow_history_and_reopen_without_compatibility_notes() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let note = Key(sheet.0, sheet.1, 2, 2);
+    let thread = Key(sheet.0, sheet.1, 2, 3);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let edit = |id, at, change| revised(id, stamp(), ModelChange::ReviewCell { at, change });
+    let read = |at| ask(&operator, query::Cells { interest: Interest::Area(Area(at, at)) }).cells
+        .into_iter().next().and_then(|cell| cell.review);
+    let new_note = || ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+    let comment = |reply, text: &str| ReviewChange::Comment {
+        author: if reply { "Jo" } else { "Lee" }.into(),
+        text: text.into(), timestamp: "2026-12-15T00:00:00Z".into(), reply,
+    };
+    let stale = edit(2, note, ReviewChange::EditNote { text: "Stale".into() });
+    operator.commit(edit(1, note, new_note())).unwrap();
+    assert!(matches!(operator.commit(stale), Err(Refusal::Conflict { .. })));
+    assert!(operator.commit(edit(3, note, comment(false, "Duplicate"))).is_err());
+    operator.commit(edit(4, note, ReviewChange::EditNote { text: "North
+South".into() })).unwrap();
+    assert_eq!(read(note).unwrap().messages[0].text, "North
+South");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(read(note).unwrap().messages[0].text, "First");
+    operator.run(Operation::Redo).unwrap();
+    assert!(operator.commit(edit(5, thread, comment(true, "Orphan"))).is_err());
+    operator.commit(edit(6, thread, comment(false, "Root"))).unwrap();
+    assert!(operator.commit(edit(7, thread, ReviewChange::EditNote { text: "Wrong kind".into() })).is_err());
+    operator.commit(edit(8, thread, comment(true, "Reply"))).unwrap();
+    let expected = [read(note).unwrap(), read(thread).unwrap()];
+    assert!(!expected[0].threaded);
+    assert_eq!(expected[0].messages, [ReviewMessage { author: "Lee".into(), text: "North
+South".into() }]);
+    assert!(expected[1].threaded);
+    assert_eq!(expected[1].messages, [
+        ReviewMessage { author: "Lee".into(), text: "Root".into() },
+        ReviewMessage { author: "Jo".into(), text: "Reply".into() },
+    ]);
+    let mut bytes = Vec::new();
+    host.save_as("Review.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| {
+        bytes = saved.to_vec();
+        Ok(())
+    }).unwrap();
+    let reopened = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let sheet = Sheet::of(reopened.host().sheets()[0].id());
+    let host = SkinHost::new(reopened);
+    for (column, review) in [2, 3].into_iter().zip(expected) {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        let cells = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
+        assert_eq!(cells.len(), 1);
+        assert_eq!(cells[0].shown.value, RawValue::Blank);
+        assert_eq!(cells[0].review.as_ref(), Some(&review));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_large_note_keeps_its_marker_without_returning_truncated_text() {
+    let (host, sheet) = workbook();
+    let at = Key(sheet.0, sheet.1, 2, 2);
+    let text = "表".repeat(16_384);
+    add_review_note(&host, at, &text, false);
+    let cells = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
+    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new() }));
+    host.with_session(SelectionCause::Open, |session| {
+        assert_eq!(session.host().model().definitions().review_notes(sheet.id())[0].text, text);
+    });
+}
+
 fn add_review_note(host: &SkinHost, at: Key, text: &str, threaded: bool) {
     use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
 

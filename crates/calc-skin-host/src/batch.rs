@@ -230,6 +230,41 @@ fn axis_properties(
     properties
 }
 
+fn review_action(
+    model: &calc_doc_model::ModelRoot,
+    at: calc_host::value::CellKey,
+    change: &calc_skin::ReviewChange,
+) -> Result<calc_host::ReviewAction, Refusal> {
+    use calc_host::{ReviewAction, ReviewSource};
+    use calc_skin::ReviewChange;
+
+    let existing = |threaded| {
+        let mut roots = model.definitions().review_notes(at.sheet()).iter().enumerate()
+            .filter(|(_, note)| note.at == at && !note.compatibility)
+            .filter(|(_, note)| match note.source.as_ref() {
+                Some(ReviewSource::Thread { parent, .. }) => threaded && parent.is_none(),
+                _ => !threaded,
+            });
+        let (index, _) = roots.next().ok_or_else(|| invalid("The note or comment is unavailable."))?;
+        if roots.next().is_some() {
+            return Err(Refusal::NotModelled {
+                owner: "dc-971p.74".into(), what: "Multiple review entries on the same cell".into(),
+            });
+        }
+        Ok(index as u32)
+    };
+    Ok(match change {
+        ReviewChange::NewNote { author, text } => ReviewAction::Create {
+            parent: None, threaded: false, author: author.clone(), text: text.clone(), timestamp: String::new(),
+        },
+        ReviewChange::EditNote { text } => ReviewAction::Edit { index: existing(false)?, text: text.clone() },
+        ReviewChange::Comment { author, text, timestamp, reply } => ReviewAction::Create {
+            parent: if *reply { Some(existing(true)?) } else { None },
+            threaded: true, author: author.clone(), text: text.clone(), timestamp: timestamp.clone(),
+        },
+    })
+}
+
 fn prepare_outline(
     state: &State,
     sheet: Sheet,
@@ -696,6 +731,19 @@ pub(crate) fn prepare(
                         sheet: Some(sheet),
                         change: calc_host::SheetChange::Rename { name: name.clone() },
                     }).map_err(refusal)?);
+                }
+                ModelChange::ReviewCell { at, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Edit one note or comment at a time."));
+                    }
+                    let at = cell(*at)?;
+                    let action = review_action(&before, at, change)?;
+                    let command = calc_host::WorkbookCommand::ReviewAction {
+                        at, revision: base.model.0, action,
+                    };
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    ranges_with_metadata.push(GridArea::cell(at));
                 }
                 ModelChange::SetCellHyperlink { at, target, display, tooltip } => {
                     require_current_model(request, base.model)?;
