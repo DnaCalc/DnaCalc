@@ -231,8 +231,8 @@ fn annual_depreciation_rate(rate: f64) -> f64 {
 }
 
 /// Excel ceilings the reciprocal after the x87 quotient is stored (dc-4pc7y).
-fn annual_depreciation_duration(rate: f64) -> i64 {
-    excel_x87_div(1.0, rate).ceil() as i64
+fn annual_depreciation_duration(rate: f64) -> f64 {
+    excel_x87_div(1.0, rate).ceil()
 }
 
 fn amordegrc_high_rate(
@@ -316,6 +316,16 @@ pub fn amorlinc_kernel(
     // (Touchstone 16.0.20625, fb1 amor14b and amor14c).
     if period < 1.0 {
         return Ok(if rate.recip().is_subnormal() { 0.0 } else { annual_depreciation });
+    }
+
+    // Compare the requested period before truncation, even if a
+    // short first period or a rounded subtraction leaves a balance.
+    // Keep the life in binary64: both it and the period can exceed
+    // i64::MAX. At the predecessor of 0.5 the stored x87 reciprocal
+    // is exactly 2, so the next float above period 2 pays nothing
+    // (Excel 16.0.20625, fb1 ceil22, halflife22 and life22).
+    if period > annual_depreciation_duration(rate) {
+        return Ok(0.0);
     }
 
     let remaining = (depreciable_basis - first_depreciation).max(0.0);
@@ -409,7 +419,7 @@ pub fn amordegrc_kernel(
     // Excel 16.0.20625 (fc5, dc-j9k.681): a purchase on the first period's end date has no stub, so the
     // schedule is one period shorter. Excel also removes the stub when its charge overflows (dc-4pc7y).
     let total_periods = if overflow {
-        annual_depreciation_duration(rate) - 1
+        annual_depreciation_duration(rate) as i64 - 1
     } else {
         (1.0 / rate).ceil() as i64 - i64::from(equal_dates)
     };
