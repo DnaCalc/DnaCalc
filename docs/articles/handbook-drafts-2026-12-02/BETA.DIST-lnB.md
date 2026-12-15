@@ -1,43 +1,90 @@
-# BETA.DIST and its callers: ln B when both shapes are 8 or more
+# BETA.DIST and its callers when the smaller shape crosses eight
 
-**Statement.** The incomplete beta behind BETA.DIST, BINOM.DIST, NEGBINOM.DIST, F.DIST and the
-Student t functions needs `ln B(a, b)`. Excel uses one form while the smaller shape is at most 8
-and another (a pair of Stirling corrections) above it. The switch is at "smaller shape <= 8",
-not "< 8". Above 8 the composition of the Stirling form is still not read: on about one row in
-five the engine's `ln B` is one ulp from the value Excel must have used.
+A one-bit change in the logarithm of the beta function can move a cumulative probability by
+many representable values. For example, take `x = 1/32`, the next binary64 number above eight
+for `a`, and `4030983166f57560` for `b` (hexadecimal binary64). The following two computations
+use the same logarithms, Stirling corrections and power series.
 
-**Status.** The threshold: measured and landed. The form above 8: open, dc-7me49 (lane cx5 was on
-it on 2026-12-02; its result was not on master when this draft was written, owner dc-c9jbu).
-
-## Repros and counts (Excel 16.0.20625)
-
-| What | Before | After b18156ad1 |
+| How the last two corrections enter the sum | ln B | Cumulative probability |
 |---|---|---|
-| `BINOM.DIST(7, 20, 0.95, TRUE)` and `BINOM.DIST(12, 20, 0.95, TRUE)` (shapes 13, 8 and 8, 13) | 12 ulp off | exact |
-| 40 rows `BINOM.DIST(s, 20, p, TRUE)`, p = 0.95 and 0.05, s = 0..19 | | 40 of 40 |
-| 900 fresh BETA.DIST rows, both shapes 8..300 | 24 differ | 19 differ |
-| 1,800 fresh BINOM.DIST.RANGE rows | 485 differ | 482 differ |
+| Subtract them first and add the stored difference | `c02eda01dc7c3604` | `3e98a28ed00a86ba` |
+| Add one and subtract the other in separate steps | `c02eda01dc7c3603` | `3e98a28ed00a86ad` |
 
-What the open part looks like (tracker notes on dc-7me49, lanes fc8, fc10, fc38):
+Excel 16.0.20625.20206 returned the first probability for both BETA.DIST and BETADIST.
+The two candidate logarithms differ by one ulp. The probabilities differ by 13 ulps because
+the series contains the factor `exp(a LN(x) − ln B)`. The logarithms in the table are reconstructions
+from worksheet results and arithmetic. Excel supplied the probabilities.
 
-- Of the 19 BETA.DIST rows left, 13 are at x = 0.05 in the power-series arm (`b0 x <= 0.7`):
-  a = b = 12 is -27 ulp, (205, 12) +59, (37, 12) -26.
-- 90 fresh F.DIST.RT rows in that arm (b 8.5..17, a 20..131.5, x = 0.04): 71 exact. Giving each
-  row its own correction of -1, 0 or +1 ulp on `ln B` reproduces Excel on 90 of 90, so the series,
-  the exponential and the sum are right and only `ln B` is not. The 19 rows that need a correction
-  have both signs and no pattern in a or b that anyone has read.
-- Ruled out: raising the threshold to 12.5, 30 or no limit (52, 53, 53 of 900 differ: worse);
-  the reference algorithm's own `betaln` above 8 (32 differ); all 5,040 orders of adding the seven
-  terms, each at 53 and at 64 bits (best 72 of 90 against 71); double-double sums of five or
-  seven parts (53 of 90).
+## Reproduce the calculation
 
-Since no order of the same seven values works, one of the values differs: the two logarithms,
-the normalising term or a Stirling correction. A one-ulp error in `ln B` grows to 11-58 ulp in the
-answer because the series arm multiplies by `exp(a ln x - ln B)`.
+Let `m` and `M` be the smaller and larger shapes. With `M > 8`, the smaller shape still takes
+the GAMMALN form at exactly eight. The first number above eight takes the two-shape Stirling
+form. The distinction also affects BINOM.DIST, NEGBINOM.DIST, F.DIST and Student t tails
+that use the same incomplete beta function.
 
-## Source
+Write `st` for rounding an operation to 64 significant bits and then storing it as binary64.
+Use CalcFunc's `excel_log1p_times(c, u)` for the product of `c` and the logarithm of `1 + u`.
+For the shapes above eight, `s(n)` is the shared Stirling correction. It evaluates ten
+coefficients by Horner's rule in the stored square of the stored reciprocal of `n`, then
+multiplies by that reciprocal. Store each multiplication and addition.
 
-Commit b18156ad1 (dc-7me49, lane fc8); test
-`binomial_cdf_with_a_smaller_shape_of_exactly_eight_dc_7me49` in `crates/calc-func/tests/f1_stats.rs`.
-Row files: `~/codex-runs/fc8/ex_b8b.txt`, `~/codex-runs/fc10/fd3.txt.ex` on dna-firehorse. Background:
-[last-bit-beta.md](../last-bit-beta.md), docs/research/beta-bup-sum-2026-11-28.md.
+For `m > 8`, the finite calculation in `excel_ln_beta` runs in this order.
+
+```text
+S = st(m + M)
+d = st(s(M) - s(S))
+p = excel_log1p_times(m, st(M / m))
+q = excel_log1p_times(M, st(m / M))
+h = st(0.5 * LN(st(S / st(m * M))))
+v = st(-p - q)
+v = st(v + 0.9189385332046728)
+v = st(v + h)
+v = st(v + s(m))
+lnB = st(v + d)
+```
+
+Computing `d` first lets the two small terms cancel at their own scale. Adding either of them
+directly to `v` can discard bits at the scale of `v`. The smaller-shape form also uses `d`,
+adding it to `GAMMALN(m)` before the other terms when `1 < m <= 8 < M`.
+
+To test the grouping, keep `b < 40` and `st(b*x) <= 0.7` on the direct side of the mean so
+that the power series runs. Screen for pairs where the two groupings predict different
+probabilities. In run 34, 180 pairs at `x = 1/32` and `1/128` gave 360 such cases per name.
+The stored difference matched all 360 for each name. The separate additions missed all 360.
+This sample was selected to tell the formulas apart. A further 360 inputs per name around
+eight also agreed with Excel.
+
+## A second decision at small shapes
+
+After handling the tiny-shape limit and reflecting to `x <= 0.5`, consider the case with both
+shapes at most one and `a < min(0.2, b)`. The direct series runs when `st(a * LN(x)) < LN(0.9)`.
+At equality the complementary series runs for `x >= 0.3`. Below 0.3 the calculation shifts the
+second shape by 20 and completes the tail with `bgrat`.
+
+Use the worksheet values of both logarithms to locate products just below the midpoint
+between `LN(0.9)` and its next more negative neighbor. At 96 pairs the gap was at most
+`2^-68`. Rounding the product to 64 significant bits reached the midpoint. The binary64
+store then chose the even word `bfbaf8e8210a415c`, exactly `LN(0.9)`. A single binary64
+rounding would give `bfbaf8e8210a415d` and take the direct series.
+
+For five second shapes per pair, changing just that product to single rounding missed 423 of
+480 central probabilities per name. It missed none of the 960 immediate neighbors. The same
+decision changed 342 roots in a local screen of 3,480 inputs. Fresh BETAINV and BETA.INV
+answers confirmed all 342 selected roots per name.
+
+## Evidence and history
+
+- Commit `b18156ad1` fixed the decision at eight (dc-7me49). Before that change
+  `BINOM.DIST(7, 20, 0.95, TRUE)` and `BINOM.DIST(12, 20, 0.95, TRUE)` were 12 ulps off.
+  Both matched afterwards. In the original 900-row BETA.DIST sample, differences fell
+  from 24 to 19. That left the grouping above eight to resolve.
+- Commit `595249365` landed the grouping and the small-shape comparison. See
+  `cx5_ln_beta_above_8_and_small_shape_09_boundary_match_excel` in
+  `crates/calc-func/src/ported/special_math_common.rs`.
+- The worksheet tests in `crates/calc-func/tests/f1_stats.rs` cover the binomial examples,
+  `beta_stirling_difference_above_eight` and `beta_rounds_the_log_product_before_selecting_the_series`.
+  The latter two use dc-666py, ast1 run 34. The calculations and receipts are under
+  `~/codex-runs/ast1/run34` on dna-firehorse. See `normal.log`, `beside.log`, `lnswitch.log`
+  and `pivot.log`.
+- Earlier investigations are in [Last-bit beta](../last-bit-beta.md) and
+  [the recurrence sum](../../research/beta-bup-sum-2026-11-28.md).

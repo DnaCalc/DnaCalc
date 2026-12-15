@@ -4029,6 +4029,76 @@ fn rate_uses_the_sign_of_the_initial_subnormal_balance() {
     error(rate(target.next_up()), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-s1j8w. The second guess
+/// is zero. At the middle target the secant quotient rounds through
+/// an x87 midpoint to exactly 1e-7, and the new balance is smaller.
+/// One word higher in the target requires another step.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_accepts_a_step_at_the_convergence_limit() {
+    let pv = f64::from_bits(0x3fea_9df3_e4bd_8836);
+    let target = f64::from_bits(0x3e76_53f5_33bc_779a);
+    let rate = |fv| {
+        call(
+            "RATE",
+            vec![n(1.0), n(-pv), n(pv), n(fv), n(0.0), n(-0.001)],
+        )
+    };
+    exact(
+        rate(target.next_down()),
+        f64::from_bits(0xbe7a_d7f2_9abc_af46),
+    );
+    exact(rate(target), -1e-7);
+    exact(
+        rate(target.next_up()),
+        f64::from_bits(0xbe7a_fc4f_5a7e_e52f),
+    );
+}
+
+/// dc-s1j8w. At zero the payment cancels the principal. The next
+/// rate is nonzero but adding it to 1 still gives 1, so the annuity
+/// vanishes. The target is too small to change the remaining balance.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_accepts_a_balance_at_the_convergence_limit() {
+    let limit = 1e-7_f64;
+    let target = f64::from_bits(0xbafa_d7f2_9abc_af48);
+    let first = f64::from_bits(0x3c6f_ffff_ffff_e16b);
+    let rate = |pv: f64| {
+        call(
+            "RATE",
+            vec![n(1.0), n(-pv), n(pv), n(target), n(0.0), n(-0.001)],
+        )
+    };
+    exact(rate(limit.next_down()), first);
+    exact(rate(limit), first);
+    exact(rate(limit.next_up()), f64::from_bits(0xbe9e_407d_11b8_965c));
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-s1j8w. With 2^-46 periods,
+/// growth rounds to one at the guess and both nonzero trial rates.
+/// At the middle target both limits hold with equality. The next
+/// more negative target needs a second step with the same balance.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_accepts_both_limits_together() {
+    let periods = f64::from_bits(0x3d10_0000_0000_0000);
+    let pv = f64::from_bits(0x3e7a_d8a2_8b3c_c47f);
+    let target = f64::from_bits(0xbda5_fe10_02a6_ed27);
+    let rate = |fv| {
+        call(
+            "RATE",
+            vec![n(periods), n(-pv / periods), n(pv), n(fv), n(0.0), n(0.001)],
+        )
+    };
+    exact(rate(target.next_up()), 1e-7_f64.next_down());
+    exact(rate(target), 1e-7);
+    exact(
+        rate(target.next_down()),
+        f64::from_bits(0x3da5_fd7f_e179_6000),
+    );
+}
+
 /// Excel 16.0.20625.20206, dc-gn5ds. The first move from -0.001 reaches zero,
 /// where the payment cancels the principal. The next numerator is normal
 /// but the stored quotient has the magnitude of the largest subnormal.

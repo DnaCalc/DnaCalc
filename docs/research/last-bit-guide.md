@@ -570,20 +570,35 @@ better program to protect a count.
     the residual (21 of 1,500, where lane fxd1 had copied AVERAGE without such a row) and VAR, STDEV,
     AVEDEV, SKEW, KURT and T.TEST matched either way on those samples (dc-tj4vd, lane fxd1).
 
-88. **Write a log-domain arm as the plain arm in logs, compensation included.** On bup_160's
-    rescaled path Excel's log(bpser) is the direct series' prefactor taken to logs: hi = st(a LN(x)
-    - ln B), then st(st(hi + LN(sum)) + dropped), dropped being hi's exact error, the same part the
-    plain arm multiplies back as `1 + dropped`. The exactly rounded sum missed 23% of fresh rows;
-    two stored additions without dropped got every row except the exact ties at hi or
-    a LN(x) + LN(sum), which went the wrong way half the time; with dropped 610 of 612, all 155 ties
-    right (dc-a5vur, lane fxd1). Sort the tie rows by which partial sum is the tie before trying
-    orders: here each tie was resolved by the step the other order adds last.
+88. **Track the rounding error when moving a product into logs.** On the rescaled bup_160 path,
+    let `p = st(a LN(x))` and `hi = st(p - ln B)`. Recover the dropped term with
+    `st(p - (hi + ln B))`, keeping the inner sum at 64 significant bits until the subtraction.
+    Then use `st(st(hi + LN(sum)) + dropped)`. The direct series multiplies by `EXP(dropped)`.
+    Adding one to the dropped term only approximates this factor. It fails when the subtraction
+    absorbs all of `ln B`. Group the ties by which partial sum hits the midpoint. In the original
+    rescaled sample this identified the last addition and resolved all 155 ties, with 610 of
+    612 answers matching overall (dc-a5vur, lane fxd1).
 89. **A loop whose only exit is exact equality hangs where its step settles one ulp off.**
     GAMMA.DIST's lower continued fraction stops at del == 1.0. Once the shape absorbs x / beta and
     the step count, del is a * st(1/a), which is 1 - 2^-53 for some shapes (1e175, 7.86e186), and
     Excel has no step cap: those calls run past the worker's deadline while shapes 1e3 .. 1e160
     answer at once (dc-4pn60, lane fxd1). Compute the settled step for the rows that hang before
     blaming their magnitude, and hold such rows in the fuzzer instead of losing its batch.
+
+90. **Subtract the small corrections first.** When no ordering of additions to a large total
+    reproduces the answer, try a pair whose difference can be stored at its own scale. For
+    `m = min(a, b) > 8` and `M = max(a, b)`, ln B ends by adding the Stirling correction
+    `s(m)`, then the stored difference `st(s(M) - s(st(m + M)))`. Choose pairs where adding
+    and subtracting those last two terms separately predicts a different result. At two x
+    values for each of 180 such pairs, both beta CDFs agreed with the stored difference on
+    all 360 inputs per name (dc-7me49, dc-666py).
+91. **Test a strict comparison at a double rounding.** For the small-shape beta decision
+    `st(a LN(x)) < LN(0.9)`, find products just below the midpoint between the limit and its
+    next more negative neighbor. Rounding first to 64 significant bits reaches the midpoint.
+    Storing it chooses the even limit, so the comparison fails. Direct binary64 multiplication
+    missed 423 of 480 central CDF values per name and none of their 960 immediate neighbors.
+    Check the inverse on the same probabilities. See [the beta calculations and worksheet
+    tests](../articles/handbook-drafts-2026-12-02/BETA.DIST-lnB.md) (dc-666py).
 
 ## Traps we fell into
 
@@ -725,9 +740,9 @@ into the function's research folder when it lands.
 - **Incomplete beta arms:** last-operation scan for the final multiply over prefactor shapes with a
   null; then one-term regimes (b = 1, b = 2); the stop tolerance where k vs k+1 terms flips a bit.
   2026-11-28 (lb1): the recurrence sum is read and landed for both loops (Horner up to the
-  largest term over stored coefficients, later terms forward as `c_i * exp(i ln x)`). Left, owner
-  dc-7me49: `ln B` above 8 (926 BETA.DIST bank rows), the small-shape arms (195), the T wrapper
-  below `z = 0.7`. Start with the bank trace split by regime, then the offset read-back on `ln B`.
+  largest term over stored coefficients, later terms forward as `c_i * exp(i ln x)`). The form of `ln B` above
+  eight and the small-shape logarithm comparison landed in `595249365` (dc-7me49). See methods
+  90 and 91 for tests that separate the competing operations.
 - **YIELD:** apply each candidate update map to Excel's own answer (the true map leaves it fixed within
   the stop rule; its preimage chain reaches a typed seed); the which-root signature first.
 - **CHIINV at large df:** preimage test for a stored cube x = st(df * st(st(c*c)*c)) and its orders,

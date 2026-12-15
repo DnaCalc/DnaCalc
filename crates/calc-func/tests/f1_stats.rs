@@ -359,6 +359,55 @@ fn beta_power_series_tests_the_updated_sum_strictly() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-666py. The exact product
+/// alpha * LN(x) lies just below a binary64 midpoint. Rounding it
+/// through x87 lands on the midpoint, then stores LN(0.9). Equality
+/// selects the complementary series above 0.3 and the finite shift below.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_rounds_the_log_product_before_selecting_the_series() {
+    for (x, alpha, beta, p) in [
+        (
+            0x3fd4_c733_870b_b4c9,
+            0x3fb7_f9ca_e772_0186,
+            0x3fb8_8d19_8074_bdfa,
+            0x3fde_6b0f_b16f_6814,
+        ),
+        (
+            0x3fa5_e27b_3d0d_d9e5,
+            0x3fa1_1c8a_198c_6beb,
+            0x3fa3_c8ff_ad8a_5cc8,
+            0x3fde_fdcc_254c_1a6e,
+        ),
+    ] {
+        let [x, alpha, beta, p] = [x, alpha, beta, p].map(f64::from_bits);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), p);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), p);
+        for name in ["BETAINV", "BETA.INV"] {
+            exact(call(name, vec![n(p), n(alpha), n(beta)]), x);
+        }
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-666py. Just above eight,
+/// ln B adds the stored difference of the two Stirling corrections
+/// last. Applying them separately would give 0x3e98_a28e_d00a_86ad.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_stirling_difference_above_eight() {
+    let x = 1.0 / 32.0;
+    let beta = f64::from_bits(0x4030_9831_66f5_7560);
+    for (alpha, word) in [
+        (8.0_f64.next_down(), 0x3e98_a28e_d00a_86d3),
+        (8.0, 0x3e98_a28e_d00a_86ec),
+        (8.0_f64.next_up(), 0x3e98_a28e_d00a_86ba),
+    ] {
+        let p = f64::from_bits(word);
+        exact(call("BETADIST", vec![n(x), n(alpha), n(beta)]), p);
+        exact(call("BETA.DIST", vec![n(x), n(alpha), n(beta), b(true)]), p);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-ljsto. In each pair EXP of
 /// the dropped part of the exponent overflows at the larger shape.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
