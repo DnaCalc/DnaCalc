@@ -715,6 +715,53 @@ On 166 TAN inputs, native AMD agrees with Excel 16.0.20625.20142 and its
 repeat readings. Soft-AMD matches 119 to 157 with no worksheet losses.
 It gains all three new discriminants from worksheet seed `3051933005`.
 
+### One ratio across the reduced interval (ast1, 2026-12-15)
+
+On dna-firehorse (AMD-23-1, stepping 2, KVM, revision `0x1000065`), the same
+two quartics work through pi/4. Let `z = RN68(r²)`. Evaluate P and Q by Horner,
+rounding each multiplication and addition separately to nearest-even at 68
+bits. Form `N = RN68(r P(z))` and round `N/Q(z)` or `-Q(z)/N` once under the
+requested rounding control. This replaces the correction above 1/2.
+
+The earlier fit put the coefficient of z⁴ in Q close to 2⁻¹⁹. Fixing it
+at that value gives a monic denominator after scaling both polynomials
+by 2¹⁹. With the measured constant and linear terms held fixed, each
+polynomial has a quadratic tail starting at z². A larger numerator or a
+smaller denominator increases the positive quotient and decreases its
+reciprocal. So the nearest and downward results bound the rounded tails.
+We used direct operands and representable complements against pi66/2,
+retaining the exact reduced magnitude of each.
+
+Local bounds at 96 magnitudes gave initial coefficient ranges. In the
+searched ranges 2,000,000 operands left one denominator. With that denominator
+fixed, another 10,000,000 left 6,622 numerators. Testing operands on which
+the endpoint predictions differ narrowed those to 44 and then one. The
+coefficients are in `soft87.rs`. Changing any one of the six higher
+coefficients to either adjacent representable magnitude loses a hardware
+answer. These extended operands distinguish the two highest terms.
+
+| Change in magnitude | Operand | Control | Hardware and model | Changed model |
+|---|---|---|---|---|
+| P₄ next lower | `3ffebd0123d818ed720f` | `133f` | `3ffee8f417691fc553a8` | `3ffee8f417691fc553a7` |
+| P₄ next higher | `3ffed338fda1c03385a6` | `133f` | `3fff8a9620181e609d6a` | `3fff8a9620181e609d69` |
+| Q₄ next lower | `3ffeb6881c755ff80e07` | `133f` | `3ffedd6276bf0fc8ec8c` | `3ffedd6276bf0fc8ec8d` |
+| Q₄ next higher | `3ffec6aafb53cfb15dec` | `173f` | `3ffefb4193b17c394382` | `3ffefb4193b17c394381` |
+
+With AMD scoring and unchanged atlas hardware digests, random and walk
+canaries went from 68 differences to zero in 36,864. The 256 deep walks
+under RN went from 922 to zero in 1,048,576. The `map-tan` set (seed 1,
+4,194,304 rows per mode) went from 903, 894 and 894 differences under
+RN, RD and RU respectively to zero in each mode. Separate held-out probes
+(seed `290335611`) went from 248,509 differences to zero in 75,497,472
+results. Special encodings still differ on 72 of the 186 scored canary
+cases (dc-r8tc9).
+
+Excel for Windows 16.0.20625.20206 on Ryzen 7 4800H confirmed all 83
+worksheet differences selected before the fix or on independent inputs.
+Soft-AMD went from zero to 83 matches (61 TAN, 9 COS, 12 SIN, 1 BESSELJ).
+Native AMD matched all 83. The input words, replies and probe records are
+in `dna-firehorse:~/codex-runs/ast1/run51/` (dc-gj1cr.7).
+
 ## The Intel model of FPTAN (dc-gj1cr.7)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPTAN by reducing `abs(x)` by pi/2 with the 66-bit pi

@@ -2484,83 +2484,39 @@ const FPTAN_AMD_CONSTANT: Fp68 = Fp68 {
     m: 0xb_9f25_a5ee_f7c7_9a2c,
 };
 
-/// Nonconstant coefficients of the small-angle ratio r P(r²) / Q(r²), fitted from hardware
-/// probes (dc-gj1cr.7). The tuples hold sign, exponent and a 68-bit significand.
+/// Nonconstant terms of r P(r²) / Q(r²) for |r| <= pi/4. Each tuple is a sign,
+/// exponent and 68-bit significand. Direct and reciprocal probes on AMD-23-1
+/// distinguish the higher terms with Q's leading coefficient fixed at 2^-19
+/// (docs/x87-atlas/CLAIMS.md, dc-gj1cr.7).
 const FPTAN_AMD_P: [(bool, i32, u128); 4] = [
     (true, -3, 0xc_c3a3_70aa_4a78_9270),
-    (false, -8, 0xb_ae23_c0c0_df90_b21c),
-    (true, -15, 0xa_fa1f_16e6_fb45_0b35),
-    (false, -25, 0xb_6a50_3b05_2c33_ee4f),
+    (false, -8, 0xb_ae23_c0c0_df90_b4e9),
+    (true, -15, 0xa_fa1f_16e6_fb50_0d11),
+    (false, -25, 0xb_6a50_3b05_6eb1_3db4),
 ];
 const FPTAN_AMD_Q: [(bool, i32, u128); 4] = [
     (true, -1, 0xa_f057_4ac9_e278_8b64),
-    (false, -5, 0xa_36f5_651e_07ee_2691),
-    (true, -11, 0x9_978e_ffe4_8a96_4e85),
-    (false, -19, 0x8_0000_0000_0272_1a8d),
+    (false, -5, 0xa_36f5_651e_07ee_2670),
+    (true, -11, 0x9_978e_ffe4_8a95_ac2f),
+    (false, -19, 0x8_0000_0000_0000_0000),
 ];
 
-// The fitted corrections for reduced magnitudes from 1/2 are z^4 times a linear polynomial in z.
-const FPTAN_AMD_WIDE_P: [Big; 2] = [
-    Big {
-        neg: true,
-        e: -64,
-        m: 0xaee3_944b_df3f_0800_0000_0000_0000_0000,
-    },
-    Big {
-        neg: false,
-        e: -63,
-        m: 0xc719_41ce_e5d8_6000_0000_0000_0000_0000,
-    },
-];
-const FPTAN_AMD_WIDE_Q: [Big; 2] = [
-    Big {
-        neg: true,
-        e: -68,
-        m: 0xa7ce_e6de_bafa_0000_0000_0000_0000_0000,
-    },
-    Big {
-        neg: true,
-        e: -61,
-        m: 0x9c82_bd46_3693_6000_0000_0000_0000_0000,
-    },
-];
-
-fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4], wide: Option<[Big; 2]>) -> Fp68 {
-    let tail = coefficients
+/// Round each Horner product and sum separately to 68 bits, including the
+/// addition of the common constant.
+fn fptan_amd_poly(z: Fp68, coefficients: &[(bool, i32, u128); 4]) -> Fp68 {
+    coefficients
         .iter()
         .rev()
         .fold(Fp68::ZERO, |v, &(neg, e, m)| {
             v.mul_rn(z).add_rn(Fp68 { neg, e, m })
         })
-        .mul_rn(z);
-    let tail = if let Some([offset, slope]) = wide {
-        let w = Big {
-            neg: false,
-            e: z.e,
-            m: z.m << 60,
-        };
-        let w2 = w.mul(w);
-        let correction = w2.mul(w2).mul(offset.add(slope.mul(w)));
-        let t = Big {
-            neg: tail.neg,
-            e: tail.e,
-            m: tail.m << 60,
-        };
-        let corrected = round_big68(t.add(correction));
-        Fp68 {
-            neg: corrected.neg,
-            e: corrected.e,
-            m: corrected.m >> 60,
-        }
-    } else {
-        tail
-    };
-    tail.add_rn(FPTAN_AMD_CONSTANT)
+        .mul_rn(z)
+        .add_rn(FPTAN_AMD_CONSTANT)
 }
 
-/// AMD-23-1 FPTAN reduces the argument by pi66/2. At reduced magnitudes below 2^-34,
-/// P and Q collapse to their common constant. From 1/2 the fitted correction is added to
-/// each polynomial's variable part and rounded at 68 bits before the constant (dc-gj1cr.7).
+/// AMD-23-1 FPTAN reduces the argument by pi66/2. Below 2^-34 in magnitude,
+/// both polynomials round to their common constant. The quotient or its
+/// negative reciprocal rounds once under the caller's rounding control.
 fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
     let u = unpack(x);
     if u.class != Class::Finite {
@@ -2579,10 +2535,9 @@ fn fptan_amd(x: &Ext80, cw: u16) -> Ext80 {
         (FPTAN_AMD_CONSTANT, FPTAN_AMD_CONSTANT)
     } else {
         let z = arg.mul_rn(arg);
-        let wide = r.e >= -1;
         (
-            fptan_amd_poly(z, &FPTAN_AMD_P, wide.then_some(FPTAN_AMD_WIDE_P)),
-            fptan_amd_poly(z, &FPTAN_AMD_Q, wide.then_some(FPTAN_AMD_WIDE_Q)),
+            fptan_amd_poly(z, &FPTAN_AMD_P),
+            fptan_amd_poly(z, &FPTAN_AMD_Q),
         )
     };
     let numerator = arg.mul_rn(p);
@@ -2660,7 +2615,7 @@ pub(crate) mod amd {
         super::fpatan_amd(y, x, transcendental_cw(cw))
     }
 
-    /// The pi66 reduction and 68-bit tiny-angle quotient (dc-gj1cr.7).
+    /// The pi66 reduction and 68-bit tangent ratio (dc-gj1cr.7).
     pub(crate) fn ext_tan(x: &Ext80, cw: u16) -> Ext80 {
         super::fptan_amd(x, transcendental_cw(cw))
     }
@@ -2951,6 +2906,18 @@ mod tests {
             (0x3faf_c000_0000_0000_0000, 0x1b3f, 0x3faf_c000_0000_0000_0000),
             (0xbfba_b0fe_e97f_f68b_cf96, 0x1b3f, 0xbfba_b0fe_e97f_f68b_cf95),
             (0x4000_d58e_c21e_dbd7_3e7a, CW_PC64_RN, 0x3ffc_ca82_e9e0_9edd_a4c8),
+            // One step down in the magnitude of Q3 changes the directed result.
+            (
+                0x3ffe_c192_054b_7761_ab0f,
+                0x173f,
+                0x3ffe_f170_5ab2_465c_8d1c,
+            ),
+            // One step up in P4 changes this reciprocal at round-to-nearest.
+            (
+                0x3ffe_d338_fda1_c033_85a6,
+                CW_PC64_RN,
+                0x3fff_8a96_2018_1e60_9d6a,
+            ),
         ] {
             assert_eq!(amd::ext_tan(&value(x), cw), value(expected));
         }

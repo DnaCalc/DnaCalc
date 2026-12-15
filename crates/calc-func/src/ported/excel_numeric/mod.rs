@@ -1379,6 +1379,11 @@ mod tests {
             (0x402f_d2c5_becf_93c7, 0x3fca_70c7_2d96_068a),
             (0x4010_de30_9d72_b450, 0x3ffd_9c3a_48d0_9eaa),
             (0x3fe4_209b_0225_8d5d, 0x3fe7_481f_1da3_4df5),
+            // Touchstone on Ryzen 7 4800H, Excel 16.0.20625.20206. The old ratio
+            // missed a direct result on each side of 1/2 and an odd quadrant.
+            (0x3fd0_5450_d3df_b9c8, 0x3fd0_b174_3ebe_758c),
+            (0x3fe6_d699_24bf_76c8, 0x3feb_b613_0562_6d79),
+            (0x3feb_2cb4_b736_0bf3, 0x3ff2_2f29_b763_21cb),
         ] {
             assert_eq!(
                 tan_with::<SoftAmd>(f64::from_bits(input)).to_bits(),
