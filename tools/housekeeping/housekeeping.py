@@ -64,18 +64,22 @@ for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
     ahead = git(d, 'rev-list', '--count', '@{u}..HEAD').strip() or '0'
     stash = len(git(d, 'stash', 'list').splitlines())
     if dirty or int(ahead) or stash: out['clones'].append([os.path.basename(d), dirty, int(ahead), stash])
-out['lanes'] = []; out['windows'] = 0; out['owner'] = []
+out['lanes'] = []; out['windows'] = 0; out['unread'] = []; out['owner'] = []
 alive = ''
 for p in glob.glob('/proc/[0-9]*/cmdline') + glob.glob('/proc/[0-9]*/cwd'):
     try: alive += os.readlink(p) if p.endswith('cwd') else open(p, errors='replace').read()
     except OSError: pass
 mtime = lambda p: os.path.getmtime(p) if os.path.exists(p) else 0
+briefs = ''.join(open(p, errors='replace').read() for n in ('brief', 'inbox') for p in glob.glob(H + '/codex-runs/*/' + n + '.md'))
 for d in glob.glob(H + '/codex-runs/*/'):
     lane = os.path.basename(d[:-1]); log = max(mtime(d + 'stream.jsonl'), mtime(d + 'loop.log'))
     if not log or time.time() - log > 7 * 86400: continue
     note = []
     if mtime(d + 'inbox.md') > log + 60 and '/' + lane not in alive: note.append('was sent instructions after it stopped')
     ask = mtime(d + 'RUN-ON-WINDOWS.txt')
+    # 15 Dec: Excel's answers for par1's 65 macros came 37 minutes after it ended and sat unread for 4 days
+    back = max([mtime(x) for x in glob.glob(d + 'windows-answers/*')] or [0])
+    if back > max(log, mtime(d + 'report.md')) + 60 and '/' + lane not in alive and lane + '/windows-answers' not in briefs: out['unread'].append(lane)
     if ask > mtime(d + 'windows-answers') and 86400 < time.time() - ask < 7 * 86400: out['windows'] += 1  # 12 Dec: 231 of 249 were older asks
     for f in glob.glob(d + 'for-*.md'):
         if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
@@ -83,7 +87,9 @@ for d in glob.glob(H + '/codex-runs/*/'):
     if note: out['lanes'].append([lane, (time.time() - max(log, ask)) / 86400, note])
 for q in ('queue', 'hqueue'):
     f = H + '/codex-runs/' + q + '.txt'
-    if mtime(f) and open(f).read().strip() and q + '.sh' not in alive: out['lanes'].append([q, 1, ['has work and is not running']])
+    work = open(f).read().split() if mtime(f) else []
+    if work and q + '.sh' not in alive:
+        out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
 if SWEEP:
     S = H + '/codex-runs/sweep'; F = {}; C = {}
@@ -183,6 +189,7 @@ def check_stale(hosts, open_beads):
     path = os.path.join(ROOT, 'crates', 'calc-func', 'fuzz-status.tsv')
     with open(path, encoding='utf-8') as f:
         rows = list(csv.DictReader(f, delimiter='\t'))
+    asked = sum(int(r['cases_swept']) > 0 for r in rows)  # the page leaves out functions never asked (15 Dec: a false alarm)
     newest = max(r['last_sweep_date'] for r in rows if r['last_sweep_date'][:2] == '20')
     # 14 Dec 2026: fuzz coverage reads only the sweep stopped on 10 Dec, so re-running it changed
     # nothing; and /status, published on 7 Dec, still showed the table of 24 Nov (18 functions, not 532)
@@ -193,8 +200,8 @@ def check_stale(hosts, open_beads):
     try:
         page = urllib.request.urlopen(urllib.request.Request('https://dnacalc.com/status/', headers={'User-Agent': 'housekeeping'}), timeout=20).read().decode('utf-8', 'replace')
         shown = re.search(r'(\d+) functions · \d+ frontiers · \d+ open clusters · last sweep ([\d-]+)', page)
-        if shown and (int(shown[1]), shown[2]) != (len(rows), newest):
-            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {len(rows)} of {newest}: publish the site'
+        if shown and (int(shown[1]), shown[2]) != (asked, newest):
+            yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {asked} of {newest}: publish the site'
     except Exception as e:
         yield 99, f'dnacalc.com/status: {e}'
     for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
@@ -280,6 +287,8 @@ def check_lanes(hosts, open_beads):
     for host, h in hosts.items():
         for lane, days, notes in (h or {}).get('lanes', []):
             yield days, f'{host} {lane}: {"; ".join(notes)} ({day(days)} ago)'
+        if h and h['unread']:  # to clear one: read the answers and say so in the lane's report.md
+            yield 95, f'{host}: Windows answers came after these lanes had stopped, so perhaps nobody read them: {", ".join(sorted(h["unread"]))}'
         if h and h['windows']:
             yield 90, f'{host}: {h["windows"]} lanes of the last week left steps for Windows with no answer beside them'
 
