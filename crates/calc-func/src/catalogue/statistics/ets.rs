@@ -3023,14 +3023,13 @@ fn detect_period(y: &[f64]) -> usize {
     let mut valley_confirms_short = false;
     let mut doubled_scores = None;
     let adjacent_to_short = dominant_period + 1;
-    let mut dominant_bin_confirms_three = false;
+    let mut dominant_bin_checked_three = false;
     let mut separate_bin_confirms_four = false;
     let mut neighboring_four_bins = [false; 2];
     let mut eleven_bin_confirms_eleven = false;
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
-    let mut period_four_right = None;
-    let mut longer_bin_covers_three = false;
+    let mut three_support_right = None;
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -3041,9 +3040,11 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let (left, b, right) = hill_bounds(p_bin);
         let a = left;
-        longer_bin_covers_three |= p_bin > 3 && left <= 3;
-        if p_bin == 4 {
-            period_four_right = Some(right);
+        // Frequencies increase, so the last covering window is the
+        // nearest longer period. Five can cover lag three when four
+        // is below the mean. If both cover it, use four (dc-fl2j2).
+        if p_bin > 3 && left <= 3 {
+            three_support_right = Some(right);
         }
         let mut full_window_peak = 0;
         let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
@@ -3160,27 +3161,28 @@ fn detect_period(y: &[f64]) -> usize {
                     false
                 };
                 if !t_ok && cand <= 5 && a >= 2 && 2 * right < n && (cand == 3 || cand >= p_bin) {
-                    // Period three also checks the active competing four-lag window.
+                    // Use the same window that lets three compete. A
+                    // larger crest at fourteen can displace seven here.
                     let confirmation_right = if cand == 3 {
-                        period_four_right.unwrap_or(right).max(right)
+                        three_support_right.unwrap_or(right).max(right)
                     } else {
                         right
                     };
                     let (s_lo, s_hi) = ((2 * a).max(cand + 2), (2 * confirmation_right).min(n - 1));
                     if s_lo <= s_hi {
                         let pk2 = argmax_slice(&u, s_lo, s_hi);
+                        dominant_bin_checked_three |= k == top && p_bin == 3 && cand == 3;
                         let p3_ok = cand != 3
                             || (u[3] > u[2] && 6 < n && u[4] > u[5] && u[4] > u[6] && pk2 == 7);
                         t_ok = p3_ok && pk2 / 2 == cand && pk2 + 2 < n && u[pk2 + 1] > u[pk2 + 2];
                     }
                 }
                 if t_ok {
-                    dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
                     // The three-lag bin alone is too short for a two-segment
                     // hill. Its doubled crest can confirm the long cycle, but
                     // three needs another above-mean bin spanning that lag
                     // to compete on amplitude (dc-fjnew, nl25-s1-027 and -028).
-                    if cand == 3 && !longer_bin_covers_three {
+                    if cand == 3 && three_support_right.is_none() {
                         continue;
                     }
                     if cand > MAX_SHORT_PERIOD {
@@ -3255,10 +3257,14 @@ fn detect_period(y: &[f64]) -> usize {
                     let upper_period = peak.div_ceil(2);
                     // For an odd doubled lag a crest centered on the bin
                     // can support its lower neighbor (8 and 7 at n=32).
-                    // Otherwise require the lower period's own bin or an
-                    // earlier core. At n=39 bin 3 centers on 13, so its
-                    // crest at 12 alone cannot establish 11 (bin 4).
-                    let supports_upper = p_bin == upper_period || k == fundamental_bin(period)
+                    // At the slow edge the lower lag is the last core
+                    // lag and the upper lag is the first extension. The
+                    // doubled crest can confirm that boundary (21 for
+                    // 10 and 11). Inside the core require the lower
+                    // period's own bin or an earlier core. At n=39 bin 3
+                    // centers on 13, so its crest at 12 alone cannot
+                    // establish 11 (bin 4).
+                    let supports_upper = period == b || p_bin == upper_period || k == fundamental_bin(period)
                         || long_core.is_some_and(|(longer, _)| longer == upper_period);
                     let harmonic = doubled_start == doubled_left
                         && (second_harmonic_bin(upper_period)..=second_harmonic_bin(period)).contains(&top)
@@ -3455,6 +3461,7 @@ fn detect_period(y: &[f64]) -> usize {
                 && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
         };
         // A direct period-three bin already checked the doubled peak.
+        // Do not reinstate three if it lost that comparison.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
         // lag five toward lag four, the nine-lag winner still needs more
@@ -3471,7 +3478,7 @@ fn detect_period(y: &[f64]) -> usize {
             && power[nine_bin] > 0.5 * second
             && u[4] <= u[5]
             && u[13] > u[14];
-        if supports_short_cycle(best_p) && !dominant_bin_confirms_three && !short_crest_shifts {
+        if supports_short_cycle(best_p) && !dominant_bin_checked_three && !short_crest_shifts {
             if best_p == 9 && dominant_period == 5 && separate_bin_confirms_four {
                 // A bin outside the dominant harmonic's immediate neighbors
                 // can support lag four over both competing cycles.
