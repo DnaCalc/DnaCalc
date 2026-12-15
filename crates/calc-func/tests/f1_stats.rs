@@ -12124,6 +12124,53 @@ fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-6vaet. Even just below 119,
+/// a + b rounds through 2^53 + 3 to 2^53 + 4. Its product with 1 - x
+/// exceeds b, so the fraction stays on this side. Its product with x
+/// stores as a + 1, making the first denominator zero. Replacing that
+/// zero with 2^-100 instead of 1e-30 moves both outer answers by two ulps.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_fraction_replaces_the_zero_first_denominator() {
+    let x = 1.0 - 119.0 * (f64::EPSILON / 2.0);
+    let alpha = (1_u64 << 53) as f64 - 116.0;
+    for (shape, expected) in [
+        (119.0_f64.next_down(), 0x3fe0_da8b_bec0_6ea1),
+        (119.0, 0x3fe0_da8b_bec0_6e9d),
+        (119.0_f64.next_up(), 0x3fe0_da8b_bec0_6e9d),
+    ] {
+        let mut args = vec![n(x), n(alpha), n(shape)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6vaet. The CDF at the two
+/// adjacent roots is 12 ulps below p and 11 above it. Starting the
+/// fraction at 2^-100 moves both CDFs up two ulps and changes which
+/// root has the smaller residual.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_depends_on_the_initial_fraction_scale() {
+    let alpha = f64::from_bits(0x4060_e6c4_d732_75b9);
+    let shape = f64::from_bits(0x4073_9b01_dcbf_bd09);
+    let p = f64::from_bits(0x3fdd_67c1_7abb_fd15);
+    let x = f64::from_bits(0x3fd3_1e0e_42aa_38bd);
+    for (coordinate, expected) in [(x.next_down(), p.to_bits() - 12), (x, p.to_bits() + 11)] {
+        let mut args = vec![n(coordinate), n(alpha), n(shape)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(expected));
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(alpha), n(shape)];
+        exact(call(name, args.clone()), x);
+        args.extend([n(-x), n(1.0 - x)]);
+        exact(call(name, args), 0.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-i7w4z. At x the stored product
 /// (a + b) * x first exceeds a. After exchanging sides, Excel recomputes
 /// b - (a + b) * (1 - x) with the stored complement. It gives -16, or

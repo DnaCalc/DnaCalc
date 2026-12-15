@@ -4251,6 +4251,29 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-6vaet. For -1 period the
+/// growth factor is the reciprocal of 1 + rate. Rounding it through
+/// x87 gives the even word below the midpoint. Direct division gives
+/// the next word, reversing the sign of FV and making both RATEs fail.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn rate_and_fv_keep_the_rounded_reciprocal_for_minus_one_period() {
+    let guess = f64::from_bits(0x3fe9_edd9_4949_cb54);
+    let residual = f64::EPSILON / 2.0;
+    let rate = |target| {
+        call(
+            "RATE",
+            vec![n(-1.0), n(1.0), n(1.0), n(target), n(0.0), n(guess)],
+        )
+    };
+    exact(
+        call("FV", vec![n(guess), n(-1.0), n(1.0), n(1.0), n(0.0)]),
+        residual,
+    );
+    exact(rate(residual), guess);
+    exact(rate(-residual), f64::from_bits(0x3fe9_f60a_7033_4429));
+}
+
 /// Excel20527 adjacent words isolate RATE's three post-budget checks (fix1 batch4 service packets).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -4844,6 +4867,19 @@ fn mirr_rounds_both_streams_before_the_square_root() {
     exact(mirr(vec![1.0, tiny.next_up(), outlay]), 0.0);
     exact(mirr(vec![-1.0, -tiny, 1.0]), 0.0);
     exact(mirr(vec![-1.0, -tiny.next_up(), 1.0]), -f64::EPSILON / 2.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6vaet. The discounted unit
+/// outlay rounds to the smaller receipt through x87. A single rounding
+/// would cancel the larger receipt instead.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_rounds_the_discounted_unit_outlay_before_division() {
+    let rate = f64::from_bits(0x3fe9_edd9_4949_cb54);
+    let receipt = f64::from_bits(0x3fe1_ad41_9168_a95a);
+    let mirr = |v| call("MIRR", vec![arr(vec![vec![v, -1.0]]), n(rate), n(0.0)]);
+    exact(mirr(receipt), 0.0);
+    exact(mirr(receipt.next_up()), f64::EPSILON);
 }
 
 /// Touchstone Excel 16.0.20625.20108, dc-ypa4. With zero rates the
@@ -6078,6 +6114,24 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-6vaet. From January 31,
+/// 9999 the quarterly walk crosses April 30 and reaches July 30,
+/// 9997. Starting a year earlier reaches July 31. The half-year
+/// walk visits only January and July and keeps day 31 throughout.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_keeps_the_april_clamp_on_the_way_back_to_july() {
+    let days = |s, m, f| dated("COUPDAYS", vec![n(s), n(m), n(f), n(1.0)]);
+    let july_29 = 2_957_580.0;
+    let jan_9998 = 2_957_766.0;
+    let jan_9999 = 2_958_131.0;
+    exact(days(july_29, jan_9998, 4.0), 92.0);
+    exact(days(july_29, jan_9999, 4.0), 91.0);
+    exact(days(july_29 + 1.0, jan_9999, 4.0), 92.0);
+    exact(days(july_29 + 1.0, jan_9999, 2.0), 181.0);
+    exact(days(july_29 + 2.0, jan_9999, 2.0), 184.0);
 }
 
 /// Excel 20430 (dc-j9k.369, relay 2026-11-25, 225-row grid): COUPDAYS with Actual/Actual counts a
