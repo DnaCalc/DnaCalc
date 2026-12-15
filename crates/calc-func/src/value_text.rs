@@ -840,7 +840,7 @@ fn spaced_time(
     }
     if tail != ":"
         && !time.contains(':')
-        && !time.split([' ', '-', '/']).any(|word| meridiem(word).is_some())
+        && !time.split([' ', '-', '/', '.']).any(|word| meridiem(word).is_some())
     {
         return None;
     }
@@ -1029,26 +1029,36 @@ fn shifted_spaced_date(
     if 1 + date_fields + fields > DATE_FIELDS {
         return Err(Unread::Rejected);
     }
+    // Only the first extra field contributes, but every field must fit.
+    let following = |after: &[&str]| -> Result<Option<i64>, Unread> {
+        let Some((first, rest)) = after.split_first() else { return Ok(None) };
+        for field in rest {
+            extra_time_field(field)?;
+        }
+        extra_time_field(first).map(Some)
+    };
+    // A marker immediately before the point is a time field too.
+    // In ":2 pm.4" the space separates the hour from the marker.
+    if let Some((&first, rest)) = parts.split_first() {
+        let (hour, time, after) = match rest {
+            [marker, after @ ..] if marker.split_once('.').and_then(|(m, _)| meridiem(m)).is_some() => {
+                let hour = first.strip_prefix(':').ok_or(Unread::Rejected)?;
+                (Some(extra_time_field(hour)?), *marker, after)
+            }
+            _ => (None, first, rest),
+        };
+        if time.contains('.') {
+            return shifted_fraction(hour, time, following(after)?, date);
+        }
+    }
     // Excel 20625 (dc-3k5n). A marker before the colon fills the
-    // hour slot. "pm:14" leaves seconds empty, "pm:14.4" supplies
-    // four whole seconds, as in the other shifted fractions.
+    // hour slot. "pm:14" leaves seconds empty.
     if let Some((first, after)) = parts.split_first()
         && let Some((marker, rest)) = first.split_once(':')
         && let Some(hours) = meridiem(marker)
     {
-        let mut following = after.iter().map(|field| extra_time_field(field));
-        let next = following.next().transpose()?;
-        for field in following {
-            field?;
-        }
-        let (minutes, seconds) = match rest.split_once('.') {
-            Some((minutes, digits)) if !digits.is_empty() && digits.chars().all(date_digit) => {
-                let fraction = milliseconds(next.unwrap_or(0), digits.chars().count()).ok_or(Unread::Rejected)?;
-                (minutes, whole_seconds(digits) + fraction)
-            }
-            _ => (rest, next.unwrap_or(-10_000) as f64),
-        };
-        let minutes = extra_time_field(minutes)?;
+        let minutes = extra_time_field(rest)?;
+        let seconds = following(after)?.unwrap_or(-10_000) as f64;
         check_time_fields(hours, minutes as f64, seconds)?;
         return Ok(shifted_serial(date((0, 0))?, hours, minutes, seconds));
     }
@@ -1067,12 +1077,7 @@ fn shifted_spaced_date(
     // 25.05). Further fields still have to be valid time fields.
     let mut after_marker = None;
     if let Some(at) = parts.iter().position(|p| meridiem(p).is_some()) {
-        if let Some((first, rest)) = parts[at + 1..].split_first() {
-            after_marker = Some(extra_time_field(first)?);
-            for number in rest {
-                extra_time_field(number)?;
-            }
-        }
+        after_marker = following(&parts[at + 1..])?;
         parts = &parts[..=at];
     }
     let marked = parts.last().is_some_and(|part| meridiem(part).is_some());
@@ -1082,19 +1087,7 @@ fn shifted_spaced_date(
         return Err(Unread::Rejected);
     }
     if !marked && let Some((&time, after)) = parts.split_first() {
-        let follow = match after.split_first() {
-            None => None,
-            Some((number, others)) => {
-                for other in others {
-                    extra_time_field(other)?;
-                }
-                Some(extra_time_field(number)?)
-            }
-        };
-        if time.contains('.') {
-            return shifted_fraction(time, follow, date);
-        }
-        if let Some(number) = follow {
+        if let Some(number) = following(after)? {
             if !time.contains(':') {
                 return Err(Unread::Rejected);
             }
@@ -1180,6 +1173,7 @@ fn extra_time_field(text: &str) -> Result<i64, Unread> {
 /// are #VALUE!, and so are two fields beyond their range (hours from 24, minutes or seconds from
 /// 60), as for a time ([`time_at`]).
 fn shifted_fraction(
+    preceding_hour: Option<i64>,
     time: &str,
     follow: Option<i64>,
     date: impl FnOnce((i64, usize)) -> Result<i64, Unread>,
@@ -1189,32 +1183,41 @@ fn shifted_fraction(
         Some((minutes, seconds)) => (minutes, Some(seconds)),
         None => (digits, None),
     };
-    if digits.is_empty() || !digits.chars().all(date_digit) || !clock.contains(':') {
+    if digits.is_empty() || !digits.chars().all(date_digit) {
         return Err(Unread::Rejected);
     }
-    let fields: Vec<&str> = clock.split(':').collect();
-    let year = if fields[0].is_empty() {
-        (0, 0)
+    // Excel 20625 (dc-3k5n). The last field before the point
+    // supplies minutes in "pm.4" and hours in "pm.4:05".
+    // The marker already uses the one permitted out-of-range field.
+    let (year, hours, field) = if let Some(marker) = meridiem(clock) {
+        ((0, 0), preceding_hour, marker)
     } else {
-        date_number(fields[0]).ok_or(Unread::Rejected)?
+        let (first, rest) = clock.split_once(':').ok_or(Unread::Rejected)?;
+        if let Some(marker) = meridiem(first) {
+            ((0, 0), Some(marker), extra_time_field(rest)?)
+        } else {
+            let year = if first.is_empty() { (0, 0) } else { date_number(first).ok_or(Unread::Rejected)? };
+            match rest.split_once(':') {
+                Some((h, m)) => (year, Some(extra_time_field(h)?), extra_time_field(m)?),
+                None => (year, None, extra_time_field(rest)?),
+            }
+        }
     };
     let time = if let Some(last) = after_colon {
         // " 16 Jan 01:02.30:4" is 16 Jan 2001 at 02:30:04.04.
         // A second point changes the scale only. Further fields have
         // already been checked and do not supply the fraction here.
-        let [_, hours] = fields.as_slice() else { return Err(Unread::Rejected) };
+        if hours.is_some() {
+            return Err(Unread::Rejected);
+        }
         let (seconds, places) = match last.split_once('.') {
             Some((s, f)) if !f.is_empty() && f.chars().all(date_digit) => (s, f.chars().count()),
             Some(_) => return Err(Unread::Rejected),
             None => (last, digits.chars().count()),
         };
-        shifted_colon_time(extra_time_field(hours)?, whole_seconds(digits), extra_time_field(seconds)?, places)?
+        shifted_colon_time(field, whole_seconds(digits), extra_time_field(seconds)?, places)?
     } else {
-        let (hours, minutes) = match fields.as_slice() {
-            [_, minutes] => (0, extra_time_field(minutes)?),
-            [_, hours, minutes] => (extra_time_field(hours)?, extra_time_field(minutes)?),
-            _ => return Err(Unread::Rejected),
-        };
+        let (hours, minutes) = (hours.unwrap_or(0), field);
         let seconds = whole_seconds(digits);
         check_time_fields(hours, minutes as f64, seconds)?;
         let fraction = milliseconds(follow.unwrap_or(0), digits.chars().count()).ok_or(Unread::Rejected)?;

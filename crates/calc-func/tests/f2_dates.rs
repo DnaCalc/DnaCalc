@@ -2289,6 +2289,28 @@ fn date_before_time_with_two_fractional_points() {
     }
 }
 
+/// Excel 20625 en-ZA (dc-3k5n). A marker before the point fills
+/// minutes, or hours if a colon after the point supplies seconds.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn shifted_clock_marker_before_the_fractional_point() {
+    let env = host();
+    for (input, bits) in [
+        (" 16 Jan 01 am.4", 0x4147_0981_94ce_5129),
+        (" 16 Jan 01 am.4 5", 0x4147_0981_94ce_81b5),
+        (" 16 Jan 01:23 am.4", 0x4147_0982_0f78_fbd4),
+        (" 16 Jan 01 pm.4:05", 0x41a5_5675_a996_c9c4),
+        (" /2001/01 16 am.4:05.001", 0x41a5_5675_a981_73af),
+        (" Jan 16 am.4:5 6 7 8", 0x41a5_56bc_ff81_746f),
+    ] {
+        exact(c(&env, "ABS", vec![t(input)]), f64::from_bits(bits));
+    }
+    error(c(&env, "YEAR", vec![t(" 16 Jan 01 am.4")]), Num);
+    for tail in [":24 am.4", ":2 am.4:05", " am.60:5", " am.4:60", " am.4:5 6 7 8", " am.:4"] {
+        error(c(&env, "ABS", vec![t(&format!(" 16 Jan 01{tail}"))]), Value);
+    }
+}
+
 /// Excel 20625 en-ZA (dc-3k5n). A leading blank shifts the year into
 /// the first time field. A colon after the point puts the digits
 /// between them in minutes and the final field in seconds.
