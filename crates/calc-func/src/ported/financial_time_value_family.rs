@@ -137,10 +137,12 @@ pub fn pv(
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, periods, payment_value, future_value])?;
-    // A normal rate whose stored growth base rounds to one has a zero annuity term.
     if zero_annuity_rate(periodic_rate)? {
-        return Ok(-(future_value + payment_value * periods));
+        // At zero rate PV has FV's linear balance, including the product
+        // store and the sign of a tiny residual after cancellation.
+        return Ok(-payment_balance(future_value, payment_value, 1.0, periods));
     }
+    // A normal rate whose stored growth base rounds to one has a zero annuity term.
     // As FV: the growth of the stored 1 + rate, then the stored quotient of the balances, every step
     // stored. 1,306 of 1,308 bank rows, where discounting the two terms apart holds 836.
     let factor = growth_from_base(excel_x87_add(1.0, periodic_rate), periods)?;
@@ -268,7 +270,7 @@ pub fn pmt(
     // to the linear branch (that was a ~3813-ULP miss); it flows through the
     // stable discount form (1-ULP on PMT-0025).
     if periodic_rate == 0.0 {
-        return Ok(excel_x87_div(-(future_value + present_value), periods));
+        return Ok(excel_x87_div(-excel_x87_add(future_value, present_value), periods));
     }
     // Growth-domain guard: (1+r) <= 0 has no real (1+r)^-n — #NUM!, matching the
     // prior `growth` guard and live Excel.
@@ -360,29 +362,29 @@ pub fn nper(
             return Err(FinancialError::Div0); // live-probed: #DIV/0!
         }
         let sum = excel_x87_add(future_value, present_value);
-        let result = excel_x87_div(-sum, payment_value);
+        let result = excel_underflow_to_zero(excel_x87_div(-sum, payment_value));
         return if result.is_finite() {
             Ok(result)
         } else {
             Err(FinancialError::Num)
         };
     }
-    let tf = match timing {
-        PaymentTiming::EndOfPeriod => 1.0,
-        PaymentTiming::BeginningOfPeriod => excel_x87_add(1.0, periodic_rate),
-    };
-    let tf_pmt = excel_x87_mul(tf, payment_value);
-    let numerator = excel_x87_sub(tf_pmt, excel_x87_mul(future_value, periodic_rate));
-    let denominator = excel_x87_add(tf_pmt, excel_x87_mul(present_value, periodic_rate));
-    let ratio = excel_x87_div(numerator, denominator);
+    // Each product flushes separately. A difference of normal products can
+    // still give a subnormal numerator that division brings back into range.
+    // A subnormal divisor, however, acts as zero (Excel 16.0.20625.20206).
+    let product = |a, b| excel_underflow_to_zero(excel_x87_mul(a, b));
+    let tf_pmt = product(timing.factor(periodic_rate), payment_value);
+    let numerator = excel_x87_sub(tf_pmt, product(future_value, periodic_rate));
+    let denominator = excel_x87_add(tf_pmt, product(present_value, periodic_rate));
+    let ratio = excel_x87_div(numerator, financial_daz(denominator));
     let base = excel_x87_add(1.0, periodic_rate);
     // Excel 16.0.20625 (fc5, dc-j9k.663): 1 + rate rounding to 1 is #DIV/0! before the ratio's sign
     // is looked at (6 of 40 probed rows were #NUM! here).
     if base == 1.0 {
         return Err(FinancialError::Div0);
     }
-    // Live Excel (dc-j9k.234): a ratio at or below the smallest normal double is #NUM! as well.
-    if ratio <= f64::MIN_POSITIVE || !ratio.is_finite() {
+    // 2^-1022 is itself normal and has a finite logarithm.
+    if ratio < f64::MIN_POSITIVE || !ratio.is_finite() {
         return Err(FinancialError::Num);
     }
     if base <= 0.0 {
@@ -1029,7 +1031,9 @@ pub fn ipmt(
     if 1.0 + periodic_rate <= 0.0 {
         return Err(FinancialError::Num);
     }
-    let periodic_payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
+    // Like PPMT, IPMT uses the balance quotient directly. The full payment
+    // can overflow in the addition of fv or the final rate multiplication
+    // even when the period interest is finite.
     // dc-j9k.12: payments at the end of a period take Excel's own pieces. On the catalogue
     // oracle and bank rows with fv 0 (95 of 95) the interest is -RN(RN(q * em_m) * rate).
     if let Some((log_growth, quotient)) =
@@ -1051,6 +1055,7 @@ pub fn ipmt(
             Err(FinancialError::Num)
         };
     }
+    let periodic_payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
     let tf = timing.factor(periodic_rate); // 1 + r·type
     let type_is_beginning = matches!(timing, PaymentTiming::BeginningOfPeriod);
     // Remaining balance entering `period_index` (the `rip` term); interest = rip·r. Excel
@@ -1194,7 +1199,7 @@ pub(crate) fn cumulative_principal(
     end_period: f64,
     timing: PaymentTiming,
 ) -> Option<f64> {
-    if !(periodic_rate > 0.0) || start_period > end_period || start_period < 1.0 {
+    if !(periodic_rate > 0.0) || start_period < 1.0 {
         return None;
     }
     let (log_growth, quotient) = end_payment_quotient(periodic_rate, periods, present_value, 0.0)?;
@@ -1203,6 +1208,10 @@ pub(crate) fn cumulative_principal(
     let payment = excel_underflow_to_zero(excel_x87_mul(quotient, payment_factor));
     if !payment.is_finite() {
         return None;
+    }
+    // Even an empty whole-period interval requires a finite payment.
+    if start_period > end_period {
+        return Some(0.0);
     }
     let first = if beginning { start_period.max(2.0) } else { start_period };
     let mut total = 0.0;
@@ -1225,7 +1234,8 @@ pub(crate) fn cumulative_principal(
         }
     }
     if beginning && start_period == 1.0 {
-        total = excel_x87_add(total, payment);
+        // The principal span is stored before adding the first payment.
+        total = excel_x87_add(excel_underflow_to_zero(total), payment);
     }
     total.is_finite().then_some(total)
 }
@@ -1259,12 +1269,12 @@ pub fn ispmt(
     if periods == 0.0 || periods.is_subnormal() {
         return Err(FinancialError::Div0);
     }
-    // Excel stores the scaled period difference before applying the rate,
-    // then stores that product before the division, flushing subnormal stored
-    // intermediates to 0.0 (dc-j9k.603). Dividing the period index first loses
+    // Cancellation can leave a subnormal period difference. Scaling by the
+    // present value may bring it back into range. Only the products and the
+    // quotient flush (dc-j9k.603, dc-8zodt). Dividing the period index first loses
     // cancellation bits; combining rate and value first also changes the
     // result. Negative period counts remain in the same formula.
-    let difference = excel_underflow_to_zero(excel_x87_sub(period_index, periods));
+    let difference = excel_x87_sub(period_index, periods);
     let scaled = excel_underflow_to_zero(excel_x87_mul(present_value, difference));
     let interest = excel_underflow_to_zero(excel_x87_mul(scaled, periodic_rate));
     let result = excel_underflow_to_zero(excel_x87_div(interest, periods));
@@ -1678,6 +1688,22 @@ mod tests {
         }
     }
 
+    /// Touchstone 16.0.20625.20206, dc-tvcrx. The PMT sum and PV product
+    /// each land on a binary64 midpoint after rounding to 64 significant bits.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn linear_annuity_stores_cash_flows_before_the_finish() {
+        let end = PaymentTiming::EndOfPeriod;
+        let payment = pmt(0.0, -1e10, 9007199254740992.0, -0.5000000000000002, end);
+        assert_eq!(payment.map(f64::to_bits), Ok(0x412b_7cdf_d9d7_bdbb));
+        let value = pv(0.0, -1597131.8981096582, 1860430.712955918, 0.0, end);
+        assert_eq!(value.map(f64::to_bits), Ok(0x4285_9e93_a20d_6652));
+
+        let m = f64::MIN_POSITIVE;
+        assert_eq!(pv(0.0, 0.5, m, -m, end), Ok(m));
+        assert_eq!(pv(0.0, 2.0, m, -1.5 * m, end), Ok(-0.5 * m));
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn pmt_flushes_a_subnormal_discounted_balance_like_excel() {
@@ -1905,7 +1931,12 @@ mod tests {
     fn nper_subnormal_ratio_is_num() {
         let end = PaymentTiming::EndOfPeriod;
         assert_eq!(nper(1.0, -1.0e-8, -1.0e300, 0.0, end), Err(FinancialError::Num));
-        assert_eq!(nper(1.0, -2.2250738585072014e-8, -1.0e300, 0.0, end), Err(FinancialError::Num));
+        // dc-8zodt. With Value2 readback the two significands are identical
+        // (0x17e43c8800759c). Their ratio is exactly 2^-1022. One step down
+        // in payment magnitude crosses into the subnormal range.
+        let payment = -2.2250738585072014e-8_f64;
+        assert_eq!(nper(1.0, payment, -1.0e300, 0.0, end), Ok(-1022.0));
+        assert_eq!(nper(1.0, payment.next_up(), -1.0e300, 0.0, end), Err(FinancialError::Num));
         assert_eq!(nper(1.0, -2.2e-8, -1.0e300, 0.0, end), Err(FinancialError::Num));
         assert_eq!(
             nper(1.0, -2.3e-8, -1.0e300, 0.0, end).map(f64::to_bits),
@@ -1921,6 +1952,21 @@ mod tests {
             ),
             Err(FinancialError::Num)
         );
+    }
+
+    /// Excel 16.0.20625.20206. Tiny products vanish, but subtracting
+    /// adjacent normal values preserves their difference for the next step.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn annuity_products_and_cancellation_have_different_underflow_rules() {
+        let end = PaymentTiming::EndOfPeriod;
+        let m = f64::MIN_POSITIVE;
+        assert_eq!(nper(0.1, m, -1e-307, 0.0, end), Ok(0.0));
+        assert_eq!(nper(1.0, -m, 2.0 * m, -m.next_up(), end), Ok(-52.0));
+        assert_eq!(nper(1.0, m, -1.25 * m, 1.0, end), Err(FinancialError::Num));
+        assert_eq!(nper(0.0, 1.0, m, -1.5 * m, end).map(f64::to_bits), Ok(0));
+        let interest = ispmt(-0.5, m.next_up().next_up(), m, 4.646927838993072e282);
+        assert_eq!(interest.map(f64::to_bits), Ok(0xf760_0000_0000_0000));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2660,6 +2706,19 @@ mod tests {
     fn npv_matches_microsoft_sample() {
         let got = npv(0.1, &[-10000.0, 3000.0, 4200.0, 6800.0]).expect("npv");
         assert_close(got, 1188.4434123352216, 1e-9);
+    }
+
+    /// Excel 16.0.20625.20206, dc-shzor. The stored remaining period is
+    /// zero in the first case. In the second, adding fv would overflow.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ipmt_does_not_require_a_representable_full_payment() {
+        let end = PaymentTiming::EndOfPeriod;
+        let n = f64::MIN_POSITIVE;
+        assert_eq!(pmt(360.0, n, -0.5, 24.0, end), Err(FinancialError::Num));
+        assert_eq!(ipmt(360.0, 1.0, n, -0.5, 24.0, end), Ok(8640.0));
+        let interest = ipmt(-1e-10, 99.5, 1e10, -0.025, -f64::MAX, end);
+        assert_eq!(interest.map(f64::to_bits), Ok(0x7c3c_be9d_18b0_fa29));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,0 +1,27 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "NPER",
+  "selection": "Touchstone via fb1. Only annuity differences at 295dd4eb2.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/fin80-NPER.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:38:26.511811+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/fin8cancel0-NPER.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:39:18.076906+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r2","lane":"fb1","source":"fb1/deep/fin8cancel2-NPER.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:39:18.542815+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r3","lane":"fb1","source":"fb1/deep/fin8edge-NPER.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:40:04.646336+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-fin80-NPER-0","args":["0x3ff0000000000000","0x0010000000000000","0x3ff0000000000000"],"expected_bits":"0xc08ff00000000000","reading":"r0"},
+    {"id":"fb1-fin80-NPER-2","args":["0x3f847ae147ae147b","0x8031fa182c40c60c","0xc03e000000000000","0x8031fa182c40c60d"],"expected_bits":"0xc0f150939890579e","reading":"r0"},
+    {"id":"fb1-fin80-NPER-6","args":["0x3fb999999999999a","0x0010000000000000","0x8031fa182c40c60d"],"expected_bits":"0x0000000000000000","reading":"r0"},
+    {"id":"fb1-fin80-NPER-7","args":["0xbfc0000000000000","0x0000000000000000","0x0010000000000000","0x8840000000000000","0x3ddb7cdfd9d7bdbb"],"expected_bits":"error:Num","reading":"r0"},
+    {"id":"fb1-fin80-NPER-10","args":["0xbfb999999999999a","0x8010000000000000","0x3fe0000000000000","0x0000000000000000","0x4000000000000000"],"expected_bits":"error:Num","reading":"r0"},
+    {"id":"fb1-fin80-NPER-14","args":["0xbfe0000000000000","0x8010000000000000","0x4000000000000000"],"expected_bits":"0x408ff00000000000","reading":"r0"},
+    {"id":"fb1-fin80-NPER-16","args":["0xbfc0000000000000","0xbff0000000000000","0x7fefffffffffffff","0x4010000000000000"],"expected_bits":"0x40b4b917bc50c8e4","reading":"r0"},
+    {"id":"fb1-fin80-NPER-24","args":["0x3e7ad7f29abcaf48","0x0010000000000000","0x4076800000000000","0x0031fa182c40c60d"],"expected_bits":"0xc1fa023714622277","reading":"r0"},
+    {"id":"fb1-fin80-NPER-30","args":["0x3e7ad7f29abcaf48","0x0010000000000000","0x0031fa182c40c60d","0xc000000000000000"],"expected_bits":"0x41f9d0b0f630ef04","reading":"r0"},
+    {"id":"fb1-fin8cancel0-NPER-13","args":["0x3fe0000000000000","0x0010000000000000","0x8024000000000000","0x3ff0000000000000","0x0000000000000000"],"expected_bits":"error:Num","reading":"r1"},
+    {"id":"fb1-fin8cancel0-NPER-69","args":["0x3fe0000000000000","0x0020000000000000","0x3ff0000000000000","0x0028000000000000","0x0000000000000000"],"expected_bits":"0xc09b4c7b6ec670a8","reading":"r1"},
+    {"id":"fb1-fin8cancel2-NPER-69","args":["0x3ff0000000000000","0xbe57e43c8800759c","0xfe37e43c8800759c","0x0000000000000000","0x0000000000000000"],"expected_bits":"0xc08ff00000000000","reading":"r2"},
+    {"id":"fb1-fin8edge-NPER-1","args":["0x0000000000000000","0x3fd0000000000000","0x0010000000000000","0x8010000000000001"],"expected_bits":"0x0000000000000000","reading":"r3"}
+  ]
+}
