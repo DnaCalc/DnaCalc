@@ -7,9 +7,8 @@
 
 use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
 use crate::{Live, Session, ViewCommand};
-use calc_skin::grid::Key;
 use calc_skin::{
-    FindLookIn, FindMatch, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
+    FindLookIn, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
     Refusal, ViewId, WorkbookId, query,
 };
 use leptos::prelude::*;
@@ -152,21 +151,6 @@ pub fn options(state: &State) -> Result<FindOptions, String> {
     })
 }
 
-/// The match Find Next goes to from `active`: the first after it in the search order, wrapping
-/// to the first match.
-pub fn next_match(matches: &[FindMatch], active: Key, order: FindOrder) -> Option<&FindMatch> {
-    let place = |at: Key| match order {
-        FindOrder::ByRows => (at.0, at.1, at.2, at.3),
-        FindOrder::ByColumns => (at.0, at.1, at.3, at.2),
-    };
-    let from = place(active);
-    matches
-        .iter()
-        .filter(|found| place(found.at) > from)
-        .min_by_key(|found| place(found.at))
-        .or_else(|| matches.iter().min_by_key(|found| place(found.at)))
-}
-
 #[derive(Clone, Copy, Default)]
 struct Found {
     /// What Find All last listed.
@@ -229,51 +213,61 @@ fn say_failure(session: Session, reason: Refusal) {
 
 fn search(session: Session, target: Target, options: FindOptions, id: FieldId, replacement: Option<String>) {
     let found = session.local::<Found>();
-    let order = options.order;
-    let asked = options.clone();
-    session.ask_once(query::FindIn { scope: scope(&target), options }, move |answer| {
-        if !session.stamp().is_some_and(|stamp| stamp.workbook == target.workbook) {
+    if id == ALL {
+        session.ask_once(query::FindIn { scope: scope(&target), options }, move |answer| {
+            if Target::selection(session).as_ref() != Ok(&target) {
+                return;
+            }
+            let matches = match answer {
+                Ok(answer) => answer.body,
+                Err(reason) => return say_failure(session, reason),
+            };
+            let count = matches.cells.len();
+            if count == 0 {
+                found.matches.set(None);
+                let reason = if matches.partial {
+                    Refusal::NotModelled { owner: "dc-971p.74".into(), what: "Find All reached the search limit. Narrow the search.".into() }
+                } else {
+                    Refusal::Excel { reason: NOT_FOUND.into() }
+                };
+                return say_failure(session, reason);
+            }
+            dialog::say(session, format!("{count} cell(s) found{}", if matches.partial { " (more than the search limit)" } else { "" }));
+            found.matches.set(Some(matches));
+        });
+        return;
+    }
+    let step = query::FindNext { scope: scope(&target), options: options.clone(), active: target.active };
+    session.ask_once(step, move |answer| {
+        // The bar is modeless. A late reply must not apply an old match to a new selection.
+        if Target::selection(session).as_ref() != Ok(&target) {
             return;
         }
-        let matches = match answer {
+        let step = match answer {
             Ok(answer) => answer.body,
             Err(reason) => return say_failure(session, reason),
         };
-        if matches.cells.is_empty() {
+        let Some(next) = step.next else {
             found.matches.set(None);
             return say_failure(session, Refusal::Excel { reason: NOT_FOUND.into() });
-        }
-        if id == ALL {
-            let count = matches.cells.len();
-            dialog::say(session, format!("{count} cell(s) found{}", if matches.partial { " (more than the search limit)" } else { "" }));
-            found.matches.set(Some(matches));
-            return;
-        }
+        };
         // Replace changes the active cell when it is a match, then moves on; otherwise it
         // only finds, as Excel's Replace does on its first press.
-        let next = next_match(&matches.cells, target.active, order).map(|next| next.at);
-        if let Some(replacement) = replacement
-            && matches.cells.iter().any(|cell| cell.at == target.active)
-            && let Ok(current) = Target::selection(session)
-        {
-            // The selection moves on once the workbook has taken the change: a batch is made
-            // against the selection it was submitted at.
+        if let Some(replacement) = replacement && step.active_matches {
             session.submit_then(
-                current.batch("Replace", ModelChange::Replace {
-                    scope: scope(&current),
-                    options: asked,
+                target.batch("Replace", ModelChange::Replace {
+                    scope: scope(&target),
+                    options,
                     replacement,
                     only: Some(target.active),
                 }),
                 move || {
-                    if let Some(next) = next.filter(|next| *next != target.active) {
+                    if next != target.active {
                         session.navigate_cell(next);
                     }
                 },
             );
-            return;
-        }
-        if let Some(next) = next {
+        } else {
             session.navigate_cell(next);
         }
     });
@@ -317,15 +311,7 @@ fn custom(session: Session, id: FieldId) -> AnyView {
 mod tests {
     use super::*;
 
-    fn found(row: u32, column: u32) -> FindMatch {
-        FindMatch {
-            at: Key(0, 1, row, column),
-            sheet: "Sheet1".into(),
-            cell: String::new(),
-            value: String::new(),
-            formula: String::new(),
-        }
-    }
+    use calc_skin::grid::Key;
 
     fn opened(replace: bool) -> State {
         let target = Target {
@@ -382,20 +368,5 @@ mod tests {
             areas: Vec::new(),
             active: Key(0, 1, 1, 1),
         }
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn find_next_walks_the_matches_in_order_and_wraps() {
-        let matches = [found(2, 3), found(5, 1), found(2, 1)];
-        let at = |row, column| Key(0, 1, row, column);
-        let next = |active, order| next_match(&matches, active, order).map(|found| (found.at.2, found.at.3));
-        assert_eq!(next(at(1, 1), FindOrder::ByRows), Some((2, 1)));
-        assert_eq!(next(at(2, 1), FindOrder::ByRows), Some((2, 3)));
-        assert_eq!(next(at(2, 3), FindOrder::ByRows), Some((5, 1)));
-        assert_eq!(next(at(5, 1), FindOrder::ByRows), Some((2, 1)), "past the last match it wraps");
-        assert_eq!(next(at(2, 1), FindOrder::ByColumns), Some((5, 1)));
-        assert_eq!(next(at(5, 1), FindOrder::ByColumns), Some((2, 3)));
-        assert_eq!(next_match(&[], at(1, 1), FindOrder::ByRows), None);
     }
 }

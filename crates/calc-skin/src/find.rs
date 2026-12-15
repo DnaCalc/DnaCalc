@@ -59,6 +59,15 @@ pub struct FindMatches {
     pub partial: bool,
 }
 
+/// A single Find Next or Replace step, independent of the Find All list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FindStep {
+    /// Replace changes the active cell only when it matches.
+    pub active_matches: bool,
+    /// The next match, wrapping to the active cell if it is the only one.
+    pub next: Option<Key>,
+}
+
 /// Where a search runs: the active sheet, and the selected areas when more than one cell is
 /// selected, as Excel narrows Find to a multi-cell selection.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

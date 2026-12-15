@@ -1,7 +1,7 @@
 //! Find and Replace over CalcHost's bounded search.
 
 use crate::{State, cell, grid_area, invalid, unavailable};
-use calc_host::search::{SearchOptions, SearchScope, entry_text};
+use calc_host::search::{self, SearchMatches, SearchOptions, SearchScope, SearchWalk, entry_text};
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{CellEdit, WorkbookCommand};
 use calc_skin::grid::Key;
@@ -59,20 +59,44 @@ fn search(state: &State, scope: &FindScope, options: &FindOptions) -> Result<Sea
     })
 }
 
-pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
-    let held = state.session(); let host = held.host();
+fn matches(
+    state: &State,
+    scope: &FindScope,
+    options: &FindOptions,
+    from: Option<CellKey>,
+) -> Result<SearchMatches, Refusal> {
+    let held = state.session();
+    let host = held.host();
     let search = search(state, scope, options)?;
-    let found = match options.look_in {
-        FindLookIn::Notes => calc_host::search::find_notes(host, &search),
-        FindLookIn::Values => calc_host::search::find(host, &search, |projected| {
+    let walk = SearchWalk { by_columns: options.order == FindOrder::ByColumns, from };
+    match options.look_in {
+        FindLookIn::Notes => search::find_notes_ordered(host, &search, walk),
+        FindLookIn::Values => search::find_ordered(host, &search, walk, |projected| {
             crate::query::show_cell(state, projected).text
         }),
-        FindLookIn::Formulas => calc_host::search::find(host, &search, |projected| {
+        FindLookIn::Formulas => search::find_ordered(host, &search, walk, |projected| {
             entry_text(projected.input())
         }),
     }
-    .map_err(|reason| Refusal::Excel { reason })?;
-    let mut cells: Vec<FindMatch> = found
+    .map_err(|reason| Refusal::Excel { reason })
+}
+
+pub(crate) fn next(state: &State, scope: &FindScope, options: &FindOptions, active: Key) -> Result<FindStep, Refusal> {
+    let found = matches(state, scope, options, Some(cell(active)?))?;
+    if found.partial {
+        return Err(unavailable("dc-971p.74", "Find Next reached the search limit. Narrow the search."));
+    }
+    Ok(FindStep {
+        active_matches: found.rows.first().is_some_and(|row| Key::of(row.at()) == active),
+        next: found.rows.last().map(|row| Key::of(row.at())),
+    })
+}
+
+pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
+    let found = matches(state, scope, options, None)?;
+    let held = state.session();
+    let host = held.host();
+    let cells: Vec<FindMatch> = found
         .rows
         .iter()
         .map(|projected| {
@@ -92,10 +116,6 @@ pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> R
             }
         })
         .collect();
-    if options.order == FindOrder::ByColumns {
-        // The host visits each sheet by rows; By Columns reorders within a sheet.
-        cells.sort_by_key(|found| (found.at.0, found.at.1, found.at.3, found.at.2));
-    }
     Ok(FindMatches { cells, partial: found.partial })
 }
 

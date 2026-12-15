@@ -181,6 +181,10 @@ query!(
     FindIn { scope: crate::FindScope, options: crate::FindOptions } => crate::FindMatches,
     |q: &FindIn| WorkbookQuery::Find { scope: q.scope.clone(), options: q.options.clone() });
 query!(
+    /// One Find Next or Replace step.
+    FindNext { scope: crate::FindScope, options: crate::FindOptions, active: Key } => crate::FindStep,
+    |q: &FindNext| WorkbookQuery::FindNext { scope: q.scope.clone(), options: q.options.clone(), active: q.active });
+query!(
     /// What Go To Special selects.
     SpecialCellsOf { areas: Vec<Area>, active: Key, kind: crate::SpecialCells } => crate::SpecialCellsFound,
     |q: &SpecialCellsOf| WorkbookQuery::SpecialCells { areas: q.areas.clone(), active: q.active, kind: q.kind });
