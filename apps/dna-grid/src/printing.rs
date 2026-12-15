@@ -828,7 +828,9 @@ fn region(
                 if font.underline.is_some() {"dna-font-underline "} else {""}, if font.strikethrough {"dna-font-strike"} else {""},
             ].concat();
             let shrink = align.shrink && piece.is_none();
-            let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| c.general_number);
+            let general = cell.filter(|c| matches!(c.shown.value,RawValue::Number{..})).map(|c| alignment::NumberFit {
+                general: c.general_number, digit: super::headings::digit(doc.geometry.default_digit_px), zoom: 1.,
+            });
             let entry = if across > 0. {
                 alignment::across_text(text, general, across, false, None)
             } else if !text.is_empty() && (general.is_some() || horizontal==H::Fill || shrink) {

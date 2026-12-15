@@ -439,12 +439,14 @@ impl App {
     fn open_skin_primary(&self) -> Result<calc_skin_host::WireSession, String> {
         let opened = self.opening.borrow_mut().take();
         let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
+        let short_date = calc_xll_host::windows_short_date().ok();
+        let options = crate::carrier::classic_options(short_date.as_deref());
         let mut session = match opened {
             Some(opened) => {
                 let mut session = calc_host::HostSession::open_named(
                     std::sync::Arc::new(calc_host::MemorySource::new(opened.bytes)),
                     &calc_host::OpenPolicy::default(),
-                    dna_calc_worker::workbook::host_options(),
+                    options,
                     &opened.name,
                 )
                 .map_err(|error| format!("open startup workbook: {error:?}"))?;
@@ -454,7 +456,7 @@ impl App {
             None => calc_host::HostSession::open(
                 std::sync::Arc::new(calc_host::MemorySource::new(calc_host::blank_package())),
                 &calc_host::OpenPolicy::default(),
-                dna_calc_worker::workbook::host_options(),
+                options,
             )
             .map_err(|error| format!("open blank workbook: {error:?}"))?,
         };
@@ -474,8 +476,7 @@ impl App {
         )
         .ok_or("the runtime did not hold Classic's workbook")?;
         self.classic_workbook.set(Some(workbook));
-        // As the old page's worker does: its regional settings (en-US), and the machine's clock for
-        // NOW and TODAY, read at open and at each calculation the person asks for.
+        // Read the machine clock at open and at each requested calculation.
         let wire = calc_skin_host::WireSession::from_host(host);
         wire.host().set_wall_clock(calc_platform_desktop::local_serial_clock);
         if let Some(functions) = self.functions.borrow().clone() {

@@ -29,6 +29,14 @@ fn regional(kind: u32) -> Result<String, String> {
     }
     Ok(String::from_utf16_lossy(&buffer[..count as usize - 1]))
 }
+
+/// The current user's short date pattern, including a Windows override.
+#[cfg(windows)]
+pub fn windows_short_date() -> Result<String, String> {
+    const LOCALE_SSHORTDATE: u32 = 0x1f;
+    regional(LOCALE_SSHORTDATE)
+}
+
 #[cfg(windows)]
 fn number(kind: u32) -> Result<u32, String> {
     regional(kind)?

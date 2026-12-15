@@ -995,6 +995,10 @@
     .dna-guide-headings { border-block: 1px dotted var(--dna-ink); }
 }
 .dna-print-paper {
+    /* Paper dimensions come from Page Setup. Without size containment,
+       Chromium fragments a tall table at its unscaled height before the
+       body transform, dropping rows from all but the last printed page. */
+    contain: size;
     position: relative;
     margin: 1rem auto;
     overflow: hidden;

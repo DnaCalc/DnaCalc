@@ -158,6 +158,14 @@ fn device_metrics(m: &GridMetrics, geometry: &Geometry, scale: f64, last_row: u3
         cols: Sizes::new(round(col_default), columns),
     }
 }
+fn page_limit(scale: f64) -> String {
+    if scale == 0.1 {
+        fail("Preview exceeds 200 pages even at the minimum 10% scale. Reduce the print area.")
+    } else {
+        fail("Preview exceeds 200 pages. Reduce the print area or scaling.")
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn slices(
     m: &GridMetrics,
@@ -169,14 +177,13 @@ fn slices(
     capacity: f64,
     breaks: &BTreeSet<u32>,
     titles_everywhere: bool,
+    scale: f64,
 ) -> Result<Vec<Slice>, String> {
     let mut start = first;
     let mut out = Vec::new();
     while start <= last {
         if out.len() >= MAX_PRINT_PAGES {
-            return Err(fail(
-                "Preview exceeds 200 pages; reduce the print area or scaling",
-            ));
+            return Err(page_limit(scale));
         }
         let visible = if rows {
             m.visible_row(start, true, last)
@@ -372,9 +379,31 @@ pub fn paginate(
         return Err(fail("Margins leave no printable page"));
     }
     let headings = settings.flag("printOptions", "headings", false);
-    let page_w = width * PAGE_DEVICE_PER_PX;
-    let page_h = height * PAGE_DEVICE_PER_PX;
+    // UI27 Q2 (Excel 16.0.20625, Microsoft Print to PDF). At 600 dpi
+    // Letter's last fitting row leaves 7 device pixels, the next leaves
+    // 6. A4 narrows that allowance to between 6.63 and 6.75 pixels.
+    // Model it as 0.8 pt on the trailing edge, independent of sheet scale.
+    let capacity = |px: f64| (px - 0.8 * 96. / 72.) * PAGE_DEVICE_PER_PX;
+    let page_w = capacity(width);
+    let page_h = capacity(height);
     let fit = settings.flag("pageSetUpPr", "fitToPage", false);
+    // UI27 Q6: an area starting partway through a title band includes
+    // its leading cells too. Do this before testing breaks and Fit, leaving
+    // a disjoint band to the normal repeat logic (no intervening cells).
+    let start = |first, title: Option<(u32, u32)>| match title {
+        Some((a, b)) if (a..=b).contains(&first) => a,
+        _ => first,
+    };
+    let areas = areas
+        .iter()
+        .map(|area| {
+            let mut range = Area::of(area.area().ok_or_else(|| fail("Invalid print area"))?);
+            let Key(_, _, row, col) = &mut range.0;
+            *row = start(*row, title_rows);
+            *col = start(*col, title_columns);
+            Ok(range)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     // UI27 q4-manual: Excel 16.0.20527 stores row max=15 and column max=119
     // for A1:P120. A break spanning the complete printed area is not a partial cut.
     let breaks = |rows: bool, area: Area| -> Result<BTreeSet<u32>, String> {
@@ -484,6 +513,7 @@ pub fn paginate(
                 page_h - hh,
                 &rb,
                 false,
+                scale,
             )?,
             slices(
                 &m,
@@ -495,6 +525,7 @@ pub fn paginate(
                 page_w - hw,
                 &cb,
                 false,
+                scale,
             )?,
         ))
     };
@@ -544,6 +575,7 @@ pub fn paginate(
                                 page_w - hw,
                                 &cb,
                                 true,
+                                s,
                             )
                             .is_ok_and(|c| c.len() as f64 <= wide))
                             && (tall == 0.
@@ -557,12 +589,15 @@ pub fn paginate(
                                     page_h - hh,
                                     &rb,
                                     true,
+                                    s,
                                 )
                                 .is_ok_and(|r| r.len() as f64 <= tall))
                     })
                     .then_some(s)
             })
-            .ok_or_else(|| fail("Content cannot fit at Excel's minimum 10% scale"))?
+            // UI27 q3-min: if the target is unreachable Excel prints
+            // more pages at 10%. The normal preview limits still apply.
+            .unwrap_or(0.1)
     } else {
         settings.number("pageSetup", "scale", 100.) / 100.
     };
@@ -589,7 +624,7 @@ pub fn paginate(
         }
     };
     for area in areas {
-        let (rows, columns) = dimensions(*area, scale)?;
+        let (rows, columns) = dimensions(area, scale)?;
         if !columns.is_empty() && !rows.is_empty() {
             record(&mut row_breaks, &rows);
             record(&mut column_breaks, &columns);
@@ -607,9 +642,7 @@ pub fn paginate(
         }
         for (_, _, r, c) in positions {
             if pages.len() >= MAX_PRINT_PAGES {
-                return Err(fail(
-                    "Preview exceeds 200 pages; reduce the print area or scaling",
-                ));
+                return Err(page_limit(scale));
             }
             let make = |top, left, bottom, right| {
                 Area(
@@ -862,6 +895,86 @@ mod tests {
             let plan = paginate(&s, &g, &areas, None, None).unwrap();
             assert_eq!(plan.pages, expected.pages);
         }
+    }
+
+    // UI27, Excel 16.0.20625 and Microsoft Print to PDF at 600 dpi.
+    // Each pair changes only the final band on the first page. Widths are
+    // sheet points (not the printed pitch), heights are the saved XML ht.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ui27_first_page_last_fit_and_first_overflow() {
+        let mut wrong = Vec::new();
+        for (case, row, heights, col, widths) in [
+            ("letter", 47, [17.85, 18.], 8, [107.25, 108.]),
+            ("a4", 50, [21.95, 22.15], 8, [91.5, 92.25]),
+            ("landscape", 35, [20.65, 20.85], 11, [105.75, 106.5]),
+            ("75", 63, [16.15, 16.35], 11, [105.75, 106.5]),
+        ] {
+            let mut s = setup();
+            match case {
+                "a4" => set(&mut s, "pageSetup", "paperSize", "9"),
+                "landscape" => set(&mut s, "pageSetup", "orientation", "landscape"),
+                "75" => set(&mut s, "pageSetup", "scale", "75"),
+                _ => {}
+            }
+            for i in 0..2 {
+                for rows in [true, false] {
+                    let mut g = Geometry::default();
+                    g.default_column_width = Some(10.7109375);
+                    if rows {
+                        g.rows.push((row, Some(heights[i]), false));
+                    } else {
+                        let chars = (widths[i] * 96. / 72. / 7. * 256.0_f64).floor() / 256.;
+                        g.columns.push((col, col, Some(chars), false));
+                    }
+                    let p = paginate(&s, &g, &[area(1, 1, 120, 20)], None, None).unwrap();
+                    let expected = Key(
+                        0,
+                        0,
+                        row - u32::from(rows && i == 1),
+                        col - u32::from(!rows && i == 1),
+                    );
+                    if p.pages[0].body.1 != expected {
+                        wrong.push((case, rows, i, p.pages[0].body.1, expected));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ui27_overlapping_titles_include_the_start_of_both_bands() {
+        let mut g = Geometry::default();
+        g.default_column_width = Some(10.7109375);
+        let titles = Some((1, 2));
+        let plan =
+            |start| paginate(&setup(), &g, &[area(start, start, 120, 16)], titles, titles).unwrap();
+        let p = plan(2);
+        assert_eq!(p.pages[0].body, area(1, 1, 47, 8));
+        assert_eq!(p.pages[1].body, area(48, 1, 92, 8));
+        assert_eq!(p.pages[8].body, area(93, 15, 120, 16));
+        assert_eq!(p, plan(1));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn ui27_fit_at_the_minimum_scale_continues_on_another_page() {
+        let mut s = setup();
+        set(&mut s, "pageSetUpPr", "fitToPage", "1");
+        let mut g = Geometry::default();
+        g.default_column_width = Some(80.7109375);
+        let p = paginate(&s, &g, &[area(1, 1, 120, 16)], None, None).unwrap();
+        assert_eq!(p.scale, 0.1);
+        assert_eq!(p.pages.len(), 2);
+        assert_eq!(p.pages[0].body, area(1, 1, 120, 11));
+        assert_eq!(p.pages[1].body, area(1, 12, 120, 16));
+
+        // The whole-sheet request still has to refuse before allocating
+        // the worksheet, and explain why lowering the scale cannot help.
+        let error = paginate(&s, &g, &[area(1, 1, 1_048_576, 16_384)], None, None).unwrap_err();
+        assert!(error.contains("200 pages") && error.contains("10%"), "{error}");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
