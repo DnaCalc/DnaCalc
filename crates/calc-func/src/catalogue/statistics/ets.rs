@@ -358,6 +358,16 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     (result.support != 0).then_some(result)
 }
 
+// A competing center has to improve on each covered bin by at least
+// two readings and at least 15% of the window's support. Excel
+// 16.0.20625, fb1 sheetvote20: for 100 and 115 the center 107.5
+// wins at 17:3, 34:6, ... 119:21, but one more 100 keeps 100.
+// Gaps outside the window do not vote (vote20).
+fn displaces_bin(support: usize, count: usize) -> bool {
+    let extra = support.saturating_sub(count);
+    extra >= 2 && 20 * extra as u64 >= 3 * support as u64
+}
+
 fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped: bool) -> Option<WindowStep> {
     let start = |k: f64| minimum + k * width;
     // (bin, intervals in it, its earliest interval in timeline order)
@@ -437,9 +447,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
             at_start,
         });
     }
-    // An empty center has to improve on each covered bin by at least
-    // two readings. Three occupied bins suffice, as do two with at least
-    // two readings apiece. Excel 16.0.20625, fb1 edge14f: the gaps 1045.725
+    // Excel 16.0.20625, fb1 edge14f: the gaps 1045.725
     // and 1056 share one bin, 1182.6 and 1204.7 another. With 2190 outside
     // the window, STAT 8 selects the empty bin at 1086.5919642857143.
     // Removing 1056 leaves only one extra reading and gives #NUM!.
@@ -448,7 +456,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
         .copied()
         .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
         .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
-        .filter(|&k| filled.iter().filter(|bin| within(k, bin.0)).all(|bin| most > bin.1 + 1))
+        .filter(|&k| filled.iter().filter(|bin| within(k, bin.0)).all(|bin| displaces_bin(most, bin.1)))
         .map(|k| WindowStep {
             width,
             step: start(k),
@@ -619,11 +627,14 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         // Even a strict majority can be displaced by a window that also
         // covers two more intervals. For example, with 11, 307 and six
         // gaps of 100, adding 107 and 110 gives 107 (fb1 loss12j to l).
-        if distinct >= 3
+        // With only two gap lengths the short histogram keeps the
+        // repeated mode. From four bins an intermediate center can
+        // cover both lengths (fb1 band20: 100 and 111.99 vs 100 and 112).
+        if (distinct >= 3 || windows > 3.0)
             && windows > 1.0
             && windows <= (1u64 << 50) as f64
             && let Some(window) = window_step(intervals, minimum, windows, maximum)
-            && window.support > best.0 + 1
+            && displaces_bin(window.support, best.0)
         {
             return Ok(window.selection());
         }
