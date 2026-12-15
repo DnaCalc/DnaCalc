@@ -5269,6 +5269,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Rendered("[data-cell=G3].dna-font-bold", true),
             Check::Value("formula-bar", "=G$1+22"),
             Check::Js("recovery replays the clipboard without another edit", "__dnaProbe().stamp.model === 6"),
+            Check::Clipboard("11\t12\n21\t22"),
         ],
     },
     Case {
@@ -18939,10 +18940,82 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting objects leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Copy provides a table and tabbed text and pastes the live formula back",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Into("formula-bar", "A & <B>"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "A & <B>")),
+            Action::Click("[data-cell=B1]"),
+            Action::Into("formula-bar", "=LEN(A1)"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B1]", "7")),
+            Action::Into("name-box", "A1:B1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}c\u{e000}"),
+            Action::Wait(Check::Clipboard("A & <B>\t7")),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Js("observe the same native paste as Classic", r#"(() => {
+                document.addEventListener('paste', e => window.__tableCopy = e.clipboardData.getData('text/html'), {once:true});
+                return true;
+            })()"#)),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "7")),
+            Action::Wait(Check::Js("the clipboard table contains escaped text and the result", r#"(() => {
+                const doc = new DOMParser().parseFromString(window.__tableCopy, 'text/html');
+                const cells = doc.querySelectorAll('table[data-dnacalc-session][data-dnacalc-clipboard] td');
+                return cells.length === 2 && cells[0].textContent === 'A & <B>' && !cells[0].children.length && cells[1].textContent === '7';
+            })()"#)),
+            Action::Click("[data-cell=A3]"),
+            Action::Into("formula-bar", "xy"),
+            Action::Keys("formula-bar", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B3]", "2"),
+            Check::Text("[data-cell=B1]", "7"),
+        ],
+    },
+    Case {
+        name: "Classic Home Paste reads HTML before text and refuses a merged table without editing",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            // Supply a browser read result without asking for permission to the user's clipboard.
+            Action::Wait(Check::Js("supply a table with a different text alternative", r#"(() => {
+                window.__html = '<table><tr><td>Top<br>Bottom</td><td>9</td><td>=B1*2</td></tr></table>';
+                Object.defineProperties(navigator.clipboard, {
+                    read: {configurable:true, value:async () => [new ClipboardItem({
+                        'text/plain': new Blob(['wrong'], {type:'text/plain'}),
+                        'text/html': new Blob([window.__html], {type:'text/html'})
+                    })]},
+                    readText: {configurable:true, value:async () => 'wrong'}
+                });
+                return true;
+            })()"#)),
+            Action::Keys("grid", "\u{e03a}hvp"),
+            Action::Wait(Check::Text("[data-cell=C1]", "18")),
+            Action::Wait(Check::Js("the break stays in A1", r#"document.querySelector('[data-cell=A1]').textContent === 'Top\nBottom'"#)),
+            Action::Click("[data-cell=B1]"),
+            Action::Wait(Check::Js("supply a merged table", "(window.__html = '<table><tr><td colspan=2>merged</td></tr></table>')")),
+            Action::Keys("grid", "\u{e03a}hvp"),
+            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+            Action::Wait(Check::Text("[data-cell=B1]", "9")),
+            Action::Wait(Check::Text("[data-cell=C1]", "18")),
+            Action::Wait(Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1")),
+            Action::Keys("grid", "\u{e009}z\u{e000}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("[data-cell=C1]", ""),
+            Check::Text("[data-cell=A2]", ""),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 513;
+const DIALOG_CASES: usize = 515;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23322,4 +23395,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-clipboard-html", 510),
     dialog_single_case("classic-clipboard-merged", 511),
     dialog_single_case("classic-special-objects", 512),
+    dialog_single_case("classic-copy-table", 513),
+    dialog_single_case("classic-menu-paste-table", 514),
 ];

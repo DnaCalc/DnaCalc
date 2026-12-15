@@ -1,10 +1,6 @@
-//! Classic's cells on the system clipboard (dc-drsgm): Copy and Cut also put the cells' shown text
-//! there, tab-separated as Excel writes it, and Ctrl+V pastes text copied in another program.
-//!
-//! The shell attaches a [`Bridge`] to the browser or WebView2 clipboard. Ctrl+V hands the
-//! worksheet either an external HTML table through [`paste_table_event`] or plain text through
-//! [`paste_event`]. Text from the workbook's own copy preserves formulas and formats. External
-//! fields are entered as typed, one field per cell, in one edit that Undo takes back.
+//! Classic's cells on the system clipboard (dc-drsgm). Copy and Cut publish both
+//! tab-separated text and a table. Ctrl+V and the Paste command share one input
+//! path. An external table is entered as typed, in one edit that Undo takes back.
 
 use crate::dialog::Target;
 use crate::paste_special;
@@ -17,13 +13,34 @@ use leptos::prelude::*;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
-/// Puts text on the system clipboard and says whether the clipboard took it.
-pub type Write = Rc<dyn Fn(String, Box<dyn FnOnce(bool)>)>;
-/// Reads the system clipboard's text: `None` when the browser or the user refused.
-pub type Read = Rc<dyn Fn(Box<dyn FnOnce(Option<String>)>)>;
+/// Shown cells and the identity of their workbook copy or cut.
+pub struct Output {
+    pub id: u64,
+    pub text: String,
+    pub rows: Vec<Vec<String>>,
+}
 
-/// The browser table decoder. Only the absence of a table permits a plain text fallback.
-pub type ReadTable = fn(&str) -> Result<Option<Vec<Vec<String>>>, String>;
+/// A browser read or paste event. Only the originating page can supply a local
+/// copy identity. A rejected table cannot fall through to its plain text.
+pub enum Input {
+    Text(String),
+    Table { rows: Vec<Vec<String>>, local_copy: Option<u64> },
+    Rejected(String),
+}
+
+impl Input {
+    fn args(self) -> serde_json::Value {
+        match self {
+            Self::Text(text) => serde_json::json!({ TEXT_ARG: text }),
+            Self::Table { rows, local_copy } => serde_json::json!({ TABLE_ARG: rows, COPY_ARG: local_copy }),
+            Self::Rejected(reason) => serde_json::json!({ ERROR_ARG: reason }),
+        }
+    }
+}
+
+pub type Write = Rc<dyn Fn(Output, Box<dyn FnOnce(bool)>)>;
+/// A refused browser read yields None, leaving only the workbook's own copy.
+pub type Read = Rc<dyn Fn(Box<dyn FnOnce(Option<Input>)>)>;
 
 /// The page's way to the system clipboard.
 #[derive(Clone)]
@@ -57,7 +74,7 @@ fn bridge(session: Session) -> Option<Bridge> {
 }
 
 /// Whether a Ctrl+V that would run Paste is left to the browser: the session then does not take
-/// the key, and the browser's paste event brings the clipboard's text to [`paste_event`].
+/// the key, and the browser's paste event brings the clipboard contents to [`paste_event`].
 pub(crate) fn defer_paste(session: Session, command: &CommandId) -> bool {
     if command.as_str() != paste_special::PASTE || bridge(session).is_none() || crate::dialog::open(session).is_some() {
         return false;
@@ -80,31 +97,15 @@ fn take_deferred(session: Session) -> bool {
 
 /// The browser's paste event with the clipboard's text. False when no Ctrl+V of the worksheet is
 /// waiting for it: the paste belongs to a text field, which keeps it.
-pub fn paste_event(session: Session, text: String) -> bool {
+pub fn paste_event(session: Session, input: Input) -> bool {
     if !take_deferred(session) {
         return false;
     }
-    let _ = session.run(&Invocation {
-        command: CommandId::new(paste_special::PASTE),
-        args: serde_json::json!({ TEXT_ARG: text }),
-    });
+    let _ = session.run(&Invocation { command: CommandId::new(paste_special::PASTE), args: input.args() });
     true
 }
 
-/// Capture HTML on the browser event, before a pending entry can delay the
-/// command. A rejected table follows the same queue and never pastes its TSV.
-pub fn paste_table_event(session: Session, table: Result<Vec<Vec<String>>, String>) -> bool {
-    if !take_deferred(session) {
-        return false;
-    }
-    let args = match table {
-        Ok(rows) => serde_json::json!({ TABLE_ARG: rows }),
-        Err(reason) => serde_json::json!({ ERROR_ARG: reason }),
-    };
-    let _ = session.run(&Invocation { command: CommandId::new(paste_special::PASTE), args });
-    true
-}
-
+pub(crate) const COPY_ARG: &str = "system_copy";
 pub(crate) const TABLE_ARG: &str = "system_table";
 pub(crate) const ERROR_ARG: &str = "system_table_error";
 
@@ -126,23 +127,13 @@ pub(crate) const TEXT_ARG: &str = "system_text";
 pub(crate) fn read_then_paste(session: Session) -> bool {
     let Some(read) = bridge(session).and_then(|bridge| bridge.read) else { return false };
     let target = Target::selection(session);
-    read(Box::new(session.before_next_input(move |text| {
+    read(Box::new(session.before_next_input(move |input: Option<Input>| {
         if target != Target::selection(session) || crate::dialog::open(session).is_some() {
             session.refuse(Refusal::StaleSelection);
             return;
         }
-        let invocation = match text {
-            Some(text) => Invocation {
-                command: CommandId::new(paste_special::PASTE),
-                args: serde_json::json!({ TEXT_ARG: text }),
-            },
-            // Refused: the workbook's own copy is all Paste can reach.
-            None => Invocation {
-                command: CommandId::new(paste_special::PASTE),
-                args: serde_json::json!({ UNREAD_ARG: true }),
-            },
-        };
-        let _ = session.run(&invocation);
+        let args = input.map_or_else(|| serde_json::json!({ UNREAD_ARG: true }), Input::args);
+        let _ = session.run(&Invocation { command: CommandId::new(paste_special::PASTE), args });
     })));
     true
 }
@@ -305,14 +296,17 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>]) -> Result<(), S
 
 /// Copied cells' text reaches the system clipboard: `written` gets the text once the clipboard took
 /// it. Nothing happens on a page without a [`Bridge`].
-pub(crate) fn publish(session: Session, areas: Vec<Area>, written: impl FnOnce(String) + 'static) {
+pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, written: impl FnOnce(String) + 'static) {
     let Some(bridge) = bridge(session) else { return };
-    gather(session, areas, move |text| match text {
-        Ok(text) => (bridge.write)(text.clone(), Box::new(move |taken| {
-            if taken {
-                written(text);
-            }
-        })),
+    gather(session, areas, move |result| match result {
+        Ok(rows) => {
+            let text = copy_text(&rows);
+            (bridge.write)(Output { id, text: text.clone(), rows }, Box::new(move |taken| {
+                if taken {
+                    written(text);
+                }
+            }));
+        }
         Err(reason) => session.refuse(Refusal::Invalid {
             reason: format!("The cells are copied inside the workbook only: {reason}"),
         }),
@@ -351,9 +345,10 @@ fn bounds(area: &Area, last: Option<Key>) -> Option<(u32, u32, u32, u32)> {
     (bottom >= top && right >= left).then_some((top, left, bottom, right))
 }
 
-/// The copied areas' shown text. Several areas copy as one grid when they share their rows (side
-/// by side, left to right) or their columns (one under another, top to bottom), as Excel allows.
-fn gather(session: Session, areas: Vec<Area>, done: impl FnOnce(Result<String, String>) + 'static) {
+type Gathered = Result<Vec<Vec<String>>, String>;
+
+/// Gather the displayed cells of a single area or an accepted multi-area copy.
+fn gather(session: Session, areas: Vec<Area>, done: impl FnOnce(Gathered) + 'static) {
     let Some(first) = areas.first().copied() else {
         return done(Err("Select worksheet cells first.".into()));
     };
@@ -373,64 +368,59 @@ struct Job {
     bands: VecDeque<(Area, u32, u32)>,
     columns: usize,
     cells: Vec<String>,
-    done: Box<dyn FnOnce(Result<String, String>)>,
+    done: Box<dyn FnOnce(Gathered)>,
 }
 
 fn read_cells(
     session: Session,
     areas: &[Area],
     last: Option<Option<Key>>,
-    done: impl FnOnce(Result<String, String>) + 'static,
+    done: impl FnOnce(Gathered) + 'static,
 ) {
     let Key(slot, generation, ..) = areas[0].0;
-    let mut placed: Vec<(u32, u32, u32, u32)> =
-        areas.iter().filter_map(|area| bounds(area, last.flatten())).collect();
+    // CopyAreas has already checked that every selected row intersects
+    // every selected column. Project the same axes as the sizing dialogs.
+    let key = |row, column| Key(slot, generation, row, column);
+    let placed: Vec<_> = areas.iter()
+        .filter_map(|area| bounds(area, last.flatten()))
+        .map(|(top, left, bottom, right)| Area(key(top, left), key(bottom, right)))
+        .collect();
     if placed.is_empty() {
-        return done(Ok(String::new()));
+        return done(Ok(Vec::new()));
     }
-    let side_by_side = placed.iter().all(|b| (b.0, b.2) == (placed[0].0, placed[0].2));
-    let stacked = placed.iter().all(|b| (b.1, b.3) == (placed[0].1, placed[0].3));
-    if side_by_side {
-        placed.sort_by_key(|b| b.1);
-    } else if stacked {
-        placed.sort_by_key(|b| b.0);
-    } else {
-        return done(Err("the selected areas do not share their rows or their columns.".into()));
-    }
-    let height = |b: &(u32, u32, u32, u32)| (b.2 - b.0 + 1) as usize;
-    let width = |b: &(u32, u32, u32, u32)| (b.3 - b.1 + 1) as usize;
-    let (rows, columns) = if side_by_side {
-        (height(&placed[0]), placed.iter().map(width).sum::<usize>())
-    } else {
-        (placed.iter().map(height).sum::<usize>(), width(&placed[0]))
-    };
+    let row_bands = crate::dialogs::axis_size::area_bands(&placed, true);
+    let column_bands = crate::dialogs::axis_size::area_bands(&placed, false);
+    let count = |bands: &[(u32, u32)]| bands.iter().map(|(a, b)| (b - a + 1) as usize).sum::<usize>();
+    let (rows, columns) = (count(&row_bands), count(&column_bands));
     if rows.saturating_mul(columns) > COPY_CELL_LIMIT {
         return done(Err(format!("more than {} cells.", grouped(COPY_CELL_LIMIT))));
     }
     let mut bands = VecDeque::new();
-    let (mut row_at, mut column_at) = (0u32, 0u32);
-    for b in &placed {
-        let band_rows = (BAND_CELLS / width(b) as u64).max(1) as u32;
-        let mut top = b.0;
-        while top <= b.2 {
-            let bottom = (top + band_rows - 1).min(b.2);
-            let band = Area(Key(slot, generation, top, b.1), Key(slot, generation, bottom, b.3));
-            bands.push_back((band, row_at + top - b.0, column_at));
-            top = bottom + 1;
+    let mut row_at = 0;
+    for (first, last) in row_bands {
+        let mut column_at = 0;
+        for &(left, right) in &column_bands {
+            let width = right - left + 1;
+            let band_rows = (BAND_CELLS / u64::from(width)).max(1) as u32;
+            let mut top = first;
+            while top <= last {
+                let bottom = (top + band_rows - 1).min(last);
+                let band = Area(key(top, left), key(bottom, right));
+                bands.push_back((band, row_at + top - first, column_at));
+                top = bottom + 1;
+            }
+            column_at += width;
         }
-        if side_by_side {
-            column_at += width(b) as u32;
-        } else {
-            row_at += height(b) as u32;
-        }
+        row_at += last - first + 1;
     }
     step(session, Job { bands, columns, cells: vec![String::new(); rows * columns], done: Box::new(done) });
 }
 
 fn step(session: Session, mut job: Job) {
     let Some((band, row_at, column_at)) = job.bands.pop_front() else {
-        let rows: Vec<Vec<String>> = job.cells.chunks(job.columns).map(<[String]>::to_vec).collect();
-        return (job.done)(Ok(copy_text(&rows)));
+        let mut cells = job.cells.into_iter();
+        let rows = (0..cells.len() / job.columns).map(|_| cells.by_ref().take(job.columns).collect()).collect();
+        return (job.done)(Ok(rows));
     };
     session.ask_once_with_budget(query::Cells { interest: Interest::Area(band) }, BAND_BUDGET, move |answer| {
         match answer {

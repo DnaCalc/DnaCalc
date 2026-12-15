@@ -1,21 +1,6 @@
 //! Shared clipboard output encoding.
 /// The grid's tab-separated Copy text: the one encoder the Formula Explorer's Copy shares.
-pub use calc_skin::clipboard::{encode_tsv, escape};
-
-pub fn encode_html(rows: &[Vec<String>], token: u64, session: &str) -> String {
-    format!(
-        "<table data-dnacalc-clipboard=\"{token}\" data-dnacalc-session=\"{}\">{}</table>",
-        escape(session),
-        rows.iter()
-            .map(|row| format!(
-                "<tr>{}</tr>",
-                row.iter()
-                    .map(|cell| format!("<td>{}</td>", escape(cell).replace('\n', "<br>")))
-                    .collect::<String>()
-            ))
-            .collect::<String>()
-    )
-}
+pub use calc_skin::clipboard::{encode_html, encode_tsv, escape};
 
 /// A selected rectangle follows the cell where the pointer first gripped it. An off-grid
 /// footprint has no destination; the adapter leaves the workbook unchanged on release.

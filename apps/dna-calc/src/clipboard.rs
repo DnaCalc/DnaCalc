@@ -112,53 +112,10 @@ pub fn decode_tsv(text: &str) -> Result<Vec<Vec<String>>, String> {
     Ok(rows)
 }
 
-pub async fn write_system(payload: &wire::Clipboard) -> Result<(), wasm_bindgen::JsValue> {
-    let items = js_sys::Object::new();
-    for (kind, text) in [("text/plain", &payload.text), ("text/html", &payload.html)] {
-        let parts = js_sys::Array::new();
-        parts.push(&text.into());
-        let options = web_sys::BlobPropertyBag::new();
-        options.set_type(kind);
-        let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)?;
-        js_sys::Reflect::set(&items, &kind.into(), &blob)?;
-    }
-    let item = web_sys::ClipboardItem::new_with_record_from_str_to_blob_promise(&items)?;
-    let list = js_sys::Array::new();
-    list.push(&item);
-    wasm_bindgen_futures::JsFuture::from(window().navigator().clipboard().write(&list)).await?;
-    Ok(())
-}
+pub use dna_formula_ui::clipboard::read_system;
 
-pub async fn read_system() -> Result<(String, String), wasm_bindgen::JsValue> {
-    let result =
-        wasm_bindgen_futures::JsFuture::from(window().navigator().clipboard().read()).await?;
-    let items = js_sys::Array::from(&result);
-    let mut text = String::new();
-    let mut html = String::new();
-    for value in items.iter() {
-        let item = value.dyn_into::<web_sys::ClipboardItem>()?;
-        for kind in ["text/html", "text/plain"] {
-            if !item.types().includes(&kind.into(), 0) {
-                continue;
-            }
-            let blob = wasm_bindgen_futures::JsFuture::from(item.get_type(kind))
-                .await?
-                .dyn_into::<web_sys::Blob>()?;
-            let value = wasm_bindgen_futures::JsFuture::from(blob.text())
-                .await?
-                .as_string()
-                .unwrap_or_default();
-            if kind == "text/html" {
-                html = value;
-            } else {
-                text = value;
-            }
-        }
-        if !text.is_empty() || !html.is_empty() {
-            break;
-        }
-    }
-    Ok((text, html))
+pub async fn write_system(payload: &wire::Clipboard) -> Result<(), wasm_bindgen::JsValue> {
+    dna_formula_ui::clipboard::write_system(&payload.text, &payload.html).await
 }
 
 pub fn native_copy(controller: Controller, event: web_sys::ClipboardEvent, cut: bool) {

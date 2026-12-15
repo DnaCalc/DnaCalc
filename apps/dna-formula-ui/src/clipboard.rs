@@ -1,9 +1,96 @@
 //! Read a clipboard table without inserting pasted content into the page.
 use calc_skin::clipboard::{escape, matrix_shape};
-use leptos::prelude::document;
+use leptos::prelude::{document, window};
 use wasm_bindgen::JsCast;
 
 pub const TEXT_LIMIT: usize = 8_000_000;
+
+/// Per-page or worker identity prevents another tab's clipboard token from selecting a local snapshot.
+pub fn session_nonce() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut bytes = [0u8; 16];
+        let crypto = js_sys::Reflect::get(&js_sys::global(), &"crypto".into())
+            .ok()
+            .and_then(|v| v.dyn_into::<web_sys::Crypto>().ok());
+        if crypto.is_some_and(|crypto| crypto.get_random_values_with_u8_array(&mut bytes).is_ok()) {
+            return bytes.iter().map(|b| format!("{b:02x}")).collect();
+        }
+        String::new() // Missing crypto disables implicit internal matching; explicit snapshot paste still works.
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        format!(
+            "native-{}",
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    }
+}
+
+fn has_method(clipboard: &web_sys::Clipboard, method: &str) -> bool {
+    js_sys::Reflect::get(clipboard, &method.into()).is_ok_and(|value| value.is_function())
+}
+
+pub async fn write_system(text: &str, html: &str) -> Result<(), wasm_bindgen::JsValue> {
+    let clipboard = window().navigator().clipboard();
+    if !has_method(&clipboard, "write") {
+        return Err("Clipboard tables are unavailable".into());
+    }
+    let items = js_sys::Object::new();
+    for (kind, text) in [("text/plain", text), ("text/html", html)] {
+        let parts = js_sys::Array::new();
+        parts.push(&text.into());
+        let options = web_sys::BlobPropertyBag::new();
+        options.set_type(kind);
+        let blob = web_sys::Blob::new_with_str_sequence_and_options(&parts, &options)?;
+        js_sys::Reflect::set(&items, &kind.into(), &blob)?;
+    }
+    let item = web_sys::ClipboardItem::new_with_record_from_str_to_blob_promise(&items)?;
+    let list = js_sys::Array::new();
+    list.push(&item);
+    wasm_bindgen_futures::JsFuture::from(clipboard.write(&list)).await?;
+    Ok(())
+}
+
+pub async fn read_system() -> Result<(String, String), wasm_bindgen::JsValue> {
+    let clipboard = window().navigator().clipboard();
+    if !has_method(&clipboard, "read") {
+        if !has_method(&clipboard, "readText") {
+            return Err("The system clipboard is unavailable".into());
+        }
+        let text = wasm_bindgen_futures::JsFuture::from(clipboard.read_text()).await?;
+        return Ok((text.as_string().unwrap_or_default(), String::new()));
+    }
+    let result = wasm_bindgen_futures::JsFuture::from(clipboard.read()).await?;
+    let items = js_sys::Array::from(&result);
+    let mut text = String::new();
+    let mut html = String::new();
+    for value in items.iter() {
+        let item = value.dyn_into::<web_sys::ClipboardItem>()?;
+        for kind in ["text/html", "text/plain"] {
+            if !item.types().includes(&kind.into(), 0) {
+                continue;
+            }
+            let blob = wasm_bindgen_futures::JsFuture::from(item.get_type(kind))
+                .await?
+                .dyn_into::<web_sys::Blob>()?;
+            let value = wasm_bindgen_futures::JsFuture::from(blob.text())
+                .await?
+                .as_string()
+                .unwrap_or_default();
+            if kind == "text/html" {
+                html = value;
+            } else {
+                text = value;
+            }
+        }
+        if !text.is_empty() || !html.is_empty() {
+            break;
+        }
+    }
+    Ok((text, html))
+}
 
 /// Reconstruct only table structure before asking the browser to parse it. Inert templates still
 /// report CSP violations for style attributes in some browsers, so those never reach the parser.

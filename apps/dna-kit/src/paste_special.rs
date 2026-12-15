@@ -150,33 +150,46 @@ impl Clipboard {
             state.outline = Some(copy.clone());
             state.cut = None;
             state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
-            if paint.is_none() {
+            if paint.is_none() && copy.areas.len() == 1 {
                 state.system = Some(SystemText { id, text: None });
             }
         });
-        if paint.is_none() {
+        if paint.is_none() && copy.areas.len() == 1 {
             self.publish(session, id, copy.areas.to_vec());
         }
         session.operate_then(
             operation,
             paint.is_none().then(|| "Copied worksheet cells.".into()),
-            move |result| self.0.update(|state| {
+            move |result| {
                 let accepted = result.is_ok_and(|stamp| stamp.workbook == workbook);
-                if accepted && id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < id) {
-                    state.copied = Some(copy.clone());
-                }
-                if state.pending.as_ref() == Some(&copy) {
-                    state.pending = None;
-                }
-                if !accepted {
-                    if state.outline.as_ref() == Some(&copy) {
-                        state.outline = None;
+                // Only the host knows whether closing the gaps between
+                // selected rows and columns gives a complete rectangle.
+                // Keep the last published copy when it refuses a diagonal.
+                let publish = accepted && paint.is_none() && copy.areas.len() > 1
+                    && self.0.with_untracked(|state| state.sequence == id);
+                self.0.update(|state| {
+                    if publish {
+                        state.system = Some(SystemText { id, text: None });
                     }
-                    if state.painter.is_some_and(|painter| painter.copy == id) {
-                        state.painter = None;
+                    if accepted && id > state.last_cut && state.copied.as_ref().is_none_or(|older| older.id < id) {
+                        state.copied = Some(copy.clone());
                     }
+                    if state.pending.as_ref() == Some(&copy) {
+                        state.pending = None;
+                    }
+                    if !accepted {
+                        if state.outline.as_ref() == Some(&copy) {
+                            state.outline = None;
+                        }
+                        if state.painter.is_some_and(|painter| painter.copy == id) {
+                            state.painter = None;
+                        }
+                    }
+                });
+                if publish {
+                    self.publish(session, id, copy.areas.to_vec());
                 }
-            }),
+            },
         );
         Ok(())
     }
@@ -238,7 +251,7 @@ impl Clipboard {
 
     /// Copy and Cut also put the cells' shown text on the system clipboard, for other programs.
     fn publish(self, session: Session, id: u64, areas: Vec<Area>) {
-        crate::system_clipboard::publish(session, areas, move |text| {
+        crate::system_clipboard::publish(session, id, areas, move |text| {
             self.0.update(|state| {
                 if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
                     system.text = Some(text);
@@ -259,11 +272,31 @@ impl Clipboard {
         if let Some(reason) = args.get(ERROR_ARG).and_then(|v| v.as_str()) {
             return Err(reason.to_owned());
         }
-        // Classic writes plain text. A table from a different application is
-        // external even when its visible text equals that of our last copy.
         if let Some(table) = args.get(TABLE_ARG) {
+            use crate::system_clipboard::{COPY_ARG, copy_text};
             let rows: Vec<Vec<String>> = serde_json::from_value(table.clone()).map_err(|_| "Invalid clipboard table.")?;
             calc_skin::clipboard::matrix_shape(&rows)?;
+            // A different program can copy the same visible numbers. Use the
+            // workbook snapshot only for our own unaltered table. A consumed
+            // cut still goes through paste_all so it cannot be entered twice.
+            if let Some(id) = args.get(COPY_ARG).and_then(|v| v.as_u64()) {
+                let active = self.cut_for(workbook).map(|cut| cut.id).or_else(|| self.copy_for(workbook).ok());
+                let ours = self.0.with_untracked(|state| {
+                    let Some(system) = &state.system else { return false };
+                    // A fast paste can still see this page's previous table
+                    // while the browser is accepting the next Copy or Cut.
+                    if active == Some(system.id) && system.text.is_none() && id < system.id {
+                        return true;
+                    }
+                    system.id == id && (active == Some(id) || state.last_cut == id)
+                        // Both sides use our encoder. A trailing empty row
+                        // here is a cell, unlike the platform's TSV terminator.
+                        && system.text.as_ref().is_none_or(|written| *written == copy_text(&rows))
+                });
+                if ours {
+                    return self.paste_all(session);
+                }
+            }
             return self.paste_external(session, &rows);
         }
         let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;

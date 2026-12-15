@@ -3,6 +3,10 @@
 mod recovery_store;
 
 #[cfg(target_arch = "wasm32")]
+#[path = "../system_clipboard.rs"]
+mod system_clipboard;
+
+#[cfg(target_arch = "wasm32")]
 mod browser {
     use calc_skin::{Packet, Refusal, ViewId, decode};
     use dna_kit::{InputMode, Seam, Session, ViewCommand};
@@ -206,9 +210,8 @@ mod browser {
                 </button>
             }.into_any() };
             let chrome = dna_shell::workbook::install(&registry, state);
-            workbook(&registry, state, chrome, open, |html| {
-                dna_formula_ui::clipboard::decode_html(html).map(|table| table.map(|table| table.rows))
-            })
+            crate::system_clipboard::install(state);
+            workbook(&registry, state, chrome, open)
         }).forget();
         Ok(())
     }

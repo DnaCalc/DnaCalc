@@ -6,7 +6,7 @@
 use calc_skin::SourceRef;
 use calc_skin::grid::Area;
 use dna_kit::Focus;
-use dna_kit::system_clipboard::{self, Bridge};
+use dna_kit::system_clipboard::{self, Bridge, Input};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -18,8 +18,8 @@ fn clipboard(page: &Page) -> Rc<RefCell<Option<String>>> {
     let held = Rc::new(RefCell::new(None));
     let write = held.clone();
     system_clipboard::attach(page.session, Bridge {
-        write: Rc::new(move |text, done| {
-            *write.borrow_mut() = Some(text);
+        write: Rc::new(move |output, done| {
+            *write.borrow_mut() = Some(output.text);
             done(true);
         }),
         read: None,
@@ -49,7 +49,7 @@ fn select(page: &Page, first: (u32, u32), last: (u32, u32)) {
 fn paste(page: &Page, text: &str) {
     assert!(!page.press("Ctrl+V", Focus::Stage), "Ctrl+V is left to the browser's paste event");
     assert!(system_clipboard::paste_deferred(page.session));
-    assert!(system_clipboard::paste_event(page.session, text.into()), "the worksheet takes the paste");
+    assert!(system_clipboard::paste_event(page.session, Input::Text(text.into())), "the worksheet takes the paste");
     page.settle();
 }
 
@@ -154,7 +154,7 @@ fn without_a_bridge_or_a_waiting_ctrl_v_paste_stays_inside_the_workbook() {
     assert_eq!(page.shown(page.at(2, 1)), "5");
     // A paste event no Ctrl+V of the worksheet waits for belongs to a text field.
     let _held = clipboard(&page);
-    assert!(!system_clipboard::paste_event(page.session, "x".into()));
+    assert!(!system_clipboard::paste_event(page.session, Input::Text("x".into())));
     // A Ctrl+V whose paste event never came still pastes the workbook's copy.
     select(&page, (3, 1), (3, 1));
     assert!(!page.press("Ctrl+V", Focus::Stage));
@@ -179,7 +179,7 @@ fn paste_after_enter_and_up_keeps_the_event_text_and_the_reselected_cell() {
     assert!(press("Enter", false));
     assert!(press("ArrowUp", false));
     assert!(!press("v", true));
-    assert!(system_clipboard::paste_event(session, "22".into()));
+    assert!(system_clipboard::paste_event(session, Input::Text("22".into())));
     page.settle();
     assert_eq!(page.shown(at), "22");
     assert_eq!(page.shown(page.at(3, 1)), "");
@@ -194,7 +194,7 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     clipboard(&page);
     let session = page.session;
     let at = page.at(2, 1);
-    assert!(!system_clipboard::paste_table_event(session, Ok(vec![vec!["unclaimed".into()]])));
+    assert!(!system_clipboard::paste_event(session, table(vec![vec!["unclaimed".into()]])));
     session.select_cell(at);
     page.settle();
     session.begin_edit(at, Some("11".into()));
@@ -205,7 +205,7 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     assert!(press("ArrowUp", false));
     assert!(!press("v", true));
     let rows = vec![vec!["7".into(), "=A2*2".into()], vec!["x\ny".into(), "next".into()]];
-    assert!(system_clipboard::paste_table_event(session, Ok(rows)));
+    assert!(system_clipboard::paste_event(session, table(rows)));
     assert!(!system_clipboard::paste_event_missed(session));
     page.settle();
     assert_eq!(page.shown(at), "7");
@@ -214,9 +214,9 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     assert_eq!(page.shown(page.at(3, 2)), "next");
     assert_eq!(selected(&page), vec![Area(at, page.at(3, 2))]);
 
-    for malformed in [Ok(vec![vec!["1".into(), "2".into()], vec!["3".into()]]), Err("Merged cells".into())] {
+    for malformed in [table(vec![vec!["1".into(), "2".into()], vec!["3".into()]]), Input::Rejected("Merged cells".into())] {
         assert!(!page.press("Ctrl+V", Focus::Stage));
-        assert!(system_clipboard::paste_table_event(session, malformed));
+        assert!(system_clipboard::paste_event(session, malformed));
         assert!(!system_clipboard::paste_event_missed(session));
         page.settle();
         assert_eq!(page.shown(at), "7");
@@ -227,7 +227,11 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     assert_eq!(page.shown(page.at(3, 1)), "");
 }
 
-fn hold_menu_paste(page: &Page) -> Box<dyn FnOnce(Option<String>)> {
+fn table(rows: Vec<Vec<String>>) -> Input {
+    Input::Table { rows, local_copy: None }
+}
+
+fn hold_menu_paste(page: &Page) -> Box<dyn FnOnce(Option<Input>)> {
     let session = page.session;
     let pending = Rc::new(RefCell::new(None));
     let reply = pending.clone();
@@ -248,7 +252,7 @@ fn navigation_after_menu_paste_cannot_redirect_the_clipboard_to_another_cell() {
     select(&page, (1, 1), (1, 1));
     let reply = hold_menu_paste(&page);
     assert!(page.press("ArrowDown", Focus::Stage));
-    reply(Some("42".into()));
+    reply(Some(Input::Text("42".into())));
     page.settle();
     assert_eq!(page.shown(page.at(2, 1)), "keep");
     assert_eq!(page.shown(page.at(1, 1)), "42");
@@ -282,7 +286,7 @@ fn leaving_the_grid_cancels_the_clipboard_read_and_waiting_keys() {
         let next = session.active().unwrap();
         assert_eq!((next.2, next.3), (2, 1));
         let before = session.stamp().unwrap().model;
-        reply(Some("42".into()));
+        reply(Some(Input::Text("42".into())));
         page.settle();
         assert_eq!(session.stamp().unwrap().model, before);
         assert_eq!(session.active(), Some(next));
@@ -297,9 +301,155 @@ fn a_replaced_paste_target_refuses_the_delayed_read() {
     let page = Page::open();
     let reply = hold_menu_paste(&page);
     select(&page, (2, 1), (2, 1));
-    reply(Some("42".into()));
+    reply(Some(Input::Text("42".into())));
     page.settle();
     assert_eq!(page.session.last_refusal(), Some(calc_skin::Refusal::StaleSelection));
     assert_eq!(page.shown(page.at(1, 1)), "");
     assert_eq!(page.shown(page.at(2, 1)), "");
+}
+
+/// Native-only: exercise real snapshot and move operations through the worksheet service.
+#[test]
+fn the_current_table_reuses_its_formula_and_a_cut_can_only_move_once() {
+    let page = Page::open();
+    let session = page.session;
+    let held = Rc::new(RefCell::new(None));
+    let writer = held.clone();
+    system_clipboard::attach(session, Bridge {
+        write: Rc::new(move |output, done| {
+            *writer.borrow_mut() = Some(output);
+            done(true);
+        }),
+        read: None,
+    });
+    let send = |rows, local_copy| {
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_event(session, Input::Table { rows, local_copy }));
+        page.settle();
+    };
+    enter(&page, 1, 1, "7");
+    enter(&page, 1, 2, "=A1*2");
+    select(&page, (1, 2), (1, 2));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    let copy = held.take().unwrap();
+    assert_eq!(copy.text, "14\r\n");
+    assert_eq!(copy.rows, vec![vec!["14"]]);
+    enter(&page, 2, 1, "11");
+    select(&page, (2, 2), (2, 2));
+    send(copy.rows.clone(), Some(copy.id));
+    assert_eq!(page.shown(page.at(2, 2)), "22", "the formula rebased");
+
+    select(&page, (3, 2), (3, 2));
+    send(copy.rows, None);
+    assert_eq!(page.shown(page.at(3, 2)), "14", "identical text from a different page is a value");
+    assert_eq!(dna_kit::paste_special::clipboard_outline(session), None);
+
+    select(&page, (1, 2), (1, 2));
+    assert!(page.press("Ctrl+X", Focus::Stage));
+    let cut = held.take().unwrap();
+    assert_ne!(cut.id, copy.id);
+    select(&page, (4, 2), (4, 2));
+    send(cut.rows.clone(), Some(cut.id));
+    assert_eq!(page.shown(page.at(1, 2)), "");
+    assert_eq!(page.shown(page.at(4, 2)), "14");
+    select(&page, (5, 2), (5, 2));
+    send(cut.rows, Some(cut.id));
+    assert_eq!(page.shown(page.at(5, 2)), "");
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid {
+        reason: "Copy worksheet cells before pasting.".into(),
+    }));
+    enter(&page, 6, 2, "clear this");
+    select(&page, (5, 2), (5, 2));
+    send(vec![vec!["14".into()], vec![String::new()]], Some(cut.id));
+    assert_eq!(page.shown(page.at(5, 2)), "14", "a changed shape is a new table");
+    assert_eq!(page.shown(page.at(6, 2)), "");
+}
+
+/// Native-only: a menu read answers through the session's asynchronous clipboard bridge.
+#[test]
+fn menu_paste_uses_table_boundaries_and_never_retries_a_refusal_as_text() {
+    let page = Page::open();
+    enter(&page, 1, 2, "keep");
+    select(&page, (1, 1), (1, 1));
+    let reply = hold_menu_paste(&page);
+    reply(Some(table(vec![vec!["top\nbottom".into(), "7".into(), "=B1*2".into()]])));
+    page.settle();
+    assert_eq!(page.shown(page.at(1, 1)), "top\nbottom");
+    assert_eq!(page.shown(page.at(1, 2)), "7");
+    assert_eq!(page.shown(page.at(1, 3)), "14");
+    let before = page.session.stamp().unwrap().model;
+    hold_menu_paste(&page)(Some(Input::Rejected("Merged table".into())));
+    page.settle();
+    assert_eq!(page.session.stamp().unwrap().model, before);
+    assert_eq!(page.session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "Merged table".into() }));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(1, 1)), "");
+    assert_eq!(page.shown(page.at(1, 2)), "keep");
+    assert_eq!(page.shown(page.at(1, 3)), "");
+}
+
+/// Native-only: hold the clipboard acknowledgement through a second Copy, then paste the older browser table.
+#[test]
+fn rapid_paste_uses_the_latest_copy_while_the_browser_still_reports_the_previous_one() {
+    let page = Page::open();
+    let session = page.session;
+    let pending = Rc::new(RefCell::new(None));
+    let writer = pending.clone();
+    system_clipboard::attach(session, Bridge {
+        write: Rc::new(move |output, done| *writer.borrow_mut() = Some((output, done))),
+        read: None,
+    });
+    enter(&page, 1, 1, "old");
+    enter(&page, 2, 1, "new");
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    let (old, written) = pending.take().unwrap();
+    written(true);
+    select(&page, (2, 1), (2, 1));
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    let (new, written) = pending.take().unwrap();
+    assert_ne!(old.id, new.id);
+    select(&page, (3, 1), (3, 1));
+    assert!(!page.press("Ctrl+V", Focus::Stage));
+    assert!(system_clipboard::paste_event(session, Input::Table { rows: old.rows, local_copy: Some(old.id) }));
+    page.settle();
+    written(true);
+    assert_eq!(page.shown(page.at(3, 1)), "new");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(3, 1)), "");
+}
+
+/// Native-only: compare the system output with the workbook's own packed CopyAreas snapshot.
+#[test]
+fn aligned_areas_publish_one_rectangle_and_a_diagonal_refusal_retains_it() {
+    let page = Page::open();
+    let session = page.session;
+    let held = clipboard(&page);
+    enter(&page, 2, 2, "11");
+    enter(&page, 2, 4, "12");
+    enter(&page, 4, 2, "21");
+    enter(&page, 4, 4, "=D$1+22");
+    let copy = |addresses: &[(u32, u32)]| {
+        let mut selection = session.selection().unwrap();
+        let areas = addresses.iter().map(|&(row, column)| {
+            let at = page.at(row, column);
+            Area(at, at)
+        }).collect();
+        selection.target = SourceRef::Cells { sheet: page.sheet, areas };
+        selection.active = Some(page.at(4, 4));
+        session.select(selection);
+        page.settle();
+        assert!(page.press("Ctrl+C", Focus::Stage));
+    };
+    copy(&[(4, 4), (2, 2), (2, 4), (4, 2)]);
+    let expected = "11\t12\r\n21\t22\r\n";
+    assert_eq!(held.borrow().as_deref(), Some(expected));
+    copy(&[(4, 4), (2, 2)]);
+    assert!(session.last_refusal().is_some());
+    assert_eq!(held.borrow().as_deref(), Some(expected));
+    select(&page, (2, 6), (2, 6));
+    paste(&page, expected);
+    assert_eq!(page.shown(page.at(3, 7)), "22");
+    enter(&page, 1, 7, "8");
+    assert_eq!(page.shown(page.at(3, 7)), "30");
 }

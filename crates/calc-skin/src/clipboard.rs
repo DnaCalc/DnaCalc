@@ -19,6 +19,23 @@ pub fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// The table a browser Copy publishes alongside the tab-separated text.
+/// A receiver can use the copy token only in the originating session.
+pub fn encode_html(rows: &[Vec<String>], token: u64, session: &str) -> String {
+    format!(
+        "<table data-dnacalc-clipboard=\"{token}\" data-dnacalc-session=\"{}\">{}</table>",
+        escape(session),
+        rows.iter()
+            .map(|row| format!(
+                "<tr>{}</tr>",
+                row.iter()
+                    .map(|cell| format!("<td>{}</td>", escape(cell).replace('\n', "<br>")))
+                    .collect::<String>()
+            ))
+            .collect::<String>()
+    )
+}
+
 /// The most cells Copy and Download take from one result. Above it the Explorer says so rather
 /// than copying part of the array.
 pub const COPY_CELL_LIMIT: usize = 250_000;
