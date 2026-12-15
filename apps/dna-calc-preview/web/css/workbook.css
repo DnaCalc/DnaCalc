@@ -624,6 +624,8 @@
     color: var(--dna-ink-1);
 }
 .dna-worksheet-menu button { text-align: start; padding: 0.3rem 0.55rem; }
+.dna-worksheet-menu button[aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
+.dna-worksheet-menu button[aria-expanded="true"] { background: var(--dna-ink-3); }
 .dna-column-entry-list {
     grid-auto-rows: min-content;
     max-block-size: min(16rem, 100vh);

@@ -4606,6 +4606,119 @@ fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
     assert_eq!(text(at(3, 1)), words("b"));
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_cell_filter_uses_one_revision_and_keeps_other_columns() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, col| Key(sheet.0, sheet.1, row, col);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let hidden = || geometry().rows.iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let chosen = |row, col| ModelChange::FilterByCell { at: at(row, col), by: CellFilter::Value };
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Label"), enter(at(1, 2), "Amount"),
+        enter(at(2, 1), "a*"), enter(at(2, 2), "1"),
+        enter(at(3, 1), "a*"), enter(at(3, 2), "2"),
+        enter(at(4, 1), "abc"), enter(at(4, 2), "1"),
+        enter(at(5, 2), "2"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let before = stamp();
+    assert!(matches!(operator.commit(revised(2, before, chosen(1, 1))), Err(Refusal::Excel { .. })));
+    assert_eq!(stamp().model, before.model);
+    assert!(geometry().auto_filter_areas.is_empty());
+    operator.commit(revised(3, before, chosen(2, 1))).unwrap();
+    assert_eq!(stamp().model, Revision(before.model.0 + 1));
+    assert_eq!(geometry().auto_filter_areas, vec![Area(at(1, 1), at(5, 2))]);
+    assert_eq!(hidden(), vec![4, 5]);
+    assert!(operator.commit(revised(4, before, chosen(2, 2))).is_err());
+    assert!(matches!(operator.commit(revised(5, stamp(), chosen(9, 2))), Err(Refusal::Excel { .. })));
+    assert_eq!(hidden(), vec![4, 5]);
+    operator.commit(revised(6, stamp(), chosen(2, 2))).unwrap();
+    assert_eq!(hidden(), vec![3, 4, 5]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(hidden(), vec![4, 5]);
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!(hidden(), vec![3, 4, 5]);
+    let mut bytes = Vec::new();
+    host.save_as("Filter.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| {
+        bytes = saved.to_vec();
+        Ok(())
+    }).unwrap();
+    let (book, id) = object_fixture(&bytes);
+    let restored = port(&book);
+    let rows = ask(&restored, query::Geometry { sheet: id }).rows;
+    assert_eq!(rows.iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>(), vec![3, 4, 5]);
+    // Both header lists must recover their own choices, independently of rows hidden by the other field.
+    let choices = |column| ask(&restored, query::ColumnEntries {
+        at: Key(id.0, id.1, 1, column), use_validation: true,
+    }).filter.unwrap();
+    assert_eq!(choices(1).values, vec![("a*".into(), true), ("abc".into(), false)]);
+    assert_eq!(choices(1).blank, Some(false));
+    assert_eq!(choices(2).values, vec![("1".into(), true), ("2".into(), false)]);
+    assert_eq!(choices(2).blank, None);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(hidden(), vec![4, 5]);
+    operator.run(Operation::Undo).unwrap();
+    assert!(geometry().auto_filter_areas.is_empty());
+    assert!(hidden().is_empty());
+    operator.commit(revised(7, stamp(), chosen(5, 1))).unwrap();
+    assert_eq!(hidden(), vec![2, 3, 4]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.iter()
+        .filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>();
+    let at = |row| Key(sheet.0, sheet.1, row, 2);
+    let mut data = batch(1, vec![
+        enter(at(1), "Label"), enter(at(2), "a"), enter(at(3), "b"), enter(at(4), "c"), enter(at(5), "d"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(4)), headers: true })).unwrap();
+    let red = Some(FormatColor::Rgb([255, 0, 0]));
+    operator.commit(format_cells(3, stamp(), vec![Area(at(2), at(3))], CellFormatting {
+        fill_color: red, ..Default::default()
+    })).unwrap();
+    operator.commit(format_cells(4, stamp(), vec![Area(at(3), at(4))], CellFormatting {
+        font_color: red, ..Default::default()
+    })).unwrap();
+    // A named table style contributes colours the host cannot yet resolve. Keep
+    // both refusals atomic, then test direct colours on the same unstyled table.
+    let before = stamp();
+    for (id, by) in [(5, CellFilter::Fill), (6, CellFilter::Font)] {
+        let reply = operator.commit(revised(id, before, ModelChange::FilterByCell { at: at(3), by }));
+        assert!(matches!(reply, Err(Refusal::Excel { ref reason }) if reason.contains("effective colours")), "{reply:?}");
+        assert_eq!(stamp().model, before.model);
+        assert!(hidden().is_empty());
+    }
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let change = calc_host::TableChange::Options {
+            part: session.host().model().definitions().tables()[0].part.clone(),
+            headers: true, totals: false, style: String::new(),
+            row_stripes: false, column_stripes: false, first_column: false, last_column: false,
+        };
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Fill })).unwrap();
+    assert_eq!(hidden(), vec![4]);
+    operator.commit(revised(8, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Font })).unwrap();
+    assert_eq!(hidden(), vec![2]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(hidden(), vec![4]);
+}
+
 /// A-081: Ctrl+Alt+L reapplies the sheet's filter to the current values, as one edit; a sheet with no filter refuses.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

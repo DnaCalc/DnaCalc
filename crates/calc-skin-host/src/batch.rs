@@ -1276,6 +1276,18 @@ pub(crate) fn prepare(
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
                 }
+                ModelChange::FilterByCell { at, by } => {
+                    require_current_model(request, base.model)?;
+                    let at = cell(*at)?;
+                    let by = match by {
+                        CellFilter::Value => calc_host::SelectedCellFilter::Value,
+                        CellFilter::Fill => calc_host::SelectedCellFilter::Fill,
+                        CellFilter::Font => calc_host::SelectedCellFilter::Font,
+                    };
+                    edits.extend(calc_host::prepare_filter_by_cell(state.session().host(), at, by)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                    filter_sheets.insert(at.sheet());
+                }
                 ModelChange::SetColumnFilter { at, values, blank, clear } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;

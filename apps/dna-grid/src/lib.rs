@@ -1809,7 +1809,7 @@ pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
         || range_drop::cancel(session) || range_drag::cancel_active(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
-        || cell_menu::cancel(session)
+        || cell_menu::escape(session)
     {
         return true;
     }

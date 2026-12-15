@@ -1,8 +1,8 @@
 //! Context commands for the current worksheet selection.
 
 use super::worksheet_menu::{self, focus_grid, focus_item_in};
-use calc_skin::{Refusal, SourceRef, ViewId, WorkbookId, address, grid::Key};
-use dna_kit::{InputMode, Seam, Session, ViewCommand, dialogs::review};
+use calc_skin::{CellFilter, ModelChange, Refusal, ViewId, address, grid::Key};
+use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::review};
 use leptos::{
     ev::{MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -13,8 +13,34 @@ use leptos::{
 
 const COMPONENT: &str = "worksheet-cell-menu";
 const COPY: &str = "classic.copy-cells";
+type Item = (&'static str, &'static str);
+const FILTER: &str = "grid.cell-menu-filter";
+const SORT: &str = "grid.cell-menu-sort";
+const FILTER_ITEMS: [(Item, CellFilter); 3] = [
+    (
+        ("grid.filter-cell-value", "Filter by Selected Cell's Value"),
+        CellFilter::Value,
+    ),
+    (
+        ("grid.filter-cell-color", "Filter by Selected Cell's Color"),
+        CellFilter::Fill,
+    ),
+    (
+        (
+            "grid.filter-font-color",
+            "Filter by Selected Cell's Font Color",
+        ),
+        CellFilter::Font,
+    ),
+];
+const SORT_ITEMS: [Item; 3] = [
+    (dna_kit::sort_dialog::ASCENDING, "Sort Ascending"),
+    (dna_kit::sort_dialog::DESCENDING, "Sort Descending"),
+    (dna_kit::sort_dialog::OPEN, "Custom Sort…"),
+];
+
 /// The actions of Excel's cell menu that the Classic skin has, in Excel's order (dc-971p.74).
-const ITEMS: [(&str, &str); 16] = [
+const ITEMS: [Item; 15] = [
     ("classic.cut-cells", "Cut"),
     (COPY, "Copy"),
     ("classic.paste-all", "Paste"),
@@ -22,9 +48,8 @@ const ITEMS: [(&str, &str); 16] = [
     (dna_kit::dialogs::insert_delete::INSERT, "Insert…"),
     (dna_kit::dialogs::insert_delete::DELETE, "Delete…"),
     ("grid.clear-contents", "Clear Contents"),
-    (dna_kit::sort_dialog::ASCENDING, "Sort Ascending"),
-    (dna_kit::sort_dialog::DESCENDING, "Sort Descending"),
-    (dna_kit::sort_dialog::OPEN, "Custom Sort…"),
+    (FILTER, "Filter"),
+    (SORT, "Sort"),
     (review::COMMENT.command, "New Comment"),
     (review::NOTE.command, "New Note"),
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
@@ -35,21 +60,128 @@ const ITEMS: [(&str, &str); 16] = [
 
 #[derive(Clone)]
 struct Menu {
-    workbook: WorkbookId,
-    target: SourceRef,
+    target: Target,
     threaded: Option<bool>,
     x: i32,
     y: i32,
 }
 
 #[derive(Clone, Copy, Default)]
-struct CellMenu(RwSignal<Option<Menu>>);
+struct CellMenu(RwSignal<Option<Menu>>, RwSignal<Option<Submenu>>);
+
+#[derive(Clone, Copy)]
+struct Submenu {
+    parent: &'static str,
+    x: i32,
+    y: i32,
+}
+
+impl Submenu {
+    fn items(self) -> [Item; 3] {
+        match self.parent {
+            FILTER => FILTER_ITEMS.map(|(item, _)| item),
+            _ => SORT_ITEMS,
+        }
+    }
+}
+
+fn focused() -> Option<String> {
+    document().active_element()?.get_attribute("data-command")
+}
+
+fn expand(session: Session, parent: &'static str, keyboard: bool) {
+    let branch = session.local::<CellMenu>().1;
+    if branch
+        .get_untracked()
+        .is_some_and(|open| open.parent == parent)
+        && !keyboard
+    {
+        return;
+    }
+    if !matches!(parent, FILTER | SORT) {
+        if !keyboard && branch.get_untracked().is_some() {
+            branch.set(None);
+            focus_item_in(COMPONENT, parent);
+        }
+        return;
+    }
+    let selector = format!("[data-dnacalc={COMPONENT}] [data-command='{parent}']");
+    let Some(button) = document().query_selector(&selector).ok().flatten() else {
+        return;
+    };
+    let Some(panel) = button.parent_element() else {
+        return;
+    };
+    let bounds = panel.get_bounding_client_rect();
+    let submenu = Submenu {
+        parent,
+        x: bounds.right().floor() as i32,
+        y: button.get_bounding_client_rect().top().floor() as i32,
+    };
+    branch.set(Some(submenu));
+    request_animation_frame(move || {
+        if branch
+            .try_get_untracked()
+            .flatten()
+            .is_none_or(|open| open.parent != parent)
+        {
+            return;
+        }
+        let first = submenu.items()[0].0;
+        // The shared panel shifts into the viewport. Prefer the other side of the
+        // parent if that shift would cover its commands.
+        let selector = format!("[data-dnacalc={COMPONENT}] [data-command='{first}']");
+        if let Some(child) = document()
+            .query_selector(&selector)
+            .ok()
+            .flatten()
+            .and_then(|item| item.parent_element())
+            .and_then(|panel| panel.dyn_into::<leptos::web_sys::HtmlElement>().ok())
+        {
+            let rect = child.get_bounding_client_rect();
+            if rect.left() < bounds.right() - 1.0 && rect.width() <= bounds.left() {
+                let left = (bounds.left() - rect.width()).floor();
+                let _ = child.style().set_property("left", &format!("{left}px"));
+                let _ = child.style().set_property(
+                    "translate",
+                    &format!("0 min(0px, 100vh - 1px - {}px - 100%)", submenu.y),
+                );
+            }
+        }
+        focus_item_in(COMPONENT, if keyboard { first } else { parent });
+    });
+}
+
+fn collapse(session: Session) -> bool {
+    let Some(open) = session
+        .local::<CellMenu>()
+        .1
+        .try_update(Option::take)
+        .flatten()
+    else {
+        return false;
+    };
+    focus_item_in(COMPONENT, open.parent);
+    true
+}
+
+fn current_items(session: Session) -> Vec<Item> {
+    if let Some(open) = session.local::<CellMenu>().1.get_untracked()
+        && focused().is_some_and(|id| open.items().iter().any(|&(command, _)| command == id))
+    {
+        return open.items().to_vec();
+    }
+    items(session).collect()
+}
 
 fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)> {
     let read_only = session
         .summary()
         .is_some_and(|book| book.capabilities.read_only);
-    let threaded = session.local::<CellMenu>().0.with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
+    let threaded = session
+        .local::<CellMenu>()
+        .0
+        .with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
     ITEMS
         .into_iter()
         .filter_map(move |(command, label)| {
@@ -76,23 +208,24 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     if session.mode() != InputMode::Ready || !matches!(session.seam(), Seam::Idle) {
         return Err("Finish the current worksheet action first.".into());
     }
-    let workbook = session.stamp().ok_or("Open a workbook first.")?.workbook;
-    let target = session
-        .selection()
-        .map(|selection| selection.target)
-        .filter(|target| matches!(target, SourceRef::Cells { .. }))
-        .ok_or("Select worksheet cells first.")?;
+    let target = Target::selection(session)?;
+    session.local::<CellMenu>().1.set(None);
     // A right click inside the selection keeps its active cell. Use that marker for the
     // menu caption. The dialog reads the cell again at its opening revision before editing.
     let threaded = session.active().and_then(|Key(_, _, row, column)| {
-        let grid = session.local::<super::autofit::GridElement>().0.get_untracked()?;
+        let grid = session
+            .local::<super::autofit::GridElement>()
+            .0
+            .get_untracked()?;
         let selector = format!("[data-cell='{}']", address::address(row, column));
-        let kind = grid.query_selector(&selector).ok()??.get_attribute("data-review")?;
+        let kind = grid
+            .query_selector(&selector)
+            .ok()??
+            .get_attribute("data-review")?;
         Some(kind == "comment")
     });
     session.local::<CellMenu>().0.set(Some(Menu {
         threaded,
-        workbook,
         target,
         x,
         y,
@@ -156,10 +289,16 @@ fn take_menu(session: Session) -> Option<Menu> {
         .0
         .try_update(Option::take)
         .flatten()?;
+    session.local::<CellMenu>().1.set(None);
     focus_grid(session);
     Some(menu)
 }
 
+pub(super) fn escape(session: Session) -> bool {
+    collapse(session) || cancel(session)
+}
+
+// Session locals survive a view switch. Dismiss both levels when the grid unmounts.
 pub(super) fn cancel(session: Session) -> bool {
     take_menu(session).is_some()
 }
@@ -184,15 +323,15 @@ pub(super) fn outside(session: Session, event: &PointerEvent) {
 }
 
 fn choose(session: Session, action: &'static str) -> Result<(), String> {
+    if matches!(action, FILTER | SORT) {
+        expand(session, action, true);
+        return Ok(());
+    }
     let menu = take_menu(session).ok_or("Open the worksheet cell menu first.")?;
-    if session
-        .stamp()
-        .is_none_or(|stamp| stamp.workbook != menu.workbook)
-        || session
-            .selection()
-            .is_none_or(|selection| selection.target != menu.target)
-    {
-        return Err("The selection changed. Open the worksheet cell menu again.".into());
+    if Target::selection(session).as_ref() != Ok(&menu.target) {
+        return Err(
+            "The worksheet or selection changed. Open the worksheet cell menu again.".into(),
+        );
     }
     // The target command publishes its own refusal, including its user-facing label.
     let _ = session.command(action);
@@ -200,10 +339,11 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
 }
 
 fn move_focus(session: Session, next: bool) {
-    let current = document()
-        .active_element()
-        .and_then(|element| element.get_attribute("data-command"));
-    let visible: Vec<_> = items(session).collect();
+    let current = focused();
+    let visible = current_items(session);
+    if visible.iter().any(|item| item.0 == SORT) {
+        collapse(session);
+    }
     let step = if next { 1 } else { visible.len() - 1 };
     let index = visible
         .iter()
@@ -213,7 +353,7 @@ fn move_focus(session: Session, next: bool) {
 }
 
 pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
-    vec![
+    let mut commands = vec![
         ViewCommand::new(
             view,
             "grid.open-cell-menu",
@@ -228,11 +368,10 @@ pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
             "Apply Cell Menu Choice",
             &["Enter", "Space"],
             move |_| {
-                let current = document()
-                    .active_element()
-                    .and_then(|element| element.get_attribute("data-command"));
-                if let Some((command, _)) =
-                    items(session).find(|&(command, _)| current.as_deref() == Some(command))
+                let current = focused();
+                if let Some((command, _)) = current_items(session)
+                    .into_iter()
+                    .find(|&(command, _)| current.as_deref() == Some(command))
                 {
                     choose(session, command)?;
                 }
@@ -265,7 +404,51 @@ pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
         )
         .when("mode:ready")
         .in_component(COMPONENT),
-    ]
+        ViewCommand::new(
+            view,
+            "grid.expand-cell-menu",
+            "Open Submenu",
+            &["ArrowRight"],
+            move |_| {
+                let current = focused();
+                if let Some((parent, _)) =
+                    items(session).find(|&(id, _)| current.as_deref() == Some(id))
+                {
+                    expand(session, parent, true);
+                }
+                Ok(())
+            },
+        )
+        .when("mode:ready")
+        .in_component(COMPONENT),
+        ViewCommand::new(
+            view,
+            "grid.collapse-cell-menu",
+            "Close Submenu",
+            &["ArrowLeft"],
+            move |_| {
+                collapse(session);
+                Ok(())
+            },
+        )
+        .when("mode:ready")
+        .in_component(COMPONENT),
+    ];
+    commands.extend(FILTER_ITEMS.map(|((id, label), by)| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let target = Target::selection(session)?;
+            session.submit(target.batch(
+                label,
+                ModelChange::FilterByCell {
+                    at: target.active,
+                    by,
+                },
+            ));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+    }));
+    commands
 }
 
 pub(super) fn view(session: Session) -> impl IntoView {
@@ -281,20 +464,44 @@ pub(super) fn view(session: Session) -> impl IntoView {
             });
         }
     });
+    let branch = session.local::<CellMenu>().1;
+    let run = move |command| {
+        if let Err(reason) = choose(session, command) {
+            session.refuse(Refusal::Invalid { reason });
+        }
+    };
     move || {
         menu.get().map(|menu| {
-            worksheet_menu::panel_with_handler(
+            let panel = dna_kit::worksheet_menu::panel_with_submenus(
                 COMPONENT,
                 "Worksheet cell commands",
-                menu.x,
-                menu.y,
+                (menu.x, menu.y),
                 items(session),
-                move |command| {
-                    if let Err(reason) = choose(session, command) {
-                        session.refuse(Refusal::Invalid { reason });
-                    }
+                run,
+                move |id| {
+                    matches!(id, FILTER | SORT)
+                        .then(|| branch.get().is_some_and(|open| open.parent == id))
                 },
-            )
+                move |id| expand(session, id, false),
+            );
+            let child = move || {
+                branch.get().map(|open| {
+                    let title = if open.parent == FILTER {
+                        "Filter"
+                    } else {
+                        "Sort"
+                    };
+                    worksheet_menu::panel_with_handler(
+                        COMPONENT,
+                        title,
+                        open.x,
+                        open.y,
+                        open.items(),
+                        run,
+                    )
+                })
+            };
+            (panel, child)
         })
     }
 }

@@ -2,6 +2,7 @@
 use crate::value::{CellKey, CoreRef, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
 use crate::{CellEdit, HostState, ProjectedValue, ProjectionRequest};
 pub use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
+pub use calc_object_model::command_bars::SelectedCellFilter;
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -87,6 +88,64 @@ pub(crate) fn table_filter_area(table: &calc_doc_model::Table) -> Option<GridAre
         .filter(|&row| row > table.area.first().row() && table.header_rows > 0)?;
     let last = CellKey::new(table.sheet, last_data_row, end.column()).ok()?;
     GridArea::new(table.area.first(), last).ok()
+}
+
+/// Prepare one Cell > Filter command. Resolve the criterion and the range from the
+/// same workbook revision. Never replace a different list on the worksheet.
+pub fn prepare_filter_by_cell(
+    host: &HostState,
+    at: CellKey,
+    by: SelectedCellFilter,
+) -> Result<Vec<CellEdit>, String> {
+    let sheet = at.sheet();
+    let definitions = host.model().definitions();
+    let table = definitions.tables().iter().find(|table| table.area.contains(at));
+    let area = match table {
+        Some(table) => table.filter.as_ref().map(|filter| filter.area)
+            .or_else(|| table_filter_area(table))
+            .ok_or("The table must have a header and data rows")?,
+        None => definitions.auto_filter(sheet).map(|filter| filter.area)
+            .unwrap_or_else(|| current_region(host.model(), at)),
+    };
+    if !area.contains(at) || at.row() == area.first().row() {
+        return Err(refusal("needs a selected cell inside the filter's data rows"));
+    }
+    let change = match by {
+        SelectedCellFilter::Value => {
+            let page = crate::project(host, &ProjectionRequest { cells: vec![at] }).map_err(|e| e.to_string())?;
+            let text = filter_value_text(page.cells()[0].value())?;
+            let blank = text.is_empty();
+            let values = if blank { Vec::new() } else { vec![text] };
+            FilterChange::EnableColumn {
+                area,
+                column: at.column(),
+                criteria: Some(FilterCriteria::Values { values, blank }),
+            }
+        }
+        SelectedCellFilter::Fill | SelectedCellFilter::Font => FilterChange::SelectedColor {
+            area,
+            at,
+            cell_color: by == SelectedCellFilter::Fill,
+        },
+    };
+    prepare_for(host, sheet, host.revision().get(), table.map(|t| t.part.as_str()), change)
+}
+
+/// Cell > Filter and the header drop-down use the same raw scalar choices.
+fn filter_value_text(value: &ProjectedValue) -> Result<String, String> {
+    let value = match value {
+        ProjectedValue::Empty => return Ok(String::new()),
+        ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v,
+        _ => return Err(refusal("needs calculated values; calculate the range before opening its list")),
+    };
+    Ok(match value.core_ref() {
+        CoreRef::Text(t) => t.to_string_lossy(),
+        CoreRef::Number(n) => n.to_string(),
+        CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.into(),
+        CoreRef::Error(e) => e.excel_spelling().into(),
+        CoreRef::Empty => String::new(),
+        _ => return Err(refusal("cannot list a non-scalar value")),
+    })
 }
 
 /// Prepares Reapply for the table that holds `at`, or else for the worksheet's AutoFilter.
@@ -958,31 +1017,7 @@ fn collect_filter_values(
     let mut values = BTreeMap::new();
     let mut has_blank = false;
     for cell in page.cells() {
-        let value = match cell.value() {
-            ProjectedValue::Empty => {
-                has_blank = true;
-                blank |= !excluded.contains(&cell.at().row());
-                continue;
-            }
-            ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v,
-            _ => {
-                return Err(refusal(
-                    "needs calculated values; calculate the range before opening its list",
-                ));
-            }
-        };
-        let text = match value.core_ref() {
-            CoreRef::Text(t) => t.to_string_lossy(),
-            CoreRef::Number(n) => n.to_string(),
-            CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.into(),
-            CoreRef::Error(e) => e.excel_spelling().into(),
-            CoreRef::Empty => {
-                has_blank = true;
-                blank |= !excluded.contains(&cell.at().row());
-                continue;
-            }
-            _ => return Err(refusal("cannot list a non-scalar value")),
-        };
+        let text = filter_value_text(cell.value())?;
         if !text.is_empty() {
             values.insert(text, !excluded.contains(&cell.at().row()));
         } else {

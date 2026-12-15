@@ -32,11 +32,27 @@ pub fn panel_with_handler(
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
     run: impl Fn(&'static str) + Copy + 'static,
 ) -> impl IntoView {
+    panel_with_submenus(component, title, (x, y), choices, run, |_| None, |_| {})
+}
+
+/// A submenu trigger reports its expanded state. Ordinary commands return None.
+pub fn panel_with_submenus(
+    component: &'static str,
+    title: &'static str,
+    (x, y): (i32, i32),
+    choices: impl IntoIterator<Item = (&'static str, &'static str)>,
+    run: impl Fn(&'static str) + Copy + 'static,
+    expanded: impl Fn(&'static str) -> Option<bool> + Copy + Send + Sync + 'static,
+    hover: impl Fn(&'static str) + Copy + 'static,
+) -> impl IntoView {
     let buttons = choices
         .into_iter()
         .map(|(command, label)| {
             view! {
                 <button type="button" role="menuitem" data-command=command
+                    aria-haspopup=move || expanded(command).map(|_| "menu")
+                    aria-expanded=move || expanded(command).map(|open| open.to_string())
+                    on:pointermove=move |_| hover(command)
                     on:click=move |_| run(command)>{label}</button>
             }
         })
