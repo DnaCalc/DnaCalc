@@ -2995,6 +2995,29 @@ fn complex_coefficients_scale_by_x87_reciprocal_powers_of_ten() {
     );
 }
 
+/// Excel 16.0.20625.20206 (dc-3uocj): scaling the kept digits by 10^-17, 10^23 and
+/// 10^-322 distinguishes VALUE's ordered products from a single rounded factor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_coefficients_scale_as_value_across_multiple_powers_of_ten() {
+    use f1_support::{call, exact, t, text};
+    for (input, bits) in [
+        ("448983834987841e-17", 0x3f72_63ef_ce08_6a2c),
+        ("348594661646351e23", 0x47ba_39b0_608b_e668),
+        ("353265641501941e-322", 0x0019_670c_1f9f_d9c0),
+    ] {
+        exact(call("IMREAL", vec![t(input)]), f64::from_bits(bits));
+    }
+    // The imaginary coefficient discards digits after the fifteenth before scaling.
+    exact(
+        call("IMAGINARY", vec![t("7-0044.8983834987841997E-4i")]),
+        f64::from_bits(0xbf72_63ef_ce08_6a2c),
+    );
+    let input = "127827573577252e-17+2i";
+    text(call("IMCOS", vec![t(input)]), "3.76219261739113-0.00463612639382148i");
+    text(call("IMTAN", vec![t(input)]), "0.0000903111471695319+0.964027691365678i");
+}
+
 /// Excel 16.0.20625.20108 (dc-j9k.604): off the real axis IMCSC forms 1/sin(x+iy) from the doubled-argument
 /// denominator `(cosh(2y) - 1) + 2 sin(x)^2`, not from IMSIN's parts. Live answers where 1/IMSIN differed.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

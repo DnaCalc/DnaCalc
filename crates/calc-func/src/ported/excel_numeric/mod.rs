@@ -464,19 +464,6 @@ fn binary_with<F: Fpu>(op: fn(&Ext80, &Ext80, u16) -> Ext80, a: f64, b: f64) -> 
     F::store(&op(&load(a), &load(b), CW), CW)
 }
 
-/// A decimal coefficient scaled by the x87 reciprocal of 10^k (k <= 22, 10^k exact in binary64),
-/// the reciprocal kept in extended precision through the multiplication.
-pub(crate) fn decimal_scale_down(coefficient: f64, k: u32) -> f64 {
-    let reciprocal = Native::div(&load(1.0), &load(10f64.powi(k as i32)), CW);
-    Native::store(&Native::mul(&load(coefficient), &reciprocal, CW), CW)
-}
-
-/// A decimal coefficient times 10^k (k <= 22, 10^k exact in binary64) in the x87 registers, one
-/// binary64 store.
-pub(crate) fn decimal_scale_up(coefficient: f64, k: u32) -> f64 {
-    Native::store(&Native::mul(&load(coefficient), &load(10f64.powi(k as i32)), CW), CW)
-}
-
 /// Shared 8087 `FPTAN` circular chain for [`excel_sin`] (`cos = false`) and [`excel_cos`] (`cos = true`):
 /// `FPREM1(|x|, FLDPI/2)` reduces into `|r| <= pi/4`; `t = FPTAN(r)`, `sq = t^2`, `den = 1 + sq`;
 /// sine leg takes `sign(t) * sqrt(sq / den)` and cosine leg takes `sqrt(1 / den)` at PC=64.

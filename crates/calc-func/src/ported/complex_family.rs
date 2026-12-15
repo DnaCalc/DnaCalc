@@ -14,81 +14,25 @@ fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() { 0.0 } else { value }
 }
 
-/// Decimal text of digits with at most one point and an optional exponent, read to its 15 leading
-/// significant digits and scaled to binary64 as Excel's x87 code does (below); `None` outside that form or with a
-/// scale outside -308..308 (OxFunc coercion.rs parse_ascii_decimal_15).
+/// The complex grammar supplies the sign and accepts only an ASCII point here.
+/// VALUE handles the 15-digit limit, decimal position and x87 scaling. A direct
+/// binary64 conversion can miss by a bit even at 10^-17 (Excel 20625, dc-3uocj).
 fn parse_ascii_decimal_15(text: &str) -> Option<f64> {
-    let (mantissa, exponent) = match text.find(['e', 'E']) {
-        Some(index) => {
-            let mut exponent = &text[index + 1..];
-            let negative = exponent.starts_with('-');
-            if exponent.starts_with(['+', '-']) {
-                exponent = &exponent[1..];
-            }
-            if exponent.is_empty() || !exponent.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            let magnitude = exponent.bytes().fold(0_i64, |n, b| {
-                n.saturating_mul(10).saturating_add((b - b'0') as i64)
-            });
-            (
-                &text[..index],
-                if negative { -magnitude } else { magnitude },
-            )
-        }
+    let (mantissa, exponent) = match text.split_once(['e', 'E']) {
+        Some((mantissa, exponent)) => (mantissa, exponent.parse::<i64>().ok()?),
         None => (text, 0),
     };
-    let mut significand = 0_u64;
-    let mut significant_digits = 0_i64;
-    let mut fractional_digits = 0_i64;
-    let mut after_point = false;
-    let mut any_digit = false;
-    for byte in mantissa.bytes() {
-        if byte == b'.' && !after_point {
-            after_point = true;
-            continue;
-        }
-        if !byte.is_ascii_digit() {
-            return None;
-        }
-        any_digit = true;
-        if after_point {
-            fractional_digits += 1;
-        }
-        if byte != b'0' || significant_digits > 0 {
-            if significant_digits < 15 {
-                significand = significand * 10 + (byte - b'0') as u64;
-            }
-            significant_digits += 1;
-        }
-    }
-    if !any_digit {
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if (whole.is_empty() && fraction.is_empty())
+        || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit())
+    {
         return None;
     }
-    let position = exponent
-        .saturating_sub(fractional_digits)
-        .saturating_add(significant_digits);
-    if !(-308..=308).contains(&position) {
-        return None;
+    if fraction.is_empty() {
+        return crate::value_text::decimal(whole, exponent);
     }
-    if significand == 0 {
-        return Some(0.0);
-    }
-    let scale = exponent
-        .saturating_sub(fractional_digits)
-        .saturating_add((significant_digits - 15).max(0));
-    // Excel scales the 15 digits in the x87 registers: by the extended reciprocal of 10^k for up to
-    // 16 decimal places and by 10^k for up to 22 places the other way, one binary64 store (lane cbn1,
-    // run 7: IMREAL of 700 decimals where this and the correctly rounded reading differ, all as here
-    // for k <= 16 and for 10^7, 10^8; IMSEC("268.007823112154-8.31131869410899E-05i") is sec of the
-    // double above 268.007823112154 in Excel). From 17 places on neither reading fits every row.
-    if (-16..0).contains(&scale) {
-        return Some(crate::ported::excel_numeric::decimal_scale_down(significand as f64, (-scale) as u32));
-    }
-    if (1..=22).contains(&scale) {
-        return Some(crate::ported::excel_numeric::decimal_scale_up(significand as f64, scale as u32));
-    }
-    format!("{significand}e{scale}").parse().ok()
+    let scale = exponent.checked_sub(fraction.len() as i64)?;
+    crate::value_text::decimal(&[whole, fraction].concat(), scale)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -919,7 +863,7 @@ fn parse_real_number_with(text: &str, reader: CoefficientReader<'_>) -> Option<f
 fn decimal_coefficient(text: &str) -> Option<f64> {
     let trimmed = text.trim_matches(' ');
     let unsigned = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed).trim_start_matches(' ');
-    let value = flush_subnormal(parse_ascii_decimal_15(unsigned)?);
+    let value = parse_ascii_decimal_15(unsigned)?;
     Some(if trimmed.starts_with('-') { 0.0 - value } else { value })
 }
 
