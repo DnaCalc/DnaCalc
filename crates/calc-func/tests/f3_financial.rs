@@ -4251,6 +4251,33 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-ium9h. LN(q) times the
+/// stored seventh rounds to a midpoint in x87 precision and then down.
+/// Direct binary64 multiplication and dividing LN(q) by seven both
+/// give a root one ulp higher, which changes the RATE balance.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_rate_and_mirr_store_the_exponent_of_a_seventh_root() {
+    let q = f64::from_bits(0x4028_59b3_a8b8_2586);
+    let guess = q - 1.0;
+    let root = f64::from_bits(0x3ff6_ddaa_8ef0_b656);
+    let period = 1.0 / 7.0;
+    let rate = |target| {
+        call(
+            "RATE",
+            vec![n(period), n(0.0), n(1.0), n(target), n(0.0), n(guess)],
+        )
+    };
+    exact(
+        call("FV", vec![n(guess), n(period), n(0.0), n(1.0), n(0.0)]),
+        -root,
+    );
+    exact(rate(-root), guess);
+    exact(rate(-root.next_up()), f64::from_bits(0x4026_59b3_a8b8_258d));
+    let flows = arr(vec![vec![-1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, q]]);
+    exact(call("MIRR", vec![flows, n(0.0), n(0.0)]), root - 1.0);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-9et3a. Both square roots
 /// reach binary64 midpoints in x87 precision. FV and RATE take the
 /// reciprocal of the stored root of q. MIRR takes the root of the
@@ -6303,6 +6330,28 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-ium9h. At January 30,
+/// moving maturity from July 29 to 30 puts the quarterly walk on
+/// April 30 and moves the adjusted coupon to January 31. A half-year
+/// step only moves it to month end at July 31.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_january_settlement_across_july_maturities() {
+    let days = |s, m, f| dated("COUPDAYS", vec![n(s), n(m), n(f), n(1.0)]);
+    // The period ending January 31, 1900 starts at serial zero.
+    exact(days(30.0, 211.0, 4.0), 91.0);
+    exact(days(30.0, 212.0, 4.0), 31.0);
+    let january = 2_958_130.0;
+    for (july, quarterly, semiannual) in [
+        (2_958_310.0, 90.0, 181.0),
+        (2_958_311.0, 92.0, 181.0),
+        (2_958_312.0, 92.0, 184.0),
+    ] {
+        exact(days(january, july, 4.0), quarterly);
+        exact(days(january, july, 2.0), semiannual);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-9et3a. Walking back from

@@ -12376,6 +12376,50 @@ fn beta_fraction_stops_before_the_next_coefficient_overflows() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-ium9h. With x = 1 - 4 * 2^-53,
+/// the stored shape sum times (1 - x) exceeds beta. The fraction stays
+/// on this side, but the same sum times x exceeds alpha by 64 or 128.
+/// The initial denominators are -63 and -127. Excel publishes the
+/// resulting values even outside [0, 1].
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_fraction_keeps_a_negative_first_denominator() {
+    let x = f64::from_bits(0x3fef_ffff_ffff_fffc);
+    let a = f64::from_bits(0x439f_ffff_ffff_ffff);
+    for (z, scale, word) in [
+        (x.next_down(), 1.0, 0x3f40_a4da_23b3_0873),
+        (x, 1.0, 0x40cd_845e_ed8a_a694),
+        (x, 2.0, 0xbfb1_a84f_14c2_66ad),
+        (x.next_up(), 2.0, 0x3fef_ffff_ffd8_6296),
+    ] {
+        let mut args = vec![n(z), n(a * scale), n(256.0 * scale)];
+        exact(call("BETADIST", args.clone()), f64::from_bits(word));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f64::from_bits(word));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-ium9h. The Newton step at
+/// the next coordinate uses a CDF above one. Clipping it to one
+/// returns the starting estimate, two ulps above the observed root.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_inverse_uses_the_full_residual_above_one() {
+    let a = f64::from_bits(0x438f_ffff_ffff_ffea);
+    let root = f64::from_bits(0x3fef_ffff_ffff_ffe6);
+    let mut args = vec![n(root.next_up()), n(a), n(800.0)];
+    let cdf = f64::from_bits(0x3ffa_ec6d_f9d9_2439);
+    exact(call("BETADIST", args.clone()), cdf);
+    args.push(b(true));
+    exact(call("BETA.DIST", args), cdf);
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(127.0 / 256.0), n(a), n(800.0)];
+        exact(call(name, args.clone()), root);
+        args.extend([n(-root), n(1.0 - root)]);
+        exact(call(name, args), 0.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-6vaet. Even just below 119,
 /// a + b rounds through 2^53 + 3 to 2^53 + 4. Its product with 1 - x
 /// exceeds b, so the fraction stays on this side. Its product with x
