@@ -252,7 +252,8 @@ ported_shared_family! {
     5 rate_fn |s, a, sv| {
         let t = balance_timing(s, a)?;
         let g = if a.len() > 5 { Some(num(s, a, 5)?) } else { None };
-        tv_out(s, tv::rate(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t, g))
+        let value = tv::rate(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, opt(s, a, 3, 0.0)?, t, g);
+        out_with_subnormal(s, value.map_err(tv_error))
     }
     6 npv_fn |s, a, sv| {
         let rate = num(s, a, 0)?;
