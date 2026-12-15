@@ -101,10 +101,10 @@ fn days_in_month(year: i64, month: i64) -> i64 {
     }
 }
 
-/// The date `months` after `serial`: the last day of the target month when `month_end`, else the
-/// same day clamped to the target month's length. ODDLPRICE and ODDLYIELD need an in-calendar date
+/// Advance from the previous accrual date, clamping the day to the
+/// target month's length. ODDLPRICE and ODDLYIELD need an in-calendar date
 /// even when maturity falls before it (Excel 20625, dc-j9k.442): past year 9999 it is `None`.
-fn odd_last_coupon_date(serial: i64, months: i64, month_end: bool) -> Option<i64> {
+fn odd_last_coupon_date(serial: i64, months: i64) -> Option<i64> {
     let (year, month, day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)?;
     let month_index = year.checked_mul(12)?.checked_add(month - 1)?.checked_add(months)?;
     let target_year = month_index.div_euclid(12);
@@ -112,40 +112,9 @@ fn odd_last_coupon_date(serial: i64, months: i64, month_end: bool) -> Option<i64
         return None;
     }
     let target_month = month_index.rem_euclid(12) + 1;
-    let target_day = if month_end {
-        days_in_month(target_year, target_month)
-    } else {
-        day.min(days_in_month(target_year, target_month))
-    };
+    let target_day = day.min(days_in_month(target_year, target_month));
     excel_serial_from_ymd(WorkbookDateSystem::System1900, target_year, target_month, target_day)
         .map(|v| v as i64)
-}
-
-/// The number of quasi-coupon periods from `last_interest` to maturity. Excel steps from each date
-/// to the next, like the accrual walk, but every step lands on a month end when `last_interest` is
-/// one (the flag is read once, from `last_interest`): from 28 February it reaches a 29 February
-/// maturity (dc-j9k.831), while from 30 December 1985 a 30 June date does not move the next to the
-/// 31st, so a 31 December 9999 maturity needs a date in year 10000 and is #NUM!, and from 30 May
-/// the dates after February stay on the 28th. Excel 16.0.20625 through Touchstone, lane fxc1
-/// 2026-12-11: 17,782 of 17,782 random schedules over both functions (chained alignment of every
-/// month-end date, the old rule: 17,755).
-fn odd_last_coupon_count(
-    last_interest: i64,
-    maturity: i64,
-    months: i64,
-) -> Result<i64, OddBondEvalError> {
-    let (year, month, day) = ymd(last_interest)?;
-    // The test is "on or past the true month's last day": 28 February 1900 (serial 59) and the
-    // fictitious 29th (serial 60) are both month ends (144 of 144 schedules from either).
-    let month_end = day >= days_in_month(year, month);
-    let mut count = 0;
-    let mut coupon = last_interest;
-    while coupon < maturity {
-        count += 1;
-        coupon = odd_last_coupon_date(coupon, months, month_end)
-            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
-    }
-    Ok(count)
 }
 
 fn days360_us(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
@@ -621,6 +590,11 @@ fn st(value: f64) -> f64 {
 /// 30/360 moves to the 30th, to settlement on the fictitious 29th (serial 60) it is -1, and Excel
 /// prices and solves with it (Excel 16.0.20625, Touchstone, lane fxc1 2026-12-11: 54 fuzz rows of
 /// ODDLPRICE and 12 of ODDLYIELD, all at last_interest 59, settlement 60, basis 0).
+///
+/// Count periods back from maturity with COUPNUM, then accrue forward
+/// from last interest. A February can shorten subsequent accrual dates
+/// without adding a period. From 30 August to 29 May, for example,
+/// the last quarterly accrual date can be 28 May (fb1 last14b through d).
 fn odd_last_sums(
     settlement: i64,
     maturity: i64,
@@ -628,14 +602,22 @@ fn odd_last_sums(
     frequency: i64,
     basis: DayCountBasis,
 ) -> Result<(f64, f64, f64), OddBondEvalError> {
+    // Basis was validated by the caller and affects only the accruals.
+    // COUPNUM also rejects previous coupons before serial 1 (dc-j9k.551, .552).
+    let nc = crate::ported::coupon_family::coupnum_kernel(
+        last_interest as f64,
+        maturity as f64,
+        frequency as f64,
+        None,
+    )
+    .map_err(OddBondEvalError::Domain)? as i64;
     let months_per_coupon = 12 / frequency;
-    let nc = odd_last_coupon_count(last_interest, maturity, months_per_coupon)?;
     let mut early_coupon = last_interest;
     let mut dcnl = 0.0;
     let mut anl = 0.0;
     let mut dscnl = 0.0;
     for index in 1..=nc {
-        let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon, false)
+        let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon)
             .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
         let nl = day_count_non_negative_with_us_hack(early_coupon, late_coupon, basis)?;
         if nl <= 0.0 {
@@ -674,7 +656,6 @@ pub fn oddlprice_kernel(
     frequency: f64,
     basis: Option<f64>,
 ) -> Result<f64, OddBondEvalError> {
-    let (raw_frequency, basis_argument) = (frequency, basis);
     validate_positive_inputs(&[
         settlement,
         maturity,
@@ -696,15 +677,8 @@ pub fn oddlprice_kernel(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
 
-    // The coupon date on or before last_interest on maturity's schedule must exist (Excel 20625,
-    // dc-j9k.551, .552): COUPPCD(last_interest, maturity) is #NUM! when it falls before serial 1.
-    let before = crate::ported::coupon_family::couppcd_kernel(last_interest as f64, maturity as f64, raw_frequency, basis_argument)
-        .map_err(OddBondEvalError::Domain)?;
-    if before < 1.0 {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
     // A settlement zero 30/360 days before maturity (30 to 31 October) leaves DSCnl zero and
-    // the price at the redemption; Excel answers it (Touchstone, lane fxc1 2026-12-11).
+    // the price at the redemption (Touchstone, lane fxc1 2026-12-11).
     let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;
     let f = frequency as f64;
     let x = st(excel_x87_div(st(excel_x87_mul(100.0, rate)), f));
@@ -884,7 +858,6 @@ pub fn oddlyield_kernel(
     frequency: f64,
     basis: Option<f64>,
 ) -> Result<f64, OddBondEvalError> {
-    let (raw_frequency, basis_argument) = (frequency, basis);
     validate_positive_inputs(&[
         settlement,
         maturity,
@@ -903,13 +876,6 @@ pub fn oddlyield_kernel(
     let frequency = parse_frequency(frequency)?;
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     if !(last_interest < settlement && settlement < maturity) {
-        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    // The coupon date on or before last_interest on maturity's schedule must exist (Excel 20625,
-    // dc-j9k.551, .552): COUPPCD(last_interest, maturity) is #NUM! when it falls before serial 1.
-    let before = crate::ported::coupon_family::couppcd_kernel(last_interest as f64, maturity as f64, raw_frequency, basis_argument)
-        .map_err(OddBondEvalError::Domain)?;
-    if before < 1.0 {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     let (dcnl, anl, dscnl) = odd_last_sums(settlement, maturity, last_interest, frequency, basis)?;

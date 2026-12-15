@@ -309,10 +309,13 @@ pub fn amorlinc_kernel(
         return Ok(first_depreciation.min(depreciable_basis));
     }
 
-    // Excel distinguishes an exactly zero period from a positive fraction:
-    // any 0 < period < 1 returns the full annual charge, before exhaustion.
+    // A positive fractional period takes the annual charge before
+    // exhaustion, provided the reciprocal rate gives a nonzero life.
+    // Excel flushes a subnormal duration to zero. At rate 2^1022 the
+    // reciprocal is still normal. One rate ULP higher it is subnormal
+    // (Touchstone 16.0.20625, fb1 amor14b and amor14c).
     if period < 1.0 {
-        return Ok(annual_depreciation);
+        return Ok(if rate.recip().is_subnormal() { 0.0 } else { annual_depreciation });
     }
 
     let mut remaining = (depreciable_basis - first_depreciation).max(0.0);

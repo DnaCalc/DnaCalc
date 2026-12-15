@@ -2514,6 +2514,15 @@ fn odd_first_coupon_calendar_accrual_discount_and_slope() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn odd_last_coupon_count_and_accrual_dates() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-ODDLPRICE.json"),
+        include_bytes!("fixtures/fb1-ODDLYIELD.json"),
+    ]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn bond_half_periods_coupon_weights_and_overflow() {
     check_excel_differences(&[
         include_bytes!("fixtures/fb1-DURATION.json"),
