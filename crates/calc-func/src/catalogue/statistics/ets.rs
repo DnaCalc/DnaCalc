@@ -501,8 +501,8 @@ fn oversized_gap(steps: f64) -> bool {
     steps >= 2_147_483_648.0
 }
 
-/// With an oversized gap on each side of a regular run, the shorter
-/// gap must separate from the step in the first bin. Excel 16.0.20625,
+/// With a distant endpoint, a different gap at the other end must
+/// separate from the step in the first bin. Excel 16.0.20625,
 /// fb1 huge14l through r: one coarse histogram and nine refinements,
 /// each spanning two previous widths. With step 1 and a gap of 2^40,
 /// the first failing maximum is 2999 * 29 * 2^85. The first local
@@ -815,38 +815,42 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     fail(WorksheetErrorCode::Num)
 }
 
-fn place_distant_ends(times: &[f64], intervals: &[f64], step: f64, positions: &mut [usize]) -> Step<()> {
-    // With oversized gaps at both ends, walk the final gap forward and
-    // back in binary64. The penultimate mark may move even if the final
-    // timestamp is represented exactly. When the gap spans zero, even
-    // the forward sum can lose bits (dc-d53zp, fb1 neg15 and near15).
+/// Place the tail and return the time used to fill any gap before it.
+fn place_distant_ends(times: &[f64], step: f64, positions: &mut [usize], regular: bool) -> Step<Option<f64>> {
     let end = times.len() - 1;
-    let last = times[end];
     let previous = times[end - 1];
-    let final_gap = intervals[end - 1];
-    let forward = previous + final_gap;
-    let mark = forward - final_gap;
-    // For same-sign endpoints require the forward walk to reach the
-    // last reading. Keep irregular runs unless all of their interior
-    // times collapse into the slot at zero (fb1 huge14e and huge14g).
-    if !mark.is_finite() || (final_gap < last && forward != last) {
-        return Ok(());
+    // Walk the final gap in both directions. Each leg rounds its own
+    // step count. Adding 0.5 in binary64 matters even for whole counts
+    // above 2^52. From 5 to 2^53 + 2 at unit step the forward mark is
+    // 2^53 + 4 and the return mark is 4 (fb1 half16, Excel 16.0.20625).
+    let steps_to = |time: f64| (((time - previous) / step) + 0.5).floor();
+    let forward_steps = steps_to(times[end]);
+    if forward_steps.is_infinite() {
+        // Adjacent endpoint probes in inf16 and pulse16: when the
+        // quotient overflows, the last two readings share a slot.
+        positions[end] = positions[end - 1];
+        return Ok(None);
+    }
+    let forward = previous + forward_steps * step;
+    let mark = forward - steps_to(forward) * step;
+    if !mark.is_finite() {
+        return Ok(None);
     }
     let collapsed = times[1] >= 0.0 && mark == 0.0;
-    if !collapsed && (mark == previous || !intervals[1..end - 1].iter().all(|&d| close_intervals(d, step))) {
-        return Ok(());
+    if !collapsed && (mark == previous || !regular) {
+        return Ok(None);
     }
     // Count backwards to the first interior time. On a half step
     // the later slot wins, so -0.5 belongs to zero and -0.51 does not.
     let steps = ((mark - times[1]) / step - 0.5).ceil().max(0.0);
-    // The two ends and first interior observation take three slots.
-    // Even with no collisions, at least 70% of the grid must be occupied.
-    if (steps + 3.0) * 7.0 > times.len() as f64 * 10.0 {
+    // Include the leading gap and the final slot. Even with no
+    // collisions, at least 70% of the grid must be occupied.
+    if (steps + positions[1] as f64 + 2.0) * 7.0 > times.len() as f64 * 10.0 {
         return fail(WorksheetErrorCode::Num);
     }
     // STAT 7 pulse probes put missing slots before this mark.
     // If it moves earlier, the displaced tail shares its slot.
-    let penultimate = steps as usize + 1;
+    let penultimate = steps as usize + positions[1];
     for slot in &mut positions[1..end - 1] {
         *slot = (*slot).min(penultimate);
     }
@@ -854,12 +858,39 @@ fn place_distant_ends(times: &[f64], intervals: &[f64], step: f64, positions: &m
     // slots also puts the last two readings before the gap together.
     // STAT 7 with zero completion gives each half the response of the
     // earlier slot (fb1 tied15). Count this collision as missing below.
-    if end >= 4 && penultimate > end - 1 && ((mark - previous) / step).fract() == 0.5 {
+    if end >= 4 && penultimate > positions[end - 1] && ((mark - previous) / step).fract() == 0.5 {
         positions[end - 2] = positions[end - 3];
     }
     positions[end - 1] = penultimate;
     positions[end] = penultimate + 1;
-    Ok(())
+    Ok(Some(mark))
+}
+
+/// Keep the first reading in each occupied slot. As in anchored_positions,
+/// interpolate to the observed mark within a tenth of a step, otherwise
+/// use whole steps from the previous occupied time (fb1 grow16, neg15).
+fn distant_grid(times: &[f64], positions: &[usize], step: f64, mark: Option<f64>) -> GridTimes {
+    let mut occupied = vec![times[0]];
+    let mut last = 0;
+    for i in 1..times.len() {
+        let gap = positions[i] - positions[last];
+        if gap == 0 {
+            continue;
+        }
+        let mut next = times[i];
+        if gap > 1 {
+            if i + 2 == times.len() {
+                next = mark.unwrap_or(next);
+            }
+            let distance = gap as f64 * step;
+            if ((next - times[last]) - distance).abs() > 0.1 * step {
+                next = times[last] + distance;
+            }
+        }
+        occupied.push(next);
+        last = i;
+    }
+    GridTimes { times: occupied, last, aligned: last }
 }
 
 fn prepare(
@@ -917,6 +948,21 @@ fn prepare(
     // counts below and cannot be projected onto a finite grid.
     let huge_gaps = intervals.iter().filter(|&&d| oversized_gap((d / step).round())).count();
     let lone_huge_gap = huge_gaps == 1;
+    // A regular interior run supplies its own anchor. Each oversized
+    // end gap takes one slot as soon as the rounded count no longer
+    // fits in i32, including counts still exact in binary64 (fb1 gaps16,
+    // grow16 and sideok16). Duplicates require the walk even when the
+    // histogram overflows, so a shorter gap still needs completion.
+    let final_gap = intervals[intervals.len() - 1];
+    let first_huge = oversized_gap((intervals[0] / step).round());
+    let last_huge = oversized_gap((final_gap / step).round());
+    let walk = slotting != Slotting::Consecutive || pairs.len() != times.len();
+    let regular_run = walk
+        && (first_huge || last_huge)
+        && intervals.len() >= 3
+        && intervals[1..intervals.len() - 1].iter().all(|&d| close_intervals(d, step));
+    let mut every_huge_one = regular_run;
+    // For irregular histories the earlier anchor rule remains.
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
     // #DIV/0! where the timeline is anchored at its first time; anchored at a later time (the first
     // time of its last run of three, see `anchored_positions`) each such gap counts as one step and
@@ -927,11 +973,7 @@ fn prepare(
     // +3,433 SEASONALITY rows, seed 20261217 +897 SEASONALITY and +1 CONFINT. Lost: 56 rows Excel answers
     // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
     // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
-    let mut every_huge_one = false;
-    // Duplicates force the anchor walk even when the histogram overflowed.
-    // The oversized gaps then have the same zero-span failure at the
-    // initial anchor as on a finite histogram (fb1 huge14a, huge14b).
-    if huge_gaps >= 2 && (slotting != Slotting::Consecutive || pairs.len() != times.len()) {
+    if huge_gaps >= 2 && walk && !regular_run {
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
@@ -943,13 +985,15 @@ fn prepare(
             }
         }
     }
-    let final_gap = intervals[intervals.len() - 1];
-    let distant_ends = every_huge_one
-        && huge_gaps == 2
-        && oversized_gap((intervals[0] / step).round())
-        && oversized_gap((final_gap / step).round());
-    if distant_ends && slotting != Slotting::Consecutive {
-        if !separate_end_gaps(&intervals) {
+    let distant_ends = every_huge_one && last_huge && (regular_run || (huge_gaps == 2 && first_huge));
+    if (regular_run || distant_ends) && slotting != Slotting::Consecutive {
+        let other = if first_huge { final_gap } else { intervals[0] };
+        // With two distinct end gaps the interior must supply a
+        // strict majority, then the shorter gap must resolve.
+        let interior = intervals.len() - 2;
+        if !close_intervals(other, step)
+            && ((regular_run && interior <= intervals.len() / 2) || !separate_end_gaps(&intervals))
+        {
             return fail(WorksheetErrorCode::Num);
         }
         if span.is_finite() && span == final_gap {
@@ -958,7 +1002,7 @@ fn prepare(
     }
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
-        if slotting == Slotting::Consecutive {
+        if slotting == Slotting::Consecutive && !regular_run {
             positions.push(i + 1);
             continue;
         }
@@ -1000,9 +1044,11 @@ fn prepare(
         }
         positions.push(position);
     }
-    if distant_ends {
-        place_distant_ends(&times, &intervals, step, &mut positions)?;
-    }
+    let mark = if distant_ends {
+        place_distant_ends(&times, step, &mut positions, regular_run)?
+    } else {
+        None
+    };
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
     // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
@@ -1012,7 +1058,9 @@ fn prepare(
     // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
     // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
-    let grid = if matches!(slotting, Slotting::Anchored | Slotting::BinStart(_)) {
+    let grid = if regular_run {
+        Some(distant_grid(&times, &positions, step, mark))
+    } else if matches!(slotting, Slotting::Anchored | Slotting::BinStart(_)) {
         let Some(origin) = anchor_index(&times, step) else {
             return fail(WorksheetErrorCode::Num);
         };
