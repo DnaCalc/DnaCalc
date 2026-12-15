@@ -61,7 +61,7 @@ struct Series {
     first: f64,
     last: f64,
     step: f64,
-    ordered: bool,
+    consecutive: bool,
     preparation_exact: bool,
     directly_observed: bool,
     /// Months per step when Excel reads the timeline as a calendar one (see `calendar_months`).
@@ -258,6 +258,8 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
 /// How `prepare` lays a timeline's times on its step.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Slotting {
+    /// The histogram count overflowed. Every distinct time takes one slot.
+    Consecutive,
     /// Walked from each slot's first time, with no anchor needed: the shortest of up to three bins.
     Walk,
     /// Walked from each slot's first time, on a timeline that must hold an anchor
@@ -268,7 +270,7 @@ enum Slotting {
 }
 
 /// The timeline's step, and how its times are laid on it.
-fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
+fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Slotting)> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let minimum = sorted[0].1;
@@ -308,8 +310,36 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
     // the witness banks, the recorded rows and every measured step set unchanged but the one
     // measured fuzz step it fixes. Two or three bins are unmeasured and keep the majority).
     let count = intervals.len();
-    let single_bin = (25.0 * (sorted[sorted.len() - 1].1 - minimum) / minimum).floor() < 1.0;
-    if !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin) {
+    let maximum = sorted[count - 1].1;
+    let single_bin = (25.0 * (maximum - minimum) / minimum).floor() < 1.0;
+    let majority = !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin);
+
+    // A longer majority still determines the step (e.g. -X,0,s,X when X-s rounds to X).
+    // For the overflow check the width is divided by five twice, with a binary64 store
+    // after each division. The lower bound applies only to this check, never to the step.
+    // Excel 16.0.20625, dc-d53zp: all 225 triples bracketing the first infinite quotient
+    // distinguish the boundary (25 times the range over the minimum misses 70 rows). Another 234 probes
+    // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
+    // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
+    let width = minimum.max(1e-5) / 5.0 / 5.0;
+    if (!majority || same_interval(intervals[best.1], minimum))
+        && maximum.is_finite()
+        && ((maximum - minimum) / width).is_infinite()
+    {
+        // Keep the first spelling of a repeated step (70 scaled STAT(8) histories).
+        let step = if majority { intervals[best.1] } else { minimum };
+        return Ok((step, Slotting::Consecutive));
+    }
+
+    // With at least two intervals in the absolute closeness band (as in pass 1 below),
+    // subtracting the final gap from the stored span can leave a zero length for the
+    // preceding run. Check after histogram overflow, which needs no such division.
+    // Excel 16.0.20625, dc-d53zp: of 600 scaled and shifted runs with a distant endpoint,
+    // exactly the 301 with equal binary64 differences give #DIV/0!, in either order.
+    if count >= 3 && span.is_finite() && span == intervals[count - 1] && sorted[count - 2].1 - minimum <= 3e-7 {
+        return fail(WorksheetErrorCode::Div0);
+    }
+    if majority {
         return Ok((intervals[best.1], Slotting::AnchoredWalk));
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
@@ -337,7 +367,6 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
         .copied()
         .find(|&interval| same_interval(interval, minimum))
         .unwrap_or(minimum);
-    let maximum = sorted[sorted.len() - 1].1;
     // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
     // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
     // 3.0 in binary64; Excel takes three bins and answers the shortest where four bins are #NUM!;
@@ -347,14 +376,12 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64]) -> Step<(f64, Slotting)> {
     // unless one interval is the most frequent and repeats: then the passes below decide (four
     // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
     // tied pairs give the shortest).
-    // A bin count that overflows to infinity counts as at most three (lane cbn1, run 7: times
-    // -DBL_MAX, -0.5, -1e-10 are SEASONALITY 0 in Excel, step 0.4999999999; with the gap rule in
-    // `prepare`, re-asked fuzz rows +1,442/-0 against +46 for the gap rule alone).
-    if (bins <= 3.0 || bins == f64::INFINITY) && (best.0 < 2 || tied) {
+    if bins <= 3.0 && (best.0 < 2 || tied) {
         return Ok((first_minimum, Slotting::Walk));
     }
-    // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines).
-    if count == 2 {
+    // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines). If only the
+    // unclamped count overflowed, the histogram has no representable positive width.
+    if count == 2 || bins == f64::INFINITY {
         return fail(WorksheetErrorCode::Num);
     }
     let width = (maximum - minimum) / bins;
@@ -506,7 +533,24 @@ fn prepare(
     if ordered && intervals.iter().copied().fold(f64::INFINITY, f64::min) == f64::MAX {
         return fail(WorksheetErrorCode::Div0);
     }
-    let (step, slotting) = timeline_step(site, &intervals)?;
+    let span = times[times.len() - 1] - times[0];
+    let (step, slotting) = timeline_step(site, &intervals, span)?;
+    // Exact duplicates still need a grid anchor for aggregation when the histogram
+    // overflows. With no anchor the grid is invalid. With one, a final gap equal
+    // to the span leaves zero length before that gap (as in timeline_step).
+    // Excel 16.0.20625, dc-d53zp: adding a duplicate to 0,s,X gives #DIV/0!,
+    // to -X,0,s gives #NUM!, and to -X,0,s,2s keeps s. 660 STAT(8) probes.
+    if slotting == Slotting::Consecutive && pairs.len() != times.len() {
+        let (&gap, prefix) = intervals.split_last().unwrap();
+        let cancelled = span.is_finite() && span == gap;
+        let close_run = cancelled && prefix.iter().all(|&d| (d - step).abs() <= 3e-7);
+        if !close_run && anchor_index(&times, step).is_none() {
+            return fail(WorksheetErrorCode::Num);
+        }
+        if cancelled {
+            return fail(WorksheetErrorCode::Div0);
+        }
+    }
     let mut positions = Vec::with_capacity(times.len());
     positions.push(0usize);
     let mut uniform = true;
@@ -541,7 +585,7 @@ fn prepare(
     // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
     // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
     let mut every_huge_one = false;
-    if huge_gaps >= 2 {
+    if huge_gaps >= 2 && slotting != Slotting::Consecutive {
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !huge(gap));
@@ -555,6 +599,10 @@ fn prepare(
     }
     let mut anchor = times[0];
     for (i, &diff) in intervals.iter().enumerate() {
+        if slotting == Slotting::Consecutive {
+            positions.push(i + 1);
+            continue;
+        }
         let mut raw_gap = (times[i + 1] - anchor) / step;
         let mut rounded = raw_gap.round();
         if (every_huge_one && huge(rounded)) || (lone_huge_gap && huge(rounded) && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY)) {
@@ -601,7 +649,7 @@ fn prepare(
     // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
     // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
-    if slotting != Slotting::Walk {
+    if matches!(slotting, Slotting::AnchoredWalk | Slotting::Anchored) {
         let Some(slots) = anchored_positions(&times, step) else {
             return fail(WorksheetErrorCode::Num);
         };
@@ -738,7 +786,7 @@ fn prepare(
         first: times[0],
         last,
         step,
-        ordered,
+        consecutive: slotting == Slotting::Consecutive,
         preparation_exact,
         directly_observed: uniform && pairs.len() == times.len(),
     })
@@ -2678,29 +2726,32 @@ pub(super) fn evaluate(
     let target = target.unwrap_or(series.last);
     // An infinite distance in steps from the last time forecasts at the last slot, before the first
     // time too (see the horizon below).
-    let infinitely_before = output == Output::Forecast && (target - series.last) / series.step == f64::NEG_INFINITY;
-    if target < series.first && !infinitely_before {
+    let distance_in_steps = (target - series.last) / series.step;
+    let infinitely_before = output == Output::Forecast && distance_in_steps == f64::NEG_INFINITY;
+    // Consecutive slots can cover much less time than the original timestamps. The
+    // first fitted slot still lies len - 1 steps before the last. Excel 16.0.20625,
+    // dc-d53zp: 420 probes around the prehistory limit with -DBL_MAX as the first time.
+    let first_horizon = -((series.values.len() - 1) as f64);
+    let before_slots = series.consecutive && output == Output::Forecast && distance_in_steps < first_horizon;
+    if (target < series.first || before_slots) && !infinitely_before {
         // An unordered timeline forecasts within one step before its first time as a sorted one
         // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
         // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
-        // and reversed). For the other outputs an unordered timeline's rule is still open.
+        // and reversed). CONFINT rejects a target before the first timestamp even on reversed
+        // and rotated timelines (dc-d53zp, Excel 16.0.20625, including half a step before).
         // Touchstone (eng21): within one step before the first timestamp the
         // forecast interpolates towards the backward extrapolation at
         // first - step; at or before that point it is NUM.
-        if output != Output::Forecast && series.ordered {
+        if output != Output::Forecast {
             return fail(WorksheetErrorCode::Num);
         }
         // Excel measures prehistory from the last timestamp ((target - last)/step - first_horizon):
         // it snaps within 0.001 step of the first timestamp (along > -0.001) and refuses
         // more than 0.999 step before it (along < -0.999) (Touchstone, eng21 & ig1 dc-iuwct.54).
-        let first_horizon = -((series.values.len() - 1) as f64);
         let along = match series.calendar.and_then(|k| calendar_horizon(series.last, target, k)) {
             Some(h) => h,
-            None => (target - series.last) / series.step,
+            None => distance_in_steps,
         } - first_horizon;
-        if !series.ordered && output != Output::Forecast {
-            return Err(unfinished(site));
-        }
         if along < -0.999 {
             return fail(WorksheetErrorCode::Num);
         }
