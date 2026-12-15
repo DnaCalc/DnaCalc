@@ -90,7 +90,7 @@ fn calendar_days(months: i64) -> f64 {
 /// -205.29, step 182.56, forecast as days). Measured: two-point forecasts on 1,014 such steps and 42
 /// forecasts and 42 confidence intervals on timelines of month starts, month ends, 15ths, quarters
 /// and years (one month missing in one) all to the bit, where day steps answered 9 and 16.
-fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64]) -> Option<i64> {
+fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting: Slotting) -> Option<i64> {
     if !(first >= 0.0 && last <= 2_958_465.0) {
         return None;
     }
@@ -101,8 +101,12 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64]) -> Optio
     let years = (step / 365.0).round() as i64;
     if (1..=100).contains(&years) {
         let days = calendar_days(years * 12);
-        let width = 2 + years.ilog2();
-        if (step - days).abs() <= f64::from(width) {
+        let band = f64::from(2 + years.ilog2());
+        let bin = match slotting {
+            Slotting::BinStart(width) => width,
+            _ => 0.0,
+        };
+        if step <= days + band && step + bin >= days - band {
             return Some(years * 12);
         }
     }
@@ -172,17 +176,9 @@ fn subannual_grid(months: i64, step: f64, minimum: f64, width: f64, intervals: &
     !(short >= 3 && (mid == 0 || long == 0) || mid >= 4 && long == 0 || long >= 4 && mid == 0)
 }
 
-/// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
-/// DATE from `last` (a day past a month's end runs into the next month, Excel's 29 February 1900
-/// included; times on 28 February plus six months fall on 1 March), the rest the fraction of the
-/// period the target falls in, `last` read to the nearest second (two-point timeline 41.07,
-/// 131.9307711562808: Excel's in-history forecasts sit 0.372 s of the 90-day period off the exact
-/// time, 1,023 rows of fuzz seed 20261217).
-fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
+/// Calendar marks at whole offsets from a timestamp rounded to the nearest second.
+fn calendar_dates(last: f64, months: i64, clip: bool) -> impl Fn(i64) -> f64 {
     use crate::ported::date_kernels::{serial_unbounded_1900, ymd_1900};
-    if !(last.is_finite() && target.is_finite()) || last.abs() > 3.0e6 || target.abs() > 3.0e6 {
-        return None;
-    }
     let mut base = last.floor();
     let mut fraction = last - base;
     let seconds = (fraction * 86400.0).round();
@@ -193,18 +189,54 @@ fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
         fraction = seconds / 86400.0;
     }
     let (year, month, day) = ymd_1900(base as i64);
-    let at = |j: i64| {
+    move |j: i64| {
         let total = year * 12 + (month - 1) + j * months;
         let (y, m) = (total.div_euclid(12), total.rem_euclid(12) + 1);
         // The first calendar interval begins at serial zero, including
         // for a fractional timestamp. A target before the date system
         // must still have a lower bound for the search below.
-        if y < 1900 && target >= 0.0 {
+        if y < 1900 && clip {
             0.0
         } else {
             serial_unbounded_1900(y, m, day) as f64 + fraction
         }
-    };
+    }
+}
+
+/// The first slot on a calendar grid can be shorter than a full period.
+/// Find the last aligned observation going forward from the selected run,
+/// then walk back to the start. At each reset measure the tenth-step band
+/// around the calendar date, using the reported step for its width.
+/// Excel 16.0.20625, fb1 edge14m through p: after a 2.85-period gap a
+/// reading 1.08 periods later can reset the walk from the opposite end.
+fn calendar_gap(times: &[f64], slots: &[usize], next: usize, mut anchor: usize, step: f64, months: i64) -> bool {
+    for i in (next..anchor).rev() {
+        let gap = slots[i] as i64 - slots[anchor] as i64;
+        let at = calendar_dates(times[anchor], months, true);
+        if gap != 0 && (times[i] - at(gap)).abs() <= 0.1 * step {
+            anchor = i;
+        }
+    }
+    // Count back from this anchor. If the earlier candidate clips to
+    // serial zero, choose it only below the midpoint. For instance, one
+    // three-year period before day 1235 is day 140. Day 70 is a tie and
+    // belongs to the later slot, while day 69 adds a missing observation.
+    let at = calendar_dates(times[anchor], months, true);
+    let periods = slots[anchor] as i64;
+    at(-periods - 1) == 0.0 && 2.0 * times[next - 1] < at(-periods)
+}
+
+/// The horizon of `target` from `last` in calendar periods of `months`: whole periods counted by
+/// DATE from `last` (a day past a month's end runs into the next month, Excel's 29 February 1900
+/// included; times on 28 February plus six months fall on 1 March), the rest the fraction of the
+/// period the target falls in, `last` read to the nearest second (two-point timeline 41.07,
+/// 131.9307711562808: Excel's in-history forecasts sit 0.372 s of the 90-day period off the exact
+/// time, 1,023 rows of fuzz seed 20261217).
+fn calendar_horizon(last: f64, target: f64, months: i64) -> Option<f64> {
+    if !(last.is_finite() && target.is_finite()) || last.abs() > 3.0e6 || target.abs() > 3.0e6 {
+        return None;
+    }
+    let at = calendar_dates(last, months, target >= 0.0);
     let mut n = ((target - last) / calendar_days(months)).floor() as i64;
     while at(n) > target {
         n -= 1;
@@ -264,6 +296,7 @@ struct WindowStep {
     representative: f64,
     support: usize,
     at_start: bool,
+    width: f64,
 }
 
 /// The step for four or more intervals
@@ -395,6 +428,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
             })
             .count();
         return (around >= most).then_some(WindowStep {
+            width,
             step: interval,
             representative: bin.2,
             support: most,
@@ -412,6 +446,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
         .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
         .filter(|&k| filled.iter().filter(|bin| within(k, bin.0)).count() >= 3)
         .map(|k| WindowStep {
+            width,
             step: start(k),
             representative: start(k),
             at_start: true,
@@ -424,6 +459,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
             // until a window qualifies (fb1 ref13h).
             let bin = fullest.first()?;
             (capped && bin.1 > 1).then(|| WindowStep {
+                width,
                 step: start(bin.0),
                 representative: bin.2,
                 support: 0,
@@ -433,7 +469,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
 }
 
 /// How `prepare` lays a timeline's times on its step.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Slotting {
     /// The histogram count overflowed. Every distinct time takes one slot.
     Consecutive,
@@ -441,6 +477,15 @@ enum Slotting {
     Walk,
     /// Count outwards from a run of observations spaced about one step apart.
     Anchored,
+    /// Anchored on a histogram bin start. Keep its final width so
+    /// calendar recognition can test the whole bin (fb1 edge14m).
+    BinStart(f64),
+}
+
+impl WindowStep {
+    fn selection(&self) -> (f64, Slotting) {
+        (self.step, if self.at_start { Slotting::BinStart(self.width) } else { Slotting::Anchored })
+    }
 }
 
 /// A whole slot count that cannot be represented by a signed 32-bit index.
@@ -550,7 +595,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
             && let Some(window) = window_step(intervals, minimum, windows, maximum)
             && window.support > best.0 + 1
         {
-            return Ok((window.step, Slotting::Anchored));
+            return Ok(window.selection());
         }
         return Ok((intervals[best.1], Slotting::Anchored));
     }
@@ -631,7 +676,8 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // example, 92,100,39,100,108 has step 100, although the forward window
     // starting at 92 reaches both 100s.
     if count >= 4 && bins <= (1u64 << 50) as f64 {
-        if let Some(WindowStep { step, representative, .. }) = window_step(intervals, minimum, windows, maximum) {
+        if let Some(window) = window_step(intervals, minimum, windows, maximum) {
+            let representative = window.representative;
             // A lone additional gap cannot displace a repeated mode. Excel
             // rejects 100,100,111,3 but accepts 100,100,110,111,3. Exact
             // endpoints of the band do not contribute to this majority.
@@ -640,7 +686,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
                 .filter(|&&d| d > 0.9 * representative && d < 1.1 * representative)
                 .count();
             if best.0 < 2 || (2 * support > count && (support > best.0 + 1 || same_interval(representative, intervals[best.1]))) {
-                return Ok((step, Slotting::Anchored));
+                return Ok(window.selection());
             }
         }
         if best.0 < 2 {
@@ -806,7 +852,10 @@ fn prepare(
     // #NUM! (24 SEASONALITY of mixed shapes, 29 FORECAST.ETS and CONFINT whose target may decide first,
     // 2 STAT with near-equal times 1.9999999999999998 and 2, 1 of the 6,000-row set); open, dc-d53zp.
     let mut every_huge_one = false;
-    if huge_gaps >= 2 && slotting != Slotting::Consecutive {
+    // Duplicates force the anchor walk even when the histogram overflowed.
+    // The oversized gaps then have the same zero-span failure at the
+    // initial anchor as on a finite histogram (fb1 huge14a, huge14b).
+    if huge_gaps >= 2 && (slotting != Slotting::Consecutive || pairs.len() != times.len()) {
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
@@ -862,6 +911,7 @@ fn prepare(
         }
         positions.push(position);
     }
+    let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
     // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
     // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
     // in 84 of their 120 orders and are #NUM! in the 36 where neither the first interval nor two
@@ -870,18 +920,39 @@ fn prepare(
     // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
     // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
-    let grid = if slotting == Slotting::Anchored {
+    let grid = if matches!(slotting, Slotting::Anchored | Slotting::BinStart(_)) {
         let Some(origin) = anchor_index(&times, step) else {
             return fail(WorksheetErrorCode::Num);
         };
         if huge_gaps == 0 {
-            anchored_positions(&times, step, origin, &mut positions)
+            // When the selected run starts in the first period, its
+            // preceding mark clips to zero. Align forward by calendar date.
+            let initial = calendar.filter(|&k| calendar_dates(times[origin], k, true)(-1) == 0.0);
+            anchored_positions(&times, step, origin, &mut positions, initial)
         } else {
             None
         }
     } else {
         None
     };
+    // A series that already fits one reading per period needs no
+    // placement walk. Otherwise check the first two occupied slots
+    // before applying the 30% limit on missing observations.
+    let mut extra_first = false;
+    if let Some(months) = calendar
+        && let Some(grid) = &grid
+        && !intervals.iter().all(|&d| d > 0.9 * step && d < 1.1 * step)
+    {
+        let next = positions.partition_point(|&p| p == 0);
+        if positions.get(next) == Some(&1)
+            && calendar_gap(&times, &positions, next, grid.aligned, step, months)
+        {
+            for position in &mut positions[next..] {
+                *position = position.checked_add(1).ok_or_else(|| unfinished(site))?;
+            }
+            extra_first = true;
+        }
+    }
     let last_position = *positions.last().unwrap();
     let count = last_position.checked_add(1).ok_or_else(|| unfinished(site))?;
     let observed = 1 + positions.windows(2).filter(|p| p[0] != p[1]).count();
@@ -963,7 +1034,12 @@ fn prepare(
         let start = completed.len();
         completed.resize(start + gap - 1, 0.0);
         if completion != 0.0 && gap > 1 {
-            let endpoints = grid.as_ref().map(|g| (g.times[i], g.times[i + 1]));
+            // The extra calendar slot takes the midpoint in observation
+            // order, even when the dates are uneven (fb1 edge14l).
+            let endpoints = grid
+                .as_ref()
+                .filter(|_| i != 0 || !extra_first)
+                .map(|g| (g.times[i], g.times[i + 1]));
             let mut time = endpoints.map_or(0.0, |(_, next)| next);
             // Count back one step at a time. Storing each subtraction matters
             // when two or more slots need filling (Excel 16.0.20625).
@@ -1001,7 +1077,7 @@ fn prepare(
         return Err(unfinished(site));
     }
     Ok(Series {
-        calendar: calendar_months(step, times[0], times[times.len() - 1], &intervals),
+        calendar,
         values: completed,
         first: times[0],
         last,
@@ -1017,6 +1093,8 @@ struct GridTimes {
     times: Vec<f64>,
     /// Observation used to measure the forecast horizon.
     last: usize,
+    /// Last observation aligned to its slot.
+    aligned: usize,
 }
 
 /// Excel 16.0.20625, dc-d53zp. Count in both directions from the run.
@@ -1025,10 +1103,11 @@ struct GridTimes {
 /// their nearest slot without changing the anchor. For example, on 0,100,200,300,370,422 the two
 /// final readings share slot four. The nearest, 422, sets the horizon.
 /// With 390 in place of 370, the horizon is measured from 390 instead.
-fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [usize]) -> Option<GridTimes> {
+fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [usize], calendar: Option<i64>) -> Option<GridTimes> {
     let mut slots = vec![0.0; times.len()];
     let mut grid = times.to_vec();
     let mut last = origin;
+    let mut aligned = origin;
     for reverse in [true, false] {
         let mut anchor = origin;
         let mut nearest = origin;
@@ -1051,7 +1130,13 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
             let shift = if adjacent { raw.trunc() } else { raw.round() };
             slots[i] = slots[anchor] + shift;
             let offset = shift * step;
-            let error = (distance - offset).abs();
+            let error = match calendar {
+                Some(months) if shift > 0.0 => {
+                    let at = calendar_dates(times[anchor], months, true);
+                    (times[i] - at(shift as i64)).abs()
+                }
+                _ => (distance - offset).abs(),
+            };
             if shift != 0.0 && error <= 0.1 * step {
                 anchor = i;
                 nearest = i;
@@ -1069,6 +1154,7 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
         }
         if !reverse {
             last = nearest;
+            aligned = anchor;
         }
     }
     // Keep one time per occupied slot. A forward gap can use both
@@ -1098,7 +1184,7 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
         before = i;
     }
     grid.truncate(occupied);
-    Some(GridTimes { times: grid, last })
+    Some(GridTimes { times: grid, last, aligned })
 }
 
 /// The anchor `anchored_positions` counts from, by index.
