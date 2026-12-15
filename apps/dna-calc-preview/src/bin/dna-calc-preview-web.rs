@@ -206,7 +206,9 @@ mod browser {
                 </button>
             }.into_any() };
             let chrome = dna_shell::workbook::install(&registry, state);
-            workbook(&registry, state, chrome, open)
+            workbook(&registry, state, chrome, open, |html| {
+                dna_formula_ui::clipboard::decode_html(html).map(|table| table.map(|table| table.rows))
+            })
         }).forget();
         Ok(())
     }

@@ -9,6 +9,16 @@
 
 use crate::RawValue;
 
+pub use calc_value::matrix_shape;
+
+/// Escape text in clipboard table cells and double-quoted attributes.
+pub fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
 /// The most cells Copy and Download take from one result. Above it the Explorer says so rather
 /// than copying part of the array.
 pub const COPY_CELL_LIMIT: usize = 250_000;

@@ -197,15 +197,10 @@ impl Controller {
         if text.is_empty() && html.is_empty() {
             return Err("The clipboard contains no text table".to_owned());
         }
-        let (rows, token) = if !html.is_empty() {
-            match crate::clipboard::decode_html(html) {
-                Err(reason) if reason == "The clipboard HTML has no table" && !text.is_empty() => {
-                    (crate::clipboard::decode_tsv(text)?, None)
-                }
-                other => other?,
-            }
-        } else {
-            (crate::clipboard::decode_tsv(text)?, None)
+        let (rows, token) = match crate::clipboard::decode_html(html)? {
+            Some(table) => (table.rows, table.token),
+            None if text.is_empty() => return Err("The clipboard HTML has no table".to_owned()),
+            None => (crate::clipboard::decode_tsv(text)?, None),
         };
         let internal = self.copied.get_untracked().filter(|p| {
             !p.session.is_empty()

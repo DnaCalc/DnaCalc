@@ -18871,10 +18871,54 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'A9,B9,C9,A10,B10,C10,A11,B11,C11'"),
         ],
     },
+    Case {
+        name: "Classic pastes HTML cells with a line break, a formula and an empty field in one edit",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::ExternalClipboard(
+                "<table><tr><td>7</td><td>=A1*2</td></tr><tr><td>Top &amp; bottom<br>line two</td><td></td></tr></table>",
+                true,
+            ),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Wait(Check::Text("[data-cell=B1]", "14")),
+            Action::Wait(Check::Js("the break stays in A2", r#"document.querySelector('[data-cell=A2]').textContent === 'Top & bottom\nline two'"#)),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Js("one paste edit", "__dnaProbe().stamp.model === 1")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", ""),
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("[data-cell=A2]", ""),
+            Check::Js("one Undo", "__dnaProbe().stamp.model === 2"),
+        ],
+    },
+    Case {
+        name: "Classic refuses a merged HTML table before its plain text can overwrite cells",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "keep"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "keep")),
+            Action::Click("[data-cell=A1]"),
+            Action::ExternalClipboard("<table><tr><td colspan='2'>merged</td><td>next</td></tr></table>", true),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "Pasted merged HTML cells are not modelled")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "keep"),
+            Check::Text("[data-cell=B1]", ""),
+            Check::Text("[data-cell=C1]", ""),
+            Check::Js("the refused paste made no edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 510;
+const DIALOG_CASES: usize = 512;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23192,4 +23236,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-fit-bands", 507),
     dialog_single_case("classic-menu-import", 508),
     dialog_single_case("classic-differences-import", 509),
+    dialog_single_case("classic-clipboard-html", 510),
+    dialog_single_case("classic-clipboard-merged", 511),
 ];

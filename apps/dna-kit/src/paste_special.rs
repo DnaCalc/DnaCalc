@@ -247,14 +247,26 @@ impl Clipboard {
         });
     }
 
-    /// Paste with the system clipboard's text. The text this workbook's last copy or cut put there
-    /// (or any, while that copy's text has not reached the clipboard) pastes the copied cells;
-    /// other text came from another program after it, and is entered as typed.
-    fn paste_system(self, session: Session, text: &str) -> Result<(), String> {
+    /// Paste the payload captured by the browser. A plain text match, or text received
+    /// while Copy is pending, uses the workbook's own snapshot. External tables retain
+    /// the row and cell boundaries decoded from their markup.
+    fn paste_system(self, session: Session, args: &serde_json::Value) -> Result<(), String> {
+        use crate::system_clipboard::{ERROR_ARG, TABLE_ARG, TEXT_ARG, decode_text};
         let workbook = session.stamp().ok_or("The workbook is unavailable.")?.workbook;
         if self.painter_for(workbook).is_some() {
             return Err("Finish Format Painter or press Esc before pasting.".into());
         }
+        if let Some(reason) = args.get(ERROR_ARG).and_then(|v| v.as_str()) {
+            return Err(reason.to_owned());
+        }
+        // Classic writes plain text. A table from a different application is
+        // external even when its visible text equals that of our last copy.
+        if let Some(table) = args.get(TABLE_ARG) {
+            let rows: Vec<Vec<String>> = serde_json::from_value(table.clone()).map_err(|_| "Invalid clipboard table.")?;
+            calc_skin::clipboard::matrix_shape(&rows)?;
+            return self.paste_external(session, &rows);
+        }
+        let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;
         let internal = self.cut_for(workbook).is_some() || self.copy_for(workbook).is_ok();
         let ours = self.0.with_untracked(|state| match &state.system {
             // The browser can still return our cut text after the move consumed
@@ -268,7 +280,11 @@ impl Clipboard {
         if ours || text.is_empty() {
             return self.paste_all(session);
         }
-        crate::system_clipboard::enter_text(session, text)?;
+        self.paste_external(session, &decode_text(text))
+    }
+
+    fn paste_external(self, session: Session, rows: &[Vec<String>]) -> Result<(), String> {
+        crate::system_clipboard::enter_rows(session, rows)?;
         // Another program has the clipboard now: the workbook's copy is over, as in Excel.
         self.0.update(|state| {
             state.pending = None;
@@ -455,9 +471,9 @@ pub fn commands(view: &ViewId, session: Session) -> [ViewCommand; 14] {
     let paste = |id, label, chords: &[&'static str], contents| {
         ViewCommand::new(view, id, label, chords, move |invocation| {
             if contents == PASTE_ALL && dialog::open(session) != Some(FAMILY.id) {
-                use crate::system_clipboard::{TEXT_ARG, UNREAD_ARG, read_then_paste};
-                if let Some(text) = invocation.args.get(TEXT_ARG).and_then(|text| text.as_str()) {
-                    return clipboard.paste_system(session, text);
+                use crate::system_clipboard::{ERROR_ARG, TABLE_ARG, TEXT_ARG, UNREAD_ARG, read_then_paste};
+                if [TEXT_ARG, TABLE_ARG, ERROR_ARG].iter().any(|key| invocation.args.get(*key).is_some()) {
+                    return clipboard.paste_system(session, &invocation.args);
                 }
                 // A button or menu: the system clipboard may hold another program's text.
                 let unread = invocation.args.get(UNREAD_ARG).is_some();

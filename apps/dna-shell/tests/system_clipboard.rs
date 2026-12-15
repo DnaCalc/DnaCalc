@@ -186,3 +186,43 @@ fn paste_after_enter_and_up_keeps_the_event_text_and_the_reselected_cell() {
     assert!(page.press("Ctrl+z", Focus::Stage));
     assert_eq!(page.shown(at), "11");
 }
+
+/// Native-only: runs the workbook page and service with a held entry reply.
+#[test]
+fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
+    let page = Page::open();
+    clipboard(&page);
+    let session = page.session;
+    let at = page.at(2, 1);
+    assert!(!system_clipboard::paste_table_event(session, Ok(vec![vec!["unclaimed".into()]])));
+    session.select_cell(at);
+    page.settle();
+    session.begin_edit(at, Some("11".into()));
+    let press = |key: &str, ctrl| session.key_from_editor(&dna_kit::KeyInput {
+        key: key.into(), ctrl, alt: false, shift: false, meta: false, alt_graph: false, composing: false,
+    }, None, (2, 2), |_| {});
+    assert!(press("Enter", false));
+    assert!(press("ArrowUp", false));
+    assert!(!press("v", true));
+    let rows = vec![vec!["7".into(), "=A2*2".into()], vec!["x\ny".into(), "next".into()]];
+    assert!(system_clipboard::paste_table_event(session, Ok(rows)));
+    assert!(!system_clipboard::paste_event_missed(session));
+    page.settle();
+    assert_eq!(page.shown(at), "7");
+    assert_eq!(page.shown(page.at(2, 2)), "14");
+    assert_eq!(page.shown(page.at(3, 1)), "x\ny");
+    assert_eq!(page.shown(page.at(3, 2)), "next");
+    assert_eq!(selected(&page), vec![Area(at, page.at(3, 2))]);
+
+    for malformed in [Ok(vec![vec!["1".into(), "2".into()], vec!["3".into()]]), Err("Merged cells".into())] {
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_table_event(session, malformed));
+        assert!(!system_clipboard::paste_event_missed(session));
+        page.settle();
+        assert_eq!(page.shown(at), "7");
+        assert_eq!(page.shown(page.at(3, 2)), "next");
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(at), "11");
+    assert_eq!(page.shown(page.at(3, 1)), "");
+}

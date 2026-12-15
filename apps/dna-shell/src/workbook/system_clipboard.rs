@@ -6,7 +6,7 @@
 use dna_kit::Session;
 
 /// Joins the session to the system clipboard and listens for the paste events its Ctrl+V awaits.
-pub(super) fn install(session: Session) {
+pub(super) fn install(session: Session, read_table: dna_kit::system_clipboard::ReadTable) {
     #[cfg(target_arch = "wasm32")]
     {
         use dna_kit::system_clipboard::{self, Bridge};
@@ -14,19 +14,34 @@ pub(super) fn install(session: Session) {
         use std::rc::Rc;
         system_clipboard::attach(session, Bridge { write: Rc::new(write), read: Some(Rc::new(read)) });
         let paste = window_event_listener(leptos::ev::paste, move |event| {
+            if !system_clipboard::paste_deferred(session) {
+                return;
+            }
             let Some(data) = event.clipboard_data() else {
                 system_clipboard::paste_event_missed(session);
                 return;
             };
-            let text = data.get_data("text/plain").unwrap_or_default();
-            if system_clipboard::paste_event(session, text) {
+            let html = data.get_data("text/html").unwrap_or_default();
+            let taken = match read_table(&html) {
+                Ok(None) => {
+                    let text = data.get_data("text/plain").unwrap_or_default();
+                    if text.is_empty() && !html.is_empty() {
+                        system_clipboard::paste_table_event(session, Err("The clipboard HTML has no table".into()))
+                    } else {
+                        system_clipboard::paste_event(session, text)
+                    }
+                }
+                Ok(Some(rows)) => system_clipboard::paste_table_event(session, Ok(rows)),
+                Err(reason) => system_clipboard::paste_table_event(session, Err(reason)),
+            };
+            if taken {
                 event.prevent_default();
             }
         });
         on_cleanup(move || paste.remove());
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = session;
+    let _ = (session, read_table);
 }
 
 /// After a key the session left to the browser: when it was a Ctrl+V and no paste event follows,

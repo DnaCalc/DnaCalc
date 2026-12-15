@@ -17,6 +17,7 @@
 //! Its stylesheet is `web/css/formula-field.css`, which both bundles load (`cargo xtask app
 //! bundle`).
 
+pub mod clipboard;
 pub mod editor;
 pub mod formula_field;
 pub mod ribbon;

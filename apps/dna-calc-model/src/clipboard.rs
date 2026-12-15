@@ -1,13 +1,6 @@
 //! Shared clipboard output encoding.
 /// The grid's tab-separated Copy text: the one encoder the Formula Explorer's Copy shares.
-pub use calc_skin::clipboard::encode_tsv;
-
-pub fn escape(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
+pub use calc_skin::clipboard::{encode_tsv, escape};
 
 pub fn encode_html(rows: &[Vec<String>], token: u64, session: &str) -> String {
     format!(

@@ -1,12 +1,10 @@
 //! Classic's cells on the system clipboard (dc-drsgm): Copy and Cut also put the cells' shown text
 //! there, tab-separated as Excel writes it, and Ctrl+V pastes text copied in another program.
 //!
-//! The page cannot reach the system clipboard itself; the shell attaches a [`Bridge`] that can
-//! (the browser's Clipboard API, in a browser tab and in DNA Calc's WebView2 alike). Ctrl+V on the
-//! worksheet is left to the browser, whose paste event carries the clipboard's text without asking
-//! for permission; the shell hands that text to [`paste_event`]. Text the workbook put there itself
-//! pastes the copied cells, with their formulas and formats; any other text is entered at the
-//! selection one field to a cell, as if typed, in one edit that one Undo takes back.
+//! The shell attaches a [`Bridge`] to the browser or WebView2 clipboard. Ctrl+V hands the
+//! worksheet either an external HTML table through [`paste_table_event`] or plain text through
+//! [`paste_event`]. Text from the workbook's own copy preserves formulas and formats. External
+//! fields are entered as typed, one field per cell, in one edit that Undo takes back.
 
 use crate::dialog::Target;
 use crate::paste_special;
@@ -23,6 +21,9 @@ use std::rc::Rc;
 pub type Write = Rc<dyn Fn(String, Box<dyn FnOnce(bool)>)>;
 /// Reads the system clipboard's text: `None` when the browser or the user refused.
 pub type Read = Rc<dyn Fn(Box<dyn FnOnce(Option<String>)>)>;
+
+/// The browser table decoder. Only the absence of a table permits a plain text fallback.
+pub type ReadTable = fn(&str) -> Result<Option<Vec<Vec<String>>>, String>;
 
 /// The page's way to the system clipboard.
 #[derive(Clone)]
@@ -89,6 +90,23 @@ pub fn paste_event(session: Session, text: String) -> bool {
     });
     true
 }
+
+/// Capture HTML on the browser event, before a pending entry can delay the
+/// command. A rejected table follows the same queue and never pastes its TSV.
+pub fn paste_table_event(session: Session, table: Result<Vec<Vec<String>>, String>) -> bool {
+    if !take_deferred(session) {
+        return false;
+    }
+    let args = match table {
+        Ok(rows) => serde_json::json!({ TABLE_ARG: rows }),
+        Err(reason) => serde_json::json!({ ERROR_ARG: reason }),
+    };
+    let _ = session.run(&Invocation { command: CommandId::new(paste_special::PASTE), args });
+    true
+}
+
+pub(crate) const TABLE_ARG: &str = "system_table";
+pub(crate) const ERROR_ARG: &str = "system_table_error";
 
 /// The paste event for a deferred Ctrl+V never came (a browser that does not raise one): Paste
 /// runs as it would without the system clipboard. False when nothing was waiting.
@@ -218,12 +236,11 @@ fn quoted_field(chars: &[char], start: usize) -> Option<(String, usize)> {
 /// Text from another program entered at the top-left cell of the selection, one field to a cell as
 /// if typed: a number is a number, `=A1*2` a formula, an empty field an empty cell. One edit,
 /// which one Undo takes back; the pasted cells are selected afterwards, as in Excel.
-pub(crate) fn enter_text(session: Session, text: &str) -> Result<(), String> {
+pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>]) -> Result<(), String> {
     let target = Target::selection(session)?;
     let [area] = target.areas.as_slice() else {
         return Err("This action won't work on multiple selections.".into());
     };
-    let rows = decode_text(text);
     let width = rows.iter().map(Vec::len).max().unwrap_or(0);
     if width == 0 {
         return Err("The clipboard holds no text to paste.".into());

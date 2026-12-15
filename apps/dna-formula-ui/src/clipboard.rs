@@ -1,0 +1,219 @@
+//! Read a clipboard table without inserting pasted content into the page.
+use calc_skin::clipboard::{escape, matrix_shape};
+use leptos::prelude::document;
+use wasm_bindgen::JsCast;
+
+pub const TEXT_LIMIT: usize = 8_000_000;
+
+/// Reconstruct only table structure before asking the browser to parse it. Inert templates still
+/// report CSP violations for style attributes in some browsers, so those never reach the parser.
+pub fn table_markup(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    let mut blocked = None::<String>;
+    while !rest.is_empty() {
+        let Some(start) = rest.find('<') else {
+            if blocked.is_none() {
+                out.push_str(rest);
+            }
+            break;
+        };
+        if blocked.is_none() {
+            out.push_str(&rest[..start]);
+        }
+        rest = &rest[start..];
+        if rest.starts_with("<!--") {
+            if let Some(end) = rest.find("-->") {
+                rest = &rest[end + 3..];
+                continue;
+            } else {
+                break;
+            }
+        }
+        let mut quote = None;
+        let mut end = None;
+        for (index, ch) in rest.char_indices().skip(1) {
+            if let Some(held) = quote {
+                if ch == held {
+                    quote = None;
+                }
+            } else if matches!(ch, '\'' | '"') {
+                quote = Some(ch);
+            } else if ch == '>' {
+                end = Some(index);
+                break;
+            }
+        }
+        let Some(end) = end else {
+            if blocked.is_none() {
+                out.push_str("&lt;");
+                out.push_str(&rest[1..]);
+            }
+            break;
+        };
+        let inside = rest[1..end].trim();
+        rest = &rest[end + 1..];
+        let closing = inside.starts_with('/');
+        let inside = inside.trim_start_matches('/').trim_start();
+        let n = inside
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .unwrap_or(inside.len());
+        let name = inside[..n].to_ascii_lowercase();
+        let mut attrs = &inside[n..];
+        if let Some(held) = &blocked {
+            if closing && &name == held {
+                blocked = None;
+            }
+            continue;
+        }
+        if matches!(name.as_str(), "script" | "style" | "template") {
+            if !closing {
+                blocked = Some(name);
+            }
+            continue;
+        }
+        if !matches!(
+            name.as_str(),
+            "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "br"
+        ) {
+            continue;
+        }
+        out.push('<');
+        if closing {
+            out.push('/');
+        }
+        out.push_str(&name);
+        while !closing && !attrs.trim_start().is_empty() {
+            attrs = attrs.trim_start();
+            let len = attrs
+                .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')
+                .unwrap_or(attrs.len());
+            if len == 0 {
+                attrs = &attrs[1..];
+                continue;
+            }
+            let key = attrs[..len].to_ascii_lowercase();
+            attrs = attrs[len..].trim_start();
+            if !attrs.starts_with('=') {
+                continue;
+            }
+            attrs = attrs[1..].trim_start();
+            let value = if attrs.starts_with(['\'', '"']) {
+                let quote = attrs.as_bytes()[0] as char;
+                attrs = &attrs[1..];
+                let len = attrs.find(quote).unwrap_or(attrs.len());
+                let value = &attrs[..len];
+                attrs = &attrs[(len + 1).min(attrs.len())..];
+                value
+            } else {
+                let len = attrs
+                    .find(|c: char| c.is_ascii_whitespace())
+                    .unwrap_or(attrs.len());
+                let value = &attrs[..len];
+                attrs = &attrs[len..];
+                value
+            };
+            if matches!(
+                key.as_str(),
+                "rowspan" | "colspan" | "data-dnacalc-clipboard" | "data-dnacalc-session"
+            ) {
+                out.push(' ');
+                out.push_str(&key);
+                out.push_str("=\"");
+                out.push_str(&escape(value));
+                out.push('"');
+            }
+        }
+        out.push('>');
+    }
+    out
+}
+
+/// A table can contain a DNA Calc copy token. Only the matching session can use it.
+pub struct HtmlTable {
+    pub rows: Vec<Vec<String>>,
+    pub token: Option<(String, u64)>,
+}
+
+/// No table means the caller can use plain text. A rejected table must not
+/// silently fall back to text that has lost cell boundaries.
+pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
+    if html.is_empty() {
+        return Ok(None);
+    }
+    if html.len() > TEXT_LIMIT {
+        return Err("The clipboard HTML is too large".to_owned());
+    }
+    let doc = document();
+    let template = doc
+        .create_element("template")
+        .map_err(|_| "HTML parsing is unavailable")?
+        .dyn_into::<web_sys::HtmlTemplateElement>()
+        .map_err(|_| "HTML parsing is unavailable")?;
+    template.set_inner_html(&table_markup(html));
+    let Some(table) = template
+        .content()
+        .query_selector("table")
+        .map_err(|_| "Cannot read the clipboard table")?
+    else {
+        return Ok(None);
+    };
+    if table.query_selector("table").ok().flatten().is_some() {
+        return Err("Nested clipboard tables are not modelled".to_owned());
+    }
+    let token = table
+        .get_attribute("data-dnacalc-clipboard")
+        .and_then(|id| id.parse().ok())
+        .zip(table.get_attribute("data-dnacalc-session"))
+        .map(|(token, session)| (session, token));
+    let elements = table
+        .query_selector_all("tr")
+        .map_err(|_| "Cannot read the clipboard rows")?;
+    let mut rows = Vec::new();
+    for i in 0..elements.length() {
+        let tr = elements
+            .item(i)
+            .unwrap()
+            .dyn_into::<web_sys::Element>()
+            .unwrap();
+        let cells = tr
+            .query_selector_all(":scope > td, :scope > th")
+            .map_err(|_| "Cannot read clipboard cells")?;
+        let mut row = Vec::new();
+        for j in 0..cells.length() {
+            let cell = cells
+                .item(j)
+                .unwrap()
+                .dyn_into::<web_sys::Element>()
+                .unwrap();
+            if ["rowspan", "colspan"]
+                .iter()
+                .any(|attr| cell.get_attribute(attr).is_some_and(|v| v != "1"))
+            {
+                return Err("Pasted merged HTML cells are not modelled; paste an unmerged table or plain text".to_owned());
+            }
+            // Replace only inert break elements, then read text. Hidden/script content is removed.
+            for tag in ["script,style,template", "br"] {
+                let nodes = cell
+                    .query_selector_all(tag)
+                    .map_err(|_| "Cannot read clipboard text")?;
+                for k in 0..nodes.length() {
+                    let node = nodes.item(k).unwrap();
+                    if tag == "br" {
+                        node.set_text_content(Some("\n"));
+                        let text = doc.create_text_node("\n");
+                        let _ = node.parent_node().unwrap().replace_child(&text, &node);
+                    } else {
+                        let _ = node.parent_node().unwrap().remove_child(&node);
+                    }
+                }
+            }
+            row.push(cell.text_content().unwrap_or_default());
+        }
+        if !row.is_empty() {
+            rows.push(row);
+        }
+    }
+    matrix_shape(&rows)?;
+    Ok(Some(HtmlTable { rows, token }))
+}
