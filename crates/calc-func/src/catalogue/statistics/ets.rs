@@ -114,7 +114,7 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     // Its upper edge can reach the lower calendar bound even when the
     // step itself is shorter (29 and 30 give STAT 8 = 29 but forecast
     // in months). A bin is at most 1/25 of the shortest interval.
-    if step * 1.04 < 30.0 || step > 184.5 {
+    if step * 1.04 < 30.0 || step > 184.5 * 1.04 {
         return None;
     }
     let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
@@ -125,11 +125,20 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
         let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
         (maximum - minimum) / bins
     };
+    // A filled bin can report an interval above the calendar band.
+    // With 100, 100, 84, 94, 238 the bin starts near 90.7. Excel
+    // reports 94 on a shifted timeline but uses quarters at serial
+    // zero, where the short first quarter adds a slot (fb1 offset21).
+    let lower = if width > 0.0 && !matches!(slotting, Slotting::BinStart(_)) {
+        minimum + ((step - minimum) / width).floor() * width
+    } else {
+        step
+    };
     let (months, _) = [(1, 0.5), (3, 1.0), (6, 1.5)]
         .into_iter()
         .find(|&(months, band)| {
             let days = calendar_days(months);
-            step <= days + band && step + width >= days - band
+            lower <= days + band && lower + width >= days - band
         })?;
     subannual_grid(months, step, minimum, width, intervals).then_some(months)
 }
@@ -329,7 +338,7 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     // floor(quotient) + 1 bins. Immediately above that it puts
     // the maximum at index 2999 (fb1 ref13k, STAT 8).
     if span / finest <= LAST_BIN {
-        return histogram_step(intervals, minimum, bins, span / bins, false);
+        return histogram_step(intervals, minimum, bins, span / bins, Some(span));
     }
 
     // Excel 16.0.20625, fb1 grid10, grid11, ref13a through ref13k.
@@ -340,14 +349,14 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     // STAT 8 changes spacing at 2900 local bins (ref13f brackets the
     // transition by 0.001 bin across four centers and three scales).
     let mut previous = span / LAST_BIN;
-    let mut result = histogram_step(intervals, minimum, LAST_BIN, previous, true)?;
+    let mut result = histogram_step(intervals, minimum, LAST_BIN, previous, None)?;
     while result.at_start {
         let center = result.step;
         let half_span = center / 5.0 * 4.0;
         let width = refinement_width(half_span, finest);
         let count = (half_span / width * 2.0).floor();
         let origin = center - count * (width / 2.0);
-        result = histogram_step(intervals, origin, LAST_BIN, width, true)?;
+        result = histogram_step(intervals, origin, LAST_BIN, width, None)?;
         // The last pass still selects a bin when its width does
         // not decrease. Stop once it cannot get any finer.
         if width >= previous || width == finest {
@@ -368,7 +377,8 @@ fn displaces_bin(support: usize, count: usize) -> bool {
     extra >= 2 && 20 * extra as u64 >= 3 * support as u64
 }
 
-fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped: bool) -> Option<WindowStep> {
+fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, span: Option<f64>) -> Option<WindowStep> {
+    let capped = span.is_none();
     let start = |k: f64| minimum + k * width;
     // (bin, intervals in it, its earliest interval in timeline order)
     let mut filled: Vec<(f64, usize, f64)> = Vec::new();
@@ -382,12 +392,26 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
         }
     }
     filled.sort_by(|a, b| a.0.total_cmp(&b.0));
-    // Count whole bin spacings in the upper tenth. Multiplying
-    // the start by 1.1 can admit the next bin at a rounded tie.
-    let reaches = |k: f64, j: f64| {
-        if capped { j - k <= start(k) / width / 10.0 } else { start(j) <= 1.1 * start(k) }
+    // Measure the tenth-step band in whole bin spacings. For the
+    // ordinary histogram, multiply through by the bin count before
+    // rounding the width. Three bins at k=4 for gaps 80 through
+    // 120 lie exactly on the edge (26 * 40 == 13 * 80). At gaps
+    // 1, 1.1, 0.8999999999999999, 1 three bins exceed a tenth
+    // (Excel 16.0.20625, fb1 det12x and tenth21).
+    let ordinary = span.map(|range| {
+        // With at most 3000 bins, dividing both sides by 2^15
+        // leaves room for the factor of ten at the largest distance.
+        let scale = if (minimum * bins).is_finite() { 1.0 } else { 1.0 / 32768.0 };
+        (range * scale, minimum * scale * bins)
+    });
+    let reaches = |k: f64, j: f64| match ordinary {
+        Some((range, base)) => (10.0 * (j - k) - k) * range <= base,
+        None => j - k <= start(k) / width / 10.0,
     };
-    let within = |k: f64, j: f64| start(j) >= 0.9 * start(k) && reaches(k, j);
+    let within = |k: f64, j: f64| match ordinary {
+        Some((range, base)) => (10.0 * (j - k).abs() - k) * range <= base,
+        None => start(j) >= 0.9 * start(k) && reaches(k, j),
+    };
     let held = |k: f64| {
         filled
             .iter()
@@ -417,29 +441,25 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
     if let Some(bin) = fullest.iter().find(|bin| held(bin.0) == most) {
-        // The interval answered must itself hold the most within 10% of it, an interval counting
-        // when it or its bin's start lies there; otherwise there is no step (Gemini 4 Carbon round
-        // c-win1, lane cbn1: times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 are #NUM!
-        // in Excel, bin 7's start 128.93 and interval 129.57 both below 0.9 x 144.94; 6,000 re-asked
-        // fuzz rows +28/-0. Lane cbn1, run 7: times -408.15, -313.24, 29.22, 385.08, 695.43 answer
-        // 342.46, counting the interval 310.35 whose bin starts at 306.69, below 0.9 x 342.46, and
-        // -258.09, -5.46, 220.12, 446.84, 924.76 answer 225.59 counting the start 243.61 of the
-        // interval 252.62; fuzz seed 20261217 CONFINT +19/-0, every other set unchanged).
+        // A competing center needs two additional readings even
+        // when the leading bin combines different interval lengths
+        // (fb1 mixedbin21). Only bins in this window compete.
+        if filled.iter().any(|other| {
+            other.1 > bin.1 && within(bin.0, other.0) && !displaces_bin(most, other.1)
+        }) {
+            return None;
+        }
+        // A window competes at its bin start. A gap at 113
+        // in a bin starting at 110.909... can therefore count
+        // 100 even though 100 falls below 90% of 113. Placement
+        // then checks for an anchor at the reported step (fb1 broad21).
         // As in the majority pass, preserve the first spelling of a
         // single interval, otherwise take the bin start.
         let members = intervals.iter().copied().filter(|&gap| ((gap - minimum) / width).floor() == bin.0);
         let representative = bin_interval(members);
         let at_start = representative.is_none();
         let interval = representative.unwrap_or_else(|| start(bin.0));
-        let near = |x: f64| x >= 0.9 * interval && x <= 1.1 * interval;
-        let around = intervals
-            .iter()
-            .filter(|&&d| {
-                let k = ((d - minimum) / width).floor();
-                k <= bins && (near(d) || near(start(k)))
-            })
-            .count();
-        return (around >= most).then_some(WindowStep {
+        return Some(WindowStep {
             width,
             step: interval,
             representative: bin.2,
@@ -485,7 +505,7 @@ fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped
 enum Slotting {
     /// The histogram count overflowed. Every distinct time takes one slot.
     Consecutive,
-    /// Walked from each slot's first time, with no anchor needed: the shortest of up to three bins.
+    /// The short histogram or a window covering every gap needs no anchor.
     Walk,
     /// Count outwards from a run of observations spaced about one step apart.
     Anchored,
@@ -495,8 +515,17 @@ enum Slotting {
 }
 
 impl WindowStep {
-    fn selection(&self) -> (f64, Slotting) {
-        (self.step, if self.at_start { Slotting::BinStart(self.width) } else { Slotting::Anchored })
+    fn selection(&self, count: usize) -> (f64, Slotting) {
+        // In fb1 broad21 a window covering every interval still
+        // answers when no two adjacent gaps align to its reported step.
+        let slotting = if self.support == count {
+            Slotting::Walk
+        } else if self.at_start {
+            Slotting::BinStart(self.width)
+        } else {
+            Slotting::Anchored
+        };
+        (self.step, slotting)
     }
 }
 
@@ -572,7 +601,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // step 0.99 and 1, 2, 2.99951171875, 4, ..., 12 step 0.99951171875 in Excel's forecasts, while
     // intervals 1, 1, 1, x and 96.5, 100, 100 keep their majority; 6,000 re-asked fuzz rows +2/-0,
     // the witness banks, the recorded rows and every measured step set unchanged but the one
-    // measured fuzz step it fixes. Two or three bins are unmeasured and keep the majority).
+    // measured fuzz step it fixes).
     let count = intervals.len();
     let maximum = sorted[count - 1].1;
     let single_bin = (25.0 * (maximum - minimum) / minimum).floor() < 1.0;
@@ -603,20 +632,35 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     if count >= 3 && span.is_finite() && span == intervals[count - 1] && sorted[count - 2].1 - minimum <= 3e-7 {
         return fail(WorksheetErrorCode::Div0);
     }
-    // A one-bin histogram has two possible starts, minimum and
-    // maximum. A gap exactly at the upper edge is in the second
-    // bin, even for adjacent binary64 gaps. On equal counts the
-    // lower bin wins. Apply the same within-bin rule as pass 1
-    // below only after choosing the bin (fb1 cal12k, m, n, p, s).
-    if single_bin && minimum < maximum {
-        let upper = intervals.iter().filter(|&&d| d == maximum).count();
-        if 2 * upper > count {
-            return Ok((maximum, Slotting::Anchored));
+    // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
+    // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
+    // 3.0 in binary64; Excel takes three bins and answers the shortest where four bins are #NUM!;
+    // 161 re-asked STAT rows, none lost).
+    let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
+    // Up to three bins, the whole range fits the short histogram.
+    // Count the upper edge as a possible fourth start. Choose the
+    // fullest bin (lower on ties) before grouping close spellings.
+    // For example, 28 twice and 30 and 31 three times each give 30.
+    // Even two spellings of 111.99 can vote in separate bins beside
+    // 100 (Excel 16.0.20625, fb1 shortbin21 and splitbin21).
+    if bins <= 3.0 && minimum < maximum {
+        let width = (maximum - minimum) / bins;
+        let index = |gap: f64| ((gap - minimum) / width).min(bins) as usize;
+        let mut counts = [0usize; 4];
+        let mut fullest = 0;
+        for &gap in intervals {
+            let k = index(gap);
+            counts[k] += 1;
+            if counts[k] > counts[fullest] || (counts[k] == counts[fullest] && k < fullest) {
+                fullest = k;
+            }
         }
-        let lower = intervals.iter().copied().filter(|&gap| gap < maximum);
-        let step = bin_interval(lower).unwrap_or(minimum);
-        let slotting = if 2 * upper == count && !majority { Slotting::Walk } else { Slotting::Anchored };
-        return Ok((step, slotting));
+        let members = intervals.iter().copied().filter(|&gap| index(gap) == fullest);
+        let step = bin_interval(members).unwrap_or(minimum + fullest as f64 * width);
+        // Each adjacent pair advances one slot. Alternating 100 and
+        // 111.25 needs no anchor, even when the accumulated difference
+        // exceeds half a step (fb1 alternate21 and drift21).
+        return Ok((step, Slotting::Walk));
     }
     // The capped histogram has 3000 starts including the maximum.
     // Use the stored width and binary64 quotient. For minimum 0.025 and
@@ -627,16 +671,13 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         // Even a strict majority can be displaced by a window that also
         // covers two more intervals. For example, with 11, 307 and six
         // gaps of 100, adding 107 and 110 gives 107 (fb1 loss12j to l).
-        // With only two gap lengths the short histogram keeps the
-        // repeated mode. From four bins an intermediate center can
-        // cover both lengths (fb1 band20: 100 and 111.99 vs 100 and 112).
         if (distinct >= 3 || windows > 3.0)
             && windows > 1.0
             && windows <= (1u64 << 50) as f64
             && let Some(window) = window_step(intervals, minimum, windows, maximum)
             && displaces_bin(window.support, best.0)
         {
-            return Ok(window.selection());
+            return Ok(window.selection(count));
         }
         // A repeated interval can share its bin with a different
         // gap. Use all the readings in the bin to decide whether to
@@ -672,23 +713,6 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // 48,335 of 48,400 timelines with intervals (a, 100, c), 401/401 and 401/401 on two fine
     // scans, 240/240 on every order of {90, 100, x}, and 2,760 of 2,780 recorded rows that the
     // earlier rule had all wrong.
-    let first_minimum = intervals
-        .iter()
-        .copied()
-        .find(|&interval| same_interval(interval, minimum))
-        .unwrap_or(minimum);
-    // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
-    // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
-    // 3.0 in binary64; Excel takes three bins and answers the shortest where four bins are #NUM!;
-    // 161 re-asked STAT rows, none lost).
-    let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
-    // Up to three bins (every interval below 112% of the shortest) the earliest shortest wins,
-    // unless one interval is the most frequent and repeats: then the passes below decide (four
-    // intervals (1, 1 + r, 1 - r, 1) give 1 for r from 0.02, where three distinct ones and two
-    // tied pairs give the shortest).
-    if bins <= 3.0 && (best.0 < 2 || tied) {
-        return Ok((first_minimum, Slotting::Walk));
-    }
     // Two intervals beyond that are #NUM! (dc-j9k.827/.835: 222 timelines). If only the
     // unclamped count overflowed, the histogram has no representable positive width.
     if count == 2 || bins == f64::INFINITY {
@@ -726,7 +750,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
             && let Some(window) = window_step(intervals, minimum, windows, maximum)
             && window.support > bin.1.len() + 1
         {
-            return Ok(window.selection());
+            return Ok(window.selection(count));
         }
         return Ok((step, Slotting::Anchored));
     }
@@ -735,21 +759,14 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // starting at 92 reaches both 100s.
     if count >= 4 && bins <= (1u64 << 50) as f64 {
         if let Some(window) = window_step(intervals, minimum, windows, maximum) {
-            let representative = window.representative;
-            // A lone additional gap cannot displace a repeated mode. Excel
-            // rejects 100,100,111,3 but accepts 100,100,110,111,3. Exact
-            // endpoints of the band do not contribute to this majority.
-            let support = intervals
-                .iter()
-                .filter(|&&d| d > 0.9 * representative && d < 1.1 * representative)
-                .count();
-            // An empty center has no representative interval. Compare
-            // its support using the same bin starts as the window (fb1 bins18).
+            // The same bin starts determine both the winning window
+            // and its support. A second count around the reported gap
+            // would drop intervals at the edges (fb1 few21).
             if best.0 < 2
-                || (window.at_start && window.support > best.0 + 1)
-                || (2 * support > count && (support > best.0 + 1 || same_interval(representative, intervals[best.1])))
+                || same_interval(window.representative, intervals[best.1])
+                || window.support > best.0 + 1
             {
-                return Ok(window.selection());
+                return Ok(window.selection(count));
             }
         }
         if best.0 < 2 {
@@ -1231,13 +1248,13 @@ fn prepare(
         }
     }
     let calendar = calendar_months(step, times[0], times[times.len() - 1], &intervals, slotting);
-    // A step past the shortest of up to three bins needs an anchor (lane cbn1, run 7, Excel
+    // A step beyond the short histogram needs an anchor (lane cbn1, run 7, Excel
     // 16.0.20625: the intervals 601.71, 190.43, 231.12, 197.96, 71.84 (step 209.32, a bin start) answer
     // in 84 of their 120 orders and are #NUM! in the 36 where neither the first interval nor two
     // adjacent ones lie within a tenth of a step; so for the five-interval set 487.44, 256.60, 146.30,
     // 217.80, 222.50 (36 of 120) and for 539.28, 446.22, 6.78, 476.40 (4 of 24); fuzz seed 20261219
     // 3,602 rows, 404 of them on window steps that are intervals, none lost on the four seed-20261217
-    // re-asks). Three-point timelines whose step is the shortest of up to three bins answer without
+    // re-asks). Three-point timelines with a short histogram answer without
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
     let grid = if regular_run {
         Some(distant_grid(&times, &positions, step, mark))
@@ -1384,7 +1401,17 @@ fn prepare(
                 grid.as_ref()
                     .filter(|_| i != 0 || !extra_first)
                     .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
-                    .map(|g| (g.times[i - extra_leading], g.times[i + 1 - extra_leading]))
+                    .map(|g| {
+                        // For monthly, quarterly and half-year steps the
+                        // dates locate the slots. Interpolate between
+                        // evenly spaced marks, keeping the multiply
+                        // before the divide (fb1 calendar21 and edge14k).
+                        if calendar.is_some_and(|months| months < 12) {
+                            (0.0, gap as f64 * step)
+                        } else {
+                            (g.times[i - extra_leading], g.times[i + 1 - extra_leading])
+                        }
+                    })
             };
             let mut time = endpoints.map_or(0.0, |(_, next)| next);
             // Count back one step at a time. Storing each subtraction matters
@@ -1471,21 +1498,56 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
         slots[i] = slots[i + 1] + shift;
         grid[i] = mark;
     }
-    // A quarter can be wider than the histogram step. Two readings
-    // nearest the same calendar mark still need separate slots if the
-    // earlier one is over half a reported step away (fb1 checkq18).
     if months.is_some() {
-        let mut extra = 0.0;
-        for i in 1..last {
-            let split = slots[i] == slots[i + 1] && (grid[i] - times[i]).abs() > 0.5 * step;
-            slots[i] += extra;
-            if split {
-                extra += 1.0;
-            }
-        }
-        slots[last] += extra;
+        split_calendar_slots(times, step, slots, grid, last);
     }
     slots.windows(2).all(|p| p[0] <= p[1]).then_some(())
+}
+
+// A quarter can be wider than the histogram step. Two readings
+// nearest the same calendar mark still need separate slots if the
+// earlier one is over half a reported step away (fb1 checkq18).
+fn split_calendar_slots(times: &[f64], step: f64, slots: &mut [f64], grid: &[f64], end: usize) {
+    let mut extra = 0.0;
+    for i in 1..end {
+        let split = slots[i] == slots[i + 1] && (grid[i] - times[i]).abs() > 0.5 * step;
+        slots[i] += extra;
+        if split {
+            extra += 1.0;
+        }
+    }
+    for slot in &mut slots[end..] {
+        *slot += extra;
+    }
+}
+
+/// Find the slot preceding each calendar mark, counting back from
+/// the end of the run. A half-period tie goes to the later slot.
+/// Test the half-step distance separately because calendar periods
+/// vary in length. In fb1 checkgap21, days 93 and 177 share a slot
+/// when followed by 304, 404 and 504 at a step of 93 days.
+fn place_calendar_prefix(
+    times: &[f64],
+    step: f64,
+    months: i64,
+    end: usize,
+    slots: &mut [f64],
+    grid: &mut [f64],
+) -> Option<()> {
+    grid[end] = times[end];
+    for i in (0..end).rev() {
+        let mark = grid[i + 1];
+        let raw = calendar_horizon(mark, times[i], months)?;
+        let mut shift = (raw + 0.5).floor();
+        if shift == -1.0 && mark - times[i] <= 0.5 * step {
+            shift = 0.0;
+        }
+        let at = calendar_dates(mark, months, true)(shift as i64);
+        slots[i] = slots[i + 1] + shift;
+        grid[i] = if shift != 0.0 && (at - times[i]).abs() <= 0.1 * step { times[i] } else { at };
+    }
+    split_calendar_slots(times, step, slots, grid, end);
+    slots[..=end].windows(2).all(|p| p[0] <= p[1]).then_some(())
 }
 
 /// Excel 16.0.20625, dc-d53zp. Count in both directions from the run.
@@ -1562,10 +1624,27 @@ fn anchored_positions(
             aligned = if calendar.is_some() { anchor.max(end) } else { anchor };
         }
     }
+    // For periods shorter than a year, measure the final slot
+    // from the end of the run. In fb1 vote21 a final gap of 230
+    // days can round to three quarters even with a 94-day step.
+    let subannual = months.filter(|&k| k < 12);
+    if let Some(k) = subannual {
+        if end + 1 < times.len() && !matches!(slotting, Slotting::BinStart(_)) {
+            let i = times.len() - 1;
+            let proposed = slots[end] + calendar_horizon(times[end], times[i], k)?.round();
+            if proposed >= slots[i - 1] {
+                slots[i] = proposed;
+            }
+        }
+        // Keep a reading already sharing the run's first slot there.
+        if origin > 0 && times[origin] - times[origin - 1] > 0.5 * step {
+            place_calendar_prefix(times, step, k, end, &mut slots, &mut grid)?;
+        }
+    }
     let projected_tail = matches!(slotting, Slotting::BinStart(_))
         && end + 1 < slots.len()
         && slots[end + 1] == slots[end] + 1.0
-        && slots[end..].windows(2).any(|p| p[1] - p[0] > 1.0);
+        && (subannual.is_some() || slots[end..].windows(2).any(|p| p[1] - p[0] > 1.0));
     if projected_tail {
         place_tail(&times[end..], step, months, &mut slots[end..], &mut grid[end..])?;
     }
