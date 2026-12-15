@@ -2714,7 +2714,7 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
 ///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
 ///   whose left/right slopes bracket the flanking slope (0 when the left flank
 ///   is empty), peak unbiased ACF `> 0.45`, short-window `p_bin` checks,
-///   `right - 1` trim for `p_bin in {4, 5}`, unified doubled-window tail
+///   trimming the two extra lags for short peaks, doubled-window tail
 ///   confirmation (`a >= 2 && 2*right < n`, searching
 ///   `[(2*a).max(cand+2)..=2*right]`, including a short peak just beyond the core),
 ///   and valley subharmonic recovery for `p_bin >= 5`. A full doubled
@@ -2896,6 +2896,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut narrow_spectral_peak = false;
     let mut wide_window_confirms_adjacent = false;
     let mut period_four_right = None;
+    let mut longer_bin_covers_three = false;
     for k in 2..=half {
         if power[k] <= mean_power {
             continue;
@@ -2906,13 +2907,20 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let (inv_p, inv_n) = (1.0 / p_bin as f64, 1.0 / n as f64);
         let a = ((1.0 / (inv_p + inv_n) + 0.5).floor() as usize).saturating_sub(1);
-        let b = ((1.0 / (inv_p - inv_n) + 0.5).floor() as usize).saturating_sub(1);
+        // The slow edge of a short bin has period np/(n-p). Subtracting
+        // rounded reciprocals puts the exact half at n=15, p=5 just below
+        // 7.5, dropping lag nine from the hill (dc-fjnew, se-672).
+        // Long-cycle competition still distinguishes the reciprocal form
+        // at n=39, p=13 (dc-fl2j2).
+        let upper = if p_bin <= MAX_SHORT_PERIOD {
+            n as f64 * p_bin as f64 / (n - p_bin) as f64
+        } else {
+            1.0 / (inv_p - inv_n)
+        };
+        let b = upper.round() as usize - 1;
         let left = a.max(1);
-        // From period five on, the window for the autocorrelation peak stops two lags short of
-        // the doubled period (dc-j9k.839, lane cbn1 after a Gemini 4 Carbon round on 3,556
-        // fourteen-point series: n = 14 with the peak at frequency 3 had right = 9, Excel reads
-        // the window to 8 and answers 4 where we answered 5; SEASONALITY bank +701/-0).
-        let right = if p_bin >= 5 { (b + 2).min(n - 1).min(2 * p_bin - 2) } else { (b + 2).min(n - 1) };
+        let right = (b + 2).min(n - 1);
+        longer_bin_covers_three |= p_bin > 3 && left <= 3;
         if p_bin == 4 {
             period_four_right = Some(right);
         }
@@ -2939,13 +2947,19 @@ fn detect_period(y: &[f64]) -> usize {
                     full_window_peak = argmax_slice(&u, left, right);
                 }
             } else if p_bin <= 5 {
+                // Keep the crest of the full window. After trimming one
+                // extra lag, try trimming both if the core still spans
+                // two segments of at least three points.
+                // This recovers the lag-four hills of dc-j9k.839 without
+                // hiding a stronger crest at the last lag.
                 let pk_try = argmax_slice(&u, left, right);
                 if (pk_try == 4 || pk_try == 5)
                     && pk_try < right
                     && u[pk_try] > u[pk_try - 1]
                     && u[pk_try] > u[pk_try + 1]
                     && (right - 1 < left + 4
-                        || check_hill(a, b.saturating_sub(1), left, right - 1).0)
+                        || check_hill(a, b.saturating_sub(1), left, right - 1).0
+                        || (b >= left + 4 && check_hill(a, b - 2, left, b).0))
                 {
                     (pk, hill) = (pk_try, true);
                 }
@@ -3020,8 +3034,15 @@ fn detect_period(y: &[f64]) -> usize {
                     }
                 }
                 if t_ok {
-                    push_unique(&mut candidates, cand);
                     dominant_bin_confirms_three |= k == top && p_bin == 3 && cand == 3;
+                    // The three-lag bin alone is too short for a two-segment
+                    // hill. Its doubled crest can confirm the long cycle, but
+                    // three needs another above-mean bin spanning that lag
+                    // to compete on amplitude (dc-fjnew, nl25-s1-027 and -028).
+                    if cand == 3 && !longer_bin_covers_three {
+                        continue;
+                    }
+                    push_unique(&mut candidates, cand);
                     separate_bin_confirms_four |= k != top && cand == 4;
                     if cand == 4 && (top + 1..=top + 2).contains(&k) {
                         neighboring_four_bins[k - top - 1] = true;
@@ -3166,7 +3187,7 @@ fn detect_period(y: &[f64]) -> usize {
                 && top == second_harmonic_bin(peak)
                 && u[lower].min(u[upper]) >= MIN_PEAK_CORRELATION
         };
-        // A direct period-three candidate has already competed with this peak.
+        // A direct period-three bin already checked the doubled peak.
         // The odd-cycle recovery still applies when the dominant bin rounded to four.
         // When another bin confirmed lag four and the next crest shifts from
         // lag five toward lag four, the nine-lag winner still needs more
