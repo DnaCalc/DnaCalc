@@ -2503,6 +2503,15 @@ fn annuity_product_stores_cancellation_and_payment_overflow() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn odd_first_coupon_calendar_accrual_discount_and_slope() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-ODDFPRICE.json"),
+        include_bytes!("fixtures/fb1-ODDFYIELD.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

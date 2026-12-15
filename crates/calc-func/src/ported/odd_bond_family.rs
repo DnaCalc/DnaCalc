@@ -213,16 +213,6 @@ fn days360_us_accrued(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
 }
 
-fn day_count_accrued(start: i64, end: i64, basis: DayCountBasis) -> Result<f64, OddBondEvalError> {
-    match basis {
-        DayCountBasis::Us30_360 => days360_us_accrued(start, end),
-        DayCountBasis::ActualActual | DayCountBasis::Actual360 | DayCountBasis::Actual365 => {
-            Ok((end - start) as f64)
-        }
-        DayCountBasis::European30_360 => days360_eu(start, end),
-    }
-}
-
 fn day_count(start: i64, end: i64, basis: DayCountBasis) -> Result<f64, OddBondEvalError> {
     match basis {
         DayCountBasis::Us30_360 => days360_us(start, end),
@@ -289,6 +279,9 @@ fn change_month(
         target_month,
         target_day,
     )
+    // The coupon before issue must itself be a valid bond date. A step
+    // back to 1899-12-31 produces serial zero, outside that domain.
+    .filter(|&v| v >= 1.0)
     .map(|v| v as i64)
     .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))
 }
@@ -434,10 +427,9 @@ fn oddfprice_inner(
     frequency: i64,
     basis: DayCountBasis,
 ) -> Result<f64, OddBondEvalError> {
-    // Faithful port of ExcelFinancialFunctions `oddFPrice` (oddbonds.fs), which is
-    // bit-exact with live Excel across every day-count basis (verified by the G6
-    // three-way ledger). Two branches: a short odd first coupon (DFC < E) and a
-    // long one spanning multiple quasi-coupon periods (DFC >= E). The long branch
+    // Adapted from ExcelFinancialFunctions `oddFPrice` (oddbonds.fs).
+    // Two branches: a short odd first coupon (DFC < E) and a
+    // long one spanning multiple quasi-coupon periods (DFC > E). The long branch
     // sums per-period day-count fractions (`dci/nl`) — this is exactly what the
     // earlier single-period-length closed form got materially wrong for the
     // actual-day bases (where quasi periods have unequal actual lengths).
@@ -448,6 +440,12 @@ fn oddfprice_inner(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     let dfc = day_count_non_negative(issue, first_coupon, basis)?;
+    // Excel 16.0.20625.20206 rejects a regular first period in both
+    // odd-first functions. Compare day counts on the requested basis.
+    // A 90-day quarter is regular on Actual/360 even off the calendar grid.
+    if dfc == e {
+        return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+    }
     // Excel 16.0.20625 forms the growth factor on the x87 (dc-rndzd): 1 + y/m within 2^-64 of a
     // binary64 midpoint rounds to the midpoint and then to even (ODDFPRICE 760 ULP on a 301-year
     // first period).
@@ -456,29 +454,33 @@ fn oddfprice_inner(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
 
-    let price = if dfc < e {
+    // Like the regular bond, store each operation from x87 before the
+    // next one. At a first discount of 1.0125^84 the quotient can round
+    // to a binary64 midpoint in extended precision (dc-rndzd).
+    let coupon = excel_x87_mul(100.0, rate) / m;
+    let (term1, term2, term3, term4) = if dfc < e {
         // Short odd first coupon.
         let n = number_of_coupons(settlement, maturity, frequency)?;
         let dsc = day_count_non_negative(settlement, first_coupon, basis)?;
-        let a = day_count_non_negative(issue, settlement, basis)?;
-        let y = dsc / e;
-        let p1 = excel_bond_pow(x, n - 1.0 + y);
+        let a = day_count(issue, settlement, basis)?;
+        let y = excel_x87_div(dsc, e);
+        let p1 = excel_bond_pow(x, excel_x87_add(n - 1.0, y));
         let p2 = excel_bond_pow(x, y);
         if !p1.is_finite() || !p2.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
         let term1 = excel_x87_div(redemption, p1);
-        let term2 = 100.0 * rate / m * dfc / e / p2;
+        let term2 = excel_x87_div(excel_x87_div(excel_x87_mul(coupon, dfc), e), p2);
         let mut term3 = 0.0;
         for index in aggr_indices(2, n as i64) {
-            let pk = excel_bond_pow(x, index as f64 - 1.0 + y);
+            let pk = excel_bond_pow(x, excel_x87_add(index as f64 - 1.0, y));
             if !pk.is_finite() {
                 return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
             }
-            term3 += 100.0 * rate / m / pk;
+            term3 = excel_x87_add(term3, excel_x87_div(coupon, pk));
         }
-        let term4 = a / e * (rate / m) * 100.0;
-        term1 + term2 + term3 - term4
+        let term4 = excel_x87_mul(excel_x87_mul(excel_x87_div(a, e), rate / m), 100.0);
+        (term1, term2, term3, term4)
     } else {
         // Long odd first coupon: accumulate day-count fractions over each quasi
         // period (walking back from first_coupon), then discount.
@@ -503,10 +505,16 @@ fn oddfprice_inner(
             };
             let start_date = issue.max(early_coupon);
             let end_date = settlement.min(late_coupon);
-            let a = day_count_non_negative(start_date, end_date, basis)?;
+            // Clamp the interval before counting days. A nonempty interval
+            // can have a negative US 30/360 count (serials 59 to 60).
+            let a = if start_date < end_date {
+                day_count(start_date, end_date, basis)?
+            } else {
+                0.0
+            };
             late_coupon = early_coupon;
-            dcnl += dci / nl;
-            anl += a / nl;
+            dcnl = excel_x87_add(dcnl, excel_x87_div(dci, nl));
+            anl = excel_x87_add(anl, excel_x87_div(a, nl));
         }
         let dsc = match basis {
             DayCountBasis::Actual360 | DayCountBasis::Actual365 => {
@@ -521,26 +529,27 @@ fn oddfprice_inner(
         };
         let nq = whole_coupon_count(first_coupon, settlement, months_per_coupon)?;
         let n = number_of_coupons(first_coupon, maturity, frequency)?;
-        let y = dsc / e;
-        let p1 = excel_bond_pow(x, y + nq + n);
-        let p2 = excel_bond_pow(x, nq + y);
+        let y = excel_x87_div(dsc, e);
+        let p1 = excel_bond_pow(x, excel_x87_add(excel_x87_add(y, nq), n));
+        let p2 = excel_bond_pow(x, excel_x87_add(nq, y));
         if !p1.is_finite() || !p2.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
         let term1 = excel_x87_div(redemption, p1);
-        let term2 = 100.0 * rate / m * dcnl / p2;
+        let term2 = excel_x87_div(excel_x87_mul(coupon, dcnl), p2);
         let mut term3 = 0.0;
         for index in aggr_indices(1, n as i64) {
-            let pk = excel_bond_pow(x, index as f64 + nq + y);
+            let pk = excel_bond_pow(x, excel_x87_add(index as f64 + nq, y));
             if !pk.is_finite() {
                 return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
             }
-            term3 += 100.0 * rate / m / pk;
+            term3 = excel_x87_add(term3, excel_x87_div(coupon, pk));
         }
-        let term4 = 100.0 * rate / m * anl;
-        term1 + term2 + term3 - term4
+        let term4 = excel_x87_mul(coupon, anl);
+        (term1, term2, term3, term4)
     };
 
+    let price = excel_x87_sub(excel_x87_add(excel_x87_add(term1, term2), term3), term4);
     if price.is_finite() {
         Ok(price)
     } else {
@@ -800,15 +809,18 @@ pub fn oddfyield_kernel(
     // 1. Par-100 seed `y_0` from schedule-free years-to-maturity `T` (`whole_years + frac(S_shifted, M)`
     //    with `DATE(sy + whole_years, sm, sd)` rollover and `d = pr - 100.0` hardcoded).
     // 2. Analytic Newton iteration on ODDFPRICE for up to 100 iterations using the regular-coupon
-    //    derivative (`n_s = COUPNUM(S, M, freq)`, `off = day_count_accrued(S, F, basis) / E`,
+    //    derivative (`n_s = COUPNUM(S, M, freq)`, `off = day_count(S, F, basis) / E`,
     //    omitting the first-period `DFC/E` or `DCNL` factor), stopping when `|step| <= 1e-10`
     //    and publishing the un-updated iterate `y` (or `y_100` after 100 iterations).
     let f = freq as f64;
     let tau = f * oddfyield_years_to_maturity(settlement_serial, maturity_serial, basis_enum)?;
-    let d = pr - 100.0;
-    let tc = (tau * rate * 100.0) / f;
-    let den = (tau * 100.0 + (d * tau) / 2.0) + (d * f) / 4.0;
-    let mut y = f * ((tc - d) / den);
+    let d = excel_x87_sub(pr, 100.0);
+    let tc = excel_x87_mul(excel_x87_mul(tau, rate), 100.0) / f;
+    let den = excel_x87_add(
+        excel_x87_add(excel_x87_mul(tau, 100.0), excel_x87_mul(d, tau) / 2.0),
+        (d * f) / 4.0,
+    );
+    let mut y = f * excel_x87_div(excel_x87_sub(tc, d), den);
     if !y.is_finite() {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -818,9 +830,10 @@ pub fn oddfyield_kernel(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
     let n_s = number_of_coupons(settlement_serial, maturity_serial, freq)? as i64;
-    let dsc_dir = day_count_accrued(settlement_serial, first_coupon_serial, basis_enum)?;
-    let off = dsc_dir / e;
-    let cp = (100.0 * rate) / f;
+    // The slope uses the same US February month end as the price.
+    let dsc_dir = day_count(settlement_serial, first_coupon_serial, basis_enum)?;
+    let off = excel_x87_div(dsc_dir, e);
+    let cp = excel_x87_mul(100.0, rate) / f;
 
     for iter in 0..100u32 {
         // The same x87 growth factor as the price (dc-rndzd).
@@ -840,22 +853,25 @@ pub fn oddfyield_kernel(
             basis_enum,
         )?;
         let mut slope = 0.0_f64;
+        // As in YIELD, add each integer to the original fraction. For
+        // off = 1/366, (off + 1) + 1 is one ULP below off + 2. That
+        // difference can persist through all 100 Newton updates.
         for k in 0..n_s {
-            let ex = off + k as f64;
-            let disc1 = excel_bond_pow(base, ex + 1.0);
+            let ex = excel_x87_add(off, k as f64);
+            let disc1 = excel_bond_pow(base, excel_x87_add(off, (k + 1) as f64));
             if !disc1.is_finite() {
                 return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
             }
-            slope += (ex * cp) / disc1;
+            slope = excel_x87_add(slope, excel_x87_div(excel_x87_mul(ex, cp), disc1));
         }
-        let rex = off + (n_s - 1) as f64;
-        let r_disc1 = excel_bond_pow(base, rex + 1.0);
+        let rex = excel_x87_add(off, (n_s - 1) as f64);
+        let r_disc1 = excel_bond_pow(base, excel_x87_add(off, n_s as f64));
         if !r_disc1.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
-        slope += (rex * redemption) / r_disc1;
+        slope = excel_x87_add(slope, excel_x87_div(excel_x87_mul(rex, redemption), r_disc1));
         slope = -slope / f;
-        let step = (price - pr) / slope;
+        let step = excel_x87_div(excel_x87_sub(price, pr), slope);
         if !step.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
@@ -866,7 +882,7 @@ pub fn oddfyield_kernel(
                 Ok(y)
             };
         }
-        y -= step;
+        y = excel_x87_sub(y, step);
     }
     if !y.is_finite() {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
@@ -963,6 +979,34 @@ mod tests {
             days360_us(serial(2024, 1, 30) as i64, serial(2024, 3, 31) as i64),
             Ok(60.0)
         );
+    }
+
+    /// Excel 16.0.20625.20206, dc-1q381. The same 92 calendar days count
+    /// as one quarter on US 30/360 and a long quarter on Actual/360.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn odd_first_coupon_requires_an_irregular_period_on_the_selected_basis() {
+        let price = |issue, basis| {
+            oddfprice_kernel(45292.0, 45659.0, issue, 45293.0, 0.05, 0.04, 100.0, 4.0, Some(basis))
+        };
+        let num = Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+        assert_eq!(price(45201.0, 0.0), num);
+        assert_eq!(price(45201.0, 2.0).map(f64::to_bits), Ok(0x4059_3e98_cb7c_b2c5));
+        assert_eq!(price(45203.0, 2.0), num);
+        // March 30 precedes the March 31 coupon. Stepping back one more
+        // quarter would use serial zero as the start of the period.
+        assert_eq!(oddfprice_kernel(380.0, 1552.0, 90.0, 1186.0, 0.05, 0.05, 100.0, 4.0, None), num);
+    }
+
+    /// US 30/360 treats day 59 as the end of February and day 60 as
+    /// the 29th. The price keeps the resulting -1 day (dc-5aspc).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn odd_first_coupon_preserves_signed_accrual() {
+        let price = oddfprice_kernel(60.0, 1553.0, 59.0, 92.0, 0.05, 0.05, 100.0, 4.0, None);
+        let yld = oddfyield_kernel(60.0, 1553.0, 59.0, 92.0, 0.05, 100.5, 100.0, 4.0, None);
+        assert_eq!(price.map(f64::to_bits), Ok(0x4059_001e_012a_d6a3));
+        assert_eq!(yld.map(f64::to_bits), Ok(0x3fa8_e884_2b2b_0558));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
