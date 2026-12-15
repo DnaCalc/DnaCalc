@@ -2675,7 +2675,7 @@ fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
         re += excel_x87_mul(v, angle.cos());
         im += excel_x87_mul(v, angle.sin());
     }
-    (re * re + im * im).sqrt() / m as f64
+    spectral_power(re, im).sqrt() / m as f64
 }
 
 fn argmax_slice(u: &[f64], lo: usize, hi: usize) -> usize {
@@ -2702,6 +2702,78 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
         sums[index % 2] += left * right;
     }
     sums[0] + sums[1]
+}
+
+// The spectral calculation stores each product separately. Both an overflow
+// and a subnormal product contribute zero (dc-uekq2, Excel 20625).
+fn spectral_store(value: f64) -> f64 {
+    if value.is_normal() { value } else { 0.0 }
+}
+
+fn spectral_power(re: f64, im: f64) -> f64 {
+    stored(spectral_store(re * re) + spectral_store(im * im))
+}
+
+// The cosine taper covers a tenth of each end. Its mean square over
+// a ramp is 3/8, giving an energy correction of 0.8 + 0.2 * 3/8 = 7/8.
+// Excel uses this divisor even when the number of tapered points rounds down.
+fn periodogram_divisor(n: usize) -> f64 {
+    n as f64 * 0.875
+}
+
+fn periodogram(samples: &[f64]) -> (Vec<f64>, bool) {
+    let n = samples.len();
+    let divisor = periodogram_divisor(n);
+    let mut power = vec![0.0; n / 2 + 1];
+    let mut lost_power = false;
+    for (k, slot) in power.iter_mut().enumerate().skip(1) {
+        let (mut re, mut im) = (0.0, 0.0);
+        for (t, &v) in samples.iter().enumerate() {
+            let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
+            re += v * angle.cos();
+            im += v * angle.sin();
+        }
+        // On radix-two lengths the Nyquist bin is exactly real. A rounded
+        // sin(pi) can otherwise supply a spurious runner-up after overflow.
+        if n.is_power_of_two() && 2 * k == n {
+            im = 0.0;
+        }
+        let energy = spectral_power(re, im);
+        // Keep the common scale for ratios and ranks, but a density that
+        // vanished on division cannot compete.
+        *slot = if (energy / divisor).is_normal() { energy } else { 0.0 };
+        lost_power |= *slot != re * re + im * im;
+    }
+    (power, lost_power)
+}
+
+fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
+    let count = (power.len() - 1) as f64;
+    let divisor = periodogram_divisor(n);
+    let peak = power[top] / divisor;
+    // Normalizing by the peak preserves the ordinary comparison, but
+    // cancels the scale at which the second moment vanishes. Evaluate
+    // in density units when its square or the sum can leave range.
+    let square = peak * peak;
+    if !(square / (count * count)).is_normal() || !(square * count).is_finite() {
+        let mut total = 0.0;
+        let mut squares = 0.0;
+        for &bin in &power[1..] {
+            let density = bin / divisor;
+            total = stored(total + density);
+            squares = stored(squares + spectral_store(density * density));
+        }
+        let mean = spectral_store(total / count);
+        let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
+        return peak - mean >= 2.5 * variance.max(0.0).sqrt();
+    }
+    let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
+        let normalized = bin / power[top];
+        (sum + normalized, squares + normalized * normalized)
+    });
+    let mean = total / count;
+    let variance = (squares / (count - 1.0) - mean * mean).max(0.0);
+    1.0 - mean >= 2.5 * variance.sqrt()
 }
 
 /// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
@@ -2744,36 +2816,13 @@ fn detect_period(y: &[f64]) -> usize {
     }
     let e = detrended(y);
     let mean = e.iter().sum::<f64>() / n as f64;
-    let d: Vec<f64> = e.iter().map(|v| v - mean).collect();
+    let mut d: Vec<f64> = e.iter().map(|v| v - mean).collect();
     let lag_product = |samples: &[f64], lag: usize| {
         samples.iter().zip(&samples[lag..]).map(|(&left, &right)| left * right).sum::<f64>()
     };
-    let denominator = lag_product(&d, 0);
-    if denominator == 0.0 || !denominator.is_finite() {
+    let mut denominator = lag_product(&d, 0);
+    if denominator == 0.0 || denominator.is_nan() {
         return 0;
-    }
-    if n == 5 {
-        // Measured five-point boundary (eng21 five_quadric: 22 switch points
-        // on 12 residual planes fit one quadric to 7e-7): period two exactly
-        // when the residual periodogram at frequency two exceeds 1.4 times
-        // the one at frequency one.
-        let r = |k| lag_product(&d, k) / denominator;
-        let c1 = r(1) + r(4);
-        let c2 = r(2) + r(3);
-        let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
-        let p1 = 1.0 + 2.0 * c1 * w1 + 2.0 * c2 * w2;
-        let p2 = 1.0 + 2.0 * c1 * w2 + 2.0 * c2 * w1;
-        return if p2 > 1.4 * p1 { 2 } else { 0 };
-    }
-
-    let mut u = Vec::with_capacity(n);
-    let mut lag_products = Vec::with_capacity(n);
-    u.push(1.0);
-    lag_products.push(denominator);
-    for k in 1..n {
-        let product = lag_product(&d, k);
-        lag_products.push(product);
-        u.push((product / denominator) * n as f64 / (n - k) as f64);
     }
 
     let ends = n / 10;
@@ -2800,29 +2849,77 @@ fn detect_period(y: &[f64]) -> usize {
     }
 
     let half = n / 2;
-    let mut power = vec![0.0_f64; half + 1];
-    for (k, slot) in power.iter_mut().enumerate().skip(1) {
-        let (mut re, mut im) = (0.0, 0.0);
-        for (t, &v) in te.iter().enumerate() {
-            let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
-            re += v * angle.cos();
-            im += v * angle.sin();
-        }
-        *slot = re * re + im * im;
+    let (mut power, lost_power) = periodogram(&te);
+    if n == 5 && !lost_power && denominator.is_normal() {
+        // Measured five-point boundary (eng21 five_quadric: 22 switch points
+        // on 12 residual planes fit one quadric to 7e-7): period two exactly
+        // when the residual periodogram at frequency two exceeds 1.4 times
+        // the one at frequency one.
+        let r = |k| lag_product(&d, k) / denominator;
+        let c1 = r(1) + r(4);
+        let c2 = r(2) + r(3);
+        let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
+        let p1 = 1.0 + 2.0 * c1 * w1 + 2.0 * c2 * w2;
+        let p2 = 1.0 + 2.0 * c1 * w2 + 2.0 * c2 * w1;
+        return if p2 > 1.4 * p1 { 2 } else { 0 };
     }
 
-    let mut top = 1;
-    for k in 2..=half {
-        if power[k] > power[top] {
-            top = k;
-        }
-    }
-    let second = (1..=half).filter(|&k| k != top).map(|k| power[k]).fold(0.0_f64, f64::max);
-    let dominant = power[top] >= (2.0 - 3.0 / n as f64) * second;
+    let top = argmax_slice(&power, 1, half);
+    let runner_up = |bins: &[f64], leader: usize| {
+        (1..=half).filter(|&k| k != leader).map(|k| bins[k]).fold(0.0_f64, f64::max)
+    };
+    let mut second = runner_up(&power, top);
+    // The short-period ratio needs two surviving bins.
+    let dominant = second > 0.0 && power[top] >= (2.0 - 3.0 / n as f64) * second;
     let p_top = (n as f64 / top as f64 - 0.5 - 1e-12).ceil() as usize;
     let dominant_period = if dominant && p_top >= 2 && p_top <= last_lag.min(5) { p_top } else { 0 };
     if n <= 10 {
         return dominant_period;
+    }
+
+    let outlier_period = if (6..=last_lag).contains(&p_top) && power[top] > 0.0 && spectral_outlier(&power, top, n) {
+        p_top
+    } else {
+        0
+    };
+
+    // The raw spectrum can still nominate a period when no sample
+    // variance remains to standardize the autocorrelation search.
+    let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
+    let variance = spectral_store(sum / (n - 1) as f64);
+    if variance == 0.0 {
+        return dominant_period.max(outlier_period);
+    }
+    let raw_peak = power[top];
+    // In particular, summing the bins for the mean can overflow even
+    // when the individual powers fit.
+    let rescale = lost_power || !denominator.is_finite() || !power.iter().sum::<f64>().is_finite();
+    if rescale {
+        // The standardized spectrum can retain bins lost in the raw
+        // series. Its runner-up is the one the hill search compares.
+        let deviation = variance.sqrt();
+        for v in &mut te {
+            *v /= deviation;
+        }
+        if !denominator.is_finite() {
+            for v in &mut d {
+                *v /= deviation;
+            }
+            denominator = lag_product(&d, 0);
+        }
+        power = periodogram(&te).0;
+        let strongest = argmax_slice(&power, 1, half);
+        second = runner_up(&power, strongest);
+    }
+
+    let mut u = Vec::with_capacity(n);
+    let mut lag_products = Vec::with_capacity(n);
+    u.push(1.0);
+    lag_products.push(denominator);
+    for k in 1..n {
+        let product = lag_product(&d, k);
+        lag_products.push(product);
+        u.push((product / denominator) * n as f64 / (n - k) as f64);
     }
 
     // At the qualification cutoff, Excel readbacks also track the rounded
@@ -2843,19 +2940,6 @@ fn detect_period(y: &[f64]) -> usize {
             && standardized.as_ref().zip(standardized_energy).is_none_or(|(samples, energy)| {
                 (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64 > MIN_PEAK_CORRELATION
             })
-    };
-
-    let outlier_period = if half >= 2 && p_top >= 6 && p_top <= last_lag && power[top] > 0.0 && power[top].is_finite() {
-        let count = half as f64;
-        let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
-            let normalized = bin / power[top];
-            (sum + normalized, squares + normalized * normalized)
-        });
-        let mean_norm = total / count;
-        let variance = (squares / (count - 1.0) - mean_norm * mean_norm).max(0.0);
-        if 1.0 - mean_norm >= 2.5 * variance.sqrt() { p_top } else { 0 }
-    } else {
-        0
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
@@ -3241,7 +3325,7 @@ fn detect_period(y: &[f64]) -> usize {
             let (winning_power, other_power) = (bin_power(winner), bin_power(other));
             // Scaling the history changes the raw power but cancels from
             // the two powers divided by the detrended sample variance.
-            let variance = denominator / (n - 1) as f64;
+            let power_scale = if rescale { 1.0 } else { variance };
             // The dominant short period competes only against the
             // other periods. In particular at n=26, four crosses eight
             // at twice the standardized power of bin three alone.
@@ -3252,7 +3336,7 @@ fn detect_period(y: &[f64]) -> usize {
             } else {
                 winning_power.max(other_power)
             };
-            if dominant_period != 0 && power[top] > 2.0 * (competing_power / variance) {
+            if dominant_period != 0 && raw_peak > 2.0 * (competing_power / power_scale) {
                 return dominant_period;
             }
             // Overturn the correlation winner only at more than twice its power.
