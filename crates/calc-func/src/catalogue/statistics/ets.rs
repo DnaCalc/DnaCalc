@@ -1495,7 +1495,8 @@ struct GridTimes {
 /// the last mark for day 1203 is 700 + 5 steps. Day 1005 aligns on
 /// the way back. Adding later readings distinguishes projecting the
 /// final mark once from advancing the grid one step at a time.
-fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], grid: &mut [f64]) -> Option<()> {
+/// Return the index of the nearest reading in the final slot.
+fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
     let project = |from: f64, to: f64| {
         let (count, mark) = if let Some(k) = months {
             let count = calendar_horizon(from, to, k)?.round();
@@ -1512,22 +1513,46 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
             };
             (count, from + count * step)
         };
-        let aligned = count != 0.0 && (to - mark).abs() <= 0.1 * step;
-        Some((count, if aligned { to } else { mark }))
+        Some((count, mark))
     };
     let last = times.len() - 1;
-    let (count, mark) = project(times[0], times[last])?;
+    let (count, mut projected) = project(times[0], times[last])?;
     slots[last] = slots[0] + count;
-    grid[last] = mark;
+    let align = |time: f64, mark: f64| (time - mark).abs() <= 0.1 * step;
+    grid[last] = if count != 0.0 && align(times[last], projected) { times[last] } else { projected };
+    // Compare readings in a shared slot to the projected mark, before
+    // alignment. Walking backwards keeps the later one on a tie. At
+    // mark 600, 590 loses to 610 but 591 wins (fb1 walk11b).
+    let mut nearest = last;
+    let mut horizon = last;
     for i in (1..last).rev() {
         let (shift, mark) = project(grid[i + 1], times[i])?;
         slots[i] = slots[i + 1] + shift;
-        grid[i] = mark;
+        if shift != 0.0 {
+            projected = mark;
+            nearest = i;
+        } else if months.is_none() && (times[i] - projected).abs() < (times[nearest] - projected).abs() {
+            nearest = i;
+            if slots[i] == slots[last] {
+                horizon = i;
+            }
+        }
+        grid[i] = if nearest == i && align(times[i], projected) { times[i] } else { mark };
     }
     if months.is_some() {
         split_calendar_slots(times, step, slots, grid, last);
+    } else if slots[0] == slots[1] {
+        // The run's endpoint can share a slot whose mark has moved
+        // out of reach. Three 12s and 170 project to 206, then back
+        // to 6. The reading at 12 aligns, leaving 194 between marks.
+        if !align(times[0], grid[1]) {
+            grid[0] = grid[1];
+        }
+        if slots[0] == slots[last] && (times[0] - projected).abs() < (times[horizon] - projected).abs() {
+            horizon = 0;
+        }
     }
-    slots.windows(2).all(|p| p[0] <= p[1]).then_some(())
+    slots.windows(2).all(|p| p[0] <= p[1]).then_some(horizon)
 }
 
 // A quarter can be wider than the histogram step. Two readings
@@ -1680,14 +1705,18 @@ fn anchored_positions(
     let tail = &slots[end..];
     let skips = tail.windows(2).any(|p| p[1] - p[0] > 1.0);
     let next = tail.get(1).map(|&slot| slot - tail[0]);
-    let projected_tail = if next == Some(1.0) {
-        let first = times[end + 1] - times[end];
-        let shared = months.is_none()
-            && first > 0.5 * step
-            && first < 0.9 * step
-            && tail.windows(2).any(|p| p[1] == p[0]);
-        shared
-            || (shared_end && skips)
+    // A reading outside the alignment band can share the last
+    // slot or advance one slot. Either way, project the final mark
+    // before counting back, even when the forward walk found no
+    // collisions. After 100s, gaps of 50 and 160 put the last mark
+    // at 210. Counting back puts 50 in slot zero (fb1 compact22).
+    let off_grid = months.is_none() && next.is_some_and(|gap| {
+        gap <= 1.0 && (times[end + 1] - times[end] - gap * step).abs() > 0.1 * step
+    });
+    let projected_tail = if off_grid {
+        true
+    } else if next == Some(1.0) {
+        (shared_end && skips)
             || (matches!(slotting, Slotting::BinStart(_)) && (subannual.is_some() || skips))
     } else {
         // When the first gap skips a slot and no later reading
@@ -1703,7 +1732,10 @@ fn anchored_positions(
     };
     if projected_tail {
         let start = end - usize::from(shared_end);
-        place_tail(&times[start..], step, months, &mut slots[start..], &mut grid[start..])?;
+        let horizon = place_tail(&times[start..], step, months, &mut slots[start..], &mut grid[start..])?;
+        if off_grid {
+            last = start + horizon;
+        }
     }
     // Keep one time per occupied slot. A forward gap can use both
     // observed endpoints when the later observation aligns to the
