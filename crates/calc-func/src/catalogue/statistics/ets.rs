@@ -3013,6 +3013,9 @@ fn detect_period(y: &[f64]) -> usize {
     let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
+    // Keep interior crests even when the bin cannot nominate them
+    // directly. A later, shorter window can end at the same lag.
+    let mut interior_crests = Vec::new();
     let mut long_core = None;
     let mut left_edge_peak = None;
     let mut first_is_harmonic = false;
@@ -3093,6 +3096,9 @@ fn detect_period(y: &[f64]) -> usize {
                 let eleven = lag_product(samples, 11) / (n - 11) as f64;
                 let twelve = lag_product(samples, 12) / (n - 12) as f64;
                 pk = if eleven >= twelve { 11 } else { 12 };
+            }
+            if pk > MAX_SHORT_PERIOD && (left + 1..right).contains(&pk) && supports_long_peak(k) {
+                push_unique(&mut interior_crests, pk);
             }
             let first = (3..=last_lag).contains(&pk).then_some(pk);
             let next_lag = b.max(p_bin) + 1;
@@ -3250,6 +3256,10 @@ fn detect_period(y: &[f64]) -> usize {
                     ((supported && is_peak(period)) || harmonic).then_some(period)
                 };
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
+                let half_peak = peak / 2;
+                if doubled_start == doubled_left && (left + 1..right).contains(&half_peak) && supports_long_peak(k) {
+                    push_unique(&mut interior_crests, half_peak);
+                }
                 let found = confirmed_period(peak).or_else(|| {
                     // Combining the lag-count and variance factors before applying
                     // them to the lag product can change which crest wins near a tie.
@@ -3267,6 +3277,15 @@ fn detect_period(y: &[f64]) -> usize {
                     confirmed_period(argmax_slice(scores, doubled_start, doubled_right))
                 });
                 if let Some(period) = found {
+                    // A maximum at the last lag has no descending side.
+                    // A fit starting at the valley can also hide the
+                    // rising side. At the slow edge require a complete
+                    // window with the crest inside it (dc-fl2j2).
+                    if period >= b && (period == right || doubled_start != doubled_left)
+                        && !interior_crests.contains(&period)
+                    {
+                        continue;
+                    }
                     // A long bin can recover a crest at the slow edge
                     // only if the complete doubled window confirms the
                     // hill. Starting at the valley alone can admit lag 11
