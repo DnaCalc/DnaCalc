@@ -24,7 +24,7 @@
 //!     once by `10^-1` (`p += 1`) when `ev = pow + 63 >= 0` (the `0.1%` slivers `[1e-146, 2^-485)`
 //!     and `[1e-292, 2^-970)`), truncates right-shifted into `Q0.64` (`f = sig >> (-1 - ev)`),
 //!     selects `k` (`15`, `16` for one leading zero, `17` for two leading zeros in `exp2 in
-//!     {484, 969}`), pre-adds `Q64_HALF_POW10[k]`, handles `u64` carry (`10^14`, `e_out = p`),
+//!     {484, 969}`), pre-adds `Q64_HALF_POW10[k]`, saturates the scaled fraction on carry,
 //!     skips leading zero digits, and extracts 15 digits.
 //! - When those digits written without an exponent take at most 20 characters, the sign aside,
 //!   that is the text: `1000000000000000`, `99999999999999900000`, `0.000123456789012345`,
@@ -433,10 +433,14 @@ fn first_precision_bits(bits: u64) -> (Vec<u8>, i32, FixedPointStep) {
             sum,
             carry,
         };
-        if carry {
+        // Without scaling, a carry just below one advances the units.
+        // With scaling, Excel 20625 (dc-0ufsf) keeps the fraction below one.
+        // The only nonzero scales where the fraction reaches this boundary
+        // occur just below 10^-146 and 10^-292. TEXT and ROUND give 15 nines.
+        if carry && p == 0 {
             (100_000_000_000_000_u64, p, step)
         } else {
-            f = sum;
+            f = if carry { u64::MAX } else { sum };
             let (mut acc, mut z) = (0_u64, 0_i32);
             while z < 3 {
                 let pt = u128::from(f) * 10;

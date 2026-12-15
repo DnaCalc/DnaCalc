@@ -1,0 +1,23 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "function": "TBILLPRICE",
+  "selection": "fb1, Excel 16.0.20625.20206 via Touchstone. Only differences on c1cb1bebe.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/TBILLPRICEr2.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:11:26.137979+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/billgridr2.reply","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T07:12:21.796537+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-TBILLPRICEr2-1","args":["0x2d80000000000000","0x4059000000000000","0x7fefffffffffffff"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-TBILLPRICEr2-97","args":["0x0000000000000000","0x4058c00000000000","0x7f84afd6a052bf5b"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-TBILLPRICEr2-152","args":["0x0000000000000000","0x4066c00000000000","0x7f847ae147ae1479"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-TBILLPRICEr2-191","args":["0x0000000000000000","0x4067000000000000","0x7fefffffffffffff"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-TBILLPRICEr2-236","args":["0x0000000000000000","0x4076600000000000","0x7fefffffffffffff"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-TBILLPRICEr2-278","args":["0x0000000000000000","0x4076d00000000000","0x7fefffffffffffff"],"expected_bits":"0x4059000000000000","reading":"r0"},
+    {"id":"fb1-billgridr2-5","args":["0x40e3880000000000","0x40e3884000000000","0x7fe0000000000000"],"expected_bits":"0x4059000000000000","reading":"r1"},
+    {"id":"fb1-billgridr2-188","args":["0x40e3880000000000","0x40e38fe000000000","0x7f90410410410411"],"expected_bits":"0x4059000000000000","reading":"r1"},
+    {"id":"fb1-billgridr2-401","args":["0x40e3880000000000","0x40e398c000000000","0x7f7e9131abf0b767"],"expected_bits":"0x4059000000000000","reading":"r1"},
+    {"id":"fb1-billgridr2-634","args":["0x40e3880000000000","0x40e3a28000000000","0x7f73521cfb2b78c1"],"expected_bits":"0x4059000000000000","reading":"r1"},
+    {"id":"fb1-billgridr2-848","args":["0x40e3880000000000","0x40e3ab6000000000","0x7f6cf26e5c44bfc6"],"expected_bits":"0x4059000000000000","reading":"r1"},
+    {"id":"fb1-billgridr2-1094","args":["0x40e3880000000000","0x40e3b5a000000000","0x7f66719f3601671a"],"expected_bits":"0x4059000000000000","reading":"r1"}
+  ]
+}
