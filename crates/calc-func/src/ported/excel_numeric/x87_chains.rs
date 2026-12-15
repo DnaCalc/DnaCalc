@@ -1052,8 +1052,7 @@ mod tests {
                 "POWER({base:e}, {exponent:e}): {calls:?}"
             );
 
-            // ATAN: FPATAN(x, 1); above 1 in magnitude FPATAN(1, |x|); ATAN2's register sum:
-            // FPATAN(stored y / x, 1).
+            // ATAN and ATAN2 use FPATAN(x, 1), above 1 in magnitude FPATAN(1, |x|).
             let x = a.signed(-40, 40);
             atan_with::<C>(x);
             let call = only(take_four_calls(), Four::Fpatan);
@@ -1068,7 +1067,11 @@ mod tests {
             let ratio = a.signed(-40, 40);
             atan_plus_with::<C>(ratio, std::f64::consts::PI);
             let call = only(take_four_calls(), Four::Fpatan);
-            assert_eq!((call.st1, call.st0), (Some(load(ratio)), one));
+            if ratio.abs() > 1.0 {
+                assert_eq!((call.st1, call.st0), (Some(one), load(ratio.abs())));
+            } else {
+                assert_eq!((call.st1, call.st0), (Some(load(ratio)), one));
+            }
             let _ = take_four_calls();
 
             // SIN, COS, TAN: FPTAN of the FPREM1 remainder, at most pi/4 in magnitude.

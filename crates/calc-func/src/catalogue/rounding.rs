@@ -449,25 +449,29 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
     }
     let (places, in_range) = directed_places(places);
     let position = (-places).clamp(-PLACES, PLACES);
-    let reading = reading(number, true);
+    let (reading, wide) = ExactDecimal::directed_reading(number);
     if let Some(initial) = directed_initial_underflow(site, number, &reading)? {
         return Ok(initial);
     }
-    let Some(down) = reading.round_at(position, Direction::TowardZero) else {
+    let (lower, dropped) = if let Some(down) = reading.round_at(position, Direction::TowardZero) {
+        let dropped = direction == Direction::AwayFromZero
+            && reading
+                .round_at(position, Direction::AwayFromZero)
+                .is_some_and(|up| up.coefficient != down.coefficient);
+        (stored_at_exponent(site, &down)?, dropped)
+    } else {
         let whole = whole_reading(site, number, &reading)?;
         // ROUNDUP gives #NUM! where ROUNDDOWN and TRUNC keep the bits past DBL_MAX (Excel
         // 16.0.20430: 102 of 102 bank rows, ROUNDUP(1.7976931348623153E+308,0) among them).
-        return if whole.is_nan() && direction == Direction::AwayFromZero {
-            Err(Exit::Error(WorksheetErrorCode::Num))
-        } else {
-            Ok(whole)
-        };
+        if whole.is_nan() && direction == Direction::AwayFromZero {
+            return Err(Exit::Error(WorksheetErrorCode::Num));
+        }
+        (whole, false)
     };
-    let lower = stored_at_exponent(site, &down)?;
-    let dropped = direction == Direction::AwayFromZero
-        && reading
-            .round_at(position, Direction::AwayFromZero)
-            .is_some_and(|up| up.coefficient != down.coefficient);
+    // At frexp exponents -485 and -970 the first store can have sixteen digits.
+    // Even when the 15-digit reading rounded up, ROUNDUP adds a unit if the
+    // stored magnitude differs from the truncation (fb1 up10b through up10d).
+    let dropped = direction == Direction::AwayFromZero && wide.map_or(dropped, |v| v != lower.abs());
     if !dropped {
         return Ok(flush(lower));
     }
@@ -490,7 +494,7 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
     // reading lies less than 2^-1026 above the truncation, both as binary64, stays at it (Excel
     // 16.0.20527: ROUNDUP(1.0001086461844975E-307,307) is 1E-307, while
     // ROUNDUP(-1.0001086461844975E-307,307) is -2E-307). The negative rule has no such distance.
-    if unit.is_subnormal() || (number > 0.0 && site.nearest(&reading)? - lower < SMALLEST_DISTANCE)
+    if unit.is_subnormal() || (wide.is_none() && number > 0.0 && site.nearest(&reading)? - lower < SMALLEST_DISTANCE)
     {
         return Ok(flush(lower));
     }

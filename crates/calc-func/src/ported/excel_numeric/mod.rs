@@ -443,12 +443,9 @@ fn atan_with<F: Fpu>(x: f64) -> f64 {
     F::store(&F::fpatan(&load(x), &ext_one(), CW), CW)
 }
 
-/// `ATAN2`'s angle for `x < 0` and a small ratio: `FPATAN` of the stored quotient `y / x`, and the
-/// binary64 `PI` added (or subtracted for `y < 0`) in the register before the one binary64 store
-/// (see `atan2_kernel`).
+/// ATAN2's quadrant adjustment. Both operands of the PC64 sum are binary64.
 fn atan_plus_with<F: Fpu>(ratio: f64, addend: f64) -> f64 {
-    let angle = F::fpatan(&load(ratio), &ext_one(), CW);
-    F::store(&F::add(&angle, &load(addend), CW), CW)
+    binary_with::<F>(F::add, atan_reduced_with::<F>(ratio), addend)
 }
 
 /// For `|x| > 1`: `pi/2 - FPATAN(1, |x|)` in the registers, the sign of `x` after the store.

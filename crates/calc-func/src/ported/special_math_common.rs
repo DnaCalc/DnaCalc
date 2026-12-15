@@ -424,6 +424,12 @@ fn gratio_gamma_nswc(a: f64) -> f64 {
     gam
 }
 
+/// The central expansion avoids the Poisson mass and its deviance denominator.
+pub(crate) fn gratio_uses_temme(a: f64, x: f64) -> bool {
+    let l = crate::ported::excel_numeric::excel_x87_div(x, a);
+    l > 0.7 && l < 1.3
+}
+
 /// Excel's incomplete-gamma-ratio kernel returning `(P(a,x), Q(a,x))` or a worksheet error.
 /// `#DIV/0!` follows overflow of the fractional gamma or Poisson normalizer.
 pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErrorCode> {
@@ -568,8 +574,7 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     // x < 1.1 uses Modified-Lentz gratio_cf_lower, which also produces dc-ymjf.2.154's
     // a >= 0x79b4484bfeebc2a0 #NUM! from c = a + a / 1e-30 -> +Inf and 0 * Inf = NaN).
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
-    let l = excel_x87_div(x, a);
-    if l > 0.7 && l < 1.3 {
+    if gratio_uses_temme(a, x) {
         return Ok(gratio_temme(a, x));
     }
     let pm = poisson_mass_checked(a, x)?;

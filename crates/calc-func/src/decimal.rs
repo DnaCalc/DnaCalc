@@ -481,6 +481,13 @@ impl ExactDecimal {
         if !ties_up {
             return Some(crate::number_text::decimal(x));
         }
+        Some(Self::directed_reading(x).0)
+    }
+
+    /// The directed reading and, when scaling kept sixteen digits, the magnitude
+    /// published before the fifteen-digit decimal read. ROUNDUP tests that store
+    /// against its truncation even if no more decimal places were discarded.
+    pub(crate) fn directed_reading(x: f64) -> (ExactDecimal, Option<f64>) {
         let bits = x.abs().to_bits();
         let biased = i32::try_from((bits >> 52) & 0x7FF).expect("an 11-bit exponent");
         let fraction_bits = bits & ((1u64 << 52) - 1);
@@ -489,7 +496,7 @@ impl ExactDecimal {
         } else {
             (fraction_bits | (1u64 << 52), biased - 1075)
         };
-        Some(directed_fifteen_x87(x < 0.0, mantissa, exponent))
+        directed_fifteen_x87(x < 0.0, mantissa, exponent)
     }
 
     /// The same value with no trailing zero in its coefficient.
@@ -639,7 +646,7 @@ fn mul_ten_64(kept: u128, power: i32) -> (u128, i32) {
 /// multiply by 10 while below `10^14`, and if the scaled value reaches `10^15` (the `0.1%` sliver
 /// at `k = -485, -970`) round to 16 digits, publish back to binary64 via the nibble chain and
 /// read that binary64 with the shared Q0.64 reader ([`crate::number_text::decimal`]).
-fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> ExactDecimal {
+fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> (ExactDecimal, Option<f64>) {
     const TEN_14: u128 = 100_000_000_000_000;
     const TEN_15: u128 = 1_000_000_000_000_000;
 
@@ -667,15 +674,15 @@ fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> ExactDe
             // last place above the half).
             let mut read = crate::number_text::decimal(published);
             read.negative = negative;
-            return read.normalized();
+            return (read.normalized(), Some(published));
         }
     }
-    ExactDecimal {
+    let read = ExactDecimal {
         negative,
         coefficient: round_64_to_natural(kept, power, true),
         exponent: -shift,
-    }
-    .normalized()
+    };
+    (read.normalized(), None)
 }
 
 /// numerator * 2^exponent / denominator rounded to 64 significant bits, to the nearest and a
