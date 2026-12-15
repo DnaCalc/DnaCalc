@@ -154,6 +154,34 @@ fn digit_run(text: &str, digit: f64) -> Option<f64> {
         .then(|| text.len() as f64 * digit + 7.)
 }
 
+// Estimate short, plain Normal labels in whole worksheet pixels. A fallback
+// browser font keeps the digit pitch but changes the relative widths of letters.
+// These are width classes fitted to the Aptos Narrow 11 runs in ww19 and wck1
+// round 2 (bands.xlsx). Their longest plain label is 15 bytes. The first extra pixel
+// occurs between eleven and twelve digits (77 and 84 px of ink). Leave longer
+// labels, styled text and other scripts to the actual browser probe.
+fn label_width(text: &str, digit: f64) -> Option<f64> {
+    if digit != 7. || text.is_empty() || text.len() > 15 {
+        return None;
+    }
+    let mut ink = 0;
+    for ch in text.bytes() {
+        ink += match ch {
+            b' ' => 3,
+            b'i' | b'l' | b'j' | b'I' => 4,
+            b'f' | b'r' | b't' => 5,
+            b'c' | b's' | b'z' => 6,
+            b'W' | b'M' => 12,
+            b'H' | b'm' | b'w' => 10,
+            b'T' => 7,
+            b'A'..=b'Z' | b'o' => 8,
+            b'a'..=b'z' => 7,
+            _ => return None,
+        };
+    }
+    Some(f64::from(ink + 7 + i32::from(ink >= 84)))
+}
+
 // A column fit uses the Normal digit at 100%. Row fits measure line heights.
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
     let document = grid.owner_document()?;
@@ -213,7 +241,11 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
         let pixels = match column_digit {
             None => rect.height(),
             Some(digit) if sample.borders.is_empty() && !sample.font.italic => {
-                digit_run(&sample.text, digit).unwrap_or_else(|| rect.width())
+                let mut width = digit_run(&sample.text, digit);
+                if width.is_none() && !sample.font.bold {
+                    width = label_width(&sample.text, digit);
+                }
+                width.unwrap_or_else(|| rect.width())
             }
             Some(_) => rect.width(),
         };
@@ -257,5 +289,25 @@ mod tests {
             assert_eq!(digit_run(other, 7.), None);
         }
         assert_eq!(digit_run("1234", 8.), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn autofit_normal_labels_match_excel_at_96_dpi() {
+        // Column points in wck1 bands.xlsx and ww19 excel-20625-96dpi.csv.
+        for (text, points) in [
+            ("BBB BBB BBB BBB", 84.75),
+            ("E content", 47.25),
+            ("W", 14.25),
+            ("iiii", 17.25),
+            ("Hello World", 59.25),
+            ("TRUE", 28.5),
+        ] {
+            assert_eq!(label_width(text, 7.), Some(points / 0.75), "{text}");
+        }
+        for other in ["", "漢字", "a longer sentence", "1.5", "a\nb"] {
+            assert_eq!(label_width(other, 7.), None);
+        }
+        assert_eq!(label_width("Hello World", 8.), None);
     }
 }

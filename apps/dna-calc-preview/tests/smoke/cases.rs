@@ -18782,10 +18782,99 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("only the two entries, AutoFit and Undo changed the revision", "__dnaProbe().stamp.model === 4"),
         ],
     },
+    // wck1 round 2, 2026-12-15. These are our Windows test books (author
+    // metadata removed). Keep the shared formula followers and spill on import.
+    Case {
+        name: "Classic fits the separate text columns from bands.xlsx to Excel's widths",
+        actions: &[
+            Action::Upload("open-file", "apps/dna-calc-preview/tests/fixtures/bands.xlsx"),
+            Action::Wait(Check::Text("[data-cell=B2]", "BBB BBB BBB BBB")),
+            Action::Wait(Check::Text("[data-cell=E4]", "E content")),
+            Action::Click("[data-cell=E4]"),
+            Action::CtrlClick("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", " "),
+            Action::Wait(Check::Attr("[data-cell=B1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E1]", "aria-selected", "true")),
+            Action::DoubleClick("[data-axis='column'][data-band='2']"),
+            // Excel measured 84.75, 48, 48 and 47.25 points at 96 dpi.
+            Action::Wait(Check::Js("B and E fit the proportional text and leave C and D at standard width",
+                "['B','C','D','E'].map(c => document.querySelector('[data-cell='+c+'1]').getBoundingClientRect().width).join() === '113,64,64,63'")),
+            Action::KeyChord("\u{e009}", "z"),
+        ],
+        checks: &[
+            Check::Js("Undo restores both fitted widths",
+                "['B','C','D','E'].every(c => document.querySelector('[data-cell='+c+'1]').getBoundingClientRect().width === 64)"),
+            Check::Text("[data-cell=C3]", "GAP stays"),
+            Check::Text("[data-cell=D4]", "retained"),
+        ],
+    },
+    Case {
+        name: "Classic uses the adjacent label and an empty clipboard after opening menu.xlsx",
+        actions: &[
+            Action::Upload("open-file", "apps/dna-calc-preview/tests/fixtures/menu.xlsx"),
+            Action::Wait(Check::Text("[data-cell=A2]", "Apple")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='classic.paste-all']:disabled", true)),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='classic.paste-special']:disabled", true)),
+            Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::Into("name-box", "B2:C3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.define-name']"),
+            Action::Wait(Check::Value("[data-field='define-name.name']", "Apple")),
+        ],
+        checks: &[
+            Check::Value("[data-field='define-name.comment']", ""),
+            Check::Value("[data-field='define-name.refers-to']", "=Sheet1!$B$2:$C$3"),
+        ],
+    },
+    Case {
+        name: "Classic compares imported text, shared formulas and the SEQUENCE spill from diff.xlsx",
+        actions: &[
+            Action::Upload("open-file", "apps/dna-calc-preview/tests/fixtures/diff.xlsx"),
+            Action::Wait(Check::Text("[data-cell=B3]", "Other")),
+            Action::Wait(Check::Text("[data-cell=C11]", "9")),
+            Action::Into("name-box", "A1:C3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='column-differences']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            Action::Wait(Check::Js("only B3 differs by more than case",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'B3'")),
+            Action::Into("name-box", "A5:C7"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C7]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='row-differences']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='go-to-special']")),
+            Action::Wait(Check::Js("only C7 has a different relative reference",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'C7'")),
+            Action::Into("name-box", "A9:C11"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C11]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='column-differences']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("strip", "No cells were found.")),
+        ],
+        checks: &[
+            Check::Value("name-box", "A9"),
+            Check::Js("the entire spill remains selected",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'A9,B9,C9,A10,B10,C10,A11,B11,C11'"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 507;
+const DIALOG_CASES: usize = 510;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23100,4 +23189,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-menu-open-hyperlink", 504),
     dialog_single_case("dialog-go-to-special-relative", 505),
     dialog_single_case("classic-menu-fit-digits", 506),
+    dialog_single_case("classic-fit-bands", 507),
+    dialog_single_case("classic-menu-import", 508),
+    dialog_single_case("classic-differences-import", 509),
 ];
