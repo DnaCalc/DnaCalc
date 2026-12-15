@@ -14,7 +14,7 @@ use leptos::{
 const COMPONENT: &str = "worksheet-cell-menu";
 const COPY: &str = "classic.copy-cells";
 /// The actions of Excel's cell menu that the Classic skin has, in Excel's order (dc-971p.74).
-const ITEMS: [(&str, &str); 12] = [
+const ITEMS: [(&str, &str); 14] = [
     ("classic.cut-cells", "Cut"),
     (COPY, "Copy"),
     ("classic.paste-all", "Paste"),
@@ -22,6 +22,8 @@ const ITEMS: [(&str, &str); 12] = [
     (dna_kit::dialogs::insert_delete::INSERT, "Insert…"),
     (dna_kit::dialogs::insert_delete::DELETE, "Delete…"),
     ("grid.clear-contents", "Clear Contents"),
+    (dna_kit::sort_dialog::ASCENDING, "Sort Ascending"),
+    (dna_kit::sort_dialog::DESCENDING, "Sort Descending"),
     (dna_kit::sort_dialog::OPEN, "Custom Sort…"),
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
     (super::column_entries::OPEN, "Pick From Drop-down List…"),
@@ -256,7 +258,6 @@ pub(super) fn view(session: Session) -> impl IntoView {
                 "Worksheet cell commands",
                 menu.x,
                 menu.y,
-                "10rem",
                 items(session),
                 move |command| {
                     if let Err(reason) = choose(session, command) {

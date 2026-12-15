@@ -17,10 +17,9 @@ pub(super) fn panel(
     title: &'static str,
     x: i32,
     y: i32,
-    height: &'static str,
     choices: impl IntoIterator<Item = (&'static str, &'static str)>,
 ) -> impl IntoView {
-    panel_with_handler(component, title, x, y, height, choices, move |command| {
+    panel_with_handler(component, title, x, y, choices, move |command| {
         let _ = session.command(command);
     })
 }

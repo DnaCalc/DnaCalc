@@ -260,6 +260,9 @@ pub enum WorkbookQuery {
     AutoFitContents {
         area: Area,
         rows: bool,
+        /// Disjoint row or column intervals within the rectangle. Empty means the entire area.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bands: Vec<(u32, u32)>,
     },
     Formula {
         at: Key,

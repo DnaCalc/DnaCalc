@@ -596,7 +596,13 @@
     position: fixed;
     z-index: 40;
     display: grid;
-    min-inline-size: 11rem;
+    grid-auto-rows: min-content;
+    box-sizing: border-box;
+    inline-size: max-content;
+    min-inline-size: min(11rem, 100vw);
+    max-inline-size: 100vw;
+    max-block-size: 100vh;
+    overflow: auto;
     padding: 0.25rem;
     border: 1px solid var(--dna-ink-3);
     background: var(--dna-paper);

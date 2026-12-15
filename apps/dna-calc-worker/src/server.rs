@@ -4408,6 +4408,17 @@ impl Server {
         if input.revision != host.revision().get() {
             return Err("The workbook changed before saving its window".into());
         }
+        let mut modes = BTreeMap::new();
+        for &(sheet, mode) in &input.sheet_view_modes {
+            let mode = match mode {
+                wire::SheetViewMode::Normal => calc_host::SheetViewMode::Normal,
+                wire::SheetViewMode::PageBreakPreview => calc_host::SheetViewMode::PageBreakPreview,
+                wire::SheetViewMode::PageLayout => calc_host::SheetViewMode::PageLayout,
+            };
+            if modes.insert(sheet.id(), mode).is_some() {
+                return Err("Duplicate saved worksheet mode".into());
+            }
+        }
         let mut sheets = BTreeMap::new();
         for saved in &input.sheets {
             if host.model().sheet_by_id(saved.sheet.id()).is_none()
@@ -4421,6 +4432,10 @@ impl Server {
             }
             let m = dna_calc_model::geometry::sheet_metrics(Some(&g));
             let mut v = host.sheet_view(saved.sheet.id()).unwrap_or_default();
+            // Remember the outgoing scale before the mounted pane supplies the new one.
+            if let Some(mode) = modes.remove(&saved.sheet.id()) {
+                v.set_mode(mode);
+            }
             let mask = if let Some((x, y)) = g.split {
                 u8::from(f64::from_bits(x) > 0.) | (u8::from(f64::from_bits(y) > 0.) << 1)
             } else {
@@ -4498,22 +4513,11 @@ impl Server {
             };
             sheets.insert(saved.sheet.id(), v);
         }
-        let mut seen = std::collections::BTreeSet::new();
-        for &(sheet, mode) in &input.sheet_view_modes {
-            let mut view = host.sheet_view(sheet.id()).ok_or("Invalid saved worksheet")?;
-            if !seen.insert(sheet.id()) {
-                return Err("Duplicate saved worksheet mode".into());
-            }
-            let mode = Some(match mode {
-                wire::SheetViewMode::Normal => calc_host::SheetViewMode::Normal,
-                wire::SheetViewMode::PageBreakPreview => calc_host::SheetViewMode::PageBreakPreview,
-                wire::SheetViewMode::PageLayout => calc_host::SheetViewMode::PageLayout,
-            });
-            if let Some(saved) = sheets.get_mut(&sheet.id()) {
-                saved.mode = mode;
-            } else if view.mode != mode {
-                view.mode = mode;
-                sheets.insert(sheet.id(), view);
+        for (sheet, mode) in modes {
+            let mut view = host.sheet_view(sheet).ok_or("Invalid saved worksheet")?;
+            if view.mode != Some(mode) {
+                view.set_mode(mode);
+                sheets.insert(sheet, view);
             }
         }
         Ok(calc_host::SaveViews {
@@ -4614,7 +4618,10 @@ impl Server {
             geometry.frozen_columns = panes.columns();
         }
         if let Some(view) = host.sheet_view(sheet.id()) {
-            geometry.zoom = view.zoom;
+            geometry.zoom = view.zoom.or_else(|| {
+                (view.active_mode() == calc_host::SheetViewMode::PageBreakPreview)
+                    .then(|| view.display_zoom())
+            });
             geometry.top_left = view.top_left;
             geometry.pane_top_left = view.pane_top_left;
             geometry.active_cell = view.active_cell;
@@ -9911,11 +9918,28 @@ mod window_tests {
     fn worksheet_view_mode_saves_without_a_mounted_grid_and_reopens() {
         let mut server = Server::new();
         let sheet = Sheet::of(server.book.host().sheets()[0].id());
-        for mode in [
-            wire::SheetViewMode::PageBreakPreview,
-            wire::SheetViewMode::PageLayout,
-            wire::SheetViewMode::Normal,
+        use wire::SheetViewMode::{Normal, PageBreakPreview, PageLayout};
+        for (mode, mounted_zoom, expected_zoom) in [
+            (PageBreakPreview, None, 60),
+            (PageLayout, None, 100),
+            (Normal, None, 100),
+            (Normal, Some(1.25), 125),
+            (PageBreakPreview, None, 60),
+            (PageLayout, Some(1.4), 140),
+            (Normal, None, 125),
+            (PageBreakPreview, Some(0.75), 75),
+            (PageLayout, None, 140),
+            (PageBreakPreview, None, 75),
+            (Normal, None, 125),
         ] {
+            let sheets = mounted_zoom.into_iter().map(|zoom| wire::SheetWindow {
+                geometry: server.geometry(sheet),
+                sheet,
+                active: (1, 1),
+                selection: None,
+                active_pane: 0,
+                panes: vec![wire::PaneWindow { index: 0, x: 0., y: 0., zoom }],
+            }).collect();
             let revision = server.book.host().revision().get();
             let saved = server.execute_current(
                 Request::SaveWithContext {
@@ -9923,7 +9947,7 @@ mod window_tests {
                     views: Some(wire::SaveWindow {
                         revision,
                         active_sheet: sheet,
-                        sheets: Vec::new(),
+                        sheets,
                         sheet_view_modes: vec![(sheet, mode)],
                     }),
                 },
@@ -9941,6 +9965,7 @@ mod window_tests {
                 vec![(sheet, mode)]
             };
             assert_eq!(server.summary().sheet_view_modes, expected);
+            assert_eq!(server.geometry(sheet).zoom.unwrap_or(100), expected_zoom, "{mode:?}");
         }
     }
 
