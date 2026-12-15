@@ -36,7 +36,7 @@ use super::{
 };
 use crate::reference::{
     FormulaAnchor, ReadContractError, ReferenceCatalog, ReferenceNotation, ReferenceOperand,
-    SheetTarget, SpillExtent, bind_text,
+    SheetTarget, SpillExtent, bind_text_with_spill,
 };
 use calc_func::value::{
     CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, ReferenceLike,
@@ -1965,6 +1965,7 @@ impl Run<'_, '_> {
         self.reader.clear_refusal();
         let mut text = self.catalog.map(|catalog| TextBinding {
             catalog,
+            reader: self.reader,
             anchor: self.instance.anchor,
             resolved: Vec::new(),
         });
@@ -3048,20 +3049,23 @@ fn lifted_element(value: CalcValue) -> CalcValue {
 /// Reference text bound for one eager call, INDIRECT's, in the evaluated formula's workbook
 /// context, with every area it resolved kept for the observer. A lazy call is given none: no lazy
 /// entry resolves reference text, and its arguments' own calls are given their own.
-struct TextBinding<'c> {
+struct TextBinding<'c, 'r> {
     catalog: &'c dyn ReferenceCatalog,
+    reader: &'c SharedReader<'r>,
     anchor: FormulaAnchor,
     resolved: Vec<GridArea>,
 }
 
-impl ReferenceText for TextBinding<'_> {
+impl ReferenceText for TextBinding<'_, '_> {
     fn resolve(&mut self, text: &[u16], a1: bool) -> TextReference {
         let notation = if a1 {
             ReferenceNotation::A1
         } else {
             ReferenceNotation::R1C1
         };
-        let bound = bind_text(text, notation, self.anchor, self.catalog);
+        let bound = bind_text_with_spill(text, notation, self.anchor, self.catalog, |at| {
+            self.reader.text_spill(at)
+        });
         if let TextReference::Area(area) = bound {
             self.resolved.push(area);
         }

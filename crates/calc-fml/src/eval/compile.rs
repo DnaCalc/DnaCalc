@@ -478,7 +478,7 @@ fn compile_analyzed_as(
     };
     let sites = sites(tree, notation, anchor, catalog);
     lowering.lower_root(expression, sites, 0, true, Place::Value)?;
-    let plan = CompiledPlan {
+    let mut plan = CompiledPlan {
         blocks: lowering
             .blocks
             .into_iter()
@@ -496,7 +496,13 @@ fn compile_analyzed_as(
             marks.into_boxed_slice()
         },
         form,
+        indirect_spill_anchor: form == FormulaForm::Dynamic,
     };
+    if plan.calls().any(|call| matches!(call.spelling(), "OFFSET" | "INDEX"))
+        && let Some(array) = super::legacy::indirect_spill_anchor(expression)
+    {
+        plan.indirect_spill_anchor = array;
+    }
     Ok(NameAnalysis {
         plan: cache.share(plan),
         uses: lowering.name_uses.unwrap_or_default(),

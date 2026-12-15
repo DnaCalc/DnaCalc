@@ -414,6 +414,10 @@ impl ReferenceReader for WhatIfReader<'_, '_> {
         let _ = plain(next, area.cell_count(), sink);
     }
 
+    fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
+        WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).is_dynamic_array(anchor)
+    }
+
     fn spill_extent(&mut self, anchor: CellKey) -> SpillExtent {
         WorkbookReader::new(self.what_if.view, self.what_if.uncomputed).spill_extent(anchor)
     }

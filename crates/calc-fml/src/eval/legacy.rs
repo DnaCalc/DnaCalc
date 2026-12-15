@@ -238,6 +238,7 @@ pub fn explicit_legacy_intersections<'a>(
         return None;
     }
     let mut renderer = Readback {
+        indirect: false,
         name_is_range: |name: &str| {
             let tree = crate::parse_formula(named_reference(name)?);
             if !tree.diagnostics().is_empty() {
@@ -304,7 +305,22 @@ impl Shape {
     }
 }
 
+/// Excel 20625 (dc-mlhgn). For INDIRECT("A1#") the expression's
+/// potential to spill can differ from its saved form. Follow the same
+/// shape walk without inserting legacy intersections. Unresolved names
+/// and other unknown shapes leave the authored form in charge.
+pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
+    let mut reader = Readback {
+        indirect: true,
+        name_is_range: |_: &str| None,
+        intersections: Vec::new(),
+    };
+    let shape = reader.visit(expression, Place::Array, Admission::Lift, 0)?;
+    Some(shape != Shape::Scalar)
+}
+
 struct Readback<F> {
+    indirect: bool,
     name_is_range: F,
     intersections: Vec<usize>,
 }
@@ -342,6 +358,9 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             PostfixExpr if node.text().ends_with('#') => {
                 spelled_reference_is_range(node.child_nodes().next()?)?;
                 Shape::Range
+            }
+            GroupingExpr if self.indirect => {
+                self.visit(node.child_nodes().next()?, place, admission, depth + 1)?
             }
             CallExpr => self.call(node, place, depth)?,
             PrefixExpr if matches!(node.children().first(), Some(SyntaxChild::Token(op)) if op.text() == "@") =>
@@ -386,6 +405,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         let args: Vec<_> = args.child_nodes().collect();
         let mut shapes = Vec::with_capacity(args.len());
         for (position, argument) in args.iter().enumerate() {
+            if self.indirect {
+                shapes.push(self.visit(argument, Place::Array, Admission::Lift, depth + 1)?);
+                continue;
+            }
             let class = entry.parameter(position).map(|parameter| parameter.class);
             let under = place.argument(&name, position, class, lazy);
             let legacy =
@@ -399,13 +422,48 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
             };
             shapes.push(self.visit(argument, under, admission, depth + 1)?);
         }
+        if self.indirect && name == "OFFSET" {
+            // A cell with literal unit dimensions stays scalar. A computed
+            // dimension can resize even if its present value is one.
+            let fixed = shapes.iter().all(|s| *s == Shape::Scalar)
+                && args.iter().skip(3).all(|arg| {
+                    let mut dimension = *arg;
+                    while dimension.kind() == SyntaxKind::GroupingExpr {
+                        let Some(inner) = dimension.child_nodes().next() else { return false };
+                        dimension = inner;
+                    }
+                    dimension.kind() == SyntaxKind::NumberLiteralExpr
+                        && super::compile::read_number_literal(dimension.text().trim()) == Some(1.0)
+                });
+            return Some(Shape::reference(!fixed));
+        }
         if file_shape_rule(&name) == FileShapeRule::IndexNumbers {
+            if self.indirect && shapes.first() == Some(&Shape::Array) {
+                // A single selector on an array constant can return a row,
+                // even for a vector. Arithmetic on a range already lifts.
+                if args.first()?.kind() != SyntaxKind::ArrayLiteralExpr {
+                    return None;
+                }
+                if args.len() == 2 {
+                    return Some(Shape::Array);
+                }
+            }
             let selectors = args.get(1..)?;
             let numbers = selectors
                 .iter()
                 .map(|arg| arg.text().parse::<f64>().ok())
                 .collect::<Option<Vec<_>>>()?;
+            if self.indirect && numbers.iter().any(|n| *n < 1.0) {
+                return None;
+            }
             return Some(Shape::reference(numbers.contains(&0.0)));
+        }
+        if self.indirect {
+            let base = args.len().checked_sub(file_form.first_count)?;
+            let array = *file_form.bases.get(base)? || shapes.iter().enumerate().any(|(i, shape)| {
+                *shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, i)
+            });
+            return Some(if array { Shape::Array } else { Shape::Scalar });
         }
         if entry.traits().intersect_legacy_result && shapes.contains(&Shape::Range) {
             if place != Place::Array {

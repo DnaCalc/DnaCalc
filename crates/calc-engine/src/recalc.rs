@@ -6642,6 +6642,10 @@ impl ReferenceReader for Observed<'_, '_> {
         }
     }
 
+    fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
+        self.cells.is_dynamic_array(anchor)
+    }
+
     fn spill_extent(&mut self, anchor: CellKey) -> calc_fml::reference::SpillExtent {
         let region = GridArea::cell(anchor);
         self.footprint.borrow_mut().push(region);

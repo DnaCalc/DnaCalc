@@ -2451,6 +2451,16 @@ impl ReferenceReader for WorkbookReader<'_> {
         Some(exclusions)
     }
 
+    fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
+        let node = self.view.state.node_at(anchor)?;
+        match self.view.state.bindings.get(&node)? {
+            Binding::Placed(instance, ArrayRole::Cell | ArrayRole::Spill) => {
+                Some(instance.plan().is_indirect_spill_anchor())
+            }
+            _ => None,
+        }
+    }
+
     fn spill_extent(&mut self, anchor: CellKey) -> SpillExtent {
         let view = self.view;
         if !view.cached_observation

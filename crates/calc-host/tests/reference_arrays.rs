@@ -940,6 +940,109 @@ fn check_manual_value(session: &HostSession, line: &str, key: CellKey, expected:
     assert_eq!(calculation.held_by_circular_rule(), held, "{line} {key:?}");
 }
 
+/// A suffix inside the text requires an array formula. Outside it, the
+/// ordinary spill operator also accepts a scalar formula (Excel 20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__indirect_distinguishes_scalar_formulas() {
+    let mut session = open_manual();
+    let sheet = session.host().sheets()[0].id();
+    let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+    for (key, text) in [
+        (at(1, 4), "41"),
+        (at(1, 5), "=INDIRECT(\"B2#\")"),
+        (at(2, 5), "=SUM(INDIRECT(\"B2\")#)"),
+    ] {
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at: key,
+                    text: text.into()
+                })
+                .accepted()
+        );
+    }
+    for (formula, expected) in [
+        ("=D1+0", "Ref"),
+        ("=OFFSET(D1,0,0,1)", "Ref"),
+        ("=OFFSET(D1,0,0,1+0)", "41"),
+    ] {
+        assert!(
+            session
+                .dispatch(SkinIntent::EnterCell {
+                    at: at(2, 2),
+                    text: formula.into()
+                })
+                .accepted()
+        );
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        assert_eq!(shown(&session, at(1, 5)), expected, "{formula}");
+        check_manual_value(&session, formula, at(2, 5), "41", false);
+    }
+}
+
+/// Excel 20625 resolves a spill suffix in INDIRECT's text only at an array formula.
+/// These readers previously got #REF! even when the spill was available.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__indirect_resolves_the_dynamic_anchor() {
+    let rows = manual_entry_cases().filter_map(|line| line.strip_prefix("indirect\t"));
+    assert_eq!(rows.clone().count(), 506);
+    for line in rows {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let [layout, formula, address, reader, result] = fields.as_slice() else {
+            panic!("{line}");
+        };
+        let mut session = open_manual();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let mut enter = |at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted(),
+                "{line}"
+            );
+        };
+        for r in 1..=3 {
+            enter(at(r, 4), &(40 + r).to_string());
+        }
+        if *layout == "1" {
+            enter(at(5, 2), "99");
+        }
+        if *layout != "before" {
+            enter(at(2, 2), formula);
+        }
+        let key = at(
+            address[1..].parse().unwrap(),
+            u32::from(address.as_bytes()[0] - b'A' + 1),
+        );
+        enter(key, reader);
+        if *layout == "before" {
+            enter(at(2, 2), formula);
+        }
+        enter(at(2, 11), "=1");
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        let area = session.host().spill_area(key);
+        let rows = result.split(',').count() as u32;
+        let cols = result.split(',').next().unwrap().split_whitespace().count() as u32;
+        assert_eq!(
+            area.map(|a| (a.row_count(), a.column_count()))
+                .unwrap_or((1, 1)),
+            (rows, cols),
+            "{line}"
+        );
+        for (r, row) in (key.row()..).zip(result.split(',')) {
+            for (c, number) in (key.column()..).zip(row.split_whitespace()) {
+                check_manual_value(&session, line, at(r, c), number, false);
+            }
+        }
+    }
+}
+
 /// K2 makes B2 read its previous spill or a blank it is about to fill.
 /// A read of the previous spill leaves the old cells in place even when
 /// the new result would be shorter or obstructed.
@@ -1029,7 +1132,9 @@ fn dc_mlhgn__manual_edit_reads_the_previous_spill() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_mlhgn__manual_entry_holds_the_first_self_read() {
-    let cases = manual_entry_cases().filter(|line| !line.starts_with("prior\t"));
+    let cases = manual_entry_cases().filter(|line| {
+        !line.starts_with("prior\t") && !line.starts_with("indirect\t")
+    });
     let (deferred, entries): (Vec<_>, Vec<_>) =
         cases.partition(|line| line.starts_with("deferred\t"));
     assert_eq!(entries.len(), 79);

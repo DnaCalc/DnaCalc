@@ -96,6 +96,7 @@ pub struct CompiledPlan {
     /// (dc-ylr).
     externals: Box<[ExternalOperand]>,
     form: FormulaForm,
+    indirect_spill_anchor: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
     /// The blocks `[first, end)` of each defined name's body, a nested name's inside its user's.
@@ -479,6 +480,11 @@ impl CompiledPlan {
     /// The form the plan was compiled in.
     pub fn form(&self) -> FormulaForm {
         self.form
+    }
+
+    /// Whether INDIRECT can name this formula's one-cell result with a spill suffix.
+    pub fn is_indirect_spill_anchor(&self) -> bool {
+        self.indirect_spill_anchor
     }
 
     /// Whether the plan contains external workbook operands. The owner selects an

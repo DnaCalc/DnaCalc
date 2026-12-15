@@ -23,7 +23,8 @@
 //!   and `\`, which none may, in a name of no sheet. Such a name must be quoted (`'Q2 Data'!C3`,
 //!   `'It''s'!A1`), and a quoted name is followed at once by its `!` (`'data' !A1` names none);
 //! - only the first endpoint carries the qualifier: `Sheet2!A1:Sheet2!B2` names no reference;
-//! - an operator, a parenthesis, a second range, a run of sheets (`Sheet1:Sheet2!A1`) and
+//! - a single cell may carry a spill suffix (Excel 20625, dc-mlhgn). Other operators,
+//!   parentheses, a second range, a run of sheets (`Sheet1:Sheet2!A1`) and
 //!   `#REF!` name no reference;
 //! - a relative R1C1 coordinate is an offset from the calling formula's cell that wraps around
 //!   the grid's edge, each corner of a range on its own (`R[-1]C` in row 1 names the last row,
@@ -87,12 +88,36 @@ pub fn bind_text(
     anchor: FormulaAnchor,
     catalog: &dyn ReferenceCatalog,
 ) -> TextReference {
+    bind_text_with_spill(text, notation, anchor, catalog, |_| TextReference::NotModelled)
+}
+
+/// A spill address also needs the current worksheet extent. A static binding
+/// without a reader cannot decide whether the formula at that cell spills.
+pub(crate) fn bind_text_with_spill(
+    text: &[u16],
+    notation: ReferenceNotation,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+    spill: impl FnOnce(CellKey) -> TextReference,
+) -> TextReference {
     let Ok(text) = String::from_utf16(text) else {
         return TextReference::NotModelled;
     };
     // Excel 16.0.20430 read a line feed after the text as a space (`A1` and a line feed is A1,
     // bead dc-51ka's oracle row); a line feed anywhere else is not measured.
     let text = text.trim_end_matches([' ', '\n']);
+    if let Some(cell) = text.strip_suffix('#') {
+        // Even B2:B2# is invalid. Check the spelling before placing a
+        // rectangle, which would erase the distinction from a single cell.
+        if cell.contains(':') {
+            return TextReference::Invalid;
+        }
+        return match bind_str(cell, notation, anchor, anchor, catalog, 0, None) {
+            TextReference::Area(area) if area.cell_count() == 1 => spill(area.first()),
+            TextReference::Area(_) => TextReference::Invalid,
+            other => other,
+        };
+    }
     bind_str(text, notation, anchor, anchor, catalog, 0, None)
 }
 
@@ -111,7 +136,11 @@ pub fn bind_text_without_context(text: &[u16], notation: ReferenceNotation) -> T
     {
         return TextReference::NotModelled;
     }
-    match target(text, notation, None) {
+    let address = text.strip_suffix('#').unwrap_or(text);
+    if address != text && address.contains(':') {
+        return TextReference::Invalid;
+    }
+    match target(address, notation, None) {
         Err(TextReference::Invalid) => TextReference::Invalid,
         _ => TextReference::NotModelled,
     }
@@ -716,12 +745,13 @@ mod tests {
             ("A1", R1C1), ("R1C1", A1), ("R0C1", R1C1), ("R1C1:R2", R1C1),
             ("", A1), (" A1", A1), ("=A1", A1), ("(A1)", A1), ("A1+1", A1),
             ("$A", A1), ("1", A1), ("TRUE", A1),
+            ("B2:B2#", A1), ("B2##", A1),
         ] {
             assert_eq!(bind_text_without_context(&text.encode_utf16().collect::<Vec<_>>(), notation), TextReference::Invalid, "{text:?}");
         }
         // An unresolved name, address, qualifier, external workbook or unsupported text must
         // never become a fabricated reference or a missing-sheet error.
-        for text in ["A1", "Rate", "XFE1", "data!A1", "'data'!A1", "[book]sheet!A1", "[book", "A1\t\nX"] {
+        for text in ["A1", "B2#", "$B$2 # ", "Rate", "XFE1", "data!A1", "'data'!A1", "[book]sheet!A1", "[book", "A1\t\nX"] {
             assert_eq!(bind_text_without_context(&text.encode_utf16().collect::<Vec<_>>(), A1), TextReference::NotModelled, "{text:?}");
         }
         let (catalog, sheets, _) = fixture();

@@ -240,6 +240,24 @@ impl<'r> SharedReader<'r> {
     pub(super) fn spill_extent(&self, anchor: CellKey) -> SpillExtent {
         self.reader.borrow_mut().spill_extent(anchor)
     }
+
+    /// Excel 20625 (dc-mlhgn). INDIRECT("A1#") requires an array formula
+    /// even for a one-cell extent. INDIRECT("A1")# accepts scalars too.
+    pub(super) fn text_spill(&self, anchor: CellKey) -> calc_func::TextReference {
+        use calc_func::TextReference;
+        match self.spill_extent(anchor) {
+            SpillExtent::Area(area) if area.cell_count() == 1 => {
+                match self.reader.borrow().is_dynamic_array(anchor) {
+                    Some(true) => TextReference::Area(area),
+                    Some(false) => TextReference::Invalid,
+                    None => TextReference::NotModelled,
+                }
+            }
+            SpillExtent::Area(area) => TextReference::Area(area),
+            SpillExtent::None => TextReference::Invalid,
+            SpillExtent::NotModelled => TextReference::NotModelled,
+        }
+    }
 }
 
 /// The largest range lifted as an array: 2^24 cells, sixteen whole columns.

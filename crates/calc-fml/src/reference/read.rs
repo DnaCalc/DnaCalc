@@ -78,6 +78,13 @@ pub trait ReferenceReader {
     /// spills returns [`SpillExtent::NotModelled`], and the reference is refused.
     fn spill_extent(&mut self, anchor: CellKey) -> SpillExtent;
 
+    /// Whether a one-cell extent belongs to a dynamic array. INDIRECT("A1#")
+    /// distinguishes that case from an ordinary scalar formula. Readers that
+    /// cannot tell leave the reference unresolved.
+    fn is_dynamic_array(&self, _anchor: CellKey) -> Option<bool> {
+        None
+    }
+
     /// Whether `sheet` holds a cell, constant or formula, in rows `first_row` to `last_row` (calc-func's
     /// [`calc_func::CellReader::rows_hold_a_cell`]); it reads no value and records no dependency.
     /// `None` says the reader cannot tell, and COUNTBLANK then counts exactly.
