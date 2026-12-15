@@ -964,10 +964,10 @@ fn classic_name_manager_versions_and_undoes_defined_names() {
             _ => None,
         })
     };
-    change(before.model, NameChange::Define { name: "Rate".into(), formula: "=5".into() });
+    change(before.model, NameChange::Define { name: "Rate".into(), formula: "=5".into(), comment: None });
     assert_eq!(formula("Rate").as_deref(), Some("=5"));
     let created = session.stamp().unwrap().model;
-    let update = NameChange::SetFormula { name: "Rate".into(), formula: "=7".into() };
+    let update = NameChange::SetFormula { name: "Rate".into(), formula: "=7".into(), comment: None };
     change(before.model, update.clone());
     assert_eq!(session.stamp().unwrap().model, created);
     assert_eq!(formula("Rate").as_deref(), Some("=5"));
@@ -3298,6 +3298,7 @@ fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
         changes: vec![Change::Model(ModelChange::Name {
             scope: NameScope::Workbook,
             change: NameChange::Define {
+                comment: None,
                 name: "reviewNote".into(),
                 formula: "=Analysis!$A$12".into(),
             },

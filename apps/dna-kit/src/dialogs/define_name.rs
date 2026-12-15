@@ -4,15 +4,14 @@
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use calc_skin::address::quoted_sheet;
-use calc_skin::grid::Area;
-#[cfg(test)]
-use calc_skin::grid::Key;
-use calc_skin::{ModelChange, NameChange, NameScope};
+use calc_skin::grid::{Area, Key};
+use calc_skin::{ModelChange, NameChange, NameScope, Provenance, RawValue, WorkbookCell};
 
 pub const OPEN: &str = "classic.define-name";
 
 const NAME: FieldId = "define-name.name";
 const SCOPE: FieldId = "define-name.scope";
+const COMMENT: FieldId = "define-name.comment";
 const REFERS_TO: FieldId = "define-name.refers-to";
 
 pub static FAMILY: Family = Family {
@@ -32,13 +31,14 @@ pub static FAMILY: Family = Family {
             fields: vec![
                 Field::new(NAME, "&Name:", Kind::Edit { max_length: 255 }),
                 Field::new(SCOPE, "&Scope:", Kind::DropDown(Vec::new())),
+                Field::new(COMMENT, "&Comment:", Kind::Multiline { max_length: 255 }),
                 Field::new(REFERS_TO, "&Refers to:", Kind::Edit { max_length: 8_192 }),
             ],
         }],
     },
-    begin: Family::no_read,
+    begin,
     poll,
-    end: Family::no_end,
+    end: super::cell_read::end,
     enabled: Family::always,
     shown: Family::always,
     changed: Family::unlinked,
@@ -49,6 +49,45 @@ pub static FAMILY: Family = Family {
     done: Family::no_done,
     modal: true,
 };
+
+fn begin(session: Session, target: &Target) {
+    let Key(slot, generation, row, column) = target.active;
+    let mut areas = vec![Area(target.active, target.active)];
+    if row > 1 {
+        let above = Key(slot, generation, row - 1, column);
+        areas.push(Area(above, above));
+    }
+    if column > 1 {
+        let left = Key(slot, generation, row, column - 1);
+        areas.push(Area(left, left));
+    }
+    super::cell_read::begin_areas(session, areas);
+}
+
+// Suggest only an unambiguous label. Competing headers need a Windows reading.
+fn suggestion(cells: &[WorkbookCell]) -> Option<String> {
+    let mut labels = cells.iter().filter_map(|cell| {
+        if !matches!(cell.shown.provenance, Provenance::Literal | Provenance::Calculated { .. }) {
+            return None;
+        }
+        let RawValue::Text(units) = &cell.shown.value else { return None };
+        let text = String::from_utf16(units).ok()?;
+        let label = text.trim().replace(' ', "_");
+        super::create_names::plain_header(&label).then_some(label)
+    });
+    let label = labels.next()?;
+    if labels.next().is_some() || label.len() > 255 || calc_skin::address::parse_address(&label).is_some() {
+        return None;
+    }
+    let upper = label.to_ascii_uppercase();
+    if matches!(upper.as_str(), "R" | "C" | "TRUE" | "FALSE")
+        || upper.strip_prefix('R').and_then(|tail| tail.split_once('C'))
+            .is_some_and(|(r, c)| r.bytes().chain(c.bytes()).all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    Some(label)
+}
 
 fn scope_value(scope: &NameScope) -> String {
     serde_json::to_string(scope).unwrap_or_default()
@@ -63,6 +102,16 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let Some(name) = worksheets.iter().find(|sheet| sheet.sheet == target.sheet).map(|sheet| sheet.name.clone()) else {
         return Live::Loading;
     };
+    match super::cell_read::cells(session, target) {
+        Live::Ready(cells) => {
+            if let Some(label) = suggestion(&cells) {
+                state.set_text(NAME, label);
+            }
+        }
+        // A missing suggestion must not prevent typing a name.
+        Live::Refused(_) => {}
+        _ => return Live::Loading,
+    }
     let mut choices = vec![Choice::new(scope_value(&NameScope::Workbook), "Workbook")];
     choices.extend(worksheets.into_iter().map(|sheet| Choice::new(scope_value(&NameScope::Sheet(sheet.sheet)), sheet.name)));
     state.set_choices(SCOPE, choices);
@@ -88,7 +137,12 @@ fn commit(state: &State, target: &Target) -> Result<Commit, String> {
     }
     let formula = if formula.starts_with('=') { formula.to_owned() } else { format!("={formula}") };
     let scope: NameScope = state.choice(SCOPE).and_then(|value| serde_json::from_str(value).ok()).unwrap_or(NameScope::Workbook);
-    let change = NameChange::Define { name: name.to_owned(), formula };
+    let comment = state.text(COMMENT);
+    let change = NameChange::Define {
+        name: name.to_owned(),
+        formula,
+        comment: (!comment.is_empty()).then(|| comment.to_owned()),
+    };
     Ok(Commit::Edit(target.batch("Define Name", ModelChange::Name { scope, change })))
 }
 
@@ -135,7 +189,7 @@ mod tests {
             batch.changes,
             vec![Change::Model(ModelChange::Name {
                 scope: NameScope::Workbook,
-                change: NameChange::Define { name: "Revenue".into(), formula: "=Sheet1!$B$2:$C$3".into() },
+                change: NameChange::Define { name: "Revenue".into(), formula: "=Sheet1!$B$2:$C$3".into(), comment: None },
             })]
         );
         state.set_choice(SCOPE, scope_value(&NameScope::Sheet(Sheet(0, 1))));
@@ -145,7 +199,7 @@ mod tests {
             batch.changes,
             vec![Change::Model(ModelChange::Name {
                 scope: NameScope::Sheet(Sheet(0, 1)),
-                change: NameChange::Define { name: "Revenue".into(), formula: "=Sheet1!$A$1".into() },
+                change: NameChange::Define { name: "Revenue".into(), formula: "=Sheet1!$A$1".into(), comment: None },
             })]
         );
     }

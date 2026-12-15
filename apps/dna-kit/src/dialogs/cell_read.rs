@@ -1,4 +1,4 @@
-//! One active-cell watch for the open worksheet dialog, pinned to its target revision.
+//! One cell watch for the open worksheet dialog, pinned to its target revision.
 use crate::{Live, Session, dialog::Target};
 use calc_skin::{Coverage, Interest, Refusal, WorkbookCell, grid::Area, query};
 use dna_skin_runtime::client::Watch;
@@ -8,7 +8,11 @@ use leptos::prelude::*;
 struct Reading(RwSignal<Option<Watch<query::Cells>>>);
 
 pub(super) fn begin(session: Session, target: &Target) {
-    let interest = Interest::Areas(vec![Area(target.active, target.active)]);
+    begin_areas(session, vec![Area(target.active, target.active)]);
+}
+
+pub(super) fn begin_areas(session: Session, areas: Vec<Area>) {
+    let interest = Interest::Areas(areas);
     session
         .local::<Reading>()
         .0
@@ -27,6 +31,14 @@ pub(super) fn end(session: Session) {
 }
 
 pub(super) fn read(session: Session, target: &Target) -> Live<Option<WorkbookCell>> {
+    match cells(session, target) {
+        Live::Ready(cells) => Live::Ready(cells.into_iter().find(|cell| cell.at == target.active)),
+        Live::Refused(reason) => Live::Refused(reason),
+        _ => Live::Loading,
+    }
+}
+
+pub(super) fn cells(session: Session, target: &Target) -> Live<Vec<WorkbookCell>> {
     let Some(watch) = session.local::<Reading>().0.get() else {
         return Live::Loading;
     };
@@ -40,7 +52,7 @@ pub(super) fn read(session: Session, target: &Target) -> Live<Option<WorkbookCel
                     reason: "Cannot read the selected cell.".into(),
                 });
             }
-            Live::Ready(answer.body.cells.iter().find(|cell| cell.at == target.active).cloned())
+            Live::Ready(answer.body.cells)
         }
         Live::Refused(reason) => Live::Refused(reason),
         _ => Live::Loading,

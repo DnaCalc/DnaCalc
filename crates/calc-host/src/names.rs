@@ -134,6 +134,25 @@ fn authored_dynamic_formula(
 }
 
 pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>, String> {
+    prepare_with_comment(host, edit, None)
+}
+
+pub(crate) fn prepare_with_comment(
+    host: &HostState,
+    edit: NameEdit,
+    comment: Option<&str>,
+) -> Result<Vec<CellEdit>, String> {
+    if let Some(text) = comment {
+        if text.encode_utf16().count() > 255 {
+            return Err("A name comment can contain up to 255 characters.".into());
+        }
+        if text.chars().any(|c| (c < ' ' && !matches!(c, '\n' | '\r' | '\t')) || matches!(c, '\u{fffe}' | '\u{ffff}')) {
+            return Err("The comment contains a character that cannot be saved.".into());
+        }
+        if edit.formula.is_none() {
+            return Err("A deleted name cannot have a comment.".into());
+        }
+    }
     let table = host.model().definitions().name_table();
     if let NameScope::Sheet(sheet) = edit.scope
         && host.model().sheet_by_id(sheet).is_none()
@@ -158,9 +177,9 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
         }
     }
     let Some(id) = edit.id else {
-        if formula.is_none() {
+        let Some(formula) = formula else {
             return Err("Select a name to delete".into());
-        }
+        };
         if table.lookup(edit.scope, &edit.name).is_some() {
             return Err("That name already exists in this scope".into());
         }
@@ -173,12 +192,21 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
         {
             return Err("That name belongs to a table".into());
         }
+        let formula = authored_dynamic_formula(host, &formula, edit.scope)?;
+        if let Some(text) = comment.filter(|text| !text.is_empty()) {
+            // Allocate an independent source record. Its live ID is assigned by the
+            // workbook when the complete definition is committed, as it is on Redo.
+            let mut source = calc_doc_model::NameTable::default();
+            source.set_formula(edit.scope, &edit.name, Some(&formula));
+            let key = calc_value::NameKey::new(edit.scope, &edit.name);
+            let mut records = source.snapshot_keys(&[key], false);
+            records[0].records[0].definition.comment = Some(text.to_owned());
+            return Ok(vec![CellEdit::RestoreNames(records)]);
+        }
         return Ok(vec![CellEdit::SetName {
             name: edit.name,
             scope: edit.scope,
-            formula: formula
-                .map(|f| authored_dynamic_formula(host, &f, edit.scope))
-                .transpose()?,
+            formula: Some(formula),
         }]);
     };
     let node = host
@@ -188,6 +216,9 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
         return Err("The name changed; refresh before editing it".into());
     }
     if node.definition().scope != edit.scope || node.definition().name != edit.name {
+        if comment.is_some() {
+            return Err("Rename the name before editing its comment.".into());
+        }
         let original =
             calc_fml::assist::display_formula(&format!("={}", node.definition().formula));
         if formula
@@ -278,7 +309,12 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
     let formula = formula
         .map(|f| authored_dynamic_formula(host, &f, edit.scope))
         .transpose()?;
-    if formula.as_ref() == Some(&node.definition().formula) {
+    let comment = match comment {
+        None => node.definition().comment.clone(),
+        Some("") => None,
+        Some(text) => Some(text.to_owned()),
+    };
+    if formula.as_ref() == Some(&node.definition().formula) && comment == node.definition().comment {
         return Ok(Vec::new());
     }
     let mut snapshots = table.snapshot_keys(&[node.key().clone()], formula.is_none());
@@ -290,6 +326,7 @@ pub(crate) fn prepare(host: &HostState, edit: NameEdit) -> Result<Vec<CellEdit>,
                 .find(|r| r.origin == node.origin())
                 .ok_or("The selected source record is unavailable")?;
             record.definition.formula = formula.clone();
+            record.definition.comment = comment.clone();
         } else {
             snapshot.records.retain(|r| r.origin != node.origin());
         }

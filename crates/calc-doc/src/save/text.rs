@@ -75,6 +75,10 @@ pub(crate) fn attribute_value(value: &str, out: &mut Vec<u8>) {
     out.push(b'"');
     for c in value.chars() {
         match c {
+            // A conforming XML reader normalizes literal attribute whitespace to spaces.
+            '\t' => out.extend_from_slice(b"&#9;"),
+            '\n' => out.extend_from_slice(b"&#10;"),
+            '\r' => out.extend_from_slice(b"&#13;"),
             '&' => out.extend_from_slice(b"&amp;"),
             '<' => out.extend_from_slice(b"&lt;"),
             '"' => out.extend_from_slice(b"&quot;"),
@@ -396,6 +400,11 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn tags() {
+        let name = RawTag::parse(br#"<definedName name="Sales" comment="old">"#);
+        assert_eq!(
+            name.rebuilt(&[("comment", Some("A\tB\nC\rD & E"))], false),
+            br#"<definedName name="Sales" comment="A&#9;B&#10;C&#13;D &amp; E">"#
+        );
         let tag = RawTag::parse(br#"<x:row r="3" spans='1:8'  x14ac:dyDescent="0.25"/>"#);
         assert_eq!(tag.prefix(), b"x:");
         assert!(tag.is_empty());

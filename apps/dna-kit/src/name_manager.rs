@@ -17,6 +17,7 @@ const CHANGE: &str = "classic.change-name";
 struct ExistingName {
     name: String,
     formula: String,
+    comment: String,
     revision: Revision,
 }
 
@@ -24,6 +25,7 @@ struct ExistingName {
 struct Draft {
     name: String,
     formula: String,
+    comment: String,
     scope: NameScope,
     existing: Option<ExistingName>,
 }
@@ -33,6 +35,7 @@ impl Default for Draft {
         Self {
             name: String::new(),
             formula: String::new(),
+            comment: String::new(),
             scope: NameScope::Workbook,
             existing: None,
         }
@@ -155,10 +158,10 @@ impl NameManager {
                 },
             ),
             Some(existing) if draft.name != existing.name => {
-                if draft.formula != existing.formula {
+                if draft.formula != existing.formula || draft.comment != existing.comment {
                     session.refuse(calc_skin::Refusal::NotModelled {
                         owner: "dc-s2xup".into(),
-                        what: "Renaming a name and changing its formula in one edit. Save the changes separately.".into(),
+                        what: "Renaming a name and changing its formula or comment in one edit. Save the changes separately.".into(),
                     });
                     return;
                 }
@@ -175,6 +178,7 @@ impl NameManager {
                 NameChange::SetFormula {
                     name: existing.name,
                     formula: draft.formula,
+                    comment: (draft.comment != existing.comment).then_some(draft.comment),
                 },
             ),
             None if remove => return,
@@ -183,6 +187,7 @@ impl NameManager {
                 NameChange::Define {
                     name: draft.name,
                     formula: draft.formula,
+                    comment: (!draft.comment.is_empty()).then_some(draft.comment),
                 },
             ),
         };
@@ -221,10 +226,10 @@ impl NameManager {
             let answer = match session.read(inventory) {
                 Live::Ready(answer) => answer,
                 Live::Refused(_) => {
-                    return view! { <tr><td colspan="3">"Names are unavailable."</td></tr> }
+                    return view! { <tr><td colspan="4">"Names are unavailable."</td></tr> }
                         .into_any();
                 }
-                _ => return view! { <tr><td colspan="3">"Loading names…"</td></tr> }.into_any(),
+                _ => return view! { <tr><td colspan="4">"Loading names…"</td></tr> }.into_any(),
             };
             let query = filter.get().to_lowercase();
             let revision = answer.stamp.model;
@@ -236,6 +241,7 @@ impl NameManager {
                         scope,
                         name,
                         formula,
+                        comment,
                         hidden: false,
                         ..
                     } = item
@@ -244,14 +250,14 @@ impl NameManager {
                     };
                     name.to_lowercase()
                         .contains(&query)
-                        .then_some((scope, name, formula))
+                        .then_some((scope, name, formula, comment.unwrap_or_default()))
                 })
                 .collect();
-            items.sort_by_cached_key(|(_, name, _)| name.to_lowercase());
+            items.sort_by_cached_key(|(_, name, ..)| name.to_lowercase());
             if items.is_empty() {
-                return view! { <tr><td colspan="3">"No matching names."</td></tr> }.into_any();
+                return view! { <tr><td colspan="4">"No matching names."</td></tr> }.into_any();
             }
-            items.into_iter().map(|(scope, name, formula)| {
+            items.into_iter().map(|(scope, name, formula, comment)| {
                 let scope_label = match &scope {
                     NameScope::Workbook => "Workbook".into(),
                     NameScope::Sheet(sheet) => session.summary().into_iter().flat_map(|book| book.sheets)
@@ -259,7 +265,9 @@ impl NameManager {
                 };
                 let selected = Draft {
                     name: name.clone(), formula: formula.clone(), scope: scope.clone(),
+                    comment: comment.clone(),
                     existing: Some(ExistingName {
+                        comment: comment.clone(),
                         name: name.clone(), formula: formula.clone(), revision,
                     }),
                 };
@@ -269,6 +277,7 @@ impl NameManager {
                             on:click=move |_| self.draft.set(selected.clone())>{name}</button></td>
                         <td>{scope_label}</td>
                         <td><code>{formula}</code></td>
+                        <td>{comment}</td>
                     </tr>
                 }
             }).collect_view().into_any()
@@ -291,7 +300,7 @@ impl NameManager {
                 <div class="dna-name-manager-list">
                     <table data-dnacalc="name-manager-list">
                         <thead><tr><th scope="col">"Name"</th><th scope="col">"Scope"</th>
-                            <th scope="col">"Refers to"</th></tr></thead>
+                            <th scope="col">"Refers to"</th><th scope="col">"Comment"</th></tr></thead>
                         <tbody>{rows}</tbody>
                     </table>
                 </div>
@@ -327,6 +336,10 @@ impl NameManager {
                             prop:value=move || self.draft.with(|draft| draft.formula.clone())
                             on:keydown=save_on_enter
                             on:input=move |event| self.draft.update(|draft| draft.formula = event_target_value(&event))/>
+                        </label>
+                        <label>"Comment" <textarea maxlength="255" rows="2" data-dnacalc="name-manager-comment"
+                            prop:value=move || self.draft.with(|draft| draft.comment.clone())
+                            on:input=move |event| self.draft.update(|draft| draft.comment = event_target_value(&event))/>
                         </label>
                         <div class="dna-name-manager-tools">
                             <button type="button" data-dnacalc="name-manager-save" data-command=CHANGE
