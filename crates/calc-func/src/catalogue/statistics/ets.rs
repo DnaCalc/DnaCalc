@@ -269,6 +269,11 @@ enum Slotting {
     Anchored,
 }
 
+/// A whole slot count that cannot be represented by a signed 32-bit index.
+fn oversized_gap(steps: f64) -> bool {
+    steps >= 2_147_483_648.0
+}
+
 /// The timeline's step, and how its times are laid on it.
 fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Slotting)> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
@@ -321,10 +326,10 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // distinguish the boundary (25 times the range over the minimum misses 70 rows). Another 234 probes
     // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
     // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
-    let width = minimum.max(1e-5) / 5.0 / 5.0;
+    let minimum_width = minimum.max(1e-5) / 5.0 / 5.0;
     if (!majority || same_interval(intervals[best.1], minimum))
         && maximum.is_finite()
-        && ((maximum - minimum) / width).is_infinite()
+        && ((maximum - minimum) / minimum_width).is_infinite()
     {
         // Keep the first spelling of a repeated step (70 scaled STAT(8) histories).
         let step = if majority { intervals[best.1] } else { minimum };
@@ -492,6 +497,17 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         }
     }
     // 5. Calendar-shaped gaps: every interval within 10% of a whole multiple of the shortest.
+    // Two unrepresentable slot counts cannot establish a grid by rounding to multiples.
+    // The shortest interval must already have support from a majority in the first bin,
+    // including the absolute width floor. Earlier passes can still select another step.
+    // Excel 16.0.20625 (dc-d53zp): -X,0,s,2s,Z is #NUM! for distant endpoints, while
+    // inserting 3s makes s a majority and allows the walk. For steps below 1e-5
+    // the boundary follows max(s, 1e-5) / 5 / 5, even when the relative bin is tiny.
+    if oversized_gap((sorted[count - 2].1 / minimum).round())
+        && sorted[count / 2].1 - minimum >= minimum_width
+    {
+        return fail(WorksheetErrorCode::Num);
+    }
     if intervals.iter().all(|&d| {
         let periods = (d / minimum).round();
         periods.is_finite()
@@ -571,8 +587,7 @@ fn prepare(
     // 20261217 FORECAST.ETS +7, SEASONALITY +925, CONFINT +14, none lost). A lone finite gap from 2^53
     // steps stays #NUM! here, where Excel is #DIV/0! or #NUM! from about 2^56 steps (open, dc-d53zp);
     // two or more such gaps are below.
-    let huge = |steps: f64| !(steps < 2_147_483_648.0);
-    let huge_gaps = times.windows(2).filter(|p| huge(((p[1] - p[0]) / step).round())).count();
+    let huge_gaps = intervals.iter().filter(|&&d| oversized_gap((d / step).round())).count();
     let lone_huge_gap = huge_gaps == 1;
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
     // #DIV/0! where the timeline is anchored at its first time; anchored at a later time (the first
@@ -588,7 +603,7 @@ fn prepare(
     if huge_gaps >= 2 && slotting != Slotting::Consecutive {
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
-        let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !huge(gap));
+        let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
         if largest >= 9_007_199_254_740_992.0 && !moderate {
             match anchor_index(&times, step) {
                 None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
@@ -605,7 +620,7 @@ fn prepare(
         }
         let mut raw_gap = (times[i + 1] - anchor) / step;
         let mut rounded = raw_gap.round();
-        if (every_huge_one && huge(rounded)) || (lone_huge_gap && huge(rounded) && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY)) {
+        if oversized_gap(rounded) && (every_huge_one || (lone_huge_gap && (rounded < 9_007_199_254_740_992.0 || rounded == f64::INFINITY))) {
             raw_gap = 1.0;
             rounded = 1.0;
         }
