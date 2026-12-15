@@ -673,6 +673,93 @@ fn minverse_pivot_must_remain_normal_after_elimination() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_elimination_difference_for_the_next_multiplier() {
+    // Excel 16.0.20625.20206, dc-4k8rg. The first step leaves q/2 in column two.
+    // After the row swap the multiplier is (q/2)/q, so the last solve divides -1/2 by q.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![
+        vec![1.0, q, 0.0],
+        vec![1.0, 1.5 * q, q],
+        vec![0.0, q, 0.0],
+    ]);
+    let (rows, cols, cells) = array(call("MINVERSE", vec![input]));
+    assert_eq!((rows, cols), (3, 3));
+    assert_eq!(cells[8].to_bits(), (-0.5 / q).to_bits());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_the_sign_when_testing_entries_below_the_pivot() {
+    // The first elimination leaves +2^-1074 and -2^-1074. Only the positive entry
+    // has a zero high word. Dividing the negative one by q gives -2^-52.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![
+        vec![1.0, q.next_up(), 0.0, 0.0],
+        vec![1.0, q.next_up().next_up(), 1.0, 0.0],
+        vec![1.0, q, 0.0, 1.0],
+        vec![0.0, q, 0.0, 0.0],
+    ]);
+    let (rows, cols, cells) = array(call("MINVERSE", vec![input]));
+    assert_eq!((rows, cols), (4, 4));
+    assert_eq!(cells[11].to_bits(), 0);
+    assert_eq!(cells[15].to_bits(), f64::EPSILON.to_bits());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_first_pivot_when_the_increase_has_a_zero_high_word() {
+    // The second candidate q exceeds the first by just 2^-1074. Keeping the
+    // subnormal pivot requires a division by it to eliminate the last row.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![
+        vec![1.0, q, 0.0],
+        vec![1.0, (2.0 * q).next_down(), 2.0],
+        vec![0.0, q, 1.0],
+    ]);
+    error(call("MDETERM", vec![input]), Num);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_forward_substitution_difference() {
+    // In the first column of the solve, -q + 1.5q survives until division by q.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![
+        vec![1.0, 0.0, 0.0],
+        vec![1.0, 1.0, 0.0],
+        vec![q, 1.5 * q, q],
+    ]);
+    let (rows, cols, cells) = array(call("MINVERSE", vec![input]));
+    assert_eq!((rows, cols), (3, 3));
+    assert_eq!(cells[6].to_bits(), 0.5_f64.to_bits());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_back_substitution_difference() {
+    // In the last column of the solve, (9q/8 - q)/q is 1/8.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![
+        vec![q, 1.125 * q, q],
+        vec![0.0, 1.0, 1.0],
+        vec![0.0, 0.0, 1.0],
+    ]);
+    let (rows, cols, cells) = array(call("MINVERSE", vec![input]));
+    assert_eq!((rows, cols), (3, 3));
+    assert_eq!(cells[2].to_bits(), 0.125_f64.to_bits());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn matrix_keeps_elimination_difference_in_pivot_product() {
+    // The determinant multiplies the second pivot q/2 by the first pivot 2.
+    let q = f64::MIN_POSITIVE;
+    let input = arr(vec![vec![2.0, q], vec![2.0, 1.5 * q]]);
+    exact(call("MDETERM", vec![input]), q);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn matrix_functions() {
     for value in [1e-100, -1e-13, 0.0] {
         exact(call("MDETERM", vec![n(value)]), value);

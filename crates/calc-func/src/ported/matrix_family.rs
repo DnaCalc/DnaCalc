@@ -1,9 +1,10 @@
+use crate::catalogue::excel_hi16_zero;
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
-// The arithmetic sites of the matrix functions: the x87 operation stored to binary64, a result
-// below the normal range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
+// Products and quotients are x87 operations stored to binary64, with a result below the normal
+// range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
 // fxo3, 2026-12-12: MMULT({1.2e-154,1.2e-154},{1e-154;1e-154}) is 0, not 2.4e-308, and
 // MINVERSE of {4e300,-4,-3e-300;1e300,4,-4e10;-6e-10,-2e-300,0} matches cell for cell only so).
 fn mul(a: f64, b: f64) -> f64 {
@@ -18,10 +19,6 @@ fn add(a: f64, b: f64) -> f64 {
     excel_underflow_to_zero(excel_x87_add(a, b))
 }
 
-fn sub(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_x87_sub(a, b))
-}
-
 /// A matrix function's answer is one #NUM! when any of its values overflows (dc-tfjbx: MMULT of
 /// {-7e300,-2} and {-2e10,1e300,9e-300,-1e300;-2e-10,9,0,2e-300} is #NUM!, not three #NUM! cells
 /// beside -63; MDETERM and MINVERSE of {1,1.5e308;1,-1.5e308} are #NUM!).
@@ -29,10 +26,12 @@ fn finite(value: f64) -> Result<f64, WorksheetErrorCode> {
     if value.is_finite() { Ok(value) } else { Err(WorksheetErrorCode::Num) }
 }
 
-/// The in-place LU factorization MINVERSE and MDETERM share: Doolittle with partial pivoting
-/// (the first row of largest magnitude), the multipliers stored below the diagonal and U on and
-/// above it, every site through [`mul`], [`div`] and [`sub`]. `on_pivot` sees each pivot before
-/// its column is eliminated and may stop the factorization with its result.
+/// MINVERSE and MDETERM share a Doolittle LU factorization with partial pivoting.
+/// It stores the multipliers below the diagonal and U on and above it.
+/// Subtraction in both elimination and substitution keeps subnormal differences.
+/// With q = 2^-1022, MDETERM({2,q;2,1.5q}) multiplies q/2 by 2 to give q, and MINVERSE
+/// can divide q/2 by q after a row swap (dc-4k8rg, Excel 16.0.20625.20206).
+/// `on_pivot` can stop the factorization before the pivot column is eliminated.
 fn factor<T>(
     a: &mut [Vec<f64>],
     piv: &mut [usize],
@@ -44,7 +43,9 @@ fn factor<T>(
         let mut pivot_abs = a[k][k].abs();
         for row in (k + 1)..n {
             let candidate = a[row][k].abs();
-            if candidate > pivot_abs {
+            // Excel tests the increase by its high word. An increase of
+            // 2^-1026 changes the pivot, one binary64 step less keeps it.
+            if candidate > pivot_abs && !excel_hi16_zero(excel_x87_sub(candidate, pivot_abs)) {
                 pivot_abs = candidate;
                 pivot_row = row;
             }
@@ -58,11 +59,21 @@ fn factor<T>(
         }
         let pivot = a[k][k];
         for row in (k + 1)..n {
+            // Test the signed entry before division. Even the least negative
+            // subnormal has a nonzero high word and can give a normal multiplier.
+            if excel_hi16_zero(a[row][k]) {
+                a[row][k] = 0.0;
+                continue;
+            }
+            // MDETERM can multiply by a subnormal pivot but cannot divide by it.
+            if pivot.is_subnormal() {
+                return Err(WorksheetErrorCode::Num);
+            }
             let multiplier = finite(div(a[row][k], pivot))?;
             a[row][k] = multiplier;
             for col in (k + 1)..n {
                 let product = finite(mul(multiplier, a[k][col]))?;
-                a[row][col] = finite(sub(a[row][col], product))?;
+                a[row][col] = finite(excel_x87_sub(a[row][col], product))?;
             }
         }
     }
@@ -130,7 +141,7 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
     }
     let mut a = matrix.to_vec();
     let mut piv: Vec<usize> = (0..n).collect();
-    // Excel rejects a pivot below the normal range: zero, or a subnormal argument.
+    // Excel rejects a pivot below the normal range even when elimination produced it.
     factor(&mut a, &mut piv, |_, pivot| {
         (pivot.abs() < f64::MIN_POSITIVE).then_some(Err::<(), _>(WorksheetErrorCode::Num))
     })?;
@@ -144,7 +155,7 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
             let mut s = if piv[i] == j { 1.0 } else { 0.0 };
             for kk in 0..i {
                 let product = finite(mul(a[i][kk], y[kk]))?;
-                s = finite(sub(s, product))?;
+                s = finite(excel_x87_sub(s, product))?;
             }
             y[i] = s;
         }
@@ -154,7 +165,7 @@ pub(crate) fn inverse_kernel(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, Works
             let mut s = y[i];
             for kk in (i + 1)..n {
                 let product = finite(mul(a[i][kk], x[kk]))?;
-                s = finite(sub(s, product))?;
+                s = finite(excel_x87_sub(s, product))?;
             }
             x[i] = finite(div(s, a[i][i]))?;
         }
