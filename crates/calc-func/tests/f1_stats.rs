@@ -11847,6 +11847,34 @@ fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-0rn01. The shape sum stores as
+/// 65536. At x the displacement equals the stored x87 product 0.03 * a.
+/// Direct binary64 multiplication puts the limit one ulp lower and takes
+/// the continued fraction. Excel switches to the expansion at equality,
+/// giving a smaller probability than at the preceding coordinate.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_basym_includes_the_double_rounded_three_percent_boundary() {
+    let a = f64::from_bits(0x40d2_0000_0000_007d);
+    let shape = f64::from_bits(0x40e6_ffff_ffff_ffc2);
+    let x = f64::from_bits(0x3fd1_75c2_8f5c_296f);
+    let p = f64::from_bits(0x3ea6_93ef_11b6_8da8);
+    for (coordinate, expected) in [
+        (x.next_down(), f64::from_bits(0x3ea6_93ef_11b6_8edd)),
+        (x, p),
+        (x.next_up(), f64::from_bits(0x3ea6_93ef_11b6_91b1)),
+    ] {
+        exact(call("BETADIST", vec![n(coordinate), n(a), n(shape)]), expected);
+        exact(call("BETA.DIST", vec![n(coordinate), n(a), n(shape), b(true)]), expected);
+    }
+    for name in ["BETAINV", "BETA.INV"] {
+        let mut args = vec![n(p), n(a), n(shape)];
+        exact(call(name, args.clone()), x);
+        args.extend([n(-x), n(1.0 - x)]);
+        exact(call(name, args), 0.0);
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-8t0nh. The middle quotient
 /// rounds up to the even word in PC64 followed by a binary64 store.
 /// Direct binary64 division gives the same word as the failing neighbor.

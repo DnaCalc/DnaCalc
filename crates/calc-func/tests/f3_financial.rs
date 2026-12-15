@@ -3838,6 +3838,38 @@ fn rate_stores_underflow_before_the_secant_division() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-0rn01. With a single period
+/// and no payments, FV exposes the stored growth base. Adding one to
+/// either guess rounds to a midpoint in x87 precision, then to even.
+/// RATE uses the same base in its balance at the initial guess.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_store_the_growth_base_on_both_sides_of_one() {
+    for (guess, target, root) in [
+        (0xbf20_0000_0000_0801, 0x3fef_ff00_0000_0000, 0xbf20_0000_0000_0800),
+        (0x3f20_0000_0000_1001, 0x3ff0_0080_0000_0000, 0x3f20_0000_0000_1000),
+    ] {
+        let guess = f64::from_bits(guess);
+        let target = f64::from_bits(target);
+        exact(call("FV", vec![n(guess), n(1.0), n(0.0), n(-1.0), n(0.0)]), target);
+        exact(
+            call("RATE", vec![n(1.0), n(0.0), n(-1.0), n(target), n(0.0), n(guess)]),
+            f64::from_bits(root),
+        );
+    }
+
+    // With the payment alone, dividing the stored base minus one by
+    // the guess leaves a factor just below one. Rounding the base
+    // directly would give #NUM! in the search for this target.
+    let guess = f64::from_bits(0xbf20_0000_0000_0801);
+    let target = f64::from_bits(0x3fef_ffff_ffff_effe);
+    exact(call("FV", vec![n(guess), n(1.0), n(-1.0), n(0.0), n(0.0)]), target);
+    exact(
+        call("RATE", vec![n(1.0), n(-1.0), n(0.0), n(target), n(0.0), n(guess)]),
+        f64::from_bits(0xbf20_1b40_fa13_12be),
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-by5d5. At -1 period
 /// the first two FV values have opposite signs and equal magnitudes.
 /// With a finite difference the next rate is -1 and its reciprocal
@@ -4561,6 +4593,21 @@ fn mirr_degree_two_stores_the_x87_square_root() {
             call("MIRR", vec![col(&flows), n(0.0), n(0.0)]),
             f64::from_bits(expected),
         );
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-0rn01. Discounting the outlay
+/// by 1 or -1 sets the sign of the cube root. Subtracting one rounds to
+/// a midpoint in x87 precision, with a different spacing on each side of -1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_subtracts_one_from_the_signed_cube_root_in_x87_precision() {
+    for (receipt, finance, expected) in [
+        (0x3d27_93ab_7230_8453, 0.0, 0xbfef_ffb7_2be2_7fc0),
+        (0x3d30_64fa_38cd_14ba, -2.0, 0xbff0_0028_a566_c0ce),
+    ] {
+        let flows = [f64::from_bits(receipt), -1.0, 0.0, 0.0];
+        exact(call("MIRR", vec![col(&flows), n(finance), n(0.0)]), f64::from_bits(expected));
     }
 }
 
