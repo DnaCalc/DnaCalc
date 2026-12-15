@@ -3300,17 +3300,6 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return Err(Failure::Value);
     }
     if matches!(date_format, DateTime | NamedDateTime) {
-        // Excel 20527 en-ZA: a code that is one elapsed token alone (`[h]`, `[mm]`, `[ss]`)
-        // writes negative and large values (`TEXT(-0.25,"[ss]")` is `-21600`); with any other
-        // token (`[h]:mm:ss`, `[s].00`) they are #VALUE!.
-        let b2_elapsed = calendar.is_some_and(datetime::Calendar::has_b2_bounds) && lone_elapsed_code(stripped.trim());
-        let lone_elapsed = b2_elapsed || lone_elapsed_code(stripped);
-        if !lone_elapsed && value < 0.0 {
-            return Err(Failure::Value);
-        }
-        if !lone_elapsed && value >= 2_958_466.0 {
-            return Err(Failure::Value);
-        }
         // Excel 20527 en-ZA: a code that begins with A/P (`A/P h`, `a/p h`) is #VALUE!; after
         // another token, A/P is a literal and hours are 24-hour (`h A/P` gives `18 A/P`).
         if stripped
@@ -3321,7 +3310,6 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         {
             return Err(Failure::Value);
         }
-        let negative_b2_elapsed = b2_elapsed && value < 0.0;
         // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT(0, "  Y") is " 00").
         let collapsed = match profile.format_code_group_token {
             " " if measured_host(profile) => Some(collapse_group_runs(stripped, ' ')),
@@ -3331,7 +3319,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
-            if negative_b2_elapsed { value.abs() } else { value },
+            value,
             collapsed.as_deref().unwrap_or(stripped),
             name_locale,
             name_lcid,
@@ -3339,7 +3327,7 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
             calendar,
             numbering,
         )?;
-        return Ok(if negative_b2_elapsed && !signed_section { format!("-{rendered}") } else { rendered });
+        return Ok(if value < 0.0 && !signed_section { format!("-{rendered}") } else { rendered });
     }
     if mixed_fraction_under_space_grouping(&stripped, profile) {
         return Err(Failure::Value);
