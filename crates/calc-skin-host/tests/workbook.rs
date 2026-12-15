@@ -4017,6 +4017,137 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_next_walks_the_matches_in_order_and_wraps() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    operator.commit(batch(1, vec![
+        enter(at(2, 3), "hit"), enter(at(5, 1), "hit"), enter(at(2, 1), "hit"),
+    ])).unwrap();
+    while host.advance() {}
+    let step = |active, order, text: &str| ask(&operator, query::FindNext {
+        scope: FindScope { sheet, areas: vec![Area(active, active)] },
+        active,
+        options: FindOptions {
+            text: text.into(), order, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
+            match_case: false, entire_cell: true,
+        },
+    });
+    let next = |active, order| step(active, order, "hit").next.map(|key| (key.2, key.3));
+    assert_eq!(next(at(1, 1), FindOrder::ByRows), Some((2, 1)));
+    assert_eq!(next(at(2, 1), FindOrder::ByRows), Some((2, 3)));
+    assert_eq!(next(at(2, 3), FindOrder::ByRows), Some((5, 1)));
+    assert_eq!(next(at(5, 1), FindOrder::ByRows), Some((2, 1)), "past the last match it wraps");
+    assert_eq!(next(at(2, 1), FindOrder::ByColumns), Some((5, 1)));
+    assert_eq!(next(at(5, 1), FindOrder::ByColumns), Some((2, 3)));
+    assert_eq!(step(at(1, 1), FindOrder::ByRows, "absent"), FindStep { next: None, active_matches: false });
+    assert!(!step(at(2, 2), FindOrder::ByRows, "hit").active_matches);
+    assert!(step(at(2, 1), FindOrder::ByRows, "hit").active_matches);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_and_replace_one_walk_past_the_list_limit_without_applying_a_partial_replace_all() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut changes = (1..=1002).map(|row| enter(at(row, 1), "hit")).collect::<Vec<_>>();
+    changes.push(enter(at(1, 2), "hit"));
+    operator.commit(batch(1, changes)).unwrap();
+    while host.advance() {}
+    let active = at(1001, 1);
+    let scope = FindScope { sheet, areas: vec![Area(active, active)] };
+    let options = FindOptions {
+        text: "hit".into(), order: FindOrder::ByColumns, within: FindWithin::Sheet,
+        look_in: FindLookIn::Formulas, match_case: false, entire_cell: true,
+    };
+    let list = ask(&operator, query::FindIn { scope: scope.clone(), options: options.clone() });
+    assert!(list.partial);
+    assert_eq!(list.cells.len(), 1000);
+    assert_eq!(list.cells.last().unwrap().at, at(1000, 1), "order before limiting the list");
+    let step = |active, look_in| ask(&operator, query::FindNext {
+        scope: FindScope { sheet, areas: vec![Area(active, active)] },
+        active, options: FindOptions { look_in, ..options.clone() },
+    });
+    assert_eq!(step(active, FindLookIn::Formulas), FindStep { next: Some(at(1002, 1)), active_matches: true });
+    assert_eq!(step(at(1002, 1), FindLookIn::Values).next, Some(at(1, 2)));
+    assert_eq!(step(at(1, 2), FindLookIn::Values).next, Some(at(1, 1)));
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let replace = |id, scope: FindScope, only| revised(id, stamp(), ModelChange::Replace {
+        scope, options: options.clone(), replacement: "changed".into(), only,
+    });
+    let before = stamp().model;
+    assert!(operator.commit(replace(2, scope.clone(), None)).is_err());
+    let limited = FindScope { sheet, areas: vec![Area(at(1, 1), at(2, 1))] };
+    assert!(operator.commit(replace(3, limited, Some(active))).is_err());
+    assert_eq!(stamp().model, before);
+    operator.commit(replace(4, scope, Some(active))).unwrap();
+    let changed = step(active, FindLookIn::Formulas);
+    assert_eq!(changed, FindStep { next: Some(at(1002, 1)), active_matches: false });
+    operator.run(Operation::Undo).unwrap();
+    assert!(step(active, FindLookIn::Formulas).active_matches);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_next_refuses_an_incomplete_walk_instead_of_wrapping_or_claiming_no_matches() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let active = Key(sheet.0, sheet.1, 1, 1);
+    let pattern = "x".repeat(250);
+    operator.commit(batch(1, vec![
+        enter(active, &pattern),
+        enter(Key(sheet.0, sheet.1, 2, 1), &"y".repeat(21000)),
+        enter(Key(sheet.0, sheet.1, 3, 1), &pattern),
+    ])).unwrap();
+    while host.advance() {}
+    for text in [pattern, "z".repeat(250)] {
+        let request = query::FindNext {
+            scope: FindScope { sheet, areas: vec![Area(active, active)] },
+            active,
+            options: FindOptions {
+                text, order: FindOrder::ByRows, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
+                match_case: true, entire_cell: true,
+            },
+        };
+        assert!(matches!(operator.ask(request.request(), BUDGET),
+            Err(Refusal::NotModelled { owner, what }) if owner == "dc-971p.74" && what.contains("search limit")));
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_follows_tab_order_across_inserted_sheets_and_an_empty_active_sheet() {
+    let (host, last) = workbook();
+    let operator = port(&host);
+    for id in 1..=2 {
+        let stamp = operator.ask(query::Geometry { sheet: last }.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::InsertWorksheetBefore { before: last })).unwrap();
+    }
+    let (first, empty) = host.with_session(SelectionCause::Open, |session| {
+        let sheets = session.host().sheets();
+        (Sheet::of(sheets[0].id()), Sheet::of(sheets[1].id()))
+    });
+    let at = |sheet: Sheet| Key(sheet.0, sheet.1, 1, 1);
+    operator.commit(batch(3, vec![enter(at(first), "hit"), enter(at(last), "hit")])).unwrap();
+    while host.advance() {}
+    for order in [FindOrder::ByRows, FindOrder::ByColumns] {
+        let options = FindOptions {
+            text: "hit".into(), order, within: FindWithin::Workbook, look_in: FindLookIn::Formulas,
+            match_case: false, entire_cell: true,
+        };
+        let scope = |sheet| FindScope { sheet, areas: vec![Area(at(sheet), at(sheet))] };
+        let list = ask(&operator, query::FindIn { scope: scope(empty), options: options.clone() });
+        assert_eq!(list.cells.iter().map(|cell| cell.at).collect::<Vec<_>>(), [at(first), at(last)]);
+        for (start, end) in [(first, last), (empty, last), (last, first)] {
+            let step = ask(&operator, query::FindNext { scope: scope(start), options: options.clone(), active: at(start) });
+            assert_eq!(step, FindStep { next: Some(at(end)), active_matches: start != empty });
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -4265,6 +4396,16 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
     assert_eq!(search(one_cell.clone(), FindOrder::ByColumns, false, "North*b?dget"), [key(4, 2), key(3, 5)]);
     assert_eq!(search(one_cell, FindOrder::ByRows, true, "North budget"), [key(4, 2)]);
     assert_eq!(search(vec![Area(key(1, 1), key(4, 2))], FindOrder::ByRows, false, "North budget"), [key(4, 2)]);
+    let active = key(4, 2);
+    let step = ask(&operator, query::FindNext {
+        scope: FindScope { sheet, areas: vec![Area(key(1, 1), active)] },
+        active,
+        options: FindOptions {
+            text: "North*b?dget".into(), order: FindOrder::ByColumns, within: FindWithin::Sheet,
+            look_in: FindLookIn::Notes, match_case: false, entire_cell: true,
+        },
+    });
+    assert_eq!(step, FindStep { next: Some(active), active_matches: true }, "wrap inside the selection");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

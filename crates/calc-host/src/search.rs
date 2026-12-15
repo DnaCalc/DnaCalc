@@ -34,6 +34,16 @@ pub struct SearchOptions {
     /// Worksheets or selection to search.
     pub scope: SearchScope,
 }
+/// Visit sheets in workbook order. For a single step, test the active cell for
+/// Replace, then stop at the next match, wrapping at most once.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SearchWalk {
+    /// Visit each column from top to bottom before moving right.
+    pub by_columns: bool,
+    /// Start at this cell for a single step, or list matches from the beginning.
+    pub from: Option<CellKey>,
+}
+
 /// Matching cells and the extent of the search.
 pub struct SearchMatches {
     /// Projected cells that match the pattern, in search order.
@@ -297,7 +307,17 @@ pub fn find(
     options: &SearchOptions,
     text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
-    let (candidates, partial) = candidate_cells(host, options, |sheet| {
+    find_ordered(host, options, SearchWalk::default(), text_for)
+}
+
+/// Search entries or displayed values in the requested order, with the same limits as [`find`].
+pub fn find_ordered(
+    host: &HostState,
+    options: &SearchOptions,
+    walk: SearchWalk,
+    text_for: impl FnMut(&ProjectedCell) -> String,
+) -> Result<SearchMatches, String> {
+    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
         if options.formulas {
             host.input_cells(sheet)
                 .into_iter()
@@ -307,14 +327,23 @@ pub fn find(
             host.occupied_areas(sheet)
         }
     })?;
-    match_cells(host, options, candidates, partial, text_for)
+    match_cells(host, options, candidates, partial, walk.from, text_for)
 }
 
 /// Search legacy note text, including notes attached to otherwise empty cells.
 pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMatches, String> {
+    find_notes_ordered(host, options, SearchWalk::default())
+}
+
+/// Search legacy notes in the same order as entries and displayed values.
+pub fn find_notes_ordered(
+    host: &HostState,
+    options: &SearchOptions,
+    walk: SearchWalk,
+) -> Result<SearchMatches, String> {
     let definitions = host.model().definitions();
     let mut texts = BTreeMap::new();
-    let (candidates, partial) = candidate_cells(host, options, |sheet| {
+    let (candidates, partial) = candidate_cells(host, options, walk, |sheet| {
         definitions
             .review_notes(sheet)
             .iter()
@@ -327,7 +356,7 @@ pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMat
             })
             .collect()
     })?;
-    match_cells(host, options, candidates, partial, |cell| {
+    match_cells(host, options, candidates, partial, walk.from, |cell| {
         texts
             .get(&cell.at())
             .copied()
@@ -339,6 +368,7 @@ pub fn find_notes(host: &HostState, options: &SearchOptions) -> Result<SearchMat
 fn candidate_cells(
     host: &HostState,
     options: &SearchOptions,
+    walk: SearchWalk,
     mut areas_for_sheet: impl FnMut(SheetId) -> Vec<GridArea>,
 ) -> Result<(Vec<CellKey>, bool), String> {
     if options.areas.len() > 1024 {
@@ -351,7 +381,11 @@ fn candidate_cells(
     if host.model().sheet_by_id(sheet).is_none() {
         return Err("The worksheet is unavailable".into());
     }
+    if walk.from.is_some_and(|at| at.sheet() != sheet) {
+        return Err("Start the search on the active worksheet".into());
+    }
     let mut candidates = Vec::new();
+    let mut start = 0;
     let mut partial = false;
     let mut visited = 0usize;
     'sheets: for entry in host.model().sheets() {
@@ -413,11 +447,25 @@ fn candidate_cells(
                 break;
             }
         }
-        candidates.extend(cells.into_iter().take(SEARCH_CELLS - candidates.len()));
+        let first = candidates.len();
+        candidates.extend(cells.into_iter().take(SEARCH_CELLS - first));
+        let on_sheet = &mut candidates[first..];
+        let position = |at: &CellKey| {
+            if walk.by_columns { (at.column(), at.row()) } else { (at.row(), at.column()) }
+        };
+        if walk.by_columns {
+            on_sheet.sort_unstable_by_key(position);
+        }
+        // The active cell can be blank. Its insertion point still separates
+        // earlier matches from later ones, even on a sheet with no candidates.
+        if let Some(active) = walk.from.filter(|at| at.sheet() == entry.id()) {
+            start = first + on_sheet.partition_point(|at| position(at) < position(&active));
+        }
         if partial {
             break 'sheets;
         }
     }
+    candidates.rotate_left(start);
     Ok((candidates, partial))
 }
 
@@ -426,6 +474,7 @@ fn match_cells(
     options: &SearchOptions,
     candidates: Vec<CellKey>,
     mut partial: bool,
+    from: Option<CellKey>,
     mut text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
     let page = crate::project(host, &ProjectionRequest { cells: candidates })
@@ -452,6 +501,9 @@ fn match_cells(
                 break;
             }
             rows.push(cell.clone());
+            if from.is_some_and(|active| cell.at() != active) {
+                break;
+            }
         }
     }
     Ok(SearchMatches {
@@ -484,6 +536,23 @@ pub fn replace_edits(
     if pattern.as_ref().is_some_and(|tokens| tokens.iter().any(|token| !token.supported_for_replacement())) {
         return Err("Use ~ only before *, ? or ~ in the replacement search".into());
     }
+    // Recheck the requested entry in its original scope. Unrelated hits
+    // must not exhaust the Find All list before we reach this cell.
+    let mut single;
+    let options = if let Some(at) = only {
+        if (options.scope != SearchScope::Workbook && at.sheet() != options.sheet)
+            || (options.scope == SearchScope::Selection && !options.areas.iter().any(|area| area.contains(at)))
+        {
+            return Err("The replacement cell is outside the search".into());
+        }
+        single = options.clone();
+        single.sheet = at.sheet();
+        single.scope = SearchScope::Selection;
+        single.areas = vec![GridArea::cell(at)];
+        &single
+    } else {
+        options
+    };
     let found = find(host, options, |cell| entry_text(cell.input()))?;
     if found.partial {
         return Err(

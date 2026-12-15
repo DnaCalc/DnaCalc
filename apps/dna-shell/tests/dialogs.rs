@@ -608,6 +608,43 @@ fn go_to_moves_the_selection_and_go_to_special_selects_the_cells_of_a_kind() {
     assert_eq!(session.stamp().unwrap().model, before.model, "Go To edits nothing");
 }
 
+/// Native-only: hold the Classic packet carrier while the modeless dialog's target changes.
+#[test]
+fn find_and_replace_ignore_a_late_answer_after_the_user_moves() {
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "hit");
+    enter(&page, 1, 2, "hit");
+    select(&page, (1, 1), (1, 1));
+    open(&page, dna_kit::dialogs::find_replace::REPLACE);
+    set(&page, "find.what", Value::Text("hit".into()));
+    set(&page, "find.replace-with", Value::Text("changed".into()));
+    let before = session.stamp().unwrap().model;
+    for replace in [false, true] {
+        select(&page, (1, 1), (1, 1));
+        if replace {
+            dialog::press(session, "find.replace-one");
+        } else {
+            dialog::accept(session).unwrap();
+        }
+        session.select_cell(page.at(3, 3));
+        page.settle();
+        assert_eq!(session.active(), Some(page.at(3, 3)));
+        assert_eq!(session.stamp().unwrap().model, before);
+        assert_eq!(page.shown(page.at(1, 1)), "hit");
+        assert_eq!(page.shown(page.at(1, 2)), "hit");
+    }
+    // With no further selection change, Replace first finds A1, then rewrites it.
+    dialog::press(session, "find.replace-one");
+    page.settle();
+    assert_eq!(session.active(), Some(page.at(1, 1)));
+    assert_eq!(session.stamp().unwrap().model, before);
+    dialog::press(session, "find.replace-one");
+    page.settle();
+    assert_eq!(page.shown(page.at(1, 1)), "changed");
+    assert_eq!(session.active(), Some(page.at(1, 2)));
+}
+
 /// Native-only: repeats Find through the Classic shell after the docked bar has closed.
 #[test]
 fn shift_f4_repeats_the_last_find_with_its_options() {

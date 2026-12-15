@@ -308,6 +308,12 @@ pub enum WorkbookQuery {
         scope: crate::FindScope,
         options: crate::FindOptions,
     },
+    /// One search step from the active cell, including the match test for Replace.
+    FindNext {
+        scope: crate::FindScope,
+        options: crate::FindOptions,
+        active: Key,
+    },
     /// Go To Special: the cells of one kind in these areas, or on the sheet for one cell.
     SpecialCells {
         areas: Vec<Area>,
