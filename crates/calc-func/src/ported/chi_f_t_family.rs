@@ -481,13 +481,27 @@ pub fn f_inv_rt_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, Wo
 }
 
 fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{
+        excel_exp, excel_log, excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul,
+        excel_x87_sub,
+    };
     // Density admits finite degrees above the CDF's 1e10 ceiling. A zero
     // truncated degree reaches the density's division before its domain error.
     let v = deg_freedom.trunc();
     if v == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    if !v.is_finite() || v < 0.0 || !x.is_finite() || !(x * x).is_finite() {
+    let x2 = excel_x87_mul(x, x);
+    if !v.is_finite() || !x2.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    // The denominator v + x² can vanish even for negative degrees. Excel
+    // checks this before the domain error, using the stored x87 square
+    // (dc-ubnev, 40 squares separating the two roundings, both signs).
+    if v == -x2 {
+        return Err(WorksheetErrorCode::Div0);
+    }
+    if v < 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
     if v == 1.0 {
@@ -495,11 +509,13 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
         // 1/PI()/(1+x*x) is 12/20; 1/(PI()+PI()*x*x) is 18/20.
         // Excel 16.0.20625.20142 (dc-7me49): an overflowing denominator is #DIV/0! (x from
         // 7.57e153 to the overflow of x^2) and a subnormal quotient is 0 (x from 3.8e153).
-        let denominator = std::f64::consts::PI * (1.0 + x * x);
+        // Touchstone 16.0.20625.20206, dc-ubnev. The square, addition,
+        // product and reciprocal each round through x87 then binary64.
+        let denominator = excel_x87_mul(std::f64::consts::PI, excel_x87_add(1.0, x2));
         if !denominator.is_finite() {
             return Err(WorksheetErrorCode::Div0);
         }
-        let density = 1.0 / denominator;
+        let density = excel_x87_div(1.0, denominator);
         return Ok(if density.is_subnormal() { 0.0 } else { density });
     }
     if v == 2.0 {
@@ -507,15 +523,11 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
         // 1/EXP(1.5*LN) is 15/15 in Excel but only 10/15 via spilled excel_exp/log.
         // excel_pow_chain is 15/15 including |x|=4,8.
         return Ok(crate::ported::excel_numeric::excel_pow_chain(
-            2.0 + x * x,
+            excel_x87_add(2.0, x2),
             -1.5,
         ));
     }
     use crate::ported::discrete_dist::{deviance, stirling_error};
-    use crate::ported::excel_numeric::{
-        excel_exp, excel_log, excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul,
-        excel_x87_sub,
-    };
     // Subtract the defining Stirling expansions before exponentiating:
     // log(C_v * sqrt(2*pi)) = s(a+1/2) - s(a) - D(a,a+1/2), a=v/2.
     // For x^2/v <= 1 (bisected on Excel 16.0.20527 to 1 ± 2^-52 at v=900, 961),
@@ -528,7 +540,6 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
         excel_x87_sub(stirling_error(b), stirling_error(a)),
         deviance(a, b),
     );
-    let x2 = excel_x87_mul(x, x);
     let ratio = excel_x87_div(x2, v);
     let base = excel_x87_add(1.0, ratio);
     let exponent = if ratio <= 1.0 {
@@ -559,6 +570,11 @@ fn t_two_tail(x: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
     }
     let den = excel_x87_add(v, t2);
     let z = excel_x87_div(v, den);
+    // The beta argument underflows before the tail is evaluated. At v = 1
+    // the tail itself is still normal just above |x| = 2^511 (dc-qznz4).
+    if z.is_subnormal() {
+        return Ok(0.0);
+    }
     if z == 1.0 {
         return Ok(1.0);
     }

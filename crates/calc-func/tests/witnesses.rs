@@ -2458,6 +2458,17 @@ fn regression_pair_error_order_and_steyx_underflow() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn student_t_density_and_tail_arguments() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-T.DIST.json"),
+        include_bytes!("fixtures/fb1-T.DIST.2T.json"),
+        include_bytes!("fixtures/fb1-T.DIST.RT.json"),
+        include_bytes!("fixtures/fb1-TDIST.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
