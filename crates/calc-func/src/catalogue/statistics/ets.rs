@@ -263,6 +263,7 @@ struct WindowStep {
     step: f64,
     representative: f64,
     support: usize,
+    at_start: bool,
 }
 
 /// The step for four or more intervals
@@ -277,15 +278,52 @@ struct WindowStep {
 /// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Option<WindowStep> {
-    let capped = bins > 2999.0;
-    let bins = bins.min(2999.0);
-    let width = (maximum - minimum) / bins;
+    const LAST_BIN: f64 = 2999.0;
+    let span = maximum - minimum;
+    let finest = minimum.max(1e-5) / 5.0 / 5.0;
+    // At exactly 2999 fine widths Excel still uses the ordinary
+    // floor(quotient) + 1 bins. Immediately above that it puts
+    // the maximum at index 2999 (fb1 ref13k, STAT 8).
+    if span / finest <= LAST_BIN {
+        return histogram_step(intervals, minimum, bins, span / bins, false);
+    }
+
+    // Excel 16.0.20625, fb1 grid10, grid11, ref13a through ref13k.
+    // A bin start is an estimate. Recenter a local histogram on it,
+    // spanning four fifths of the estimate on either side. Quantize
+    // the full span before halving it: an odd count shifts the origin
+    // by half a bin. Use the finest power-of-two multiple that fits.
+    // STAT 8 changes spacing at 2900 local bins (ref13f brackets the
+    // transition by 0.001 bin across four centers and three scales).
+    let mut previous = span / LAST_BIN;
+    let mut result = histogram_step(intervals, minimum, LAST_BIN, previous, true)?;
+    while result.at_start {
+        let center = result.step;
+        let half_span = center / 5.0 * 4.0;
+        let mut width = finest;
+        while half_span / width * 2.0 >= 2900.0 {
+            width *= 2.0;
+        }
+        let count = (half_span / width * 2.0).floor();
+        let origin = center - count * (width / 2.0);
+        result = histogram_step(intervals, origin, LAST_BIN, width, true)?;
+        // The last pass still selects a bin when its width does
+        // not decrease. Stop once it cannot get any finer.
+        if width >= previous || width == finest {
+            break;
+        }
+        previous = width;
+    }
+    (result.support != 0).then_some(result)
+}
+
+fn histogram_step(intervals: &[f64], minimum: f64, bins: f64, width: f64, capped: bool) -> Option<WindowStep> {
     let start = |k: f64| minimum + k * width;
     // (bin, intervals in it, its earliest interval in timeline order)
     let mut filled: Vec<(f64, usize, f64)> = Vec::new();
     for &interval in intervals {
         let k = ((interval - minimum) / width).floor();
-        if k <= bins {
+        if (0.0..=bins).contains(&k) {
             match filled.iter_mut().find(|bin| bin.0 == k) {
                 Some(bin) => bin.1 += 1,
                 None => filled.push((k, 1, interval)),
@@ -293,14 +331,16 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
         }
     }
     filled.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Count whole bin spacings in the upper tenth. Multiplying
+    // the start by 1.1 can admit the next bin at a rounded tie.
+    let reaches = |k: f64, j: f64| {
+        if capped { j - k <= start(k) / width / 10.0 } else { start(j) <= 1.1 * start(k) }
+    };
+    let within = |k: f64, j: f64| start(j) >= 0.9 * start(k) && reaches(k, j);
     let held = |k: f64| {
-        let x = start(k);
         filled
             .iter()
-            .filter(|bin| {
-                let s = start(bin.0);
-                s >= 0.9 * x && s <= 1.1 * x
-            })
+            .filter(|bin| within(k, bin.0))
             .map(|bin| bin.1)
             .sum::<usize>()
     };
@@ -310,10 +350,10 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     for bin in &filled {
         let target = start(bin.0);
         let mut k = ((target / 1.1 - minimum) / width).ceil().clamp(0.0, bin.0);
-        while k > 0.0 && 1.1 * start(k - 1.0) >= target {
+        while k > 0.0 && reaches(k - 1.0, bin.0) {
             k -= 1.0;
         }
-        while k < bin.0 && 1.1 * start(k) < target {
+        while k < bin.0 && !reaches(k, bin.0) {
             k += 1.0;
         }
         entries.push(k);
@@ -325,7 +365,7 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
     }
     let mut fullest: Vec<_> = filled.iter().collect();
     fullest.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    if let Some(bin) = fullest.into_iter().find(|bin| held(bin.0) == most) {
+    if let Some(bin) = fullest.iter().find(|bin| held(bin.0) == most) {
         // The interval answered must itself hold the most within 10% of it, an interval counting
         // when it or its bin's start lies there; otherwise there is no step (Gemini 4 Carbon round
         // c-win1, lane cbn1: times -326.93, -226.0094075309499, -81.07, 48.50, 197.44 are #NUM!
@@ -335,10 +375,7 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
         // -258.09, -5.46, 220.12, 446.84, 924.76 answer 225.59 counting the start 243.61 of the
         // interval 252.62; fuzz seed 20261217 CONFINT +19/-0, every other set unchanged).
         // As in the majority pass, preserve the first spelling of a
-        // single interval, otherwise take the bin start. In a capped
-        // histogram different fine bins can share a coarse bin. Use
-        // the smallest member there (fb1 det12u rotations). Resolving
-        // the finer displacement within a coarse bin remains open.
+        // single interval, otherwise take the bin start.
         let mut low = bin.2;
         let mut high = bin.2;
         for &gap in intervals {
@@ -347,13 +384,8 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
                 high = high.max(gap);
             }
         }
-        let interval = if high - low <= 3e-7 {
-            bin.2
-        } else if capped {
-            low
-        } else {
-            start(bin.0)
-        };
+        let at_start = high - low > 3e-7;
+        let interval = if at_start { start(bin.0) } else { bin.2 };
         let near = |x: f64| x >= 0.9 * interval && x <= 1.1 * interval;
         let around = intervals
             .iter()
@@ -366,6 +398,7 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
             step: interval,
             representative: bin.2,
             support: most,
+            at_start,
         });
     }
     // An empty bin's start answers only when its window holds three or more filled bins, not the
@@ -377,14 +410,25 @@ fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Opti
         .copied()
         .filter(|&k| held(k) == most && !filled.iter().any(|bin| bin.0 == k))
         .fold(None, |first: Option<f64>, k| Some(first.map_or(k, |f| f.min(k))))
-        .filter(|&k| {
-            let x = start(k);
-            filled.iter().filter(|bin| (0.9 * x..=1.1 * x).contains(&start(bin.0))).count() >= 3
-        })
+        .filter(|&k| filled.iter().filter(|bin| within(k, bin.0)).count() >= 3)
         .map(|k| WindowStep {
             step: start(k),
             representative: start(k),
+            at_start: true,
             support: most,
+        })
+        .or_else(|| {
+            // Two distinct gaps can share the fullest bin. Use
+            // that bin as the next center so a finer grid can
+            // separate them. It has no support as a final answer
+            // until a window qualifies (fb1 ref13h).
+            let bin = fullest.first()?;
+            (capped && bin.1 > 1).then(|| WindowStep {
+                step: start(bin.0),
+                representative: bin.2,
+                support: 0,
+                at_start: true,
+            })
         })
 }
 
@@ -491,7 +535,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         let slotting = if 2 * upper == count && !majority { Slotting::Walk } else { Slotting::Anchored };
         return Ok((step, slotting));
     }
-    // The coarse histogram has at most 3000 starts including the maximum.
+    // The capped histogram has 3000 starts including the maximum.
     // Use the stored width and binary64 quotient. For minimum 0.025 and
     // maximum 3.01 that gives 2986 starts before the upper edge, versus
     // 2985 with the extended quotient (fb1 det12w, det12y).
