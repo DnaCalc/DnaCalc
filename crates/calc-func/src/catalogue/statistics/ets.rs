@@ -3013,12 +3013,9 @@ fn detect_period(y: &[f64]) -> usize {
     let supports_long_peak = |k: usize| power[k] >= long_peak_floor || isolated(k);
     let mut candidates = Vec::new();
     let mut fallbacks = Vec::new();
-    // A window needs five lags for two three-point fits sharing a split.
-    // Record its interior maximum even when the fitted slopes fail. A
-    // narrower window at a higher frequency can corroborate that peak.
-    let mut wide_peaks = Vec::new();
-    // Keep interior crests even when the bin cannot nominate them
-    // directly. A later, shorter window can end at the same lag.
+    // Keep interior crests from ranked or isolated bins even when
+    // they cannot nominate the period directly. A later, shorter
+    // window can end at the same lag.
     let mut interior_crests = Vec::new();
     let mut long_core = None;
     let mut left_edge_peak = None;
@@ -3061,12 +3058,13 @@ fn detect_period(y: &[f64]) -> usize {
                 (pk, hill) = (argmax_slice(&u, left, b.max(p_bin).min(n - 1)), true);
             } else {
                 let pk_lr = argmax_slice(&u, left, right);
-                // Without both flanks a long peak needs another window
-                // or a qualifying peak at half the lag. Otherwise try
-                // the full doubled window below (dc-fl2j2).
+                // Two three-point fits sharing a split need five lags.
+                // A maximum in a wider window only supports this peak
+                // if its direct or doubled hill passed. A qualifying
+                // half-period peak can also confirm it (dc-fl2j2).
                 let half = pk_lr / 2;
                 let supported = pk_lr <= MAX_SHORT_PERIOD
-                    || wide_peaks.contains(&pk_lr)
+                    || interior_crests.contains(&pk_lr)
                     || (pk_lr % 2 == 0 && qualifies(half) && is_peak(half));
                 if supported && is_peak(pk_lr) {
                     (pk, hill) = (pk_lr, true);
@@ -3074,9 +3072,6 @@ fn detect_period(y: &[f64]) -> usize {
             }
         } else {
             let peak = argmax_slice(&u, left, right);
-            if peak > MAX_SHORT_PERIOD && (left + 1..right).contains(&peak) {
-                push_unique(&mut wide_peaks, peak);
-            }
             (hill, best_t, valley) = check_hill(a, b, left, right);
             if hill {
                 pk = if p_bin <= 4 {
