@@ -2524,6 +2524,15 @@ fn bond_half_periods_coupon_weights_and_overflow() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn amor_february_endpoints_first_charge_and_salvage() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-AMORLINC.json"),
+        include_bytes!("fixtures/fb1-AMORDEGRC.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

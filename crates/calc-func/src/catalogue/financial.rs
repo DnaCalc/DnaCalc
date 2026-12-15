@@ -176,7 +176,7 @@ fn amor_out(
     result: Result<f64, amor::AmorDepreciationEvalError>,
 ) -> Step<CalcValue> {
     match result {
-        Ok(n) => site.number(n),
+        Ok(n) => out_with_subnormal(site, Ok(n)),
         Err(error) => fail(amor::map_amor_depreciation_error_to_ws(&error)),
     }
 }
