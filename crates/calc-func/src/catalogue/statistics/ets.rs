@@ -259,19 +259,27 @@ fn same_interval(a: f64, b: f64) -> bool {
     difference <= 3e-7 && difference < a.min(b) * 0.01
 }
 
-/// The step for four or more intervals that no single bin holds a majority of
+struct WindowStep {
+    step: f64,
+    representative: f64,
+    support: usize,
+}
+
+/// The step for four or more intervals
 /// (dc-d53zp; Excel 16.0.20625 through Touchstone, lane cbn1 with Gemini 4 Carbon round c-step2,
 /// which named the counting over bin starts). The histogram's bins `0..=bins` (the longest interval
 /// can sit in bin `bins`) count their intervals; the window of a bin start `x` holds the intervals
 /// whose bin START lies in `[0.9 x, 1.1 x]`, not the intervals themselves. When the most any window
 /// holds is a strict majority and at least three (or all), the fullest filled bin holding that most
-/// (then the first) answers its earliest interval, else the first empty bin holding it answers its
-/// start, the filled bin's interval only if the bin starts within 10% of the interval itself hold
-/// the most, the empty bin's start only if its window holds three or more filled bins; otherwise
-/// #NUM!. Measured: Excel's STAT(8) on 247 random timelines from the fuzz failures
+/// (then the first) supplies the step. Return the window count and the representative
+/// interval used to test a repeated mode. An empty bin can supply its start only if its window
+/// holds three or more filled bins. Measured on Excel's STAT(8) on 247 random timelines from the fuzz failures
 /// 92 -> 190, the 50,082 other measured steps and the full witness bank unchanged. Three intervals
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
-fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option<f64> {
+fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Option<WindowStep> {
+    let capped = bins > 2999.0;
+    let bins = bins.min(2999.0);
+    let width = (maximum - minimum) / bins;
     let start = |k: f64| minimum + k * width;
     // (bin, intervals in it, its earliest interval in timeline order)
     let mut filled: Vec<(f64, usize, f64)> = Vec::new();
@@ -326,7 +334,26 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
         // 342.46, counting the interval 310.35 whose bin starts at 306.69, below 0.9 x 342.46, and
         // -258.09, -5.46, 220.12, 446.84, 924.76 answer 225.59 counting the start 243.61 of the
         // interval 252.62; fuzz seed 20261217 CONFINT +19/-0, every other set unchanged).
-        let interval = bin.2;
+        // As in the majority pass, preserve the first spelling of a
+        // single interval, otherwise take the bin start. In a capped
+        // histogram different fine bins can share a coarse bin. Use
+        // the smallest member there (fb1 det12u rotations). Resolving
+        // the finer displacement within a coarse bin remains open.
+        let mut low = bin.2;
+        let mut high = bin.2;
+        for &gap in intervals {
+            if ((gap - minimum) / width).floor() == bin.0 {
+                low = low.min(gap);
+                high = high.max(gap);
+            }
+        }
+        let interval = if high - low <= 3e-7 {
+            bin.2
+        } else if capped {
+            low
+        } else {
+            start(bin.0)
+        };
         let near = |x: f64| x >= 0.9 * interval && x <= 1.1 * interval;
         let around = intervals
             .iter()
@@ -335,7 +362,11 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
                 k <= bins && (near(d) || near(start(k)))
             })
             .count();
-        return (around >= most).then_some(interval);
+        return (around >= most).then_some(WindowStep {
+            step: interval,
+            representative: bin.2,
+            support: most,
+        });
     }
     // An empty bin's start answers only when its window holds three or more filled bins, not the
     // most intervals through a bin holding several (lane cbn1: times -417.27, 70.17, 316.83, 473.07,
@@ -350,7 +381,11 @@ fn window_step(intervals: &[f64], minimum: f64, width: f64, bins: f64) -> Option
             let x = start(k);
             filled.iter().filter(|bin| (0.9 * x..=1.1 * x).contains(&start(bin.0))).count() >= 3
         })
-        .map(start)
+        .map(|k| WindowStep {
+            step: start(k),
+            representative: start(k),
+            support: most,
+        })
 }
 
 /// How `prepare` lays a timeline's times on its step.
@@ -416,7 +451,7 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
 
     // A longer majority still determines the step (e.g. -X,0,s,X when X-s rounds to X).
     // For the overflow check the width is divided by five twice, with a binary64 store
-    // after each division. The lower bound applies only to this check, never to the step.
+    // after each division. The same stored width sets the later window count.
     // Excel 16.0.20625, dc-d53zp: all 225 triples bracketing the first infinite quotient
     // distinguish the boundary (25 times the range over the minimum misses 70 rows). Another 234 probes
     // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
@@ -456,7 +491,23 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         let slotting = if 2 * upper == count && !majority { Slotting::Walk } else { Slotting::Anchored };
         return Ok((step, slotting));
     }
+    // The coarse histogram has at most 3000 starts including the maximum.
+    // Use the stored width and binary64 quotient. For minimum 0.025 and
+    // maximum 3.01 that gives 2986 starts before the upper edge, versus
+    // 2985 with the extended quotient (fb1 det12w, det12y).
+    let windows = ((maximum - minimum) / minimum_width).floor() + 1.0;
     if majority {
+        // Even a strict majority can be displaced by a window that also
+        // covers two more intervals. For example, with 11, 307 and six
+        // gaps of 100, adding 107 and 110 gives 107 (fb1 loss12j to l).
+        if distinct >= 3
+            && windows > 1.0
+            && windows <= (1u64 << 50) as f64
+            && let Some(window) = window_step(intervals, minimum, windows, maximum)
+            && window.support > best.0 + 1
+        {
+            return Ok((window.step, Slotting::Anchored));
+        }
         return Ok((intervals[best.1], Slotting::Anchored));
     }
     // Repeated intervals tied for the most frequent, all whole multiples of the shortest, are
@@ -536,17 +587,15 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // example, 92,100,39,100,108 has step 100, although the forward window
     // starting at 92 reaches both 100s.
     if count >= 4 && bins <= (1u64 << 50) as f64 {
-        // The coarse histogram has at most 3000 starts including the maximum.
-        // On 2999 intervals of width one, a moving gap crosses a new bin at
-        // every integer even as the minimum shrinks. The finer displacement
-        // from an empty bin's start on wide ranges remains open (dc-d53zp).
-        let windows = bins.min(2999.0);
-        if let Some(step) = window_step(intervals, minimum, (maximum - minimum) / windows, windows) {
+        if let Some(WindowStep { step, representative, .. }) = window_step(intervals, minimum, windows, maximum) {
             // A lone additional gap cannot displace a repeated mode. Excel
             // rejects 100,100,111,3 but accepts 100,100,110,111,3. Exact
             // endpoints of the band do not contribute to this majority.
-            let support = intervals.iter().filter(|&&d| d > 0.9 * step && d < 1.1 * step).count();
-            if best.0 < 2 || (2 * support > count && (support > best.0 + 1 || same_interval(step, intervals[best.1]))) {
+            let support = intervals
+                .iter()
+                .filter(|&&d| d > 0.9 * representative && d < 1.1 * representative)
+                .count();
+            if best.0 < 2 || (2 * support > count && (support > best.0 + 1 || same_interval(representative, intervals[best.1]))) {
                 return Ok((step, Slotting::Anchored));
             }
         }
@@ -950,13 +999,12 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
                 // Keep the walk in this case.
                 return None;
             }
-            // Short interior half steps fall toward the anchor. A forward
-            // half step in either of the last two observations rounds up.
-            let shift = if raw.abs() < 2.0 && raw.fract().abs() == 0.5 && (reverse || i + 2 < times.len()) {
-                raw.trunc()
-            } else {
-                raw.round()
-            };
+            // An adjacent half-step tie goes to the later slot. Measure
+            // adjacency from the previous occupied slot, even if it did
+            // not reset the anchor. A gap across missing slots rounds
+            // away from the anchor (fb1 det12h through det12p).
+            let adjacent = reverse && raw.fract() == -0.5 && slots[i + 1] - slots[anchor] - raw < 2.0;
+            let shift = if adjacent { raw.trunc() } else { raw.round() };
             slots[i] = slots[anchor] + shift;
             let offset = shift * step;
             let error = (distance - offset).abs();
@@ -979,8 +1027,10 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
             last = nearest;
         }
     }
-    // Keep one time per occupied slot. A forward gap can align its own
-    // endpoints even if the earlier one was off the preceding grid.
+    // Keep one time per occupied slot. A forward gap can use both
+    // observed endpoints when the later observation aligns to the
+    // grid and the gap also aligns locally. Otherwise fill whole
+    // steps from the preceding grid point (fb1 loss12a through d).
     let mut before = 0;
     let mut occupied = 1;
     for i in 1..slots.len() {
@@ -990,9 +1040,13 @@ fn anchored_positions(times: &[f64], step: f64, origin: usize, positions: &mut [
             continue;
         }
         let error = (times[i] - times[before]) - gap * step;
-        if i > origin && gap > 1.0 && error.abs() <= 0.1 * step {
-            grid[occupied - 1] = times[before];
-            grid[occupied] = times[i];
+        if i > origin && gap > 1.0 {
+            if grid[i] == times[i] && error.abs() <= 0.1 * step {
+                grid[occupied - 1] = times[before];
+                grid[occupied] = times[i];
+            } else {
+                grid[occupied] = grid[occupied - 1] + gap * step;
+            }
         } else {
             grid[occupied] = grid[i];
         }
@@ -1017,11 +1071,36 @@ fn anchor_index(times: &[f64], step: f64) -> Option<usize> {
             start = i;
         }
     }
-    match runs.iter().rev().find(|run| run.1 >= 3) {
-        Some(run) => Some(run.0),
-        None if runs[0].1 >= 2 => Some(0),
-        None => None,
+    // Score each aligned run by the number of gaps and the
+    // distance of its end from the start of the series. On two
+    // runs of lengths 8 and 5, a half step between them anchors
+    // on the left but a step and a half anchors on the right.
+    // Excel 16.0.20625, fb1 det12l and det12n.
+    let mut origin = None;
+    let mut best = 0.0;
+    for (start, length) in runs {
+        if length < 3 && !(start == 0 && length == 2) {
+            continue;
+        }
+        let end = start + length - 1;
+        let score = (length - 1) as f64 * (times[end] - times[0]);
+        if score > best {
+            best = score;
+            origin = Some(start);
+            // Two observations can occupy the last slot of the run.
+            // If skipping one still spans one step, count back from
+            // the reading nearest to one step before the next slot.
+            // On a tie use the later reading (fb1 loss12f through j).
+            if end + 2 < n {
+                let distance = times[end + 2] - times[end];
+                let next = times[end + 2] - times[end + 1];
+                if distance > 0.9 * step && distance < 1.1 * step && (next - step).abs() <= (distance - step).abs() {
+                    origin = Some(end + 1);
+                }
+            }
+        }
     }
+    origin
 }
 
 /// Sufficient exact-arithmetic region for the initial ordinary least-squares
