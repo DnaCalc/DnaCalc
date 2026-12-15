@@ -999,16 +999,18 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
     // the largest inverts (Excel 16.0.20625.20174, dc-0nrwp; sweep1's 0xdfd6a09e667f3cd4).
     assert_error(&format!("=T.INV({PU},2)"), WorksheetErrorCode::Num);
     assert_bits(&format!("=T.INV({PX},2)"), 0xdfd6_a09e_667f_3cd4);
-    // BESSELJ of a computed subnormal x is still refused (dc-0nrwp).
+    // Excel 16.0.20625.20206 (dc-0nrwp) returns #NUM! in the backward recurrence.
+    // ERF still refuses a computed subnormal lower limit.
     for x in [PU, PX] {
+        assert_error(&format!("=BESSELJ({x},2)"), WorksheetErrorCode::Num);
         assert!(
             matches!(
-                eval_formula(&format!("=BESSELJ({x},2)")),
+                eval_formula(&format!("=ERF({x})")),
                 Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
                     argument: Some(0), ..
                 }))
             ),
-            "BESSELJ({x},2) must refuse x"
+            "ERF({x}) must refuse x"
         );
     }
 }

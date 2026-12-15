@@ -886,7 +886,7 @@ fn admit_argument(
     index: usize,
     value: &CalcValue,
 ) -> Result<(), FunctionFault> {
-    if subnormal_argument_refused(entry.id, index, value) {
+    if subnormal_argument_refused(entry, index, value) {
         return Err(FunctionFault::NotImplemented {
             id: entry.id,
             argument: Some(index),
@@ -908,45 +908,11 @@ fn admit_argument(
     }
 }
 
-/// Computed subnormal inputs still awaiting kernel support (dc-0nrwp).
-/// Only the positions and signs with measured differences are refused.
-const SUBNORMAL_ARGUMENTS_NOT_MODELLED: &[(&str, &[(usize, SubnormalSign)])] = {
-    use SubnormalSign::{Any, Positive};
-    &[
-        ("BESSELJ", &[(0, Any)]),
-        ("BESSELY", &[(0, Positive)]),
-        ("ERF", &[(0, Any)]),
-        ("ERF.PRECISE", &[(0, Any)]),
-    ]
-};
-
-/// Which subnormals a listed position refuses: the signs for which the sweep measured a
-/// difference. The other sign reaches the kernel, which matched Excel there.
-#[derive(Clone, Copy)]
-enum SubnormalSign {
-    Any,
-    Positive,
-}
-
-/// Whether `value` is a subnormal number of a refused sign at a position listed in
-/// [`SUBNORMAL_ARGUMENTS_NOT_MODELLED`].
-fn subnormal_argument_refused(id: FunctionId, index: usize, value: &CalcValue) -> bool {
-    let Some(n) = value.as_number().filter(|n| n.is_subnormal()) else {
-        return false;
-    };
-    calc_catalogue::declaration(id).is_some_and(|declaration| {
-        SUBNORMAL_ARGUMENTS_NOT_MODELLED
-            .iter()
-            .filter(|(spelling, _)| *spelling == declaration.spelling())
-            .flat_map(|(_, positions)| positions.iter())
-            .any(|&(position, sign)| {
-                position == index
-                    && match sign {
-                        SubnormalSign::Any => true,
-                        SubnormalSign::Positive => n > 0.0,
-                    }
-            })
-    })
+/// ERF and ERF.PRECISE still differ on computed subnormal lower limits (dc-0nrwp).
+fn subnormal_argument_refused(entry: &CatalogueEntry, index: usize, value: &CalcValue) -> bool {
+    index == 0
+        && value.as_number().is_some_and(f64::is_subnormal)
+        && matches!(entry.spelling, "ERF" | "ERF.PRECISE")
 }
 
 fn admit_return(id: FunctionId, value: CalcValue) -> Result<CalcValue, FunctionFault> {

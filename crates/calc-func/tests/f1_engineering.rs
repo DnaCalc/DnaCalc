@@ -1088,6 +1088,26 @@ fn delta_gestep_and_convert() {
     error(call("CONVERT", vec![n(2.0), t("gal"), t("mi")]), NA);
 }
 
+/// Computed arguments from differences of normals, Excel 16.0.20625.20206 (dc-0nrwp).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bessel_subnormal_arguments_keep_the_order_zero_seeds() {
+    for (bits, y0) in [
+        (1, 0xc07d_9ffc_358a_9179),
+        (0x000f_ffff_ffff_ffff, 0xc07c_30d8_f933_419a),
+    ] {
+        let x = f64::from_bits(bits);
+        exact(call("BESSELY", vec![n(x), n(0.0)]), f64::from_bits(y0));
+        exact(call("BESSELY", vec![n(x), n(1.0)]), 0.0);
+        error(call("BESSELY", vec![n(x), n(2.0)]), Num);
+        for arg in [x, -x] {
+            exact(call("BESSELJ", vec![n(arg), n(0.0)]), f64::from_bits(0x3ff0_0000_00c2_92b1));
+            exact(call("BESSELJ", vec![n(arg), n(1.0)]), 0.0);
+            error(call("BESSELJ", vec![n(arg), n(2.0)]), Num);
+        }
+    }
+}
+
 /// Excel 20527's low Y0 seed just below eight and the order-two result at 1.5.
 /// The latter still uses the usual forward recurrence and truncates order 2.9.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

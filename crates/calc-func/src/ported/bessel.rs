@@ -23,8 +23,9 @@
 //! # What was measured in Excel (16.0, 64-bit, 2026-10-30)
 //!
 //! - The order is truncated; a negative order, or one above 10,000,000 after truncation, is #NUM!.
-//! - Excel computes with subnormal operands and results flushed to zero (BESSELK(700,2) equals
-//!   BESSELK(700,0); BESSELK(706,0) is 0); [`D`] does the same.
+//! - Basic operations on [`D`] flush subnormal operands and results (BESSELK(700,2) equals
+//!   BESSELK(700,0); BESSELK(706,0) is 0). J and Y distinguish a computed subnormal argument
+//!   from zero before these operations (Excel 16.0.20625.20206, dc-0nrwp).
 //! - A result that is not finite is #NUM!.
 //! - K's existing A&S seed and forward program, with each basic operation
 //!   stored from PC64, reproduces all 1,236 recorded K bank outcomes at R23.
@@ -422,11 +423,14 @@ pub fn besselj_kernel(x: f64, n: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
     let n = order(n)?;
-    let x = D::new(x);
+    let x = D(x);
     finish(match n {
         0 => j0(x),
         1 => j1(x),
         _ if x.0 == 0.0 => Ok(D(0.0)),
+        // For any nonzero subnormal, even the first backward step overflows:
+        // its multiplier is at least 10 * (2 / |x|) for n >= 2.
+        _ if x.0.is_subnormal() => Err(WorksheetErrorCode::Num),
         _ => {
             let ax = x.abs();
             let v = if ax.0 > n as f64 {
@@ -445,13 +449,18 @@ pub fn bessely_kernel(x: f64, n: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
     let n = order(n)?;
-    let x = D::new(x);
+    let x = D(x);
     if !(x.0 > 0.0) {
         return Err(WorksheetErrorCode::Num);
     }
     finish(match n {
+        // Y0 takes the logarithm of the original argument. Excel returns zero for
+        // Y1 throughout the subnormal range, even where 1/x would still fit.
+        // The higher orders require the recurrence's division by a flushed x.
         0 => y0(x),
+        1 if x.0.is_subnormal() => Ok(D(0.0)),
         1 => y1(x),
+        _ if x.0.is_subnormal() => Err(WorksheetErrorCode::Num),
         _ => Ok(forward_jy(x, n, y0(x)?, y1(x)?)),
     })
 }
