@@ -240,13 +240,11 @@ fn binom_exponent(x: f64, n: f64, p: f64, q: f64) -> f64 {
 fn binom_exponent_checked(x: f64, n: f64, remaining: f64, p: f64, q: f64) -> R {
     let lc = excel_x87_sub(stirling_error(n), stirling_error(x));
     let d1 = deviance_checked(x, excel_x87_mul(n, p));
-    // Excel 16.0.20625 (fc5, dc-j9k.659): the second call answers #NUM!, not #DIV/0!, once `n - x`
-    // reaches half of DBL_MAX (0x7fdfffffffffffff; one ULP below it is still #DIV/0!). The first
-    // call keeps #DIV/0! at that size.
-    let d2 = match deviance_checked(remaining, excel_x87_mul(n, q)) {
-        Err(WorksheetErrorCode::Div0) if remaining >= f64::MAX / 2.0 => Err(NUM),
-        other => other,
-    };
+    // dc-st7y6: both calls test their own doubled count. Rounding the shape
+    // sum can leave n - k at 2^1023 even when the second shape is DBL_MAX/2.
+    // If n - k itself is DBL_MAX/2, doubling is finite and a denominator
+    // overflow still gives #DIV/0!.
+    let d2 = deviance_checked(remaining, excel_x87_mul(n, q));
     // Excel 16.0.20625.20174 (pt9a, dc-hq2ec): both calls run, and a #NUM! from either wins over a
     // #DIV/0! from the other (BETA.DIST(0.9745, 6.6e307, 8.05e307, FALSE): the first call's sum
     // overflows, the second call's product overflows; Excel answers #NUM!).

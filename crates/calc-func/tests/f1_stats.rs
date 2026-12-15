@@ -11485,13 +11485,12 @@ fn beta_density_stores_the_running_log_correction() {
     }
 }
 
-/// Excel 16.0.20625 (Touchstone, fc5, dc-j9k.655/.659-.661): the second deviance call of the beta
-/// density (`n - k` = the second shape `b`, against `n * y`) answers #NUM!, not #DIV/0!, from
-/// `b = 0x7fdfffffffffffff` (half of DBL_MAX) upward; one ULP below, the series sum's overflow is
-/// still #DIV/0!. The first call (the first shape) keeps #DIV/0! at the same size.
+/// Excel 16.0.20625 (Touchstone, dc-j9k.659, dc-st7y6). At a = 2.5 * 2^1021 and
+/// b = DBL_MAX/2 the stored shape sum rounds up. Subtracting a leaves 2^1023.
+/// Doubling that count overflows, while doubling b itself would give DBL_MAX.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
+fn dc_j9k_659_beta_deviance_doubles_the_stored_count() {
     let b = f64::from_bits;
     let unit = 2.0_f64.powi(1021);
     let cdf = |x: f64, a: f64, bb: f64| call("BETADIST", vec![n(x), n(a), n(bb)]);
@@ -11507,6 +11506,30 @@ fn dc_j9k_659_beta_second_shape_half_of_dbl_max_is_num_not_div0() {
     error(pdf(0.7, b(0x7fdf_ffff_ffff_ffff), 2.5 * unit), Div0);
     // dc-j9k.659 sweep representative.
     error(cdf(b(0x3fd4_99df_588b_2726), b(0x7fd4_0d3a_3bc9_1779), b(0x7fe0_daed_8476_88c6)), Num);
+
+    // With the same second shape, two adjacent first shapes leave counts
+    // of 2^1023 and DBL_MAX/2. Both count + mean sums overflow.
+    let half = f64::MAX / 2.0;
+    let a = 1.25 * unit;
+    for (alpha, expected) in [(a.next_up(), Num), (a.next_up().next_up(), Div0)] {
+        error(cdf(0.15625, alpha, half), expected);
+        error(
+            call("BETA.DIST", vec![n(0.15625), n(alpha), n(half), f1_support::b(true)]),
+            expected,
+        );
+    }
+    // Here n - k rounds to a midpoint in PC64, then up to 2^1023 on
+    // storage. Direct binary64 subtraction gives DBL_MAX/2 in both rows.
+    let x = 2.0_f64.powi(-19);
+    let a = b(0x7ed0_0000_0000_8010);
+    error(cdf(x, a, half), Num);
+    error(cdf(x, a.next_up(), half), Div0);
+
+    // The same stored count can also come from a second shape of 2^1023.
+    let x = b(0x3fac_6e28_ce4b_b700);
+    let alpha = b(0x7f9e_1a0f_a912_31cc);
+    error(pdf(x, alpha, half), Div0);
+    error(pdf(x, alpha, half.next_up()), Div0);
 }
 
 /// Excel 16.0.20625 (Touchstone, fzd1, dc-j9k.776; 175 grid rows and 81 more, 0 mismatches): near
