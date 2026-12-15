@@ -237,8 +237,11 @@ impl ParsedComplex {
         // 9.71297746009434E+307+1.51270661257499E+308i, dc-j9k.357) and flushes a subnormal
         // exp(re) to 0 before multiplying by circular factors (IMEXP("-709+1e9i") = "0", dc-shqi1).
         let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
-        let s = crate::ported::excel_numeric::excel_exp(self.re);
-        let s = if s == f64::INFINITY { f64::MAX } else { flush(s) };
+        let s = if self.re > super::real_policy::ENGINEERING_EXP_LIMIT {
+            f64::MAX
+        } else {
+            flush(crate::ported::excel_numeric::excel_exp(self.re))
+        };
         // Past 2^27 both circular factors are the largest double, whatever the sign (dc-j9k.357 sweep).
         let (sin, cos) = if self.im.abs() >= 134_217_728.0 {
             (f64::MAX, f64::MAX)

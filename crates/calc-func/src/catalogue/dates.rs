@@ -142,7 +142,7 @@ fn holidays(
     index: usize,
     sv: &mut EvalServices<'_>,
 ) -> Step<BTreeSet<i64>> {
-    let numbers = holiday_numbers(site, a, index, sv)?;
+    let numbers = holiday_numbers(site, a, index, sv, false)?;
     holiday_serials(site, &numbers)
 }
 
@@ -153,6 +153,7 @@ fn holiday_numbers(
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
+    blank_is_zero: bool,
 ) -> Step<Vec<f64>> {
     let mut numbers = Vec::new();
     if index >= a.len() || a[index].is_missing() {
@@ -161,6 +162,9 @@ fn holiday_numbers(
     values(site, a, index, index + 1, sv, &mut |held, value| {
         let n = if held {
             match value.core_ref() {
+                // WORKDAY.INTL counts a blank holiday cell as serial zero. This
+                // matters when a custom weekend makes the origin a working day.
+                CoreRef::Empty if blank_is_zero => 0.0,
                 CoreRef::Number(n) => n,
                 CoreRef::Error(code) => return fail(code),
                 // Text is read as an argument reads it (a number or a date; "" and the rest #VALUE!), Excel
@@ -224,7 +228,7 @@ fn workday(
         // given as text is decoded (an invalid mask is #VALUE! beside out-of-range holidays), then the holidays
         // are checked as dates; a numeric weekend is decoded after them.
         let text_weekend = a.get(2).is_some_and(|value| matches!(value.core_ref(), CoreRef::Text(_)));
-        let numbers = holiday_numbers(site, a, 3, sv)?;
+        let numbers = holiday_numbers(site, a, 3, sv, true)?;
         if text_weekend {
             let mask = weekend(site, a, 2, true)?;
             let holidays = holiday_serials(site, &numbers)?;

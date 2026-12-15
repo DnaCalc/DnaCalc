@@ -9,6 +9,11 @@ fn digit_value(c: char) -> Option<u32> {
 }
 
 pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode> {
+    // The full argument must fit in 255 UTF-16 units, including leading spaces
+    // and zeros. This check precedes even an out-of-range numeric radix.
+    if text.encode_utf16().nth(255).is_some() {
+        return Err(WorksheetErrorCode::Value);
+    }
     let radix = radix.trunc();
     if !(2.0..=36.0).contains(&radix) {
         return Err(WorksheetErrorCode::Num);

@@ -1,6 +1,10 @@
 use crate::ported::excel_numeric::crt_exp;
 use crate::value::WorksheetErrorCode;
 
+/// ln(MAX) rounded down to tenths for the engineering functions. Adjacent doubles
+/// bracket this boundary for BESSELI and IMEXP. Worksheet EXP has its own range.
+pub(crate) const ENGINEERING_EXP_LIMIT: f64 = 709.7;
+
 pub(crate) fn excel_underflow_to_zero(value: f64) -> f64 {
     if value.is_finite() && value != 0.0 && value.abs() < f64::MIN_POSITIVE {
         0.0
