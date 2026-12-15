@@ -4251,6 +4251,56 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-1zy5e. The exact product
+/// of principal and 1 + rate lies just below the overflow midpoint.
+/// It rounds to that midpoint in x87 precision, then overflows on
+/// storage. RATE reaches this rate on its second balance.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_and_rate_store_the_grown_principal_before_cancellation() {
+    let principal = f64::from_bits(0x7fe3_f115_4a3e_3de5);
+    let payment = -f64::MAX.next_down();
+    let rate = f64::from_bits(0x3fe3_597f_a98e_2be2);
+    let guess = f64::from_bits(0x3fe3_514e_82a4_b30d);
+    let balance = |r, pv| call("FV", vec![n(r), n(1.0), n(payment), n(pv), n(0.0)]);
+    exact(
+        balance(guess, principal),
+        f64::from_bits(0x7f44_6b9a_ebc4_d000),
+    );
+    exact(balance(rate, principal.next_down()), 0.0);
+    error(balance(rate, principal), Num);
+    let solve = |pv| {
+        call(
+            "RATE",
+            vec![n(1.0), n(payment), n(pv), n(0.0), n(0.0), n(guess)],
+        )
+    };
+    exact(solve(principal.next_down()), rate);
+    error(solve(principal), Num);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-1zy5e. The third running
+/// power gives the same overflow midpoint as the FV case above.
+/// With a finance base of -1 the two equal outlays cancel, so the
+/// zero divisor takes precedence over the compounding overflow.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mirr_checks_cancelling_outlays_before_compounding() {
+    let receipt = f64::from_bits(0x7fe3_f115_4a3e_3de5);
+    let outlay = f64::from_bits(0x7feb_5540_bcb8_a1fa);
+    let reinvest = f64::from_bits(0x3fc5_dafa_48d3_fa48);
+    let mirr = |v, first: f64| {
+        call(
+            "MIRR",
+            vec![arr(vec![vec![v, -first, -outlay]]), n(-2.0), n(reinvest)],
+        )
+    };
+    exact(mirr(receipt.next_down(), 1.0), 0.0);
+    error(mirr(receipt, 1.0), Num);
+    error(mirr(receipt, outlay), Div0);
+    error(mirr(receipt, outlay.next_down()), Num);
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-bnykr. Squaring the stored
 /// square of 1 + guess gives 0x401b2126ba0509de. Multiplying by the
 /// base four times gives the next word. FV and RATE use the former,
@@ -6149,6 +6199,23 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-1zy5e. On a June 30
+/// maturity the semiannual period before June 30 starts December 31.
+/// The following one ends December 30. The first interval in 1900
+/// starts at serial zero and therefore skips the fictitious leap day.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_truncates_the_settlement_and_frequency_at_june_end() {
+    for (june, maturity) in [(182.0_f64, 547.0), (2_957_916.0, 2_958_281.0)] {
+        let days = |s, f| dated("COUPDAYS", vec![n(s), n(maturity), n(f), n(1.0)]);
+        exact(days(june.next_down(), 2.0_f64.next_down()), 365.0);
+        exact(days(june.next_down(), 2.0), 181.0);
+        exact(days(june, 2.0), 183.0);
+        error(days(june, 4.0_f64.next_down()), Num);
+        exact(days(june, 4.0), 92.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-bnykr. From December 31,

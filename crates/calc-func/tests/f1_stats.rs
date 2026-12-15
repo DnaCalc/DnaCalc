@@ -12169,6 +12169,44 @@ fn dc_fd5ey_betadist_basym_offset_below_the_shape_ratio_edge_is_num() {
     error(call("BETADIST", vec![n(1e-135), n(1e5), n(1e140)]), Num);
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-1zy5e. The first multiplier
+/// is 20 steps below one at x and 21 at its successor. Equality at
+/// 10 * EPSILON stops the fraction. Continuing overflows the second
+/// coefficient before either multiplication by x. One step down in
+/// the second shape keeps that coefficient finite.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_fraction_stops_before_the_next_coefficient_overflows() {
+    let shape = f64::from_bits(0x6000_f876_ccdf_6cda);
+    let x = f64::from_bits(0x1e8a_aac3_2e98_a82c);
+    let probability = f64::from_bits(0x3bcd_76c9_90ca_5d66);
+    for name in ["BETADIST", "BETA.DIST"] {
+        let cdf = |z, beta| {
+            let mut args = vec![n(z), n(3.0), n(beta)];
+            if name == "BETA.DIST" {
+                args.push(b(true));
+            }
+            call(name, args)
+        };
+        exact(cdf(x, shape), probability);
+        error(cdf(x.next_up(), shape), Num);
+        exact(cdf(x.next_up(), shape.next_down()), probability);
+    }
+
+    // Adjacent probabilities put the initial proposals on opposite
+    // sides of the same stopping decision.
+    let p = f64::from_bits(0x3b81_9905_1851_0d73);
+    for name in ["BETAINV", "BETA.INV"] {
+        let inv = |v, beta| call(name, vec![n(v), n(3.0), n(beta)]);
+        exact(inv(p, shape), f64::from_bits(0x1e8a_aac3_2e98_a823));
+        error(inv(p.next_up(), shape), Num);
+        exact(
+            inv(p.next_up(), shape.next_down()),
+            f64::from_bits(0x1e8a_aac3_2e98_a867),
+        );
+    }
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-6vaet. Even just below 119,
 /// a + b rounds through 2^53 + 3 to 2^53 + 4. Its product with 1 - x
 /// exceeds b, so the fraction stays on this side. Its product with x
