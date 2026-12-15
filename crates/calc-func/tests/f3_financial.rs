@@ -4251,6 +4251,38 @@ fn rate_uses_the_rounded_fv_sum_before_adding_the_target() {
     );
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-hix30. FV and RATE use the
+/// decimal power 10^39. Repeated squaring moves the balance one ulp.
+/// MIRR advances its power by ten at each flow. Replacing that running
+/// power by either decimal 10^41 or repeated squaring gives zero.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn fv_rate_and_mirr_distinguish_decimal_and_running_powers_of_ten() {
+    let principal = f64::from_bits(0x3b55_c72f_b155_2d76);
+    let target = f64::from_bits(0xc36f_ffff_ffff_ffec);
+    let rate = |fv| {
+        call(
+            "RATE",
+            vec![n(39.0), n(0.0), n(principal), n(fv), n(0.0), n(9.0)],
+        )
+    };
+    exact(
+        call("FV", vec![n(9.0), n(39.0), n(0.0), n(principal), n(0.0)]),
+        target,
+    );
+    exact(rate(target), 9.0);
+    error(rate(target.next_down()), Num);
+
+    // Scale the same principal down by 2^56 to put the 40th root next to one.
+    let mut flows = vec![0.0; 41];
+    flows[0] = -1.0;
+    flows[1] = f64::from_bits(0x37d5_c72f_b155_2d76);
+    exact(
+        call("MIRR", vec![arr(vec![flows]), n(0.0), n(9.0)]),
+        -f64::EPSILON / 2.0,
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-ium9h. LN(q) times the
 /// stored seventh rounds to a midpoint in x87 precision and then down.
 /// Direct binary64 multiplication and dividing LN(q) by seven both
@@ -6330,6 +6362,27 @@ fn coupdays_clips_the_period_ending_on_may_31_at_the_origin() {
     exact(days(2_957_884.0), 181.0);
     exact(days(2_957_885.0), 182.0);
     exact(days(2_957_886.0), 183.0);
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-hix30. From August 31 of
+/// the following year a quarterly step through February clamps May
+/// to the 28th. A same-year maturity keeps May 31. The first period
+/// includes the extra serial day in 1900.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_may_settlement_before_and_after_a_february_clamp() {
+    for (may28, august31, same_year, next_year) in [
+        (149.0_f64, 244.0, 93.0, 90.0),
+        (2_957_883.0, 2_957_978.0, 92.0, 89.0),
+    ] {
+        let days = |s, m| dated("COUPDAYS", vec![n(s), n(m + 0.625), n(4.625), n(1.125)]);
+        let before = may28.next_down();
+        let on = (may28 + 1.0).next_down();
+        exact(days(before, august31), same_year);
+        exact(days(on, august31), same_year);
+        exact(days(before, august31 + 365.0), next_year);
+        exact(days(on, august31 + 365.0), 92.0);
+    }
 }
 
 /// Touchstone Excel 16.0.20625.20206, dc-ium9h. At January 30,
