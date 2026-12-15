@@ -2612,3 +2612,10 @@ fn check_excel_differences(fixtures: &[&[u8]]) {
         }
     }
 }
+
+/// Dotted A1 ranges and R1C1 suffixes in ADDRESS sheet names.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn address_quotes_dotted_references() {
+    check_excel_differences(&[include_bytes!("fixtures/fb1-ADDRESS.json").as_slice()]);
+}

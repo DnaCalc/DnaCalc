@@ -54,11 +54,23 @@ fn address_name_is_reference(units: &[u16]) -> bool {
     // Reference tokens are ASCII. Lossy conversion here affects no emitted
     // text and cannot turn a non-ASCII unit into an ASCII reference character.
     let name = String::from_utf16_lossy(units).to_ascii_uppercase();
-    if let Some(reference) = parse_a1_reference(&name) {
-        if reference.notation == A1ReferenceNotation::Rect
-            && reference.end_row <= 1_048_576
-            && reference.end_col <= 16_384
-        {
+    let cell = |token: &str| {
+        parse_a1_reference(token).is_some_and(|reference| {
+            reference.notation == A1ReferenceNotation::Rect
+                && reference.end_row <= 1_048_576
+                && reference.end_col <= 16_384
+        })
+    };
+    if cell(&name) {
+        return true;
+    }
+    // Excel accepts one or more periods between A1 range endpoints.
+    // A following period ends the second cell token, even in a longer name.
+    // The .R1C1 notation suffix instead belongs to the preceding token.
+    if let Some((first, rest)) = name.split_once('.') {
+        let rest = rest.trim_start_matches('.');
+        let (second, tail) = rest.split_at(rest.find('.').unwrap_or(rest.len()));
+        if cell(first) && cell(second) && !tail.starts_with(".R1C1") {
             return true;
         }
     }
@@ -79,7 +91,7 @@ fn address_name_is_reference(units: &[u16]) -> bool {
     };
     let count = rest.bytes().take_while(u8::is_ascii_digit).count();
     count > 0
-        && !rest[count..].starts_with('.')
+        && (!rest[count..].starts_with('.') || rest[count..].starts_with(".R1C1"))
         && rest[..count]
             .parse::<u32>()
             .is_ok_and(|number| (1..=limit).contains(&number))

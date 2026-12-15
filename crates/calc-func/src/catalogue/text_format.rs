@@ -142,11 +142,11 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         return fail(WorksheetErrorCode::Value);
     }
     if let CoreRef::Text(code) = a[1].core_ref()
-        && code.utf16_code_units().windows(2)
-            .filter(|pair| *pair == [u16::from(b'['), u16::from(b'$')])
+        && code.utf16_code_units().iter()
+            .filter(|&&unit| unit == u16::from(b'['))
             .nth(1)
             .is_some()
-        && format::has_repeated_currency_tag(&code.to_string_lossy())
+        && format::has_repeated_format_tag(&code.to_string_lossy())
     {
         return fail(WorksheetErrorCode::Value);
     }
