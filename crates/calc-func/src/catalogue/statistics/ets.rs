@@ -1319,9 +1319,9 @@ impl Model {
         self.errors.iter().fold(0.0, |sum, &v| add(sum, mul(v, v)))
     }
 
-    fn squared_errors(&self) -> f64 {
+    fn squared_errors(&self, start: usize) -> f64 {
         use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
-        self.errors.iter().fold(0.0, |sum, &v| stored(add(sum, stored(mul(v, v)))))
+        self.errors[start..].iter().fold(0.0, |sum, &v| stored(add(sum, stored(mul(v, v)))))
     }
 
     /// Excel's trend-stability test over the final half of the fitted trends;
@@ -1385,10 +1385,11 @@ impl Model {
             .iter()
             .fold(0.0, |sum, &v| stored(sum + v.abs()))
             / count as f64;
-        let squares = self.errors[start..]
-            .iter()
-            .fold(0.0, |sum, &v| stored(sum + stored(v * v)));
-        let rmse = (squares / count as f64).sqrt();
+        // STAT 7 uses the same stored squares as the confidence interval,
+        // over the validation tail. Touchstone Excel 16.0.20625 (dc-mw0yz)
+        // separates the product, running sum and square-root stores.
+        let variance = self.squared_errors(start) / count as f64;
+        let rmse = crate::ported::excel_numeric::excel_sqrt_staged(variance);
         let smape = (start..y.len()).fold(0.0, |sum, j| {
             let denominator = stored(y[j].abs() + self.predictions[j].abs()) / 2.0;
             sum + if denominator == 0.0 {
@@ -1532,7 +1533,7 @@ fn exact_seasonal(
         }
         // The measured zero innovations imply zero forecast variance at every
         // admitted horizon. No general seasonal variance expression is assumed.
-        Output::Confidence => site.number((model.squared_errors() / y.len() as f64).sqrt()),
+        Output::Confidence => site.number((model.squared_errors(0) / y.len() as f64).sqrt()),
         Output::Statistic => {
             let statistics = model.statistics(y, period);
             site.number(match statistic as u8 {
@@ -1618,7 +1619,7 @@ fn nonseasonal_fit(
     }
     let (alpha, mut beta) = chosen;
     let mut model = Model::run(y, alpha, beta, None);
-    let squared_errors = model.squared_errors();
+    let squared_errors = model.squared_errors(0);
     let statistics = model.statistics(y, 1);
     model.finish(y, &mut beta);
     // A flat fit with no innovations forecasts from the last observation.
@@ -2505,18 +2506,27 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
         phase_cnt[q] += 1;
     }
     let mut raw = Vec::with_capacity(p);
-    let mut center = 0.0;
     for q in 0..p {
         let mean = phase_sum[q] / phase_cnt[q] as f64;
         raw.push(mean);
-        center += mean;
     }
-    center /= p as f64;
+    // Before observation zero, the most recent phase is p - 1.
+    let center = seasonal_center(&raw, 0);
     let seasons: Vec<f64> = raw.iter().map(|&v| v - center).collect();
     let adjusted: Vec<f64> = e.iter().enumerate().map(|(j, &v)| v - seasons[j % p]).collect();
     let level = (y[0] - raw[0]) + center;
     let initial = Initial { level, trend: regression_slope(&adjusted), seasons, period, gamma: 0.0 };
     (initial, e)
+}
+
+/// Average the previous cycle from the most recent observation backwards.
+/// Phase slots stay in their original order as the model advances. At the
+/// end of a partial cycle the newest slot is (observations - 1) mod p.
+/// The order affects rounding for periods above two (dc-mw0yz).
+fn seasonal_center(seasons: &[f64], observations: usize) -> f64 {
+    let next = observations % seasons.len();
+    let (recent, earlier) = seasons.split_at(next);
+    recent.iter().rev().chain(earlier.iter().rev()).sum::<f64>() / seasons.len() as f64
 }
 
 fn seasonal_general(
@@ -2567,7 +2577,7 @@ fn seasonal_general(
         model.trend = initial.trend;
         beta = 0.001;
     }
-    let center = model.seasons.iter().fold(0.0, |sum, &v| sum + v) / period as f64;
+    let center = seasonal_center(&model.seasons, y.len());
     model.level += center;
     for season in &mut model.seasons {
         *season -= center;
@@ -2598,7 +2608,7 @@ fn seasonal_general(
         }
         Output::Confidence => confidence_interval(
             site,
-            model.squared_errors() / y.len() as f64,
+            model.squared_errors(0) / y.len() as f64,
             alpha,
             beta,
             gamma,
