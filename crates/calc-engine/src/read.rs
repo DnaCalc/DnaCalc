@@ -11,7 +11,7 @@
 
 use crate::result::{Calculation, FormulaResult};
 use crate::spill::{Spill, SpillIndex};
-use crate::state::EngineState;
+use crate::state::{ArrayRole, Binding, EngineState};
 use calc_doc_model::{CellInput, ExternalSheet, FormulaText, ModelRoot, NameScope, RowHidden};
 use calc_fml::reference::{
     CellRead, CellRun, ExternalBookRef, NameDefinition, NameScope as FmlNameScope,
@@ -1339,7 +1339,7 @@ impl<'a> RecalcView<'a> {
 }
 
 /// Whether two areas share a cell.
-fn areas_meet(a: GridArea, b: GridArea) -> bool {
+pub(crate) fn areas_meet(a: GridArea, b: GridArea) -> bool {
     a.sheet() == b.sheet()
         && a.first().row() <= b.last().row()
         && b.first().row() <= a.last().row()
@@ -1381,6 +1381,7 @@ pub(crate) struct WorkbookReader<'a> {
     external: Cell<bool>,
     denial: Cell<Option<calc_fml::ReadDenial>>,
     pub(crate) spill_anchor_read: Option<&'a Cell<bool>>,
+    pub(crate) manual_entry: bool,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
 }
 
@@ -1396,6 +1397,7 @@ impl<'a> WorkbookReader<'a> {
             external: Cell::new(false),
             denial: Cell::new(None),
             spill_anchor_read: None,
+            manual_entry: false,
             iterative: None,
         }
     }
@@ -1657,7 +1659,7 @@ impl<'a> WorkbookReader<'a> {
 
     /// Excel 20625 (dc-mlhgn, Touchstone). A spill can read its own anchor as
     /// numeric zero, distinct from its blank children. Only try this on entry
-    /// or for a known spill. Placement must confirm a multi-cell result.
+    /// or for a known spill. Manual entry can also retain a scalar result.
     fn read_spill_anchor(&self, node: NodeId, at: CellKey) -> bool {
         let Some(read) = self.spill_anchor_read else {
             return false;
@@ -2460,10 +2462,28 @@ impl ReferenceReader for WorkbookReader<'_> {
             }
             return SpillExtent::NotModelled;
         }
-        // Shape-only consumers inherit the anchor's provenance too. In
-        // particular ROWS and COLUMNS of a held spill must themselves hold
-        // when an edit closes a cycle (Excel 20625, dc-mlhgn).
-        let _ = self.formula_value(anchor);
+        // Excel 20625 (dc-mlhgn). A held spill supplies its old dimensions,
+        // so its shape readers hold too. A scalar formula's one-cell
+        // extent is independent of its held value. A later value read
+        // through the reference still encounters the circular dependency.
+        let scalar = |node| {
+            matches!(
+                view.state.bindings.get(&node),
+                Some(Binding::Placed(_, ArrayRole::Cell))
+            )
+        };
+        match self.formula_lookup(anchor) {
+            Err(Unread::Kept) if view.state.node_at(anchor).is_some_and(scalar) => {}
+            Err(Unread::Waits(node))
+                if view.caller == Some(node)
+                    && view.kept.is_some()
+                    && (scalar(node) || self.manual_entry && self.read_spill_anchor(node, anchor)) =>
+            {
+                return SpillExtent::Area(GridArea::cell(anchor));
+            }
+            Err(unread) => self.unread(anchor, unread),
+            Ok(_) => {}
+        }
         if view.cached_observation {
             return view
                 .boundary_caches

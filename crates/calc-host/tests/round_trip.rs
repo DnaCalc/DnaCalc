@@ -3352,7 +3352,18 @@ fn differential_run(
                     receipt.error
                 );
             }
-            let mut fresh_receipt = oracle.dispatch(SkinIntent::Recalculate);
+            // Match the session's calculation mode for the first evaluation.
+            // A Manual self-read can retain the result of reading zero, while
+            // an Automatic cycle starts at zero (dc-mlhgn). Leaving Manual
+            // starts the calculation for an Automatic session.
+            let mode = session.host().calc_mode();
+            let mut fresh_receipt = oracle.dispatch(if mode == CalcMode::Manual {
+                SkinIntent::Recalculate
+            } else {
+                SkinIntent::SetCalcMode(mode)
+            });
+            assert!(fresh_receipt.accepted(), "{:?}", fresh_receipt.error);
+            assert_eq!(oracle.host().calc_mode(), mode);
             // A Recalculate can return with the calculation still running (Calculating); the
             // reference is read only when it has finished.
             for _ in 0..1000 {

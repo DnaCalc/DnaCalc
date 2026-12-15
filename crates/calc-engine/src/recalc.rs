@@ -44,7 +44,9 @@
 //!   one entered since its last result is published as 0, one this engine calculated before keeps
 //!   that value, and one it never calculated keeps the value the file stored, or an empty text
 //!   when the file stored none (dc-y2o.1, Excel 16.0.20527 2026-10-30, tests/fixtures/dc_y2o).
-//!   Each is published as the circular-reference rule's value, marked so
+//!   Manual formula entry is a separate calculation. A formula reading its own cell there
+//!   takes numeric zero as input and can leave a scalar or spill for the next command to hold
+//!   (dc-mlhgn, Excel 20625). Each is published as the circular-reference rule's value, marked so
 //!   ([`Calculation::held_by_circular_rule`]) that a comparison counts it apart from a calculated
 //!   pass. Every recalculation calculates them again, as Excel does (it saves each with
 //!   `ca="1"`). The other formulas are calculated.
@@ -625,7 +627,7 @@ pub(crate) struct EvalLocal {
     boundary_used: Cell<bool>,
     read_batch: Vec<CalcValue>,
     kept_read: Cell<bool>,
-    /// A provisional read of this formula's own anchor, valid only for a spill.
+    /// A provisional read of this formula's own anchor during entry or spill placement.
     spill_anchor_read: Cell<bool>,
     /// A final range whose output is blocked before its source values are needed.
     blocked_reference: Cell<Option<GridArea>>,
@@ -708,6 +710,16 @@ pub(crate) struct EvalShared<'a> {
 }
 
 impl<'a> EvalShared<'a> {
+    /// An edit can leave a newly authored Manual formula unevaluated
+    /// until the workbook command. Its first self-read still sees zero.
+    fn manual_entry(&self, state: &EngineState, node: NodeId) -> bool {
+        state.entered.contains(&node)
+            && (self.selection == EvalSelection::FormulaEntry
+                || matches!(self.scope, CalcScope::Workbook)
+                    && self.workbook_facts.and_then(|facts| facts.calculation_mode())
+                        == Some(calc_fml::CalculationMode::Manual))
+    }
+
     fn uses_displayed_precision(&self) -> bool {
         self.user_view
             .as_ref()
@@ -2414,6 +2426,11 @@ fn apply(
             observer.deferred(live_anchor(state, node), cell);
             defer(state, inputs, work, node, on);
         }
+        Ok(Attempt::EntryHold(done)) => {
+            work.kept.insert(node);
+            work.add_cyclic(state, [node]);
+            stage(state, inputs, work, node, done);
+        }
         Ok(Attempt::Kept) => keep(state, inputs, work, node),
         Ok(Attempt::RangeRefused) => exclude_range_reader(state, work, node),
         Ok(Attempt::Waits { on, cell }) => {
@@ -3269,6 +3286,13 @@ pub fn finish(
         .into_iter()
         .filter(stays)
         .collect();
+    // A circular Manual entry supplied a display for subsequent entries,
+    // but no certificate. Keep it pending until a workbook calculation
+    // resolves the cycle or publishes the hold. It is no longer a new
+    // entry, so the next command can use its displayed value.
+    if work.admission.selection == EvalSelection::FormulaEntry {
+        state.pending.extend(work.kept.iter().copied());
+    }
     for (node, dynamic) in std::mem::take(&mut work.dynamic).into_entries() {
         state.set_dynamic(node, dynamic);
     }
@@ -6704,6 +6728,8 @@ enum Attempt {
     },
     /// The result to stage.
     Done(Done),
+    /// Manual entry evaluated a self-read once. Retain the display without certifying it.
+    EntryHold(Done),
     /// The evaluation read `cell`, which `on` calculates and this recalculation has yet to
     /// evaluate: it is discarded, and the node waits for `on`.
     Waits {
@@ -7387,8 +7413,13 @@ fn evaluate_unstamped(
     let mut cells = WorkbookReader::new(view, &uncomputed)
         .with_batch(batch)
         .with_iterative_reads(iteration_watch);
-    if role == ArrayRole::Spill && shared.kept.is_some() && !instance.plan().has_user_calls() {
+    let manual_entry = shared.manual_entry(state, node);
+    if (role == ArrayRole::Spill || (role == ArrayRole::Cell && manual_entry))
+        && shared.kept.is_some()
+        && !instance.plan().has_user_calls()
+    {
         cells.spill_anchor_read = Some(&local.spill_anchor_read);
+        cells.manual_entry = manual_entry;
     }
     let catalog = SnapshotCatalog::traced(inputs, &name_reads);
     let silent = observer.is_silent();
@@ -7817,13 +7848,43 @@ fn place_value(
             }));
         }
     };
-    // A dynamic formula can also return a scalar. In that case the self-read
-    // remains a circular dependency, even if it came from a multi-cell range.
-    if local.spill_anchor_read.get() && matches!(outcome, SpillOutcome::Scalar(_)) {
-        return Ok(Attempt::Waits {
-            on: node,
-            cell: formula,
-        });
+    // Excel 20625 (dc-mlhgn). Manual entry uses the provisional zero even
+    // for a scalar. Later commands that meet the cycle keep the entry
+    // result. A definite obstruction still takes precedence over a read.
+    let mut entry_hold = false;
+    if shared.kept.is_some()
+        && !matches!(outcome, SpillOutcome::Blocked { .. })
+        && (local.spill_anchor_read.get() || matches!(outcome, SpillOutcome::Fills(_)))
+    {
+        let entered = state.entered.contains(&node);
+        let manual_entry = shared.manual_entry(state, node);
+        let was_held = !entered
+            && matches!(state.result_of(node, formula), Some(FormulaResult::Calculated { calculation, .. })
+                if calculation.held_by_circular_rule());
+        // Future children were blank at entry. Placement tells us which
+        // value reads overlap the result. Shape and formula facts do not
+        // read those values.
+        let reads_child = || {
+            let SpillOutcome::Fills(spill) = &outcome else {
+                return false;
+            };
+            matches!(state.bindings.get(&node), Some(Binding::Placed(instance, ArrayRole::Spill))
+                if !instance.plan().has_user_calls())
+                && local.value_reads.iter().any(|(request, area)| {
+                    request.facets == calc_fml::ObservableFacets::Value
+                        && crate::read::areas_meet(*area, spill.area())
+                })
+        };
+        if local.spill_anchor_read.get() || (manual_entry || was_held) && reads_child() {
+            if manual_entry {
+                entry_hold = true;
+            } else if was_held || matches!(outcome, SpillOutcome::Scalar(_)) {
+                return Ok(Attempt::Waits {
+                    on: node,
+                    cell: formula,
+                });
+            }
+        }
     }
     if let Some(extent) = outcome.extent() {
         for beside in spill::beside_anchor(extent) {
@@ -7849,7 +7910,14 @@ fn place_value(
         SpillOutcome::Scalar(_) | SpillOutcome::Blocked { .. } => None,
     };
     let result = match published {
-        Ok(value) => FormulaResult::Calculated { value, calculation },
+        Ok(value) => FormulaResult::Calculated {
+            value,
+            calculation: if entry_hold {
+                calculation.with_circular_rule()
+            } else {
+                calculation
+            },
+        },
         Err(refusal) => {
             return Ok(Attempt::Done(Done {
                 result: FormulaResult::NotModeled {
@@ -7862,12 +7930,17 @@ fn place_value(
             }));
         }
     };
-    Ok(Attempt::Done(Done {
+    let done = Done {
         result,
         spill,
         blocked,
         dynamic,
-    }))
+    };
+    Ok(if entry_hold {
+        Attempt::EntryHold(done)
+    } else {
+        Attempt::Done(done)
+    })
 }
 
 /// The areas an evaluation read, each once, in the order they were first read (dc-hsa5.19, D6).

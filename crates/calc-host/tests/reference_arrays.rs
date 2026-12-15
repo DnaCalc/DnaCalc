@@ -907,6 +907,166 @@ fn dc_mlhgn__another_spill_blocks_a_reference_before_the_source_read() {
     assert_eq!(shown(&session, at(5, 6)), "30");
 }
 
+/// Excel 20625, Touchstone. A Manual entry reads its own value once as
+/// numeric zero. K2 changes before or after entry, but before CalculateFull.
+/// The scalar extent can be read independently of the circular value.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__manual_entry_holds_the_first_self_read() {
+    let data = include_bytes!("fixtures/excel-answers/dc-mlhgn-entry.tsv");
+    let cases = std::str::from_utf8(data)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'));
+    let (deferred, entries): (Vec<_>, Vec<_>) =
+        cases.partition(|line| line.starts_with("deferred\t"));
+    assert_eq!(entries.len(), 79);
+    assert_eq!(deferred.len(), 4);
+    let open_manual = || {
+        HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions {
+                calc_mode: Some(CalcMode::Manual),
+                ..HostOptions::default()
+            },
+        )
+        .unwrap()
+    };
+    // A batch Edit, unlike EnterCell, leaves the first evaluation to
+    // the workbook command. A self-read still sees zero on that pass.
+    for line in deferred {
+        let (_, fields) = line.split_once('\t').unwrap();
+        let (formula, expected) = fields.split_once('\t').unwrap();
+        let mut session = open_manual();
+        let at = CellKey::new(session.host().sheets()[0].id(), 2, 32).unwrap();
+        let edits = session.prepare_cell_entry(at, formula).unwrap();
+        assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+        assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+        let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+        let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
+            panic!("{line}");
+        };
+        assert_eq!(
+            value.as_number().map(f64::to_bits),
+            Some(expected.parse::<f64>().unwrap().to_bits()),
+            "{line}"
+        );
+        assert!(calculation.held_by_circular_rule(), "{line}");
+    }
+    for line in entries {
+        let mut fields = line.split('\t');
+        let previous = fields.next().unwrap();
+        let first = fields.next().unwrap() == "first";
+        let (held, array) = match fields.next().unwrap() {
+            "shape" => (false, false),
+            "scalar" => (true, false),
+            "array" => (true, true),
+            _ => panic!("{line}"),
+        };
+        let formula = fields.next().unwrap();
+        let values = fields.next().unwrap();
+        let height = values.split(',').count() as u32;
+        let width = values.split(' ').count() as u32;
+        let child = height > 1;
+        let readers = fields.collect::<Vec<_>>();
+        let mut session = open_manual();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let mut enter = |at, text: &str| {
+            assert!(
+                session
+                    .dispatch(SkinIntent::EnterCell {
+                        at,
+                        text: text.into()
+                    })
+                    .accepted(),
+                "{line}"
+            );
+        };
+        let anchor = at(2, 2);
+        enter(at(1, 2), "23");
+        if previous != "-" {
+            enter(anchor, previous);
+        }
+        if first {
+            enter(at(2, 11), "=1");
+        }
+        enter(anchor, formula);
+        // A one-cell dynamic array can hold its shape without filling B3.
+        let probes: &[_] = match readers.len() {
+            7 => &[
+                (at(1, 5), "=B2+100", held),
+                (at(2, 5), "=IFERROR(ROWS(B2#),-115)", array),
+                (at(3, 5), "=B3+200", child),
+                (at(4, 5), "=IFERROR(INDEX(B2:B4,1)+300,-117)", held),
+                (at(1, 6), "=B2+K2*400", held),
+                (at(2, 6), "=E1+K2*500", held),
+                (at(3, 6), "=B3+K2*600", child),
+            ],
+            5 => &[
+                (at(1, 5), "=IFERROR(ROWS(B2#),-9)+K2*20", array),
+                (at(2, 5), "=IFERROR(COLUMNS(B2#),-7)+K2*30", array),
+                (at(3, 5), "=B2+K2*40", held),
+                (at(4, 5), "=IFERROR(SUM(B2#),-5)+K2*50", held),
+                (at(5, 5), "=B3+K2*60", child),
+            ],
+            _ => panic!("{line}"),
+        };
+        let (before, after) = probes.split_at(if readers.len() == 7 { 4 } else { 5 });
+        for &(key, text, _) in before {
+            enter(key, text);
+        }
+        if !first {
+            enter(at(2, 11), "=1");
+        }
+        for &(key, text, _) in after {
+            enter(key, text);
+        }
+        if held {
+            let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
+            let ProjectedValue::Stale(pending) = page.cells()[0].value() else {
+                panic!("entry must still require calculation: {line}");
+            };
+            let first_value = values.split([',', ' ']).next().unwrap().parse::<f64>().unwrap();
+            assert_eq!(
+                pending.displayed_value().and_then(|v| v.as_number()).map(f64::to_bits),
+                Some(first_value.to_bits()),
+                "{line}"
+            );
+            assert!(pending.last_calculation().unwrap().held_by_circular_rule());
+        }
+        assert!(session.dispatch(SkinIntent::CalculateObserved).accepted());
+        let area = session.host().spill_area(anchor);
+        assert_eq!(
+            area.map(|a| (a.row_count(), a.column_count()))
+                .unwrap_or((1, 1)),
+            (height, width),
+            "{line}"
+        );
+        let check = |key, expected: &str, held| {
+            let page = project(session.host(), &ProjectionRequest { cells: vec![key] }).unwrap();
+            let ProjectedValue::Calculated { value, calculation } = page.cells()[0].value() else {
+                panic!("{line} {key:?}")
+            };
+            assert_eq!(
+                value.as_number().map(f64::to_bits),
+                Some(expected.parse::<f64>().unwrap().to_bits()),
+                "{line} {key:?}"
+            );
+            assert_eq!(calculation.held_by_circular_rule(), held, "{line} {key:?}");
+        };
+        for (row, cells) in (2..).zip(values.split(',')) {
+            for (col, n) in (2..).zip(cells.split(' ')) {
+                check(at(row, col), n, held);
+            }
+        }
+        for (&(key, _, held), n) in probes.iter().zip(readers) {
+            check(key, n, held);
+        }
+    }
+}
+
 /// Excel 16.0.20625.20206, Touchstone 2026-12-15 (dc-mlhgn). K2 moves
 /// the source onto B2 and exchanges its dimensions. B2 reads the anchor
 /// or a child. Both edits leave the previous six cells on display.
