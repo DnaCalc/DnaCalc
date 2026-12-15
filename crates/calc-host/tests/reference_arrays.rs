@@ -835,6 +835,51 @@ fn dc_mlhgn__whole_columns_are_built_and_placed() {
     }
 }
 
+/// Excel 20625 (dc-mlhgn, Touchstone). A3 needs F3's result, but
+/// F3 can establish that its range will not fit without reading A3.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_mlhgn__blocked_reference_does_not_wait_for_its_source() {
+    for formula in ["=INDEX(A1:A4,0)", "=OFFSET(A1,0,0,4)", "=A1:A4"] {
+        let mut session = HostSession::open(
+            Arc::new(MemorySource::new(calc_host::blank_package())),
+            &OpenPolicy::default(),
+            HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() },
+        )
+        .unwrap();
+        let sheet = session.host().sheets()[0].id();
+        let at = |r, c| CellKey::new(sheet, r, c).unwrap();
+        let enter = |session: &mut HostSession, at, text: &str| {
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted());
+        };
+        let anchor = at(3, 6);
+        for (cell, text) in [(at(1, 1), "9"), (at(6, 6), "blocked"), (at(3, 1), "=IFERROR(F3,-17)"), (anchor, formula)] {
+            enter(&mut session, cell, text);
+        }
+        let check = |session: &HostSession| {
+            let page = project(session.host(), &ProjectionRequest { cells: vec![anchor] }).unwrap();
+            let result = page.cells()[0].value();
+            assert!(
+                matches!(result, ProjectedValue::Calculated { value, calculation }
+                    if matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Spill))
+                        && !calculation.held_by_circular_rule()),
+                "{formula} with F6 occupied: {result:?}"
+            );
+            assert_eq!(session.host().blocked_spill_area(anchor).map(|a| a.last()), Some(at(6, 6)));
+        };
+        check(&session);
+        assert!(session.dispatch(SkinIntent::Rebuild).accepted());
+        check(&session);
+        // Remove the cycle, then the blocker. The reservation must be
+        // invalidated and the original source read on the next spill.
+        enter(&mut session, at(3, 1), "12");
+        check(&session);
+        enter(&mut session, at(6, 6), "");
+        assert_eq!(shown(&session, anchor), "9");
+        assert_eq!(shown(&session, at(5, 6)), "12");
+    }
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). A formula occupying a spill
 /// cell blocks B2 even when that formula itself needs B2's value.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

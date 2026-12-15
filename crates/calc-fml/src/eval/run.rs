@@ -562,6 +562,7 @@ fn evaluate_slice(
 ) -> EvalStep {
     let reference_result = services.reference_result;
     let placed = services.placed;
+    let reference_spill_blocked = services.reference_spill_blocked;
     let EvalFrame { instance, scratch } = frame;
     if cursor.base.is_none()
         && let Some(effects) = services.user_function_effects.as_deref_mut()
@@ -691,6 +692,14 @@ fn evaluate_slice(
             // A reference stays a reference throughout expression evaluation. Only the final
             // cell result displays its blank positions as zero (dc-b1l.8, W111 cases 129/177).
             (FormulaForm::Dynamic, CoreRef::Reference(reference)) => {
+                // A source cell can depend on the result even when
+                // the source and destination are disjoint (dc-mlhgn).
+                if placed && let [area] = reference.areas()
+                    && area.cell_count() > 1
+                    && reference_spill_blocked.is_some_and(|blocked| blocked(*area))
+                {
+                    return Ok(CalcValue::error(WorksheetErrorCode::Spill));
+                }
                 if placed && spill_blocked_over_itself(&reader, reference, at)? {
                     return Ok(CalcValue::error(WorksheetErrorCode::Spill));
                 }

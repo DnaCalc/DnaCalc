@@ -144,6 +144,7 @@ pub struct FormulaEvaluationContext<'s> {
     /// The formula is placed in its anchor cell and spills from it (a worksheet cell's formula),
     /// so a range result holding that cell is checked for spill room before it is read.
     pub(super) placed: bool,
+    pub(super) reference_spill_blocked: Option<&'s dyn Fn(calc_func::value::GridArea) -> bool>,
     pub(super) workbookless: bool,
     pub(super) numeric: &'s NumericMode,
     pub(super) reader: &'s mut dyn ReferenceReader,
@@ -178,6 +179,7 @@ impl<'s> FormulaEvaluationContext<'s> {
         Self {
             reference_result: false,
             placed: false,
+            reference_spill_blocked: None,
             workbookless: false,
             numeric,
             reader,
@@ -222,6 +224,14 @@ impl<'s> FormulaEvaluationContext<'s> {
     /// The formula is a worksheet cell's, placed at its anchor and spilling from it.
     pub fn placed_in_cell(mut self) -> Self {
         self.placed = true;
+        self
+    }
+
+    /// Checks the destination of a final multi-cell reference before
+    /// reading its source. A caller that reports a blockage must track
+    /// the attempted spill area for invalidation, as for an array result.
+    pub fn with_reference_spill_check(mut self, blocked: &'s dyn Fn(calc_func::value::GridArea) -> bool) -> Self {
+        self.reference_spill_blocked = Some(blocked);
         self
     }
 

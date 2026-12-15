@@ -627,6 +627,8 @@ pub(crate) struct EvalLocal {
     kept_read: Cell<bool>,
     /// A provisional read of this formula's own anchor, valid only for a spill.
     spill_anchor_read: Cell<bool>,
+    /// A final range whose output is blocked before its source values are needed.
+    blocked_reference: Cell<Option<GridArea>>,
 }
 
 #[derive(Debug, Default)]
@@ -6827,6 +6829,7 @@ fn evaluate_with(
         local.boundary_used.set(false);
         local.kept_read.set(false);
         local.spill_anchor_read.set(false);
+        local.blocked_reference.set(None);
         local.current_node.set(Some(node));
     } else {
         debug_assert_eq!(local.current_node.get(), Some(node));
@@ -7378,6 +7381,22 @@ fn evaluate_unstamped(
             });
             let mut host =
                 WorkbookReader::new(view, &uncomputed).with_iterative_reads(iteration_watch);
+            // Excel 20625 (dc-mlhgn). An authored cell in the output
+            // area blocks a reference spill independently of its source.
+            // Waiting for a source formula that reads the anchor would
+            // create a circular wait. Keep the reservation for placement.
+            let blocked = |source: GridArea| {
+                let shape = calc_value::ArrayShape {
+                    rows: source.row_count() as usize,
+                    cols: source.column_count() as usize,
+                };
+                let (extent, fits) = spill::extent_of(formula, shape);
+                if fits && authored_spill_blocker(inputs, formula, extent) {
+                    local.blocked_reference.set(Some(extent));
+                    return true;
+                }
+                false
+            };
             let mut services = FormulaEvaluationContext::new(
                 calculation.mode(),
                 &mut observed,
@@ -7390,6 +7409,11 @@ fn evaluate_unstamped(
             .with_user_function_effects(&mut user_effects)
             .observed_by(instrument)
             .placed_in_cell();
+            if role == ArrayRole::Spill && shared.kept.is_some() && shared.range_refused.is_empty()
+                && !instance.plan().has_user_calls()
+            {
+                services = services.with_reference_spill_check(&blocked);
+            }
             // The formula's sheet has the Lotus evaluation option (sheetPr transitionEvaluation).
             if inputs
                 .sheets()
@@ -7689,13 +7713,11 @@ fn place_value(
             return Ok(Attempt::Suspended);
         }
     }
-    let outcome = match array_outcome(
-        shared.view(state, inputs, local),
-        node,
-        formula,
-        role,
-        value.clone(),
-    ) {
+    let placement = match local.blocked_reference.take() {
+        Some(extent) => Ok(SpillOutcome::Blocked { extent }),
+        None => array_outcome(shared.view(state, inputs, local), node, formula, role, value.clone()),
+    };
+    let outcome = match placement {
         Ok(outcome) => outcome,
         Err(Placed::Waits { on, cell }) => {
             local.placement = Some((value, dynamic, calculation));
@@ -7908,6 +7930,10 @@ enum Collision {
     Unknown,
 }
 
+fn authored_spill_blocker(inputs: &ModelRoot, anchor: CellKey, extent: GridArea) -> bool {
+    inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor)
+}
+
 /// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
 /// the anchor that holds an input or is unloaded blocks it, and so does another anchor's spill or
 /// legacy array area in place (staged, or published for an anchor this recalculation does not
@@ -7924,12 +7950,7 @@ fn collision(view: RecalcView<'_>, node: NodeId, anchor: CellKey, extent: GridAr
     {
         return Collision::Blocked;
     }
-    if inputs
-        .cells(extent)
-        .into_iter()
-        .flatten()
-        .any(|(at, _)| at != anchor)
-    {
+    if authored_spill_blocker(inputs, anchor, extent) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();
