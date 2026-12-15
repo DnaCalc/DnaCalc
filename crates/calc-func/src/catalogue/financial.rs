@@ -383,7 +383,7 @@ ported_shared_family! {
     24 ddb_fn |s, a, sv| {
         let (cost, salvage, life, period) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?);
         let factor = if a.len() > 4 { num(s, a, 4)? } else { 2.0 };
-        out(s, dep::ddb_kernel(cost, salvage, life, period, factor))
+        out_with_subnormal(s, dep::ddb_kernel(cost, salvage, life, period, factor))
     }
     25 vdb_fn |s, a, sv| {
         // W111 typed and padding controls read the required arguments, then factor,

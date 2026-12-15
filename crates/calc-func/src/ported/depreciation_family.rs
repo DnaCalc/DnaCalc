@@ -102,6 +102,12 @@ fn depreciation_integer_power(mut base: f64, mut exponent: u32) -> f64 {
 
 fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
     let ratio = crate::ported::excel_numeric::excel_x87_div(salvage, cost);
+    let exponent = crate::ported::excel_numeric::excel_x87_div(1.0, life);
+    // A subnormal reciprocal stores as zero. The zero power gives rate
+    // zero even for a zero ratio, but a ratio overflow is still #NUM!.
+    if exponent.is_subnormal() {
+        return if ratio.is_finite() { Ok(0.0) } else { Err(WorksheetErrorCode::Num) };
+    }
     // W111 ratio/power overflow and subnormal probes publish rate=1, rather
     // than propagating an intermediate numeric error. This is internal DB
     // arithmetic; the source Value2 inputs remain exactly as captured.
@@ -110,7 +116,6 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
     } else {
         ratio
     };
-    let exponent = crate::ported::excel_numeric::excel_x87_div(1.0, life);
     let integer_power = exponent.fract() == 0.0 && exponent < u32::MAX as f64;
     let power = if integer_power {
         // DB's integer dispatch is narrower than the worksheet POWER wrapper.
@@ -717,13 +722,15 @@ fn ddb_period_depreciation(
         }
     };
     let book = crate::ported::excel_numeric::excel_x87_mul(cost, power);
-    let declining = crate::ported::excel_numeric::excel_x87_mul(book, rate);
-    // Overflow is observable before salvage clipping, including cost<salvage.
-    if !declining.is_finite() {
-        return Err(WorksheetErrorCode::Num);
-    }
+    // The product underflows or overflows before salvage clipping. The
+    // subtraction can still return a subnormal. A positive remainder below
+    // 2^-1026 compares as zero and wins even a tie with a zero charge.
+    let declining = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(book, rate))?;
     let available = crate::ported::excel_numeric::excel_x87_sub(book, salvage);
-    publish_depreciation(declining.min(available).max(0.0))
+    if crate::catalogue::excel_hi16_zero(available) {
+        return Ok(available);
+    }
+    Ok(declining.min(available).max(0.0))
 }
 
 pub fn vdb_kernel(

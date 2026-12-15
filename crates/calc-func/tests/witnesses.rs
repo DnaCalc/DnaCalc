@@ -2581,6 +2581,17 @@ fn engineering_range_and_workday_origin() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn depreciation_underflow_and_stored_lognormal_arguments() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-DB.json"),
+        include_bytes!("fixtures/fb1-DDB.json"),
+        include_bytes!("fixtures/fb1-LOGNORM.DIST.json"),
+        include_bytes!("fixtures/fb1-LOGNORMDIST.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();
