@@ -3059,13 +3059,10 @@ fn detect_period(y: &[f64]) -> usize {
             } else {
                 let pk_lr = argmax_slice(&u, left, right);
                 // Two three-point fits sharing a split need five lags.
-                // A maximum in a wider window only supports this peak
-                // if its direct or doubled hill passed. A qualifying
-                // half-period peak can also confirm it (dc-fl2j2).
-                let half = pk_lr / 2;
-                let supported = pk_lr <= MAX_SHORT_PERIOD
-                    || interior_crests.contains(&pk_lr)
-                    || (pk_lr % 2 == 0 && qualifies(half) && is_peak(half));
+                // Only a wider fit can confirm a long peak directly.
+                // A peak at half the lag can belong to a shorter cycle,
+                // so leave that choice to the doubled window below.
+                let supported = pk_lr <= MAX_SHORT_PERIOD || interior_crests.contains(&pk_lr);
                 if supported && is_peak(pk_lr) {
                     (pk, hill) = (pk_lr, true);
                 }
@@ -3156,7 +3153,9 @@ fn detect_period(y: &[f64]) -> usize {
                                 .zip(standardized_correlation(cand))
                                 .is_some_and(|(odd, first)| odd <= first))
                 } else if cand == MAX_SHORT_PERIOD {
-                    tail_declines(cand)
+                    // The tail can decline even when six exceeds five.
+                    // In that case five needs the doubled crest below.
+                    is_peak(cand) && tail_declines(cand)
                 } else {
                     false
                 };
@@ -3212,7 +3211,11 @@ fn detect_period(y: &[f64]) -> usize {
                 }
             }
         }
-        if !hill && p_bin >= MAX_SHORT_PERIOD {
+        // A narrow window can borrow a neighboring peak from an earlier
+        // fit. Its own spectral outlier can still compete if the doubled
+        // window confirms the shorter cycle (dc-fl2j2).
+        let narrow_outlier = narrow && k == top && p_bin == outlier_period;
+        if (!hill || narrow_outlier) && p_bin >= MAX_SHORT_PERIOD {
             let peak = argmax_slice(&u, left, right);
             if p_bin > MAX_SHORT_PERIOD
                 && (left + 1..right).contains(&peak)
@@ -3267,7 +3270,8 @@ fn detect_period(y: &[f64]) -> usize {
                     // even though six is inside its core (dc-fl2j2).
                     let supported = period >= b
                         || (doubled_start == doubled_left && left_edge_peak == Some(period));
-                    ((supported && is_peak(period)) || harmonic).then_some(period)
+                    let crest = is_peak(period) || (narrow_outlier && period == outlier_period);
+                    ((supported && crest) || harmonic).then_some(period)
                 };
                 let peak = argmax_slice(&u, doubled_start, doubled_right);
                 let half_peak = peak / 2;
@@ -3316,6 +3320,12 @@ fn detect_period(y: &[f64]) -> usize {
                     // independent long peak takes precedence over it.
                     if candidates.is_empty() {
                         first_is_harmonic = period < b && !valley;
+                    }
+                    // The doubled fit can be the only fit available. A
+                    // confirmed peak on the core boundary still competes
+                    // with its half period on the same terms as a direct fit.
+                    if narrow && period == b {
+                        long_core = Some((period, k));
                     }
                     push_unique(&mut candidates, period);
                     wide_window_confirms_adjacent |= period == adjacent_to_short;
