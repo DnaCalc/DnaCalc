@@ -3858,6 +3858,43 @@ fn go_to_special_blanks_excludes_live_spill_cells() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn go_to_special_differences_follow_excel_for_text_formulas_spills_and_multiple_areas() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let rect = |r, c, end_r, end_c| Area(at(r, c), at(end_r, end_c));
+    operator.commit(batch(1, vec![
+        enter(at(1, 1), "Apple"), enter(at(1, 2), "apple"), enter(at(1, 3), "Pear"),
+        enter(at(2, 1), "apple"), enter(at(2, 2), "Apple"), enter(at(2, 3), "pear"),
+        enter(at(3, 1), "Apple"), enter(at(3, 2), "Orange"), enter(at(3, 3), "Pear"),
+        enter(at(5, 1), "=A1"), enter(at(5, 2), "=B1"), enter(at(5, 3), "=C1"),
+        enter(at(6, 1), "=A2"), enter(at(6, 2), "=B2"), enter(at(6, 3), "=C2"),
+        enter(at(7, 1), "=A3"), enter(at(7, 2), "=B3"), enter(at(7, 3), "=$C$3"),
+        enter(at(9, 1), "=SEQUENCE(3,3)"),
+    ])).unwrap();
+    while host.advance() {}
+    let find = |areas: Vec<Area>, kind| {
+        let query = query::SpecialCellsOf { active: areas[0].0, areas, kind };
+        operator.ask(query.request(), BUDGET).map(|answer| query::SpecialCellsOf::decode(answer).unwrap().body.areas)
+    };
+    let rows = SpecialCells::RowDifferences;
+    let columns = SpecialCells::ColumnDifferences;
+    let none = Err(Refusal::Excel { reason: "No cells were found.".into() });
+    let text = rect(1, 1, 3, 3);
+    assert_eq!(find(vec![text], rows), Ok(vec![rect(1, 3, 2, 3), rect(3, 2, 3, 3)]));
+    assert_eq!(find(vec![text], columns), Ok(vec![rect(3, 2, 3, 2)]));
+    let disjoint = vec![rect(1, 1, 2, 2), rect(3, 3, 3, 3)];
+    assert_eq!(find(disjoint.clone(), rows), Ok(vec![rect(3, 3, 3, 3)]));
+    assert_eq!(find(disjoint, columns), none);
+    for kind in [rows, columns] {
+        assert_eq!(find(vec![rect(5, 1, 7, 3)], kind), Ok(vec![rect(7, 3, 7, 3)]));
+        assert_eq!(find(vec![rect(9, 1, 11, 3)], kind), none);
+        assert_eq!(find(vec![rect(1, 1, 1, 1)], kind), none);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn go_to_special_compares_each_band_at_the_active_cells_row_or_column() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -3878,7 +3915,10 @@ fn go_to_special_compares_each_band_at_the_active_cells_row_or_column() {
     });
     assert_eq!(find(key(3, 4), SpecialCells::ColumnDifferences).unwrap().areas,
         vec![Area(key(2, 2), key(2, 4))]);
-    assert!(matches!(find(key(4, 4), SpecialCells::ColumnDifferences), Err(Refusal::NotModelled { .. })));
+    assert_eq!(find(key(4, 4), SpecialCells::ColumnDifferences).unwrap().areas,
+        vec![Area(key(2, 2), key(2, 4)), Area(key(4, 2), key(4, 4))]);
+    // The active cell must still be in the selection.
+    assert!(matches!(find(key(2, 4), SpecialCells::ColumnDifferences), Err(Refusal::NotModelled { .. })));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3945,7 +3985,10 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
     ] {
         assert_eq!(find(cell, key(2, 2), kind), Err(Refusal::Excel { reason: "No cells were found.".into() }), "{kind:?}");
     }
-    for kind in [SpecialCells::Objects, SpecialCells::RowDifferences] {
+    for kind in [SpecialCells::RowDifferences, SpecialCells::ColumnDifferences] {
+        assert_eq!(find(cell, key(2, 2), kind), Err(Refusal::Excel { reason: "No cells were found.".into() }));
+    }
+    for kind in [SpecialCells::Objects] {
         assert!(matches!(find(cell, key(2, 2), kind), Err(Refusal::NotModelled { owner, .. }) if owner == "dc-s2xup"), "{kind:?}");
     }
 
@@ -4766,11 +4809,13 @@ fn classic_cell_filter_uses_one_revision_and_keeps_other_columns() {
     operator.commit(revised(3, before, chosen(2, 1))).unwrap();
     assert_eq!(stamp().model, Revision(before.model.0 + 1));
     assert_eq!(geometry().auto_filter_areas, vec![Area(at(1, 1), at(5, 2))]);
+    assert_eq!(geometry().filtered_headers, vec![at(1, 1)]);
     assert_eq!(hidden(), vec![4, 5]);
     assert!(operator.commit(revised(4, before, chosen(2, 2))).is_err());
     assert!(matches!(operator.commit(revised(5, stamp(), chosen(9, 2))), Err(Refusal::Excel { .. })));
     assert_eq!(hidden(), vec![4, 5]);
     operator.commit(revised(6, stamp(), chosen(2, 2))).unwrap();
+    assert_eq!(geometry().filtered_headers, vec![at(1, 1), at(1, 2)]);
     assert_eq!(hidden(), vec![3, 4, 5]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(hidden(), vec![4, 5]);
@@ -4785,6 +4830,8 @@ fn classic_cell_filter_uses_one_revision_and_keeps_other_columns() {
     let restored = port(&book);
     let rows = ask(&restored, query::Geometry { sheet: id }).rows;
     assert_eq!(rows.iter().filter(|row| row.2).map(|row| row.0).collect::<Vec<_>>(), vec![3, 4, 5]);
+    assert_eq!(ask(&restored, query::Geometry { sheet: id }).filtered_headers,
+        vec![Key(id.0, id.1, 1, 1), Key(id.0, id.1, 1, 2)]);
     // Both header lists must recover their own choices, independently of rows hidden by the other field.
     let choices = |column| ask(&restored, query::ColumnEntries {
         at: Key(id.0, id.1, 1, column), use_validation: true,

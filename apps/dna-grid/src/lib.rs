@@ -3229,7 +3229,7 @@ fn worksheet(
             {editable.then(|| range_drop::view(session))}
             {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
-            {editable.then(|| cell_menu::view(session))}
+            {editable.then(|| cell_menu::view(session, worksheet_window))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {
                     (Some(_), _) => "Insert before",

@@ -1,6 +1,6 @@
 //! Context commands for the current worksheet selection.
 
-use super::worksheet_menu::{self, focus_grid, focus_item_in};
+use super::worksheet_menu::{focus_grid, focus_item_in};
 use calc_skin::{CellFilter, ModelChange, Refusal, ViewId, address, grid::Key};
 use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::review};
 use leptos::{
@@ -16,6 +16,8 @@ const COPY: &str = "classic.copy-cells";
 type Item = (&'static str, &'static str);
 const FILTER: &str = "grid.cell-menu-filter";
 const SORT: &str = "grid.cell-menu-sort";
+const CLEAR: &str = "grid.clear-column-filter";
+const REAPPLY: &str = "grid.reapply-filter";
 const FILTER_ITEMS: [(Item, CellFilter); 3] = [
     (
         ("grid.filter-cell-value", "Filter by Selected Cell's Value"),
@@ -33,14 +35,17 @@ const FILTER_ITEMS: [(Item, CellFilter); 3] = [
         CellFilter::Font,
     ),
 ];
-const SORT_ITEMS: [Item; 3] = [
-    (dna_kit::sort_dialog::ASCENDING, "Sort Ascending"),
-    (dna_kit::sort_dialog::DESCENDING, "Sort Descending"),
+const SORT_ITEMS: [Item; 6] = [
+    (dna_kit::sort_dialog::ASCENDING, "Sort A to Z"),
+    (dna_kit::sort_dialog::DESCENDING, "Sort Z to A"),
+    ("grid.sort-fill", "Put Selected Cell Color On Top"),
+    ("grid.sort-font", "Put Selected Font Color On Top"),
+    ("grid.sort-icon", "Put Selected Formatting Icon On Top"),
     (dna_kit::sort_dialog::OPEN, "Custom Sort…"),
 ];
 
 /// The actions of Excel's cell menu that the Classic skin has, in Excel's order (dc-971p.74).
-const ITEMS: [Item; 15] = [
+const ITEMS: [Item; 19] = [
     ("classic.cut-cells", "Cut"),
     (COPY, "Copy"),
     ("classic.paste-all", "Paste"),
@@ -48,13 +53,17 @@ const ITEMS: [Item; 15] = [
     (dna_kit::dialogs::insert_delete::INSERT, "Insert…"),
     (dna_kit::dialogs::insert_delete::DELETE, "Delete…"),
     ("grid.clear-contents", "Clear Contents"),
+    ("grid.quick-analysis", "Quick Analysis"),
     (FILTER, "Filter"),
     (SORT, "Sort"),
+    ("grid.get-data-from-table", "Get Data from Table/Range…"),
     (review::COMMENT.command, "New Comment"),
     (review::NOTE.command, "New Note"),
     (dna_kit::dialogs::format_cells::OPEN, "Format Cells…"),
     (super::column_entries::OPEN, "Pick From Drop-down List…"),
     (dna_kit::dialogs::define_name::OPEN, "Define Name…"),
+    (super::hyperlinks::FOLLOW, "Open Hyperlink"),
+    ("grid.link-to-range", "Link to this Range"),
     (dna_kit::dialogs::hyperlink::OPEN, "Link"),
 ];
 
@@ -62,12 +71,19 @@ const ITEMS: [Item; 15] = [
 struct Menu {
     target: Target,
     threaded: Option<bool>,
+    link: Option<(calc_skin::Stamp, calc_skin::CellHyperlink)>,
+    clear: Option<Key>,
+    reapply: bool,
     x: i32,
     y: i32,
 }
 
 #[derive(Clone, Copy, Default)]
-struct CellMenu(RwSignal<Option<Menu>>, RwSignal<Option<Submenu>>);
+struct CellMenu(
+    RwSignal<Option<Menu>>,
+    RwSignal<Option<Submenu>>,
+    RwSignal<Option<Memo<Option<super::VisibleWorksheet>>>>,
+);
 
 #[derive(Clone, Copy)]
 struct Submenu {
@@ -77,11 +93,42 @@ struct Submenu {
 }
 
 impl Submenu {
-    fn items(self) -> [Item; 3] {
-        match self.parent {
-            FILTER => FILTER_ITEMS.map(|(item, _)| item),
-            _ => SORT_ITEMS,
+    fn items(self) -> Vec<Item> {
+        if self.parent == FILTER {
+            let mut items = vec![(CLEAR, "Clear Filter"), (REAPPLY, "Reapply")];
+            items.extend(FILTER_ITEMS.map(|(item, _)| item));
+            items.push(("grid.filter-icon", "Filter by Selected Cell's Icon"));
+            items
+        } else {
+            SORT_ITEMS.to_vec()
         }
+    }
+}
+
+// Keep unavailable Excel entries in their menu positions. They have no
+// command handler and cannot be invoked by mouse or keyboard (dc-971p.74).
+fn disabled(session: Session, action: &str) -> Option<&'static str> {
+    use dna_kit::paste_special;
+    match action {
+        "grid.quick-analysis" => Some("Quick Analysis is unavailable in Classic."),
+        "grid.get-data-from-table" => Some("Classic cannot create Power Query connections."),
+        "grid.link-to-range" => Some("Sharing a link to a workbook range is unavailable in Classic."),
+        "grid.sort-fill" | "grid.sort-font" | "grid.sort-icon" => Some("Classic can sort by values only."),
+        "grid.filter-icon" => Some("Classic cannot filter by conditional formatting icons."),
+        paste_special::PASTE | paste_special::OPEN => {
+            (!paste_special::can_paste(session, action == paste_special::OPEN)).then_some(
+                if action == paste_special::OPEN { "Copy cells to use Paste Special." } else { "Cut or copy cells to paste." }
+            )
+        }
+        _ => session.local::<CellMenu>().0.with_untracked(|menu| {
+            let menu = menu.as_ref()?;
+            match action {
+                CLEAR if menu.clear.is_none() => Some("The selected column has no filter to clear."),
+                REAPPLY if !menu.reapply => Some("There is no active filter to reapply."),
+                super::hyperlinks::FOLLOW if menu.link.is_none() => Some("The selected cell has no hyperlink."),
+                _ => None,
+            }
+        }),
     }
 }
 
@@ -127,7 +174,7 @@ fn expand(session: Session, parent: &'static str, keyboard: bool) {
         {
             return;
         }
-        let first = submenu.items()[0].0;
+        let Some((first, _)) = submenu.items().into_iter().find(|item| disabled(session, item.0).is_none()) else { return };
         // The shared panel shifts into the viewport. Prefer the other side of the
         // parent if that shift would cover its commands.
         let selector = format!("[data-dnacalc={COMPONENT}] [data-command='{first}']");
@@ -169,7 +216,7 @@ fn current_items(session: Session) -> Vec<Item> {
     if let Some(open) = session.local::<CellMenu>().1.get_untracked()
         && focused().is_some_and(|id| open.items().iter().any(|&(command, _)| command == id))
     {
-        return open.items().to_vec();
+        return open.items();
     }
     items(session).collect()
 }
@@ -210,22 +257,42 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
     }
     let target = Target::selection(session)?;
     session.local::<CellMenu>().1.set(None);
-    // A right click inside the selection keeps its active cell. Use that marker for the
-    // menu caption. The dialog reads the cell again at its opening revision before editing.
-    let threaded = session.active().and_then(|Key(_, _, row, column)| {
-        let grid = session
-            .local::<super::autofit::GridElement>()
-            .0
-            .get_untracked()?;
-        let selector = format!("[data-cell='{}']", address::address(row, column));
-        let kind = grid
-            .query_selector(&selector)
-            .ok()??
-            .get_attribute("data-review")?;
-        Some(kind == "comment")
-    });
+    // Use the accepted tile at the selection's revision for both the
+    // annotation caption and the hyperlink, including Shift+F10.
+    let mut threaded = None;
+    let mut link = None;
+    let mut clear = None;
+    let mut reapply = false;
+    if let Some(window) = session.local::<CellMenu>().2.get_untracked() {
+        window.with_untracked(|shown| {
+            let Some(shown) = shown else { return };
+            if shown.stamp.workbook != target.workbook || shown.stamp.model != target.revision {
+                return;
+            }
+            if let Some(cell) = shown.window.cells.iter().find(|cell| cell.at == target.active) {
+                threaded = cell.review.as_ref().map(|review| review.threaded);
+                link = cell.hyperlink.clone().map(|link| (shown.stamp, link));
+            }
+            let Some(geometry) = &shown.geometry else { return };
+            if let Some(area) = geometry.auto_filter_areas.iter()
+                .find(|area| super::contains_cell(std::slice::from_ref(*area), target.active))
+            {
+                for &header in &geometry.filtered_headers {
+                    if super::contains_cell(std::slice::from_ref(area), header) {
+                        reapply = true;
+                        if header.3 == target.active.3 {
+                            clear = Some(header);
+                        }
+                    }
+                }
+            }
+        });
+    }
     session.local::<CellMenu>().0.set(Some(Menu {
         threaded,
+        link,
+        clear,
+        reapply,
         target,
         x,
         y,
@@ -323,6 +390,9 @@ pub(super) fn outside(session: Session, event: &PointerEvent) {
 }
 
 fn choose(session: Session, action: &'static str) -> Result<(), String> {
+    if disabled(session, action).is_some() {
+        return Ok(());
+    }
     if matches!(action, FILTER | SORT) {
         expand(session, action, true);
         return Ok(());
@@ -334,13 +404,22 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
         );
     }
     // The target command publishes its own refusal, including its user-facing label.
-    let _ = session.command(action);
+    if let Some(at) = menu.clear.filter(|_| action == CLEAR) {
+        session.submit(menu.target.batch("Clear Column Filter", ModelChange::SetColumnFilter {
+            at, values: Vec::new(), blank: false, clear: true,
+        }));
+    } else if let Some((stamp, link)) = menu.link.filter(|_| action == super::hyperlinks::FOLLOW) {
+        super::hyperlinks::follow(session, stamp, &link);
+    } else {
+        let _ = session.command(action);
+    }
     Ok(())
 }
 
 fn move_focus(session: Session, next: bool) {
     let current = focused();
-    let visible = current_items(session);
+    let visible: Vec<_> = current_items(session).into_iter().filter(|item| disabled(session, item.0).is_none()).collect();
+    if visible.is_empty() { return; }
     if visible.iter().any(|item| item.0 == SORT) {
         collapse(session);
     }
@@ -451,7 +530,10 @@ pub(super) fn commands(view: &ViewId, session: Session) -> Vec<ViewCommand> {
     commands
 }
 
-pub(super) fn view(session: Session) -> impl IntoView {
+pub(super) fn view(session: Session, window: Memo<Option<super::VisibleWorksheet>>) -> impl IntoView {
+    let visible = session.local::<CellMenu>().2;
+    visible.set(Some(window));
+    on_cleanup(move || { visible.try_set(None); });
     let menu = session.local::<CellMenu>().0;
     Effect::new(move |_| {
         if menu.get().is_some() {
@@ -476,7 +558,7 @@ pub(super) fn view(session: Session) -> impl IntoView {
                 COMPONENT,
                 "Worksheet cell commands",
                 (menu.x, menu.y),
-                items(session),
+                items(session).map(move |item| (item, disabled(session, item.0))),
                 run,
                 move |id| {
                     matches!(id, FILTER | SORT)
@@ -491,13 +573,14 @@ pub(super) fn view(session: Session) -> impl IntoView {
                     } else {
                         "Sort"
                     };
-                    worksheet_menu::panel_with_handler(
+                    dna_kit::worksheet_menu::panel_with_submenus(
                         COMPONENT,
                         title,
-                        open.x,
-                        open.y,
-                        open.items(),
+                        (open.x, open.y),
+                        open.items().into_iter().map(move |item| (item, disabled(session, item.0))),
                         run,
+                        |_| None,
+                        |_| {},
                     )
                 })
             };

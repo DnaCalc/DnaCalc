@@ -1901,6 +1901,7 @@ fn geometry_with_plan(
         last.2 = last.2.saturating_sub(table.totals_rows);
         (whole, (first.2 <= last.2).then_some(Area(first, last)))
     }).collect();
+    let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {
         let breaks = plan.breaks();
@@ -1950,9 +1951,11 @@ fn geometry_with_plan(
         page_breaks,
         page_bodies,
         show_grid_lines: view.and_then(|v| v.show_grid_lines),
-        auto_filter_areas: definitions.auto_filter(id).into_iter().chain(
-            tables.filter_map(|table| table.filter.as_ref())
-        ).map(|filter| Area::of(filter.area)).collect(),
+        auto_filter_areas: filters.clone().map(|filter| Area::of(filter.area)).collect(),
+        filtered_headers: filters.flat_map(|filter| {
+            let Key(slot, generation, row, _) = Key::of(filter.area.first());
+            filter.columns.keys().map(move |&col| Key(slot, generation, row, col))
+        }).collect(),
         table_bounds,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
