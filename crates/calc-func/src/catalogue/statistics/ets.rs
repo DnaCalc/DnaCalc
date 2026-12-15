@@ -1292,7 +1292,7 @@ fn prepare(
     let mut extra_first = false;
     if let Some(months) = calendar
         && let Some(grid) = &grid
-        && !intervals.iter().all(|&d| d > 0.9 * step && d < 1.1 * step)
+        && !intervals.iter().all(|&d| run_interval(d, step))
     {
         let next = positions.partition_point(|&p| p == 0);
         if positions.get(next) == Some(&1)
@@ -1677,19 +1677,29 @@ fn anchored_positions(
     // last reading is 5.52 steps away. Resetting at the next reading
     // leaves only two missing slots instead of three out of nine.
     let shared_end = months.is_none() && origin == end && end > 0 && slots[end - 1] == slots[end];
-    let projected_tail = if end + 1 < slots.len() && slots[end + 1] == slots[end] + 1.0 {
+    let tail = &slots[end..];
+    let skips = tail.windows(2).any(|p| p[1] - p[0] > 1.0);
+    let next = tail.get(1).map(|&slot| slot - tail[0]);
+    let projected_tail = if next == Some(1.0) {
         let first = times[end + 1] - times[end];
-        let tail = &slots[end..];
         let shared = months.is_none()
             && first > 0.5 * step
             && first < 0.9 * step
             && tail.windows(2).any(|p| p[1] == p[0]);
-        let skips = tail.windows(2).any(|p| p[1] - p[0] > 1.0);
         shared
             || (shared_end && skips)
             || (matches!(slotting, Slotting::BinStart(_)) && (subannual.is_some() || skips))
     } else {
-        false
+        // When the first gap skips a slot and no later reading
+        // resets the grid, count back from the final mark. In fb1
+        // ref13g, projecting four steps and subtracting one differs
+        // by one bit from projecting three steps directly.
+        let unaligned = next.is_some_and(|gap| gap > 1.0) && aligned == end;
+        // The earlier reading can also win the comparison in anchor_run.
+        // Project from it when the pair spans one step to its successor.
+        let shared_first = next == Some(0.0)
+            && times.get(end + 2).is_some_and(|&time| run_interval(time - times[end], step));
+        months.is_none() && (unaligned || (shared_first && skips))
     };
     if projected_tail {
         let start = end - usize::from(shared_end);
@@ -1725,6 +1735,10 @@ fn anchored_positions(
     Some(GridTimes { times: grid, last, aligned })
 }
 
+fn run_interval(distance: f64, step: f64) -> bool {
+    distance > 0.9 * step && distance < 1.1 * step
+}
+
 /// The first and last indices of the run used for placement.
 fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
     let n = times.len();
@@ -1734,7 +1748,7 @@ fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
         // Strictly inside 0.9 to 1.1 steps (lane cbn1, run 7: times 0, 7, 107, 217 answer 100 with
         // 110 below 1.1 * 100 = 110.00000000000001; 19 rows of fuzz seed 20261219 whose 231.122 equals
         // 1.1 times the step 210.111 are #NUM!).
-        if i == n || !(times[i] - times[i - 1] > 0.9 * step && times[i] - times[i - 1] < 1.1 * step) {
+        if i == n || !run_interval(times[i] - times[i - 1], step) {
             runs.push((start, i - start));
             start = i;
         }
@@ -1762,7 +1776,7 @@ fn anchor_run(times: &[f64], step: f64) -> Option<(usize, usize)> {
             if end + 2 < n {
                 let distance = times[end + 2] - times[end];
                 let next = times[end + 2] - times[end + 1];
-                if distance > 0.9 * step && distance < 1.1 * step && (next - step).abs() <= (distance - step).abs() {
+                if run_interval(distance, step) && (next - step).abs() <= (distance - step).abs() {
                     origin = Some((end + 1, end + 1));
                 }
             }
