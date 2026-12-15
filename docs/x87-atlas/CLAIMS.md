@@ -561,6 +561,75 @@ answer `3fee56262953bb30` to `3fee56262953bb31`. The angle calculation
 and the worksheet residuals remain in dc-gj1cr.6. Extended exceptions belong
 to dc-r8tc9.
 
+### The AMD core angle and quadrant rounding (ast1, 2026-12-15)
+
+For finite nonzero inputs on dna-firehorse (AMD-23-1, stepping 2, KVM,
+revision `0x1000065`), one ratio replaces the two fits. Let RN round
+to nearest-even at 68 significant bits. With q the RN quotient of
+the smaller magnitude by the larger, compute
+
+- `z = RN(q q)` and `c = RN(q z)`
+- `N = RN(c P(z))` and `d = RN(N / Q(z))`, with a separate RN after
+  each Horner product and sum in the degree-seven polynomials.
+
+For x positive and |y| ≤ |x|, the final operation is q − d. Keep exact
+ties. Otherwise form `a = RN(q − d)` before the final operation. Use
+π − a for x negative and |y| ≤ |x|, π/2 + a for x negative and |y| > |x|,
+or π/2 − a for x positive and |y| > |x|, with π rounded to 68 bits.
+Apply the sign of y and round under the requested control.
+
+For positive y ≤ x, equal downward and upward results fix d exactly
+under this subtraction model. We found 23,019 such pairs in 6,291,456.
+For example, y = binary64 `3fcc72dccfee1215` and x = 1 give extended
+`3ffcdff30598f2dfbef7` in both modes. The two adjacent 68-bit factors
+bracketing d/q give products 0.946 and 0.832 units of d's last place
+either side of d. Neither rounds to d. This excludes multiplying a
+68-bit ratio by q as the last step in d.
+
+We approximated `1 − atan(√z)/√z` by `z P(z)/Q(z)` on [0,1] with a
+zero at the origin, minimizing relative angle error by Remez iteration.
+The oscillations in the observed errors suggested numerator and
+denominator degrees summing to 15. To distinguish candidates we used
+small q near roots where q − atan(q) is an integer number j of extended
+angle steps. In the binade starting at 2⁻²³, 2,228,224 probes gave 3,104
+exact ties. Since d there is j times a power of two, the requirement
+that a 68-bit numerator divided by Q round to d constrains Q's low
+bits. For a monic denominator of degree seven, the constraints gave
+55,453 modulo 131,072 for the constant's significand. The refined
+degree 8/7 approximation gives `bca4edb905862d89d`, with those low bits.
+
+Q's coefficients round directly to 68 bits. For P, from constant up,
+the changes from nearest rounding are +1, +1, 0, 0, −2, −1, 0, 0 units
+of the respective last places. All 23,019 tied pairs then agree. For
+each of the 16 coefficients, moving to either adjacent representable
+value loses a hardware result. Two examples for the highest term
+of P, with x = 1 and extended operands, are below.
+
+| Change | y | Control | Hardware and model | Changed model |
+|---|---|---|---|---|
+| P₇ next lower | `3ffeff291bc651d4395d` | `133f` | `3ffec8a43b60151b4b17` | `3ffec8a43b60151b4b18` |
+| P₇ next higher | `3ffeffe42cef68649493` | `173f` | `3ffec901f05841b6d1f1` | `3ffec901f05841b6d1f0` |
+
+The arithmetic model matched 75,497,472 independent hardware results
+under RN, RD and RU (seed `1083613429`). The CalcFunc implementation
+matched another 14,155,776 on signed operands including tiny ratios.
+In the paired subset of 442,368 the previous implementation missed
+2,581. With the usual canary inputs and hardware digests the random,
+walk and two ATAN chains went from 47 differences to zero in 61,440.
+The special set went from 5,556 to 5,534 differences in 13,254
+(dc-r8tc9). The lists show no canary losses. The 1,048,576 deep
+observations went from 739 misses to zero. With AMD scoring the 576 map
+chunks kept the same input and hardware digests. The three rounding
+modes RN, RD and RU went from 2,663, 2,546 and 2,501 differences
+respectively to zero in 12,582,912 comparisons per mode.
+
+In Excel for Windows 16.0.20625.20206 on Ryzen 7 4800H the revised
+software and native AMD each matched all 103 rechecked ATAN inputs.
+Software had missed 13 full-bank readings including `3ff647d3aec59b43`
+and 63 new worksheet cases. All 181,450 ATAN rows in the full bank
+at `2005ad7ec8` now agree with Soft-AMD. Probes, coefficients, searches
+and worksheet replies are in `dna-firehorse:~/codex-runs/ast1/run51/`.
+
 ## The Intel model of FPATAN (dc-gj1cr.6)
 
 `Soft-Intel` and `Hybrid-Intel` answer FPATAN(y, x) of finite nonzero operands from the angle of

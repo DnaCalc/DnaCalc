@@ -1773,15 +1773,18 @@ impl Fp68 {
         }
     }
 
-    fn add_rn(self, rhs: Self) -> Self {
+    /// Sign, exponent and normalized sum with three extra bits. The low bit
+    /// includes anything shifted out, so the caller can round once at 68
+    /// bits or directly to the precision of the instruction result.
+    fn add_guarded(self, rhs: Self) -> (bool, i32, u128) {
         if self.m == 0 {
-            return rhs;
+            return (rhs.neg, rhs.e, rhs.m << 3);
         }
         if rhs.m == 0 {
-            return self;
+            return (self.neg, self.e, self.m << 3);
         }
         if self.e == rhs.e && self.m == rhs.m && self.neg != rhs.neg {
-            return Self::ZERO;
+            return (false, 0, 0);
         }
         let (a, b) = if (self.e, self.m) >= (rhs.e, rhs.m) {
             (self, rhs)
@@ -1815,17 +1818,22 @@ impl Fp68 {
         } else {
             raw_sum
         };
-        let mut m = norm >> 3;
-        let guard = (norm & 4) != 0;
-        let sticky = (norm & 3) != 0;
-        if guard && (sticky || (m & 1 != 0)) {
-            m += 1;
-            if m == (1u128 << 68) {
-                m >>= 1;
-                e += 1;
-            }
+        (a.neg, e, norm)
+    }
+
+    fn add_rn(self, rhs: Self) -> Self {
+        let (neg, e, norm) = self.add_guarded(rhs);
+        Self::from_rounded(neg, e, round_shift(norm, 3, false, neg, Rc::Nearest))
+    }
+
+    // Renormalize the carry from rounding a 68-bit significand.
+    fn from_rounded(neg: bool, e: i32, m: u128) -> Self {
+        let carry = (m >> 68) as i32;
+        Self {
+            neg,
+            e: e + carry,
+            m: m >> carry,
         }
-        Self { neg: a.neg, e, m }
     }
 
     fn sub_rn(self, rhs: Self) -> Self {
@@ -1835,13 +1843,13 @@ impl Fp68 {
         })
     }
 
-    /// Divide two nonzero values and apply the output rounding once.
-    fn div_to_ext(self, den: Self, cw: u16) -> Ext80 {
-        let neg = self.neg ^ den.neg;
+    /// Leading bits of the magnitude of a nonzero quotient, with a sticky
+    /// bit for the remainder. Both callers need one extra bit for rounding.
+    fn div_guarded(self, den: Self, bits: u32) -> (i32, u128, bool) {
         let (sh, e) = if self.m >= den.m {
-            (64u32, self.e - den.e)
+            (bits - 1, self.e - den.e)
         } else {
-            (65u32, self.e - den.e - 1)
+            (bits, self.e - den.e - 1)
         };
         let num_hi = self.m >> (128 - sh);
         let num_lo = self.m << sh;
@@ -1853,8 +1861,20 @@ impl Fp68 {
         let r2 = ((r1 % den.m) << 32) | (num_lo & 0xffff_ffff);
         let q_bot = r2 / den.m;
         let rem = r2 % den.m;
-        let q65 = (q_top << 64) | (q_mid << 32) | q_bot;
-        round_pack(neg, e, q65 << 63, rem != 0, precision_of(cw), rc_of(cw))
+        let q = (q_top << 64) | (q_mid << 32) | q_bot;
+        (e, q, rem != 0)
+    }
+
+    fn div_rn(self, den: Self) -> Self {
+        let (e, q, sticky) = self.div_guarded(den, 69);
+        let neg = self.neg ^ den.neg;
+        Self::from_rounded(neg, e, round_shift(q, 1, sticky, neg, Rc::Nearest))
+    }
+
+    fn div_to_ext(self, den: Self, cw: u16) -> Ext80 {
+        let (e, q, sticky) = self.div_guarded(den, 65);
+        let neg = self.neg ^ den.neg;
+        round_pack(neg, e, q << 63, sticky, precision_of(cw), rc_of(cw))
     }
 }
 
@@ -2187,81 +2207,76 @@ fn fpatan_intel(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     fpatan_table32(&unpack(y), &unpack(x), cw).unwrap_or_else(|| ext_fpatan(y, x, cw))
 }
 
-/// Chebyshev coefficients for the measured AMD reduced-angle residual. For 2^-10 <= q < 1/2
-/// the fit adds 2^-64 * q^3 * P(8q^2 - 1) to atan(q). The tuples hold sign, exponent and
-/// a 68-bit significand. The reduced-angle evaluation still has residuals (dc-gj1cr.6).
-const FPATAN_AMD_ANGLE_CORRECTION: [(bool, i32, u128); 11] = [
-    (false, -2, 0xa_da74_533a_8e57_0000),
-    (true, -1, 0xb_b81c_445e_7605_0000),
-    (false, -1, 0xa_f196_3c8b_2338_8000),
-    (true, -1, 0xa_ce09_55f2_7db5_0000),
-    (false, -1, 0x9_95d5_c589_da8b_8000),
-    (true, -1, 0x8_6e64_1665_2b56_0000),
-    (false, -2, 0xf_2949_28ac_2478_0000),
-    (true, -2, 0xb_0e82_49e6_651d_0000),
-    (false, -3, 0xb_9f4d_0686_e393_0000),
-    (true, -4, 0x8_ad38_2bee_6a7a_0000),
-    (false, -6, 0xa_10be_f257_9314_0000),
+/// AMD-23-1 FPATAN uses q - q³ P(q²) / Q(q²) on the smaller-to-larger
+/// ratio q. The positive coefficients are (exponent, 68-bit significand),
+/// constant first. Q is monic. See docs/x87-atlas/CLAIMS.md (dc-gj1cr.6).
+const FPATAN_AMD_P: [(i32, u128); 8] = [
+    (8, 0xf_b869_24c0_75d9_1ff3),
+    (10, 0xb_64fb_eb43_caec_8d47),
+    (10, 0xc_99c3_7596_f7bf_0482),
+    (9, 0xd_4b6a_e36d_5b8e_3600),
+    (7, 0xd_a6e5_6e03_810d_b7bc),
+    (4, 0xc_4d3a_f2f7_fa83_cdcf),
+    (-1, 0xe_0afb_de8c_5ae3_f30d),
+    (-11, 0xa_2c53_dd69_db54_520a),
+];
+const FPATAN_AMD_Q: [(i32, u128); 8] = [
+    (10, 0xb_ca4e_db90_5862_d89d),
+    (12, 0xa_507b_f7c8_7f0c_f2c9),
+    (12, 0xe_6039_18fe_a128_e022),
+    (12, 0xa_2c4e_11df_337a_7260),
+    (10, 0xf_6d6f_58f5_d554_d666),
+    (8, 0xc_1ee8_31d4_e1ef_4356),
+    (5, 0x8_ad3b_33eb_2b2e_3522),
+    (0, 0x8_0000_0000_0000_0000),
 ];
 
-/// The residual for 1/2 <= q <= 1, fitted in the Chebyshev basis at 4q - 3.
-const FPATAN_AMD_UPPER_CORRECTION: [(bool, i32, u128); 7] = [
-    (true, -8, 0xf_6496_40c7_61cb_0000),
-    (false, -6, 0x9_9046_9374_2a40_0000),
-    (true, -8, 0xc_3ef5_4481_83dc_8000),
-    (false, -10, 0xa_3b3e_b4f3_99e3_0000),
-    (true, -7, 0xa_17a6_1c76_0a1c_0000),
-    (false, -7, 0xc_200d_1d5b_30ae_0000),
-    (true, -9, 0x8_aa30_57fa_a5a8_8000),
-];
-
-/// Add the measured q³-scaled residual to atan(q), evaluating P by Clenshaw recurrence.
-fn fpatan_amd_corrected_angle(q: Big, t: Big, coefficients: &[(bool, i32, u128)]) -> Big {
-    let mut current = BIG_ZERO;
-    let mut previous = BIG_ZERO;
-    for &(neg, e, m) in coefficients[1..].iter().rev() {
-        let coefficient = Big { neg, e, m: m << 60 };
-        let next = t.mul(current).scale2(1).sub(previous).add(coefficient);
-        previous = current;
-        current = next;
-    }
-    let (neg, e, m) = coefficients[0];
-    let polynomial = t.mul(current).sub(previous).add(Big { neg, e, m: m << 60 });
-    big_atan_unit(q).add(q.mul(q.mul(q)).mul(polynomial).scale2(-64))
+fn fpatan_amd_poly(z: Fp68, coefficients: &[(i32, u128); 8]) -> Fp68 {
+    coefficients.iter().rev().fold(Fp68::ZERO, |v, &(e, m)| {
+        v.mul_rn(z).add_rn(Fp68 { neg: false, e, m })
+    })
 }
 
-/// AMD-23-1 reduces the smaller magnitude divided by the larger to 68 bits, nearest-even.
-/// The quadrant uses pi rounded to the same width.
 fn fpatan_amd(y: &Ext80, x: &Ext80, cw: u16) -> Ext80 {
     let (yu, xu) = (unpack(y), unpack(x));
     if yu.class != Class::Finite || xu.class != Class::Finite {
         return ext_fpatan(y, x, cw);
     }
-    let ay = Big::from_unpacked(&Unpacked { neg: false, ..yu });
-    let ax = Big::from_unpacked(&Unpacked { neg: false, ..xu });
+    let ay = Fp68::from_unpacked(&Unpacked { neg: false, ..yu });
+    let ax = Fp68::from_unpacked(&Unpacked { neg: false, ..xu });
     let direct = (yu.exp, yu.sig) <= (xu.exp, xu.sig);
-    let q = round_big68(if direct { ay.div(ax) } else { ax.div(ay) });
-    let angle = if q.e < -34 {
-        // For tiny q, atan(q) lies between q and the next lower point on its 68-bit grid.
-        // Keep the side of the rounding boundary even if Big cannot represent the cubic term.
-        Big::norm(false, q.e, q.m - 1)
-    } else if (-10..-1).contains(&q.e) {
-        let t = q.mul(q).scale2(3).sub(Big::from_u64(1));
-        fpatan_amd_corrected_angle(q, t, &FPATAN_AMD_ANGLE_CORRECTION)
-    } else if q.e >= -1 {
-        let t = q.scale2(2).sub(Big::from_u64(3));
-        fpatan_amd_corrected_angle(q, t, &FPATAN_AMD_UPPER_CORRECTION)
+    let q = if direct { ay.div_rn(ax) } else { ax.div_rn(ay) };
+    let z = q.mul_rn(q);
+    let cube = q.mul_rn(z);
+    let numerator = cube.mul_rn(fpatan_amd_poly(z, &FPATAN_AMD_P));
+    let residual = numerator.div_rn(fpatan_amd_poly(z, &FPATAN_AMD_Q));
+
+    // Only a quadrant adjustment rounds the core angle to 68 bits. In the
+    // direct case q - residual is the final operation, including exact ties.
+    let (base, term) = if !xu.neg && direct {
+        let term = Fp68 {
+            neg: true,
+            ..residual
+        };
+        (q, term)
     } else {
-        big_atan_unit(q)
+        let angle = q.sub_rn(residual);
+        let pi = round_big68(Big::pi());
+        let base = Fp68 {
+            neg: false,
+            e: pi.e - i32::from(!direct),
+            m: pi.m >> 60,
+        };
+        // pi - angle for negative x in the direct case, otherwise pi/2
+        // plus the angle for negative x or minus it for positive x.
+        let term = Fp68 {
+            neg: direct || !xu.neg,
+            ..angle
+        };
+        (base, term)
     };
-    let pi = round_big68(Big::pi());
-    let angle = match (xu.neg, direct) {
-        (false, true) => angle,
-        (false, false) => pi.scale2(-1).sub(angle),
-        (true, true) => pi.sub(angle),
-        (true, false) => pi.scale2(-1).add(angle),
-    };
-    Big { neg: yu.neg, ..angle }.to_ext(cw)
+    let (_, e, m) = base.add_guarded(term);
+    round_pack(yu.neg, e, m << 57, false, precision_of(cw), rc_of(cw))
 }
 
 /// pi rounded to nearest at 66 bits, as an integer times 2^-64: the pi FPTAN reduces by (SDM
@@ -2890,6 +2905,20 @@ mod tests {
                 0xbfca_a15f_d708_1ef7_8030,
                 0x1b3f,
                 0xbfff_c90f_daa2_2168_c4d2,
+            ),
+            // An exact core result under upward rounding, and a reciprocal
+            // needing the core angle rounded before subtraction from pi/2.
+            (
+                0x3fff_b3bc_b757_dc57_0f3c,
+                0x3fff_e595_efd3_5b8f_ee22,
+                0x1b3f,
+                0x3ffe_aa09_ccce_64c0_98e1,
+            ),
+            (
+                0x4000_a172_0990_ac3e_62c7,
+                0x3fff_d9de_0163_d122_4fc2,
+                CW_PC64_RN,
+                0x3ffe_fa2b_775e_95ee_fa88,
             ),
         ] {
             assert_eq!(amd::ext_fpatan(&value(y), &value(x), cw), value(expected));

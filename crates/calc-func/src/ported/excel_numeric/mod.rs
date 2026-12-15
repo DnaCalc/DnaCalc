@@ -1357,6 +1357,11 @@ mod tests {
             (0x3fd5_a931_0269_b5e1, 0x3fd4_e2ea_c9c9_055d),
             (0x3fe6_7223_f1ee_6c2c, 0x3fe3_92f0_f6d2_f5c6),
             (0x3ff8_b6cc_59e7_9c26, 0x3fef_e142_ad32_27b9),
+            // Excel 16.0.20625.20206 on Ryzen 7 4800H. The former fits
+            // missed the rounding boundary below 1/2, above 1/2 and above 1.
+            (0x3fda_d83f_26db_b4cb, 0x3fd9_6b0e_8584_27a1),
+            (0xbfe6_22b5_9ad4_86c6, 0xbfe3_5d75_e93e_101e),
+            (0x3ff3_d4c6_6f80_e4f5, 0x3fec_8a93_2a11_0af6),
         ] {
             assert_eq!(
                 atan_reduced_with::<SoftAmd>(f64::from_bits(input)).to_bits(),
