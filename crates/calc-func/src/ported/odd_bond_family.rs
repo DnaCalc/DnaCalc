@@ -11,9 +11,8 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::excel_numeric::{
-    excel_pow_chain, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
-};
+use crate::ported::bond_core_family::excel_bond_pow;
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::value::CalcValue;
 use crate::value::WorksheetErrorCode;
 
@@ -397,21 +396,6 @@ fn validate_positive_inputs(values: &[f64]) -> Result<(), OddBondEvalError> {
         Ok(())
     } else {
         Err(OddBondEvalError::Domain(WorksheetErrorCode::Value))
-    }
-}
-
-/// Excel's bond discount factor uses the C-runtime `pow` integer special case: binary
-/// exponentiation (`binexp_positive`) for non-negative integer exponents, `excel_pow_chain`
-/// otherwise. Identical to `bond_core_family::excel_bond_pow`.
-fn excel_bond_pow(base: f64, exp: f64) -> f64 {
-    if exp.fract() == 0.0 && exp.abs() < u32::MAX as f64 {
-        let p = crate::ported::power_fn::binexp_positive(base, exp.abs() as u64);
-        return if exp >= 0.0 { p } else { excel_x87_div(1.0, p) };
-    }
-    if exp < 0.0 {
-        excel_x87_div(1.0, excel_pow_chain(base, -exp))
-    } else {
-        excel_pow_chain(base, exp)
     }
 }
 

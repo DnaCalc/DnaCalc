@@ -1,0 +1,18 @@
+{
+  "format": "dnacalc-witness-set/1",
+  "lane": "fb1",
+  "function": "PRICE",
+  "selection": "Touchstone via fb1. Only bond differences at 63d8abd12.",
+  "readings": [
+    {"id":"r0","lane":"fb1","source":"fb1/deep/reg8a-PRICE.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T09:59:13.339691+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r1","lane":"fb1","source":"fb1/deep/reg8e0-PRICE.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:04:24.783759+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}},
+    {"id":"r2","lane":"fb1","source":"fb1/deep/reg8e180-PRICE.json","excel_build":"16.0.20625.20206","cpu":"AMD Ryzen 7 4800H with Radeon Graphics","platform":"Windows","bitness":"64-bit","timestamp":"2026-12-15T10:04:25.013966+00:00","env_id":"cb4b63a5b233","invocation":{"locale":"en-ZA","compatibility_version":"2","input_transport":"cell_value2_bulk","cell_layout":"touchstone/1-bulk","date_system":"1900","decimal_separator":".","thousands_separator":","}}
+  ],
+  "witnesses": [
+    {"id":"fb1-reg8a-PRICE-0","args":["0x40dcf1e000000000","0x40dd418000000001","0x4078900000000004","0x4070e00000000001","0x404d000000000001","0x4010000000100000","0x3fefffffffffff80"],"expected_bits":"0xc0acf7a07d0f79d7","reading":"r0"},
+    {"id":"fb1-reg8e0-PRICE-44","args":["0x40e6344000000000","0x40e6d42000000000","0x3fb0000000000000","0x4000000000000000","0x4059000000000000","0x3ff0000000000000","0x0000000000000000"],"expected_bits":"0x40116fca4d29a827","reading":"r1"},
+    {"id":"fb1-reg8e0-PRICE-62","args":["0x40e6340000000000","0x40e6d42000000000","0x3fb0000000000000","0x4050836473499778","0x4059000000000000","0x3ff0000000000000","0x4000000000000000"],"expected_bits":"0xc002cd19f1bc7db7","reading":"r1"},
+    {"id":"fb1-reg8e0-PRICE-166","args":["0x40e628e000000000","0x40e6d42000000000","0x3fb0000000000000","0x4047f13738441e0c","0x4059000000000000","0x4000000000000000","0x0000000000000000"],"expected_bits":"0xbfed23fb0b8a453b","reading":"r1"},
+    {"id":"fb1-reg8e180-PRICE-103","args":["0x40e6234000000000","0x40e6d42000000000","0x3fb0000000000000","0x4057c1c593ee906d","0x4059000000000000","0x4010000000000000","0x0000000000000000"],"expected_bits":"0xbfdd0e5aa7a56732","reading":"r2"}
+  ]
+}

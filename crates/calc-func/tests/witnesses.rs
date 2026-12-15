@@ -2512,6 +2512,18 @@ fn odd_first_coupon_calendar_accrual_discount_and_slope() {
     ]);
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn bond_half_periods_coupon_weights_and_overflow() {
+    check_excel_differences(&[
+        include_bytes!("fixtures/fb1-DURATION.json"),
+        include_bytes!("fixtures/fb1-MDURATION.json"),
+        include_bytes!("fixtures/fb1-PRICE.json"),
+        include_bytes!("fixtures/fb1-YIELD.json"),
+        include_bytes!("fixtures/fb1-PRICEMAT.json"),
+    ]);
+}
+
 fn check_excel_differences(fixtures: &[&[u8]]) {
     for data in fixtures {
         let set = WitnessSet::decode(data).unwrap();

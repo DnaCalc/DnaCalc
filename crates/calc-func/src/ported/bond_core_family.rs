@@ -288,7 +288,9 @@ fn period(c: Ctx) -> Result<Period, BondCoreEvalError> {
 ///   pilot controls did not distinguish the product word. R33 adjacent windows
 ///   separate it from strict multiplication on 961 of 10,752 public POWER controls;
 ///   the paired weighted-redemption and PRICE compositions match all 10,752.
-/// * **Fractional exponent** (off-coupon) → the `pow` chain
+/// * **Half a period** uses the direct square root, as in POWER. At a base
+///   of two the logarithm and exponential give a discount one ULP lower.
+/// * **Other fractional exponents** (off-coupon) → the `pow` chain
 ///   `exp(RN53(RN64(exp·ln base)))` via the x87 `ln`/`mul`/`exp`, i.e.
 ///   [`crate::ported::excel_numeric::excel_pow_chain`] — NOT the platform `f64::powf`. The two
 ///   agree on the vast majority of inputs but diverge ±1 ULP on the Actual/360 (basis 2)
@@ -299,7 +301,10 @@ fn period(c: Ctx) -> Result<Period, BondCoreEvalError> {
 ///
 /// See `work/w109/G6-solvers/YIELD_PRICE_FORWARD_KERNEL.md` and
 /// `work/w109/G6-b2b3/agentV_results.md`.
-fn excel_bond_pow(base: f64, exp: f64) -> f64 {
+pub(super) fn excel_bond_pow(base: f64, exp: f64) -> f64 {
+    if exp == 0.5 {
+        return crate::ported::excel_numeric::excel_sqrt_staged(base);
+    }
     if exp.fract() == 0.0 && exp.abs() < u32::MAX as f64 {
         // R33 on-coupon POWER/PRICE/DURATION controls distinguish the
         // stored-PC64 products. Reuse the shared integer-power loop directly;
@@ -436,11 +441,14 @@ pub fn pricemat_kernel(
     let dim = days_between_num(issue, maturity, basis_)?;
     let a = days_between_num(issue, settlement, basis_)?;
     let dsm = excel_x87_sub(dim, a);
-    let future = excel_x87_add(
-        100.0,
-        excel_x87_mul(excel_x87_mul(excel_x87_div(dim, b), rate_), 100.0),
-    );
-    let accrued = excel_x87_mul(excel_x87_mul(excel_x87_div(a, b), rate_), 100.0);
+    // As in ACCRINTM, an overflowing interest amount contributes zero.
+    // Excel checks the two spans separately before adding the principal.
+    let interest = |days| {
+        let amount = excel_x87_mul(excel_x87_mul(excel_x87_div(days, b), rate_), 100.0);
+        if amount.is_finite() { amount } else { 0.0 }
+    };
+    let future = excel_x87_add(100.0, interest(dim));
+    let accrued = interest(a);
     let den = excel_x87_add(1.0, excel_x87_mul(excel_x87_div(dsm, b), yld));
     if den <= 0.0 {
         return Err(derr(WorksheetErrorCode::Num));
@@ -714,7 +722,9 @@ pub fn yield_kernel(
 
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     let a = days_between_num(p.prev, c.settlement, c.basis)?;
-    let r_per = excel_x87_div(rate_, f);
+    // The per-period rate is stored before scaling by par. A subnormal
+    // quotient contributes no coupon to the price or slope (dc-5uw6y).
+    let r_per = excel_underflow_to_zero(excel_x87_div(rate_, f));
     let cp = excel_x87_mul(100.0, r_per);
     let accr = excel_x87_mul(100.0, excel_x87_mul(r_per, excel_x87_div(a, e)));
     let off = excel_x87_div(e - a, e);
@@ -805,14 +815,14 @@ pub fn yield_kernel(
         } else {
             -excel_x87_add(t_cp, t_red)
         };
-        // Excel flushes subnormal slope to 0.0; on negative base (`off` integer),
-        // `diff / 0.0 == ±inf` publishes `y` (`!step.is_nan() && base < 0.0`, cb26 Y3).
+        // An infinite correction publishes the last finite iterate on either
+        // side of -frequency. A normal slope can also overflow the quotient.
         if slope.abs() < f64::MIN_POSITIVE {
             slope = 0.0;
         }
         let step = excel_x87_div(excel_x87_sub(excel_x87_sub(pv, accr), price), slope);
         if !step.is_finite() {
-            if !step.is_nan() && base < 0.0 {
+            if step.is_infinite() {
                 if tracing {
                     crate::trace::hit(8);
                     crate::trace::record_iterations(iter + 1);
@@ -933,7 +943,7 @@ pub fn duration_kernel(
         let coupon_pv = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(coup, disc));
         num = excel_x87_add(
             num,
-            crate::ported::real_policy::excel_underflow_to_zero(diff * coupon_pv),
+            excel_underflow_to_zero(excel_x87_mul(diff, coupon_pv)),
         );
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
