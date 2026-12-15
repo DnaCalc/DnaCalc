@@ -25,10 +25,16 @@ month ends. `=COUPDAYS(1,59,4,1)` is 92 (28 November 1899 to 28 February 1900), 
 | `COUPPCD` for every row above | 0 | |
 | `COUPNUM` for every row above | `#NUM!` | previous coupon at serial 0 |
 
-The first row is from the fuzz sweep and lane pxl23; the others were asked by lane fab4 on
-2026-12-02 (`~/codex-runs/fab4/probes/p3.out` on dna-koderbot). DNA Calc was not run on the fab4
-rows (no build on that host): by reading `coupon_family.rs` the COUPDAYS rows follow from the
-rule below; the others are for the owner to run (dc-c9jbu).
+The first COUPDAYS result comes from the fuzz sweep and lane pxl23 (dc-j9k.750).
+Lane fab4 recorded the others on 2026-12-02 in `~/codex-runs/fab4/probes/p3.out` on
+dna-koderbot. Both sources used Excel 16.0.20625.20142.
+
+The worksheet tests in `crates/calc-func/tests/f3_financial.rs` reproduce the 12 COUPDAYS
+answers and 46 related results in the table (dc-cjm5e). The COUPDAYBS checks use maturities
+59, 60 and 61 with both bases. The tests compare each number by its
+binary64 bits and check the COUPNUM errors by type. For example, with settlement 30 and
+maturity 425, COUPPCD returns zero and COUPNCD returns 59. Subtracting those dates would
+give 59 days. COUPDAYS counts the whole period back to August 1899 and returns 184.
 
 ## What Excel does
 

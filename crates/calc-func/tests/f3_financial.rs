@@ -6563,6 +6563,64 @@ fn coupdays_keeps_the_april_clamp_on_the_way_back_to_july() {
     exact(days(july_29 + 2.0, jan_9999, 2.0), 184.0);
 }
 
+/// dc-cjm5e, Excel 16.0.20625.20142, fab4 and pxl23. Serial 59 is
+/// February 28. The next coupon can be serial 60 even though the
+/// length of the period is the same as for March 1 (serial 61).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_quarterly_schedule_at_february_1900() {
+    for (maturity, actual_days, actual_remaining, us_remaining) in [
+        (59.0, 92.0, 58.0, 59.0),
+        (60.0, 90.0, 59.0, 58.0),
+        (61.0, 90.0, 60.0, 60.0),
+    ] {
+        for (basis, days, remaining) in [
+            (1.0, actual_days, actual_remaining),
+            (0.0, 90.0, us_remaining),
+        ] {
+            let coupon = |name| dated(name, vec![n(1.0), n(maturity), n(4.0), n(basis)]);
+            exact(coupon("COUPDAYS"), days);
+            exact(coupon("COUPDAYSNC"), remaining);
+            exact(coupon("COUPDAYBS"), 1.0);
+            exact(coupon("COUPPCD"), 0.0);
+            error(coupon("COUPNUM"), Num);
+        }
+        exact(
+            dated("COUPNCD", vec![n(1.0), n(maturity), n(4.0), n(1.0)]),
+            maturity,
+        );
+    }
+
+    // A schedule starting from February 28 of 1901 reaches serial 59.
+    let coupon = |name| dated(name, vec![n(1.0), n(425.0), n(4.0), n(1.0)]);
+    exact(coupon("COUPNCD"), 59.0);
+    exact(coupon("COUPDAYS"), 92.0);
+    exact(coupon("COUPDAYSNC"), 58.0);
+    exact(coupon("COUPPCD"), 0.0);
+    error(coupon("COUPNUM"), Num);
+}
+
+/// dc-cjm5e, Excel 16.0.20625.20142, fab4. The previous coupon
+/// reads as zero, but the period still includes the days from
+/// August 1899 to the February 1900 coupon.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn coupdays_semiannual_period_starting_in_august_1899() {
+    for (maturity, next) in [
+        (424.0, 58.0),
+        (425.0, 59.0),
+        (790.0, 59.0),
+        (1519.0, 58.0),
+        (1520.0, 59.0),
+    ] {
+        let coupon = |name| dated(name, vec![n(30.0), n(maturity), n(2.0), n(1.0)]);
+        exact(coupon("COUPNCD"), next);
+        exact(coupon("COUPDAYS"), 184.0);
+        exact(coupon("COUPPCD"), 0.0);
+        error(coupon("COUPNUM"), Num);
+    }
+}
+
 /// Excel 20430 (dc-j9k.369, relay 2026-11-25, 225-row grid): COUPDAYS with Actual/Actual counts a
 /// period that starts before 1900-01-01 on the true calendar and otherwise the serial difference,
 /// and reads serial 60 as 1900-03-01.
