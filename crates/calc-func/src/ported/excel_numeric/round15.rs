@@ -10,20 +10,19 @@
 //! nearest 10^-(d 16^p) when scaling down, each product rounded at precision 64: 1,911 of the
 //! 1,913 rows. A single factor, correctly rounded, gives 1,874; the binary-exponentiation power of
 //! `excel_x87_pow10`, 1,816; the rule this replaced (the exact decimal rounding of the number
-//! times the significance's x87 reciprocal), 1,825. The two rows no candidate explains have a
-//! scaled quotient a fifth of a unit in the last place or less below a half:
-//! CEILING(7.040827596192464e32, 0.9999999999999999), where Excel counts down and this counts up,
-//! and CEILING.PRECISE(-4.161912286910569e193, -4.723935660451586e-12), the other way round
-//! (both pinned in tests/witnesses/fuzz_representatives).
+//! times the significance's x87 reciprocal), 1,825. In both remaining rows, the binary interval
+//! containing the quotient crosses a power of ten. Using the upper bound's decimal
+//! exponent and correcting by ten resolves both. Excel 16.0.20625.20206 through Touchstone (2026-12-15)
+//! agreed on 870 further CEILING.MATH cases, 288 of which distinguish the two scaling paths.
 
 use super::soft87::{CW_PC64_RN as CW, Ext80, ext_const, ext_from_f64 as load};
 use super::{Fpu, Native};
 
 /// `x` rounded to 15 significant digits as the CEILING and FLOOR family rounds its quotient: with
-/// `e` the decimal exponent of `|x|` and `k = e - 14`, `|x|` is scaled by 10^-k ([`scale`]) to a
-/// value below 10^15, rounded to an integer half away from zero, scaled back by 10^k and stored
-/// once. So past 2^53 the count is not the binary64 nearest the 15-digit decimal: the scaling
-/// rounds at precision 64 in up to three steps, and the store rounds again. Zero, an infinity
+/// `k` initially estimated from the binary exponent, scale `|x|` by 10^-k ([`scale`]), correct
+/// the digit count, round to an integer half away from zero, scale back by the corrected 10^k
+/// and store once. Each product rounds at precision 64, so the final store can differ from
+/// rounding the exact 15-digit decimal directly to binary64. Zero, an infinity
 /// and a NaN are returned as they are; a rounding past the binary64 range stores an infinity.
 pub(crate) fn excel_x87_round_15(x: f64) -> f64 {
     round_15_with::<Native>(x)
@@ -33,14 +32,20 @@ fn round_15_with<F: Fpu>(x: f64) -> f64 {
     if x == 0.0 || !x.is_finite() {
         return x;
     }
-    // The exact decimal exponent: forty digits cannot round a binary64 up to a power of ten.
-    let wide = format!("{:.40e}", x.abs());
-    let exponent: i32 = wide.rsplit('e').next().and_then(|e| e.parse().ok()).unwrap_or(0);
-    let k = exponent - 14;
-    let scaled = scale::<F>(load(x.abs()), -k);
+    // 2^(b-1) <= |x| < 2^b. The decimal exponent of the upper bound can overshoot
+    // by one. Correcting after scaling preserves the first product's rounding near a half.
+    const CHOP: u16 = CW | 0x0C00;
+    let (_, b) = libm::frexp(x.abs());
+    let mut k = (f64::from(b) * core::f64::consts::LOG10_2).floor() as i32 - 14;
+    let mut scaled = scale::<F>(load(x.abs()), -k);
+    // Truncating the positive value for the comparison keeps values just below 10^14
+    // below that threshold. Use the original extended operand for the product.
+    if F::store(&scaled, CHOP) < 1e14 {
+        scaled = F::mul(&scaled, &load(10.0), CW);
+        k -= 1;
+    }
     // The scaled value is below 10^15 < 2^50, so it keeps at least 14 fraction bits: adding a
     // half is exact, and the chopped integer is the one nearest, a half going up.
-    const CHOP: u16 = CW | 0x0C00;
     let whole = F::rndint(&F::add(&scaled, &load(0.5), CW), CHOP);
     let rounded = F::store(&scale::<F>(whole, k), CW);
     if x < 0.0 { -rounded } else { rounded }
@@ -55,8 +60,8 @@ pub(crate) fn excel_x87_decimal_scale(coefficient: f64, j: i32) -> f64 {
 }
 
 /// `v * 10^j`: one factor per hexadecimal digit of `|j|`, lowest digit first, from [`UP`] for a
-/// positive `j` and [`DOWN`] for a negative one, each product rounded at precision 64. A binary64's
-/// scaling needs `|j| <= 322`; larger exponents repeat the 10^±256 factor.
+/// positive `j` and [`DOWN`] for a negative one, each product rounded at precision 64. Larger
+/// exponents repeat the 10^±256 factor.
 fn scale<F: Fpu>(v: Ext80, j: i32) -> Ext80 {
     let (table, top) = if j > 0 { (&UP, &UP_256) } else { (&DOWN, &DOWN_256) };
     let mut rest = j.unsigned_abs();
@@ -154,6 +159,22 @@ const DOWN_256: Ext80 = ext_const(0x3cac, 0xc0314325637a193a); // 1e-256
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ported::excel_numeric::Soft;
+
+    // Excel 20625, CEILING.MATH with unit significance. The extra product changes
+    // which side of a half the scaled value lands on in both directions.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn corrects_the_decimal_exponent_in_extended_precision() {
+        for (input, expected) in [
+            (0x46c1_5b63_0c31_e768, 0x46c1_5b63_0c31_e765),
+            (0x6a7c_19b1_2dab_41fb, 0x6a7c_19b1_2dab_41ff),
+        ] {
+            let x = f64::from_bits(input);
+            assert_eq!(round_15_with::<Native>(x).to_bits(), expected);
+            assert_eq!(round_15_with::<Soft>(x).to_bits(), expected);
+        }
+    }
 
     // Ties go away from zero, and past 2^53 the scaling rounds (dc-htmie).
     #[cfg_attr(not(target_arch = "wasm32"), test)]

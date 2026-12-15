@@ -1,7 +1,7 @@
 {
   "format": "dnacalc-witness-set/1",
   "function": "FLOOR.PRECISE",
-  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked. The fb1 rows sample both directions of error near a half when the binary interval crosses a power of ten.",
   "readings": [
     {
       "bitness": "64-bit",
@@ -21,6 +21,26 @@
       "platform": "Windows",
       "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
       "timestamp": "2026-12-12T16:00:00Z"
+    },
+    {
+      "id": "r1",
+      "lane": "fb1",
+      "source": "fb1/sibling2FLOOR.PRECISE.reply",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "timestamp": "2026-12-15T07:53:01.577085+00:00",
+      "env_id": "cb4b63a5b233",
+      "invocation": {
+        "locale": "en-ZA",
+        "compatibility_version": "2",
+        "input_transport": "cell_value2_bulk",
+        "cell_layout": "touchstone/1-bulk",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "thousands_separator": ","
+      }
     }
   ],
   "witnesses": [
@@ -347,6 +367,24 @@
         "0x3ff0000000000000"
       ],
       "expected_bits": "0x6473d9f475ef0da2"
+    },
+    {
+      "id": "fb1-sibling2FLOOR.PRECISE-200",
+      "args": [
+        "0xe10013337475fd7a",
+        "0xb320000000000000"
+      ],
+      "expected_bits": "0xe10013337475fd7c",
+      "reading": "r1"
+    },
+    {
+      "id": "fb1-sibling2FLOOR.PRECISE-201",
+      "args": [
+        "0x6120642d142f7519",
+        "0x3310000000000000"
+      ],
+      "expected_bits": "0x6120642d142f7516",
+      "reading": "r1"
     }
   ]
 }

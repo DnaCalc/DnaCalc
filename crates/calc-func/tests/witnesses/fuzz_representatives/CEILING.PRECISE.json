@@ -1,7 +1,7 @@
 {
   "format": "dnacalc-witness-set/1",
   "function": "CEILING.PRECISE",
-  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked; two open rows (Excel counts down at a half where no candidate rule does) carry calc_func",
+  "selection": "dc-htmie: quotients far past 2^53 and scaled quotients near a half, every row of two rounds whose predictions were fixed before Excel was asked. The fb1 rows sample both directions of error near a half when the binary interval crosses a power of ten.",
   "readings": [
     {
       "bitness": "64-bit",
@@ -21,6 +21,26 @@
       "platform": "Windows",
       "source": "fxo3 dc-htmie frozen-prediction rounds ceilfresh (sha256 71d83c2f) and ceilfresh2 (sha256 3aa8b811)",
       "timestamp": "2026-12-12T16:00:00Z"
+    },
+    {
+      "id": "r1",
+      "lane": "fb1",
+      "source": "fb1/sibling2CEILING.PRECISE.reply",
+      "excel_build": "16.0.20625.20206",
+      "cpu": "AMD Ryzen 7 4800H with Radeon Graphics",
+      "platform": "Windows",
+      "bitness": "64-bit",
+      "timestamp": "2026-12-15T07:53:00.844323+00:00",
+      "env_id": "cb4b63a5b233",
+      "invocation": {
+        "locale": "en-ZA",
+        "compatibility_version": "2",
+        "input_transport": "cell_value2_bulk",
+        "cell_layout": "touchstone/1-bulk",
+        "date_system": "1900",
+        "decimal_separator": ".",
+        "thousands_separator": ","
+      }
     }
   ],
   "witnesses": [
@@ -148,8 +168,7 @@
         "0xe8223e8648dba31c",
         "0xbd94c6adc09898d5"
       ],
-      "expected_bits": "0xe8223e8648dba31e",
-      "calc_func": "0xe8223e8648dba319"
+      "expected_bits": "0xe8223e8648dba31e"
     },
     {
       "id": "CEILING.PRECISE-r1-014",
@@ -276,6 +295,24 @@
         "0x4132d687e4189375"
       ],
       "expected_bits": "0xe01bbabbedde4360"
+    },
+    {
+      "id": "fb1-sibling2CEILING.PRECISE-80",
+      "args": [
+        "0x4fc689b431a3d74c",
+        "0x3ad0000000000000"
+      ],
+      "expected_bits": "0x4fc689b431a3d749",
+      "reading": "r1"
+    },
+    {
+      "id": "fb1-sibling2CEILING.PRECISE-81",
+      "args": [
+        "0xcfe1eb7220c0b41b",
+        "0xbac0000000000000"
+      ],
+      "expected_bits": "0xcfe1eb7220c0b41f",
+      "reading": "r1"
     }
   ]
 }
