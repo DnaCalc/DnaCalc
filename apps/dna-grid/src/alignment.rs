@@ -72,7 +72,7 @@ pub(super) fn across_width(
 /// inside the extended span so the browser measures the entire run.
 pub(super) fn across_text(
     text: String,
-    number: Option<bool>,
+    number: Option<NumberFit>,
     extra: f64,
     stale: bool,
     strike: Option<&'static str>,
@@ -97,11 +97,54 @@ fn copies(width: f64, unit: f64) -> usize {
     (width / unit).floor().clamp(1., 4096.) as usize
 }
 
-fn fit_number(text: &str, general: bool, width: f64, measure: &dyn Fn(&str) -> f64) -> String {
-    if general && let Some(narrower) = calc_skin::narrow_general(text, width, measure) {
+/// Layout uses the Normal digit pitch. Use sheet pixels here, before
+/// the print preview's transform, and after the worksheet view's zoom.
+#[derive(Clone, Copy)]
+pub(super) struct NumberFit {
+    pub general: bool,
+    pub digit: f64,
+    pub zoom: f64,
+}
+
+impl NumberFit {
+    fn available(self, content: f64) -> f64 {
+        // CSS keeps the two insets and grid line fixed as the sheet zooms.
+        // Allow for the scaled five-pixel column margin when fitting text.
+        (content + 5. * (1. - self.zoom)).max(0.)
+    }
+
+    fn mask_pitch(self) -> f64 {
+        (self.digit * self.zoom).round().max(1.)
+    }
+
+    // Excel 16.0.20625, dc-edciq. Fractional zoom can lose a digit
+    // even when a continuously scaled browser font still fits. Budget
+    // whole pixel positions for digits and scientific notation. Leave
+    // other glyphs and integer pitches to the mounted span.
+    fn minimum(self, text: &str) -> f64 {
+        // The grid sets the font size to twice the Normal digit.
+        let pitch = (2. * self.digit * self.zoom).round() / 2.;
+        if pitch.fract() == 0. {
+            return 0.;
+        }
+        let scientific = self.general && text.contains(['E', 'e']);
+        text.chars().map(|ch| match ch {
+            '0'..='9' => pitch.ceil(),
+            'E' | 'e' | '-' | '+' | '.' if scientific => pitch.ceil(),
+            '.' | ',' | ':' | '/' | '-' | ' ' => (pitch / 2.).ceil(),
+            _ => 0.,
+        }).sum()
+    }
+}
+
+fn fit_number(text: &str, fit: NumberFit, content: f64, measure: &dyn Fn(&str) -> f64) -> String {
+    let width = fit.available(content);
+    if fit.general && let Some(narrower) = calc_skin::narrow_general(text, width.min(content), &|candidate| {
+        measure(candidate).max(fit.minimum(candidate))
+    }) {
         return narrower;
     }
-    "#".repeat(copies(width, measure("#")))
+    "#".repeat(copies(width, fit.mask_pitch()))
 }
 
 /// A mounted span gives the actual content box after zoom, borders, indent and merged columns.
@@ -109,7 +152,7 @@ fn fit_number(text: &str, general: bool, width: f64, measure: &dyn Fn(&str) -> f
 /// intact for the formula bar, clipboard and AutoFit.
 pub(super) fn fitted(
     text: String,
-    number: Option<bool>,
+    number: Option<NumberFit>,
     fill: bool,
     shrink: bool,
     stale: bool,
@@ -142,7 +185,10 @@ pub(super) fn fitted(
             }
             return;
         }
-        if let Some(general) = number.filter(|_| unit > width || text == "#####") {
+        let content = f64::from(container.client_width());
+        if let Some(fit) = number.filter(|fit| {
+            unit > width || (!shrink && fit.minimum(&text) > fit.available(content)) || text == "#####"
+        }) {
             let Some(probe) = span
                 .owner_document()
                 .and_then(|doc| doc.create_element("span").ok())
@@ -153,11 +199,19 @@ pub(super) fn fitted(
             if container.append_child(&probe).is_err() {
                 return;
             }
-            let shown = fit_number(&text, general, width, &|candidate| {
+            let shown = fit_number(&text, fit, content, &|candidate| {
                 probe.set_text_content(Some(candidate));
-                probe.get_bounding_client_rect().width()
+                probe.get_bounding_client_rect().width() * content / width
             });
             probe.remove();
+            if shown.starts_with('#') {
+                // In a proportional fallback font a hash can be much wider
+                // than a digit. Use one fixed-width glyph per mask position.
+                let style = web_sys::HtmlElement::style(&span);
+                let pitch = fit.mask_pitch().min(content / shown.len() as f64);
+                let _ = style.set_property("font-family", "monospace");
+                let _ = style.set_property("font-size", &format!("{}px", 2. * pitch));
+            }
             displayed.set(shown);
         } else if fill {
             let count = copies(width, unit).min((65536 / text.len().max(1)).max(1));
@@ -276,10 +330,36 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn only_general_can_shorten_a_number_before_using_hashes() {
         let measure = |text: &str| 7. * text.len() as f64;
-        assert_eq!(fit_number("123456789012", true, 56., &measure), "1.23E+11");
-        assert_eq!(fit_number("123456789012", true, 28., &measure), "####");
-        assert_eq!(fit_number("1234.500", false, 36., &measure), "#####");
-        assert_eq!(fit_number("12/14/2026", false, 30., &measure), "####");
-        assert_eq!(fit_number("12/14/2026", false, 2., &measure), "#");
+        let normal = NumberFit { general: true, digit: 7., zoom: 1. };
+        let fixed = NumberFit { general: false, ..normal };
+        assert_eq!(fit_number("123456789012", normal, 56., &measure), "1.23E+11");
+        assert_eq!(fit_number("123456789012", normal, 28., &measure), "####");
+        assert_eq!(fit_number("1234.500", fixed, 36., &measure), "#####");
+        assert_eq!(fit_number("12/14/2026", fixed, 30., &measure), "####");
+        assert_eq!(fit_number("12/14/2026", fixed, 2., &measure), "#");
     }
+
+    // dc-edciq, Excel 16.0.20625. A fallback font has a wider hash
+    // and continuously scalable digits. The worksheet uses pixel steps.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn zoom_changes_the_visible_precision_and_the_number_of_hashes() {
+        for (zoom, scientific, mask) in [
+            (1., "1.23457E+11", "###"),
+            (1.5, "1.2346E+11", "##"),
+            (0.75, "1.235E+11", "###"),
+        ] {
+            let measure = |s: &str| if s == "#" { 9. * zoom } else { 6.9 * s.len() as f64 * zoom };
+            let fit = |text, general, pixels: f64| {
+                fit_number(text, NumberFit { general, digit: 7., zoom }, pixels * zoom - 5., &measure)
+            };
+            assert_eq!(fit("1.23457E+11", true, 84.), scientific);
+            assert_eq!(fit("123456789012", false, 26.), mask);
+            assert_eq!(fit("2024-01-31", false, 26.), mask);
+            if zoom == 0.75 {
+                assert_eq!(fit("2025/12/15 12:00", false, 109.), "#".repeat(15));
+            }
+        }
+    }
+
 }

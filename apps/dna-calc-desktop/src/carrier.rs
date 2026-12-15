@@ -9,6 +9,26 @@ use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+/// Regional settings of Classic's primary workbook, for both new and opened files.
+pub(crate) fn classic_options(short_date: Option<&str>) -> calc_host::HostOptions {
+    use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
+
+    let mut options = dna_calc_worker::workbook::host_options();
+    // Windows lets the user override the short date independently of
+    // currency and numeric separators. Use a supported date pattern only.
+    if let (Some(profile), Some(pattern)) = (options.locale.as_mut(), short_date)
+        && let Some(date) = CANONICAL_LOCALE_IDS
+            .into_iter()
+            .map(format_profile)
+            .find(|p| p.short_date_pattern == pattern)
+    {
+        profile.short_date_pattern = date.short_date_pattern;
+        profile.short_date_order = date.short_date_order;
+        profile.date_separator = date.date_separator;
+    }
+    options
+}
+
 /// The bridge prefixes every message of a worker other than the page's first with `@N` and U+0002
 /// (channel N); the first worker's messages carry no prefix.
 pub const CHANNEL_MARK: char = '\u{2}';
@@ -154,6 +174,49 @@ mod tests {
         Budget, Envelope, Interest, Message, Refusal, WorkbookQuery, WorkbookReply,
         WorkbookRequest, WorkbookSummary, decode,
     };
+
+    /// Native-only: uses the desktop workbook settings and the native entry route.
+    #[test]
+    fn classic_entries_use_the_windows_short_date_without_changing_number_separators() {
+        use calc_host::{HostSession, MemorySource, OpenPolicy, SkinIntent, blank_package, value::CellKey};
+        use std::sync::Arc;
+
+        for (setting, expected, date) in [
+            (Some("yyyy/MM/dd"), "yyyy/mm/dd", "2025/12/09"),
+            (Some("dd.MM.yyyy"), "dd.mm.yyyy", "09.12.2025"),
+            (Some("M/d/yyyy"), "m/d/yyyy", "12/9/2025"),
+            (Some("unsupported"), "m/d/yyyy", "12/9/2025"),
+            (None, "m/d/yyyy", "12/9/2025"),
+        ] {
+            let options = classic_options(setting);
+            let profile = options.locale.unwrap();
+            assert_eq!(profile.decimal_separator, ".");
+            assert_eq!(profile.thousands_separator, ",");
+            let mut book = HostSession::open(
+                Arc::new(MemorySource::new(blank_package())),
+                &OpenPolicy::default(),
+                options,
+            ).unwrap();
+            let sheet = book.host().sheets()[0].id();
+            for (row, formula, suffix, time) in [
+                (1, "=NOW()", " h:mm", " 12:00"),
+                (2, "=TODAY()", "", ""),
+            ] {
+                let at = CellKey::new(sheet, row, 1).unwrap();
+                let receipt = book.dispatch(SkinIntent::EnterCell { at, text: formula.into() });
+                assert!(receipt.accepted(), "{receipt:?}");
+                let code = book.host().number_format(at).unwrap().to_owned();
+                assert_eq!(code, format!("{expected}{suffix}"), "{setting:?}");
+                let shown = calc_func::cell_text(
+                    &profile,
+                    calc_func::locale::DateSystem::System1900,
+                    &calc_value::CalcValue::number(46_000.5),
+                    &code,
+                ).unwrap();
+                assert_eq!(shown, format!("{date}{time}"), "{setting:?}");
+            }
+        }
+    }
 
     fn budget() -> Budget {
         Budget {

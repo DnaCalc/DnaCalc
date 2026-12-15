@@ -11,6 +11,8 @@ mod call;
 mod callback_abi;
 mod callbacks;
 mod international;
+#[cfg(windows)]
+pub use international::windows_short_date;
 mod invoke;
 mod native;
 pub mod rtd;
