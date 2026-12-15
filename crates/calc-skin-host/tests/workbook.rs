@@ -6533,6 +6533,69 @@ fn print_selection_uses_the_sheet_setup_without_replacing_the_saved_print_area()
     assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }), whole);
 }
 
+/// UI27 g03-regions -> g03-clear. Reopen before clearing so this exercises
+/// the spans read from the file as well as those written by Page Setup.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn clear_print_area_restores_the_sheet_width_of_area_bounded_breaks() {
+    let (book, sheet) = workbook();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    let initial = port(&book);
+    initial.commit(batch(1, vec![enter(at(1, 1), "West"), enter(at(1, 4), "East")])).unwrap();
+    let apply = |operator: &dyn WorkbookPort, id, settings| {
+        let stamp = operator.ask(query::PageSetupOf { sheet }.request(), BUDGET).unwrap().stamp;
+        let change = ModelChange::PageSetup { sheet, settings: Box::new(settings) };
+        operator.commit(revised(id, stamp, change)).unwrap();
+    };
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.with_session(SelectionCause::History, |session| {
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        });
+        object_fixture(&bytes).0
+    };
+    let check = |host: &SkinHost, cleared: bool| {
+        let operator = port(host);
+        let settings = ask(&operator, query::PageSetupOf { sheet });
+        let area = if cleared { "" } else { "$A$1:$B$8,$D$1:$E$12" };
+        assert_eq!(settings.print_area.as_deref(), Some(area));
+        host.with_session(SelectionCause::History, |session| {
+            let setup = session.host().model().definitions().page_setup(sheet.id());
+            let spans = setup.row_breaks.iter().map(|b| (b.id, b.min, b.max, b.manual)).collect::<Vec<_>>();
+            assert_eq!(spans, [(3, 0, if cleared { 16_383 } else { 1 }, true), (9, 0, 16_383, true)]);
+            assert!(setup.column_breaks.is_empty());
+        });
+        let preview = ask(&operator, query::PrintPreviewOf { sheet });
+        let bodies = preview.plan.pages.iter().map(|p| p.body).collect::<Vec<_>>();
+        if cleared {
+            assert_eq!(bodies, [Area(at(1, 1), at(1, 4))]);
+        } else {
+            assert_eq!(bodies, [
+                Area(at(1, 1), at(3, 2)), Area(at(4, 1), at(8, 2)),
+                Area(at(1, 4), at(9, 5)), Area(at(10, 4), at(12, 5)),
+            ]);
+        }
+        for (key, text) in [(at(1, 1), "West"), (at(1, 4), "East")] {
+            assert!(preview.cells.cells.iter().any(|c| c.at == key && c.text == text));
+        }
+    };
+    apply(&initial, 2, PageSettings {
+        print_area: Some("A1:B8,D1:E12".into()),
+        row_breaks: Some(vec![4, 10]),
+        ..Default::default()
+    });
+    let imported = reopen(&book);
+    check(&imported, false);
+    let operator = port(&imported);
+    apply(&operator, 3, PageSettings { print_area: Some(String::new()), ..Default::default() });
+    check(&imported, true);
+    operator.run(Operation::Undo).unwrap();
+    check(&imported, false);
+    operator.run(Operation::Redo).unwrap();
+    check(&imported, true);
+    check(&reopen(&imported), true);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn add_print_area_bridges_rectangles_and_refuses_incomplete_or_stale_edits() {

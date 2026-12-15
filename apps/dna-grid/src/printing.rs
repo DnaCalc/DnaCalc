@@ -701,6 +701,35 @@ fn px(value: f64) -> String {
     format!("{value}px")
 }
 
+/// UI27 g12-cut and q4-merge. The text belongs to the page containing
+/// its alignment point in the full merge, independent of page order.
+fn merge_position(
+    layout: &super::GridMetrics,
+    merge: super::Area,
+    horizontal: H,
+    vertical: calc_skin::VerticalAlignment,
+) -> Key {
+    use calc_skin::VerticalAlignment as V;
+    let super::Area(first, last) = merge;
+    let column = match horizontal {
+        H::Right => layout.visible_col(last.3, false, last.3),
+        H::Center | H::CenterAcrossSelection => {
+            let middle = (layout.col_start(first.3) + layout.col_start(last.3 + 1)) / 2.;
+            layout.col_at(middle, last.3)
+        }
+        _ => layout.visible_col(first.3, true, last.3),
+    };
+    let row = match vertical {
+        V::Bottom => layout.visible_row(last.2, false, last.2),
+        V::Center | V::Distributed => {
+            let middle = (layout.row_start(first.2) + layout.row_start(last.2 + 1)) / 2.;
+            layout.row_at(middle, last.2)
+        }
+        _ => layout.visible_row(first.2, true, last.2),
+    };
+    Key(first.0, first.1, row, column)
+}
+
 fn region(
     doc: &WorksheetPrint,
     region: &PrintRegion,
@@ -799,7 +828,36 @@ fn region(
                 Some(merged::Slot::Host(piece)) => Some(piece),
                 None => None,
             };
-            let cell = cells.get(&key).copied();
+            // Keep the borders on their own fragments. Only the fragment at
+            // the alignment point gets the anchor's text and number format.
+            let mut cell = cells.get(&key).copied();
+            let mut shift = None;
+            if let Some(piece) = piece
+                && let Some(anchor) = cells.get(&piece.merge.0).copied()
+                && merged::extent(key, slot) != piece.merge
+            {
+                let align = anchor.alignment;
+                let horizontal = alignment::horizontal(align.horizontal, Some(&anchor.shown.value));
+                let point = merge_position(&layout, piece.merge, horizontal, align.vertical);
+                // A clipped print selection may not include the alignment
+                // point at all. In that case keep the visible anchor.
+                if doc.plan.pages.iter().flat_map(|p| &p.regions)
+                    .any(|r| merged::overlaps(r.area, super::Area(point, point)))
+                {
+                    cell = None;
+                    if (row..=piece.last.0).contains(&point.2) && (col..=piece.last.1).contains(&point.3) {
+                        cell = Some(anchor);
+                        let super::Area(a, b) = piece.merge;
+                        let left = layout.col_start(a.3) - layout.col_start(col);
+                        let right = layout.col_start(piece.last.1 + 1) - layout.col_start(b.3 + 1);
+                        let top = if matches!(align.vertical, calc_skin::VerticalAlignment::Center | calc_skin::VerticalAlignment::Distributed) {
+                            (layout.row_start(a.2) - layout.row_start(row)
+                                + layout.row_start(b.2 + 1) - layout.row_start(piece.last.0 + 1)) / 2.
+                        } else { 0. };
+                        shift = Some((left, right, top));
+                    }
+                }
+            }
             let align = cell.map(|c|c.alignment).unwrap_or_default();
             let horizontal = alignment::horizontal(align.horizontal,cell.map(|c|&c.shown.value));
             let font = cell.map(|c|c.font_effects).unwrap_or_default();
@@ -839,8 +897,14 @@ fn region(
                 let height = (row..=piece.map_or(row,|p|p.last.0)).map(|r|layout.height(r)).sum::<f64>();
                 view! {<span class="dna-wrapped-text" style:max-height=px(height-1.)>{text}</span>}.into_any()
             } else { text.into_any() };
+            // Keep the full merge width for fitting and centering. The
+            // fragment clips the text to its own page.
+            let entry = if let Some((left, right, top)) = shift {
+                view! {<span style:display="block" style:position="relative" style:top=px(top)
+                    style:margin-left=px(left) style:margin-right=px(right)>{entry}</span>}.into_any()
+            } else { entry };
             Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
-                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cell.and_then(|c|c.conditional_fill).map(rgb))
+                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c|c.conditional_fill).map(rgb))
                 style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
                 style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
             >{entry}</td>})
@@ -1481,6 +1545,26 @@ pub fn mount(session: Session) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::{header_color, page_label, page_range, print_color};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn printed_merge_uses_the_alignment_point_in_worksheet_pixels() {
+        use super::{H, merge_position};
+        use calc_skin::VerticalAlignment as V;
+        use calc_skin::grid::{Area, Key};
+        use calc_skin::metrics::{GridMetrics, Sizes};
+        let at = |r, c| Key(1, 0, r, c);
+        let mut layout = GridMetrics::default();
+        let area = Area(at(2, 2), at(3, 4));
+        assert_eq!(merge_position(&layout, area, H::Center, V::Bottom), at(3, 3));
+        assert_eq!(merge_position(&layout, area, H::Left, V::Top), at(2, 2));
+        let label = Area(at(19, 3), at(22, 6));
+        assert_eq!(merge_position(&layout, label, H::Left, V::Bottom), at(22, 3));
+        layout.cols = Sizes::new(layout.col_width, [(2, 250.), (4, 0.)]);
+        layout.rows = Sizes::new(layout.row_height, [(2, 46.)]);
+        assert_eq!(merge_position(&layout, area, H::Center, V::Center), at(2, 2));
+        assert_eq!(merge_position(&layout, area, H::Right, V::Bottom), at(3, 3));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
