@@ -18997,6 +18997,33 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Text("[data-cell=A2]", ""),
         ],
     },
+    Case {
+        name: "Classic Ctrl+1 targets the clicked inline editor while Enter is still committing",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("grid", "="),
+            Action::Wait(Check::Focused("[data-cell=B2] [data-dna-editor] textarea")),
+            Action::Into("[data-cell=B2] [data-dna-editor] textarea", "=1234.5"),
+            Action::HoldWorkerReplies(true),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Js("Enter has not yet been acknowledged", "window.__dcHeldReplies.length > 0")),
+            Action::Click("[data-cell=B2] [data-dna-editor] textarea"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::HoldWorkerReplies(false),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Choose("[data-field='number.category']", "Custom"),
+            Action::Into("[data-field='number.code']", "$#,##0.00"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='format-cells']")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", "$1,234.50"),
+            Check::Text("[data-cell=B3]", ""),
+            Check::Value("name-box", "B2"),
+        ],
+    },
 ];
 
 pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {

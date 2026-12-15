@@ -1184,11 +1184,20 @@ impl LoadedWorkbook {
             let mut reader = xml.reader();
             let mut parents: Vec<String> = Vec::new();
             let mut active = None;
+            let mut array = None;
             loop {
                 match reader.next_event() {
                     Ok(Some(crate::xml::XmlEvent::Start(e))) => {
                         if e.name.is(MAIN_NAMESPACE, if strings { "si" } else { "c" }) {
                             active = Some(parents.len());
+                            // Only the owner accepted by the sheet loader can account for
+                            // array storage. A cm on an ordinary cell is still opaque.
+                            if !strings {
+                                array = e.attribute("r")
+                                    .and_then(address::cell)
+                                    .and_then(|(row, col)| CellKey::new(sheet.id(), row, col).ok())
+                                    .and_then(|at| self.model().definitions().array(at));
+                            }
                         }
                         if active.is_some() {
                             let local = e.name.local.as_str();
@@ -1198,6 +1207,10 @@ impl LoadedWorkbook {
                                     "c" if !strings => e.attributes.iter().all(|a| {
                                         a.name.namespace.is_none()
                                             && (matches!(a.name.local.as_str(), "r" | "s" | "t")
+                                                || (a.name.local.as_str() == "cm"
+                                                    && array.is_some_and(|owner| matches!(
+                                                        owner.kind(), calc_doc_model::ArrayKind::Dynamic { .. }
+                                                    )))
                                                 || (a.name.local.as_str() == "ph"
                                                     && matches!(
                                                         e.attribute("t"),
@@ -1248,9 +1261,22 @@ impl LoadedWorkbook {
                                             }
                                         })
                                     },
-                                    // Shared groups are modelled formula storage; the copy route
-                                    // materialises each member before relocation. Other source
-                                    // formula attributes must remain at their source.
+                                    // The host checks complete owners and spill movement before
+                                    // sorting. Only admit the exact array extent that loaded.
+                                    "f" if e.attribute("t") == Some("array") => {
+                                        parent == Some("c")
+                                            && e.attributes.iter().all(|a| {
+                                                a.name.namespace.is_none()
+                                                    && matches!(a.name.local.as_str(), "t" | "ref")
+                                            })
+                                            && array.is_some_and(|owner| {
+                                                let first = owner.anchor();
+                                                let last = owner.area().last();
+                                                e.attribute("ref").and_then(address::area)
+                                                    == Some((first.row(), first.column(), last.row(), last.column()))
+                                            })
+                                    }
+                                    // Shared formulas materialise each member before relocation.
                                     "f" => {
                                         parent == Some("c")
                                             && e.attributes.iter().all(|a| {

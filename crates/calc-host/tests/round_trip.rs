@@ -14795,6 +14795,83 @@ fn dc_971p_64__sort_relocates_whole_horizontal_arrays_and_rejects_split_owners()
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_reopened_horizontal_arrays_keeps_their_owners_and_results() {
+    use calc_host::{ArrayFormula, ArrayKind, SortKey, WorkbookCommand};
+    for legacy in [true, false] {
+        let mut source = session(&calc_host::blank_package());
+        let s = source.host().sheets()[0].id();
+        for (addr, text) in [("A1", "3"), ("A2", "1"), ("A3", "2"), ("A4", "4"), ("F1", "2"), ("F2", "1")] {
+            assert!(enter(&mut source, at(s, addr), text).accepted());
+        }
+        let entered = if legacy {
+            let CellInput::Formula(formula) = formula("4*{2,3}") else { unreachable!() };
+            let area = GridArea::new(at(s, "B1"), at(s, "C1")).unwrap();
+            source.dispatch(SkinIntent::Edit {
+                edits: vec![CellEdit::SetArray { array: ArrayFormula::new(area, ArrayKind::Legacy), formula }],
+            })
+        } else {
+            enter(&mut source, at(s, "B1"), "=4*{2,3}")
+        };
+        assert!(entered.accepted(), "{entered:?}");
+        let mut bytes = Vec::new();
+        source.save(&SavePolicy::default(), &mut bytes).unwrap();
+        let sort = |book: &mut HostSession, first, last| {
+            let sheet = book.host().sheets()[0].id();
+            let area = GridArea::new(at(sheet, first), at(sheet, last)).unwrap();
+            book.dispatch(SkinIntent::Command(WorkbookCommand::SortRows {
+                area, keys: vec![SortKey { column: area.first().column(), descending: false }],
+                header: false, revision: book.host().revision().get(),
+            }))
+        };
+        let check = |host: &HostState, row| {
+            let sheet = host.sheets()[0].id();
+            let anchor = at(sheet, &format!("B{row}"));
+            let owner = host.model().definitions().array(anchor).unwrap();
+            assert_eq!(owner.kind() == ArrayKind::Legacy, legacy);
+            assert_eq!(host.model().cell(at(sheet, &format!("A{row}"))), Some(&number(3.)));
+            assert_eq!(calculated(host, anchor), Some(CalcValue::number(8.)));
+            assert_eq!(calculated(host, at(sheet, &format!("C{row}"))), Some(CalcValue::number(12.)));
+        };
+        let mut book = session(&bytes);
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        check(book.host(), 1);
+        let sorted = sort(&mut book, "A1", "C4");
+        assert!(sorted.accepted(), "legacy={legacy} {sorted:?}");
+        check(book.host(), 3);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        check(book.host(), 1);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        check(book.host(), 3);
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let mut reopened = session(&saved);
+        assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
+        check(reopened.host(), 3);
+        assert!(sort(&mut reopened, "F1", "F2").accepted());
+        assert_eq!(reopened.host().model().cell(at(reopened.host().sheets()[0].id(), "F1")), Some(&number(1.)));
+        check(reopened.host(), 3);
+
+        for (needle, replacement) in [
+            ("t=\"array\"", "t=\"array\" custom=\"keep\""),
+            ("r=\"F1\"", "r=\"F1\" cm=\"1\""),
+        ] {
+            let modified = package_with_part_from(&bytes, "xl/worksheets/sheet1.xml", |xml| {
+                assert!(xml.contains(needle));
+                xml.replace(needle, replacement)
+            });
+            let mut guarded = session(&modified);
+            assert!(guarded.dispatch(SkinIntent::Recalculate).accepted());
+            let before = guarded.host().revision();
+            let refused = sort(&mut guarded, "A1", "C4");
+            assert!(!refused.accepted(), "{refused:?}");
+            assert_eq!(guarded.host().revision(), before);
+            check(guarded.host(), 1);
+        }
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_moves_vertical_merge_tiles_as_whole_blocks() {
     use calc_host::{SortKey, WorkbookCommand};
     let mut book = session(&calc_host::blank_package());
@@ -15512,14 +15589,22 @@ fn dc_971p_64__sort_around_more_hidden_labels_than_an_octal_mask_can_encode() {
 fn dc_971p_64__sort_around_hidden_labels_with_long_visible_margins() {
     // The complete selection needs over 8,192 characters even at six flags
     // per character. Only a short interior band carries hidden text.
-    check_interleaved_hidden_labels_in(2_402, 6_602, 50_002);
+    check_interleaved_hidden_labels_in(2_402, 6_602, 50_002, false);
 }
 
 fn check_interleaved_hidden_labels(last: u32) {
-    check_interleaved_hidden_labels_in(0, last, last);
+    check_interleaved_hidden_labels_in(0, last, last, false);
 }
 
-fn check_interleaved_hidden_labels_in(offset: u32, last: u32, end: u32) {
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_64__sort_reopened_hidden_spill_preserves_the_two_windows_controls() {
+    for last in [4202, 9002] {
+        check_interleaved_hidden_labels_in(0, last, last, true);
+    }
+}
+
+fn check_interleaved_hidden_labels_in(offset: u32, last: u32, end: u32, reopen: bool) {
     use calc_host::{Axis, AxisFormat, AxisFormatEdit, SortKey, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
@@ -15544,6 +15629,13 @@ fn check_interleaved_hidden_labels_in(offset: u32, last: u32, end: u32) {
     for (addr, text) in [("B3", "West"), ("B5", "North"), (&gap_cell, "East"), (&spill, r#"={"é゠",42}"#)] {
         assert!(enter(&mut book, at(sheet, addr), text).accepted());
     }
+    if reopen {
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        book = session(&bytes);
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    }
+    let sheet = book.host().sheets()[0].id();
     let check = |host: &calc_host::HostState, sorted| {
         let sheet = host.sheets()[0].id();
         let labels = if sorted { ["East", "North", "West"] } else { ["West", "North", "East"] };

@@ -2039,6 +2039,7 @@ fn InlineCellEditor(
     session: Session,
     references: PointReferences,
     mounted_editor: RwSignal<Option<FormulaAssist>, LocalStorage>,
+    select_cell: impl Fn() + Copy + 'static,
 ) -> impl IntoView {
     let text = TextBinding::new(Signal::derive(move || session.entry()), move |text| {
         session.edit_text(text);
@@ -2059,7 +2060,14 @@ fn InlineCellEditor(
     reclaim_keys(session, assist);
     view! {
         <div class="dna-inline-editor" data-dna-editor="true"
-            on:pointerdown=|event| event.stop_propagation()
+            on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                event.stop_propagation();
+                // Enter leaves the editor over its cell until the worker replies.
+                // Record a press now, since the editor may unmount before click.
+                if event.button() == 0 && session.defer_grid_click(select_cell) {
+                    event.prevent_default();
+                }
+            }
             on:click=|event| event.stop_propagation()
             on:dblclick=|event| event.stop_propagation()>
             {assist.anchored_field(Signal::derive(Vec::new), None, 1, "")}
@@ -3136,7 +3144,8 @@ fn worksheet(
                                         }.into_any())
                                     })}
                                 {move || point_references.filter(|_| inline_edit.get() == Some(key)).map(|references| {
-                                    view! { <InlineCellEditor session=session references=references mounted_editor=mounted_editor/> }.into_any()
+                                    view! { <InlineCellEditor session=session references=references
+                                        mounted_editor=mounted_editor select_cell=select_drawn/> }.into_any()
                                 })}
                             </td>
                         })
