@@ -12579,6 +12579,63 @@ fn beta_basym_flushes_each_relative_offset_separately() {
     }
 }
 
+/// Touchstone Excel 16.0.20625.20206, dc-axeqh. With the second shape
+/// at DBL_MIN, the gamma mass times that shape rounds to zero between
+/// the first two rows. The fraction still produces a normal upper tail.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_keeps_the_gamma_fraction_when_mass_times_shape_underflows() {
+    let f = f64::from_bits;
+    for (a, expected) in [
+        (0x4060_0660_b3d5_8cec, 0x3664_484b_feeb_c2a4),
+        (0x4060_0660_b3d5_8ced, 0x3664_484b_feeb_c27b),
+        // Two fraction steps here give the predecessor of 1e-30.
+        (0x40a0_630a_830c_8772, 0x0350_0000_0000_0325),
+        // The uncorrected tail itself crosses 2^-970.
+        (0x40a0_630a_830c_8773, 0x0350_0000_0000_0126),
+        (0x40a0_630a_830c_8774, 0),
+    ] {
+        let mut args = vec![n(0.75), n(f(a)), n(f64::MIN_POSITIVE)];
+        exact(call("BETADIST", args.clone()), f(expected));
+        args.push(b(true));
+        exact(call("BETA.DIST", args), f(expected));
+    }
+}
+
+/// Touchstone Excel 16.0.20625.20206, dc-axeqh. Both scaled coordinates
+/// from deep seed 2 exceed 0.99 and use the complementary coordinate.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn beta_cdf_keeps_the_gamma_fraction_on_scaled_intervals() {
+    let f = f64::from_bits;
+    exact(
+        call(
+            "BETA.DIST",
+            vec![
+                n(f(0xc09f_3ea7_e4b2_dc71)),
+                n(f(0x41d0_e0dc_4d1d_4cf3)),
+                n(f(0x08bb_1031_42f1_2f37)),
+                n(f(0x40ac_88ea_97c7_8112)),
+                n(f(0xc207_1df2_2d75_0498)),
+            ],
+        ),
+        f(0x293e_339a_2134_625a),
+    );
+    exact(
+        call(
+            "BETADIST",
+            vec![
+                n(-0.5),
+                n(10000.0),
+                n(f64::MIN_POSITIVE),
+                n(-100.0),
+                n(0.001),
+            ],
+        ),
+        f(0x352d_90a4_c2df_fd20),
+    );
+}
+
 /// Touchstone Excel 16.0.20625.20206, dc-od6en. Reducing 1.5 to 0.5
 /// exposes the gamma tail separately. Each pair advances x by one ulp.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
