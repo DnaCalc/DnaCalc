@@ -2435,6 +2435,101 @@ fn linest_statistics_reset_overflowing_squares() {
     }
 }
 
+/// Excel 16.0.20625.20206, dc-q1jw4. The residual square is the least
+/// normal number. Dividing 4 by it overflows even though both sums fit.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_overflowing_f_is_zero() {
+    let s = f64::from_bits(0x2000_0000_0000_0000); // 2^-511
+    let result = call(
+        "LINEST",
+        vec![col(&[2.0, s]), col(&[1.0, 0.0]), b(false), b(true)],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(3, 0).unwrap().clone()), 0.0);
+}
+
+/// The logged responses are 7 and 0. With the second predictor entry
+/// 2^-513 the residual square is normal and the F quotient overflows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn logest_statistics_overflowing_f_is_zero() {
+    let exp_seven = f64::from_bits(0x4091_2288_5aae_ddaa);
+    let s = f64::from_bits(0x1fe0_0000_0000_0000);
+    let result = call(
+        "LOGEST",
+        vec![col(&[exp_seven, 1.0]), col(&[1.0, s]), b(false), b(true)],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(3, 0).unwrap().clone()), 0.0);
+}
+
+/// Both columns have squared norm exactly 2^-41. Excel retains the
+/// entire response as residuals in this fit through the origin.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn linest_statistics_rank_zero_at_the_initial_norm_bound() {
+    let s = 1.0 / (1u32 << 21) as f64;
+    let result = call(
+        "LINEST",
+        vec![col(&[s, s]), col(&[s, s]), b(false), b(true)],
+    )
+    .unwrap();
+    let stats = result.as_array().unwrap();
+    for (row, column, expected) in [(0, 0, 0.0), (3, 1, 2.0), (4, 1, 2.0 * s * s)] {
+        exact(Ok(stats.get(row, column).unwrap().clone()), expected);
+    }
+}
+
+/// LOGEST tests the logged response together with the predictor.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn logest_statistics_rank_zero_after_taking_logs() {
+    let y = [
+        f64::from_bits(0x3ff0_0000_0000_0008),
+        f64::from_bits(0x3ff0_0000_0000_0004),
+        1.0,
+        1.0,
+    ];
+    let x = [1.0 / (1u32 << 22) as f64, 0.0, 0.0, 0.0];
+    let result = call("LOGEST", vec![col(&y), col(&x), b(false), b(true)]).unwrap();
+    let stats = result.as_array().unwrap();
+    exact(Ok(stats.get(0, 0).unwrap().clone()), 1.0);
+    exact(Ok(stats.get(3, 1).unwrap().clone()), 4.0);
+}
+
+/// Excel 16.0.20625.20206, dc-q1jw4. Projecting the first column onto
+/// the small reflector overflows its multiplier. The other columns
+/// still contribute to the fit and have finite standard errors.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn logest_statistics_overflowing_reflector_multiplier() {
+    let h = f64::from_bits(0x7fb0_0000_0000_0000); // 2^1020
+    let m = f64::from_bits(0x5fa0_0000_0000_0000); // 2^507
+    let s = 1.0 / 8192.0;
+    let x = arr(vec![
+        vec![h, 3.0 * m, 2.0 * s],
+        vec![6.0 * h, -2.0 * m, 0.0],
+        vec![-2.0 * h, 2.0 * m, -4.0 * s],
+        vec![-4.0 * h, 6.0 * m, 3.0 * s],
+        vec![4.0 * h, 0.0, 0.0],
+        vec![-8.0 * h, 5.0 * m, 7.0 * s],
+    ]);
+    let y = col(&[7.0, 10.0, 2.0, 5.0, 1.0, 10.0]);
+    let result = call("LOGEST", vec![y, x, b(false), b(true)]).unwrap();
+    let stats = result.as_array().unwrap();
+    exact(
+        Ok(stats.get(1, 0).unwrap().clone()),
+        f64::from_bits(0x4091_5466_47f4_4d19),
+    );
+    exact(
+        Ok(stats.get(1, 1).unwrap().clone()),
+        f64::from_bits(0x2011_5466_47f4_4d18),
+    );
+}
+
 /// Excel 16.0.20625.20206, dc-zis2b. A coordinate predictor leaves the
 /// response tail unchanged. Its squared entries straddle the normal range.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
