@@ -12,7 +12,7 @@
 //! modelled.
 
 use super::financial::{OFFSET_1904, date_1900, required_num, required_number};
-use super::kit::{checked_date_serial, fail, given, num, num_without_logical, reject_logical};
+use super::kit::{checked_date_serial, fail, given, num, num_without_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
 use crate::locale::DateSystem;
@@ -179,9 +179,9 @@ fn coupon_args(
     // dc-j9k.370/.373: `=COUPDAYSNC(29000,FALSE,4,2)` is #VALUE!, not #NUM!); a frequency that is
     // no 1, 2 or 4 is #NUM! before the basis is read (`=COUPNUM(40000,41000,3,"x")` is #NUM!),
     // and so is a negative basis, before it truncates (dc-j9k.372/.374).
-    required_number(&a[0])?;
-    required_number(&a[1])?;
-    let (settlement, maturity) = (date_1900(site, a, 0, sv)?, date_1900(site, a, 1, sv)?);
+    // Each date is read and checked in turn (sweep280, Excel 16.0.20625: COUPDAYS(#DIV/0!,,2,1) and
+    // COUPNUM(#DIV/0!,TRUE,2,1) are #DIV/0!, COUPDAYS(-1,#DIV/0!,2,1) #NUM!).
+    let (settlement, maturity) = (bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?);
     if let Err(code) = coupon::check_coupon_dates(settlement, maturity) {
         return fail(code);
     }
@@ -213,7 +213,10 @@ ported_shared_family! {
         if settlement < 1.0 || maturity < 1.0 {
             return fail(WorksheetErrorCode::Num);
         }
-        bond_out(s, bond::price_kernel(settlement, maturity, rate, yield_rate, redemption, frequency, Some(basis)))
+        // The price is a sum of stored terms, which keeps a subnormal (sweep280, Excel 16.0.20625:
+        // PRICE(DATE(2024,7,1),DATE(2025,1,1),5E-308,2,3E-308,1,0) is 1.5000000000000023e-308).
+        let price = bond::price_kernel(settlement, maturity, rate, yield_rate, redemption, frequency, Some(basis));
+        super::kit::out_with_subnormal(s, price.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
     }
     2 yield_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 6)?;
@@ -270,7 +273,9 @@ ported_shared_family! {
             }
         }
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
-        let rate = num_without_logical(s, a, 3)?;
+        // A left-out rate is #N/A before par is read, as in the other bond functions (sweep280,
+        // Excel 16.0.20625: ACCRINT(45000,45180,45100,,#DIV/0!,2,0) is #N/A).
+        let rate = required_num(s, a, 3)?;
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
@@ -283,7 +288,7 @@ ported_shared_family! {
     // alike): `=ACCRINTM(B1,B1,B1)` is refused and `=ACCRINTM(B1,B1,B1,B1)` enters.
     9 accrintm_fn |s, a, sv| {
         let (issue, settlement) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?);
-        let rate = num_without_logical(s, a, 2)?;
+        let rate = required_num(s, a, 2)?;
         let par = if given(a, 3) { num_without_logical(s, a, 3)? } else { 1000.0 };
         let basis = if given(a, 4) { num_without_logical(s, a, 4)? } else { 0.0 };
         bond_out(s, bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis)).map(flushed))
@@ -346,7 +351,9 @@ ported_shared_family! {
     }
     23 oddfprice_fn |s, a, sv| {
         let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?, yield_date(s, a, 3, sv)?];
-        odd_out(s, odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None }))
+        // A sum of stored terms, as PRICE.
+        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None });
+        super::kit::out_with_subnormal(s, price.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
     }
     24 oddfyield_fn |s, a, sv| {
         let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?, yield_date(s, a, 3, sv)?];
