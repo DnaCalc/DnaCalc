@@ -3198,21 +3198,33 @@ fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
     (sse / mf, fit)
 }
 
-/// Ordinary least-squares slope of `u[idx]` against integer positions `idx`.
-fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> LagSlope {
+/// Fit the flanks against the original lag indices. A strict turn must
+/// survive both centered and raw moments. On fb1 det12b640 row 110 the
+/// raw slope 3.839635905885416 / 116 ties the rising side, while centering
+/// puts it below. On det12a0 row 61 only the centered products tie.
+/// Excel 20625 rejects both peaks (dc-9ikqp).
+fn flank_slopes(u: &[f64], indices: &[usize]) -> [LagSlope; 2] {
     if indices.len() < 2 {
-        return LagSlope::FLAT;
+        return [LagSlope::FLAT; 2];
     }
     let mf = indices.len() as f64;
-    let mx = indices.iter().map(|&i| i as f64).sum::<f64>() / mf;
-    let my = indices.iter().map(|&i| u[i]).sum::<f64>() / mf;
+    let (mut sx, mut sy, mut xx, mut xy) = (0.0, 0.0, 0.0, 0.0);
+    for &i in indices {
+        let x = i as f64;
+        sx += x;
+        sy += u[i];
+        xx += x * x;
+        xy += x * u[i];
+    }
+    let raw = LagSlope { sxy: mf * xy - sx * sy, sxx: mf * xx - sx * sx };
+    let (mx, my) = (sx / mf, sy / mf);
     let (mut sxx, mut sxy) = (0.0, 0.0);
     for &i in indices {
         let dx = i as f64 - mx;
         sxx += dx * dx;
         sxy += dx * (u[i] - my);
     }
-    if sxx == 0.0 { LagSlope::FLAT } else { LagSlope { sxy, sxx } }
+    [LagSlope { sxy, sxx }, raw]
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
@@ -3570,16 +3582,16 @@ fn detect_period(y: &[f64]) -> usize {
             }
         }
         let lfs = a.saturating_sub(3).max(2);
-        let bf = if lfs >= a {
-            LagSlope::FLAT
+        let slopes = if lfs >= a {
+            [LagSlope::FLAT; 2]
         } else {
             let flank: Vec<usize> = (lfs..a).chain((b + 1)..(b + 4).min(n)).collect();
-            ols_slope_indexed(&u, &flank)
+            flank_slopes(&u, &flank)
         };
         (
-            best_sl.above(bf) && bf.above(best_sr),
+            slopes.iter().all(|&s| best_sl.above(s) && s.above(best_sr)),
             best_t,
-            bf.above(best_sl) && best_sr.above(bf),
+            slopes.iter().all(|&s| best_sr.above(s) && s.above(best_sl)),
         )
     };
 
