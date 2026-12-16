@@ -196,12 +196,11 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
         // Excel 20625 (dc-f1j36). In "5 a0/5" and "0/5 12:00" the
-        // time leaves the same invalid pair as in rejected_date_pair.
-        // A third date field would allow zero as a short year.
+        // time leaves the same invalid pair as in "0/5".
         let end = body.len();
         if !spaced && text.contains('/')
-            && let Ok(([Token::Number(0, _), Token::Sep('/'), Token::Number(..)], Some(_))) =
-                split_time(&mut fields[..end])
+            && let Ok((date, Some(_))) = split_time(&mut fields[..end])
+            && impossible_slash_date(date)
         {
             return Err(Unread::Rejected);
         }
@@ -237,13 +236,27 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     if separators == Some((".", ",")) && amount.contains(',') && amount.contains('/') {
         return number(text, ".", ",", None)?.ok_or(Unread::NotModelled);
     }
-    if text.is_ascii() && rejected_date_pair(text, separators) {
+    if text.is_ascii() && rejected_slash_date(text, separators) {
         return Err(Unread::Rejected);
+    }
+    // Excel 20625 (dc-f77we). Two different marks between three
+    // digit runs can only be a group mark followed by a decimal mark.
+    // Check that reading without assuming it was the caller's choice.
+    // A leading group of zeros before a comma depends on the locale.
+    if separators.is_none() && grouped && text.contains(' ') {
+        let mut marks = text.match_indices([' ', '.', ',']);
+        if let (Some((i, group)), Some((j, point)), None) = (marks.next(), marks.next(), marks.next())
+            && i > 0 && i + 1 < j && j + 1 < text.len()
+            && group != point && group != ","
+            && number(text, point, group, None)?.is_none()
+        {
+            return Err(Unread::Rejected);
+        }
     }
     // Both readings of a space must agree (dc-yxf6e). For example,
     // "1 3/2" is always 2.5, but "1 100/2" depends on grouping.
     // When a space precedes a point, the space would have to group
-    // digits ("0 035.4" fails). Leave the reverse order undecided:
+    // digits ("0 035.4" fails). The reverse order can be valid:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
     if separators.is_none() && (mixed || spaced || integer_percent) {
@@ -265,32 +278,51 @@ fn slash_is_numeric(separators: Option<(&str, &str)>) -> bool {
     separators.is_some_and(|(point, group)| point.contains('/') || group.contains('/'))
 }
 
-/// Excel 20625 (dc-26qob). With just two fields there is no whole
-/// part for a mixed fraction, and date_of rejects a zero first field
-/// before short-year expansion. Leave possible dates undecided.
-fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
+/// Excel 20625 (dc-b14sk). Every numeric date needs a month. With
+/// three fields, a different field must supply the day. Zero can be
+/// a short year in a triple. In a pair, date_of rejects a leading
+/// zero field before short-year expansion (dc-26qob).
+fn impossible_slash_date(date: &[Token]) -> bool {
+    use Token::{Number, Sep};
+    let month = |n: &i64| (1..=12).contains(n);
+    match date {
+        [Number(a, _), Sep('/'), Number(b, _)] => *a == 0 || (!month(a) && !month(b)),
+        [Number(a, _), Sep('/'), Number(b, _), Sep('/'), Number(c, _)] => {
+            let fields = [*a, *b, *c];
+            !fields.iter().any(month) || fields.into_iter().filter(|n| (1..=31).contains(n)).count() < 2
+        }
+        _ => false,
+    }
+}
+
+fn rejected_slash_date(text: &str, separators: Option<(&str, &str)>) -> bool {
     let Some((left, right)) = text.split_once('/') else {
         return false;
     };
-    // The complex reader has consumed the separating sign. A second
-    // sign can prefix an amount, but not a date (dc-eh6xz).
-    let unsigned = left.strip_prefix(['+', '-']);
-    let left = unsigned.unwrap_or(left).trim_matches(' ');
-    let Some(a) = date_number(left) else {
+    if slash_is_numeric(separators) {
         return false;
-    };
-    let Some(b) = date_number(right.trim_start_matches(' ')) else {
-        return false;
-    };
-    // date_number keeps only the first nine digits of a long field.
-    if unsigned.is_some() || left.bytes().all(|digit| digit == b'0') {
-        return !slash_is_numeric(separators);
     }
-    // Only apply the measured field widths with the original settings (dc-08pjx).
-    matches!(separators, Some((".", "," | " ")))
-        && [a, b].into_iter().any(|(n, width)| {
-            width > 2 && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
-        })
+    let date = tokens(text);
+    if date.as_deref().is_ok_and(impossible_slash_date) {
+        return true;
+    }
+    if let Ok([Token::Number(a, wa), Token::Sep('/'), Token::Number(b, wb)]) = date.as_deref() {
+        // Excel 20625 (dc-fld4r). Above 31 the only possible role is a year,
+        // in either order. Only the measured settings rule out padded days
+        // and months (dc-08pjx).
+        let measured = matches!(separators, Some((".", "," | " ")));
+        return [(*a, *wa), (*b, *wb)].into_iter().any(|(n, width)| {
+            (n > 31 || (measured && width > 2))
+                && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
+        });
+    }
+    // The complex reader has consumed the separating sign. A second
+    // sign rules out a date (dc-eh6xz), as does a field too long for
+    // tokens. Check for two bare digit runs to exclude mixed numbers.
+    let unsigned = left.strip_prefix(['+', '-']);
+    (unsigned.is_some() || matches!(date, Err(Unread::Rejected)))
+        && date_number(unsigned.unwrap_or(left).trim_matches(' ')).is_some()
+        && date_number(right.trim_start_matches(' ')).is_some()
 }
 
 /// Could the coefficient still be an amount, date or time after

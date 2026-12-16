@@ -3557,6 +3557,24 @@ fn complex_without_separators_rejects_invalid_spaced_decimals() {
     error(call("IMLOG2", vec![t("00 302.2255")]), Num);
 }
 
+/// Excel 20625 (dc-f77we). A grouping space needs a nonzero
+/// digit before it, even when the decimal mark could be a comma.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_malformed_spaced_group_before_a_comma() {
+    error(call("IMREAL", vec![t("0 035,4")]), Num);
+    error(call("IMCOS", vec![t("0 035,4")]), Num);
+}
+
+/// Excel 20625 (dc-f77we). If the space is a decimal mark,
+/// one digit after a grouping point cannot complete the group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_malformed_spaced_group_after_a_point() {
+    error(call("IMREAL", vec![t("1.0 350")]), Num);
+    error(call("IMTAN", vec![t("1.0 350")]), Num);
+}
+
 /// Excel 20625 (dc-sp0wb). The point after a time marker starts
 /// fractional seconds. A final slash can terminate the time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3617,6 +3635,49 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(call("IMDIV", vec![t("00 /5"), t("134217727.5")]), Num);
     error(call("IMPOWER", vec![t("0/1"), t("1")]), Num);
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
+}
+
+/// Excel 20625 (dc-b14sk). Neither field can be a month.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_impossible_date_without_a_month() {
+    error(call("IMREAL", vec![t("32/13")]), Num);
+    error(complex_with_group("IMCOS", "32/13", ","), Num);
+}
+
+/// Excel 20625 (dc-fld4r). The entire field must fit a date token,
+/// even when its first nine digits look like a valid day.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_slash_field_beyond_the_date_token_limit() {
+    for input in ["0000000010/1", "0000000001/1", "0000000002026/1"] {
+        error(call("IMREAL", vec![t(input)]), Num);
+    }
+}
+
+/// Excel 20625 (dc-fld4r). A field above 31 must be a year.
+/// Only one or two written digits qualify for short-year expansion.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_slash_field_outside_the_year_range() {
+    for (name, input) in [
+        ("IMREAL", "099/3"),
+        ("IMCOS", "0100/3"),
+        ("IMTAN", "1/1899"),
+        ("IMREAL", "1899/01"),
+        ("IMCOS", "01900/01"),
+    ] {
+        error(call(name, vec![t(input)]), Num);
+    }
+}
+
+/// Excel 20625 (dc-b14sk). Only the middle field could be a day
+/// or a month, and a three-field date needs both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_impossible_date_without_a_separate_day() {
+    error(call("IMTAN", vec![t("0/1/2000")]), Num);
+    error(complex_with_group("IMREAL", "0/1/2000", ","), Num);
 }
 
 /// Excel 20625 (dc-f1j36). The marker ends the time even when

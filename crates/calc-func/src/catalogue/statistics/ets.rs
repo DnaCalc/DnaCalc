@@ -3176,20 +3176,23 @@ impl LagSlope {
 
 /// Ordinary least-squares MSE and slope for evenly spaced samples `vals`.
 fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
+    lag_fit(vals, false)
+}
+
+fn lag_fit(vals: &[f64], from_right: bool) -> (f64, LagSlope) {
     let m = vals.len();
     if m < 2 {
         return (0.0, LagSlope::FLAT);
     }
     let mf = m as f64;
     let xm = 0.5 * (mf - 1.0);
-    let ym = vals.iter().sum::<f64>() / mf;
+    let sum = if from_right { vals.iter().rev().sum::<f64>() } else { vals.iter().sum::<f64>() };
+    let ym = sum / mf;
     let sxx = mf * (mf * mf - 1.0) / 12.0;
-    let mut sxy = 0.0;
-    for (i, &v) in vals.iter().enumerate() {
-        sxy += (i as f64 - xm) * (v - ym);
-    }
+    let products = vals.iter().enumerate().map(|(i, &v)| (i as f64 - xm) * (v - ym));
+    let sxy = if from_right { products.rev().sum() } else { products.sum() };
     let fit = LagSlope { sxy, sxx };
-    (lag_mse(vals, ym, fit, false), fit)
+    (lag_mse(vals, ym, fit, from_right), fit)
 }
 
 fn lag_mse(vals: &[f64], mean: f64, fit: LagSlope, from_right: bool) -> f64 {
@@ -3691,19 +3694,31 @@ fn detect_period(y: &[f64]) -> usize {
         for t in (left + 2)..=(right - 2) {
             let (mse_l, sl) = ols_mse_and_slope(&u[left..=t]);
             let (mse_r, sr) = ols_mse_and_slope(&u[t..=right]);
-            if mse_l + mse_r < best_err {
+            let total = mse_l + mse_r;
+            let reflected_split = t > best_t && best_t - left == right - t;
+            let adjacent_tie = total == best_err && reflected_split && t == best_t + 1;
+            if total < best_err || adjacent_tie {
                 // Reflected splits exchange the two segment lengths. Compare
                 // like lengths from the outside in, keeping the earlier split
                 // on a tie. At lags 7 and 11 in fb1 det12a0 row 85 the two
                 // changes are both 0.017509152389340837. The totals alone
                 // favor 11 by one ULP and lose period eight (Excel 20625).
-                if t > best_t && best_t - left == right - t {
+                if reflected_split {
                     let from_right = |split, fit| {
                         let vals = &u[split..=right];
                         lag_mse(vals, vals.iter().sum::<f64>() / vals.len() as f64, fit, true)
                     };
-                    let increase = mse_l - from_right(best_t, best_sr);
-                    if increase >= best_left - from_right(t, sr) {
+                    let old_right = from_right(best_t, best_sr);
+                    let new_right = from_right(t, sr);
+                    // Adjacent splits move the boundary by one lag. When
+                    // the totals tie, compare the cost of extending each
+                    // side by that lag. In fb1 det12a160 row 5 the left
+                    // extension costs one ULP less. Excel 20625 takes six.
+                    if adjacent_tie && mse_l - best_left >= old_right - new_right {
+                        continue;
+                    }
+                    let increase = mse_l - old_right;
+                    if increase >= best_left - new_right {
                         continue;
                     }
                     // At the two extreme splits, reject a reversal in the
@@ -3713,13 +3728,19 @@ fn detect_period(y: &[f64]) -> usize {
                     if best_t == left + 2 {
                         let before = three_lag_mse(u[left], u[left + 1], u[best_t]);
                         let after = three_lag_mse(u[t], u[t + 1], u[right]);
-                        if increase > before - after {
+                        // Reflect the entire long fit for this projection.
+                        // In det12a0 row 75 summing the centered products
+                        // from the right changes the moment by one ULP.
+                        // The increase then exceeds the three-lag saving
+                        // and Excel keeps the earlier split (period eight).
+                        let reflected = lag_fit(&u[best_t..=right], true).0;
+                        if mse_l - reflected > before - after {
                             continue;
                         }
                     }
                 }
                 best_left = mse_l;
-                (best_err, best_sl, best_sr, best_t) = (mse_l + mse_r, sl, sr, t);
+                (best_err, best_sl, best_sr, best_t) = (total, sl, sr, t);
             }
         }
         let lfs = a.saturating_sub(3).max(2);
