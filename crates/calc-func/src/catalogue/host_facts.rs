@@ -458,15 +458,16 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         }
         address::address_integer(n)
     };
-    let col = {
-        if a[1].is_missing() {
-            return fail(WorksheetErrorCode::Value);
-        }
+    // An omitted column is #VALUE!, but only after the later arguments' errors (Excel 16.0.20625,
+    // 2026-12-16: `=ADDRESS(1,,#DIV/0!)` is #DIV/0!, `=ADDRESS(1,,4,FALSE)` #VALUE!).
+    let col = if a[1].is_missing() {
+        None
+    } else {
         let n = num(site, a, 1)?;
         if !n.is_finite() {
             return fail(WorksheetErrorCode::Value);
         }
-        address::address_integer(n)
+        Some(address::address_integer(n))
     };
     let abs = if given(2) {
         let n = num(site, a, 2)?;
@@ -491,9 +492,9 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else {
         None
     };
-    if !(1..=4).contains(&abs) {
+    let Some(col) = col.filter(|_| (1..=4).contains(&abs)) else {
         return fail(WorksheetErrorCode::Value);
-    }
+    };
     address::format_address_body(row, col, abs as usize, a1, sheet_text.as_ref())
         .map(CalcValue::text)
         .map_err(Exit::Error)
