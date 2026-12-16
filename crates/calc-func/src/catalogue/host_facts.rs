@@ -181,9 +181,27 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         "col" => s_number(site, at.column() as f64),
         "address" => {
             let caller = sv.host().and_then(|host| host.caller());
-            let local = format!("${}${}", column_letters(at.column()), at.row());
+            let cell = |key: CellKey| format!("${}${}", column_letters(key.column()), key.row());
+            // Of a union, the first area's first cell and then each later area whole (Excel
+            // 16.0.20625, 2026-12-16: `=CELL("address",(B3:C4,D9:E10))` is "$B$3,$D$9:$E$10",
+            // `(D9,B3)` "$D$9,$B$3").
+            let areas = match a.get(1).map(CalcValue::core_ref) {
+                Some(CoreRef::Reference(reference)) => reference.areas(),
+                _ => &[],
+            };
+            let mut local = cell(at);
+            for area in areas.iter().skip(1) {
+                local.push(',');
+                local.push_str(&cell(area.first()));
+                if area.cell_count() > 1 {
+                    local.push(':');
+                    local.push_str(&cell(area.last()));
+                }
+            }
             match caller {
                 Some(caller) if caller.sheet() == at.sheet() => Ok(text(&local)),
+                // Another sheet's union is not measured.
+                Some(_) if areas.len() > 1 => Err(site.not_modelled(Some(1))),
                 Some(_) => {
                     let sheet = qualified_sheet(site, at.sheet(), sv, 1)?;
                     Ok(text(&format!("{sheet}!{local}")))
@@ -342,6 +360,9 @@ fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Ca
             .map(|cell| cell.sheet())
     } else {
         match a[0].core_ref() {
+            // A LAMBDA is a value that names no sheet (Excel 16.0.20625, 2026-12-16:
+            // `=SHEET(LAMBDA(x,x))` and `=SHEETS(LAMBDA(x,x))` are #N/A).
+            _ if a[0].callable_value().is_some() => return fail(WorksheetErrorCode::NA),
             CoreRef::Reference(reference) => Some(reference.sheet()),
             CoreRef::Error(code) => return fail(code),
             CoreRef::Text(text) => {
@@ -381,7 +402,7 @@ fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
         // 2026-10-25, dc-6au: `=SHEETS(1)`, `=SHEETS("a")`, `=SHEETS({1,2})` and
         // `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)` #REF!).
         return match a[0].core_ref() {
-            CoreRef::Error(code) => fail(code),
+            CoreRef::Error(code) if a[0].callable_value().is_none() => fail(code),
             _ => fail(WorksheetErrorCode::NA),
         };
     }
@@ -458,15 +479,16 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         }
         address::address_integer(n)
     };
-    let col = {
-        if a[1].is_missing() {
-            return fail(WorksheetErrorCode::Value);
-        }
+    // An omitted column is #VALUE!, but only after the later arguments' errors (Excel 16.0.20625,
+    // 2026-12-16: `=ADDRESS(1,,#DIV/0!)` is #DIV/0!, `=ADDRESS(1,,4,FALSE)` #VALUE!).
+    let col = if a[1].is_missing() {
+        None
+    } else {
         let n = num(site, a, 1)?;
         if !n.is_finite() {
             return fail(WorksheetErrorCode::Value);
         }
-        address::address_integer(n)
+        Some(address::address_integer(n))
     };
     let abs = if given(2) {
         let n = num(site, a, 2)?;
@@ -491,9 +513,9 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else {
         None
     };
-    if !(1..=4).contains(&abs) {
+    let Some(col) = col.filter(|_| (1..=4).contains(&abs)) else {
         return fail(WorksheetErrorCode::Value);
-    }
+    };
     address::format_address_body(row, col, abs as usize, a1, sheet_text.as_ref())
         .map(CalcValue::text)
         .map_err(Exit::Error)
@@ -533,7 +555,12 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     // Excel 16.0.20625 (dc-mlhgn): direct errors in either leading argument
     // and errors in field names propagate before either pivot lookup. Keep
     // references intact here. Items are inspected only during the lookup.
+    // A LAMBDA there is #VALUE! (Excel 16.0.20625, 2026-12-16: `=GETPIVOTDATA(LAMBDA(x,x),A1)` and
+    // `=GETPIVOTDATA("Sales",LAMBDA(x,x))`).
     for arg in &a[..2] {
+        if arg.callable_value().is_some() {
+            return fail(WorksheetErrorCode::Value);
+        }
         if let CoreRef::Error(e) = arg.core_ref() {
             return Err(Exit::Error(e));
         }

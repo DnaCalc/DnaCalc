@@ -626,9 +626,10 @@ pub fn t_dist_2t_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorC
     let x = validate_nonnegative_x(x)?;
     let v = truncate_positive_integer(deg_freedom)?;
     let result = t_two_tail(x, v)?;
-    // Independent boundary and neighboring-input controls also cover TDIST's
-    // two-tail route; retain the normal results and overflow errors.
-    Ok(if (2.0..=2001.0).contains(&v) && result.is_subnormal() { 0.0 } else { result })
+    // A subnormal two-tailed probability is zero from two degrees of freedom, as the right tail's
+    // (Excel 16.0.20625, sweep280: T.DIST.2T and TDIST(x, v, 2) are 0 across the subnormal range
+    // at 2002, 2500, 4000, 1E4, 1E5 and 1E10 degrees, 60 rows).
+    Ok(if v >= 2.0 && result.is_subnormal() { 0.0 } else { result })
 }
 
 pub fn tdist_kernel(x: f64, deg_freedom: f64, tails: f64) -> Result<f64, WorksheetErrorCode> {

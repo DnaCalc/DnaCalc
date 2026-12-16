@@ -1,0 +1,9 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"text-textsplit2": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}, "cases": [
+{"id": "text-textsplit2 0000", "function": "COLUMNS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=COLUMNS(TEXTSPLIT(REPT(\"a,\",16383),\",\"))", "layout_sha": "21ff71074e04e9f567282fb99d8ea6847ace3e2cf520cff342c85610251a7d5d"},
+{"id": "text-textsplit2 0001", "function": "COLUMNS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=COLUMNS(TEXTSPLIT(REPT(\"a,\",16384),\",\"))", "layout_sha": "c98ab4fcda476c8d32c6918ffdffc9e2b4f920f3bb9840d4959aae4871cf3238"},
+{"id": "text-textsplit2 0002", "function": "COLUMNS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=COLUMNS(TEXTSPLIT(REPT(\"a,\",16383)&\"a\",\",\"))", "layout_sha": "f84b036140fe97fa6df82ac8095cdc7014ef319654701644c8bfd0aafa149e0d"},
+{"id": "text-textsplit2 0003", "function": "COLUMNS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=COLUMNS(TEXTSPLIT(REPT(\"a,\",16384)&\"a\",\",\",,TRUE))", "layout_sha": "c981d84ae9a3edbe1035db2eadc5618d86ee3fb9296dcac700d1faadac6c510c"},
+{"id": "text-textsplit2 0004", "function": "ROWS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=ROWS(TEXTSPLIT(REPT(\"a;\",16383),,\";\"))", "layout_sha": "35d77520f405a4753ebe081fec7f1a284ddd27c1c8c36694d78b9b255c743363"},
+{"id": "text-textsplit2 0005", "function": "ROWS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=ROWS(TEXTSPLIT(REPT(\";\",32767),,\";\"))", "layout_sha": "308a3e526af16a249b62e76d86c0b069fcb2ea7e516506b474a6186343d32a08"},
+{"id": "text-textsplit2 0006", "function": "ROWS", "layout": "text-textsplit2", "at": "D!AC1", "formula": "=ROWS(TEXTSPLIT(REPT(\";\",32767),,\";\",TRUE))", "layout_sha": "6c5986361e799345c4d1c18f471e827b86d2fbd0a2ab63f0bb60dc73907d4b45"}
+]}

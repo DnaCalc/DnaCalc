@@ -1,0 +1,18 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"text-textjoin3": {"sheets": [{"name": "D", "cells": {"A5": "=1/0", "A8": "=NA()", "F1": "=REPT(\"a\",32767)"}}], "names": {}}}, "cases": [
+{"id": "text-textjoin3 0000", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(A8,1/0)", "layout_sha": "4711341162be6b199e29bbe4a557cad349ed73ce9349123c676674d1dbc84451"},
+{"id": "text-textjoin3 0001", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(\"a\",1/0,NA())", "layout_sha": "432c3a23f2a37873d48239925dfed8296350545033530cebefe72f8ae940c9d8"},
+{"id": "text-textjoin3 0002", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(A8,\"a\",1/0)", "layout_sha": "79cfa32d44b0855055baacb0686753d3a73f64a764bff8b8e34e021e025a7471"},
+{"id": "text-textjoin3 0003", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(F1,\"b\",NA())", "layout_sha": "b62972d229e76bb5029887faa3f2b1eb369d83acc231d70ca4dbd617a9670255"},
+{"id": "text-textjoin3 0004", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(F1,{\"b\",1},1/0)", "layout_sha": "c23b66adcef4e08df5a1a98eaffb8074e1b3cffef301704241e01696fbc0d250"},
+{"id": "text-textjoin3 0005", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(F1,\"b\",{1,\"x\"}+A5)", "layout_sha": "7e57cafe21c695f6d0c82e797d45b2cbcd8a64443512ebd10040ccdccccd9e70"},
+{"id": "text-textjoin3 0006", "function": "CONCAT", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=CONCAT(F1,\"b\",IF(TRUE,1/0))", "layout_sha": "2d2a75e15a243e2c480552ba69b6ce264623849eb69ab50d842f8bbfd3cb2447"},
+{"id": "text-textjoin3 0007", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(1/0,\"x\",\"a\")", "layout_sha": "18c8d3d0d9cc242cab95081ed7b3a6f622f589b3143df3fa675990ad36a7f173"},
+{"id": "text-textjoin3 0008", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",\"x\",1/0)", "layout_sha": "d261963b21ade830582ef5895a0e81cd28e06daac504823ca311c3d986e1db72"},
+{"id": "text-textjoin3 0009", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",1/0,A8)", "layout_sha": "cf9fcfd33524a5b62f050270f9de5038a968ecd23407fd85bb965a31eb0fba8d"},
+{"id": "text-textjoin3 0010", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",TRUE,A8,1/0)", "layout_sha": "0bb4c8fab92dc9b77278d063b6d104cfbc22f6ba3f9026312bbde3ae7176e690"},
+{"id": "text-textjoin3 0011", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",TRUE,F1,\"b\",NA())", "layout_sha": "e86d41d369c9620480a8f8792b01203a3cf496638593c478138f64724d460a82"},
+{"id": "text-textjoin3 0012", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(NA(),1/0,\"a\")", "layout_sha": "2c4b36de5371b0ed7399d2084af3c4e693ed7979f30088edc468c83b99d59ff3"},
+{"id": "text-textjoin3 0013", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",TRUE,F1,A2,1/0)", "layout_sha": "f3d244227efaa026ba4eac60e47f2fa3cb18b3b5b18ff7621768f97ef8854c7b"},
+{"id": "text-textjoin3 0014", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(\",\",A8,1/0)", "layout_sha": "7279019187ff81cf39abc3ffb9337292e950091491caf5b80141614fbab4f724"},
+{"id": "text-textjoin3 0015", "function": "TEXTJOIN", "layout": "text-textjoin3", "at": "D!AC1", "formula": "=TEXTJOIN(1/0,A8,\"a\")", "layout_sha": "fc7a4259b49ad551f434841d2dd78fa01713eea0e64fcc8fac49d2297f5c8ed5"}
+]}

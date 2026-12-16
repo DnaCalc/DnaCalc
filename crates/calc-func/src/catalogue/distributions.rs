@@ -9,10 +9,10 @@
 //! The error function is in this family too (ERF, ERF.PRECISE, ERFC, ERFC.PRECISE), since its
 //! kernels are the distributions' own.
 
-use super::aggregate::Held;
+use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
     fail, flag, given, grid, num, num_with_subnormal, numbers, out, out_with_subnormal,
-    paired_cell_error, reject_logical, validate_paired_singletons,
+    paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
@@ -380,18 +380,40 @@ ported_shared_family! {
     107 ztest |s, a, sv| { z_test_of(s, a, sv) }
 }
 
+/// The numbers a T.TEST or F.TEST sample holds. The sample is read as an array even when it is
+/// given directly: only numbers count, so text or a logical given directly is passed over rather
+/// than coerced (Excel 16.0.20625, sweep280 grid: `T.TEST("abc",{2;3;5;6},2,2)`,
+/// `T.TEST("",{2;3;5;6},2,2)`, `F.TEST("abc",{2,3,4})` and `F.TEST({1,2,3},"")` are #DIV/0!, a
+/// sample of no numbers, where Z.TEST's coercing read gives #VALUE!).
+fn array_sample(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    index: usize,
+    sv: &mut EvalServices<'_>,
+) -> Step<Vec<f64>> {
+    let mut found = Vec::new();
+    each_value(site, &a[index..=index], sv, &mut |_, origin, value| {
+        let origin = if origin == Origin::Direct { Origin::Element } else { origin };
+        if let Some(n) = number_of(site, Held::Numbers, index, origin, value)? {
+            found.push(n);
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
 /// Independent samples propagate errors from the entire first range before
 /// the second. Singleton and option checks precede this step (dc-17g7o).
 fn independent_samples(
     site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>,
 ) -> Step<(Vec<f64>, Vec<f64>)> {
-    let x = sample(site, a, 0, sv).map_err(paired_cell_error)?;
-    let y = sample(site, a, 1, sv).map_err(paired_cell_error)?;
+    let x = array_sample(site, a, 0, sv).map_err(paired_cell_error)?;
+    let y = array_sample(site, a, 1, sv).map_err(paired_cell_error)?;
     Ok((x, y))
 }
 
 fn f_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let (x, y) = independent_samples(site, a, sv)?;
     out(site, st::f_test_kernel(&x, &y))
 }
@@ -401,7 +423,7 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
 
     // Single-cell blanks and errors are checked in argument order before
     // comparing sample shapes or examining errors in multi-cell ranges.
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let actual = grid(site, a, 0, sv)?;
     let expected = grid(site, a, 1, sv)?;
     // Excel 20527 pairs the cells in row-major order when the counts agree, whatever the shapes,
@@ -450,7 +472,9 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         // read 5,435; 4 of 4 constructed rows where only the sum's double rounding decides).
         // Excel 16.0.20625 (dc-j9k.700/690): an overflowing square, term or running sum is #NUM! at its pair.
         let delta = excel_x87_sub(x, e);
-        let square = excel_x87_mul(delta, delta);
+        // A square below the normal range reads as zero (Excel 16.0.20625, sweep280:
+        // CHISQ.TEST({1E-155,1},{1E-305,1}) is 1, the statistic 0).
+        let square = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_mul(delta, delta));
         let term = excel_x87_div(square, e);
         statistic = excel_x87_add(statistic, term);
         if !(square.is_finite() && term.is_finite() && statistic.is_finite()) {
@@ -463,7 +487,7 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
 fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     // Excel checks single-cell samples before scalar options; errors inside a
     // larger range are read only after both options have been validated.
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let option = |index| -> Step<i32> {
         let value = num(site, a, index)?;
         if !value.is_finite() {
@@ -478,7 +502,9 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     }
     let result = match kind {
         1 => {
-            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::Coerce, sv)
+            // The samples are read as arrays here too: text given directly is passed over
+            // (Excel 16.0.20625, sweep280: T.TEST("abc",5,2,1) and T.TEST(3,"abc",2,1) are #DIV/0!).
+            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::SkipNonnumeric, sv)
                 .map_err(paired_cell_error)?;
             st::t_test_paired_kernel(&pairs, tails)
         }
@@ -496,9 +522,11 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 }
 
 fn z_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    // Literal text is coerced while binding the first argument; references and
-    // arrays are read only after the scalar arguments have been validated.
-    let literal_sample = if matches!(a[0].core_ref(), CoreRef::Text(_)) {
+    // A sample given directly is read (text coerced, an error the answer) while binding the first
+    // argument; references and arrays are read only after the scalar arguments have been
+    // validated (Excel 16.0.20625, sweep280 grid: Z.TEST(#N/A,#DIV/0!) is #N/A,
+    // Z.TEST(#DIV/0!,#N/A) #DIV/0!, ZTEST(#N/A,2,#DIV/0!) #N/A).
+    let literal_sample = if !matches!(a[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_)) {
         Some(sample(site, a, 0, sv)?)
     } else {
         None

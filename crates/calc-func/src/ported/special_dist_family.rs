@@ -252,12 +252,16 @@ pub fn weibull_dist_kernel(
 
     let ratio = ftz(excel_x87_div(x, beta));
     let ratio_exponent = power_exponent(ratio, alpha);
+    // The density's exponent alpha - 1 is an x87 difference, stored (Excel 16.0.20625, sweep280:
+    // at alpha = 2^-54 + 2^-65 it is exactly -1, so WEIBULL.DIST(1E-100, alpha, 1, FALSE) is
+    // 2.0431382685972307E+83, 215 units above x^(-1 + 2^-53)).
+    let shape_less_one = crate::ported::excel_numeric::excel_x87_sub(alpha, 1.0);
     if !cumulative && denominator == 0.0 {
         // Excel gives #NUM! if a finite exponent overflows in exp at either
         // density power site. An already overflowing exponent still leaves
         // #DIV/0! when neither site has that exp overflow (dc-j9k.366/.521).
         let exp_overflows = |exponent: f64| exponent.is_finite() && !excel_exp(exponent).is_finite();
-        let error = if exp_overflows(ratio_exponent) || exp_overflows(power_exponent(x, alpha - 1.0)) {
+        let error = if exp_overflows(ratio_exponent) || exp_overflows(power_exponent(x, shape_less_one)) {
             WorksheetErrorCode::Num
         } else {
             WorksheetErrorCode::Div0
@@ -284,7 +288,7 @@ pub fn weibull_dist_kernel(
             v
         }
     } else {
-        let px = excel_pow_chain(x, alpha - 1.0);
+        let px = excel_pow_chain(x, shape_less_one);
         let e = excel_exp(-power);
         ftz(excel_x87_mul(excel_x87_mul(ftz(excel_x87_div(alpha, denominator)), px), e))
     };

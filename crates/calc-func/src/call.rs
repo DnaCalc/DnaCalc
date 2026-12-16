@@ -864,21 +864,108 @@ fn prepare_eager(
     arguments: &mut dyn PreparedArguments,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
+    // Every argument is evaluated; the first one that decides the call's result does so, unless a
+    // value parameter before it holds an error, which is then the result (Excel 16.0.20625,
+    // 2026-12-16: CELL(#DIV/0!,#REF!) and CELL(#DIV/0!,IF(TRUE,#N/A)) are #DIV/0!,
+    // RANK(#N/A,IF(TRUE,5)) and SUBTOTAL(#N/A,IF(TRUE,5)) #N/A, while SUMIF(IF(TRUE,5),#N/A) and
+    // OFFSET(IF(TRUE,5),#N/A,0) are #VALUE!).
+    let mut result = None;
+    let mut value_error = None;
     for index in 0..arguments.count() {
         let value = arguments.argument(index);
-        // #REF! given to a parameter that takes only a reference is the call's result (dc-ifc,
-        // Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), SUM(OFFSET(#REF!,0,0,1,1)),
-        // AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1)
-        // and ROWS(#REF!) are #REF!; Excel refuses to enter any other value there).
-        if entry.parameter_class(index) == ParameterClass::Reference
-            && matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Ref))
-        {
-            return Ok(Some(CalcValue::error(WorksheetErrorCode::Ref)));
+        if result.is_some() {
+            continue;
         }
-        admit_argument(entry, index, &value)?;
-        evaluated.push(value);
+        if value_error.is_none()
+            && entry.parameter_class(index) == ParameterClass::Value
+            && value.callable_value().is_none()
+            && let CoreRef::Error(code) = value.core_ref()
+        {
+            value_error = Some(code);
+        }
+        match given_as(entry, index, value) {
+            Given::Value(value) => {
+                admit_argument(entry, index, &value)?;
+                evaluated.push(value);
+            }
+            Given::Skipped => {}
+            Given::Result(code) => result = Some(CalcValue::error(value_error.unwrap_or(code))),
+        }
     }
-    Ok(None)
+    Ok(result)
+}
+
+/// What an argument becomes before an eager kernel reads it.
+enum Given {
+    /// This value, at the argument's position.
+    Value(CalcValue),
+    /// Nothing: the argument is passed over.
+    Skipped,
+    /// The call's result is this error.
+    Result(WorksheetErrorCode),
+}
+
+/// Three kinds of argument reach a kernel as something else, or never (Excel 16.0.20625, lane cf-stats,
+/// 2026-12-16; `calc_catalogue::arguments` lists the calls).
+///
+/// A LAMBDA given where a value is read is #VALUE! (`=VALUE(LAMBDA(x,x))`, `=TEXT(..,"0")`,
+/// `=IMABS(..)`), except to the functions that ask what kind of value they were given
+/// ([`calc_catalogue::arguments::takes_value_as_is`]: `=ISERROR(LAMBDA(x,x))` is FALSE,
+/// `=MATCH(LAMBDA(x,x),{1;2;3},0)` #N/A). Given
+/// where only a reference is taken, it makes the call #VALUE! (`=ROW(LAMBDA(x,x))`,
+/// `=SUMIF(LAMBDA(x,x),">1")`, `=SUBTOTAL(9,..)`). Given where a reference or an array is
+/// taken it stays itself: the kernel reads it as a one-element array (`=ROWS(LAMBDA(x,x))` is
+/// 1), whose element is #VALUE! read as a number ([`crate::catalogue`]'s argument readers).
+///
+/// A parameter that takes only a reference, given a value a formula computed: an error is the
+/// call's result, any other value #VALUE! (dc-ifc, Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0),
+/// AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1) and
+/// ROWS(#REF!) are #REF!; Excel 16.0.20625 on 2026-12-16: SUMIF(IF(TRUE,#N/A),1) is #N/A, and
+/// SUMIF(IF(TRUE,5),1), SUMIF(A1:A2,2,IF(TRUE,5)), SUMIFS(B1:B2,IF(TRUE,5),1),
+/// COUNTIF(IF(TRUE,5),5), RANK(1,IF(TRUE,5)), SUBTOTAL(9,IF(TRUE,5)), AREAS(IF(TRUE,5)) and
+/// CELL("row",IF(TRUE,5)) #VALUE!). A blank or omitted one, which Excel does not let a formula write
+/// there, and an array, which the evaluator lifts over, stay refused.
+///
+/// An argument left out at a required position of a ToolPak function is #N/A, one left out in
+/// its repeated list is passed over, and a reference of several areas given to it is #VALUE!
+/// ([`calc_catalogue::arguments::toolpak`]); every other omitted argument reaches the kernel as
+/// Missing.
+fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
+    use calc_catalogue::arguments as rule;
+    if value.callable_value().is_some() {
+        let reference_only = entry.parameter_class(index) == ParameterClass::Reference
+            || entry.entry_class(index) == calc_catalogue::EntryClass::Reference;
+        return match entry.parameter_class(index) {
+            _ if reference_only => Given::Result(WorksheetErrorCode::Value),
+            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling) => {
+                Given::Value(CalcValue::error(WorksheetErrorCode::Value))
+            }
+            _ => Given::Value(value),
+        };
+    }
+    if entry.parameter_class(index) == ParameterClass::Reference {
+        match value.core_ref() {
+            CoreRef::Reference(_) | CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_) => {}
+            CoreRef::Error(code) => return Given::Result(code),
+            _ => return Given::Result(WorksheetErrorCode::Value),
+        }
+    }
+    if !rule::toolpak(entry.spelling) {
+        return Given::Value(value);
+    }
+    if value.as_reference().is_some_and(|reference| reference.areas().len() > 1) {
+        return Given::Value(CalcValue::error(WorksheetErrorCode::Value));
+    }
+    if value.is_missing() {
+        let (min, max) = (entry.arity.min, entry.arity.max);
+        if index < min {
+            return Given::Value(CalcValue::error(WorksheetErrorCode::NA));
+        }
+        if rule::omitted_list_argument_is_skipped(entry.spelling, index, min, entry.parameters.len(), max) {
+            return Given::Skipped;
+        }
+    }
+    Given::Value(value)
 }
 
 fn admit_argument(
@@ -1036,12 +1123,20 @@ mod tests {
             ),
             Ok(CalcValue::error(crate::value::WorksheetErrorCode::Ref))
         );
-        for refused in [
-            CalcValue::number(1.0),
-            CalcValue::empty(),
-            CalcValue::missing(),
-            CalcValue::error(crate::value::WorksheetErrorCode::NA),
-        ] {
+        // A computed value there is #VALUE!, an error the result (Excel 16.0.20625, 2026-12-16:
+        // SUMIF(IF(TRUE,5),1) is #VALUE!, SUMIF(IF(TRUE,#N/A),1) #N/A).
+        assert_eq!(
+            call(&reference_only, CalcValue::number(1.0)),
+            Ok(CalcValue::error(crate::value::WorksheetErrorCode::Value))
+        );
+        assert_eq!(
+            call(
+                &reference_only,
+                CalcValue::error(crate::value::WorksheetErrorCode::NA)
+            ),
+            Ok(CalcValue::error(crate::value::WorksheetErrorCode::NA))
+        );
+        for refused in [CalcValue::empty(), CalcValue::missing()] {
             assert_eq!(
                 call(&reference_only, refused),
                 Err(FunctionFault::ReferenceRequired {

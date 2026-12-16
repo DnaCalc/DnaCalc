@@ -1,5 +1,6 @@
 use crate::ported::chi_f_t_family::chisq_dist_rt_kernel;
 use crate::ported::excel_numeric::excel_sqrt_staged;
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::ported::special_math_common::bratio;
 use crate::value::WorksheetErrorCode;
 
@@ -14,18 +15,20 @@ fn sample_mean(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
 }
 
 /// The sample variance about [`sample_mean`], each difference, square, addition and the division
-/// on the x87, each stored.
+/// on the x87, each stored. A stored square or variance below the normal range reads as zero, as
+/// in F.TEST and Z.TEST (Excel 16.0.20625, sweep280: `T.TEST({1E-155,2E-155},{3E-155,4E-155},2,2)`
+/// and the paired `T.TEST({1E-155,2E-155,4E-155},{3E-155,4E-155,7E-155},2,1)` are #DIV/0!).
 fn sample_variance(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     if values.len() < 2 {
         return Err(WorksheetErrorCode::Div0);
     }
     let mean = sample_mean(values)?;
-    Ok(crate::ported::variance_common::centered_variance_from_mean(
+    Ok(excel_underflow_to_zero(crate::ported::variance_common::centered_variance_from_mean(
         values,
         mean,
         (values.len() - 1) as f64,
-        std::convert::identity,
-    ))
+        excel_underflow_to_zero,
+    )))
 }
 
 fn validate_positive_df(df: f64) -> Result<f64, WorksheetErrorCode> {
@@ -48,6 +51,11 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
     // rows of types 1-3; binary64 steps gave 1,812).
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let t2 = excel_x87_mul(abs_t, abs_t);
+    // An overflowing square is #NUM!, as in T.DIST's tails (Excel 16.0.20625, sweep280: the paired
+    // `T.TEST({0,1},{1E+154,1E+154},2,1)`, t = 2E+154).
+    if !t2.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     let den = excel_x87_add(v, t2);
     let z = excel_x87_div(v, den);
     let two_tail = bratio(df / 2.0, 0.5, z, excel_x87_sub(1.0, z)).0;
@@ -219,9 +227,12 @@ pub(crate) fn t_test_unequal_variance_kernel(
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
+    // A subnormal stored square reads as zero here too (Excel 16.0.20625, sweep280:
+    // `T.TEST({0,1E-80},{0,2E-80},2,3)` is #DIV/0!, both squares of the terms near 1E-321).
+    let square = |term: f64| excel_underflow_to_zero(excel_x87_mul(term, term));
     let denom = excel_x87_add(
-        excel_x87_div(excel_x87_mul(term1, term1), (array1.len() - 1) as f64),
-        excel_x87_div(excel_x87_mul(term2, term2), (array2.len() - 1) as f64),
+        excel_x87_div(square(term1), (array1.len() - 1) as f64),
+        excel_x87_div(square(term2), (array2.len() - 1) as f64),
     );
     if denom == 0.0 {
         return Err(WorksheetErrorCode::Div0);

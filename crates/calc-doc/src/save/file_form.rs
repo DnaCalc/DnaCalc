@@ -609,7 +609,10 @@ impl Walk<'_, '_> {
             );
             // A value parameter whose range is not stored as a dynamic array still lifts over an
             // array constant (Excel 16.0.20625: EOMONTH({40000;41000},0) spills 40025|41029).
-            let lifts_constant = shape.constant_array
+            // So does one over the array a function makes (EDATE(45000,SEQUENCE(2)),
+            // LET(x,SEQUENCE(2),EDATE(x,1)) and IMABS(HSTACK(1,2)) spill); one that may give a
+            // reference (TAKE, INDEX) is left to the range rule above.
+            let lifts_constant = (shape.constant_array || shape.array_result)
                 && declaration.is_some_and(|declaration| {
                     calc_catalogue::lifts_only_array_constants(declaration, position)
                 });
