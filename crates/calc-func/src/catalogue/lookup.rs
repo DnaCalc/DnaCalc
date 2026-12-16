@@ -104,17 +104,22 @@ enum Item<'a> {
     Logical(bool),
     Error(WorksheetErrorCode),
     Blank,
+    /// A LAMBDA: no cell holds one, and in XMATCH's order its kind follows text and precedes
+    /// the logicals (Excel 16.0.20625, 2026-12-16: `=XMATCH(LAMBDA(x,x),{"a","b"},-1)` is 2,
+    /// `{TRUE,FALSE}` with match_mode 1 is 2, `=XMATCH(LAMBDA(x,x),LAMBDA(x,x))` 1).
+    Callable,
 }
 
 impl Item<'_> {
-    /// The kind's place in XMATCH's order: numbers, text, logicals, errors, blank cells.
+    /// The kind's place in XMATCH's order: numbers, text, LAMBDAs, logicals, errors, blank cells.
     fn rank(self) -> u8 {
         match self {
             Item::Number(_) | Item::Overflow(_) => 0,
             Item::Text(_) => 1,
-            Item::Logical(_) => 2,
-            Item::Error(_) => 3,
-            Item::Blank => 4,
+            Item::Callable => 2,
+            Item::Logical(_) => 3,
+            Item::Error(_) => 4,
+            Item::Blank => 5,
         }
     }
 }
@@ -122,6 +127,9 @@ impl Item<'_> {
 /// A held value as an item. A blank cell is Blank; an array or a reference held in a cell or an
 /// array, and a number that is not a worksheet number, are refused naming argument `index`.
 fn item<'v>(site: &Site<'_>, index: usize, value: &'v CalcValue) -> Step<Item<'v>> {
+    if value.callable_value().is_some() {
+        return Ok(Item::Callable);
+    }
     Ok(match value.core_ref() {
         CoreRef::Number(n) if value.is_excel_overflow() => Item::Overflow(n),
         CoreRef::Number(n) => Item::Number(site.argument(index, coerce::operand(n))?),
@@ -145,8 +153,13 @@ enum BlankKey {
 }
 
 /// The lookup value, argument 0: its error is the result, an array is refused (Excel lifts the
-/// function over it), and a blank or omitted value reads as `blank` says.
+/// function over it), a blank or omitted value reads as `blank` says, and a LAMBDA matches no
+/// cell (Excel 16.0.20625, 2026-12-16: `=MATCH(LAMBDA(x,x),B1:B5,0)` is #N/A in every
+/// match_type, `=MATCH(LAMBDA(x,x),B1:B5,"abc")` #VALUE!).
 fn lookup_key<'v>(site: &Site<'_>, value: &'v CalcValue, blank: BlankKey) -> Step<Item<'v>> {
+    if value.callable_value().is_some() {
+        return Ok(Item::Callable);
+    }
     match value.core_ref() {
         CoreRef::Error(code) => Err(Exit::Error(code)),
         CoreRef::Empty | CoreRef::Missing if blank == BlankKey::Zero => Ok(Item::Number(0.0)),
@@ -174,7 +187,7 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
             .map_err(|_| site.not_modelled(None)),
         (Item::Logical(x), Item::Logical(y)) => Ok(x == y),
         (Item::Error(x), Item::Error(y)) => Ok(x == y),
-        (Item::Blank, Item::Blank) => Ok(true),
+        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(true),
         _ => Ok(false),
     }
 }
@@ -219,7 +232,7 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
             (Some(x), Some(y)) => Ok(x.cmp(&y)),
             _ => Err(site.not_modelled(None)),
         },
-        (Item::Blank, Item::Blank) => Ok(Ordering::Equal),
+        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(Ordering::Equal),
         (a, b) => Ok(a.rank().cmp(&b.rank())),
     }
 }
@@ -324,7 +337,7 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
         Item::Number(number) => CalcValue::number(number),
         Item::Logical(value) => CalcValue::logical(value),
         Item::Blank => return Ok(String::new()),
-        Item::Overflow(_) => return Err(site.not_modelled(Some(index))),
+        Item::Overflow(_) | Item::Callable => return Err(site.not_modelled(Some(index))),
         Item::Error(code) => return Err(Exit::Error(code)),
     };
     let units = site.argument(index, coerce::text(&value))?;
@@ -706,6 +719,9 @@ enum Shape<'a> {
 }
 
 fn shape(value: &CalcValue, index: usize) -> Shape<'_> {
+    if value.callable_value().is_some() {
+        return Shape::Grid(Grid::One(value));
+    }
     match value.core_ref() {
         CoreRef::Reference(reference) => match reference.areas() {
             [area] => Shape::Grid(Grid::Area { area: *area, index }),
@@ -718,6 +734,21 @@ fn shape(value: &CalcValue, index: usize) -> Shape<'_> {
             Shape::Grid(Grid::One(value))
         }
     }
+}
+
+/// MATCH, VLOOKUP and HLOOKUP read a lookup array or table given as a single value, which they
+/// do not search, as a number when it is text of at most 255 UTF-16 code units: #VALUE! when it
+/// does not read as one (Excel 16.0.20625, 2026-12-16: `=MATCH(5,"5",0)`, `"5%"` and `"R5"` in
+/// en-ZA are #N/A, `"a"`, `""`, `"TRUE"` and `"1/1/2000"` #VALUE! whatever the lookup value,
+/// before the other arguments' errors; `=MATCH(5,REPT("a",256),0)` is #N/A; `=VLOOKUP(3,"a",1)`
+/// and `=HLOOKUP(3,"",1)` are #VALUE!, `=VLOOKUP(3,"5",1)` #N/A).
+fn read_single_text(site: &Site<'_>, value: &CalcValue) -> Step<()> {
+    if let CoreRef::Text(text) = value.core_ref()
+        && text.utf16_code_units().len() <= 255
+    {
+        site.number_argument(1, value)?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1019,6 +1050,10 @@ fn regex_search(
     key: Item<'_>,
     from_end: bool,
 ) -> Step<Option<u64>> {
+    // A LAMBDA is no pattern and matches nothing (`=XMATCH(LAMBDA(x,x),{"a",TRUE},3)` is #N/A).
+    if matches!(key, Item::Callable) {
+        return Ok(None);
+    }
     let target = Target::regex(site, key)?;
     let matches_blank = target.hits(site, Item::Blank)?;
     let held = line.held(site, services)?;
@@ -1069,15 +1104,40 @@ fn position(site: &Site<'_>, at: u64) -> Step<CalcValue> {
 /// MATCH(lookup_value, lookup_array, [match_type]): the 1-based position of the lookup value in a
 /// row or a column. match_type is read as a number and only its sign counts: 0 an exact match
 /// (with wildcards), positive (the default) the bisection, negative the descending walk; an
-/// omitted or blank match_type is 0. A lookup array that is not one row or one column, a
-/// reference of several areas, and a lookup array that is a single value and not a reference are
-/// #N/A, as is no match.
+/// omitted or blank match_type is 0. A reference match_type is read at the cell where it meets the
+/// formula's row or column, as implicit intersection reads it; a reference that does not meet it,
+/// of several areas, or whose cell holds an error or text that is no number, is #REF!. A lookup
+/// array that is not one row or one column, a reference of several areas, and a lookup array that
+/// is a single value and not a reference are #N/A, as is no match; a single text value is first
+/// read as a number, #VALUE! when it does not read as one (text of more than 255 UTF-16 code units
+/// is not read).
 fn match_(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(MATCH, services);
     Site::finish(matched(&site, arguments, services))
+}
+
+/// The cell of `area` that a formula at `caller` reads by implicit intersection: the area's
+/// only cell, else the cell in the caller's row of a one-column area, in its column of a one-row
+/// area, or the caller's own cell inside a larger area; `None` when the area does not meet the
+/// caller's row or column on its sheet.
+fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
+    let (first, last) = (area.first(), area.last());
+    if area.cell_count() == 1 {
+        return Some(first);
+    }
+    if area.sheet() != caller.sheet() {
+        return None;
+    }
+    let pick = |from: u32, to: u32, at: u32| match from == to {
+        true => Some(from),
+        false => (from..=to).contains(&at).then_some(at),
+    };
+    let row = pick(first.row(), last.row(), caller.row())?;
+    let column = pick(first.column(), last.column(), caller.column())?;
+    CellKey::new(area.sheet(), row, column).ok()
 }
 
 fn matched(
@@ -1098,6 +1158,10 @@ fn matched(
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
+        Shape::Grid(Grid::One(value)) => {
+            read_single_text(site, value)?;
+            None
+        }
         Shape::Grid(grid) => Some(grid),
         Shape::Areas | Shape::Blank => None,
     };
@@ -1105,19 +1169,31 @@ fn matched(
         None => 1.0,
         Some(value) if value.is_missing() || value.is_empty() => 0.0,
         Some(value) => match value.core_ref() {
+            // Excel 16.0.20625 (2026-12-16), formula at AC1: `=MATCH(6,B1:B5,D1:D8)` reads D1,
+            // `A:A` A1, `A1:AD1` the formula's own cell, while `D7:D8`, `A1:D1`, `D1:E2` and
+            // `(D1:D8,D7)` are #REF!.
             CoreRef::Reference(reference) => {
+                let ref_error = Exit::Error(WorksheetErrorCode::Ref);
                 let [area] = reference.areas() else {
-                    return Err(Exit::Error(WorksheetErrorCode::Ref));
+                    return Err(ref_error);
                 };
-                if area.cell_count() != 1 {
-                    return Err(Exit::Error(WorksheetErrorCode::Ref));
-                }
-                let cell = cell_value(site, services, 2, area.first())?;
+                let at = if area.cell_count() == 1 {
+                    area.first()
+                } else {
+                    let caller = services
+                        .host()
+                        .and_then(|host| host.caller())
+                        .ok_or_else(|| site.not_modelled(Some(2)))?;
+                    intersected(*area, caller).ok_or(ref_error)?
+                };
+                let cell = cell_value(site, services, 2, at)?;
                 match cell.core_ref() {
                     CoreRef::Empty => 0.0,
                     CoreRef::Error(_) => return Err(Exit::Error(WorksheetErrorCode::Ref)),
-                    _ => index_number(site, 2, &cell)
-                        .map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?,
+                    _ => index_number(site, 2, &cell).map_err(|exit| match exit {
+                        Exit::Error(_) => Exit::Error(WorksheetErrorCode::Ref),
+                        fault => fault,
+                    })?,
                 }
             }
             _ => index_number(site, 2, value)?,
@@ -1428,13 +1504,20 @@ fn table_lookup(
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
-        Shape::Grid(Grid::One(_)) | Shape::Areas | Shape::Blank => None,
+        Shape::Grid(Grid::One(value)) => {
+            read_single_text(site, value)?;
+            None
+        }
+        Shape::Areas | Shape::Blank => None,
         Shape::Grid(grid) => Some(grid),
     };
-    // A single value given directly is read now; an array or a reference after a match.
-    let eager_index = match arguments[2].core_ref() {
+    // A single value given directly is read now; an array, a reference or a LAMBDA after a
+    // match (`=VLOOKUP(9,A1:C5,LAMBDA(x,x),FALSE)` is #N/A, a hit #REF!).
+    let index = &arguments[2];
+    let eager_index = match index.core_ref() {
+        _ if index.callable_value().is_some() => None,
         CoreRef::Reference(_) | CoreRef::Array(_) => None,
-        _ => Some(index_number(site, 2, &arguments[2])?),
+        _ => Some(index_number(site, 2, index)?),
     };
     let approximate = match arguments.get(3) {
         None => true,
@@ -1474,63 +1557,64 @@ fn table_lookup(
         return pick(site, services, other);
     }
     // An array or a reference of indexes: each is read in turn, row by row, and the first that
-    // is not an index decides the result: an error or text that is no number #REF!, then the
-    // bounds as for one index. Otherwise the answer holds the cell each picks, in the indexes'
-    // shape; one cell of a reference gives its value alone (Excel 16.0.20625, Touchstone
-    // 2026-12-12, dc-sm6hg: over 1 2 | 10 20 | <blank> c, `=VLOOKUP(2,A1:C3,{1,3})` spills 2 and
-    // a blank, `{4,0}` is #REF!, `{0,4}` #VALUE!, `{1,#NUM!}` and `{1,"abc"}` #REF!, `{1,"2"}`
-    // spills 2|20, `=VLOOKUP(2,A1:C3,E1:E2)` over 1 and 2 spills 2 over 20, and a miss is #N/A
-    // whatever the indexes hold).
-    let (rows, columns, indexes) = match arguments[2].core_ref() {
+    // is not an index decides the result: an error, text that is no number or a LAMBDA #REF!,
+    // then the bounds as for one index (a blank cell is 0, #VALUE!). Otherwise the answer holds
+    // the cell each picks, in the indexes' shape; one cell of a reference gives its value alone
+    // (Excel 16.0.20625, Touchstone 2026-12-12, dc-sm6hg: over 1 2 | 10 20 | <blank> c,
+    // `=VLOOKUP(2,A1:C3,{1,3})` spills 2 and a blank, `{4,0}` is #REF!, `{0,4}` #VALUE!,
+    // `{1,#NUM!}` and `{1,"abc"}` #REF!, `{1,"2"}` spills 2|20, `=VLOOKUP(2,A1:C3,E1:E2)` over 1
+    // and 2 spills 2 over 20, and a miss is #N/A whatever the indexes hold). A reference is read
+    // row by row up to its first blank cell, so a large one costs the cells it holds.
+    let offset = |value: &CalcValue| -> Step<u64> {
+        if value.callable_value().is_some() || matches!(value.core_ref(), CoreRef::Error(_)) {
+            return Err(Exit::Error(WorksheetErrorCode::Ref));
+        }
+        let number = index_number(site, 2, value).map_err(|exit| match exit {
+            Exit::Error(_) => Exit::Error(WorksheetErrorCode::Ref),
+            fault => fault,
+        })?;
+        table_offset(number, width)
+    };
+    let (rows, columns, offsets) = match index.core_ref() {
         CoreRef::Reference(reference) => {
             let [area] = reference.areas() else {
                 return Err(Exit::Error(WorksheetErrorCode::Ref));
             };
             let grid = Grid::Area { area: *area, index: 2 };
-            let (rows, columns) = (grid.rows() as usize, grid.columns() as usize);
-            let mut cells = vec![CalcValue::empty(); rows * columns];
-            // The lines run along the longer side, so a whole column is one scan.
-            let by_rows = columns >= rows;
-            for fixed in 0..if by_rows { rows } else { columns } {
-                let line = if by_rows {
-                    grid.row_line(fixed as u64)
-                } else {
-                    grid.column_line(fixed as u64)
-                };
-                line.scan(site, services, &mut |at, value| {
-                    let at = at as usize;
-                    let (row, column) = if by_rows { (fixed, at) } else { (at, fixed) };
-                    cells[row * columns + column] = value.clone();
+            let (rows, columns) = (grid.rows(), grid.columns());
+            let mut offsets = Vec::new();
+            for row in 0..rows {
+                let mut next = 0;
+                grid.row_line(row).scan(site, services, &mut |at, value| {
+                    if at > next {
+                        offset(&CalcValue::empty())?;
+                    }
+                    offsets.push(offset(value)?);
+                    next = at + 1;
                     Ok(ControlFlow::Continue(()))
                 })?;
+                if next < columns {
+                    offset(&CalcValue::empty())?;
+                }
             }
-            (rows, columns, cells)
+            if offsets.len() == 1 {
+                return pick(site, services, offsets[0]);
+            }
+            (rows as usize, columns as usize, offsets)
         }
         CoreRef::Array(array) => {
             let shape = array.shape();
-            let cells = array
+            let offsets = array
                 .iter_row_major()
                 .map(|value| match value.core_ref() {
-                    CoreRef::Missing => CalcValue::empty(),
-                    _ => value.clone(),
+                    CoreRef::Missing => offset(&CalcValue::empty()),
+                    _ => offset(value),
                 })
-                .collect();
-            (shape.rows, shape.cols, cells)
+                .collect::<Step<Vec<u64>>>()?;
+            (shape.rows, shape.cols, offsets)
         }
-        _ => unreachable!("a single index is read eagerly"),
+        _ => return Err(Exit::Error(WorksheetErrorCode::Ref)),
     };
-    let mut offsets = Vec::with_capacity(indexes.len());
-    for value in &indexes {
-        if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Err(Exit::Error(WorksheetErrorCode::Ref));
-        }
-        let number =
-            index_number(site, 2, value).map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?;
-        offsets.push(table_offset(number, width)?);
-    }
-    if matches!(arguments[2].core_ref(), CoreRef::Reference(_)) && offsets.len() == 1 {
-        return pick(site, services, offsets[0]);
-    }
     let mut cells = Vec::with_capacity(offsets.len());
     for other in offsets {
         cells.push(pick(site, services, other)?);
@@ -1863,8 +1947,9 @@ fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
 /// CHOOSE(index_num, value1, [value2], ...): index_num alone is asked for first and read as a
 /// number, truncated; below 1 or beyond the values it is #VALUE!, and its error is the result.
 /// Then only the chosen value is asked for, and it is the result as it is (a reference stays a
-/// reference); an omitted value is Empty. An array index_num, for which Excel evaluates every
-/// value, is not modelled.
+/// reference); an omitted value is Empty. CalcFml lifts the call over an array index_num, one
+/// call per element (Excel 16.0.20625, 2026-12-16: `=CHOOSE({1,3},"a","b")` spills a|#VALUE!,
+/// `=CHOOSE({2,2},1/0,5)` 5|5), so an array reaching the entry directly is refused.
 fn choose(
     arguments: &mut LazyArguments<'_>,
     services: &mut EvalServices<'_>,

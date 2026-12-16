@@ -489,7 +489,13 @@ fn dc_j9k_110_lookup_index_reference_coercion_and_date_integer_floor() {
     error(call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_div0]), Ref);
     error(call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_empty_str]), Ref);
     error(call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_abc]), Ref);
-    error(call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_multi]), Ref);
+    // A multi-cell reference is read where it meets the formula's cell (Excel 16.0.20625,
+    // 2026-12-16, formula at AC1: `=MATCH(6,B1:B5,D1:D8)` reads D1, `D7:D8` is #REF!), so
+    // without the formula's cell it is refused.
+    assert!(matches!(
+        call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_multi]),
+        Err(calc_func::FunctionFault::NotImplemented { argument: Some(2), .. })
+    ));
     exact(call_on(&mut sheet, "MATCH", vec![n(100.0), mcol.clone(), c_blank]), 2.0);
     // Inline error/text at MATCH arg[2] keep #DIV/0! / #VALUE!:
     error(call("MATCH", vec![n(100.0), mcol.clone(), e(Div0)]), Div0);
