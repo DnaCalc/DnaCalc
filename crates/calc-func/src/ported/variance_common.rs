@@ -31,7 +31,10 @@ pub fn variance_from_values(
     // bank controls distinguish these steps from ordinary binary64.
     let count = values.len() as f64;
     let total = values.iter().fold(0.0, |s, &x| add(s, x));
-    let squares = values.iter().fold(0.0, |q, &x| add(q, mul(x, x)));
+    // A square below the normal range is 0 here as in the centered pass (sweep280, Excel 16.0.20625:
+    // VAR.P(-3e-154,3e-154,1e-158,-1e-158) is 4.500000000000001E-308, the 1e-158 squares dropped,
+    // as in SUBTOTAL 7, 10 and 11 and AGGREGATE 8, 10 and 11 of those cells).
+    let squares = values.iter().fold(0.0, |q, &x| add(q, excel_underflow_to_zero(mul(x, x))));
     let square_total = mul(total, total);
     let (left, correction) = match divisor {
         VarianceDivisor::Sample => (squares, div(square_total, count)),

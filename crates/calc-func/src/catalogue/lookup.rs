@@ -1123,7 +1123,7 @@ fn match_(
 /// only cell, else the cell in the caller's row of a one-column area, in its column of a one-row
 /// area, or the caller's own cell inside a larger area; `None` when the area does not meet the
 /// caller's row or column on its sheet.
-fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
+pub(super) fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
     let (first, last) = (area.first(), area.last());
     if area.cell_count() == 1 {
         return Some(first);
