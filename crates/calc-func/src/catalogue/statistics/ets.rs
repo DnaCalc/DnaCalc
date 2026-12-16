@@ -3319,9 +3319,11 @@ fn detect_period(y: &[f64]) -> usize {
                 let j = t.min(n - 1 - t);
                 let w = if j >= ends {
                     1.0
-                } else if ends == 1 {
-                    0.5
                 } else {
+                    // Keep the cosine even for a one-point ramp. At the
+                    // stored pi/2 the weight rounds just below 0.5. Using
+                    // exactly half moves the spectral z-score above 2.5
+                    // on fb1 det12c0 row 41 (Excel 20625 keeps five).
                     0.5 * (1.0 - (std::f64::consts::PI * (j as f64 + 0.5) / ends as f64).cos())
                 };
                 e[t] * w
