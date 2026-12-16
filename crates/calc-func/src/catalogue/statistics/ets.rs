@@ -986,36 +986,44 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
         }
         k += 1.0;
     }
-    // 3. The filled bin whose start and the next 10% hold the most intervals, a strict majority:
-    //    its earliest interval. The longest interval also counts beyond the 10% when the division
-    //    rounds it into the histogram (its bin index below `bins`) and the window's end falls in
-    //    or past its bin (lane cbn1: (98.4, 30, 90) is 90, (109.6, 20, 100) is 100, 30 recorded
-    //    rows; on the (a, 100, c) grid 7 such timelines are 100 in Excel and all 454 whose longest
-    //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained). The window
-    //    ends strictly below 110% (lane cbn1: times 1, 2, 3.1, 4, 5 are #NUM!, their 1.1000000000000001
-    //    equal to 1.1 times the bin start 1; 49,669 of 49,732 measured steps, 2 more than with <=).
-    // The forward window starts on the initial histogram. Keep
-    // the finer bins for counting members and resolving the step.
-    // In fb1 confirm55384 rows 19 and 28 the two long gaps occupy
-    // bins 2726 and 2999. The 273-bin distance exceeds a tenth
-    // of 2726 even though the gap ratio rounds just below 1.1.
-    let coarse = (widths > LAST_BIN).then(|| crate::ported::excel_numeric::excel_x87_div(maximum - minimum, LAST_BIN));
+    // 3. Choose the fullest forward window with a strict majority.
+    // The maximum votes at its bin start in the initial histogram.
+    // At exactly 2999 widths there are still 3000 bins. Just above
+    // that, use 2999 spacings and store the extended quotient before
+    // flooring the index. In fb1 confirm60 the maximum can land in
+    // bin 2998, within 10% of bin 2726, or in 2999, outside the band.
+    // Keep finer membership for the other intervals. Counting those
+    // at coarse bin starts would merge short gaps in fb1 gap9hold.
+    let capped = widths > LAST_BIN;
+    let spacing = if capped {
+        crate::ported::excel_numeric::excel_x87_div(maximum - minimum, LAST_BIN)
+    } else {
+        (maximum - minimum) / (widths.floor() + 1.0)
+    };
+    let index =
+        |gap: f64| crate::ported::excel_numeric::excel_x87_div(gap - minimum, spacing).floor();
+    let upper = index(maximum);
     let mut forward = (0, None);
     for bin in &filled {
-        let x = if let Some(coarse) = coarse {
-            minimum + ((earliest(&bin.1) - minimum) / coarse).floor() * coarse
+        let j = index(earliest(&bin.1));
+        let x = if capped {
+            minimum + j * spacing
         } else {
             start(bin.0)
         };
-        let last_bin = ((1.1 * x - minimum) / width).floor();
+        // As in histogram_step, compare the distance in bin spacings
+        // with one tenth of the start, preserving the fractional origin.
+        let includes_max = 10.0 * (upper - j) - j <= minimum / spacing;
         let held = intervals
             .iter()
             .filter(|&&d| {
                 let k = ((d - minimum) / width).floor();
-                // A bin includes its own members. Reconstructing its
-                // start rounds one ULP above the gap at 3.6814e36
-                // in gap9hold SEASONALITY 140 (Excel 16.0.20625).
-                k == bin.0 || (k > bin.0 && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin)))
+                let in_window = if d == maximum {
+                    includes_max
+                } else {
+                    d < 1.1 * x
+                };
+                k == bin.0 || (k > bin.0 && in_window)
             })
             .count();
         if held > forward.0 {
