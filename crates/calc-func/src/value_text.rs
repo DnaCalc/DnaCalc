@@ -187,8 +187,13 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     });
     let grouped = text.contains([' ', ','])
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
-    if let Some((".", group @ ("," | " "))) = separators && (mixed || grouped) {
-        return number(text, ".", group, None)?.ok_or(Unread::Rejected);
+    if let Some((".", group @ ("," | " "))) = separators {
+        if mixed || grouped {
+            return number(text, ".", group, None)?.ok_or(Unread::Rejected);
+        }
+        if text.is_ascii() && rejected_date_pair(text) {
+            return Err(Unread::Rejected);
+        }
     }
     // Without separators, reject only a fraction that would fail
     // even if the space could never be a group separator.
@@ -196,6 +201,24 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
         return Err(Unread::Rejected);
     }
     Err(Unread::NotModelled)
+}
+
+/// Excel 20625 (dc-08pjx). As in date_of, a zero first field fails
+/// before short-year expansion. A field wider than two digits can
+/// only be a year. Leave the order and any missing year undecided.
+fn rejected_date_pair(text: &str) -> bool {
+    let Some((left, right)) = text.split_once('/') else {
+        return false;
+    };
+    let Some(a) = date_number(left.trim_end_matches(' ')) else {
+        return false;
+    };
+    let Some(b) = date_number(right.trim_start_matches(' ')) else {
+        return false;
+    };
+    a.0 == 0 || [a, b].into_iter().any(|(n, width)| {
+        width > 2 && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
+    })
 }
 
 /// Could the coefficient still be an amount, date or time after

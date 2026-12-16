@@ -3560,6 +3560,23 @@ fn complex_reads_standalone_times_with_recorded_separators() {
     error(complex_with_group("IMABS", "5443 a.512", ","), Num);
 }
 
+/// Excel 20625 (dc-08pjx). Zero in the first field and three digits
+/// in either field rule out a date even without the calendar context.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_rejects_invalid_date_pairs_with_recorded_separators() {
+    for (name, input, group) in [
+        ("IMREAL", "0/5", ","),
+        ("IMCOS", "00/1", ","),
+        ("IMTAN", "-00/2", ","),
+        ("IMLOG10", "00/ 4", ","),
+        ("IMABS", "014/4", " "),
+        ("IMCONJUGATE", "4/003", " "),
+    ] {
+        error(complex_with_group(name, input, group), Num);
+    }
+}
+
 /// Fuzz dc-j9k.726: Excel reads the coefficient "44/2" as 1 February 1944 (IMLOG10 is 4.20690679293086). Without a locale
 /// profile the date is not modelled, so the call is refused rather than answering #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
