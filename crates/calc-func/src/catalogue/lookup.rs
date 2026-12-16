@@ -1707,6 +1707,9 @@ fn selector(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<f6
 fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
     let source = &arguments[0];
     match source.core_ref() {
+        // A LAMBDA is a single value (Excel 16.0.20625, grid 2026-12-16:
+        // `=INDEX(LAMBDA(x,x),2,1)` is #REF!).
+        _ if source.callable_value().is_some() => {}
         CoreRef::Error(code) => return Err(Exit::Error(code)),
         CoreRef::Empty | CoreRef::Missing => {
             return Err(Exit::Error(WorksheetErrorCode::Value));

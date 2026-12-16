@@ -27,20 +27,21 @@
 //! when it spells TRUE or FALSE, and text otherwise (a label such as 2016-17 Winter, which
 //! coercion finds is no number, is text). An array criterion, or a reference of several cells, is
 //! answered element by element ([`lift`]). An operand that coercion refuses (number text by locale
-//! rules) and an error literal Excel added after #N/A are not modelled.
+//! rules) is not modelled. Only the seven error literals up to #N/A and #GETTING_DATA name errors:
+//! #SPILL!, #CALC! and the other errors Excel added after #N/A are text in a criterion.
 //!
 //! A cell meets a criterion by kind. A number criterion compares numbers; text meets it under =
 //! when the text reads as that number, never under <, <=, > or >=, and always under <>. A text
 //! criterion compares text; a logical criterion logicals, FALSE below TRUE; an error criterion
-//! errors, in the order #NULL!, #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A; a cell of another
-//! kind does not meet it. Apart from text under a number criterion, <> holds exactly where =
+//! errors, in the order #NULL!, #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A, #GETTING_DATA,
+//! #SPILL!, #FIELD!, #CALC! (XMATCH's order); a cell of another kind does not meet it. Apart from text under a number criterion, <> holds exactly where =
 //! does not, blank cells included. Numbers compare by the comparison operators' rule and text by
 //! their text rule, so where that rule refuses (text holding a character beyond its collation's
 //! repertoire, and nearly equal numbers in the bands where Excel's rounding departs from the exact
 //! one) the cell's verdict is unknown; a pattern's literal runs match stretches of their own
 //! length that the comparison holds equal (so ß matches no ss), unknown where it cannot decide. The verdict is also unknown for text
-//! that coercion refuses against = a number, and for an error added after #N/A ordered against an
-//! error literal; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
+//! that coercion refuses against = a number, and for #BUSY!, #BLOCKED! or #CONNECT! ordered against
+//! another error; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
 //! length compares, and text spelling an error literal is text, which no error criterion meets. A row's verdict is no when any criterion rules it
 //! out, else unknown when any verdict is unknown. A call refuses as not modelled when an unknown
 //! row decides its result: any such row for a count, and for the others one whose target cell
@@ -870,10 +871,12 @@ pub(super) enum Criterion {
     Pattern(Op, Vec<Token>),
 }
 
-/// The error literals a criterion may name, as the formula language spells them, in the order an
-/// ordering criterion compares errors. A criterion naming an error that has no literal here is
-/// not modelled.
-const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 7] = [
+/// The error literals a criterion may name, as the formula language spells them. Excel reads no
+/// other: `"#SPILL!"` or `"#CALC!"` is text, which meets no error cell (Excel 16.0.20625,
+/// 2026-12-16: SUMIF over #SPILL!, 5, #CALC!, #DIV/0! and #N/A with criterion "#SPILL!" or
+/// "#CALC!" adds nothing, "<>#CALC!" every row, "#BUSY!", "<#BUSY!", "<#FIELD!" and
+/// ">#BLOCKED!" nothing, while "<#GETTING_DATA" adds the #DIV/0! and #N/A rows).
+const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 8] = [
     ("#NULL!", WorksheetErrorCode::Null),
     ("#DIV/0!", WorksheetErrorCode::Div0),
     ("#VALUE!", WorksheetErrorCode::Value),
@@ -881,15 +884,25 @@ const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 7] = [
     ("#NAME?", WorksheetErrorCode::Name),
     ("#NUM!", WorksheetErrorCode::Num),
     ("#N/A", WorksheetErrorCode::NA),
+    ("#GETTING_DATA", WorksheetErrorCode::GettingData),
 ];
-const OTHER_ERRORS: [&str; 7] = [
-    "#GETTING_DATA",
-    "#BLOCKED!",
-    "#CONNECT!",
-    "#FIELD!",
-    "#SPILL!",
-    "#CALC!",
-    "#BUSY!",
+
+/// The order an ordering criterion compares errors in: the literals' order, then the errors Excel
+/// added after #N/A in XMATCH's order (Excel 16.0.20625, 2026-12-16, over the same cells:
+/// ">#N/A" adds the #SPILL! and #CALC! rows, "<#N/A" the #DIV/0! row, ">#NULL!" every error
+/// row). Where #BUSY!, #BLOCKED! and #CONNECT! fall is not known.
+const ERROR_ORDER: [WorksheetErrorCode; 11] = [
+    WorksheetErrorCode::Null,
+    WorksheetErrorCode::Div0,
+    WorksheetErrorCode::Value,
+    WorksheetErrorCode::Ref,
+    WorksheetErrorCode::Name,
+    WorksheetErrorCode::Num,
+    WorksheetErrorCode::NA,
+    WorksheetErrorCode::GettingData,
+    WorksheetErrorCode::Spill,
+    WorksheetErrorCode::Field,
+    WorksheetErrorCode::Calc,
 ];
 
 const TRUE_TEXT: &str = "TRUE";
@@ -912,8 +925,12 @@ fn criterion(
     let dereferenced;
     let value = match argument.core_ref() {
         CoreRef::Reference(reference) => {
+            // A reference of several areas reads as #VALUE!, which finds the #VALUE! cells
+            // (Excel 16.0.20625, 2026-12-16: SUMIF, COUNTIF, COUNTIFS, SUMIFS and AVERAGEIF over
+            // #VALUE!, 1, 3, blank, 0 with criterion (A1,B1) or (A1:A2,B1:B2) take the #VALUE!
+            // row alone).
             let [area] = reference.areas() else {
-                return Err(site.not_modelled(Some(index)));
+                return Ok(Criterion::Error(Op::Equal, WorksheetErrorCode::Value));
             };
             if area.cell_count() != 1 {
                 // A criterion of several cells lifts the function over them: not modelled.
@@ -992,14 +1009,16 @@ pub(super) fn database_criterion(
             false,
         ))),
         CoreRef::Logical(b) => Ok(Some(Criterion::Logical(Op::Equal, b))),
-        CoreRef::Error(code) => Err(Exit::Error(code)),
+        // An error cell asks for that error, as an *IFS criterion does (Excel 16.0.20625,
+        // 2026-12-16: #N/A under Qty over 1, 2, blank and 5 makes DSUM 0 and DGET #VALUE!).
+        CoreRef::Error(code) => Ok(Some(Criterion::Error(Op::Equal, code))),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
 
-/// An error's place in the order of [`ERROR_CRITERIA`], when it has a literal there.
+/// An error's place in [`ERROR_ORDER`], when it has one.
 fn rank(code: WorksheetErrorCode) -> Option<usize> {
-    ERROR_CRITERIA.iter().position(|(_, known)| *known == code)
+    ERROR_ORDER.iter().position(|known| *known == code)
 }
 
 /// A criterion written as text; see the module documentation. `bounded` applies the *IFS
@@ -1049,9 +1068,6 @@ fn criterion_text(
         .find(|(spelling, _)| spells(rest, spelling))
     {
         return Ok(Criterion::Error(op, code));
-    }
-    if OTHER_ERRORS.iter().any(|spelling| spells(rest, spelling)) {
-        return Err(site.not_modelled(Some(index)));
     }
     // A criterion is a wildcard pattern when it holds * or ?; then ~ takes any next character
     // literally and a final ~ is dropped. Without them it is plain text, a ~ included (Excel

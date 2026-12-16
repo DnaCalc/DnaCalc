@@ -1,0 +1,9 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"SUMIF3": {"sheets": [{"name": "D", "cells": {"A1": "0x3ff0000000000000", "A2": "0x4000000000000000", "B1": "0x4008000000000000", "B2": "0x4010000000000000", "H1": "=1+\"a\"", "H2": "0x3ff0000000000000", "H3": "0x4008000000000000", "H5": "0x0000000000000000", "I1": "0x3ff0000000000000", "I2": "0x4000000000000000", "I3": "0x4010000000000000", "I4": "0x4020000000000000", "I5": "0x4030000000000000"}}], "names": {}}}, "cases": [
+{"id": "SUMIF3 0000", "function": "SUMIF", "layout": "SUMIF3", "at": "D!AC1", "formula": "=SUMIF(H1:H5,(A1:A2,B1:B2),I1:I5)", "layout_sha": "47ae7532c17a8fef0279ab64d1e9296071564cbefe8690bab3815632bcf2fb57"},
+{"id": "SUMIF3 0001", "function": "SUMIF", "layout": "SUMIF3", "at": "D!AC1", "formula": "=SUMIF(H1:H5,(A1,B1),I1:I5)", "layout_sha": "35ecd97f2161dad0d7241da092587992926d4042cdc3055bd28b10c5b18746fd"},
+{"id": "SUMIF3 0002", "function": "COUNTIF", "layout": "SUMIF3", "at": "D!AC1", "formula": "=COUNTIF(H1:H5,(A1,B1))", "layout_sha": "0aec543cae8728e2768ee0af8a096854f322b0ae72f32d059dd7f1d387ec2f24"},
+{"id": "SUMIF3 0003", "function": "COUNTIFS", "layout": "SUMIF3", "at": "D!AC1", "formula": "=COUNTIFS(H1:H5,(A1,B1))", "layout_sha": "bf9ac292a3ebd8dc7f0abe3ccb8e06522b22014435eb289215287e39aaa0a916"},
+{"id": "SUMIF3 0004", "function": "SUMIFS", "layout": "SUMIF3", "at": "D!AC1", "formula": "=SUMIFS(I1:I5,H1:H5,(A1,B1))", "layout_sha": "730d0a5a02f89e5c7c0026b5bf1cd0176e19bd0709d45aaa1c0fe7dc67135ded"},
+{"id": "SUMIF3 0005", "function": "AVERAGEIF", "layout": "SUMIF3", "at": "D!AC1", "formula": "=AVERAGEIF(H1:H5,(A1,B1),I1:I5)", "layout_sha": "9e11c6fcd35e8a4f4e080b63d72aa8270db7a575b70ffc4141f1b6cb58d6675d"},
+{"id": "SUMIF3 0006", "function": "SUMIF", "layout": "SUMIF3", "at": "D!AC1", "formula": "=SUMIF(H1:H5,#VALUE!,I1:I5)", "layout_sha": "1e2a750f254eb17b7958fc89817358c53429e9c72ec5b2a78ef0c4e8d183b349"}
+]}
