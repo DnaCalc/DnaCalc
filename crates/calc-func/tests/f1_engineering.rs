@@ -3557,6 +3557,24 @@ fn complex_without_separators_rejects_invalid_spaced_decimals() {
     error(call("IMLOG2", vec![t("00 302.2255")]), Num);
 }
 
+/// Excel 20625 (dc-f77we). A grouping space needs a nonzero
+/// digit before it, even when the decimal mark could be a comma.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_malformed_spaced_group_before_a_comma() {
+    error(call("IMREAL", vec![t("0 035,4")]), Num);
+    error(call("IMCOS", vec![t("0 035,4")]), Num);
+}
+
+/// Excel 20625 (dc-f77we). If the space is a decimal mark,
+/// one digit after a grouping point cannot complete the group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_malformed_spaced_group_after_a_point() {
+    error(call("IMREAL", vec![t("1.0 350")]), Num);
+    error(call("IMTAN", vec![t("1.0 350")]), Num);
+}
+
 /// Excel 20625 (dc-sp0wb). The point after a time marker starts
 /// fractional seconds. A final slash can terminate the time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

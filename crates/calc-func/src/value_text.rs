@@ -239,10 +239,24 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     if text.is_ascii() && rejected_slash_date(text, separators) {
         return Err(Unread::Rejected);
     }
+    // Excel 20625 (dc-f77we). Two different marks between three
+    // digit runs can only be a group mark followed by a decimal mark.
+    // Check that reading without assuming it was the caller's choice.
+    // A leading group of zeros before a comma depends on the locale.
+    if separators.is_none() && grouped && text.contains(' ') {
+        let mut marks = text.match_indices([' ', '.', ',']);
+        if let (Some((i, group)), Some((j, point)), None) = (marks.next(), marks.next(), marks.next())
+            && i > 0 && i + 1 < j && j + 1 < text.len()
+            && group != point && group != ","
+            && number(text, point, group, None)?.is_none()
+        {
+            return Err(Unread::Rejected);
+        }
+    }
     // Both readings of a space must agree (dc-yxf6e). For example,
     // "1 3/2" is always 2.5, but "1 100/2" depends on grouping.
     // When a space precedes a point, the space would have to group
-    // digits ("0 035.4" fails). Leave the reverse order undecided:
+    // digits ("0 035.4" fails). The reverse order can be valid:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
     if separators.is_none() && (mixed || spaced || integer_percent) {
