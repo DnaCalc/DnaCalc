@@ -875,10 +875,73 @@ fn prepare_eager(
         {
             return Ok(Some(CalcValue::error(WorksheetErrorCode::Ref)));
         }
-        admit_argument(entry, index, &value)?;
-        evaluated.push(value);
+        match given_as(entry, index, value) {
+            Given::Value(value) => {
+                admit_argument(entry, index, &value)?;
+                evaluated.push(value);
+            }
+            Given::Skipped => {}
+            Given::Result(code) => return Ok(Some(CalcValue::error(code))),
+        }
     }
     Ok(None)
+}
+
+/// What an argument becomes before an eager kernel reads it.
+enum Given {
+    /// This value, at the argument's position.
+    Value(CalcValue),
+    /// Nothing: the argument is passed over.
+    Skipped,
+    /// The call's result is this error.
+    Result(WorksheetErrorCode),
+}
+
+/// Two kinds of argument reach a kernel as something else (Excel 16.0.20625, lane cf-stats,
+/// 2026-12-16; `calc_catalogue::arguments` lists the calls).
+///
+/// A LAMBDA given where a value is read is #VALUE! (`=VALUE(LAMBDA(x,x))`, `=TEXT(..,"0")`,
+/// `=IMABS(..)`), except to the functions that ask what kind of value they were given
+/// ([`calc_catalogue::arguments::takes_value_as_is`]: `=ISERROR(LAMBDA(x,x))` is FALSE,
+/// `=MATCH(LAMBDA(x,x),{1;2;3},0)` #N/A). Given
+/// where only a reference is taken, it makes the call #VALUE! (`=ROW(LAMBDA(x,x))`,
+/// `=SUMIF(LAMBDA(x,x),">1")`, `=SUBTOTAL(9,..)`). Given where a reference or an array is
+/// taken it stays itself: the kernel reads it as a one-element array (`=ROWS(LAMBDA(x,x))` is
+/// 1), whose element is #VALUE! read as a number ([`crate::catalogue`]'s argument readers).
+///
+/// An argument left out at a required position of a ToolPak function is #N/A, one left out in
+/// its repeated list is passed over, and a reference of several areas given to it is #VALUE!
+/// ([`calc_catalogue::arguments::toolpak`]); every other omitted argument reaches the kernel as
+/// Missing.
+fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
+    use calc_catalogue::arguments as rule;
+    if value.callable_value().is_some() {
+        let reference_only = entry.parameter_class(index) == ParameterClass::Reference
+            || entry.entry_class(index) == calc_catalogue::EntryClass::Reference;
+        return match entry.parameter_class(index) {
+            _ if reference_only => Given::Result(WorksheetErrorCode::Value),
+            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling) => {
+                Given::Value(CalcValue::error(WorksheetErrorCode::Value))
+            }
+            _ => Given::Value(value),
+        };
+    }
+    if !rule::toolpak(entry.spelling) {
+        return Given::Value(value);
+    }
+    if value.as_reference().is_some_and(|reference| reference.areas().len() > 1) {
+        return Given::Value(CalcValue::error(WorksheetErrorCode::Value));
+    }
+    if value.is_missing() {
+        let (min, max) = (entry.arity.min, entry.arity.max);
+        if index < min {
+            return Given::Value(CalcValue::error(WorksheetErrorCode::NA));
+        }
+        if rule::omitted_list_argument_is_skipped(entry.spelling, index, min, entry.parameters.len(), max) {
+            return Given::Skipped;
+        }
+    }
+    Given::Value(value)
 }
 
 fn admit_argument(

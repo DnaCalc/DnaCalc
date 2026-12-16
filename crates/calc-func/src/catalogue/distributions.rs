@@ -12,7 +12,7 @@
 use super::aggregate::Held;
 use super::kit::{
     fail, flag, given, grid, num, num_with_subnormal, numbers, out, out_with_subnormal,
-    paired_cell_error, reject_logical, validate_paired_singletons,
+    paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
@@ -391,7 +391,7 @@ fn independent_samples(
 }
 
 fn f_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let (x, y) = independent_samples(site, a, sv)?;
     out(site, st::f_test_kernel(&x, &y))
 }
@@ -401,7 +401,7 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
 
     // Single-cell blanks and errors are checked in argument order before
     // comparing sample shapes or examining errors in multi-cell ranges.
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let actual = grid(site, a, 0, sv)?;
     let expected = grid(site, a, 1, sv)?;
     // Excel 20527 pairs the cells in row-major order when the counts agree, whatever the shapes,
@@ -463,7 +463,7 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
 fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     // Excel checks single-cell samples before scalar options; errors inside a
     // larger range are read only after both options have been validated.
-    validate_paired_singletons(site, a, [0, 1], sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
     let option = |index| -> Step<i32> {
         let value = num(site, a, index)?;
         if !value.is_finite() {
