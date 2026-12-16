@@ -159,11 +159,21 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
-/// Excel 20625 (dc-08pjx). The recorded separators decide grouped
-/// digits and mixed fractions. In "1 120/7" the 120 joins the integer
+/// Excel 20625 (dc-08pjx). In "1 120/7" the 120 joins the integer
 /// with space grouping, but is a numerator with comma grouping.
 /// Leave a possible date ("1 /7", "1/7") for the calendar reader.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
+    // A marked time alone needs neither a date order nor a clock. Keep the
+    // blank after a sign significant, as in Site::coerced_text.
+    if matches!(separators, Some((".", "," | " ")))
+        && text.is_ascii()
+        && text.contains(' ')
+        && text.bytes().any(|b| b.is_ascii_alphabetic())
+        && let Ok(fields) = tokens(text.trim_end_matches(' '))
+        && marked_time_only(&fields)
+    {
+        return standalone_time(&fields);
+    }
     if !possible_coefficient(text) {
         return Err(Unread::Rejected);
     }
@@ -216,7 +226,7 @@ fn possible_coefficient(text: &str) -> bool {
         if meridiem(&text[i..]).is_some()
             && text[..i].bytes().all(|b| b.is_ascii_digit() || matches!(b, b',' | b' '))
         {
-            return tokens(text).is_ok_and(|ts| time_at(&ts, 0).is_some_and(|t| t.taken == ts.len()));
+            return tokens(text).is_ok_and(|ts| standalone_time(&ts).is_ok());
         }
     }
     true
@@ -1337,8 +1347,31 @@ pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
     if !text.contains(':') || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.')) {
         return Err(Unread::NotModelled);
     }
-    let tokens = tokens(text)?;
-    match time_at(&tokens, 0) {
+    standalone_time(&tokens(text)?)
+}
+
+/// A final slash can close a time ("01 a.0/"). An interior slash or
+/// dash, or a month name, can introduce a date ("5 a5/2", "5 a Jan 2").
+fn marked_time_only(fields: &[Token]) -> bool {
+    if !matches!(fields.first(), Some(Token::Number(..))) {
+        return false;
+    }
+    let body = fields.strip_suffix(&[Token::Sep('/')]).unwrap_or(fields);
+    let mut marked = false;
+    for (i, token) in body.iter().enumerate() {
+        match token {
+            Token::Number(..) | Token::Fraction(..) | Token::Sep(' ' | ':' | '.') => {}
+            Token::Word(word) if i > 0 && body[i - 1] == Token::Sep(' ') && meridiem(word).is_some() => {
+                marked = true;
+            }
+            _ => return false,
+        }
+    }
+    marked
+}
+
+fn standalone_time(tokens: &[Token]) -> Result<f64, Unread> {
+    match time_at(tokens, 0) {
         Some(time) if time.taken == tokens.len() => Ok(time.days),
         _ => Err(Unread::Rejected),
     }

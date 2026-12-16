@@ -3542,6 +3542,24 @@ fn complex_reads_grouped_digits_with_recorded_separators() {
     error(complex_with_group("IMAGINARY", "- 1 5302 ", ","), Num);
 }
 
+/// Excel 20625 (dc-08pjx). A marker followed by a fraction
+/// supplies the seconds field. A final slash closes the time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_reads_standalone_times_with_recorded_separators() {
+    for (input, bits) in [
+        ("11 a", 0x3fdd_5555_5555_5555),
+        ("2 a.1", 0x40e8_45c8_aa1b_7558),
+        ("54 a.1", 0x40e8_45c9_d1ed_f280),
+        ("01 a.0/", 0x40e8_45c8_a468_acf1),
+    ] {
+        exact(complex_with_group("IMREAL", input, ","), f64::from_bits(bits));
+    }
+    exact(complex_with_group("IMARGUMENT", "2 a.1", " "), 0.0);
+    error(complex_with_group("IMREAL", "011:00 a", ","), Num);
+    error(complex_with_group("IMABS", "5443 a.512", ","), Num);
+}
+
 /// Fuzz dc-j9k.726: Excel reads the coefficient "44/2" as 1 February 1944 (IMLOG10 is 4.20690679293086). Without a locale
 /// profile the date is not modelled, so the call is refused rather than answering #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
