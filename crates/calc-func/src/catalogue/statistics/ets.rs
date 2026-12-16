@@ -3314,21 +3314,24 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
     let count = (power.len() - 1) as f64;
     let divisor = periodogram_divisor(n);
     let peak = power[top] / divisor;
-    // Normalizing by the peak preserves the ordinary comparison, but
-    // cancels the scale at which the second moment vanishes. Evaluate
-    // in density units when its square or the sum can leave range.
+    let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
+        let density = bin / divisor;
+        (stored(sum + density), stored(squares + spectral_store(density * density)))
+    });
+    let mean = spectral_store(total / count);
+    let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
+    // Normalizing by the peak cancels the scale at which the second
+    // moment vanishes. Keep the density score alone at the range limits.
     let square = peak * peak;
     if !(square / (count * count)).is_normal() || !(square * count).is_finite() {
-        let mut total = 0.0;
-        let mut squares = 0.0;
-        for &bin in &power[1..] {
-            let density = bin / divisor;
-            total = stored(total + density);
-            squares = stored(squares + spectral_store(density * density));
-        }
-        let mean = spectral_store(total / count);
-        let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
         return exceeds_cutoff(peak - mean, variance);
+    }
+    // Require a strict outlier in density units as well as a strict
+    // normalized score. At 18 points the peak can equal the rounded
+    // upper bound even when the normalized score exceeds 2.5. Excel
+    // keeps lag five in that tie (fb1 confirm54, dc-9ikqp).
+    if peak <= mean + 2.5 * variance.max(0.0).sqrt() {
+        return false;
     }
     let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
         let normalized = bin / power[top];
