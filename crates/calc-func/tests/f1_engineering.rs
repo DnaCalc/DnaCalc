@@ -3637,6 +3637,16 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
 }
 
+/// Excel 20625 (dc-lx645). A zero last field also rules out
+/// a two-field date, even when the first field could be a month.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_zero_last_field_in_date_pair() {
+    error(call("IMREAL", vec![t("1/0")]), Num);
+    error(complex_with_group("IMCOS", "3/00", ","), Num);
+    error(call("IMTAN", vec![t("5/00")]), Num);
+}
+
 /// Excel 20625 (dc-b14sk). Neither field can be a month.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

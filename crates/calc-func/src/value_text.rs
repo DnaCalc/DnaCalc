@@ -280,13 +280,13 @@ fn slash_is_numeric(separators: Option<(&str, &str)>) -> bool {
 
 /// Excel 20625 (dc-b14sk). Every numeric date needs a month. With
 /// three fields, a different field must supply the day. Zero can be
-/// a short year in a triple. In a pair, date_of rejects a leading
-/// zero field before short-year expansion (dc-26qob).
+/// a short year in a triple. In a pair, Excel rejects a zero field
+/// in either position before short-year expansion (dc-26qob, dc-lx645).
 fn impossible_slash_date(date: &[Token]) -> bool {
     use Token::{Number, Sep};
     let month = |n: &i64| (1..=12).contains(n);
     match date {
-        [Number(a, _), Sep('/'), Number(b, _)] => *a == 0 || (!month(a) && !month(b)),
+        [Number(a, _), Sep('/'), Number(b, _)] => *a == 0 || *b == 0 || (!month(a) && !month(b)),
         [Number(a, _), Sep('/'), Number(b, _), Sep('/'), Number(c, _)] => {
             let fields = [*a, *b, *c];
             !fields.iter().any(month) || fields.into_iter().filter(|n| (1..=31).contains(n)).count() < 2
