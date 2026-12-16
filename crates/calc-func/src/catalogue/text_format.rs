@@ -457,22 +457,31 @@ fn logical_flag(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<bool> {
     flag(site, a, index)
 }
 
-/// The texts a delimiter argument gives: a single text, or each cell of an array or reference.
-fn delimiters(
+/// The texts a delimiter argument gives: a single text, or each cell of an array or reference,
+/// whose blank cells are empty delimiters (one stands for them all: a set of delimiters has no
+/// order). A reference is read through the cells it holds, however large (Excel 16.0.20625,
+/// 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",H:L) is empty text, a blank of H:L the
+/// empty delimiter). The first error a cell or element of an array or a range of several cells
+/// holds comes back beside them: the callers meet it after the other arguments' own errors. A
+/// reference to one cell is read as its value, its error at once (text/r3/order3.txt:
+/// TEXTBEFORE("a-b",C2,1/0) is #N/A with #N/A in C2, while with {#N/A} or C1:C2 it is #DIV/0!).
+fn delimiter_texts(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
     split_array_blanks: bool,
-) -> Step<Vec<ExcelText>> {
+) -> Step<(Vec<ExcelText>, Option<Exit>)> {
     // A union of areas is #VALUE! (Excel 16.0, sweep280 grid: TEXTBEFORE, TEXTAFTER and TEXTSPLIT
     // with the delimiter (A1:A2,B1:B3)).
     if super::kit::is_union(&a[index]) {
         return fail(WorksheetErrorCode::Value);
     }
-    let g = grid(site, a, index, sv)?;
-    let mut out = Vec::with_capacity(g.cells.len());
-    for value in &g.cells {
+    let one_cell = matches!(a[index].core_ref(), CoreRef::Reference(reference)
+        if matches!(reference.areas(), [area] if area.cell_count() == 1));
+    let held = super::kit::held_cells(site, a, index, sv)?;
+    let mut out = Vec::with_capacity(held.cells.len() + 1);
+    for (_, value) in &held.cells {
         if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
             return Err(site.not_modelled(Some(index)));
         }
@@ -484,10 +493,16 @@ fn delimiters(
             out.push(ExcelText::from_interop_assignment("0"));
             continue;
         }
-        let units = site.argument(index, coerce::text(value))?;
-        out.push(ExcelText::from_utf16_code_units(units.into_owned()));
+        match site.argument(index, coerce::text(value)) {
+            Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
+            Err(Exit::Error(code)) if !one_cell => return Ok((out, Some(Exit::Error(code)))),
+            Err(other) => return Err(other),
+        }
     }
-    Ok(out)
+    if held.count > held.cells.len() as u64 {
+        out.push(ExcelText::from_utf16_code_units(Vec::new()));
+    }
+    Ok((out, None))
 }
 
 fn text_delim(
@@ -502,7 +517,10 @@ fn text_delim(
     // #N/A; Excel 20527, admit2-special-TEXTBEFORE-0069: match_mode 2 then match_end #NULL! is
     // #NULL!).
     let text = text_arg(site, a, 0)?;
-    let delimiters = delimiters(site, a, 1, sv, false)?;
+    // An error a delimiter's cell or element holds comes after the other arguments' own errors
+    // (Excel 16.0.20625, 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",{"-",#N/A},1/0)
+    // is #DIV/0!).
+    let (delimiters, held_error) = delimiter_texts(site, a, 1, sv, false)?;
     // The instance is floored with the tolerance of the date arguments, for one delimiter or
     // several: -0.5 is -1 and 0.9999999999999999 is 1 (Excel 16.0, 2026-12-16, sweep280
     // text/textbefore.txt, with "-", a cell, {"-"}, {"-","b"} and a range).
@@ -514,6 +532,9 @@ fn text_delim(
     };
     let mode = flag_number(site, a, 3)?;
     let end = flag_number(site, a, 4)?;
+    if let Some(exit) = held_error {
+        return Err(exit);
+    }
     let case_insensitive = binary(mode, false)?;
     let match_end = binary(end, false)?;
     // An explicitly supplied instance counts possible start positions of the shortest delimiter,
@@ -521,6 +542,8 @@ fn text_delim(
     // delimiter (a one-cell array as a scalar, dc-j9k.159, .160) or several in any order (Excel
     // 16.0.20625, lt2 dc-6hlvj: 1,512 Touchstone probes; dc-j9k.173, .174 for all longer than the
     // text). An empty delimiter among them removes the bound. An omitted instance has its own rules.
+    // With an empty text and no empty delimiter, every given instance is past the bound (fn1 Excel
+    // 16.0.20527: validated before the fallback and match_end).
     if given(a, 2) && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0) {
         let text_len = text.len_utf16_code_units();
         let Some(shortest) = delimiters.iter().map(ExcelText::len_utf16_code_units).min() else {
@@ -529,14 +552,6 @@ fn text_delim(
         if shortest > text_len || instance.unsigned_abs() > text_len - shortest + 1 {
             return fail(WorksheetErrorCode::Value);
         }
-    }
-    // fn1 Excel 16.0.20527: an explicitly supplied instance is validated against the empty
-    // input before fallback/match_end. An empty delimiter still returns empty text.
-    if given(a, 2)
-        && text.len_utf16_code_units() == 0
-        && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0)
-    {
-        return fail(WorksheetErrorCode::Value);
     }
     match k::delimited(
         side,
@@ -551,6 +566,10 @@ fn text_delim(
         Delimited::NotFound if a.len() > 5 => {
             if a[5].is_missing() {
                 fail(WorksheetErrorCode::NA)
+            } else if a[5].callable_value().is_some() {
+                // A LAMBDA comes back as a cell shows one (Excel 16.0.20625, 2026-12-16,
+                // text/r3/gridrows.txt: TEXTBEFORE("a@b","x",1,0,0,LAMBDA(x,x)) is #CALC!).
+                fail(WorksheetErrorCode::Calc)
             } else {
                 // Excel 16.0.20625 (dc-j9k.807, 36 Touchstone probes): the value comes back as text, a
                 // blank cell as empty text, with one delimiter or several.
@@ -574,40 +593,36 @@ fn array_or_cell(site: &Site<'_>, rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> 
 
 fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    let columns = if a[1].is_missing() {
-        None
-    } else {
-        Some(delimiters(site, a, 1, sv, true)?)
+    // As in TEXTBEFORE, an error a delimiter's cell or element holds comes after the other
+    // arguments' own errors and before match_mode is checked (Excel 16.0.20625, 2026-12-16,
+    // text/r3/order.txt: TEXTSPLIT("a,b",{",",#N/A},,1/0) is #DIV/0!, with match_mode 2 #N/A).
+    let mut held_error = None;
+    let mut read = |index: usize, held_error: &mut Option<Exit>| -> Step<Vec<ExcelText>> {
+        let (texts, error) = delimiter_texts(site, a, index, sv, true)?;
+        if held_error.is_none() {
+            *held_error = error;
+        }
+        Ok(texts)
     };
-    let rows_by = if given(a, 2) {
-        Some(delimiters(site, a, 2, sv, true)?)
-    } else {
-        None
-    };
+    let columns = if a[1].is_missing() { None } else { Some(read(1, &mut held_error)?) };
+    let rows_by = if given(a, 2) { Some(read(2, &mut held_error)?) } else { None };
+    let ignore_empty = logical_flag(site, a, 3)?;
+    let mode = flag_number(site, a, 4)?;
+    if let Some(exit) = held_error {
+        return Err(exit);
+    }
+    // match_mode truncates and must then be 0 or 1 (Excel 20527, dc-j9k.546, .547: 2, -1, 3, 255, 1e10
+    // and 1e100 are #VALUE!; 0.5, -0.9999 and 1.9 are accepted). ignore_empty takes any number.
+    let case_insensitive = binary(mode, false)?;
+    // No delimiter at all is #VALUE! once those two are read (Excel 16.0.20625, 2026-12-16,
+    // text/neon-6ecb4ee1e.txt: TEXTSPLIT("a,b",,,1/0) is #DIV/0!).
     if columns.is_none() && rows_by.is_none() {
         return fail(WorksheetErrorCode::Value);
     }
-    let ignore_empty = logical_flag(site, a, 3)?;
-    // match_mode truncates and must then be 0 or 1 (Excel 20527, dc-j9k.546, .547: 2, -1, 3, 255, 1e10
-    // and 1e100 are #VALUE!; 0.5, -0.9999 and 1.9 are accepted). ignore_empty takes any number.
-    let case_insensitive = binary_flag(site, a, 4, false)?;
     if columns.iter().chain(rows_by.iter()).flatten().any(|d| d.len_utf16_code_units() == 0) {
         return fail(WorksheetErrorCode::Value);
     }
-    // pad_with is one value: an array or a range of several cells is #VALUE! (Excel 16.0,
-    // 2026-12-16, sweep280 text/textsplit.txt: pad_with {1,2}); a blank cell pads with 0.
-    let pad = match a.get(5) {
-        None => CalcValue::error(WorksheetErrorCode::NA),
-        Some(value) if value.is_missing() => CalcValue::error(WorksheetErrorCode::NA),
-        Some(_) => {
-            let g = grid(site, a, 5, sv)?;
-            match g.cells.as_slice() {
-                [value] if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
-                [value] => value.clone(),
-                _ => return fail(WorksheetErrorCode::Value),
-            }
-        }
-    };
+    let pad = pad_with(site, a, sv)?;
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).
     if text.len_utf16_code_units() == 0 {
@@ -627,6 +642,37 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         }
     }
     array_or_cell(site, rows)
+}
+
+/// TEXTSPLIT's pad_with: one value, as a cell would show it. An array, even of one element, and a
+/// range of several cells are #VALUE! for the call; a single cell pads with its value, a blank one
+/// with 0; a LAMBDA pads with #CALC! and a union with #VALUE!, each only where padding is needed
+/// (Excel 16.0.20625, 2026-12-16, text/textsplit.txt and text/neon-6ecb4ee1e.txt: pad_with {1,2},
+/// {"p"}, H:L and OFFSET(A1,{0},0) are #VALUE!; LAMBDA(x,x) pads #CALC!, (A1,B1) pads #VALUE!).
+fn pad_with(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    let Some(value) = a.get(5).filter(|value| !value.is_missing()) else {
+        return Ok(CalcValue::error(WorksheetErrorCode::NA));
+    };
+    if value.callable_value().is_some() {
+        return Ok(CalcValue::error(WorksheetErrorCode::Calc));
+    }
+    if super::kit::is_union(value) {
+        return Ok(CalcValue::error(WorksheetErrorCode::Value));
+    }
+    match value.core_ref() {
+        CoreRef::Array(_) => fail(WorksheetErrorCode::Value),
+        CoreRef::Reference(reference) => {
+            if !matches!(reference.areas(), [area] if area.cell_count() == 1) {
+                return fail(WorksheetErrorCode::Value);
+            }
+            let held = super::kit::held_cells(site, a, 5, sv)?;
+            Ok(match held.cells.into_iter().next() {
+                Some((_, cell)) if !matches!(cell.core_ref(), CoreRef::Empty) => cell,
+                _ => CalcValue::number(0.0),
+            })
+        }
+        _ => Ok(value.clone()),
+    }
 }
 
 /// A value's text as VALUETOTEXT and ARRAYTOTEXT write it, concise or strict (text quoted).

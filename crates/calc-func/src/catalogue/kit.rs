@@ -445,6 +445,41 @@ pub(super) fn grid(
     }
 }
 
+/// An argument's cells in row-major order as they are held: each held cell with its place among
+/// the `count` cells, every place missing from `cells` a blank cell. A reference of one area is
+/// read through the cells the sheet holds, however large it is (Excel 16.0.20625, 2026-12-16,
+/// sweep280 text/neon-6ecb4ee1e.txt: CONCAT(H:L) and TEXTJOIN(",",TRUE,H:L) are "x" with "x" in
+/// H1); anything else is its [`grid`].
+pub(super) struct HeldCells {
+    pub(super) count: u64,
+    pub(super) cells: Vec<(u64, CalcValue)>,
+}
+
+pub(super) fn held_cells(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<HeldCells> {
+    if let CoreRef::Reference(reference) = arguments[index].core_ref()
+        && let [area] = reference.areas()
+    {
+        let first = area.first();
+        let cols = u64::from(area.column_count());
+        let mut cells = Vec::new();
+        let cells_reader = aggregate::reader(site, services, index)?;
+        aggregate::read_reference(site, cells_reader, reference, index, &mut |_, key, value| {
+            let at = u64::from(key.row() - first.row()) * cols + u64::from(key.column() - first.column());
+            cells.push((at, value.clone()));
+            Ok(())
+        })?;
+        cells.sort_by_key(|(at, _)| *at);
+        return Ok(HeldCells { count: area.cell_count(), cells });
+    }
+    let g = grid(site, arguments, index, services)?;
+    Ok(HeldCells { count: g.cells.len() as u64, cells: (0..).zip(g.cells).collect() })
+}
+
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error
 /// as itself, anything else `None`. A direct (non-held) value goes through number coercion.
 pub(super) fn grid_number(

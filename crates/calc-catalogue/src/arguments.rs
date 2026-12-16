@@ -56,7 +56,9 @@ pub fn omitted_list_argument_is_skipped(spelling: &str, index: usize, min: usize
 /// parameter is given #VALUE! for it (Excel 16.0.20625, lane cf-stats and the grid of sweep280:
 /// `=ISERROR(LAMBDA(x,x))`, `=ISERR(..)` and `=ISNUMBER(..)` are FALSE, `=ERROR.TYPE(..)` is
 /// #N/A, `=VALUETOTEXT(..)` is λ, `=MATCH(LAMBDA(x,x),{1;2;3},0)`, VLOOKUP, HLOOKUP, LOOKUP,
-/// XLOOKUP and XMATCH of it are #N/A, `=SWITCH(2,2,LAMBDA(x,x),3)` is #CALC! and
+/// XLOOKUP and XMATCH of it are #N/A, `=SWITCH(2,2,LAMBDA(x,x),3)` is #CALC!, as is
+/// `=TEXTBEFORE("a@b","x",1,0,0,LAMBDA(x,x))` (TEXTAFTER alike; their other arguments read it as
+/// #VALUE!, sweep280 text/r3/gridrows.txt and order2.txt), and
 /// `=SWITCH(2,LAMBDA(x,x),1,{1,2},3)` #N/A, while `=VALUE(..)`, `=ABS(..)`, `=TEXT(..,"0")`,
 /// `=IMABS(..)` and `=CONVERT(..,"ft","in")` are #VALUE!).
 pub fn takes_value_as_is(spelling: &str) -> bool {
@@ -89,8 +91,8 @@ const TOOLPAK_UNARY: &[&str] = &[
 /// Sorted for [`takes_value_as_is`].
 const AS_IS: &[&str] = &[
     "ERROR.TYPE", "HLOOKUP", "IFS", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA",
-    "ISNONTEXT", "ISNUMBER", "ISTEXT", "LOOKUP", "MATCH", "SWITCH", "VALUETOTEXT", "VLOOKUP",
-    "XLOOKUP", "XMATCH",
+    "ISNONTEXT", "ISNUMBER", "ISTEXT", "LOOKUP", "MATCH", "SWITCH", "TEXTAFTER", "TEXTBEFORE",
+    "VALUETOTEXT", "VLOOKUP", "XLOOKUP", "XMATCH",
 ];
 
 #[cfg(test)]
