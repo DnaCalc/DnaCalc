@@ -288,29 +288,27 @@ fn rejected_slash_date(text: &str, separators: Option<(&str, &str)>) -> bool {
     if slash_is_numeric(separators) {
         return false;
     }
-    if tokens(text).is_ok_and(|date| impossible_slash_date(&date)) {
+    let date = tokens(text);
+    if date.as_deref().is_ok_and(impossible_slash_date) {
         return true;
+    }
+    if let Ok([Token::Number(a, wa), Token::Sep('/'), Token::Number(b, wb)]) = date.as_deref() {
+        // Excel 20625 (dc-fld4r). Above 31 the only possible role is a year,
+        // in either order. Only the measured settings rule out padded days
+        // and months (dc-08pjx).
+        let measured = matches!(separators, Some((".", "," | " ")));
+        return [(*a, *wa), (*b, *wb)].into_iter().any(|(n, width)| {
+            (n > 31 || (measured && width > 2))
+                && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
+        });
     }
     // The complex reader has consumed the separating sign. A second
-    // sign can prefix an amount, but not a date (dc-eh6xz).
+    // sign rules out a date (dc-eh6xz), as does a field too long for
+    // tokens. Check for two bare digit runs to exclude mixed numbers.
     let unsigned = left.strip_prefix(['+', '-']);
-    let left = unsigned.unwrap_or(left).trim_matches(' ');
-    let Some(a) = date_number(left) else {
-        return false;
-    };
-    let Some(b) = date_number(right.trim_start_matches(' ')) else {
-        return false;
-    };
-    // tokens rejects fields longer than nine digits. Check the whole
-    // field for zero since date_number keeps only the first nine.
-    if unsigned.is_some() || left.bytes().all(|digit| digit == b'0') {
-        return true;
-    }
-    // Only apply the measured field widths with the original settings (dc-08pjx).
-    matches!(separators, Some((".", "," | " ")))
-        && [a, b].into_iter().any(|(n, width)| {
-            width > 2 && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
-        })
+    (unsigned.is_some() || matches!(date, Err(Unread::Rejected)))
+        && date_number(unsigned.unwrap_or(left).trim_matches(' ')).is_some()
+        && date_number(right.trim_start_matches(' ')).is_some()
 }
 
 /// Could the coefficient still be an amount, date or time after
