@@ -1985,12 +1985,11 @@ fn choose(
 /// 2026-10-25: the dynamic-array `=SUM(ROW(B3:B5))` is 12, `=ROWS(ROW(B3:B5))` 3). A legacy
 /// formula takes the first of them where Excel writes `@` before the call (`=SUM(@ROW(B3:B5))`
 /// is 3), which CalcFml's compile does. A reference of several areas is #REF!, a scalar value is
-/// #VALUE!, and an error argument is the result. A computed array keeps its shape, taking the
-/// first coordinate of each reference and preserving errors in their cells. An area of more than
-/// [`POSITIONS_LIMIT`] rows is not modelled: its array is not built. Without an argument it is the
-/// formula's own row, the caller the host names ([`crate::HostFacts::caller`]: a cell's formula,
-/// or the cell a conditional format's formula is placed at, dc-6yw); not modelled when the host
-/// names none.
+/// #VALUE! (a LAMBDA too), and an error argument is the result. A computed array keeps its shape,
+/// taking the first coordinate of each reference and preserving errors in their cells. Without an
+/// argument it is the formula's own row, the caller the host names ([`crate::HostFacts::caller`]:
+/// a cell's formula, or the cell a conditional format's formula is placed at, dc-6yw); not
+/// modelled when the host names none.
 fn row(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -2023,12 +2022,9 @@ fn column(
     Site::finish(position_of(&site, arguments, false))
 }
 
-/// The most rows or columns whose numbers ROW and COLUMN build as an array: every row of a sheet.
-/// A whole column's array is built and placed as any other, so a formula whose spill passes the
-/// sheet's edge is #SPILL! by the placement check (Excel 16.0.20527, Touchstone sheet cases,
-/// 2026-11-16, family reference-info: `=ROW(C:D)` at H10 #SPILL!, as `=COLUMN(3:5)`).
-const POSITIONS_LIMIT: u32 = 1_048_576;
-
+// A whole column's array of row numbers is built and placed as any other, so a formula whose
+// spill passes the sheet's edge is #SPILL! by the placement check (Excel 16.0.20527, Touchstone
+// sheet cases, 2026-11-16, family reference-info: `=ROW(C:D)` at H10 #SPILL!, as `=COLUMN(3:5)`).
 fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<CalcValue> {
     let Some(argument) = arguments.first() else {
         return Err(site.not_modelled(None));
@@ -2055,6 +2051,11 @@ fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<C
                 .map(CalcValue::array)
                 .ok_or_else(|| site.not_modelled(Some(0)));
         }
+        // A LAMBDA is a value, not a reference (Excel 16.0.20625, 2026-12-16:
+        // `=ROW(LAMBDA(x,x))` is #VALUE!).
+        _ if argument.callable_value().is_some() => {
+            return Err(Exit::Error(WorksheetErrorCode::Value));
+        }
         CoreRef::Error(code) => return Err(Exit::Error(code)),
         CoreRef::Reference(reference) => match reference.areas() {
             [area] => *area,
@@ -2067,16 +2068,16 @@ fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<C
     if count == 1 {
         return site.number(f64::from(first));
     }
-    if count > POSITIONS_LIMIT {
-        return Err(site.not_modelled(Some(0)));
-    }
-    let numbers = (first..first + count).map(|n| CalcValue::number(f64::from(n)));
-    let rows: Vec<Vec<CalcValue>> = if of_row {
-        numbers.map(|n| vec![n]).collect()
+    let numbers = (first..first + count)
+        .map(|n| CalcValue::number(f64::from(n)))
+        .collect();
+    let count = count as usize;
+    let shape = if of_row {
+        ArrayShape { rows: count, cols: 1 }
     } else {
-        vec![numbers.collect()]
+        ArrayShape { rows: 1, cols: count }
     };
-    CalcArray::from_rows(rows)
+    CalcArray::new(shape, numbers)
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(Some(0)))
 }
