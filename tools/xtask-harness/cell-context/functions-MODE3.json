@@ -1,0 +1,9 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"MODE3": {"sheets": [{"name": "D", "cells": {"A1": "=3*2^-1022-2.75*2^-1022", "A2": "=3*2^-1022-2.75*2^-1022", "A3": "=3*2^-1022-2.75*2^-1022", "A4": "=2^-1022-1.25*2^-1022", "A5": "=2^-1022-1.25*2^-1022", "A6": "0x401c000000000000", "A7": "0x401c000000000000"}}], "names": {}}}, "cases": [
+{"id": "MODE3 0000", "function": "MODE.SNGL", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE.SNGL(A1:A3)", "layout_sha": "565b948ed45e14375f4302630eb738e3144d62112b2cfa716840f6c1e9c073fe"},
+{"id": "MODE3 0001", "function": "MODE", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE(A4:A5)", "layout_sha": "48fed1173ed93e944b0b807408df1ee9e0cd17112c45c30e1a1a84b7ae7d7b94"},
+{"id": "MODE3 0002", "function": "MODE.MULT", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE.MULT(A4:A7)", "layout_sha": "2bb105664d47d22d4197d19d7d17ecc283facd2418382ea371d196b2339ab4fa"},
+{"id": "MODE3 0003", "function": "MODE.MULT", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE.MULT(A6:A7,A4:A5)", "layout_sha": "a9bf987bba113785dbb17d6d0377d575e0349ddb8794f3b2ba7499d66cb75918"},
+{"id": "MODE3 0004", "function": "MODE.MULT", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE.MULT(A1:A7)", "layout_sha": "f44eb7150226997d6f29de6ce5deaff74c2433016da525b9643540762702a7f2"},
+{"id": "MODE3 0005", "function": "MODE", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE(A1:A7,A6,A6)", "layout_sha": "74beec4766f5ad0f586c32636fd57d6458024575929628df5af260fc2d4a7d4f"},
+{"id": "MODE3 0006", "function": "MODE", "layout": "MODE3", "at": "D!AC1", "formula": "=MODE({7,7},A5,A4)", "layout_sha": "b40d64bfad05bfb5f9af2aa060dd2c3150676b191e33b757d74f2aca14dcf6ea"}
+]}

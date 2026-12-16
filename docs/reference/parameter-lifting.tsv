@@ -7,14 +7,14 @@
 # elementwise: 15599
 # elementwise-when-lifted: 2048
 # first-reference: 88039
-# intersect: 12174
+# intersect: 12144
 # per-reference: 3126
 # refused-when-lifted: 256
 # rejected: 1740
 # special-form: 9198
 # unavailable: 4644
-# unmeasured: 14221
-# whole: 194195
+# unmeasured: 14215
+# whole: 194231
 id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/array	dynamic/range	dynamic/reference-array	legacy-root/array	legacy-root/range	legacy-root/reference-array	legacy-aggregate/array	legacy-aggregate/range	legacy-aggregate/reference-array	legacy-array/array	legacy-array/range	legacy-array/reference-array	legacy-array-aggregate/array	legacy-array-aggregate/range	legacy-array-aggregate/reference-array	legacy-unknown/array	legacy-unknown/range	legacy-unknown/reference-array
 6815745	NORM.DIST	Call	Unspecified	1	1	x	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 6815745	NORM.DIST	Call	Unspecified	2	2	mean	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -577,19 +577,19 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 6750263	TREND	Call	Unspecified	1	1	known_ys	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750263	TREND	Call	Unspecified	2	2	known_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750263	TREND	Call	Unspecified	3	3	new_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-6750263	TREND	Call	Unspecified	4	4	const	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+6750263	TREND	Call	Unspecified	4	4	const	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 6750264	GROWTH	Call	Unspecified	1	1	known_ys	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750264	GROWTH	Call	Unspecified	2	2	known_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750264	GROWTH	Call	Unspecified	3	3	new_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-6750264	GROWTH	Call	Unspecified	4	4	const	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+6750264	GROWTH	Call	Unspecified	4	4	const	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 6750265	LINEST	Call	Unspecified	1	1	known_ys	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750265	LINEST	Call	Unspecified	2	2	known_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-6750265	LINEST	Call	Unspecified	3	3	const	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
-6750265	LINEST	Call	Unspecified	4	4	stats	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+6750265	LINEST	Call	Unspecified	3	3	const	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+6750265	LINEST	Call	Unspecified	4	4	stats	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 6750266	LOGEST	Call	Unspecified	1	1	known_ys	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750266	LOGEST	Call	Unspecified	2	2	known_xs	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-6750266	LOGEST	Call	Unspecified	3	3	const	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
-6750266	LOGEST	Call	Unspecified	4	4	stats	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
+6750266	LOGEST	Call	Unspecified	3	3	const	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+6750266	LOGEST	Call	Unspecified	4	4	stats	None	elementwise	whole	unmeasured	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 6750267	FORECAST.ETS	Call	Unspecified	1	1	target_date	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 6750267	FORECAST.ETS	Call	Unspecified	2	2	values	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 6750267	FORECAST.ETS	Call	Unspecified	3	3	timeline	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference

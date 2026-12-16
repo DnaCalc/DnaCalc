@@ -1,0 +1,9 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"AVEDEV4": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}, "cases": [
+{"id": "AVEDEV4 0000", "function": "AVEDEV", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,1,-1)*(2^51+827)))", "layout_sha": "08b0d846a8d20b8e428c0bdd8d0d8a83ac5b657e6780bbebd91d0e8a89a6071a"},
+{"id": "AVEDEV4 0001", "function": "AVEDEV", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2055)<2054,0,IF(SEQUENCE(2055)=2054,1,-1)*(2^51+78)))", "layout_sha": "a55882d35692ec6d562fda54ecc00b1ce562db6fd05c9156d5ba1409ff860e41"},
+{"id": "AVEDEV4 0002", "function": "AVEDEV", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,-1,1)*(2^51+827)))", "layout_sha": "0cb4f1de1cdc082a2ef26f6a4f1c650705ada2cc70f63024c23eb891649a7ac2"},
+{"id": "AVEDEV4 0003", "function": "AVEDEV", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2051,0,2^52+1654))", "layout_sha": "14302006bdf7a774fece1e0954102e0169d7c564200d3fe5c9cc38d6482f9026"},
+{"id": "AVEDEV4 0004", "function": "AVERAGE", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVERAGE(IF(SEQUENCE(2051)<2051,0,2^52+1654))", "layout_sha": "2385040482197bed35f16e45cbc16477e13aa0ee23894452eea8cd8eb2c9f1c7"},
+{"id": "AVEDEV4 0005", "function": "?", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=(2^52+1654)/2051", "layout_sha": "d2ca7fd02927ffbb60503e970776d60f49ea8cab8a7fbbfb51fcb84ae243ba7b"},
+{"id": "AVEDEV4 0006", "function": "AVEDEV", "layout": "AVEDEV4", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,1,-1)*(2^51+827)),0)", "layout_sha": "ed2f54cb822533da83f204278631d7ca443795c529638ea8806338a36264e8ee"}
+]}

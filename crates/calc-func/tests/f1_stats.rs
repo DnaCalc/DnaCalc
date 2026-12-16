@@ -2336,7 +2336,9 @@ fn negbinom_zero_failures_rounds_the_exponent_before_exp() {
     }
 }
 
-/// Excel gives range shape priority over held errors and treats error flags as VALUE.
+/// Excel gives range shape priority over held errors; an error held in a flag's cell is #VALUE!,
+/// one given directly is itself (Excel 16.0.20625, lane cf-stats: `=LINEST(A1:A4,B1:B4,TRUE,C4)`
+/// with #DIV/0! in C4 is #VALUE!, `=LINEST(A1:A4,B1:B4,TRUE,#N/A)` #N/A).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn linest_and_logest_held_errors_follow_shape() {
@@ -2350,7 +2352,8 @@ fn linest_and_logest_held_errors_follow_shape() {
     let bad_cell = sheet.area(1, 3, 1, 3);
     let bad_range = sheet.area(1, 4, 5, 4);
     for name in ["LINEST", "LOGEST"] {
-        error(call_on(&mut sheet, name, vec![y.clone(), x.clone(), b(true), e(Div0)]), Value);
+        error(call_on(&mut sheet, name, vec![y.clone(), x.clone(), b(true), bad_cell.clone()]), Value);
+        error(call_on(&mut sheet, name, vec![y.clone(), x.clone(), b(true), e(Div0)]), Div0);
         error(call_on(&mut sheet, name, vec![y.clone(), bad_cell.clone()]), Ref);
         error(call_on(&mut sheet, name, vec![y.clone(), bad_range.clone()]), Value);
         error(call(name, vec![e(Div0), col(&[2.0, 3.0, 5.0, 7.0, 11.0])]), Div0);
@@ -2728,15 +2731,20 @@ fn ets_target_errors_precede_shape_and_options() {
     }
 }
 
-/// Excel 20527 matrix-history and independent scalar-kind controls.
+/// Excel 20527 matrix-history and independent scalar-kind controls. An error given directly as
+/// const is the result before new_x is read (Excel 16.0.20625, lane cf-stats:
+/// `=TREND({1,2;3,5},{1,3;2,4},"2",#REF!)` is #REF!, as with "bad", TRUE or a blank cell for new_x,
+/// and `=TREND({1,2;3,5},{1,3;2,4},#N/A,#REF!)` #N/A; `=TREND({1,2;3,5},{1,3;2,4},"2")` is #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn trend_matrix_histories_reject_nonnumeric_scalar_new_x() {
     let y = arr(vec![vec![1.0, 2.0], vec![3.0, 5.0]]);
     let x = arr(vec![vec![1.0, 3.0], vec![2.0, 4.0]]);
-    for new_x in [t("2"), t("bad"), b(true), e(NA), calc_func::value::CalcValue::empty()] {
-        error(call("TREND", vec![y.clone(), x.clone(), new_x, e(Ref)]), Value);
+    for new_x in [t("2"), t("bad"), b(true), calc_func::value::CalcValue::empty()] {
+        error(call("TREND", vec![y.clone(), x.clone(), new_x.clone(), e(Ref)]), Ref);
+        error(call("TREND", vec![y.clone(), x.clone(), new_x]), Value);
     }
+    error(call("TREND", vec![y.clone(), x.clone(), e(NA), e(Ref)]), NA);
 }
 
 /// Excel 20527 returns the scalar prediction for numeric 2x2 paired histories.
@@ -2748,14 +2756,17 @@ fn trend_matrix_histories_accept_numeric_scalar_new_x() {
     close(call("TREND", vec![y, x, n(5.0)]), 10.0, 1e-12);
 }
 
-/// Excel 20527 validates 2x2 predictor shape before a scalar history error.
+/// A scalar history against 2x2 predictors: an error given directly comes first, in argument
+/// order (Excel 16.0.20625, lane cf-stats: `=TREND(1,{1,3;2,4},2,#DIV/0!)` is #DIV/0!, as with
+/// "bad", TRUE or a blank cell for known_y, and `=TREND(#N/A,{1,3;2,4},2,#DIV/0!)` #N/A).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn trend_scalar_history_with_matrix_predictors_returns_ref() {
     let x = arr(vec![vec![1.0, 3.0], vec![2.0, 4.0]]);
-    for y in [n(1.0), t("bad"), b(true), e(NA), calc_func::value::CalcValue::empty()] {
-        error(call("TREND", vec![y, x.clone(), n(2.0), e(Div0)]), Ref);
+    for y in [n(1.0), t("bad"), b(true), calc_func::value::CalcValue::empty()] {
+        error(call("TREND", vec![y, x.clone(), n(2.0), e(Div0)]), Div0);
     }
+    error(call("TREND", vec![e(NA), x.clone(), n(2.0), e(Div0)]), NA);
 }
 
 /// Excel 20527 returns the same paired-history results when a scalar argument is a cell.
@@ -2770,7 +2781,9 @@ fn trend_matrix_histories_keep_scalar_cell_shape() {
     let text = sheet.area(2, 1, 2, 1);
     let held_error = sheet.area(3, 1, 3, 1);
     close(call_on(&mut sheet, "TREND", vec![y.clone(), x.clone(), number.clone()]), 10.0, 1e-12);
-    error(call_on(&mut sheet, "TREND", vec![y, x.clone(), text, e(Ref)]), Value);
+    // Excel 16.0.20625 (lane cf-stats): `=TREND({2,4;6,8},{1,2;3,4},A2,#REF!)` with "bad" in A2
+    // is #REF!: the const given directly comes first.
+    error(call_on(&mut sheet, "TREND", vec![y, x.clone(), text, e(Ref)]), Ref);
     error(call_on(&mut sheet, "TREND", vec![held_error, x, number]), Ref);
 }
 
@@ -2791,7 +2804,9 @@ fn trend_and_growth_keep_rectangular_history_shape() {
             assert_eq!(cells[5].to_bits(), last);
         }
         error(call(name, vec![y.clone(), col(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])]), Ref);
-        error(call(name, vec![y.clone(), x.clone(), e(NA)]), Value);
+        // Excel 16.0.20625 (lane cf-stats): `=TREND({2,4;6,8;10,12},{1,2;3,4;5,6},#N/A)` and GROWTH
+        // of the same are #N/A, an error given directly.
+        error(call(name, vec![y.clone(), x.clone(), e(NA)]), NA);
     }
 }
 

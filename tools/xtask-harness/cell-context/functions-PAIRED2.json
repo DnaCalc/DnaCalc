@@ -1,0 +1,12 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"PAIRED2": {"sheets": [{"name": "D", "cells": {"A1": "=-0.75*2^-511", "A2": "=-0.75*2^-511", "A3": "=0.25*2^-511", "A4": "=0.5*2^-511", "B1": "0x3ff0000000000000", "B2": "0x3ff0000000000000", "B3": "0x4010000000000000", "B4": "0x4010000000000000", "C1": "=3*2^-1022", "C2": "=5.25*2^-1022", "D1": "0x4000000000000000", "D2": "0x4014000000000000"}}], "names": {}}}, "cases": [
+{"id": "PAIRED2 0000", "function": "STEYX", "layout": "PAIRED2", "at": "D!AC1", "formula": "=STEYX(A1:A4,B1:B4)", "layout_sha": "83ae00e1de683f713de1a6e56d3f005c6946ab9cddae3789a4d2575553292779"},
+{"id": "PAIRED2 0001", "function": "STEYX", "layout": "PAIRED2", "at": "D!AC1", "formula": "=STEYX(A1:A3,B1:B3)", "layout_sha": "57d91a3200767c2779410de6e2f83fc8469955a9fed0f58c06cb282b0dfb7ee1"},
+{"id": "PAIRED2 0002", "function": "INTERCEPT", "layout": "PAIRED2", "at": "D!AC1", "formula": "=INTERCEPT(C1:C2,D1:D2)", "layout_sha": "6e54e20332f987db78f752ad065a85f2112980104666d8f14e2c54edc6bdc5d8"},
+{"id": "PAIRED2 0003", "function": "FORECAST", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST(1,C1:C2,D1:D2)", "layout_sha": "025e629d44f4a0d89eeb8ee357af781ccb2c1bef35185670dc31ed6b46d8f563"},
+{"id": "PAIRED2 0004", "function": "FORECAST.LINEAR", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST.LINEAR(-3,C1:C2,D1:D2)", "layout_sha": "67e6b010ad8ad56b7ca3d0cf2aa76a6abce4fe99852ac3a77f23d7d9823efc27"},
+{"id": "PAIRED2 0005", "function": "FORECAST", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST(1,{\"a\",2,3},{1,2,4})", "layout_sha": "c882a4933abc4a5eb255effc2f965b33435f1e6d88ed4196f7125fa20cba8573"},
+{"id": "PAIRED2 0006", "function": "FORECAST", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST(1,{2,3,5},{1,\"\",4})", "layout_sha": "569a39ee58c64a1ef4d4e9f578d0fd5a961ebfcdae91fd18ce643f80fa52fea1"},
+{"id": "PAIRED2 0007", "function": "FORECAST", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST(1,\"7\",{2})", "layout_sha": "412ecc26ae2891b91670ae2270b7c28691e3130a2c23ddfc3572c1ffeee9d0a4"},
+{"id": "PAIRED2 0008", "function": "FORECAST.LINEAR", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST.LINEAR(1,TRUE,TRUE)", "layout_sha": "aa70fcf8b755f7080d438a2f0bf439ceb2a24b040c29726b7dbd809ea6c1122a"},
+{"id": "PAIRED2 0009", "function": "FORECAST", "layout": "PAIRED2", "at": "D!AC1", "formula": "=FORECAST(1,C1:C2,\"x\")", "layout_sha": "9fd0eb0e1a95fe821ad93064909c5ff86bb905dea8eec2cf408262ea40d208a1"}
+]}
