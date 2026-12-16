@@ -2697,6 +2697,36 @@ impl HostFacts for WorkbookReader<'_> {
         u32::try_from(self.view.inputs.sheets().len()).ok()
     }
 
+    /// The last row of `sheet` that holds an input, an array formula's or a spill's cell, an
+    /// unloaded cell or a pivot table; 0 when none does. Formats are not counted: whether Excel's
+    /// D functions count a row that has only a format is not asked yet (dc-gev3i.1).
+    fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
+        let mut last = 0;
+        for page in self.view.inputs.pages(sheet)? {
+            if page.last_row() > last
+                && let Some((row, _, _)) = page.iter().last()
+            {
+                last = last.max(row);
+            }
+        }
+        let full = GridArea::full_sheet(sheet);
+        let definitions = self.view.inputs.definitions();
+        let arrays = definitions.arrays_meeting(full).map(|array| array.area().last().row());
+        let unloaded = definitions.unloaded_in(full).map(|(at, _)| at.row());
+        let spills = self
+            .view
+            .state
+            .spills()
+            .filter(|spill| spill.anchor().sheet() == sheet)
+            .map(|spill| spill.area().last().row());
+        let pivots = definitions
+            .pivots()
+            .tables()
+            .filter(|table| table.area.sheet() == sheet)
+            .map(|table| table.area.last().row());
+        arrays.chain(unloaded).chain(spills).chain(pivots).chain([last]).max()
+    }
+
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_fml::WorkbookFacts>> {
         self.view.workbook_facts.cloned()
     }
