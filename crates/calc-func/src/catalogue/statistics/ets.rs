@@ -3187,6 +3187,17 @@ fn periodogram(samples: &[f64]) -> (Vec<f64>, bool) {
 }
 
 fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
+    // Excel 20625 keeps the autocorrelation peak when the spectral
+    // z-score rounds to exactly 2.5. Multiplying the deviation by 2.5
+    // first can put that same peak above the cutoff (dc-9ikqp).
+    let exceeds_cutoff = |excess: f64, variance: f64| {
+        let deviation = variance.max(0.0).sqrt();
+        if deviation == 0.0 {
+            excess > 0.0
+        } else {
+            excess / deviation > 2.5
+        }
+    };
     let count = (power.len() - 1) as f64;
     let divisor = periodogram_divisor(n);
     let peak = power[top] / divisor;
@@ -3204,15 +3215,15 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
         }
         let mean = spectral_store(total / count);
         let variance = spectral_store(squares / (count - 1.0)) - spectral_store(mean * mean);
-        return peak - mean >= 2.5 * variance.max(0.0).sqrt();
+        return exceeds_cutoff(peak - mean, variance);
     }
     let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
         let normalized = bin / power[top];
         (sum + normalized, squares + normalized * normalized)
     });
     let mean = total / count;
-    let variance = (squares / (count - 1.0) - mean * mean).max(0.0);
-    1.0 - mean >= 2.5 * variance.sqrt()
+    let variance = squares / (count - 1.0) - mean * mean;
+    exceeds_cutoff(1.0 - mean, variance)
 }
 
 /// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
@@ -3220,7 +3231,7 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
 /// dc-j9k.106, dc-j9k.107):
 /// - n = 5..10: dominant-bin ratio `>= 2 - 3/n` on the cosine-tapered residual
 ///   periodogram (no taper below 10; `floor(n/10)` end points from 10).
-/// - n >= 11: AUTOPERIOD (Vlachos, Yu & Castelli 2005) over above-mean bins
+/// - n >= 11: AUTOPERIOD (Vlachos, Yu & Castelli 2005) over nonzero bins at or above the mean
 ///   `k >= 2` with rounded period `p_bin in 3..=floor(2n/5)`. Each bin maps to
 ///   ACF core `[a, b]` and hill window `[max(1, a), min(n-1, b+2)]`, validated
 ///   by a 2-segment piecewise-linear hill (minimizing sum of segment MSEs)
@@ -3409,6 +3420,10 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
+    // A nonzero bin at the mean still opens a search window. On
+    // 27-point histories bin four can confirm lag nine exactly at
+    // equality, displacing the dominant period four (dc-9ikqp).
+    let eligible_power = |score: f64| score > 0.0 && score >= mean_power;
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
@@ -3443,7 +3458,7 @@ fn detect_period(y: &[f64]) -> usize {
         }
     };
     for (k, &score) in power.iter().enumerate().skip(2) {
-        if (4..=last_lag).contains(&bin_period(k)) && score > mean_power {
+        if (4..=last_lag).contains(&bin_period(k)) && eligible_power(score) {
             consider(score);
         }
     }
@@ -3471,7 +3486,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut wide_window_confirms_adjacent = false;
     let mut three_support_right = None;
     for k in 2..=half {
-        if power[k] <= mean_power {
+        if !eligible_power(power[k]) {
             continue;
         }
         let p_bin = bin_period(k);
@@ -3620,7 +3635,7 @@ fn detect_period(y: &[f64]) -> usize {
                 if t_ok {
                     // The three-lag bin alone is too short for a two-segment
                     // hill. Its doubled crest can confirm the long cycle, but
-                    // three needs another above-mean bin spanning that lag
+                    // three needs another eligible bin spanning that lag
                     // to compete on amplitude (dc-fjnew, nl25-s1-027 and -028).
                     if cand == 3 && three_support_right.is_none() {
                         continue;
