@@ -3269,18 +3269,20 @@ fn flank_turns(
         return (false, false);
     }
 
+    let mut sum = 0.0;
+    let mut cross = 0.0;
+    for &i in indices {
+        let v = paired_lag(i);
+        sum += v;
+        cross += i as f64 * v;
+    }
+
     // On three consecutive lags the fitted slope is exactly half the
     // endpoint difference. Check that chord with lag products paired
     // from opposite ends, so reversing the samples preserves each sum.
     // In fb1 det12a160 row 10 both sides of the normal equation then
     // round to -47.25343308420743. Excel 20625 rejects period six.
     if left_lags.len() == 3 || right_lags.len() == 3 {
-        let (mut sum, mut cross) = (0.0, 0.0);
-        for &i in indices {
-            let v = paired_lag(i);
-            sum += v;
-            cross += i as f64 * v;
-        }
         let chord = |i| {
             let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
             let side = LagSlope { sxy: c - a, sxx: 2.0 };
@@ -3338,22 +3340,29 @@ fn flank_turns(
         return (false, false);
     }
 
-    // Removing a common linear trend preserves the difference of the
-    // slopes. Fit that trend with a separate intercept for each group,
-    // adding the side's centered sums to the flank's normal equation.
-    // Near parallel lines can reverse order after removing the trend.
-    // In det12a0 row 62 the residual cross products are 3.0753e-14
-    // and 3.1086e-14. Excel rejects the apparent rise and returns zero.
-    let residual_turn = |side: LagSlope, vals: &[f64]| {
-        let trend = (mf * xy - sx * sy + mf * side.sxy) / (mf * xx - sx * sx + mf * side.sxx);
-        let mid = (vals.len() - 1) as f64 * 0.5;
-        let mean = vals.iter().sum::<f64>() / vals.len() as f64;
-        let moment = |dx: f64, dy: f64| dx * (dy - dx * trend);
-        let side_xy = vals.iter().enumerate().map(|(i, v)| moment(i as f64 - mid, v - mean)).sum::<f64>();
-        let flank_xy = indices.iter().map(|&i| moment(i as f64 - mx, u[i] - my)).sum::<f64>();
-        (side_xy * sxx).partial_cmp(&(flank_xy * side.sxx))
+    // Compare the fitted lines over the same unit interval, centered
+    // on the flanking lags. In exact arithmetic each change is its slope.
+    // Form the intercept first. In fb1 det12a0 row 3 both changes round
+    // to 0.008213937974920926 and Excel 20625 keeps four. On det12c480
+    // row 97 the paired products preserve a strict rise and period eight.
+    let change = |mid: f64, mean: f64, slope: f64| {
+        let intercept = mean - mid * slope;
+        let at = |x: f64| intercept + x * slope;
+        at(mx + 0.5) - at(mx - 0.5)
     };
-    match (residual_turn(left, left_lags), residual_turn(right, right_lags)) {
+    let flank_mean = sum / mf;
+    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
+    let flank_change = change(mx, flank_mean, flank_xy / sxx);
+    let side_turn = |start: usize, len: usize, side: LagSlope| {
+        let lags = start..start + len;
+        let mid = start as f64 + (len - 1) as f64 * 0.5;
+        let mean = lags.clone().map(&paired_lag).sum::<f64>() / len as f64;
+        let xy = lags.map(|i| (i as f64 - mid) * (paired_lag(i) - mean)).sum::<f64>();
+        change(mid, mean, xy / side.sxx).partial_cmp(&flank_change)
+    };
+    let left_turn = side_turn(split + 1 - left_lags.len(), left_lags.len(), left);
+    let right_turn = side_turn(split, right_lags.len(), right);
+    match (left_turn, right_turn) {
         (Some(Greater), Some(Less)) => (peak, false),
         (Some(Less), Some(Greater)) => (false, valley),
         _ => (false, false),
