@@ -1,7 +1,7 @@
 //! Desktop composition of native return messages and CalcHost's checked P07 route.
 use calc_addin_host::{AddinHost, value_json};
 use calc_host::{
-    CalcMode, CommandIngress, HostOptions, HostProgress, HostSession, MemorySource, OpenPolicy,
+    CalcMode, CommandIngress, HostProgress, HostSession, MemorySource, OpenPolicy,
     ProjectedValue, ProjectionRequest, SheetChange, SkinIntent, WorkBudget, WorkbookCommand,
 };
 use calc_platform_desktop::Shell;
@@ -254,10 +254,12 @@ pub fn open(
         Some(path) => std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
         None => calc_host::blank_package(),
     };
+    let options = crate::carrier::regional_options();
+    calc_host::automation::HostRuntime::thread_default().set_regional_options(&options);
     let mut book = HostSession::open(
         Arc::new(MemorySource::new(package)),
         &OpenPolicy::default(),
-        HostOptions::default(),
+        options,
     )
     .map_err(|e| format!("{e:?}"))?;
     let grant: Result<Option<calc_host_vba::ProjectGrant>, String> = match workbook {
@@ -608,7 +610,7 @@ pub fn run(
             let mut peer = HostSession::open(
                 Arc::new(MemorySource::new(calc_host::blank_package())),
                 &OpenPolicy::default(),
-                HostOptions::default(),
+                book.host().options().regional(),
             )
             .map_err(|e| format!("{e:?}"))?;
             peer.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual));

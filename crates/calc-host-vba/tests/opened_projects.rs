@@ -478,6 +478,84 @@ End Sub
     assert_eq!(read(4).as_number(), Some(5.));
 }
 
+/// Excel has one set of regional settings for the application: a workbook a macro makes or opens,
+/// and an add-in's own sheet, format and read text as the workbook that opened them does.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_macro_workbook_and_an_addin_take_the_openers_regional_settings() {
+    use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
+    use calc_host::automation::HostRuntime;
+    use std::{cell::RefCell, rc::Rc};
+
+    for (culture, code, amount) in [("en-US", "#,##0.00", "1,234.50"), ("de-DE", "#.##0,00", "1.234,50")] {
+        let text = format!("=TEXT(1234.5,\"{code}\")");
+        let number = format!("=VALUE(\"{amount}\")");
+        let quoted = |formula: &str| formula.replace('"', "\"\"");
+        let fill = format!(
+            "Private Sub Fill(ByVal Sheet As Worksheet)\n Sheet.Range(\"A1\").Formula = \"{}\"\n \
+             Sheet.Range(\"A2\").Formula = \"{}\"\nEnd Sub\n",
+            quoted(&text), quoted(&number),
+        );
+        let package = |open: &str| calc_doc::source_vba_package(&[SourceModule {
+            name: "ThisWorkbook",
+            kind: SourceModuleKind::Workbook,
+            source: &format!("Private Sub Workbook_Open()\n{open}\nEnd Sub\n{fill}"),
+        }]).unwrap();
+        let macros = package(
+            " Fill Workbooks.Add.Worksheets(1)\n Fill Workbooks.Open(\"Data.xlsx\").Worksheets(1)",
+        );
+        let addin = package(" Fill ThisWorkbook.Worksheets(1)");
+        let source = calc_doc::open(Arc::new(MemorySource::new(addin)), &OpenPolicy::default()).unwrap();
+        let policy = SavePolicy { format: SaveFormat::Spreadsheet(SpreadsheetFormat::Xlam), ..Default::default() };
+        let mut addin = Vec::new();
+        calc_doc::write(calc_doc::prepare_save(&source.snapshot(), &policy).unwrap(), &mut addin).unwrap();
+
+        let locale = calc_host::FormatProfile::for_culture(culture);
+        let opener = Rc::new(RefCell::new(HostSession::open(
+            Arc::new(MemorySource::new(macros).named("Opener.xlsm")),
+            &OpenPolicy::default(),
+            HostOptions { locale, time_leading_zero: true, ..HostOptions::default() },
+        ).unwrap()));
+        let runtime = HostRuntime::new();
+        let opener_id = runtime.adopt(opener.clone());
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: 100_000,
+            backend: None,
+            loader: Some(Rc::new(|_: &str| Ok(calc_host::blank_package()))),
+            saver: None,
+            grant: None,
+        });
+        let project = calc_host_vba::prepare_file_project(
+            &calc_host_vba::Placement::in_runtime(&runtime, opener_id), &grant(),
+            opener.borrow().host(), "Opener.xlsm", 100_000, None,
+        ).unwrap().unwrap();
+        project.clone().install(&mut opener.borrow_mut());
+        project.adopt_shared(opener.clone(), true);
+
+        // The opener's own answers are what each of the others has to give.
+        enter(&mut opener.borrow_mut(), 1, 1, &text);
+        enter(&mut opener.borrow_mut(), 2, 1, &number);
+        full(&mut opener.borrow_mut());
+        opener.borrow_mut().notify_workbook_open();
+        assert!(opener.borrow().workbook_event_failures().failures.is_empty(),
+            "{culture}: {:?}", opener.borrow().workbook_event_failures());
+        let made = runtime.active_workbook().unwrap();
+        let addin = calc_host_vba::VbaAddin::prepare(
+            &runtime, "Tools.xlam", "Tools.xlam", addin, &grant(), 100_000,
+        ).unwrap();
+        assert_eq!(addin.install(false), Vec::<String>::new(), "{culture}");
+        let addin_id = addin.editing_project().unwrap().0;
+        for (what, id) in [("opener", opener_id), ("made", made - 1), ("opened", made), ("add-in", addin_id)] {
+            let session = runtime.session_of(id).unwrap_or_else(|| panic!("{culture}: {what}"));
+            full(&mut session.borrow_mut());
+            let session = session.borrow();
+            assert_eq!(value(&session, 1, 1).as_text().map(|t| t.to_string_lossy()), Some(amount.to_owned()), "{culture}: {what}");
+            assert_eq!(value(&session, 2, 1).as_number(), Some(1234.5), "{culture}: {what}");
+            assert!(session.host().options().time_leading_zero, "{culture}: {what}");
+        }
+    }
+}
+
 fn backends() -> Vec<calc_vba::Backend> {
     let mut backends = vec![calc_vba::Backend::Interpreter];
     #[cfg(not(target_arch = "wasm32"))]

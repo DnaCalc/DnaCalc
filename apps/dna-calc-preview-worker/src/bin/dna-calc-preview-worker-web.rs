@@ -1,6 +1,5 @@
 #[cfg(target_arch = "wasm32")]
 mod worker {
-    use calc_host::FormatProfile;
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
     use calc_skin_host::{Connection, SkinHost};
     use std::{rc::Rc, time::Duration};
@@ -74,12 +73,7 @@ mod worker {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
-        let locale = scope
-            .navigator()
-            .language()
-            .as_deref()
-            .and_then(FormatProfile::for_culture);
-        let host = dna_calc_preview_worker::build(locale)?.host;
+        let host = dna_calc_preview_worker::build(scope.navigator().language().as_deref())?.host;
         let port = Rc::new(host.connect(
             Origin::User {
                 view: ViewId("classic".into()),

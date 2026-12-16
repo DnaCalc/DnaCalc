@@ -171,6 +171,8 @@ impl Runner {
                 calc_host::use_deep_stack_evaluation();
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
+                    // The add-ins load before the first workbook.
+                    runtime.set_regional_options(&dna_calc_worker::workbook::host_options());
                     runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();

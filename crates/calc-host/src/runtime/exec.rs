@@ -95,8 +95,23 @@ impl HostRuntime {
             held.share_default_file_path(self.app.default_file_path.clone());
             held.share_selection(self.windows.selection_cell(super::window_table::WindowId::first(id)));
             held.host().share_view_overrides(self.windows.view_cell(super::window_table::WindowId::first(id)));
+            if held.host().options().locale.is_some() {
+                self.set_regional_options(held.host().options());
+            }
         }
         self.adopt_session(id, session);
+    }
+
+    /// The options a workbook this application makes or opens itself (a macro's `Workbooks.Add` or
+    /// `Workbooks.Open`, an add-in) starts with. Excel has one set of regional settings for the application,
+    /// so they are those of the workbook last bound with a locale.
+    pub fn regional_options(&self) -> crate::HostOptions {
+        self.app.regional.borrow().clone()
+    }
+
+    /// Set the regional settings before any workbook is open, for a host that loads add-ins first.
+    pub fn set_regional_options(&self, options: &crate::HostOptions) {
+        self.app.regional.replace(options.regional());
     }
 
     /// The shared session of workbook `workbook`, for a face that attaches to it (the skin host, HOST_LAYERS 4.10).

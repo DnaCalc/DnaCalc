@@ -64,6 +64,8 @@ pub(crate) struct AppState {
     pub focus_cell: Cell<bool>,
     /// `Application.DefaultFilePath` assigned in this application; `None` falls back to the host.
     pub default_file_path: Rc<RefCell<Option<String>>>,
+    /// The application's regional settings ([`crate::HostOptions::regional`]), from the workbook last bound to it.
+    pub regional: RefCell<crate::HostOptions>,
     /// The settings `Range.Find` saves for the next call and for FindNext / FindPrevious.
     pub find: RefCell<find::FindState>,
     /// What the last Range.Copy or Range.Cut without a Destination left (dc-oxh8w.15): the marked copy.
@@ -93,6 +95,7 @@ impl Default for AppState {
             mouse_pointer: Cell::new(MousePointer::Default),
             focus_cell: Cell::new(false),
             default_file_path: Rc::default(),
+            regional: RefCell::default(),
             find: RefCell::default(),
             clipboard: RefCell::new(None),
             last_goto: RefCell::new(None),

@@ -9,6 +9,19 @@ use calc_skin_host::{SKIN_HANDSHAKE, WireSession, is_skin_control};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+/// The regional settings every workbook of the program opens with: the worker's locale with the
+/// short date and clock Windows reports now.
+pub(crate) fn regional_options() -> calc_host::HostOptions {
+    #[cfg(windows)]
+    let (short_date, time_leading_zero) = (
+        calc_xll_host::windows_short_date().ok(),
+        calc_xll_host::windows_time_leading_zero().unwrap_or_default(),
+    );
+    #[cfg(not(windows))]
+    let (short_date, time_leading_zero) = (None::<String>, false);
+    classic_options(short_date.as_deref(), time_leading_zero)
+}
+
 /// Regional settings of Classic's primary workbook, for both new and opened files.
 pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool) -> calc_host::HostOptions {
     use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
@@ -163,7 +176,7 @@ impl SkinCarrier {
 
     /// Opens an auxiliary level-1 channel with a fresh blank workbook.
     pub fn open_extra(&mut self, channel: u32) -> Result<(), String> {
-        let session = WireSession::open_blank().map_err(|err| format!("{err:?}"))?;
+        let session = WireSession::open_blank(regional_options()).map_err(|err| format!("{err:?}"))?;
         self.extras.insert(channel, session);
         Ok(())
     }
@@ -185,7 +198,7 @@ impl SkinCarrier {
     ) -> Option<Vec<(String, Option<Vec<u8>>)>> {
         if channel == 0 {
             if self.primary.is_none() && is_skin_control(control) {
-                match WireSession::open_blank() {
+                match WireSession::open_blank(regional_options()) {
                     Ok(session) => self.primary = Some(session),
                     Err(reason) => {
                         let envelope =
@@ -203,7 +216,7 @@ impl SkinCarrier {
                 .map(|skin| skin.handle_text(control, bytes));
         }
         if !self.extras.contains_key(&channel) && is_skin_control(control) {
-            if let Ok(session) = WireSession::open_blank() {
+            if let Ok(session) = WireSession::open_blank(regional_options()) {
                 self.extras.insert(channel, session);
             }
         }
@@ -260,7 +273,7 @@ mod tests {
         let mut carrier = SkinCarrier::new();
         let now = Instant::now();
         assert!(matches!(carrier.request_close(true, now), CloseStep::Confirm));
-        carrier.set_primary(WireSession::open_blank().unwrap());
+        carrier.set_primary(WireSession::open_blank(regional_options()).unwrap());
         let CloseStep::Wait(first) = carrier.request_close(true, now) else { panic!() };
         assert_eq!(carrier.take_ready_close(), None);
         let CloseStep::Wait(second) = carrier.request_close(true, now) else { panic!() };
@@ -271,7 +284,7 @@ mod tests {
         carrier.close_ready(second);
         assert_eq!(carrier.take_ready_close(), None);
         let CloseStep::Wait(third) = carrier.request_close(true, now) else { panic!() };
-        carrier.set_primary(WireSession::open_blank().unwrap());
+        carrier.set_primary(WireSession::open_blank(regional_options()).unwrap());
         carrier.close_ready(third);
         assert_eq!(carrier.take_ready_close(), None);
         let CloseStep::Wait(quit) = carrier.request_close(false, now) else { panic!() };
@@ -389,7 +402,7 @@ mod tests {
         use calc_skin::Event;
 
         let mut carrier = SkinCarrier::new();
-        let primary = WireSession::open_blank().unwrap();
+        let primary = WireSession::open_blank(regional_options()).unwrap();
         let runtime = primary.host().runtime();
         assert!(!primary.drain_packets().is_empty());
         carrier.set_primary(primary);
@@ -440,7 +453,7 @@ mod tests {
         let mut carrier = SkinCarrier::new();
         assert!(is_skin_handshake("hello:skin-v1"));
         assert!(!is_skin_handshake("hello"));
-        carrier.set_primary(WireSession::open_blank().unwrap());
+        carrier.set_primary(WireSession::open_blank(regional_options()).unwrap());
 
         let summary_out = carrier
             .handle_message(0, &ask, None)
