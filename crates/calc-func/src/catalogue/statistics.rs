@@ -291,13 +291,12 @@ fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, al
     CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| site.not_modelled(None))
 }
 
-/// The paired statistics validate singleton arguments in their original formula order.
-fn statistical_pairs(
-    site: &Site<'_>, a: &[CalcValue], x: usize, y: usize,
-    scalars: PairScalars, sv: &mut EvalServices<'_>,
-) -> Step<Vec<(f64, f64)>> {
+/// The pairs of the paired statistics: their array arguments read first in formula order
+/// ([`arrays_first`]), then the positions where both hold a number, a direct value that is not
+/// one skipped as a held one is.
+fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &mut EvalServices<'_>) -> Step<Vec<(f64, f64)>> {
     arrays_first(site, a, &[x.min(y), x.max(y)], sv)?;
-    pairs(site, a, x, y, scalars, sv).map_err(super::kit::paired_cell_error)
+    pairs(site, a, x, y, PairScalars::SkipNonnumeric, sv).map_err(super::kit::paired_cell_error)
 }
 
 /// FORECAST's line through the pairs (x, y), evaluated at `x`.
@@ -328,7 +327,7 @@ fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
     }
     let b = div(num, den);
     let a = sub(mean_y, mul(b, mean_x));
-    site.number(add(a, mul(b, x)))
+    out_with_subnormal(site, Ok(add(a, mul(b, x))))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -509,39 +508,43 @@ ported_shared_family! {
         variance(s, a, sv, Held::Values, VarianceDivisor::Population, false)
     }
     35 covar |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Population))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Population))
     }
     36 covariance_p |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Population))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Population))
     }
     37 covariance_s |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Sample))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Sample))
     }
     38 correl |s, a, sv| {
-        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     39 pearson |s, a, sv| {
-        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     40 rsq |s, a, sv| {
-        out(s, paired::rsq_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::rsq_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     41 slope |s, a, sv| {
-        out(s, paired::slope_from_pairs(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::slope_from_pairs(&statistical_pairs(s, a, 1, 0, sv)?))
     }
+    // INTERCEPT and FORECAST end in an addition, which keeps a subnormal result (Excel 16.0.20625,
+    // lane cf-stats: INTERCEPT({1.5,4.5}*2^-1022,{1,4}) and FORECAST(0,..) are 0x0008000000000000).
     42 intercept |s, a, sv| {
-        out(s, paired::intercept_from_pairs(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out_with_subnormal(s, paired::intercept_from_pairs(&statistical_pairs(s, a, 1, 0, sv)?))
     }
     43 steyx |s, a, sv| {
-        out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, sv)?))
     }
+    // FORECAST skips text given directly as the other paired statistics do (Excel 16.0.20625,
+    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!).
     44 forecast_legacy |s, a, sv| {
         let x = num(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, PairScalars::Coerce, sv)?)
+        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     45 forecast_linear |s, a, sv| {
         let x = num(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, PairScalars::Coerce, sv)?)
+        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     46 kurt |s, a, sv| {
         direct_first(s, a)?;
