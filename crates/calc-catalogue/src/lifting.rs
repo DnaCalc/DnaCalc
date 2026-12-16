@@ -222,7 +222,6 @@ pub fn parameter_lifting(
     }
 
     if traits.lifts_admitted_array(
-        entry.id(),
         index,
         mode == LiftingMode::Dynamic,
         takes_value || lifts_arrays(entry, index),

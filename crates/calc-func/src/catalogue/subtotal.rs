@@ -135,6 +135,8 @@ fn numbers_of(values: &[CalcValue]) -> Step<Vec<f64>> {
     let mut found = Vec::new();
     for value in values {
         match value.core_ref() {
+            // A LAMBDA an array holds (Excel 16.0.20625, sweep280 heldlam: AGGREGATE(14,0,..)).
+            _ if value.callable_value().is_some() => return fail(WorksheetErrorCode::Value),
             CoreRef::Number(n) => found.push(n),
             CoreRef::Error(code) => return fail(code),
             _ => {}

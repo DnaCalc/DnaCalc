@@ -43,7 +43,7 @@ use calc_func::value::{
     WorksheetErrorCode,
 };
 use calc_func::{
-    ArgumentDemand, CallAbandoned, CallableInvoker, EvalServices, FunctionCallScratch,
+    ArgumentDemand, CallAbandoned, CallableInvoker, EntryClass, EvalServices, FunctionCallScratch,
     FunctionFault, HeldReferences, ParameterClass, PreparedArguments, RandomSource, ReferenceText,
     TextReference, invoke, invoke_slice,
 };
@@ -707,7 +707,8 @@ fn evaluate_slice(
             }
             _ => value,
         };
-        Ok(if value.is_empty() {
+        // So does a LAMBDA's parameter left out: `=LAMBDA([x],x)()` is 0 (Excel 16.0.20625).
+        Ok(if value.is_empty() || value.is_missing() {
             CalcValue::number(0.0)
         } else {
             value
@@ -1921,7 +1922,7 @@ impl Run<'_, '_> {
         {
             self.show_call(target, synthetic);
             return Ok(match value.core_ref() {
-                CoreRef::Error(_) => value.clone(),
+                CoreRef::Error(_) if value.callable_value().is_none() => value.clone(),
                 _ => CalcValue::error(WorksheetErrorCode::Value),
             });
         }
@@ -2950,14 +2951,22 @@ impl Run<'_, '_> {
 fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue) -> bool {
     lifted_array(value).is_some()
         && target.0.traits().lifts_admitted_array(
-            target.0.id(),
             index,
             form == FormulaForm::Dynamic,
             target.0.parameter_class(index) == Some(ParameterClass::Value)
-                || target.0.lifts_arrays(index),
+                || target.0.lifts_arrays(index)
+                || wants_reference(target, form, index) && !reference_array(value),
             || reference_array(value),
             || lifts_over_references(target, form),
         )
+}
+
+/// Whether argument `index` of `target` can only be a reference in a dynamic formula, so that an
+/// array computed there is lifted over and each element is refused as a value is (Excel
+/// 16.0.20625, sweep280 reflift: `=SUMIF(CHOOSE(1,{1,2}),1)`, `=SUBTOTAL(9,IF(TRUE,{1,2}))`,
+/// `=OFFSET(IF(TRUE,{1,2}),0,0)` and `=CELL("row",IF(TRUE,{1,2}))` each spill two #VALUE!).
+fn wants_reference(target: Target, form: FormulaForm, index: usize) -> bool {
+    form == FormulaForm::Dynamic && target.0.entry_class(index) == Some(EntryClass::Reference)
 }
 
 /// The measured reference-origin policy of these binary functions (OxFunc-Evidence,
@@ -3051,7 +3060,9 @@ fn lifted_element(value: CalcValue) -> CalcValue {
     match value.core_ref() {
         // dc-b1l: OFFSET or INDIRECT's reference results stay references for their consumer.
         CoreRef::Array(array) if value.callable_value().is_none() => first_element(array),
-        CoreRef::Missing => CalcValue::empty(),
+        // A left-out argument chosen for an element is 0 (Excel 16.0.20625, sweep280 omit4:
+        // `=IF({TRUE,FALSE},,5)&"x"` is 0x|5x, where `=IF(TRUE,,5)&"x"` is x).
+        CoreRef::Missing => CalcValue::number(0.0),
         _ => value,
     }
 }

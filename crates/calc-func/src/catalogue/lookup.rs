@@ -1905,12 +1905,7 @@ fn choose(
     if n < 1.0 || n > (arguments.count() - 1) as f64 {
         return Ok(CalcValue::error(WorksheetErrorCode::Value));
     }
-    let chosen = arguments.argument(n as usize)?;
-    Ok(if chosen.is_missing() {
-        CalcValue::empty()
-    } else {
-        chosen
-    })
+    arguments.argument(n as usize)
 }
 
 // ---------------------------------------------------------------------------------------------

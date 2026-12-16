@@ -65,16 +65,18 @@ attach_eager_family! {
     ERROR_TYPE => error_type;
 }
 
-/// The argument's worksheet value, or the refusal of a value no kernel here reads: an omitted
-/// argument, an array (lifted or intersected by array evaluation), a callable and a number that is
-/// not finite (see the module documentation).
+/// The argument's worksheet value, or the refusal of a value no kernel here reads: an array
+/// (lifted or intersected by array evaluation) and a number that is not finite. A LAMBDA's
+/// parameter left out is a blank (Excel 16.0.20625, sweep280 omit1: `=LAMBDA([x],ISBLANK(x))()`
+/// is TRUE, ISNUMBER and ISREF of it FALSE, TYPE 1, N 0).
 fn scalar<'v>(site: &Site<'_>, value: &'v CalcValue) -> Step<CoreRef<'v>> {
     match value.core_ref() {
         // A picture, or a function or LAMBDA value, is no error, number, text, logical or blank:
         // every IS function is FALSE but ISNONTEXT (ISERROR measured; see crate::fetch; dc-effu3,
         // Excel 16.0.20625.20174: ISERROR(RATE) FALSE, ISNONTEXT(RATE) TRUE, ERROR.TYPE(RATE) #N/A).
         _ if value.image_value().is_some() || value.callable_value().is_some() => Ok(CoreRef::Missing),
-        CoreRef::Missing | CoreRef::Array(_) => Err(site.not_modelled(Some(0))),
+        CoreRef::Missing => Ok(CoreRef::Empty),
+        CoreRef::Array(_) => Err(site.not_modelled(Some(0))),
         CoreRef::Number(n) if !n.is_finite() && !value.is_excel_overflow() => {
             Err(site.not_modelled(Some(0)))
         }

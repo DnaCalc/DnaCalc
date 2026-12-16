@@ -599,6 +599,7 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     let pad = match a.get(5) {
         None => CalcValue::error(WorksheetErrorCode::NA),
         Some(value) if value.is_missing() => CalcValue::error(WorksheetErrorCode::NA),
+        Some(value) if value.callable_value().is_some() => value.clone(),
         Some(_) => {
             let g = grid(site, a, 5, sv)?;
             match g.cells.as_slice() {
@@ -631,6 +632,15 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 
 /// A value's text as VALUETOTEXT and ARRAYTOTEXT write it, concise or strict (text quoted).
 fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool) -> Step<String> {
+    // A LAMBDA is written λ, a function given by its name that name (Excel 16.0.20625, sweep280
+    // misc1: `=VALUETOTEXT(SUM,1)` is "SUM" in quotes, `=ARRAYTOTEXT(HSTACK(LAMBDA(x,x),1))` λ, 1).
+    if let Some(callable) = value.callable_value() {
+        let name = match callable.summary() {
+            "LAMBDA" => "λ",
+            name => name,
+        };
+        return Ok(if strict { format!("\"{name}\"") } else { name.to_owned() });
+    }
     Ok(match value.core_ref() {
         CoreRef::Number(_) => String::from_utf16_lossy(&site.argument(index, coerce::text(value))?),
         CoreRef::Text(t) if strict => format!("\"{}\"", t.to_string_lossy().replace('"', "\"\"")),
@@ -652,8 +662,13 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     // An array that is one error value is the result; an error inside an array is shown (Excel
     // 16.0.20430, 2026-10-25, dc-6au: `=ARRAYTOTEXT(#REF!)` #REF!, `=ARRAYTOTEXT(#DIV/0!,1)`
     // #DIV/0!, `=ARRAYTOTEXT({1,#N/A})` "1, #N/A").
-    if let CoreRef::Error(code) = a[0].core_ref() {
+    if a[0].callable_value().is_none()
+        && let CoreRef::Error(code) = a[0].core_ref()
+    {
         return fail(code);
+    }
+    if a[0].is_missing() {
+        return fail(WorksheetErrorCode::Value);
     }
     // An array of references (OFFSET or INDIRECT lifted over an array, dc-b1l) is #CALC! once the
     // format reads as a number, whatever number (Excel 16.0.20527 through Touchstone sheet cases,
@@ -682,8 +697,15 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     }
     let strict = binary_flag(site, a, 1, true)?;
     let mut parts = Vec::with_capacity(g.cells.len());
-    for value in &g.cells {
-        parts.push(value_text(site, 0, value, strict)?);
+    let array = a[0].as_array().filter(|_| a[0].callable_value().is_none());
+    for (at, value) in g.cells.iter().enumerate() {
+        // The grid reads a LAMBDA as #VALUE!, which its text is not.
+        let held = match array {
+            Some(array) => array.get(at / g.cols, at % g.cols).unwrap_or(value),
+            None if a[0].callable_value().is_some() => &a[0],
+            None => value,
+        };
+        parts.push(value_text(site, 0, held, strict)?);
     }
     let shown = if strict {
         let rows: Vec<String> = parts

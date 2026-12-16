@@ -569,18 +569,21 @@ pub mod database {
     pub const CODE: u16 = 205;
     data_family! {
         code: CODE;
-    1 "DAVERAGE" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    2 "DCOUNT" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    3 "DCOUNTA" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    4 "DGET" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    5 "DMAX" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    6 "DMIN" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    7 "DPRODUCT" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    8 "DSTDEV" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    9 "DSTDEVP" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    10 "DSUM" (3, 3) [R "database" @Reference, V "field", R "criteria"] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
-    11 "DVAR" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    12 "DVARP" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
+    // The field takes a reference whole: an error held in its cell names the column whose label
+    // is that error, where an error given directly is the result (Excel 16.0.20625, sweep280
+    // dbf: DSUM(A1:D4,B1,F1:F2) with =1/0 in B1 sums column B, DSUM(A1:D4,1/0,F1:F2) is #DIV/0!).
+    1 "DAVERAGE" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    2 "DCOUNT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    3 "DCOUNTA" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    4 "DGET" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    5 "DMAX" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    6 "DMIN" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    7 "DPRODUCT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    8 "DSTDEV" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    9 "DSTDEVP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    10 "DSUM" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    11 "DVAR" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    12 "DVARP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
     }
 }
 

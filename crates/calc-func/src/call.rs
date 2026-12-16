@@ -646,12 +646,6 @@ pub enum FunctionFault {
         /// Catalogue entry that reached the unavailable arithmetic site.
         id: FunctionId,
     },
-    /// The kernel returned [`CoreRef::Missing`], which marks an omitted argument and is never a
-    /// function's result ([`CoreRef::Empty`] is).
-    MissingReturned {
-        /// Catalogue entry that returned the omitted-argument marker.
-        id: FunctionId,
-    },
 }
 
 /// The kernel of an eager entry: its arguments, all evaluated and admitted, and the services.
@@ -785,7 +779,7 @@ pub fn invoke(
                 source: arguments,
                 count: supplied,
             };
-            admit_return(entry.id, kernel(&mut selectable, services)?)
+            kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
             scratch.arguments.clear();
@@ -841,9 +835,7 @@ pub fn invoke_slice(
         scratch.task = None;
         scratch.task_target = None;
     }
-    result?
-        .map(|value| admit_return(target.entry.id, value))
-        .transpose()
+    result
 }
 
 fn run_eager(
@@ -856,7 +848,7 @@ fn run_eager(
     if let Some(value) = prepare_eager(entry, arguments, evaluated)? {
         return Ok(value);
     }
-    admit_return(entry.id, kernel(evaluated, services)?)
+    kernel(evaluated, services)
 }
 
 fn prepare_eager(
@@ -937,7 +929,7 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
             || entry.entry_class(index) == calc_catalogue::EntryClass::Reference;
         return match entry.parameter_class(index) {
             _ if reference_only => Given::Result(WorksheetErrorCode::Value),
-            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling) => {
+            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling, index) => {
                 Given::Value(CalcValue::error(WorksheetErrorCode::Value))
             }
             _ => Given::Value(value),
@@ -1002,14 +994,6 @@ fn subnormal_argument_refused(entry: &CatalogueEntry, index: usize, value: &Calc
         && matches!(entry.spelling, "ERF" | "ERF.PRECISE")
 }
 
-fn admit_return(id: FunctionId, value: CalcValue) -> Result<CalcValue, FunctionFault> {
-    if value.is_missing() {
-        Err(FunctionFault::MissingReturned { id })
-    } else {
-        Ok(value)
-    }
-}
-
 impl FunctionCallTarget<'_> {
     /// Runs this entry through [`invoke`].
     pub fn invoke(
@@ -1041,13 +1025,6 @@ mod tests {
         fn argument(&mut self, index: usize) -> CalcValue {
             self.0[index].clone()
         }
-    }
-
-    fn returns_missing(
-        _: &[CalcValue],
-        _: &mut EvalServices<'_>,
-    ) -> Result<CalcValue, FunctionFault> {
-        Ok(CalcValue::missing())
     }
 
     fn returns_empty(
@@ -1097,18 +1074,6 @@ mod tests {
         let mut sheets: IdAllocator<SheetId> = IdAllocator::new();
         let sheet = sheets.issue().unwrap();
         CalcValue::reference(ReferenceLike::cell(CellKey::new(sheet, 1, 1).unwrap()))
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_raw_return_may_be_empty_but_never_missing() {
-        let missing = entry(ParameterClass::ValueOrReference, returns_missing);
-        let empty = entry(ParameterClass::ValueOrReference, returns_empty);
-        assert_eq!(
-            call(&missing, CalcValue::number(1.0)),
-            Err(FunctionFault::MissingReturned { id: TEST_ID })
-        );
-        assert_eq!(call(&empty, CalcValue::number(1.0)), Ok(CalcValue::empty()));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

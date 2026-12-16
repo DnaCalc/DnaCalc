@@ -23,7 +23,9 @@
 /// DECIMAL, BITAND, DAYS, DB, NORM.DIST, BINOM.DIST, DAYS360, LEFT, TEXT, DOLLAR and STANDARDIZE
 /// read it as 0. An optional argument left out takes its default (`=PRICE(...,2,)` is 100,
 /// `=DEC2HEX(10,)` is A), and one left out in a list after the first is passed over
-/// ([`omitted_list_argument_is_skipped`]).
+/// ([`omitted_list_argument_is_skipped`]). A function of one argument is written without it only
+/// through an optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC,
+/// BIN2DEC and FACTDOUBLE are there (sweep280 misc1).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
@@ -39,7 +41,7 @@ pub fn toolpak(spelling: &str) -> bool {
 /// `=IMABS(HSTACK(A1,1))` #VALUE! | 1; `=IMABS(A1)`, `=IMABS(INDEX(A1:A2,1))`, `=LET(x,A1,IMABS(x))`
 /// and `=IMSUM(A1&"")` are 1.
 pub fn bounds_computed_text(spelling: &str) -> bool {
-    toolpak(spelling) || TOOLPAK_UNARY.binary_search(&spelling).is_ok()
+    toolpak(spelling)
 }
 
 /// Whether an argument left out at position `index`, past the required ones, of a ToolPak function
@@ -58,32 +60,29 @@ pub fn omitted_list_argument_is_skipped(spelling: &str, index: usize, min: usize
 /// #N/A, `=VALUETOTEXT(..)` is λ, `=MATCH(LAMBDA(x,x),{1;2;3},0)`, VLOOKUP, HLOOKUP, LOOKUP,
 /// XLOOKUP and XMATCH of it are #N/A, `=SWITCH(2,2,LAMBDA(x,x),3)` is #CALC! and
 /// `=SWITCH(2,LAMBDA(x,x),1,{1,2},3)` #N/A, while `=VALUE(..)`, `=ABS(..)`, `=TEXT(..,"0")`,
-/// `=IMABS(..)` and `=CONVERT(..,"ft","in")` are #VALUE!).
-pub fn takes_value_as_is(spelling: &str) -> bool {
+/// `=IMABS(..)` and `=CONVERT(..,"ft","in")` are #VALUE!). The value that WRAPROWS, WRAPCOLS and
+/// TEXTSPLIT pad with is passed on too (sweep280 misc1: `=WRAPROWS({1,2,3},2,LAMBDA(x,x))` shows
+/// #CALC! in the last place).
+pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
     AS_IS.binary_search(&spelling).is_ok()
+        || matches!((spelling, index), ("WRAPROWS" | "WRAPCOLS", 2) | ("TEXTSPLIT", 5))
 }
 
-/// Sorted for [`toolpak`]. The functions of one argument (IMABS, ISEVEN, SQRTPI and the like) are
-/// left out: Excel takes no call of one of them with its argument left out (`=IMABS(,)` is refused).
+/// Sorted for [`toolpak`].
 const TOOLPAK: &[&str] = &[
     "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
-    "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC", "COUPNCD",
-    "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC", "DEC2BIN", "DEC2HEX", "DEC2OCT", "DELTA", "DISC",
-    "DOLLARDE", "DOLLARFR", "DURATION", "EDATE", "EFFECT", "EOMONTH", "ERF", "FVSCHEDULE", "GCD",
-    "GESTEP", "HEX2BIN", "HEX2OCT", "IMDIV", "IMPOWER", "IMPRODUCT", "IMSUB", "IMSUM", "INTRATE",
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC",
+    "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC", "DEC2BIN", "DEC2HEX", "DEC2OCT",
+    "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION", "EDATE", "EFFECT", "EOMONTH", "ERF",
+    "ERFC", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS",
+    "IMAGINARY", "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH",
+    "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSEC",
+    "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN", "INTRATE", "ISEVEN", "ISODD",
     "LCM", "MDURATION", "MROUND", "MULTINOMIAL", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOMINAL",
-    "OCT2BIN", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD", "PRICE", "PRICEDISC",
-    "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED", "SERIESSUM", "TBILLEQ", "TBILLPRICE",
-    "TBILLYIELD", "WEEKNUM", "WORKDAY", "WORKDAY.INTL", "XIRR", "XNPV", "YEARFRAC", "YIELD",
-    "YIELDDISC", "YIELDMAT",
-];
-
-/// The ToolPak's functions of one argument, for which leaving it out is no question. Sorted for
-/// [`bounds_computed_text`].
-const TOOLPAK_UNARY: &[&str] = &[
-    "BIN2DEC", "ERFC", "FACTDOUBLE", "HEX2DEC", "IMABS", "IMAGINARY", "IMARGUMENT", "IMCONJUGATE",
-    "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMREAL",
-    "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMTAN", "ISEVEN", "ISODD", "OCT2DEC", "SQRTPI",
+    "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD", "PRICE",
+    "PRICEDISC", "PRICEMAT", "QUOTIENT", "RANDBETWEEN", "RECEIVED", "SERIESSUM", "SQRTPI",
+    "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "WEEKNUM", "WORKDAY", "WORKDAY.INTL", "XIRR", "XNPV",
+    "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT",
 ];
 
 /// Sorted for [`takes_value_as_is`].
@@ -100,13 +99,13 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_lists_are_sorted_declared_names() {
-        for list in [TOOLPAK, TOOLPAK_UNARY, AS_IS] {
+        for list in [TOOLPAK, AS_IS] {
             assert!(list.windows(2).all(|pair| pair[0] < pair[1]), "{list:?}");
             for name in list {
                 assert!(crate::named(name).is_some(), "{name}");
             }
         }
         assert!(toolpak("PRICE") && !toolpak("ROUND"));
-        assert!(takes_value_as_is("ISERROR") && !takes_value_as_is("VALUE"));
+        assert!(takes_value_as_is("ISERROR", 0) && !takes_value_as_is("VALUE", 0));
     }
 }

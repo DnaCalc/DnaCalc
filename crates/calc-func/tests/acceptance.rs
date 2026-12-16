@@ -22065,8 +22065,10 @@ fn dc_nzpw__information_functions() {
             "{spelling} of a LAMBDA value"
         );
     }
-    // An omitted argument and a number that is not finite are refused by every entry that reads
-    // a value; ISREF reads no value of a reference, so it needs no cell reader.
+    // A number that is not finite is refused by every entry that reads a value; a LAMBDA's
+    // parameter left out is a blank, and #N/A to ISEVEN and ISODD (Excel 16.0.20625, sweep280
+    // omit1 and misc1: `=LAMBDA([x],ISBLANK(x))()` is TRUE, `=LAMBDA([x],ISEVEN(x))()` #N/A).
+    // ISREF reads no value of a reference, so it needs no cell reader.
     for spelling in [
         "ISBLANK",
         "ISERR",
@@ -22084,8 +22086,15 @@ fn dc_nzpw__information_functions() {
         "ERROR.TYPE",
     ] {
         let id = surface(Notation::Call, spelling).id();
+        assert_eq!(
+            information_call(spelling, vec![CalcValue::missing()], &fast, None),
+            match spelling {
+                "ISEVEN" | "ISODD" => Ok(CalcValue::error(WorksheetErrorCode::NA)),
+                _ => information_call(spelling, vec![CalcValue::empty()], &fast, None),
+            },
+            "{spelling} of an omitted argument"
+        );
         for refused in [
-            CalcValue::missing(),
             CalcValue::number(f64::NAN),
             CalcValue::number(f64::INFINITY),
         ] {

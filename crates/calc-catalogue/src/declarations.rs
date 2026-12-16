@@ -439,7 +439,6 @@ impl EntryTraits {
     /// The closures delay inspecting array cells and legacy parameter declarations.
     pub fn lifts_admitted_array(
         self,
-        id: FunctionId,
         index: usize,
         dynamic: bool,
         value_slot: bool,
@@ -454,15 +453,7 @@ impl EntryTraits {
         if dynamic && from > 0 && index >= from {
             return true;
         }
-        // Excel 20527 runs a database call for each value in a dynamic criteria array.
-        // The kernel determines whether each element supplies a criteria reference.
-        let database_criteria =
-            dynamic && index == 2 && id.family() == crate::ported::database::CODE;
-        if (database_criteria || index >= from) && contains_references() {
-            index >= from && lifts_over_references()
-        } else {
-            database_criteria
-        }
+        index >= from && contains_references() && lifts_over_references()
     }
 
     /// Baseline traits with no special entry behavior enabled.

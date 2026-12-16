@@ -652,7 +652,8 @@ enum RegressionNumbers {
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
 /// number results published by the number rule. They read in three steps (Excel 16.0.20625,
 /// lane cf-stats): an error given directly, in any argument, is the result, the first in argument
-/// order (`=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
+/// order, where text as const or stats that spells no logical is #VALUE!
+/// (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
 /// `=TREND({1,2;3,4},1/0)` #DIV/0!, `=LINEST((A1:A2,B1:B3),#N/A)` #N/A); then shapes that do not
 /// agree are #REF!, a reference of several areas among them (`=LINEST((A1,A2))`,
 /// `=LINEST(D1,{1,2;3,4})` with #DIV/0! in D1); then a value that a range or an array holds and
@@ -667,19 +668,34 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     publication: RegressionNumbers,
 ) -> Step<CalcValue> {
-    if let Some(code) = a.iter().find_map(|argument| match argument.core_ref() {
+    let forecast = !matches!(publication, RegressionNumbers::Coefficients);
+    if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
         CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+        // const and stats: text given directly that spells no logical.
+        CoreRef::Text(text) if index == 3 || index == 2 && !forecast => {
+            crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
+        }
         _ => None,
     }) {
         return fail(code);
     }
-    if a.iter().any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1)) {
+    // A reference of several areas as the known values is #REF!, after known_ys left out; as new_xs
+    // it is #REF! once the line is fitted, and as const or stats #VALUE! (sweep280 misc1:
+    // `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
+    // `=TREND({1;2;3},{1;2;3},,(A2,B1))` #VALUE!).
+    let several = |index: usize| a.get(index).and_then(CalcValue::as_reference).is_some_and(|r| r.areas().len() > 1);
+    if a[0].is_missing() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    if several(0) || several(1) {
         return fail(WorksheetErrorCode::Ref);
     }
+    let unplaced_new_x = several(2) && forecast;
     let mut read = Vec::with_capacity(a.len());
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
-            _ if argument.callable_value().is_some() => {
+            _ if index == 2 && unplaced_new_x => CalcValue::missing(),
+            _ if argument.callable_value().is_some() || several(index) => {
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
             }
             CoreRef::Reference(_) => {
@@ -694,6 +710,9 @@ fn regression(
         });
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
+    if unplaced_new_x {
+        return fail(WorksheetErrorCode::Ref);
+    }
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
     // (dc-f41n9, dc-zis2b). GROWTH finishes with a product.

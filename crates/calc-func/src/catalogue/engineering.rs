@@ -90,6 +90,9 @@ fn read_coefficient(site: &Site<'_>, index: usize, text: &str) -> Step<f64> {
 /// A value as a complex number.
 fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedComplex> {
     match value.core_ref() {
+        // A LAMBDA, an array's element too, is no complex number (Excel 16.0.20625, sweep280:
+        // IMSUM("2+3i",LAMBDA(x,x)) and IMPRODUCT(HSTACK(1,SUM)) are #VALUE!).
+        _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
         CoreRef::Number(n) => Ok(ParsedComplex::new(n, 0.0, None)),
         CoreRef::Text(t) => match String::from_utf16(t.utf16_code_units()) {
             Ok(text) => {

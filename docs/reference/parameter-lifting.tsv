@@ -4,17 +4,17 @@
 # Counts are over argument positions, modes and origins.
 # Entries: 549
 # Positions: 19180
-# elementwise: 15599
+# elementwise: 15684
 # elementwise-when-lifted: 2048
 # first-reference: 88039
-# intersect: 12144
-# per-reference: 3126
+# intersect: 12120
+# per-reference: 3159
 # refused-when-lifted: 256
-# rejected: 1740
+# rejected: 1668
 # special-form: 9198
 # unavailable: 4644
-# unmeasured: 14215
-# whole: 194231
+# unmeasured: 14181
+# whole: 194243
 id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/array	dynamic/range	dynamic/reference-array	legacy-root/array	legacy-root/range	legacy-root/reference-array	legacy-aggregate/array	legacy-aggregate/range	legacy-aggregate/reference-array	legacy-array/array	legacy-array/range	legacy-array/reference-array	legacy-array-aggregate/array	legacy-array-aggregate/range	legacy-array-aggregate/reference-array	legacy-unknown/array	legacy-unknown/range	legacy-unknown/reference-array
 6815745	NORM.DIST	Call	Unspecified	1	1	x	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 6815745	NORM.DIST	Call	Unspecified	2	2	mean	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
@@ -1163,42 +1163,42 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 6881352	CONVERT	Call	Unspecified	1	1	number	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
 6881352	CONVERT	Call	Unspecified	2	2	from_unit	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
 6881352	CONVERT	Call	Unspecified	3	3	to_unit	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434881	DAVERAGE	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434881	DAVERAGE	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434881	DAVERAGE	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434882	DCOUNT	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434882	DCOUNT	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434882	DCOUNT	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434883	DCOUNTA	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434883	DCOUNTA	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434883	DCOUNTA	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434884	DGET	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434884	DGET	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434884	DGET	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434885	DMAX	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434885	DMAX	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434885	DMAX	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434886	DMIN	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434886	DMIN	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434886	DMIN	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434887	DPRODUCT	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434887	DPRODUCT	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434887	DPRODUCT	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434888	DSTDEV	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434888	DSTDEV	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434888	DSTDEV	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434889	DSTDEVP	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434889	DSTDEVP	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434889	DSTDEVP	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434881	DAVERAGE	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434881	DAVERAGE	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434881	DAVERAGE	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434882	DCOUNT	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434882	DCOUNT	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434882	DCOUNT	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434883	DCOUNTA	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434883	DCOUNTA	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434883	DCOUNTA	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434884	DGET	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434884	DGET	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434884	DGET	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434885	DMAX	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434885	DMAX	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434885	DMAX	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434886	DMIN	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434886	DMIN	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434886	DMIN	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434887	DPRODUCT	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434887	DPRODUCT	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434887	DPRODUCT	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434888	DSTDEV	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434888	DSTDEV	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434888	DSTDEV	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434889	DSTDEVP	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434889	DSTDEVP	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434889	DSTDEVP	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 13434890	DSUM	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434890	DSUM	Call	Unspecified	2	2	field	None	elementwise	rejected	per-reference	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434890	DSUM	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434891	DVAR	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434891	DVAR	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434891	DVAR	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434892	DVARP	Call	Unspecified	1	1	database	None	whole	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
-13434892	DVARP	Call	Unspecified	2	2	field	None	elementwise	rejected	elementwise	intersect	rejected	first-reference	elementwise	rejected	first-reference	elementwise	rejected	first-reference	intersect	rejected	first-reference	unmeasured	rejected	first-reference
-13434892	DVARP	Call	Unspecified	3	3	criteria	None	elementwise	whole	unmeasured	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434890	DSUM	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434890	DSUM	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434891	DVAR	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434891	DVAR	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434891	DVAR	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434892	DVARP	Call	Unspecified	1	1	database	None	whole	whole	per-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
+13434892	DVARP	Call	Unspecified	2	2	field	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
+13434892	DVARP	Call	Unspecified	3	3	criteria	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 20316161	SEQUENCE	Call	Unspecified	1	1	rows	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 20316161	SEQUENCE	Call	Unspecified	2	2	columns	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
 20316161	SEQUENCE	Call	Unspecified	3	3	start	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	first-reference	elementwise	elementwise	first-reference	intersect	intersect	first-reference	unmeasured	unmeasured	first-reference
