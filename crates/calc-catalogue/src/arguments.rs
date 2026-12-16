@@ -44,6 +44,16 @@ pub fn bounds_computed_text(spelling: &str) -> bool {
     toolpak(spelling)
 }
 
+/// Whether an argument left out at the required position `index` of a ToolPak function reaches it
+/// as left out, to take its default, instead of #N/A ([`toolpak`]): the par of ACCRINT and
+/// ACCRINTM, which Microsoft documents as 1,000 when omitted, though both need it written in its
+/// place (Excel 16.0.20625, sweep280 money/ACCR-PAR: `=ACCRINT(45000,45180,45100,0.05,,2,0)` is
+/// 13.61111111111111, `=ACCRINTM(45000,45180,0.05,)` 24.444444444444443, `=ACCRINTM(45000,45180,
+/// 0.05)` is refused at entry, and `=ACCRINT(45000,45180,45100,0.05,,#DIV/0!,0)` is #DIV/0!).
+pub fn omitted_takes_default(spelling: &str, index: usize) -> bool {
+    matches!((spelling, index), ("ACCRINT", 4) | ("ACCRINTM", 3))
+}
+
 /// Whether an argument left out at position `index`, past the required ones, of a ToolPak function
 /// ([`toolpak`]) is passed over: a position in
 /// the repeated list of IMSUM, IMPRODUCT, GCD, LCM and MULTINOMIAL (Excel 16.0.20625, lane

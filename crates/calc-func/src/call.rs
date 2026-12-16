@@ -950,7 +950,7 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
     }
     if value.is_missing() {
         let (min, max) = (entry.arity.min, entry.arity.max);
-        if index < min {
+        if index < min && !rule::omitted_takes_default(entry.spelling, index) {
             return Given::Value(CalcValue::error(WorksheetErrorCode::NA));
         }
         if rule::omitted_list_argument_is_skipped(entry.spelling, index, min, entry.parameters.len(), max) {
