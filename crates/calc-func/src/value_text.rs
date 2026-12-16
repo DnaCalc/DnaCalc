@@ -196,12 +196,11 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
         // Excel 20625 (dc-f1j36). In "5 a0/5" and "0/5 12:00" the
-        // time leaves the same invalid pair as in rejected_date_pair.
-        // A third date field would allow zero as a short year.
+        // time leaves the same invalid pair as in "0/5".
         let end = body.len();
         if !spaced && text.contains('/')
-            && let Ok(([Token::Number(0, _), Token::Sep('/'), Token::Number(..)], Some(_))) =
-                split_time(&mut fields[..end])
+            && let Ok((date, Some(_))) = split_time(&mut fields[..end])
+            && impossible_slash_date(date)
         {
             return Err(Unread::Rejected);
         }
@@ -237,7 +236,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     if separators == Some((".", ",")) && amount.contains(',') && amount.contains('/') {
         return number(text, ".", ",", None)?.ok_or(Unread::NotModelled);
     }
-    if text.is_ascii() && rejected_date_pair(text, separators) {
+    if text.is_ascii() && rejected_slash_date(text, separators) {
         return Err(Unread::Rejected);
     }
     // Both readings of a space must agree (dc-yxf6e). For example,
@@ -265,13 +264,33 @@ fn slash_is_numeric(separators: Option<(&str, &str)>) -> bool {
     separators.is_some_and(|(point, group)| point.contains('/') || group.contains('/'))
 }
 
-/// Excel 20625 (dc-26qob). With just two fields there is no whole
-/// part for a mixed fraction, and date_of rejects a zero first field
-/// before short-year expansion. Leave possible dates undecided.
-fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
+/// Excel 20625 (dc-b14sk). Every numeric date needs a month. With
+/// three fields, a different field must supply the day. Zero can be
+/// a short year in a triple. In a pair, date_of rejects a leading
+/// zero field before short-year expansion (dc-26qob).
+fn impossible_slash_date(date: &[Token]) -> bool {
+    use Token::{Number, Sep};
+    let month = |n: &i64| (1..=12).contains(n);
+    match date {
+        [Number(a, _), Sep('/'), Number(b, _)] => *a == 0 || (!month(a) && !month(b)),
+        [Number(a, _), Sep('/'), Number(b, _), Sep('/'), Number(c, _)] => {
+            let fields = [*a, *b, *c];
+            !fields.iter().any(month) || fields.into_iter().filter(|n| (1..=31).contains(n)).count() < 2
+        }
+        _ => false,
+    }
+}
+
+fn rejected_slash_date(text: &str, separators: Option<(&str, &str)>) -> bool {
     let Some((left, right)) = text.split_once('/') else {
         return false;
     };
+    if slash_is_numeric(separators) {
+        return false;
+    }
+    if tokens(text).is_ok_and(|date| impossible_slash_date(&date)) {
+        return true;
+    }
     // The complex reader has consumed the separating sign. A second
     // sign can prefix an amount, but not a date (dc-eh6xz).
     let unsigned = left.strip_prefix(['+', '-']);
@@ -282,9 +301,10 @@ fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
     let Some(b) = date_number(right.trim_start_matches(' ')) else {
         return false;
     };
-    // date_number keeps only the first nine digits of a long field.
+    // tokens rejects fields longer than nine digits. Check the whole
+    // field for zero since date_number keeps only the first nine.
     if unsigned.is_some() || left.bytes().all(|digit| digit == b'0') {
-        return !slash_is_numeric(separators);
+        return true;
     }
     // Only apply the measured field widths with the original settings (dc-08pjx).
     matches!(separators, Some((".", "," | " ")))

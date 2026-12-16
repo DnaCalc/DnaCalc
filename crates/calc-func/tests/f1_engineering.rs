@@ -3619,6 +3619,23 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
 }
 
+/// Excel 20625 (dc-b14sk). Neither field can be a month.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_impossible_date_without_a_month() {
+    error(call("IMREAL", vec![t("32/13")]), Num);
+    error(complex_with_group("IMCOS", "32/13", ","), Num);
+}
+
+/// Excel 20625 (dc-b14sk). Only the middle field could be a day
+/// or a month, and a three-field date needs both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_impossible_date_without_a_separate_day() {
+    error(call("IMTAN", vec![t("0/1/2000")]), Num);
+    error(complex_with_group("IMREAL", "0/1/2000", ","), Num);
+}
+
 /// Excel 20625 (dc-f1j36). The marker ends the time even when
 /// the first digit of the date immediately follows it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
