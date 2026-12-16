@@ -120,6 +120,8 @@ mod tests {
                 general_number: false,
                 wrap_text: false,
                 font_effects: Default::default(),
+                font_color: None,
+                solid_fill: None,
                 conditional_fill: None,
                 pivot_reference: pivot.clone(),
                 hyperlink: hyperlink.clone(),

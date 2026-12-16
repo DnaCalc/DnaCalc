@@ -3,7 +3,8 @@
 #![allow(dead_code)]
 
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::{WorkbookPort, query::Query};
 use calc_skin::{Interest, Origin, Packet, ViewId, WritePolicy, query};
 use calc_skin_host::{Connection, SkinHost};
 use dna_kit::{Focus, KeyInput, Live, Registry, Session};
@@ -12,6 +13,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
+
+pub fn format_of(page: &Page, area: Area) -> calc_skin::CellFormatFacts {
+    let request = query::CellFormatFor { areas: vec![area], active: area.0 };
+    query::CellFormatFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
+}
 
 pub struct Page {
     pub host: SkinHost,

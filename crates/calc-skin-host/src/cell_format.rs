@@ -9,7 +9,7 @@ use calc_host::{
 };
 use calc_skin::grid::{Area, Key};
 use calc_skin::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const OWNER: &str = "dc-s2xup";
 
@@ -434,6 +434,54 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     edits
 }
 
+/// Apply the clipboard properties to the styles the entry formatter prepared, including
+/// the automatic date on TODAY(). Use one table and one point edit per changed cell.
+pub(crate) fn style_entries(
+    host: &HostState,
+    styles: &BTreeMap<CellKey, clipboard::CellStyle>,
+    formats: &mut Vec<CellEdit>,
+) -> Result<(), Refusal> {
+    use std::sync::Arc;
+    let mut table = host.styles().clone();
+    let mut points = BTreeMap::new();
+    for edit in formats.drain(..) {
+        match edit {
+            CellEdit::Styles(next) => table = next,
+            CellEdit::SetFormat { at, format: Some(id) } => { points.insert(at, id); }
+            _ => return Err(unavailable("dc-971p.74", "Combining this entry format with clipboard styles")),
+        }
+    }
+    for (&at, style) in styles {
+        let old = points.get(&at).copied()
+            .or_else(|| host.model().definitions().cell_format(at))
+            .or_else(|| table.runs.get(at))
+            .unwrap_or_else(|| host.cell_style(at));
+        let patch = FormatPatch {
+            bold: style.bold,
+            italic: style.italic,
+            strike: style.strike,
+            underline_style: style.underline.map(|on| if on { "single".into() } else { "none".into() }),
+            horizontal: style.horizontal.map(|value| horizontal(value).into()),
+            font_color: style.color.map(hex),
+            interior: style.background.map(|rgb| InteriorPatch {
+                pattern: Some("solid".into()),
+                color: Some(FillColor::Rgb(hex(rgb))),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let next = calc_host::patched_style(Arc::make_mut(&mut table), old, &patch).map_err(excel)?;
+        if next != old {
+            points.insert(at, next);
+        }
+    }
+    if &table != host.styles() {
+        formats.push(CellEdit::Styles(table));
+    }
+    formats.extend(points.into_iter().map(|(at, id)| CellEdit::SetFormat { at, format: Some(id) }));
+    Ok(())
+}
+
 /// The entry formatter supplies the date or date-time code. The clock here is only a
 /// sizing sample. The actual value is calculated and published by the engine.
 pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit]) -> Vec<CellEdit> {
@@ -502,13 +550,22 @@ fn underline_style(font: &Font) -> Option<UnderlineStyle> {
     UNDERLINE.into_iter().find(|value| underline(*value) == name)
 }
 
-pub(crate) fn font_effects(host: &HostState, style: u32) -> CellFontEffects {
-    records(host, style).font.map_or_else(CellFontEffects::default, |font| CellFontEffects {
+pub(crate) fn grid_style(host: &HostState, style: u32) -> (CellFontEffects, Option<[u8; 3]>, Option<[u8; 3]>) {
+    let Records { font, fill } = records(host, style);
+    let rgb = |value| match color(host, value) {
+        Some(FormatColor::Rgb(rgb)) => Some(rgb),
+        _ => None,
+    };
+    let ink = rgb(font.and_then(|font| font.color.as_ref()));
+    let background = rgb(fill.filter(|fill| fill.pattern_type.as_deref() == Some("solid"))
+        .and_then(|fill| fill.fg_color.as_ref()));
+    let effects = font.map_or_else(CellFontEffects::default, |font| CellFontEffects {
         bold: font.bold,
         italic: font.italic,
         underline: underline_style(font).filter(|style| *style != UnderlineStyle::None),
         strikethrough: font.strike,
-    })
+    });
+    (effects, ink, background)
 }
 
 /// Whether the cell uses font metrics beyond those drawn by the worksheet grid.

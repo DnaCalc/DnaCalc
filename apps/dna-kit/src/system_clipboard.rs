@@ -6,7 +6,7 @@ use crate::dialog::Target;
 use crate::paste_special;
 use crate::commands::CommandId;
 use crate::{Invocation, Session};
-use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, field, grouped};
+use calc_skin::clipboard::{COPY_CELL_LIMIT, Separator, TableStyles, field, grouped};
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Batch, Budget, Change, Interest, ModelChange, Refusal, Selection, SourceRef, SpecialCells, query};
 use leptos::prelude::*;
@@ -24,7 +24,7 @@ pub struct Output {
 /// copy identity. A rejected table cannot fall through to its plain text.
 pub enum Input {
     Text(String),
-    Table { rows: Vec<Vec<String>>, local_copy: Option<u64> },
+    Table { rows: Vec<Vec<String>>, styles: TableStyles, local_copy: Option<u64> },
     Rejected(String),
 }
 
@@ -32,7 +32,9 @@ impl Input {
     fn args(self) -> serde_json::Value {
         match self {
             Self::Text(text) => serde_json::json!({ TEXT_ARG: text }),
-            Self::Table { rows, local_copy } => serde_json::json!({ TABLE_ARG: rows, COPY_ARG: local_copy }),
+            Self::Table { rows, styles, local_copy } => serde_json::json!({
+                TABLE_ARG: rows, STYLES_ARG: styles, COPY_ARG: local_copy,
+            }),
             Self::Rejected(reason) => serde_json::json!({ ERROR_ARG: reason }),
         }
     }
@@ -106,6 +108,7 @@ pub fn paste_event(session: Session, input: Input) -> bool {
 }
 
 pub(crate) const COPY_ARG: &str = "system_copy";
+pub(crate) const STYLES_ARG: &str = "system_styles";
 pub(crate) const TABLE_ARG: &str = "system_table";
 pub(crate) const ERROR_ARG: &str = "system_table_error";
 
@@ -232,7 +235,7 @@ fn quoted_field(chars: &[char], start: usize) -> Option<(String, usize)> {
 /// Text from another program entered at the top-left cell of the selection, one field to a cell as
 /// if typed: a number is a number, `=A1*2` a formula, an empty field an empty cell. One edit,
 /// which one Undo takes back; the pasted cells are selected afterwards, as in Excel.
-pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>]) -> Result<(), String> {
+pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>], styles: &TableStyles) -> Result<(), String> {
     let target = Target::selection(session)?;
     let [area] = target.areas.as_slice() else {
         return Err("This action won't work on multiple selections.".into());
@@ -242,6 +245,9 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>]) -> Result<(), S
         return Err("The clipboard holds no text to paste.".into());
     }
     let count: usize = rows.iter().map(Vec::len).sum();
+    if styles.keys().next_back().is_some_and(|&offset| offset >= count) {
+        return Err("A clipboard style is outside the table.".into());
+    }
     if count > COPY_CELL_LIMIT {
         return Err(format!(
             "The clipboard holds {} cells; paste at most {} at a time.",
@@ -263,9 +269,11 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>]) -> Result<(), S
         .enumerate()
         .flat_map(|(row, fields)| {
             fields.iter().enumerate().map(move |(column, text)| {
-                Change::Model(ModelChange::Enter {
-                    at: Key(slot, generation, top + row as u32, left + column as u32),
-                    text: text.clone(),
+                let at = Key(slot, generation, top + row as u32, left + column as u32);
+                let text = text.clone();
+                Change::Model(match styles.get(&(row * width + column)) {
+                    Some(&style) => ModelChange::EnterStyled { at, text, style },
+                    None => ModelChange::Enter { at, text },
                 })
             })
         })

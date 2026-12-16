@@ -11,6 +11,23 @@ use crate::RawValue;
 
 pub use calc_value::matrix_shape;
 
+/// Only whole-cell properties read from external table cells cross the clipboard bridge.
+/// An absent property leaves the destination unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CellStyle {
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<bool>,
+    pub strike: Option<bool>,
+    pub color: Option<[u8; 3]>,
+    pub background: Option<[u8; 3]>,
+    pub horizontal: Option<crate::HorizontalAlignment>,
+}
+
+/// Sparse zero-based offsets in the rectangular table, in row order.
+pub type TableStyles = std::collections::BTreeMap<usize, CellStyle>;
+
 /// Escape text in clipboard table cells and double-quoted attributes.
 pub fn escape(text: &str) -> String {
     text.replace('&', "&amp;")

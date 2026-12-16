@@ -15,7 +15,7 @@ use dna_kit::{Focus, KeyInput};
 mod support;
 
 mod page;
-use page::Page;
+use page::{Page, format_of};
 
 fn enter(page: &Page, row: u32, column: u32, text: &str) {
     let at = page.at(row, column);
@@ -34,11 +34,6 @@ fn select(page: &Page, first: (u32, u32), last: (u32, u32)) -> Area {
     page.session.select(selection);
     page.settle();
     area
-}
-
-fn format_of(page: &Page, area: Area) -> calc_skin::CellFormatFacts {
-    let request = query::CellFormatFor { areas: vec![area], active: area.0 };
-    query::CellFormatFor::decode(page.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body
 }
 
 fn key(key: &str, alt: bool, ctrl: bool) -> KeyInput {

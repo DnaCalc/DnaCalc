@@ -44,7 +44,7 @@ fn decode(text: String, html: &str, identity: &str) -> Input {
             let local_copy = table.token
                 .filter(|(source, _)| !identity.is_empty() && source == identity)
                 .map(|(_, id)| id);
-            Input::Table { rows: table.rows, local_copy }
+            Input::Table { rows: table.rows, styles: table.styles, local_copy }
         }
         Ok(None) if text.is_empty() && !html.is_empty() => Input::Rejected("The clipboard HTML has no table".into()),
         Ok(None) => Input::Text(text),

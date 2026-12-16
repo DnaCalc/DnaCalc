@@ -273,7 +273,7 @@ impl Clipboard {
             return Err(reason.to_owned());
         }
         if let Some(table) = args.get(TABLE_ARG) {
-            use crate::system_clipboard::{COPY_ARG, copy_text};
+            use crate::system_clipboard::{COPY_ARG, STYLES_ARG, copy_text};
             let rows: Vec<Vec<String>> = serde_json::from_value(table.clone()).map_err(|_| "Invalid clipboard table.")?;
             calc_skin::clipboard::matrix_shape(&rows)?;
             // A different program can copy the same visible numbers. Use the
@@ -297,7 +297,9 @@ impl Clipboard {
                     return self.paste_all(session);
                 }
             }
-            return self.paste_external(session, &rows);
+            let styles = args.get(STYLES_ARG).map(|value| serde_json::from_value(value.clone()))
+                .transpose().map_err(|_| "Invalid clipboard styles.")?.unwrap_or_default();
+            return self.paste_external(session, &rows, &styles);
         }
         let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;
         let internal = self.cut_for(workbook).is_some() || self.copy_for(workbook).is_ok();
@@ -313,11 +315,11 @@ impl Clipboard {
         if ours || text.is_empty() {
             return self.paste_all(session);
         }
-        self.paste_external(session, &decode_text(text))
+        self.paste_external(session, &decode_text(text), &Default::default())
     }
 
-    fn paste_external(self, session: Session, rows: &[Vec<String>]) -> Result<(), String> {
-        crate::system_clipboard::enter_rows(session, rows)?;
+    fn paste_external(self, session: Session, rows: &[Vec<String>], styles: &calc_skin::clipboard::TableStyles) -> Result<(), String> {
+        crate::system_clipboard::enter_rows(session, rows, styles)?;
         // Another program has the clipboard now: the workbook's copy is over, as in Excel.
         self.0.update(|state| {
             state.pending = None;

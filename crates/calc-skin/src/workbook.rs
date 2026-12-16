@@ -563,6 +563,12 @@ pub struct WorkbookCell {
     pub wrap_text: bool,
     #[serde(default, skip_serializing_if = "CellFontEffects::is_empty")]
     pub font_effects: CellFontEffects,
+    /// The resolved font color after conditional rules. Automatic uses the view's text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font_color: Option<[u8; 3]>,
+    /// The stored solid fill, including on an empty cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solid_fill: Option<[u8; 3]>,
     /// The solid fill produced by the worksheet's conditional formatting, when a rule applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditional_fill: Option<[u8; 3]>,
@@ -575,6 +581,12 @@ pub struct WorkbookCell {
     /// A worksheet note or thread, including on an otherwise empty cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<Box<CellReview>>,
+}
+
+impl WorkbookCell {
+    pub fn display_fill(&self) -> Option<[u8; 3]> {
+        self.conditional_fill.or(self.solid_fill)
+    }
 }
 
 /// The root and replies in worksheet order. An oversized conversation retains its marker
@@ -803,6 +815,12 @@ pub enum ModelChange {
     Enter {
         at: Key,
         text: String,
+    },
+    /// An external table entry and its inline cell style, committed together.
+    EnterStyled {
+        at: Key,
+        text: String,
+        style: crate::clipboard::CellStyle,
     },
     /// Enter one draft across selected cells, relocating formula references from `at`.
     EnterSelection {
