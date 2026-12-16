@@ -3223,6 +3223,29 @@ fn lag_mse(vals: &[f64], fit: LagFit, from_right: bool, residual: LagResidual) -
     sse / m
 }
 
+// For centered observations y, fitted changes p and residuals r = y - p,
+// the normal equation gives sum(r*p) = 0. Thus mean(r*y) and
+// mean(r*(y+p)) both measure the unexplained variance, mean(r*r).
+// Accumulate both from the outer edge of the segment toward the split.
+fn lag_error_projections(vals: &[f64], fit: LagFit, from_right: bool) -> (f64, f64) {
+    let m = vals.len() as f64;
+    let mid = 0.5 * (m - 1.0);
+    let slope = fit.slope.value();
+    let terms = vals.iter().enumerate().map(|(i, &v)| {
+        let y = v - fit.mean;
+        let p = slope * (i as f64 - mid);
+        let r = y - p;
+        (r * y, r * (y + p))
+    });
+    let add = |(a, b), (x, y)| (a + x, b + y);
+    let (covariance, variance) = if from_right {
+        terms.rev().fold((0.0, 0.0), add)
+    } else {
+        terms.fold((0.0, 0.0), add)
+    };
+    (covariance / m, variance / m)
+}
+
 // On three equally spaced lags the residuals are proportional to
 // [1, -2, 1]. Project onto that vector directly (squared norm six)
 // to check the saving independently of the rounded mean and slope.
@@ -3842,6 +3865,17 @@ fn detect_period(y: &[f64]) -> usize {
                         let predicted = lag_mse(&u[left..=t], sl, false, Predicted)
                             - lag_mse(long_right, reflected, true, Predicted);
                         if predicted > saving {
+                            continue;
+                        }
+                        // Only accept a reversal in the projected error if
+                        // both forms agree. In fb1 det12a0 row 76 both give
+                        // 0.016164504377802202 against a saving of
+                        // 0.016164504377802195. Excel 20625 keeps eight.
+                        // On det12c160 rows 105 and 113 opposite forms
+                        // reverse alone and Excel keeps four on each.
+                        let (cov_l, var_l) = lag_error_projections(&u[left..=t], sl, false);
+                        let (cov_r, var_r) = lag_error_projections(long_right, reflected, true);
+                        if cov_l - cov_r > saving && var_l - var_r > saving {
                             continue;
                         }
                         // Both long fits contain best_t..=t. With more
