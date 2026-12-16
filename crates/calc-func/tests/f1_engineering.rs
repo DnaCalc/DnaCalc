@@ -3509,6 +3509,25 @@ fn complex_with_group(
     invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
 }
 
+/// Excel 20625 (dc-cmdlz). A time marker needs a space after the hour.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_alphanumeric_hour_with_an_attached_marker() {
+    error(call("IMREAL", vec![t("12PM")]), Num);
+    error(complex_with_group("IMREAL", "12PM", ","), Num);
+}
+
+/// Excel 20625 (dc-cmdlz). Text resembling a cell address is still
+/// numeric input. Even with a currency prefix, "1C1" is no amount.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_alphanumeric_labels_outside_the_number_grammar() {
+    for input in ["X3", "AA12", "R1C1"] {
+        error(call("IMREAL", vec![t(input)]), Num);
+        error(complex_with_group("IMREAL", input, ","), Num);
+    }
+}
+
 /// Excel 20625 (dc-yxf6e). A one- or two-digit numerator cannot
 /// complete a digit group, even when the group separator is a space.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

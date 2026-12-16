@@ -196,7 +196,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
     }
-    if !possible_coefficient(text) {
+    if !possible_coefficient(text, separators) {
         return Err(Unread::Rejected);
     }
     let text = text.trim_matches(' ');
@@ -285,25 +285,38 @@ fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
 
 /// Could the coefficient still be an amount, date or time after
 /// failing the complex decimal grammar (dc-8ujx4)?
-fn possible_coefficient(text: &str) -> bool {
+fn possible_coefficient(text: &str, separators: Option<(&str, &str)>) -> bool {
     if !text.bytes().any(|b| b.is_ascii_digit())
         || text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
     {
         return false;
     }
     let text = text.trim_matches(' ');
-    // Keep reference-like tokens undecided. In compound text apply the
-    // same vocabulary as numeric argument coercion.
+    // Excel 20625 (dc-cmdlz). A label such as "X3" must satisfy
+    // the number grammar even when it looks like a cell address. Keep
+    // punctuated references and custom numeric separators undecided.
     if let Some(i) = text.find(|c: char| c.is_ascii_alphabetic()) {
-        if text.bytes().all(|b| b.is_ascii_alphanumeric() || b"$:![]".contains(&b)) {
+        let alphanumeric = text.bytes().all(|b| b.is_ascii_alphanumeric());
+        if alphanumeric {
+            if separators.is_some_and(|(point, group)| {
+                [point, group].into_iter().any(|s| !s.is_empty() && text.contains(s))
+            }) {
+                return true;
+            }
+        } else if text.bytes().all(|b| b.is_ascii_alphanumeric() || b"$:![]".contains(&b)) {
             return true;
         }
         if crate::number_words::cannot_be_number(&text.encode_utf16().collect::<Vec<_>>()) {
             // The measured vocabulary is en-ZA. Leave an amount with
             // another supported currency prefix (such as kr) undecided.
+            // In an alphanumeric amount only the exponent marker can
+            // follow the currency as a letter ("R1E2" versus "R1C1").
             let amount = text.trim_start_matches([' ', '(', '+', '-', '%']);
             return crate::locale::ALL_LOCALE_IDS.iter().any(|&id| {
-                amount.starts_with(crate::locale::format_profile(id).currency_symbol)
+                let symbol = crate::locale::format_profile(id).currency_symbol;
+                amount.strip_prefix(symbol).is_some_and(|rest| {
+                    !alphanumeric || rest.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'e' | b'E'))
+                })
             });
         }
         // Digits, commas and blanks before an AM/PM marker leave only
