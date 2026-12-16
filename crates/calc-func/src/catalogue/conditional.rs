@@ -1076,6 +1076,10 @@ fn criterion_text(
     if op.is_equality() && wildcard::has_wildcard(rest) {
         return Ok(Criterion::Pattern(op, wildcard::pattern(rest)));
     }
+    // No number is written with a ~.
+    if op.is_equality() && rest.contains(&u16::from(b'~')) {
+        return Ok(Criterion::Text(op, rest.to_vec()));
+    }
     let operand = CalcValue::text(ExcelText::from_utf16_code_units(rest.to_vec()));
     let number = if bounded {
         site.number_argument(index, &operand)

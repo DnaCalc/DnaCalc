@@ -28,6 +28,20 @@ pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
 
+/// Whether `spelling`, a function of the Analysis ToolPak, takes text of at most 255 UTF-16 code
+/// units where it reads a value: longer text a formula computed, an array's element included, is
+/// #VALUE! as that argument's value, while the same text read from a cell is taken whole. The
+/// functions that take a list there (IMSUM, IMPRODUCT) have no such bound.
+///
+/// Excel 16.0.20625 (2026-12-16, sweep280, 114 calls; A1 holds 255 zeros and a 1):
+/// `=IMABS(A1&"")`, `=LET(x,A1&"",IMABS(x))`, `=IMSUB(A1&"",1)`, `=HEX2DEC(A1&"")` and
+/// `=CONVERT(1,REPT("m",256),#N/A)` are #VALUE!, `=IMSUB(#DIV/0!,A1&"")` #DIV/0!, and
+/// `=IMABS(HSTACK(A1,1))` #VALUE! | 1; `=IMABS(A1)`, `=IMABS(INDEX(A1:A2,1))`, `=LET(x,A1,IMABS(x))`
+/// and `=IMSUM(A1&"")` are 1.
+pub fn bounds_computed_text(spelling: &str) -> bool {
+    toolpak(spelling) || TOOLPAK_UNARY.binary_search(&spelling).is_ok()
+}
+
 /// Whether an argument left out at position `index`, past the required ones, of a ToolPak function
 /// ([`toolpak`]) is passed over: a position in
 /// the repeated list of IMSUM, IMPRODUCT, GCD, LCM and MULTINOMIAL (Excel 16.0.20625, lane
@@ -64,11 +78,19 @@ const TOOLPAK: &[&str] = &[
     "YIELDDISC", "YIELDMAT",
 ];
 
+/// The ToolPak's functions of one argument, for which leaving it out is no question. Sorted for
+/// [`bounds_computed_text`].
+const TOOLPAK_UNARY: &[&str] = &[
+    "BIN2DEC", "ERFC", "FACTDOUBLE", "HEX2DEC", "IMABS", "IMAGINARY", "IMARGUMENT", "IMCONJUGATE",
+    "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMREAL",
+    "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMTAN", "ISEVEN", "ISODD", "OCT2DEC", "SQRTPI",
+];
+
 /// Sorted for [`takes_value_as_is`].
 const AS_IS: &[&str] = &[
-    "ERROR.TYPE", "HLOOKUP", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT",
-    "ISNUMBER", "ISTEXT", "LOOKUP", "MATCH", "SWITCH", "VALUETOTEXT", "VLOOKUP", "XLOOKUP",
-    "XMATCH",
+    "ERROR.TYPE", "HLOOKUP", "IFS", "ISBLANK", "ISERR", "ISERROR", "ISLOGICAL", "ISNA",
+    "ISNONTEXT", "ISNUMBER", "ISTEXT", "LOOKUP", "MATCH", "SWITCH", "VALUETOTEXT", "VLOOKUP",
+    "XLOOKUP", "XMATCH",
 ];
 
 #[cfg(test)]
@@ -78,7 +100,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_lists_are_sorted_declared_names() {
-        for list in [TOOLPAK, AS_IS] {
+        for list in [TOOLPAK, TOOLPAK_UNARY, AS_IS] {
             assert!(list.windows(2).all(|pair| pair[0] < pair[1]), "{list:?}");
             for name in list {
                 assert!(crate::named(name).is_some(), "{name}");

@@ -1600,6 +1600,9 @@ impl Run<'_, '_> {
         {
             return Ok(CalcValue::error(WorksheetErrorCode::Value));
         }
+        if calc_catalogue::arguments::bounds_computed_text(target.0.spelling()) {
+            return self.admit_value(bounded_text(value), admission);
+        }
         self.admit_value(value, admission)
     }
 
@@ -3212,6 +3215,23 @@ impl PreparedArguments for Evaluated<'_> {
 
     fn argument(&mut self, index: usize) -> CalcValue {
         self.0[index].clone()
+    }
+}
+
+/// `value`, not read from a cell, with each text over 255 UTF-16 code units in it as #VALUE!
+/// ([`calc_catalogue::arguments::bounds_computed_text`]); a reference is left as it is.
+fn bounded_text(value: CalcValue) -> CalcValue {
+    let long = |value: &CalcValue| matches!(value.core_ref(), CoreRef::Text(text) if text.len_utf16_code_units() > 255);
+    match value.core_ref() {
+        _ if value.callable_value().is_some() => value,
+        CoreRef::Array(array) if array.iter_row_major().any(long) => {
+            let cells = array.iter_row_major().map(|cell| {
+                if long(cell) { CalcValue::error(WorksheetErrorCode::Value) } else { cell.clone() }
+            });
+            CalcValue::array(CalcArray::new(array.shape(), cells.collect()).expect("the same shape"))
+        }
+        _ if long(&value) => CalcValue::error(WorksheetErrorCode::Value),
+        _ => value,
     }
 }
 
