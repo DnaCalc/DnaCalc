@@ -3616,14 +3616,27 @@ fn detect_period(y: &[f64]) -> usize {
         standardized.as_ref().map(|samples| sum_lag_products(samples, lag) / (n - lag) as f64)
     };
     let standardized_energy = standardized.as_ref().map(|samples| lag_product(samples, 0));
+    // The stored standardized samples can have a rounded lag-zero
+    // product other than n. Normalize by their measured energy.
+    let normalized_lag = |lag: usize| {
+        standardized.as_ref().zip(standardized_energy).map(|(samples, energy)| {
+            (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64
+        })
+    };
     let qualifies = |lag: usize| {
-        // The stored standardized samples can have a rounded lag-zero
-        // product other than n. Check the same strict cutoff with that energy.
         u[lag] > MIN_PEAK_CORRELATION
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
-            && standardized.as_ref().zip(standardized_energy).is_none_or(|(samples, energy)| {
-                (lag_product(samples, lag) / energy) * n as f64 / (n - lag) as f64 > MIN_PEAK_CORRELATION
-            })
+            && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
+    };
+    let doubled_tail_declines = |peak: usize| {
+        let (a, b) = (peak + 1, peak + 2);
+        // A one-step fall can disappear when measured from the crest.
+        // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
+        // and the standardized lags reverse order. Excel 20625 rejects
+        // four. A tie on the second scale keeps four (mirror250 row 14).
+        b < n && u[a] > u[b]
+            && (u[peak] - u[a] != u[peak] - u[b]
+                || normalized_lag(a).zip(normalized_lag(b)).is_none_or(|(x, y)| x >= y))
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
@@ -3911,7 +3924,7 @@ fn detect_period(y: &[f64]) -> usize {
                         dominant_bin_checked_three |= k == top && p_bin == 3 && cand == 3;
                         let p3_ok = cand != 3
                             || (u[3] > u[2] && 6 < n && u[4] > u[5] && u[4] > u[6] && pk2 == 7);
-                        t_ok = p3_ok && pk2 / 2 == cand && pk2 + 2 < n && u[pk2 + 1] > u[pk2 + 2];
+                        t_ok = p3_ok && pk2 / 2 == cand && doubled_tail_declines(pk2);
                     }
                 }
                 if t_ok {
