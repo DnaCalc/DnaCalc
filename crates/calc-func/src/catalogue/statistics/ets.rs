@@ -3509,6 +3509,20 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
     sums[0] + sums[1]
 }
 
+// Pair products at opposite ends of the overlap before accumulating.
+fn paired_lag_sum(samples: &[f64], lag: usize, mean: f64) -> f64 {
+    let count = samples.len() - lag;
+    let product = |i: usize| (samples[i] - mean) * (samples[i + lag] - mean);
+    let mut sum = 0.0;
+    for i in 0..count / 2 {
+        sum += product(i) + product(count - 1 - i);
+    }
+    if count % 2 == 1 {
+        sum += product(count / 2);
+    }
+    sum
+}
+
 // Difference of two mean lag products on standardized samples. Subtract
 // contributions at the same starting sample before summing. The longer
 // lag runs out first, leaving only the crest's contribution at the end.
@@ -3860,18 +3874,8 @@ fn detect_period(y: &[f64]) -> usize {
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
             && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
-    let paired_product = |lag: usize| {
-        let count = n - lag;
-        let product = |i: usize| d[i] * d[i + lag];
-        let mut sum = 0.0;
-        for i in 0..count / 2 {
-            sum += product(i) + product(count - 1 - i);
-        }
-        if count % 2 == 1 {
-            sum += product(count / 2);
-        }
-        (sum / denominator) * n as f64 / count as f64
-    };
+    let paired_product =
+        |lag: usize| (paired_lag_sum(&d, lag, 0.0) / denominator) * n as f64 / (n - lag) as f64;
     // Overlapping sides and flanks share the same paired correlations.
     let paired = vec![std::cell::OnceCell::new(); n];
     let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
@@ -3885,20 +3889,50 @@ fn detect_period(y: &[f64]) -> usize {
         if b >= n || u[a].partial_cmp(&u[b]) != Some(std::cmp::Ordering::Greater) {
             return false;
         }
-        if u[peak] - u[a] != u[peak] - u[b] {
+        let tied = u[peak] - u[a] == u[peak] - u[b];
+        let da = paired_lag(peak) - paired_lag(a);
+        let db = paired_lag(peak) - paired_lag(b);
+        if !tied && da != db {
             return true;
         }
-        // In laggen25160 row 11 both lag comparisons tie. Taking the
-        // difference before summing gives 0.7653393923291194 then
-        // 0.7653393923291193. Excel rejects four. Only a reversal
-        // rejects the fall here, as in the other two comparisons.
-        paired_lag(a) >= paired_lag(b)
-            && normalized_lag(a)
-                .zip(normalized_lag(b))
-                .is_none_or(|(x, y)| x >= y)
-            && standardized
-                .as_ref()
-                .is_none_or(|z| lag_drop(z, peak, a) <= lag_drop(z, peak, b))
+        if tied {
+            // In laggen25160 row 11 both lag comparisons tie. Taking the
+            // difference before summing gives 0.7653393923291194 then
+            // 0.7653393923291193. Excel rejects four.
+            if paired_lag(a) < paired_lag(b)
+                || standardized
+                    .as_ref()
+                    .is_some_and(|z| lag_drop(z, peak, a) > lag_drop(z, peak, b))
+            {
+                return false;
+            }
+            if da != db {
+                // Fit the two distinct drops at their original lag indices.
+                // A positive slope requires Σxy > mean(x) Σy. In det12a0
+                // row 127 the left moment rounds below the right by one ULP.
+                let xy = a as f64 * da + b as f64 * db;
+                let midpoint = (a + b) as f64 * 0.5;
+                if xy <= midpoint * (da + db) {
+                    return false;
+                }
+            }
+        }
+        if da == db
+            && let Some(z) = &standardized
+        {
+            // Equal drops have zero slope. Resolve their order on the
+            // standardized samples, whose rounded mean can be nonzero.
+            // The paired means reverse on mirror250 row 81 but keep the
+            // fall on the scaled history in row 82.
+            let mean = z.iter().sum::<f64>() / n as f64;
+            let covariance = |lag| paired_lag_sum(z, lag, mean) / (n - lag) as f64;
+            if covariance(a) < covariance(b) {
+                return false;
+            }
+        }
+        normalized_lag(a)
+            .zip(normalized_lag(b))
+            .is_none_or(|(x, y)| x >= y)
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
