@@ -503,7 +503,13 @@ fn go_to_special_objects_includes_hidden_charts_and_rectangles_and_restores_the_
         r#"<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:sp>"#,
         r#"<xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>"#,
     ));
-    for (xml, images, rectangle) in [(&hidden, 5, false), (&mixed, 6, true), (&drawing, 6, false)] {
+    let both_hidden = mixed.replace(r#"name="Chart 2""#, r#"name="Chart 2" hidden="1""#)
+        .replace(r#"name="Rectangle 7""#, r#"name="Rectangle 7" hidden="1""#);
+    let oval = mixed.replace("Rectangle 7", "Oval 7").replace(r#"prst="rect""#, r#"prst="ellipse""#);
+    for (xml, images, shape) in [
+        (&hidden, 5, None), (&mixed, 6, Some("Rectangle 7")), (&drawing, 6, None),
+        (&both_hidden, 5, Some("Rectangle 7")), (&oval, 6, Some("Oval 7")),
+    ] {
         let page = Page::open();
         let session = page.session;
         session.open("Objects.xlsx".into(), support::d1::replace_part(source, part, xml.as_bytes()));
@@ -512,11 +518,17 @@ fn go_to_special_objects_includes_hidden_charts_and_rectangles_and_restores_the_
         let query = query::Objects { sheet };
         let objects = query::Objects::decode(page.port.ask(query.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
         assert_eq!(objects.charts.len(), images);
-        assert_eq!(objects.drawings.len(), usize::from(rectangle));
+        assert_eq!(objects.drawings.len(), usize::from(shape.is_some()));
+        if let Some(name) = shape {
+            let item = &objects.drawings[0];
+            assert_eq!(item.name, name);
+            assert_eq!(item.hidden, images == 5);
+            assert_eq!(item.geometry.as_deref(), Some(if name == "Oval 7" { "ellipse" } else { "rect" }));
+        }
         let at = |r, c| calc_skin::grid::Key(sheet.0, sheet.1, r, c);
         let mut names: Vec<_> = (1..=6).map(|i| format!("Chart {i}")).collect();
-        if rectangle {
-            names.push("Rectangle 7".into());
+        if let Some(name) = shape {
+            names.push(name.into());
         }
         let model = session.stamp().unwrap().model;
         for (areas, active) in [

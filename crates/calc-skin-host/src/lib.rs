@@ -236,7 +236,7 @@ impl State {
         let mut seen = BTreeSet::new();
         !names.is_empty() && names.iter().all(|name| {
             seen.insert(name) && (charts.iter().any(|chart| chart.name == *name)
-                || shapes.iter().any(|shape| shape.name == *name && !shape.hidden)
+                || shapes.iter().any(|shape| shape.name == *name && !shape.name.is_empty())
                 || controls.iter().any(|control| control.name == *name && control.kind == "CheckBox"))
         })
     }
