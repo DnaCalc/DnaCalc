@@ -3280,6 +3280,7 @@ fn flank_turns(
     indices: &[usize],
     split: usize,
     paired_lag: impl Fn(usize) -> f64,
+    normalized_lag: impl Fn(usize) -> Option<f64>,
     (left, left_lags): (LagSlope, &[f64]),
     (right, right_lags): (LagSlope, &[f64]),
 ) -> (bool, bool) {
@@ -3357,17 +3358,43 @@ fn flank_turns(
             if mf * residual_cross == sx * residual_sum {
                 return Some(std::cmp::Ordering::Equal);
             }
-            // For the raw equation use local indices 0, 1, 2 and heights
-            // relative to the flank mean. Then 3 Σxx - (Σx)² = 6.
-            // Sum the endpoints first. In fb1 det12a160 row 27 both sides
-            // round to -141.76028969747026 and Excel 20625 rejects six.
-            // Adding the middle height first loses six on det12b800 row 148.
+            // For three consecutive indices around x, 3 Σxx - (Σx)² = 6
+            // at any origin. Measure heights from the flank mean and
+            // sum the endpoints first (fb1 det12b800 row 148).
             let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
-            let side = LagSlope {
-                sxy: 3.0 * (mid + 2.0 * last) - 3.0 * (first + last + mid),
-                sxx: 6.0,
+            let side = |x: f64| {
+                let xy = (x - 1.0) * first + (x + 1.0) * last + x * mid;
+                LagSlope {
+                    sxy: 3.0 * xy - (3.0 * x) * (first + last + mid),
+                    sxx: 6.0,
+                }
             };
-            raw(side, sum, cross)
+            // With both coordinates relative to the flank centroid, the
+            // raw equation ties on det12a160 row 21 and its reversal.
+            // Confirm the tie using centered moments of the standardized
+            // correlations. Both products round to 5.7594538588281114 on
+            // row 21. They differ by two ULPs on the reversal, where
+            // Excel 20625 keeps six (fb1 confirm93000 row 20).
+            let relative = side((i + 1) as f64 - mx);
+            if raw(relative, sum, cross) == Some(std::cmp::Ordering::Equal)
+                && let Some(lags) = indices
+                    .iter()
+                    .copied()
+                    .map(&normalized_lag)
+                    .collect::<Option<Vec<_>>>()
+            {
+                let mean = lags.iter().sum::<f64>() / mf;
+                let xy = indices
+                    .iter()
+                    .zip(lags)
+                    .map(|(&j, v)| (j as f64 - mx) * (v - mean))
+                    .sum::<f64>();
+                if relative.sxy * sxx == relative.sxx * xy {
+                    return Some(std::cmp::Ordering::Equal);
+                }
+            }
+            // Otherwise use local indices 0, 1, 2 (det12a160 row 27).
+            raw(side(1.0), sum, cross)
         };
         let rising = if peak { Less } else { Greater };
         if (left_lags.len() == 3 && chord(split - 2) != Some(rising))
@@ -3879,6 +3906,7 @@ fn detect_period(y: &[f64]) -> usize {
     // Overlapping sides and flanks share the same paired correlations.
     let paired = vec![std::cell::OnceCell::new(); n];
     let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
+    let adjusted_lag = |k: usize| lag_products[k] * (n as f64 / (n - k) as f64) / denominator;
     let doubled_tail_declines = |peak: usize| {
         let (a, b) = (peak + 1, peak + 2);
         // A one-step fall can disappear when measured from the crest.
@@ -3893,7 +3921,14 @@ fn detect_period(y: &[f64]) -> usize {
         let da = paired_lag(peak) - paired_lag(a);
         let db = paired_lag(peak) - paired_lag(b);
         if !tied && da != db {
-            return true;
+            // With distinct drops, reject a fall if the raw slope at
+            // the two lag indices is positive in both normalizations.
+            // In fb1 det12a0 row 133, Σxy rounds to -4.854438657221677
+            // and mean(x) Σy to -4.854438657221678 either way. A tie
+            // in either comparison leaves the direct order intact.
+            let rises =
+                |x: f64, y: f64| a as f64 * x + b as f64 * y > (a + b) as f64 * 0.5 * (x + y);
+            return !(rises(u[a], u[b]) && rises(adjusted_lag(a), adjusted_lag(b)));
         }
         if tied {
             // In laggen25160 row 11 both lag comparisons tie. Taking the
@@ -4049,6 +4084,7 @@ fn detect_period(y: &[f64]) -> usize {
             &flank,
             best_t,
             paired_lag,
+            normalized_lag,
             (best_sl.slope, &u[left..=best_t]),
             (best_sr.slope, &u[best_t..=right]),
         );
@@ -4095,10 +4131,7 @@ fn detect_period(y: &[f64]) -> usize {
         // by the lag-zero energy. In fb1 det12a0 row 95 this raises
         // lags six and seven by one ULP and lowers nine by one. The
         // fitted slope changes sign and Excel 20625 keeps five.
-        let adjusted = [1, 2, 3, 4].map(|i| {
-            let k = lag + i;
-            lag_products[k] * (n as f64 / (n - k) as f64) / denominator
-        });
+        let adjusted = [1, 2, 3, 4].map(|i| adjusted_lag(lag + i));
         let slope = lag_fit(&adjusted, false).slope.value();
         // A fall means increasing drops from the crest. The centered
         // lag weights doubled are [-3, -1, 1, 3].
@@ -4134,11 +4167,39 @@ fn detect_period(y: &[f64]) -> usize {
         // In det12c0 row 158 the moment rises but so does the fitted tail.
         let peak = paired_lag(lag);
         let (early, late) = weighted(tail.map(|v| peak - v));
-        if declines && early == late {
-            let (moment, midpoint, _) = relative_moment();
+        if !declines || early > late {
+            return false;
+        }
+        let (moment, midpoint, _) = relative_moment();
+        if early == late {
+            if moment == midpoint
+                && let Some(samples) = &standardized
+            {
+                // Both comparisons tie in fb1 det12a0 row 101. Subtract
+                // the overlapping products before summing each drop.
+                // The late weight is then one ULP smaller, reversing
+                // the fitted fall. An exact tie retains the fitted sign.
+                let (early, late) = weighted([1, 2, 3, 4].map(|i| lag_drop(samples, lag, lag + i)));
+                return late >= early;
+            }
             return moment >= midpoint;
         }
-        declines && early < late
+        // If the relative moment does not confirm the fall, check the
+        // centroid of the drops at offsets 1 through 4. A declining
+        // tail puts it beyond 2.5. In fb1 det12a0 row 112 the cross
+        // product ties, but the quotient rounds just below 2.5.
+        if moment <= midpoint
+            && let Some(samples) = &standardized
+        {
+            let height = |k| paired_lag_sum(samples, k, 0.0) / (n - k) as f64;
+            let peak = height(lag);
+            let [a, b, c, d] = [1, 2, 3, 4].map(|i| (peak - height(lag + i)) / peak);
+            let sum = a + b + c + d;
+            if sum > 0.0 && (a + 2.0 * b + 3.0 * c + 4.0 * d) / sum < 2.5 {
+                return false;
+            }
+        }
+        true
     };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;

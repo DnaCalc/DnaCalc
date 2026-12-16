@@ -55,8 +55,8 @@ def day(days):
 PROBE = r'''
 import csv, glob, json, os, subprocess, sys, time, collections
 H =os.path.expanduser('~'); out = {'clones': [], 'sweep': None}
-def git(d, *a):
-    return subprocess.run(['git', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
+def git(d, *a):  # 16 Dec: a plain git status rewrites .git/index, so a clone we looked at counted as used and vanished every other day
+    return subprocess.run(['git', '--no-optional-locks', '-C', d, *a], capture_output=True, text=True, errors='replace').stdout
 for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
     d = os.path.dirname(g)
     if time.time() - max(os.path.getmtime(f) for f in (g, g + '/index', g + '/HEAD') if os.path.exists(f)) < 86400: continue
@@ -117,7 +117,7 @@ if SWEEP:
             t = r.get('time') or ''; newest = max(newest, t)
             if t >= week and int(r.get('asked') or 0):
                 f = F.setdefault(r['function'], [0, 0, {}]); f[0] += int(r['asked'])
-                f[1] += int(r['asked']) - int(r.get('compared') or 0) - int(r.get('refused_by_us') or 0)
+                f[1] += int(r['asked']) - int(r.get('compared') or 0)  # what we refuse is never asked
         last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
         wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
         # 13 Dec: clusters from the stopped sweep aged into "probably fixed" while deep still found them
@@ -178,7 +178,7 @@ def check_stopped(hosts, open_beads):
         if age_of(pid_file) > 14 or any(os.path.exists(os.path.join(lane, x)) for x in ('STOP', 'PAUSED')):
             continue
         with open(os.path.join(lane, 'loop.log'), errors='replace') as f:
-            ended = f.read().rstrip().endswith('loop done')
+            ended = re.search(r'(loop done|end exit 0)$', f.read().rstrip())  # 16 Dec: one-shot lanes such as wck1 end so
         if not ended and f' {pid} ' not in (run('tasklist', '/NH', '/FI', f'PID eq {pid}') or ''):
             yield 60, f'the Windows lane {os.path.basename(lane)} died without finishing'
 
@@ -191,10 +191,8 @@ def check_stale(hosts, open_beads):
         rows = list(csv.DictReader(f, delimiter='\t'))
     asked = sum(int(r['cases_swept']) > 0 for r in rows)  # the page leaves out functions never asked (15 Dec: a false alarm)
     newest = max(r['last_sweep_date'] for r in rows if r['last_sweep_date'][:2] == '20')
-    # 14 Dec 2026: fuzz coverage reads only the sweep stopped on 10 Dec, so re-running it changed
-    # nothing; and /status, published on 7 Dec, still showed the table of 24 Nov (18 functions, not 532)
-    deep = ((hosts.get('dna-firehorse') or {}).get('sweep') or {}).get('newest') or ''
-    how = f'fuzz coverage does not read fuzz deep, which ran until {deep[:10]}: dc-la6op' if deep[:10] > newest else 'cargo xtask fuzz coverage'
+    # 14 Dec 2026: /status, published on 7 Dec, still showed the table of 24 Nov (18 functions, not 532)
+    how = 'on dna-firehorse: cargo xtask fuzz coverage --records ~/codex-runs/sweep/state --deep ~/codex-runs/deep'
     if age(newest) > 4:
         yield age(newest), f'fuzzer table: {day(age(newest))} old, {len(rows)} functions ({how})'
     try:

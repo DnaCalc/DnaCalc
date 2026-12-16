@@ -258,13 +258,14 @@ Standing workflow (`dc-ztvv.26.4`; practical lessons and cycle log in
 ## Per-function fuzz coverage (`crates/calc-func/fuzz-status.tsv`)
 
 ```sh
-cargo xtask fuzz coverage --records ~/codex-runs/sweep/state --out crates/calc-func/fuzz-status.tsv
+cargo xtask fuzz coverage --records ~/codex-runs/sweep/state --deep ~/codex-runs/deep --out crates/calc-func/fuzz-status.tsv
 python3 docs/fun/tools/refresh_function_bank.py
 ```
 
 `cargo xtask fuzz coverage` aggregates completed live Excel sweep records (both standalone
 `cargo xtask fuzz` outputs and `cargo xtask fuzz sweep` run directories with `done.json`),
-excludes dry runs and interrupted attempts, resolves open vs closed cluster status against
+excludes dry runs and interrupted attempts, adds the visits of `cargo xtask fuzz deep` (`--deep`,
+its `progress.tsv`; the beads in its `found.tsv` count as open clusters until closed), resolves open vs closed cluster status against
 `.beads/issues.jsonl` using the shared `dnacalc-fuzz:<sha256>` external reference, and writes
 `crates/calc-func/fuzz-status.tsv` (`function`, `sweeps`, `cases_swept`, `matched`, `failed`,
 `harness_faults`, `regions_covered`, `regions_total`, `frontiers_mapped`, `open_clusters`,

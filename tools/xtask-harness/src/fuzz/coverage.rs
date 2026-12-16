@@ -2,6 +2,8 @@
 //!
 //! Reads completed live sweep records written by `cargo xtask fuzz` (standalone runs) and
 //! `cargo xtask fuzz sweep` (numbered run directories with `done.json` + `<attempt>/summary.json`),
+//! and the visit log of `cargo xtask fuzz deep` (`progress.tsv` and `found.tsv` in its `--out-dir`,
+//! dc-la6op: deep replaced the sweep on 2026-12-10),
 //! resolves open vs closed cluster status against `.beads/issues.jsonl` using the same
 //! `dnacalc-fuzz:<sha256>` identity as `fuzz::sweep`, and writes `crates/calc-func/fuzz-status.tsv`.
 
@@ -12,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub const USAGE: &str = "cargo xtask fuzz coverage --records <dir> [--records <dir>...] [--beads <issues.jsonl>] [--out <tsv>] [--merge]";
+pub const USAGE: &str = "cargo xtask fuzz coverage [--records <dir>]... [--deep <dir>] [--beads <issues.jsonl>] [--out <tsv>] [--merge]";
 pub const FUZZ_STATUS_PATH: &str = "crates/calc-func/fuzz-status.tsv";
 pub const FUZZ_STATUS_HEADER: &str = "function\tsweeps\tcases_swept\tmatched\tfailed\tharness_faults\tregions_covered\tregions_total\tfrontiers_mapped\topen_clusters\tlast_sweep_date\tlast_sweep_commit\tstatus_note";
 
@@ -59,6 +61,7 @@ fn sanitize_status_note(raw: &str) -> String {
 #[derive(Debug)]
 struct Options {
     records: Vec<PathBuf>,
+    deep: Option<PathBuf>,
     beads: Option<PathBuf>,
     out: PathBuf,
     merge: bool,
@@ -67,6 +70,7 @@ struct Options {
 impl Options {
     fn parse(raw: &[String]) -> Result<Self, String> {
         let mut records = Vec::new();
+        let mut deep = None;
         let mut beads = None;
         let mut out = PathBuf::from(FUZZ_STATUS_PATH);
         let mut merge = false;
@@ -77,6 +81,10 @@ impl Options {
                 "--records" => {
                     let val = it.next().ok_or("--records needs a directory")?;
                     records.push(PathBuf::from(val));
+                }
+                "--deep" => {
+                    let val = it.next().ok_or("--deep needs a directory")?;
+                    deep = Some(PathBuf::from(val));
                 }
                 "--beads" => {
                     let val = it.next().ok_or("--beads needs a path")?;
@@ -89,11 +97,12 @@ impl Options {
                 other => return Err(format!("unknown coverage option {other}")),
             }
         }
-        if records.is_empty() {
-            return Err("at least one --records <dir> is required".into());
+        if records.is_empty() && deep.is_none() {
+            return Err("at least one --records <dir> or --deep <dir> is required".into());
         }
         Ok(Self {
             records,
+            deep,
             beads,
             out,
             merge,
@@ -240,6 +249,7 @@ pub fn format_tsv(rows: &[FuzzCoverageRow]) -> String {
 #[derive(Default)]
 struct BeadsIndex {
     status_by_id: BTreeMap<String, String>,
+    ext_ref_by_id: BTreeMap<String, String>,
     status_by_ext_ref: BTreeMap<String, String>,
     open_fuzz_refs_by_func: BTreeMap<String, BTreeSet<String>>,
 }
@@ -259,6 +269,9 @@ impl BeadsIndex {
             let is_open = !matches!(status.as_str(), "closed" | "tombstone");
             if let Some(id) = item["id"].as_str() {
                 index.status_by_id.insert(id.to_owned(), status.clone());
+                if let Some(ext) = item["external_ref"].as_str() {
+                    index.ext_ref_by_id.insert(id.to_owned(), ext.to_owned());
+                }
             }
             if let Some(ext) = item["external_ref"].as_str() {
                 let replace = match index.status_by_ext_ref.get(ext) {
@@ -448,6 +461,130 @@ fn short_commit(raw: &str) -> String {
     }
 }
 
+/// Add the visits `fuzz deep` logged in `dir/progress.tsv` and the beads of `dir/found.tsv`.
+///
+/// A visit's cases are those it asked Excel plus those our engine refused, which are never asked
+/// and count as failed; asked cases without a comparison got no answer and are harness faults.
+/// Cases held back because Excel hangs on them are not counted. A bead in
+/// `found.tsv` is one open cluster of each function it names until it closes. `found.tsv` is kept
+/// by hand, so a function that differed or refused on its newest revision shows at least one.
+fn add_deep(
+    dir: &Path,
+    beads: &BeadsIndex,
+    by_func: &mut BTreeMap<String, FunctionAcc>,
+) -> Result<(), String> {
+    let read = |name: &str| {
+        let path = dir.join(name);
+        fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let progress = read("progress.tsv")?;
+    let mut lines = progress.lines();
+    let header: Vec<&str> = lines.next().unwrap_or("").split('\t').collect();
+    let col = |name: &str| {
+        header
+            .iter()
+            .position(|h| *h == name)
+            .ok_or_else(|| format!("progress.tsv: missing {name} column"))
+    };
+    let (function, time, rev) = (col("function")?, col("time")?, col("rev")?);
+    let counts = [
+        col("asked")?,
+        col("compared")?,
+        col("differed")?,
+        col("refused_by_us")?,
+    ];
+    // Function -> (time, revision, differences and refusals) of its newest revision.
+    let mut newest: BTreeMap<String, (String, String, u64)> = BTreeMap::new();
+    for (line_no, line) in lines.enumerate().filter(|(_, l)| !l.trim().is_empty()) {
+        let bad = |what: &str| format!("progress.tsv line {}: {what}", line_no + 2);
+        let fields: Vec<&str> = line.split('\t').collect();
+        let mut n = [0u64; 4];
+        for (slot, idx) in n.iter_mut().zip(counts) {
+            *slot = fields
+                .get(idx)
+                .and_then(|f| f.parse().ok())
+                .ok_or_else(|| bad("a count is missing"))?;
+        }
+        let [asked, compared, differed, refused] = n;
+        let (Some(name), Some(ts), Some(rev)) =
+            (fields.get(function), fields.get(time), fields.get(rev))
+        else {
+            return Err(bad("too few columns"));
+        };
+        let cases = asked + refused;
+        if cases == 0 {
+            continue;
+        }
+        let unanswered = asked
+            .checked_sub(compared)
+            .ok_or_else(|| bad("compared exceeds asked"))?;
+        let matched = compared
+            .checked_sub(differed)
+            .ok_or_else(|| bad("differed exceeds compared"))?;
+        let name = name.to_ascii_uppercase();
+        // The runner labels some builds: d6b19f0df-deep1.
+        let commit = short_commit(rev.split('-').next().unwrap_or(rev));
+        let acc = by_func.entry(name.clone()).or_default();
+        acc.sweeps += 1;
+        acc.cases_swept += cases;
+        acc.matched += matched;
+        acc.failed += cases - matched;
+        acc.harness_faults += unanswered;
+        if *ts >= acc.last_sweep_ts.as_str() {
+            acc.last_sweep_ts = (*ts).to_owned();
+            acc.last_sweep_date = date_from_timestamp(ts).ok_or_else(|| bad("no date"))?;
+            acc.last_sweep_commit = commit.clone();
+            acc.status_note = "-".to_owned();
+        }
+        if compared + refused > 0 {
+            let last = newest.entry(name).or_default();
+            if last.1 == commit {
+                last.2 += differed + refused;
+                last.0 = last.0.clone().max((*ts).to_owned());
+            } else if *ts >= last.0.as_str() {
+                *last = ((*ts).to_owned(), commit, differed + refused);
+            }
+        }
+    }
+    let found = read("found.tsv")?;
+    for line in found.lines().skip(1) {
+        let fields: Vec<&str> = line.split('\t').collect();
+        let (Some(functions), Some(bead)) = (fields.get(1), fields.get(2)) else {
+            continue;
+        };
+        let open = beads
+            .status_by_id
+            .get(*bead)
+            .is_some_and(|s| !matches!(s.as_str(), "closed" | "tombstone"));
+        if !open {
+            continue;
+        }
+        let cluster = beads.ext_ref_by_id.get(*bead).map_or(*bead, String::as_str);
+        for name in functions
+            .split(',')
+            .filter_map(|f| f.split_whitespace().next())
+        {
+            if let Some(acc) = by_func.get_mut(&name.to_ascii_uppercase()) {
+                acc.open_cluster_refs.insert(cluster.to_owned());
+            }
+        }
+    }
+    for (name, (ts, commit, differed)) in newest {
+        let acc = by_func.entry(name).or_default();
+        if differed > 0 {
+            if acc.open_cluster_refs.is_empty() {
+                acc.open_cluster_refs
+                    .insert("deep: differed or refused, no open bead".to_owned());
+            }
+        } else if ts >= acc.last_effective_ts {
+            // A clean newer revision retires the old sweep's clusters that never got a bead.
+            acc.last_effective_ts = ts;
+            acc.last_effective_commit = commit;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 struct FunctionAcc {
     sweeps: u64,
@@ -476,6 +613,7 @@ struct FunctionAcc {
 /// Scan sweep record directories and aggregate per-function fuzz coverage rows.
 pub fn collect_from_records(
     record_dirs: &[PathBuf],
+    deep: Option<&Path>,
     beads_path: Option<&Path>,
 ) -> Result<Vec<FuzzCoverageRow>, String> {
     let beads = match beads_path {
@@ -746,6 +884,10 @@ pub fn collect_from_records(
         }
     }
 
+    if let Some(dir) = deep {
+        add_deep(dir, &beads, &mut by_func)?;
+    }
+
     // Retain untracked standalone clusters unless superseded by a newer effective (non-skipped)
     // post-fix sweep:
     // - when both sweeps record a calc_func_commit, retain every untracked cluster on the latest
@@ -818,7 +960,7 @@ pub(super) fn write_sweep_coverage(
     beads_path: Option<&Path>,
     out: &Path,
 ) -> Result<(), String> {
-    let rows = collect_from_records(&[sweep_dir.to_path_buf()], beads_path)?;
+    let rows = collect_from_records(&[sweep_dir.to_path_buf()], None, beads_path)?;
     write_atomic(out, &format_tsv(&rows))
 }
 
@@ -888,7 +1030,7 @@ fn execute(options: &Options) -> Result<Vec<FuzzCoverageRow>, String> {
         .beads
         .as_deref()
         .or_else(|| default_beads.is_file().then_some(default_beads.as_path()));
-    let mut fresh = collect_from_records(&options.records, beads_path)?;
+    let mut fresh = collect_from_records(&options.records, options.deep.as_deref(), beads_path)?;
     if options.merge && options.out.is_file() {
         let existing_text = fs::read_to_string(&options.out)
             .map_err(|e| format!("{}: {e}", options.out.display()))?;
@@ -1025,6 +1167,44 @@ mod tests {
             excel_hi_outcome: Some("error:Num".to_owned()),
             shifted_ulps: Some(0),
         }
+    }
+
+    #[test]
+    fn deep_visits_add_to_the_table_and_found_beads_are_its_clusters() {
+        let dir = std::env::temp_dir().join(format!("fuzz-coverage-deep-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("progress.tsv"),
+            "function\ttime\tasked\tcompared\tdiffered\trefused_by_us\trev\n\
+             ABS\t2026-12-11T01:00:00Z\t100\t90\t4\t3\td6b19f0df-deep1\n\
+             ABS\t2026-12-12T01:00:00Z\t50\t50\t0\t0\t3d11a0086\n\
+             PV\t2026-12-12T02:00:00Z\t10\t10\t1\t0\t3d11a0086\n\
+             NPER\t2026-12-12T03:00:00Z\t10\t10\t0\t0\t3d11a0086\n\
+             SLN\t2026-12-12T03:00:00Z\t0\t0\t0\t0\t3d11a0086\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("found.tsv"),
+            "time\tfunction\tbead\tcause\nt\tABS,NPER\tdc-open\tc\nt\tABS\tdc-done\tc\n",
+        )
+        .unwrap();
+        let beads = dir.join("issues.jsonl");
+        fs::write(
+            &beads,
+            "{\"id\":\"dc-open\",\"status\":\"open\"}\n{\"id\":\"dc-done\",\"status\":\"closed\"}\n",
+        )
+        .unwrap();
+        let rows = collect_from_records(&[], Some(&dir), Some(&beads)).unwrap();
+        assert_eq!(
+            format_tsv(&rows).lines().skip(1).collect::<Vec<_>>(),
+            [
+                "ABS\t2\t153\t136\t17\t10\t0\t0\t0\t1\t2026-12-12\t3d11a0086\t-",
+                "NPER\t1\t10\t10\t0\t0\t0\t0\t0\t1\t2026-12-12\t3d11a0086\t-",
+                "PV\t1\t10\t9\t1\t0\t0\t0\t0\t1\t2026-12-12\t3d11a0086\t-",
+            ]
+        );
+        assert!(parse_tsv(&format_tsv(&rows)).is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1519,7 +1699,7 @@ mod tests {
         )
         .unwrap();
 
-        let collected = collect_from_records(&[both_dir], Some(&tracked_beads)).unwrap();
+        let collected = collect_from_records(&[both_dir], None, Some(&tracked_beads)).unwrap();
         let fv = collected.iter().find(|r| r.function == "FV").unwrap();
         let pv = collected.iter().find(|r| r.function == "PV").unwrap();
         assert_eq!(
@@ -1590,7 +1770,7 @@ mod tests {
         )
         .unwrap();
 
-        let rows = collect_from_records(&[base.clone()], None).unwrap();
+        let rows = collect_from_records(&[base.clone()], None, None).unwrap();
         let rand = rows
             .iter()
             .find(|r| r.function == "RAND")
@@ -1714,7 +1894,7 @@ mod tests {
         )
         .unwrap();
 
-        let rows = collect_from_records(&[same_dir, skip_dir], None).unwrap();
+        let rows = collect_from_records(&[same_dir, skip_dir], None, None).unwrap();
         let npv = rows.iter().find(|r| r.function == "NPV").unwrap();
         assert_eq!(
             npv.open_clusters, 1,
