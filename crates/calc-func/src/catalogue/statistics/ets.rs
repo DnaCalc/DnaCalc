@@ -1648,7 +1648,18 @@ fn anchored_positions(
         let next = times[origin + 1];
         (next - times[origin - 1] - step).abs() < (next - times[origin] - step).abs()
     };
-    for (reverse, start) in [(true, origin - usize::from(earlier)), (false, origin)] {
+    // A regular interval can still miss the alignment band when
+    // the projected time rounds. Walk back through the run itself.
+    // Shared starts already have a selected reading, and calendar
+    // periods have their own backward walk below.
+    let back = if earlier {
+        origin - 1
+    } else if months.is_none() {
+        end
+    } else {
+        origin
+    };
+    for (reverse, start) in [(true, back), (false, origin)] {
         let mut anchor = start;
         let mut nearest = start;
         let mut best = 0.0;
@@ -1675,6 +1686,10 @@ fn anchored_positions(
                     let at = calendar_dates(times[anchor], months, true);
                     (times[i] - at(shift as i64)).abs()
                 }
+                // At a step of 1150/11 the mark from 610 rounds
+                // inside the band around 495. From 710 it rounds
+                // outside the band around 595 (fb1 loss12d).
+                _ if reverse => (times[i] - (times[anchor] + offset)).abs(),
                 _ => (distance - offset).abs(),
             };
             if shift != 0.0 && error <= 0.1 * step {
