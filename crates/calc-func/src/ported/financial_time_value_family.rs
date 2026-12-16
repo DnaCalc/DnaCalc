@@ -12,12 +12,8 @@ use crate::value::WorksheetErrorCode;
 use crate::value::{CalcValue, CoreValue};
 use std::fmt;
 
-const EPSILON: f64 = 1e-12;
 const RATE_TOLERANCE: f64 = 1e-7;
 const RATE_FINAL_TOLERANCE: f64 = 1e-4;
-const RATE_MAX_ITERATIONS: usize = 20;
-const RATE_BRACKET_MAX_ITERATIONS: usize = 64;
-const MIN_VALID_RATE: f64 = -0.999_999_999;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentTiming {
@@ -67,25 +63,6 @@ fn financial_daz(value: f64) -> f64 {
         0.0_f64.copysign(value)
     } else {
         value
-    }
-}
-
-fn growth(periodic_rate: f64, periods: f64) -> Result<f64, FinancialError> {
-    validate_finite(&[periodic_rate, periods])?;
-    let base = 1.0 + periodic_rate;
-    if base <= 0.0 {
-        return Err(FinancialError::Num);
-    }
-    let factor = match power_kernel(base, periods) {
-        Ok(factor) => factor,
-        Err(WorksheetErrorCode::Div0) => return Err(FinancialError::Div0),
-        Err(WorksheetErrorCode::Num) => return Err(FinancialError::Num),
-        Err(_) => return Err(FinancialError::Value),
-    };
-    if factor.is_finite() {
-        Ok(factor)
-    } else {
-        Err(FinancialError::Num)
     }
 }
 
@@ -887,33 +864,6 @@ pub fn npv(periodic_rate: f64, cashflows: &[f64]) -> Result<f64, FinancialError>
     )
 }
 
-/// Remaining balance after `periods` payments, on the exp/log1p/expm1 core (W108
-/// Bead C). This is the FV of an annuity expressed with the stable transcendental
-/// chain, dedicated to the IPMT reconstruction so it shares PMT's op-order:
-///
-/// ```text
-/// fv_exp(r, m, pmt, pv, tf): if m==0 -> -pv ; if r==0 -> -(pv + pmt·m)
-///   L  = m · log1p(r) ; F = exp(L) ; em = expm1(L)
-///   -> -(pv·F + pmt·tf·(em/r))
-/// ```
-///
-/// `tf` is `1 + r·type` for the IPMT timing (passed in so beginning/end share one
-/// body). NOTE: near-payoff periods still suffer cancellation (~hundreds of ULP);
-/// that is better than the prior `powi` FV path's thousands but a fully-stable
-/// last-period path is NOT solved — documented W108 residual.
-fn fv_exp(rate: f64, m: f64, payment: f64, present_value: f64, tf: f64) -> f64 {
-    if m == 0.0 {
-        return -present_value;
-    }
-    if rate == 0.0 {
-        return -(present_value + payment * m);
-    }
-    let log_growth = m * excel_log1p(rate);
-    let factor = exp_portable(log_growth);
-    let expm1_growth = excel_expm1(log_growth);
-    -(present_value * factor + payment * tf * (expm1_growth / rate))
-}
-
 /// The stored balance quotient before PMT adds the future value. Retaining
 /// h=(pv+fv)/em avoids cancelling that future value again in each period's
 /// interest and principal. Negative-rate end/beginning calls use the same
@@ -966,10 +916,9 @@ fn end_payment_parts(
     periodic_rate: f64,
     period_index: f64,
     periods: f64,
-    present_value: f64,
-    future_value: f64,
     log_growth: f64,
     quotient: f64,
+    future_value: f64,
     timing: PaymentTiming,
 ) -> (f64, f64) {
     // The periods still to run are formed as (nper + 1) - per, each step stored from PC64,
@@ -1035,62 +984,24 @@ pub fn ipmt(
     }
     // Like PPMT, IPMT uses the balance quotient directly. The full payment
     // can overflow in the addition of fv or the final rate multiplication
-    // even when the period interest is finite.
+    // even when the period interest is finite. Without a quotient (an
+    // overflowing exponent, a denominator outside the normal range or an
+    // overflowing quotient) PMT is #NUM! as well.
     // dc-j9k.12: payments at the end of a period take Excel's own pieces. On the catalogue
     // oracle and bank rows with fv 0 (95 of 95) the interest is -RN(RN(q * em_m) * rate).
-    if let Some((log_growth, quotient)) =
-        end_payment_quotient(periodic_rate, periods, present_value, future_value)
-    {
-        let (interest, _) = end_payment_parts(
-            periodic_rate,
-            period_index,
-            periods,
-            present_value,
-            future_value,
-            log_growth,
-            quotient,
-            timing,
-        );
-        return if interest.is_finite() {
-            Ok(interest)
-        } else {
-            Err(FinancialError::Num)
-        };
-    }
-    let periodic_payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
-    let tf = timing.factor(periodic_rate); // 1 + r·type
-    let type_is_beginning = matches!(timing, PaymentTiming::BeginningOfPeriod);
-    // Remaining balance entering `period_index` (the `rip` term); interest = rip·r. Excel
-    // computes it backward from the end of the annuity (dc-j9k): the balance B after
-    // `period_index - 1` periods is the one that `m = periods - period_index + 1` more periods
-    // take to -fv, B = -fv·v^m + pmt·(1 + r·type)·(v^m - 1)/r with v = 1/(1 + r), so late
-    // periods of a long, high-rate annuity do not lose the balance to cancellation. Against
-    // the catalogue oracle's IPMT and PPMT readings, the forward recurrence missed by up to
-    // 0.6 in absolute terms (PPMT(0.1713,191,264,-8172.57) was -0.588 where Excel gives
-    // 0.0116); the backward form is within a few ulp of Excel on every reading.
-    let rip = if period_index <= 1.0 {
-        if type_is_beginning {
-            0.0
-        } else {
-            -present_value
-        }
-    } else {
-        let remaining = periods - period_index + 1.0;
-        // A product in the subnormal range is stored as +0 (dc-65vwp).
-        let log_discount = -excel_underflow_to_zero(remaining * alnrel(periodic_rate));
-        let discount = exp_portable(log_discount); // v^m
-        let discount_m1 = excel_expm1(log_discount); // v^m - 1
-        let balance =
-            -future_value * discount + periodic_payment * tf * (discount_m1 / periodic_rate);
-        if type_is_beginning {
-            -balance / (1.0 + periodic_rate)
-        } else {
-            -balance
-        }
-    };
-    let result = rip * periodic_rate;
-    if result.is_finite() {
-        Ok(result)
+    let (log_growth, quotient) = end_payment_quotient(periodic_rate, periods, present_value, future_value)
+        .ok_or(FinancialError::Num)?;
+    let (interest, _) = end_payment_parts(
+        periodic_rate,
+        period_index,
+        periods,
+        log_growth,
+        quotient,
+        future_value,
+        timing,
+    );
+    if interest.is_finite() {
+        Ok(interest)
     } else {
         Err(FinancialError::Num)
     }
@@ -1130,56 +1041,24 @@ pub fn ppmt(
     }
     // dc-j9k.12 / dc-j9k.607: payments take Excel's own pieces directly from the stored
     // quotient (`RN(RN(quotient * u) * rate)` with `u = exp(-(m * L))`), without requiring
-    // PMT or IPMT (`quotient * rate`) to remain finite first.
+    // PMT or IPMT (`quotient * rate`) to remain finite first; without a quotient PMT is #NUM!.
     // Catalogue oracle, bank and fresh Excel rows: 138 of 138 with fv 0, 25 of 27 with fv.
     // For positive beginning payments the same stored component takes the
     // reciprocal coefficient already shared by PMT/IPMT. R35's 576 independent
     // end/beginning pairs distinguish that finish; all 1152 fresh public calls match.
-    if let Some((log_growth, quotient)) =
-        end_payment_quotient(periodic_rate, periods, present_value, future_value)
-    {
-        let (_, principal) = end_payment_parts(
-            periodic_rate,
-            period_index,
-            periods,
-            present_value,
-            future_value,
-            log_growth,
-            quotient,
-            timing,
-        );
-        return if principal.is_finite() {
-            Ok(principal)
-        } else {
-            Err(FinancialError::Num)
-        };
-    }
-    let payment = pmt(periodic_rate, periods, present_value, future_value, timing)?;
-    // IPMT's checks (period range, rate) and its zero-rate case apply to PPMT too.
-    let _ = ipmt(
+    let (log_growth, quotient) = end_payment_quotient(periodic_rate, periods, present_value, future_value)
+        .ok_or(FinancialError::Num)?;
+    let (_, principal) = end_payment_parts(
         periodic_rate,
         period_index,
         periods,
-        present_value,
-        future_value,
-        timing,
-    )?;
-    // Excel does not subtract the interest from the payment, which cancels when the interest
-    // is nearly the whole payment (dc-j9k: PPMT(0.1809,1,375,57755.66,635.76) is -8.79e-24 in
-    // Excel, and payment - interest gave noise of order 1e-12). The principal is the payment
-    // net of the future value's interest, discounted over the m = periods - period_index + 1
-    // periods left: v^m * (pmt - fv*r), and v^m * (pmt - fv*r/(1 + r)) for payments at the
-    // start of a period. The catalogue oracle's PPMT readings hold it.
-    let result = discounted_payment_principal(
-        periodic_rate,
-        period_index,
-        periods,
-        payment,
+        log_growth,
+        quotient,
         future_value,
         timing,
     );
-    if result.is_finite() {
-        Ok(result)
+    if principal.is_finite() {
+        Ok(principal)
     } else {
         Err(FinancialError::Num)
     }
@@ -1240,25 +1119,6 @@ pub(crate) fn cumulative_principal(
         total = excel_x87_add(excel_underflow_to_zero(total), payment);
     }
     total.is_finite().then_some(total)
-}
-
-/// The discounted-payment principal when PPMT falls outside the shared quotient domain.
-fn discounted_payment_principal(
-    periodic_rate: f64,
-    period_index: f64,
-    periods: f64,
-    payment: f64,
-    future_value: f64,
-    timing: PaymentTiming,
-) -> f64 {
-    let remaining = periods - period_index + 1.0;
-    let discount = exp_portable(-(remaining * excel_log1p(periodic_rate)));
-    let carried = if matches!(timing, PaymentTiming::BeginningOfPeriod) {
-        future_value * periodic_rate / (1.0 + periodic_rate)
-    } else {
-        future_value * periodic_rate
-    };
-    discount * (payment - carried)
 }
 
 pub fn ispmt(
@@ -1568,38 +1428,6 @@ pub fn effect(nominal_rate: f64, periods_per_year: f64) -> Result<f64, Financial
         Ok(result)
     } else {
         Err(FinancialError::Num)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum FinancialSurfaceEvalError {
-    ArityMismatch {
-        expected_min: usize,
-        expected_max: usize,
-        actual: usize,
-    },
-    Kernel(FinancialError),
-}
-
-fn numeric_result(
-    value: Result<f64, FinancialError>,
-) -> Result<CalcValue, FinancialSurfaceEvalError> {
-    value
-        .map(CalcValue::number)
-        .map_err(FinancialSurfaceEvalError::Kernel)
-}
-
-pub fn map_financial_time_value_error_to_ws(
-    error: &FinancialSurfaceEvalError,
-) -> WorksheetErrorCode {
-    match error {
-        FinancialSurfaceEvalError::ArityMismatch { .. } => WorksheetErrorCode::Value,
-        FinancialSurfaceEvalError::Kernel(FinancialError::Num)
-        | FinancialSurfaceEvalError::Kernel(FinancialError::NoConvergence) => {
-            WorksheetErrorCode::Num
-        }
-        FinancialSurfaceEvalError::Kernel(FinancialError::Div0) => WorksheetErrorCode::Div0,
-        FinancialSurfaceEvalError::Kernel(FinancialError::Value) => WorksheetErrorCode::Value,
     }
 }
 
