@@ -6770,7 +6770,7 @@ mod tests {
 
         // Coverage table after pass 1 must record ABS's give-up reason (with 0 cases swept) and INT's sweep.
         let cov_after_1 =
-            super::super::coverage::collect_from_records(&[out.clone()], None).unwrap();
+            super::super::coverage::collect_from_records(&[out.clone()], None, None).unwrap();
         let abs_cov_1 = cov_after_1
             .iter()
             .find(|r| r.function == "ABS")
@@ -6871,7 +6871,7 @@ mod tests {
             summary1["stop_reason"],
             "skipped:requires-workbook-context:pivot-table"
         );
-        let cov = super::super::coverage::collect_from_records(&[out.clone()], None).unwrap();
+        let cov = super::super::coverage::collect_from_records(&[out.clone()], None, None).unwrap();
         let gpd = cov
             .iter()
             .find(|r| r.function == "GETPIVOTDATA")
