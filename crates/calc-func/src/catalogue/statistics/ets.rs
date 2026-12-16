@@ -3368,14 +3368,14 @@ fn flank_turns(
         }
     }
 
-    // Measure both fits from the first lag of the side. Subtracting
-    // that common height leaves the slopes unchanged in exact arithmetic.
-    // Pair equidistant lags in the side's centered moment so its mean
-    // cancels. In fb1 det12a0 row 7 the falling side (lags 9..13)
-    // instead rises relative to the flank after this translation.
-    // Excel 20625 rejects eight and keeps four.
+    // Subtracting a constant height leaves the slope unchanged. For a
+    // three-lag chord, measure the flank from the middle lag and use
+    // the endpoint difference directly. In fb1 det12a0 row 20 this
+    // reverses the apparent rise and Excel 20625 keeps four. Subtracting
+    // the middle height from each endpoint before taking their difference
+    // also reverses det12c480 row 96, where Excel keeps eight.
     let relative_slope = |start: usize, len: usize, side: LagSlope| {
-        let origin = paired_lag(start);
+        let origin = paired_lag(if len == 3 { start + 1 } else { start });
         let height = |i| paired_lag(i) - origin;
         let (mut sum, mut cross) = (0.0, 0.0);
         for &i in indices {
@@ -3383,10 +3383,16 @@ fn flank_turns(
             sum += v;
             cross += i as f64 * v;
         }
-        let mid = (len - 1) as f64 * 0.5;
-        let moment = (0..len / 2)
-            .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
-            .sum::<f64>();
+        let moment = if len == 3 {
+            paired_lag(start + 2) - paired_lag(start)
+        } else {
+            // Pair equidistant lags relative to the first height. In
+            // det12a0 row 7 the apparent fall over lags 9..13 disappears.
+            let mid = (len - 1) as f64 * 0.5;
+            (0..len / 2)
+                .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
+                .sum::<f64>()
+        };
         (moment * (mf * xx - sx * sx)).partial_cmp(&(side.sxx * (mf * cross - sx * sum)))
     };
     let rising = if peak { Greater } else { Less };
