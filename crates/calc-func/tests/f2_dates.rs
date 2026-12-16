@@ -3652,9 +3652,9 @@ fn database_counts_blank_records_down_to_the_last_used_row() {
     exact(count(&mut sheet, None, 1_048_576, &none), 0.0);
 }
 
-/// The criteria must be a reference: an array there is lifted over, each element a value where a
-/// reference is taken (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C6,"V",{"K";"x"})` spills two
-/// #VALUE!), and one value is #VALUE!.
+/// The criteria must be a reference; any other value is #VALUE!. CalcFml has lifted the call over
+/// an array before (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C6,"V",{"K";"x"})` spills two
+/// #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn database_requires_criteria_reference() {
@@ -3663,10 +3663,7 @@ fn database_requires_criteria_reference() {
     sheet.column(1, 2, vec![t("Value"), n(7.0)]);
     let database = sheet.area(1, 1, 2, 2);
     let criteria = arr_values(vec![vec![t("Key")], vec![n(1.0)]]);
-    let lifted = call_on(&mut sheet, "DSUM", vec![database.clone(), n(2.0), criteria]);
-    let lifted = lifted.as_ref().ok().and_then(CalcValue::as_array).expect("an array");
-    assert_eq!(lifted.shape().rows, 2);
-    assert!(lifted.iter_row_major().all(|cell| cell.as_error() == Some(Value)));
+    error(call_on(&mut sheet, "DSUM", vec![database.clone(), n(2.0), criteria]), Value);
     error(call_on(&mut sheet, "DSUM", vec![database, n(2.0), t("Key")]), Value);
 }
 

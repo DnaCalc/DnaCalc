@@ -23,7 +23,7 @@
 use super::conditional::{Criterion, Match, database_criterion};
 use super::aggregate;
 use super::kit::{GRID_LIMIT, Grid, fail, grid};
-use crate::call::EvalServices;
+use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
@@ -244,8 +244,8 @@ fn criterion_verdict(site: &Site<'_>, criterion: &Criterion, cell: &CalcValue) -
 /// blank record fails the criteria (Excel 16.0.20625, 2026-12-16: `=DCOUNT(A:C,,F1:F2)` is 1
 /// where one record meets K = #N/A). When it meets them, Excel counts the blank records down to
 /// the sheet's last used row (`=DCOUNT(A1:B5,,E1:E2)` over a, blank, b is 3 where row 5 is past
-/// it, `=DCOUNT(A1:B3,,E1:E2)` 2 and `=DCOUNT(A:C,,K1:K2)` 8), which the host does not say: not
-/// modelled.
+/// it, `=DCOUNT(A1:B3,,E1:E2)` 2 and `=DCOUNT(A:C,,K1:K2)` 8), which the host says
+/// ([`crate::HostFacts::last_used_row`]).
 fn database_grid(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -259,6 +259,9 @@ fn database_grid(
         let mut held: Vec<(usize, usize, CalcValue)> = Vec::new();
         let reader = aggregate::reader(site, sv, 0)?;
         aggregate::read_reference(site, reader, reference, 0, &mut |_, key, value| {
+            if matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+                return Ok(()); // a reader may show the blank cells too
+            }
             held.push((
                 (key.row() - first.row()) as usize,
                 (key.column() - first.column()) as usize,
@@ -306,6 +309,48 @@ impl BlankRecords {
         let used = sv.host()?.last_used_row(self.sheet)?;
         Some(used.min(self.last).saturating_sub(self.first - 1) as usize)
     }
+}
+
+/// The records of `list` that meet `criteria`, both references to one area, as the D functions
+/// choose them: counted from 0 below the list's label row, blank records included to the end of
+/// the list. Criteria of one row set no condition. Excel's Advanced Filter asks the same.
+pub fn records_meeting(
+    list: &CalcValue,
+    criteria: &CalcValue,
+    sv: &mut EvalServices<'_>,
+) -> Result<Vec<usize>, FunctionFault> {
+    let id = crate::catalogue::catalogue()
+        .resolve_surface(calc_catalogue::Notation::Call, "DCOUNT")
+        .expect("DCOUNT is in the catalogue")
+        .id();
+    let site = Site::new(id, sv);
+    let area = |index: usize, value: &CalcValue| {
+        let reference = value.as_reference().filter(|_| value.callable_value().is_none());
+        match reference.map(|reference| reference.areas()) {
+            Some([area]) => Ok(*area),
+            _ => Err(FunctionFault::NotImplemented { id, argument: Some(index) }),
+        }
+    };
+    let (list_area, criteria_area) = (area(0, list)?, area(2, criteria)?);
+    let a = [list.clone(), CalcValue::missing(), criteria.clone()];
+    let mut choose = || -> Step<Vec<usize>> {
+        let (database, blank_records) = database_grid(&site, &a, sv)?;
+        let headers = database.cells[..database.cols]
+            .iter()
+            .map(|cell| label(&site, 0, cell))
+            .collect::<Step<Vec<_>>>()?;
+        let conditions = grid(&site, &a, 2, sv)?;
+        let mut records = matching(&site, &database, &headers, &conditions, Some(criteria_area), sv)?;
+        if blank_records.is_some() && records.last() == Some(&(database.rows - 2)) {
+            // The grid's last record stands for every one below it.
+            records.extend(database.rows - 1..list_area.row_count() as usize - 1);
+        }
+        Ok(records)
+    };
+    choose().map_err(|exit| match exit {
+        Exit::Fault(fault) => fault,
+        Exit::Error(_) => FunctionFault::NotImplemented { id, argument: None },
+    })
 }
 
 fn database(

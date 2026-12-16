@@ -597,12 +597,15 @@ mod arrays {
             for (expr, error) in [
                 ("XLOOKUP(30,B1:B3,{1;2;3})", W::Value),
                 ("XLOOKUP(99,B1:B3,A1:A3)", W::NA),
-                ("INDEX({1;2;3},1)", W::Value),
                 ("CHOOSE(1,1/0,B2)", W::Div0),
             ] {
                 let formula = format!("={name}({expr})");
                 assert_eq!(book.dynamic(&formula), e(error), "{formula}");
             }
+            // INDEX of an array gives an array of one cell, and the call runs over it (Excel
+            // 16.0.20625, sweep280 onecell: TYPE of these calls is 64).
+            let formula = format!("={name}(INDEX({{1;2;3}},1))");
+            assert_eq!(book.dynamic(&formula), rows(&[&[e(W::Value)]]), "{formula}");
         }
     }
 

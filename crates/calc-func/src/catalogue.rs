@@ -34,6 +34,7 @@ mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
 mod database;
+pub use database::records_meeting;
 mod dates;
 mod distributions;
 mod engineering;
