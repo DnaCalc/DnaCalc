@@ -62,7 +62,7 @@
 
 use super::aggregate::{read_reference, reader};
 use super::comparison::{self, Want};
-use super::wildcard::{self, Token};
+use super::wildcard::{self, Pattern};
 use crate::call::{EvalServices, FunctionFault};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
@@ -868,7 +868,7 @@ pub(super) enum Criterion {
     /// Text, its escapes resolved: equality, or an order.
     Text(Op, Vec<u16>),
     /// A wildcard pattern ([`wildcard`]): equality only.
-    Pattern(Op, Vec<Token>),
+    Pattern(Op, Pattern),
 }
 
 /// The error literals a criterion may name, as the formula language spells them. Excel reads no
@@ -987,15 +987,10 @@ pub(super) fn database_criterion(
             let criterion = criterion_text(site, index, units, false)?;
             Ok(Some(match criterion {
                 Criterion::Text(Op::Equal, literal) if !written => {
-                    let mut tokens = wildcard::literal(&literal);
-                    tokens.push(Token::Run);
-                    Criterion::Pattern(Op::Equal, tokens)
+                    Criterion::Pattern(Op::Equal, Pattern::literal(&literal).then_anything())
                 }
-                Criterion::Pattern(Op::Equal, mut tokens) if !written => {
-                    if tokens.last() != Some(&Token::Run) {
-                        tokens.push(Token::Run);
-                    }
-                    Criterion::Pattern(Op::Equal, tokens)
+                Criterion::Pattern(Op::Equal, pattern) if !written => {
+                    Criterion::Pattern(Op::Equal, pattern.then_anything())
                 }
                 other => other,
             }))
@@ -1074,7 +1069,7 @@ fn criterion_text(
     // 16.0.20527, dc-971p.37: =a~~ matches a~~ while =a~~* matches text beginning a~; Excel 16.0,
     // 2026-12-16, sweep280 text/tilde.txt: ~a* matches what a* does, *~ every text, ~~a only ~~a).
     if op.is_equality() && wildcard::has_wildcard(rest) {
-        return Ok(Criterion::Pattern(op, wildcard::pattern(rest)));
+        return Ok(Criterion::Pattern(op, Pattern::wildcards(rest)));
     }
     // No number is written with a ~.
     if op.is_equality() && rest.contains(&u16::from(b'~')) {
@@ -1229,10 +1224,10 @@ impl Criterion {
                     Err(_) => Match::Unknown,
                 })
             }
-            Criterion::Pattern(op, tokens) => {
+            Criterion::Pattern(op, pattern) => {
                 let equal = match value.as_text() {
                     None => Match::No,
-                    Some(text) => match wildcard::matches(tokens, text.utf16_code_units()) {
+                    Some(text) => match pattern.matches(text.utf16_code_units()) {
                         Ok(matched) => Match::of(matched),
                         Err(_) => Match::Unknown,
                     },

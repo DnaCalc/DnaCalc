@@ -245,7 +245,7 @@ enum Target<'k> {
     /// A text lookup value in a search that reads wildcards ([`wildcard`]); one holding none is
     /// a pattern of one literal run, so it matches equal text of its own length. The MATCH
     /// family's pattern matches no text cell longer than the bound.
-    Pattern(Vec<wildcard::Token>, Option<usize>),
+    Pattern(wildcard::Pattern, Option<usize>),
     Regex(RegexPattern),
 }
 
@@ -276,14 +276,7 @@ impl<'k> Target<'k> {
     /// asks for text of its length when it holds none.
     fn new(key: Item<'k>, wildcards: bool) -> Self {
         match key {
-            Item::Text(units) if wildcards => Target::Pattern(
-                if wildcard::has_special(units) {
-                    wildcard::pattern(units)
-                } else {
-                    wildcard::literal(units)
-                },
-                None,
-            ),
+            Item::Text(units) if wildcards => Target::Pattern(wildcard::Pattern::wildcards(units), None),
             _ => Target::Value(key),
         }
     }
@@ -294,7 +287,7 @@ impl<'k> Target<'k> {
     /// #N/A, while 255 a's match, and XMATCH, XLOOKUP, COUNTIF and SEARCH match the longer text).
     fn match_family(key: Item<'k>) -> Self {
         match Self::new(key, true) {
-            Target::Pattern(tokens, _) => Target::Pattern(tokens, Some(255)),
+            Target::Pattern(pattern, _) => Target::Pattern(pattern, Some(255)),
             other => other,
         }
     }
@@ -309,8 +302,8 @@ impl<'k> Target<'k> {
         match (self, cell) {
             (Target::Value(key), cell) => equal(site, *key, cell),
             (Target::Pattern(_, Some(longest)), Item::Text(text)) if text.len() > *longest => Ok(false),
-            (Target::Pattern(tokens, _), Item::Text(text)) => {
-                wildcard::matches(tokens, text).map_err(|_| site.not_modelled(None))
+            (Target::Pattern(pattern, _), Item::Text(text)) => {
+                pattern.matches(text).map_err(|_| site.not_modelled(None))
             }
             (Target::Pattern(..), _) => Ok(false),
             (Target::Regex(_), Item::Error(_)) => Ok(false),

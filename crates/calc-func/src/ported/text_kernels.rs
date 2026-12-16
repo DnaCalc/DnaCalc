@@ -300,7 +300,7 @@ pub(crate) fn search(
     pairs: bool,
 ) -> Result<Option<f64>, wildcard::Undecided> {
     let hay = within_text.utf16_code_units();
-    let pattern = wildcard::pattern(find_text.utf16_code_units());
+    let pattern = wildcard::Pattern::wildcards(find_text.utf16_code_units());
     let first = if pairs {
         character_boundary(within_text, start_num - 1)
     } else {
@@ -309,7 +309,7 @@ pub(crate) fn search(
     let starts = std::iter::successors(Some(first).filter(|&at| at < hay.len()), |&at| {
         Some(at + if pairs { unit_width(hay, at) } else { 1 }).filter(|&next| next < hay.len())
     });
-    Ok(wildcard::first_start(&pattern, hay, starts)?.map(|place| (start_num + place) as f64))
+    Ok(pattern.first_start(hay, starts)?.map(|place| (start_num + place) as f64))
 }
 
 // --- single texts (text_scalar_misc.rs, text_unicode_fn.rs, clean_fn.rs, exact_fn.rs) ----------

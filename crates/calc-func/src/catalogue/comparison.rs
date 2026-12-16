@@ -568,6 +568,34 @@ pub(super) fn texts(a: &[u16], b: &[u16], want: Want) -> Result<Ordering, Beyond
     })
 }
 
+/// Whether a wildcard pattern's literal run and the stretch of text of its length it meets are
+/// equal. The two are compared as wholes by the collation's second pass ([`collation`]), not by
+/// the comparison operators' first pass, so a unit that weighs as the one before it weighs so
+/// against a Latin letter too (Excel 16.0.20625, 2026-12-16, text/r3/pslm.txt and labels.txt:
+/// SEARCH("aa","a"&U+30FC), SEARCH("bb","b"&U+30FC), SEARCH("aa","a"&U+309D) and MATCH("aa",
+/// {"a"&U+30FC},0) find it, while "a"&U+30FC="aa" is FALSE and COUNTIF of the plain criterion
+/// "aa" counts nothing). On texts of code units up to `z` the passes agree.
+pub(super) fn stretch_equal(run: &[u16], stretch: &[u16]) -> Result<bool, Beyond> {
+    const Z: u16 = 0x007A;
+    if run == stretch {
+        return Ok(true);
+    }
+    if let Some(operand) = [run, stretch].iter().position(|text| text.contains(&0)) {
+        return Err(Beyond { operand });
+    }
+    if run.iter().chain(stretch).all(|&unit| unit <= Z) {
+        let fold = |unit: u16| if (0x61..=Z).contains(&unit) { unit - 0x20 } else { unit };
+        let alnum = |unit: u16| u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric());
+        match run.iter().zip(stretch).find(|(x, y)| fold(**x) != fold(**y)) {
+            None => return Ok(true),
+            // Two different letters or digits differ in their primary weights.
+            Some((&x, &y)) if alnum(x) && alnum(y) => return Ok(false),
+            Some(_) => return collation::compare(run, stretch).map(Ordering::is_eq),
+        }
+    }
+    collation::weighed(run, stretch).map(Ordering::is_eq)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -46,7 +46,7 @@
 //! prefixes also follow from fn7's positive punctuation primary.
 
 use super::Beyond;
-use super::sort_key::{diacritic_order, leading_order, parts, primary_order};
+use super::sort_key::{diacritic_order, leading_order, marks_expanded, parts, primary_order};
 use std::cmp::Ordering;
 
 /// The last code unit the first pass reads itself.
@@ -78,7 +78,7 @@ pub(super) fn compare(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
 
 /// The second pass: the two texts' primary weights, then their diacritics as `CompareStringEx`
 /// walks them ([`diacritic_order`]), then the rest of their sort keys (case, kana, specials).
-fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
+pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
     let left = parts(a);
     let right = parts(b);
     if left.is_err() || right.is_err() {
@@ -88,6 +88,7 @@ fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
                 (false, true) if measured_iteration_extension(b, a) => Some(Ordering::Greater),
                 _ => None,
             })
+            .or_else(|| primaries_through_marks(a, b))
             .ok_or(Beyond {
                 operand: usize::from(left.is_ok()),
             });
@@ -97,6 +98,19 @@ fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
     Ok(primary_order(&left, &right)
         .then_with(|| diacritic_order(a, &left, b, &right))
         .then_with(|| left.rest.cmp(&right.rest)))
+}
+
+/// The order of two texts' primaries when one holds an isolated or medial form of marks, read as
+/// its marks, where the primaries alone decide (Excel 16.0.20625, 2026-12-16, text/r3/pslm.txt:
+/// "a"&U+FC5E&"bc" equals "a"&U+064C&U+0651&"bc", and SEARCH("?b", that text) is 2, so "b" is not
+/// U+FC5E). Texts whose primaries tie stay undecided.
+fn primaries_through_marks(a: &[u16], b: &[u16]) -> Option<Ordering> {
+    let (x, y) = match (marks_expanded(a), marks_expanded(b)) {
+        (None, None) => return None,
+        (x, y) => (x.unwrap_or_else(|| a.to_vec()), y.unwrap_or_else(|| b.to_vec())),
+    };
+    let order = primary_order(&parts(&x).ok()?, &parts(&y).ok()?);
+    order.is_ne().then_some(order)
 }
 
 /// Fn3 records a strict order against the exact bare prefix for these three marks immediately
