@@ -131,6 +131,12 @@ pub fn number_literal_scale_is_readable(text: &str) -> bool {
     coerce::literal_scale_is_readable(text)
 }
 
+/// The value of a number literal written in a formula (no sign): what VALUE reads the same digits
+/// as, one below the normal range as 0; `None` for a literal Excel does not accept.
+pub fn number_literal(text: &str) -> Option<f64> {
+    coerce::number_literal(text)
+}
+
 /// Excel's adjustment of a final addition or subtraction: a nonzero result becomes
 /// positive zero when its biased binary64 exponent is at least 50 below the left
 /// operand's. The left operand decides, rather than the larger operand or any

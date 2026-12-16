@@ -433,7 +433,7 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                         dimension = inner;
                     }
                     dimension.kind() == SyntaxKind::NumberLiteralExpr
-                        && super::compile::read_number_literal(dimension.text().trim()) == Some(1.0)
+                        && calc_func::number_literal(dimension.text().trim()) == Some(1.0)
                 });
             return Some(Shape::reference(!fixed));
         }
