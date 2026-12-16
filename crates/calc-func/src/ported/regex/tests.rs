@@ -1,0 +1,79 @@
+use super::PatternError::{Invalid, Unsupported};
+use super::*;
+
+fn all(text: &str, pattern: &str) -> Result<Vec<String>, PatternError> {
+    let found = regex_matches(text, pattern, true, false)?;
+    Ok(found.found.iter().map(|m| found.chars[m.whole.0..m.whole.1].iter().collect()).collect())
+}
+
+fn first(text: &str, pattern: &str) -> Result<Option<String>, PatternError> {
+    let found = regex_matches(text, pattern, true, true)?;
+    Ok(found.found.first().map(|m| found.chars[m.whole.0..m.whole.1].iter().collect()))
+}
+
+fn texts(items: &[&str]) -> Result<Vec<String>, PatternError> {
+    Ok(items.iter().map(|s| s.to_string()).collect())
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn regex_basics_match_in_pcre2_order() {
+    assert_eq!(all("ab12cd345", "[0-9]+"), texts(&["12", "345"]));
+    // Alternation reads in order (Excel 16.0.20527, dc-zmk.12: REGEXEXTRACT("ab","(a|ab)") is "a").
+    assert_eq!(regex_matches("ab", "(a|ab)", true, true).unwrap().found[0].whole, (0, 1));
+    assert_eq!(regex_matches("abc", "^a", true, true).unwrap().found[0].whole, (0, 1));
+    assert_eq!(regex_matches("bab", "^a", true, true).unwrap().found, []);
+    // Excel 16.0.20527: REGEXTEST("","^$") is TRUE (the jnt oracle, jnt_text_formats).
+    assert_eq!(regex_matches("", "^$", true, true).unwrap().found[0].whole, (0, 0));
+    assert_eq!(regex_matches("ab", "b$", true, false).unwrap().found[0].whole, (1, 2));
+    // `$` before a final newline (Excel 16.0.20625: REGEXEXTRACT("ab\n","b$") is "b").
+    assert_eq!(regex_matches("ab\n", "b$", true, true).unwrap().found[0].whole, (1, 2));
+    // An unclosed class does not compile: #VALUE! (REGEXTEST("hello","[") in Excel).
+    assert_eq!(regex_matches("hello", "[", true, true), Err(Invalid));
+    assert_eq!(regex_matches("hello", "a[bc", true, true), Err(Invalid));
+    assert_eq!(regex_matches("hello", "[^", true, true), Err(Invalid));
+    assert!(regex_matches("ABC", "b", false, true).unwrap().found.len() == 1);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_unbalanced_group_does_not_compile() {
+    assert_eq!(regex_matches("a", "(", true, true), Err(Invalid));
+    assert_eq!(regex_matches("a", "a)", true, true), Err(Invalid));
+    assert!(regex_matches("a", "(a)", true, true).is_ok());
+}
+
+/// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11, dc-mnvil): every match as PCRE2's
+/// global loop finds them, Excel's CR LF steps and the UTF-16 step into a pair.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn all_matches_retry_an_empty_match_and_step_as_excel() {
+    assert_eq!(all("ab", ".*?"), texts(&["", "a", "", "b", ""]));
+    assert_eq!(all("aab", "a*?"), texts(&["", "a", "", "a", "", ""]));
+    assert_eq!(all("ab", "a*"), texts(&["a", "", ""]));
+    assert_eq!(all("a\u{1F600}b", ".*?"), texts(&["", "a", "", "\u{1F600}", "", "b", ""]));
+    // A step onto the second unit of a surrogate pair is #VALUE! (Invalid).
+    assert_eq!(all("a\u{1F600}b", "a*"), Err(Invalid));
+    assert_eq!(all("\u{1F600}", ""), Err(Invalid));
+    // The CR LF step reads one unit late; before the text it reads the length unit.
+    assert_eq!(all("a\r\nb", "x*").map(|m| m.len()), Ok(4));
+    assert_eq!(all("a\r\nb", "b*?"), texts(&["", "", "", ""]));
+    assert_eq!(all("\r\n", "x*").map(|m| m.len()), Ok(3));
+    assert_eq!(all("ab\r\n", "x*").map(|m| m.len()), Ok(5));
+    assert_eq!(all("\nbbbbbbbbbbbb", "x*").map(|m| m.len()), Ok(13));
+    assert_eq!(all("\nbbbbbbbbbbb", "x*").map(|m| m.len()), Ok(13));
+    // PCRE2's bump-along passes over the LF of a CR LF.
+    assert_eq!(all("c\r\n_", "\\B").map(|m| m.len()), Ok(0));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn long_texts_match_without_deep_recursion() {
+    let long = "a".repeat(32_767);
+    assert_eq!(first(&long, "a*").map(|m| m.map(|m| m.len())), Ok(Some(32_767)));
+    assert_eq!(first(&long, "(a|b)*").map(|m| m.map(|m| m.len())), Ok(Some(32_767)));
+    assert_eq!(first(&long, "(?:ab|a)*$").map(|m| m.map(|m| m.len())), Ok(Some(32_767)));
+    assert_eq!(first(&long, ".*?$").map(|m| m.map(|m| m.len())), Ok(Some(32_767)));
+    assert_eq!(first(&format!("{long}b"), "a*b").map(|m| m.map(|m| m.len())), Ok(Some(32_768)));
+    let _ = Unsupported;
+}
