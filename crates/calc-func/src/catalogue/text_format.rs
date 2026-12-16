@@ -594,11 +594,19 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if columns.iter().chain(rows_by.iter()).flatten().any(|d| d.len_utf16_code_units() == 0) {
         return fail(WorksheetErrorCode::Value);
     }
+    // pad_with is one value: an array or a range of several cells is #VALUE! (Excel 16.0,
+    // 2026-12-16, sweep280 text/textsplit.txt: pad_with {1,2}); a blank cell pads with 0.
     let pad = match a.get(5) {
         None => CalcValue::error(WorksheetErrorCode::NA),
         Some(value) if value.is_missing() => CalcValue::error(WorksheetErrorCode::NA),
-        Some(value) if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
-        Some(value) => value.clone(),
+        Some(_) => {
+            let g = grid(site, a, 5, sv)?;
+            match g.cells.as_slice() {
+                [value] if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
+                [value] => value.clone(),
+                _ => return fail(WorksheetErrorCode::Value),
+            }
+        }
     };
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).
