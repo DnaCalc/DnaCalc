@@ -235,6 +235,10 @@ fn dc_1yqlq__array_constants_at_toolpak_arguments_are_dynamic() {
         ("T({0;0})", true),
         ("T(A2:A3)", false),
         ("ABS(A1:A2)", true),
+        // MATCH reads a match_type range itself and spills over an array constant (sweep280,
+        // Excel 16.0.20625: #N/A|2|5 over 9, 7, 5, 3, 1).
+        ("MATCH(6,B1:B5,{0,-1,1})", true),
+        ("MATCH(6,B1:B5,D1:D3)", false),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }

@@ -53,6 +53,11 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   in for third-party add-ins, and in calc-xll-shim's variadic `Excel12` export (stable Rust cannot define a
   C-variadic function). The COM projection is Rust (`crates/calc-com-host`, on the one object model,
   docs/architecture/OBJECT_MODEL.md); the C++ it replaced was removed on 2026-11-14.
+- **Tooling language (owner, 2026-12-16; a preference, not a strict rule):** write our own tools in Rust or C#
+  rather than Python. A new check or repeated job goes into `tools/xtask-harness` when it fits there. Existing
+  Python tools move over gradually, when they need real work anyway; none is rewritten for its own sake. Python
+  stays fine for a one-off experiment or where only its libraries do the job. This does not touch the product's
+  support for Python add-ins (xlOil and others).
 
 ## Doing a work package
 

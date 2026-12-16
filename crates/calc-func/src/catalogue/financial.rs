@@ -199,13 +199,12 @@ fn cumulative_out(
     out_with_subnormal(site, result.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
 }
 
-/// DOLLARDE's and DOLLARFR's argument: a logical is #VALUE! (OxFunc's surface admits numbers,
-/// numeric text and blank cells only).
+/// DOLLARDE's and DOLLARFR's argument, read in turn: left out is #N/A, a logical #VALUE! (sweep280,
+/// Excel 16.0.20625: `=DOLLARDE(#DIV/0!,)` is #DIV/0! and `=DOLLARDE("x",)` #VALUE!, while
+/// `=DOLLARDE(,#DIV/0!)` is #N/A).
 fn dollar_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
-    match a[index].core_ref() {
-        CoreRef::Logical(_) => fail(W::Value),
-        _ => num(site, a, index),
-    }
+    required_number(&a[index])?;
+    num(site, a, index)
 }
 
 /// FVSCHEDULE coerces direct numeric text or a single referenced text cell; a logical is #VALUE!
@@ -261,7 +260,11 @@ impl Flows {
     }
 }
 
+/// A reference of several areas is #VALUE! (sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
 fn flows(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Flows> {
+    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
+        return fail(W::Value);
+    }
     let value = resolved(site, a, index, sv)?;
     Ok(match value.as_array() {
         Some(array) => Flows::Cells(array.iter_row_major().cloned().collect()),
@@ -277,8 +280,8 @@ fn flow_number(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
     site.number_argument(index, value)
 }
 
-/// XIRR converts a single value as it reads the argument.
-fn xirr_one(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
+/// XNPV and XIRR convert a single value as they read the argument.
+fn one_number(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
     Ok(match flows {
         Flows::One(value) => Flows::One(CalcValue::number(flow_number(site, index, &value)?)),
         cells => cells,
@@ -314,17 +317,15 @@ fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, V
 /// that is no number is #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{-100,#N/A,5},{45000,45100}) is
 /// #NUM!, XNPV(0.1,{"-100",#N/A},{45000,45365}) #VALUE!, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
 /// XNPV(0.1,{-100,"x"},{45000,45365}) #NUM!). A single value is read as a worksheet number.
-fn xnpv_vectors(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<f64>)> {
+fn xnpv_vectors(values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<f64>)> {
     if values.len() != dates.len() {
         return fail(W::Num);
     }
-    let cells = |index: usize, flows: Flows| -> Step<Vec<CalcValue>> {
-        Ok(match flows {
-            Flows::One(value) => vec![CalcValue::number(flow_number(site, index, &value)?)],
-            Flows::Cells(cells) => cells,
-        })
+    let cells = |flows: Flows| match flows {
+        Flows::One(value) => vec![value],
+        Flows::Cells(cells) => cells,
     };
-    let (values, dates) = (cells(1, values)?, cells(2, dates)?);
+    let (values, dates) = (cells(values), cells(dates));
     for first in [&values[0], &dates[0]] {
         match first.core_ref() {
             CoreRef::Number(_) => {}
@@ -452,10 +453,15 @@ ported_shared_family! {
         out(s, cash::irr_kernel(&cashflows, g))
     }
     19 xnpv_fn |s, a, sv| {
-        reject_logical(&a[0])?;
+        // The rate's domain is checked as it is read, before the flows (sweep280 grid, Excel
+        // 16.0.20625: XNPV(0,B2:B3,C2:C3) is #NUM! where B2 is blank and the rate 0.25 gives
+        // #VALUE!); then each single value or date is read as a number, then the counts compared.
+        required_number(&a[0])?;
         let rate = num_with_subnormal(s, a, 0)?;
-        let (values, dates) = (flows(s, a, 1, sv)?, flows(s, a, 2, sv)?);
-        let (values, dates) = xnpv_vectors(s, values, dates)?;
+        if rate <= 0.0 { return fail(W::Num); }
+        let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
+        let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
+        let (values, dates) = xnpv_vectors(values, dates)?;
         let dates = match dates.into_iter().map(cash::xnpv_serial_from_number).collect::<Result<Vec<_>, _>>() {
             Ok(dates) => dates,
             Err(error) => return cash_err(error),
@@ -471,8 +477,8 @@ ported_shared_family! {
         // #DIV/0!, XIRR({-100,#N/A,50},{45000,45100,-5}) #N/A).
         // Logical guesses are VALUE; IRR's separate call admits them.
         let g = guess(s, a, 2, sv, true)?;
-        let values = xirr_one(s, 0, flows(s, a, 0, sv)?)?;
-        let dates = xirr_one(s, 1, flows(s, a, 1, sv)?)?;
+        let values = one_number(s, 0, flows(s, a, 0, sv)?)?;
+        let dates = one_number(s, 1, flows(s, a, 1, sv)?)?;
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
         if values.len() == 1 && dates.len() == 1 { return fail(W::NA); }
         if values.len() != dates.len() { return fail(W::Num); }
@@ -533,16 +539,10 @@ ported_shared_family! {
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     28 dollarde_fn |s, a, sv| {
-        if a.iter().any(CalcValue::is_missing) {
-            return fail(W::NA);
-        }
         // A subnormal result is +0 (na5 sweep1).
         out_flushing_subnormal(s, dollar::dollarde_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }
     29 dollarfr_fn |s, a, sv| {
-        if a.iter().any(CalcValue::is_missing) {
-            return fail(W::NA);
-        }
         // A subnormal result is +0 (na5 sweep1).
         out_flushing_subnormal(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }

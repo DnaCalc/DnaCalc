@@ -10321,9 +10321,11 @@ fn cfunc_m3_5__criteria_semantics() {
         CONDITIONALS.map(|(spelling, _)| spelling)
     );
 
-    // Through the call interface alone. A range that is not a reference is refused naming it at
-    // admission for every reference parameter, including repeated group positions; a count of
-    // arguments that does not form pairs is ArityMismatch.
+    // Through the call interface alone. A range that is an array is refused naming it at
+    // admission for every reference parameter, including repeated group positions, and a single
+    // value there is #VALUE! (Excel 16.0.20625, 2026-12-16: SUMIF(IF(TRUE,5),1),
+    // SUMIF(A1:A2,2,IF(TRUE,5)), SUMIFS(B1:B2,IF(TRUE,5),1) and COUNTIF(IF(TRUE,5),5) are
+    // #VALUE!); a count of arguments that does not form pairs is ArityMismatch.
     let range = reference(s, &["A1:A16"]).value;
     let one = CalcValue::number(1.0);
     let array = CalcValue::array(
@@ -10363,12 +10365,17 @@ fn cfunc_m3_5__criteria_semantics() {
         ),
     ] {
         let id = surface(Notation::Call, spelling).id();
-        assert_eq!(
-            conditional_call(spelling, values, &fast, s),
+        let expected = if values[fault_index].as_array().is_some() {
             Err(FunctionFault::ReferenceRequired {
                 id,
-                index: fault_index
-            }),
+                index: fault_index,
+            })
+        } else {
+            Ok(CalcValue::error(WorksheetErrorCode::Value))
+        };
+        assert_eq!(
+            conditional_call(spelling, values, &fast, s),
+            expected,
             "{spelling} with a non-reference range at argument {fault_index}"
         );
         refused_calls += 1;
@@ -10419,9 +10426,15 @@ fn cfunc_m3_5__criteria_semantics() {
             .collect();
         assert_eq!(cells, each, "COUNTIF lifted over {criterion:?}");
     }
-    // A reference of several areas and a NaN criterion, which no formula writes, stay not
+    // A reference of several areas is the criterion #VALUE!, which finds the #VALUE! cells (Excel
+    // 16.0.20625, 2026-12-16: COUNTIF over #VALUE!, 1, 3, blank, 0 with criterion (A1,B1) is 1),
+    // and none is in the range here. A NaN criterion, which no formula writes, stays not
     // modelled. A blank given directly reads as an empty cell does, 0.
-    for criterion in [reference(s, &["A1", "A2"]).value, CalcValue::number(f64::NAN)] {
+    assert_eq!(
+        conditional_call("COUNTIF", vec![range.clone(), reference(s, &["A1", "A2"]).value], &fast, s),
+        conditional_call("COUNTIF", vec![range.clone(), CalcValue::error(WorksheetErrorCode::Value)], &fast, s),
+    );
+    for criterion in [CalcValue::number(f64::NAN)] {
         let id = surface(Notation::Call, "COUNTIF").id();
         assert_eq!(
             conditional_call("COUNTIF", vec![range.clone(), criterion.clone()], &fast, s),
@@ -21919,9 +21932,10 @@ fn dc_nzpw__information_functions() {
         })
     );
 
-    // Admission: a value parameter refuses a reference (the caller dereferences one cell first),
-    // and ISFORMULA's reference parameter refuses anything else, as Excel refuses such a formula
-    // at entry.
+    // Admission: a value parameter refuses a reference (the caller dereferences one cell first).
+    // ISFORMULA's reference parameter given a computed value gives #VALUE!, and an error that
+    // error (Excel 16.0.20625, 2026-12-16: ISFORMULA(IF(TRUE,5)) and ISFORMULA(IF(TRUE,"A1")) are
+    // #VALUE!, ISFORMULA(IF(TRUE,#N/A)) #N/A).
     let a1_key = sheet.key("A1");
     let a1 = || CalcValue::reference(ReferenceLike::cell(a1_key));
     for spelling in [
@@ -21944,14 +21958,14 @@ fn dc_nzpw__information_functions() {
             "{spelling}"
         );
     }
-    let isformula = surface(Notation::Call, "ISFORMULA").id();
-    for refused in [one_value(), text_value("A1"), CalcValue::error(W::NA)] {
+    for (given, answer) in [
+        (one_value(), W::Value),
+        (text_value("A1"), W::Value),
+        (CalcValue::error(W::NA), W::NA),
+    ] {
         assert_eq!(
-            information_call("ISFORMULA", vec![refused], &fast, Some(&mut sheet)),
-            Err(FunctionFault::ReferenceRequired {
-                id: isformula,
-                index: 0
-            })
+            information_call("ISFORMULA", vec![given], &fast, Some(&mut sheet)),
+            Ok(CalcValue::error(answer))
         );
     }
 

@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"iseven-arrays":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000","A2":"0x4000000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ISEVEN({1,2})","function":"ISEVEN","id":"iseven-arrays 0000","layout":"iseven-arrays","layout_sha":"bcd6f191b0a9fcbdb1a74458bffaa0aeab52835bfbc8d9e0b9ccecc8d14bb8e0"},
+{"at":"D!AC1","formula":"=ISEVEN(A1:A2)","function":"ISEVEN","id":"iseven-arrays 0001","layout":"iseven-arrays","layout_sha":"05b60275eeb29801ee763280f6b8cce809e900a469798d95794e2e48a78a9e1f"},
+{"at":"D!AC1","formula":"=ISEVEN(A1:A2+0)","function":"ISEVEN","id":"iseven-arrays 0002","layout":"iseven-arrays","layout_sha":"44fe696d1e6a82833c5c11f269c67d30c977f828143c2b42fd3a64cbc9960dd3"},
+{"at":"D!AC1","formula":"=ISODD({1;2})","function":"ISODD","id":"iseven-arrays 0003","layout":"iseven-arrays","layout_sha":"f98d8e4d4d89a987832e1c04d1ece959dbc3972a4366ae49f101aa0bd7dc2391"},
+{"at":"D!AC1","formula":"=ISODD(LET(x,SEQUENCE(2),x))","function":"ISODD","id":"iseven-arrays 0004","layout":"iseven-arrays","layout_sha":"4ee1f8a32773b375040249e20d64009f1cc703ff8fa43528917c097fb7c049a9"},
+{"at":"D!AC1","formula":"=SUM(--ISODD(A1:A2))","function":"SUM","id":"iseven-arrays 0005","layout":"iseven-arrays","layout_sha":"20423490eb40687a7a2f033a1b2dc1a3431a3771dbaeda36044143640eae7dc2"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(--ISEVEN(A1:A2))","function":"SUMPRODUCT","id":"iseven-arrays 0006","layout":"iseven-arrays","layout_sha":"0e925dd04e0ddf2a3a007e90f6adbd76cb7737c99de1f37266187259abd73431"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(--ISEVEN({1;2}))","function":"SUMPRODUCT","id":"iseven-arrays 0007","layout":"iseven-arrays","layout_sha":"4e115fedc73a5868fd2365375e4e61c2a26cab03f5080fc24ac3bcf9dfab92a1"},
+{"at":"D!AC1","formula":"=ISEVEN(TAKE({1;2;3},2))","function":"ISEVEN","id":"iseven-arrays 0008","layout":"iseven-arrays","layout_sha":"df8151d9c082c908090fb4bf3a865fdb0899f84e866a6f9d28d4d7893af0b6ed"},
+{"at":"D!AC1","formula":"=EDATE(TAKE({1;2;3},2),1)","function":"EDATE","id":"iseven-arrays 0009","layout":"iseven-arrays","layout_sha":"be56eedb32ee0c36a550ed97259f07acd6f48a4117843da6461bfa7a6b398299"},
+{"at":"D!AC1","formula":"=EDATE(INDEX({1,2;3,4},1),1)","function":"EDATE","id":"iseven-arrays 0010","layout":"iseven-arrays","layout_sha":"245ad187e7b57642ef8e4482a7186fd1940fced1e1ad6526cf572e3d158b28cd"},
+{"at":"D!AC1","formula":"=EDATE(DROP(SEQUENCE(3),1),1)","function":"EDATE","id":"iseven-arrays 0011","layout":"iseven-arrays","layout_sha":"2b12099f7b5d2ebb7229ff3139899501ed522fa4b6632caedbdcc7a429cb1e4e"},
+{"at":"D!AC1","formula":"=EDATE(EXPAND({1},1,2,2),1)","function":"EDATE","id":"iseven-arrays 0012","layout":"iseven-arrays","layout_sha":"0916297c9930409c10866561052a4edf1c0a40eb3442cfc3002f367a74a45603"},
+{"at":"D!AC1","formula":"=MROUND(TAKE({1;2;3},2),1)","function":"MROUND","id":"iseven-arrays 0013","layout":"iseven-arrays","layout_sha":"bd5f983f29b4edf7d70e04d3a20907ebecd484b574c3f59d0b8116b7e1c3995c"},
+{"at":"D!AC1","formula":"=T(HSTACK(\"a\",\"b\"))","function":"T","id":"iseven-arrays 0014","layout":"iseven-arrays","layout_sha":"60c7a8dd1dd1c0f3964dc139d49ca0287be1e01f862d94ddf46be0f0815116da"},
+{"at":"D!AC1","formula":"=T(HSTACK(1,2))","function":"T","id":"iseven-arrays 0015","layout":"iseven-arrays","layout_sha":"df3bffd93bb1033deca833c81c1ebd4a954ecf8331df055c69a8e0e3828208a7"},
+{"at":"D!AC1","formula":"=N(HSTACK(1,2))","function":"N","id":"iseven-arrays 0016","layout":"iseven-arrays","layout_sha":"e832eec4eeff671ce33ad13f0cabb7ba922f984f0212b3e95aaadd4ee448aedb"},
+{"at":"D!AC1","formula":"=MATCH(6,{9;7;5;3;1},HSTACK(0,-1,1))","function":"MATCH","id":"iseven-arrays 0017","layout":"iseven-arrays","layout_sha":"c8772cd104c82295d26841f820da3c317f9d1b9e3695b5c1d53fed05dc3cac7b"},
+{"at":"D!AC1","formula":"=MATCH(1,A1:A2,HSTACK(0,-1,1))","function":"MATCH","id":"iseven-arrays 0018","layout":"iseven-arrays","layout_sha":"067f7546ada76d555f9d3691df88552ce1d0062241ca0ac8e8b329f7e00d3d7e"},
+{"at":"D!AC1","formula":"=INDIRECT(HSTACK(\"A1\",\"A2\"))","function":"INDIRECT","id":"iseven-arrays 0019","layout":"iseven-arrays","layout_sha":"4eb1e652b310c6755ca3bb96936b1b4af8e544ee290a073013bc038616c28598"},
+{"at":"D!AC1","formula":"=SHEET(HSTACK(\"D\",\"E\"))","function":"SHEET","id":"iseven-arrays 0020","layout":"iseven-arrays","layout_sha":"96fbb2f95df39c917625a6da97f496ce7af19bd245762f51a2035e660738fc59"}
+]}

@@ -46,7 +46,10 @@ pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, W
     if salvage < 0.0
         || !positive_period(life)
         || !positive_period(per)
-        || (per > life && per - life >= f64::MIN_POSITIVE)
+        // A period past the life by a subnormal still counts unless the high word of the
+        // excess is zero, as for the periods themselves (sweep280, Excel 16.0.20625:
+        // SYD(100,0,2*DBL_MIN,2.5*DBL_MIN) is #NUM!).
+        || (per > life && positive_period(per - life))
     {
         return Err(WorksheetErrorCode::Num);
     }

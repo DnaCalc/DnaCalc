@@ -1,24 +1,5 @@
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
-use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum DollarFractionEvalError {
-    ArityMismatch { expected: usize, actual: usize },
-    MissingArg,
-}
-
-fn parse_numeric_text(text: &str) -> Option<f64> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let parsed = trimmed.parse::<f64>().ok()?;
-    if parsed.is_finite() {
-        Some(parsed)
-    } else {
-        None
-    }
-}
+use crate::value::WorksheetErrorCode;
 
 /// The fraction argument truncated to an integer, kept as a double: an `i32` saturates at
 /// 2^31-1 and made `DOLLARDE(1.5, 1e10)` 3.328 where Excel gives 1.5.
@@ -133,12 +114,6 @@ pub fn dollarfr_kernel(number: f64, fraction: f64) -> Result<f64, WorksheetError
     Ok(excel_x87_add(whole, excel_x87_div(excel_x87_mul(fractional, denominator), scale)))
 }
 
-pub fn map_dollar_fraction_error_to_ws(e: &DollarFractionEvalError) -> WorksheetErrorCode {
-    match e {
-        DollarFractionEvalError::ArityMismatch { .. } => WorksheetErrorCode::Value,
-        DollarFractionEvalError::MissingArg => WorksheetErrorCode::NA,
-    }
-}
 
 #[cfg(test)]
 mod tests {
