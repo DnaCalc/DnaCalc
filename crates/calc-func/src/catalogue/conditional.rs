@@ -894,6 +894,17 @@ const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 8] = [
     ("#GETTING_DATA", WorksheetErrorCode::GettingData),
 ];
 
+/// Excel's other errors, which the formula language does not write: a criterion spelling one
+/// meets no cell ([`Criterion::Unwritten`]). Excel 16.0.20625 (lookup r3b/ERRTEXT, 2026-12-17,
+/// over twenty cells each holding one of these spellings as text): COUNTIF with "#UNKNOWN!",
+/// "#PYTHON!", "#TIMEOUT!", "#BLOCKED!", "#CONNECT!", "#BUSY!", "#FIELD!", "#CALC!", "#SPILL!",
+/// "#unknown!" or "#Python!" counts 0 and with "<>" before it 20, while "#EXTERNAL!", "#LOCKED!",
+/// "#FOO!", "#UNKNOWN", "#N/A!" and "#GETTING_DATA!" are text and count their one cell.
+const UNWRITTEN_ERRORS: [&str; 9] = [
+    "#SPILL!", "#CALC!", "#FIELD!", "#BLOCKED!", "#CONNECT!", "#BUSY!", "#UNKNOWN!", "#PYTHON!",
+    "#TIMEOUT!",
+];
+
 /// The order an ordering criterion compares errors in: the literals' order, then the errors Excel
 /// added after #N/A in XMATCH's order (Excel 16.0.20625, 2026-12-16, over the same cells:
 /// ">#N/A" adds the #SPILL! and #CALC! rows, "<#N/A" the #DIV/0! row, ">#NULL!" every error
@@ -1096,10 +1107,7 @@ fn criterion_text(
     {
         return Ok(Criterion::Error(op, code));
     }
-    if WorksheetErrorCode::all()
-        .iter()
-        .any(|code| spells(rest, code.excel_spelling()))
-    {
+    if UNWRITTEN_ERRORS.iter().any(|spelling| spells(rest, spelling)) {
         return Ok(Criterion::Unwritten(op));
     }
     // A criterion is a wildcard pattern when it holds * or ?; then ~ takes any next character
