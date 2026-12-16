@@ -325,6 +325,7 @@ struct WindowStep {
 }
 
 const LAST_BIN: f64 = 2999.0;
+const MINIMUM_BIN_SCALE: f64 = 1e-5;
 
 /// The narrowest power-of-two multiple of the original width that
 /// keeps the local histogram below 2,900 bins (fb1 ref13f).
@@ -348,7 +349,7 @@ fn refinement_width(half_span: f64, finest: f64) -> f64 {
 /// follow the passes below (the (a, 100, c) grid needs them). `None` is #NUM!.
 fn window_step(intervals: &[f64], minimum: f64, bins: f64, maximum: f64) -> Option<WindowStep> {
     let span = maximum - minimum;
-    let finest = minimum.max(1e-5) / 5.0 / 5.0;
+    let finest = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
     // At exactly 2999 fine widths Excel still uses the ordinary
     // floor(quotient) + 1 bins. Immediately above that it puts
     // the maximum at index 2999 (fb1 ref13k, STAT 8).
@@ -580,7 +581,7 @@ fn separate_end_gaps(intervals: &[f64]) -> bool {
 }
 
 fn resolves_spacing(minimum: f64, maximum: f64, spacing: f64) -> bool {
-    let finest = minimum.max(1e-5) / 5.0 / 5.0;
+    let finest = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
     let mut width = (maximum - minimum) / LAST_BIN;
     for _ in 0..9 {
         if spacing >= width {
@@ -717,8 +718,20 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // distinguish the boundary (25 times the range over the minimum misses 70 rows). Another 234 probes
     // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
     // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
-    let minimum_width = minimum.max(1e-5) / 5.0 / 5.0;
-    let first_width = minimum_width.min((maximum - minimum) / LAST_BIN);
+    let minimum_width = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
+    // Keep relative spacing when the entire range is below 1e-5.
+    // Across that boundary, 9e-6 and 1.017e-5 span 2.925 widths
+    // at the floor, giving three bins (fb1 micro500, STAT 8).
+    let short_width = if maximum < MINIMUM_BIN_SCALE { minimum / 5.0 / 5.0 } else { minimum_width };
+    let widths = if short_width > 0.0 { (maximum - minimum) / short_width } else { f64::INFINITY };
+    // Use the ordinary histogram's actual bin count before the cap.
+    // In gap9hold SEASONALITY 22 the third gap fits bin zero of
+    // 30. Using 2999 here would split the three votes.
+    let first_width = if widths <= LAST_BIN {
+        (maximum - minimum) / (widths.floor() + 1.0)
+    } else {
+        minimum_width.min((maximum - minimum) / LAST_BIN)
+    };
     let in_first = |gap: f64| gap - minimum < first_width;
     let first_majority = in_first(sorted[count / 2].1);
     if (!majority || same_interval(intervals[best.1], minimum))
@@ -799,14 +812,13 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
         return Ok((minimum, Slotting::Anchored));
     }
     // With just two gaps the short histogram is decisive. Store its
-    // relative width after each division, as for the window count.
+    // width after each division, as for the window count.
     // For gaps 3e-6 and 3.36e-6 (and their doubles) the quotient is
     // exactly three, giving four bins and #NUM! (fb1 micro, STAT 8).
     // For 267.99073290565144 and 300.1496208543296 the quotient stays
     // below three, so the shorter gap wins (cbn1, fuzz seed 20261219).
-    let relative_width = if minimum < 1e-5 { minimum / 5.0 / 5.0 } else { minimum_width };
-    let bins = if count == 2 && relative_width > 0.0 {
-        ((maximum - minimum) / relative_width).floor() + 1.0
+    let bins = if count == 2 && short_width > 0.0 {
+        widths.floor() + 1.0
     } else {
         // Keep the extended count for longer timelines and when the
         // relative width would underflow.
@@ -980,7 +992,10 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
             .iter()
             .filter(|&&d| {
                 let k = ((d - minimum) / width).floor();
-                d >= x && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin))
+                // A bin includes its own members. Reconstructing its
+                // start rounds one ULP above the gap at 3.6814e36
+                // in gap9hold SEASONALITY 140 (Excel 16.0.20625).
+                k >= bin.0 && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin))
             })
             .count();
         if held > forward.0 {
@@ -1344,13 +1359,14 @@ fn prepare(
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
         let prefix = intervals.len() - huge_gaps;
-        if prefix > huge_gaps
+        if (prefix > huge_gaps || slotting == Slotting::EndpointBin)
             && intervals[..prefix]
                 .iter()
                 .all(|&d| regular_interval(d, step))
         {
             // Consecutive oversized gaps after a regular majority
-            // each advance one slot, just like a single trailing gap.
+            // each advance one slot. A shared endpoint bin already
+            // has that majority, even if a member exceeds i32 steps.
             // In fb1 gap9c (Excel 16.0.20625), appending 2^32 and
             // 2^36 to 0,1,2 gives #NUM! but appending them to
             // 0,1,2,3 gives step 1.
