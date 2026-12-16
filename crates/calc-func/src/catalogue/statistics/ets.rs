@@ -1581,6 +1581,37 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
     slots.windows(2).all(|p| p[0] <= p[1]).then_some(horizon)
 }
 
+/// A later reading can realign the grid after a skip even though the
+/// first reading across the gap missed it. Count back from the final
+/// mark and keep the result only if it reaches the run's anchor.
+/// In fb1 near11b480 row 17 the gap is 2.29037 steps. The last reading
+/// is 4.07964 steps from the anchor. Two steps back gives the right
+/// endpoint for interpolation at 2.07964, inside the alignment band.
+fn realign_across_gap(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f64]) -> bool {
+    // The last slot of the run may contain several readings (fb1 ref13g).
+    let first = slots.partition_point(|&slot| slot == slots[0]);
+    if first == slots.len() {
+        return false;
+    }
+    let gap = slots[first] - slots[0];
+    if gap <= 1.0 || (times[first] - times[0] - gap * step).abs() <= 0.1 * step {
+        return false;
+    }
+
+    let mut projected = slots.to_vec();
+    let mut marks = grid.to_vec();
+    if place_tail(times, step, None, &mut projected, &mut marks).is_none() {
+        return false;
+    }
+    let back = marks[first] - (projected[first] - projected[0]) * step;
+    if (back - times[0]).abs() > 0.1 * step {
+        return false;
+    }
+    slots.copy_from_slice(&projected);
+    grid.copy_from_slice(&marks);
+    true
+}
+
 // A quarter can be wider than the histogram step. Two readings
 // nearest the same calendar mark still need separate slots if the
 // earlier one is over half a reported step away (fb1 checkq18).
@@ -1784,7 +1815,7 @@ fn anchored_positions(
     let off_grid = months.is_none() && next.is_some_and(|gap| {
         gap <= 1.0 && (times[end + 1] - times[end] - gap * step).abs() > 0.1 * step
     });
-    let projected_tail = if off_grid {
+    let mut projected_tail = if off_grid {
         true
     } else if next == Some(1.0) {
         (shared_end && skips)
@@ -1819,6 +1850,8 @@ fn anchored_positions(
         if off_grid {
             last = start + horizon;
         }
+    } else if months.is_none() && skips {
+        projected_tail = realign_across_gap(&times[end..], step, &mut slots[end..], &mut grid[end..]);
     }
     // Keep one time per occupied slot. A forward gap can use both
     // observed endpoints when the later observation aligns to the
