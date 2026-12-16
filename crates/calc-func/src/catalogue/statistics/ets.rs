@@ -3282,7 +3282,24 @@ fn flank_turns(
             cross += i as f64 * v;
         }
         let chord = |i| {
-            let side = LagSlope { sxy: paired_lag(i + 2) - paired_lag(i), sxx: 2.0 };
+            let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
+            let side = LagSlope { sxy: c - a, sxx: 2.0 };
+            // Subtract the fitted line from the flank. Its remaining slope
+            // is the difference of the two slopes. In fb1 det12a160 row 14
+            // the raw comparison differs by one ULP but both residual
+            // products round to -26.35545853063446. Excel 20625 keeps zero.
+            let mean = (a + b + c) / 3.0;
+            let mut residual_sum = 0.0;
+            let mut residual_cross = 0.0;
+            for &j in indices {
+                let dx = j as f64 - (i + 1) as f64;
+                let residual = paired_lag(j) - (mean + dx * side.value());
+                residual_sum += residual;
+                residual_cross += j as f64 * residual;
+            }
+            if mf * residual_cross == sx * residual_sum {
+                return Some(std::cmp::Ordering::Equal);
+            }
             raw(side, sum, cross)
         };
         let rising = if peak { Less } else { Greater };
