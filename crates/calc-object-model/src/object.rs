@@ -95,8 +95,11 @@ pub enum ObjectKey {
     RangeView {
         /// Tracked source reference for this view.
         reference: StoredReference,
-        /// Whether the view exposes rows or columns.
+        /// Whether the view exposes cells, rows or columns.
         axis: crate::geometry::RangeAxis,
+        /// A grouped Selection or ActiveCell belongs to the window it came from. An explicit
+        /// worksheet range can share its tracked cells without acquiring its write scope.
+        selection_window: Option<u32>,
     },
     /// The defined names collection of the identified workbook.
     Names(u64),

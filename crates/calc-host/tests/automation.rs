@@ -17163,7 +17163,7 @@ fn dc_oxh8w_46__select_activate_and_goto_move_the_selection() {
         "$F$9"
     );
     select(&sub(&first, "B2:C3")).unwrap();
-    // Select(Replace:=False) would group sheets: typed refusal, no change.
+    // Adding the other sheet leaves the active tab and its whole selection in place.
     let group = invoke_kind(
         &model,
         &added,
@@ -17171,11 +17171,14 @@ fn dc_oxh8w_46__select_activate_and_goto_move_the_selection() {
         InvokeKind::Method,
         vec![AutoValue::Bool(false)],
     );
-    assert!(
-        matches!(group, Err(AutoError::NotModelled { .. })),
-        "{group:?}"
-    );
+    assert!(matches!(group, Ok(AutoValue::Bool(true))), "{group:?}");
     assert_eq!(active_name(), text(&model, &first, "Name"));
+    assert_eq!(address(&obj(invoke(&model, &app, "Selection", vec![]).unwrap())), "$B$2:$C$3");
+    let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
+    let count = || i4(&model, &obj(invoke(&model, &window, "SelectedSheets", vec![]).unwrap()), "Count");
+    assert_eq!(count(), 2);
+    select(&first).unwrap();
+    assert_eq!(count(), 1);
 
     // Goto a range on another sheet activates that sheet and selects the range.
     invoke_kind(
@@ -17348,7 +17351,10 @@ fn dc_oxh8w_49__chart_sheet_active_has_no_selection_and_no_active_cell() {
     let app = model.application();
     let book = obj(invoke(&model, &app, "ActiveWorkbook", vec![]).unwrap());
     let charts = obj(invoke(&model, &book, "Charts", vec![]).unwrap());
+    let worksheet = obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap());
     invoke_kind(&model, &charts, "Add", InvokeKind::Method, vec![]).unwrap();
+    let group = invoke_kind(&model, &worksheet, "Select", InvokeKind::Method, vec![AutoValue::Bool(false)]);
+    assert!(matches!(group, Err(AutoError::NotModelled { owner: "dc-xf7g3", .. })), "{group:?}");
     let selection = invoke(&model, &app, "Selection", vec![]);
     assert!(matches!(selection, Ok(AutoValue::Empty)), "{selection:?}");
     let active_cell = invoke(&model, &app, "ActiveCell", vec![]);
@@ -25258,6 +25264,160 @@ fn dc_xki2a__sort_guesses_the_header_from_file_cached_formula_values() {
         receipt().cells()[0].value(),
         ProjectedValue::Calculated { .. }
     ));
+}
+
+/// Excel 16.0, ww24/c case 6. These three ranges can all share the tracker's slot for A1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xf7g3_group_writes_distinguish_the_selection_from_a_worksheet_range() {
+    let (host, model, _) = blank_report();
+    let app = model.application();
+    let tabs = worksheets(&model);
+    for _ in 0..2 {
+        invoke_kind(&model, &tabs, "Add", InvokeKind::Method, vec![]).unwrap();
+    }
+    let item = |tabs: &ObjectRef, n| obj(invoke(&model, tabs, "Item", vec![AutoValue::I4(n)]).unwrap());
+    let [first, second, third] = [1, 2, 3].map(|n| item(&tabs, n));
+    let get = |o: &ObjectRef, name| obj(invoke(&model, o, name, vec![]).unwrap());
+    let window = get(&app, "ActiveWindow");
+    let selected = || get(&window, "SelectedSheets");
+    let select = |tab: &ObjectRef, replace| {
+        invoke_kind(&model, tab, "Select", InvokeKind::Method, vec![AutoValue::Bool(replace)]).unwrap()
+    };
+    select(&second, true);
+    select(&third, false);
+    select(&third, false);
+    let group = selected();
+    assert_eq!(i4(&model, &group, "Count"), 2);
+    assert_eq!(item(&group, 1), second);
+    assert_eq!(item(&group, 2), third);
+    assert_eq!(get(&app, "ActiveSheet"), second);
+
+    let cell = |sheet: &ObjectRef, address: &str| {
+        obj(invoke(&model, sheet, "Range", vec![AutoValue::text(address)]).unwrap())
+    };
+    let active = get(&app, "ActiveCell");
+    let explicit = cell(&second, "A1");
+    let selection = get(&app, "Selection");
+    let read = |tab: &ObjectRef, address: &str| invoke(&model, &cell(tab, address), "Value2", vec![]).unwrap();
+    let put = |range: &ObjectRef, member, n| {
+        invoke_kind(&model, range, member, InvokeKind::Put, vec![AutoValue::I4(n)])
+    };
+    let revision = || host.session.borrow().host().revision().get();
+    let before = revision();
+    put(&active, "Value", 7).unwrap();
+    assert_eq!(revision(), before + 1);
+    for tab in [&second, &third] {
+        assert!(matches!(read(tab, "A1"), AutoValue::R8(7.0)));
+    }
+    put(&explicit, "Value2", 8).unwrap();
+    assert!(matches!(read(&second, "A1"), AutoValue::R8(8.0)));
+    assert!(matches!(read(&third, "A1"), AutoValue::R8(7.0)));
+    put(&selection, "Value2", 9).unwrap();
+    for tab in [&second, &third] {
+        assert!(matches!(read(tab, "A1"), AutoValue::R8(9.0)));
+    }
+    assert!(matches!(read(&first, "A1"), AutoValue::Empty));
+
+    invoke_kind(&model, &third, "Protect", InvokeKind::Method, vec![]).unwrap();
+    let before = revision();
+    assert_eq!(excel_error(put(&active, "Value", 10)).0, 1004);
+    assert_eq!(revision(), before);
+    assert!(matches!(read(&second, "A1"), AutoValue::R8(9.0)));
+    invoke_kind(&model, &third, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    invoke_kind(&model, &third, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(get(&app, "ActiveSheet"), third);
+    assert_eq!(i4(&model, &selected(), "Count"), 2);
+    select(&third, true);
+    assert_eq!(i4(&model, &selected(), "Count"), 1);
+    assert_eq!(i4(&model, &group, "Count"), 2, "the previous snapshot survives");
+    put(&get(&app, "ActiveCell"), "Value", 11).unwrap();
+    assert!(matches!(read(&third, "A1"), AutoValue::R8(11.0)));
+    assert!(matches!(read(&second, "A1"), AutoValue::R8(9.0)));
+}
+
+/// A new window can replace the group it inherited without changing the first window.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xf7g3_selection_writes_follow_the_source_window() {
+    let (_, model, original) = blank_report();
+    let app = model.application();
+    let added = obj(invoke_kind(&model, &worksheets(&model), "Add", InvokeKind::Method, vec![]).unwrap());
+    let get = |o: &ObjectRef, name| obj(invoke(&model, o, name, vec![]).unwrap());
+    let count = |window: &ObjectRef| i4(&model, &get(window, "SelectedSheets"), "Count");
+    let one = get(&app, "ActiveWindow");
+    invoke_kind(&model, &original, "Select", InvokeKind::Method, vec![AutoValue::Bool(false)]).unwrap();
+    let grouped = get(&one, "ActiveCell");
+    let two = obj(invoke_kind(&model, &one, "NewWindow", InvokeKind::Method, vec![]).unwrap());
+    assert_eq!(count(&two), 2);
+    invoke_kind(&model, &added, "Select", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(count(&one), 2);
+    assert_eq!(count(&two), 1);
+    let read = |tab: &ObjectRef| {
+        let a1 = obj(invoke(&model, tab, "Range", vec![AutoValue::text("A1")]).unwrap());
+        invoke(&model, &a1, "Value2", vec![]).unwrap()
+    };
+    invoke_kind(&model, &get(&two, "Selection"), "Value", InvokeKind::Put, vec![AutoValue::I4(3)]).unwrap();
+    assert!(matches!(read(&added), AutoValue::R8(3.0)));
+    assert!(matches!(read(&original), AutoValue::Empty));
+    invoke_kind(&model, &grouped, "Value", InvokeKind::Put, vec![AutoValue::I4(4)]).unwrap();
+    for tab in [&added, &original] {
+        assert!(matches!(read(tab), AutoValue::R8(4.0)));
+    }
+    invoke_kind(&model, &original, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(get(&app, "ActiveSheet"), original);
+    assert_eq!(get(&one, "ActiveSheet"), added);
+}
+
+/// A hidden tab cannot receive a grouped write or silently rejoin when made visible again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xf7g3_hiding_a_group_member_drops_it_from_the_live_selection() {
+    let (_, model, original) = blank_report();
+    let app = model.application();
+    let added = obj(invoke_kind(&model, &worksheets(&model), "Add", InvokeKind::Method, vec![]).unwrap());
+    let window = obj(invoke(&model, &app, "ActiveWindow", vec![]).unwrap());
+    let selected = || obj(invoke(&model, &window, "SelectedSheets", vec![]).unwrap());
+    let add = || invoke_kind(&model, &original, "Select", InvokeKind::Method, vec![AutoValue::Bool(false)]);
+    let visible = |show| invoke_kind(&model, &original, "Visible", InvokeKind::Put, vec![AutoValue::Bool(show)]).unwrap();
+    add().unwrap();
+    let saved = selected();
+    let held = obj(invoke(&model, &app, "ActiveCell", vec![]).unwrap());
+    visible(false);
+    assert_eq!(i4(&model, &selected(), "Count"), 1);
+    assert_eq!(excel_error(add()).0, 1004);
+    visible(true);
+    assert_eq!(i4(&model, &selected(), "Count"), 1);
+    assert_eq!(i4(&model, &saved, "Count"), 2);
+    put_value(&model, &held, AutoValue::I4(5)).unwrap();
+    assert_eq!(obj(invoke(&model, &app, "ActiveSheet", vec![]).unwrap()), added);
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::R8(5.0)));
+    invoke_kind(&model, &original, "Activate", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::Empty));
+}
+
+/// A table pre-step must never unlist or rename one sheet before the group can be edited.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xf7g3_group_refusal_keeps_the_table_and_other_sheet_intact() {
+    let (host, model, original) = blank_report();
+    let app = model.application();
+    fill(&host, (1, 1), &[&["H1", "H2"], &["1", "2"]]);
+    let region = range(&model, "A1:B2");
+    let table = obj(tables_add(&model, &original, &region, Some(XL_YES)).unwrap());
+    let other = obj(invoke_kind(&model, &worksheets(&model), "Add", InvokeKind::Method, vec![]).unwrap());
+    let select = |target, args| invoke_kind(&model, target, "Select", InvokeKind::Method, args).unwrap();
+    select(&original, vec![]);
+    select(&region, vec![]);
+    select(&other, vec![AutoValue::Bool(false)]);
+    let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+    let revision = host.session.borrow().host().revision();
+    let put = put_value(&model, &selection, AutoValue::R8(6.0));
+    assert!(matches!(put, Err(AutoError::NotModelled { .. })), "{put:?}");
+    assert_eq!(host.session.borrow().host().revision(), revision);
+    assert_eq!(table_columns(&model, &table), ["H1", "H2"]);
+    select(&other, vec![]);
+    assert!(matches!(cell_text(&model, "A1"), AutoValue::Empty));
 }
 
 /// Excel 16.0.20625, mac1 Windows cases 21 and 53.

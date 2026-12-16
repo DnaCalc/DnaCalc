@@ -291,8 +291,7 @@ impl WorkbookAutomation {
                 let reference = reference.ok_or_else(geometry::type_mismatch)?;
                 let indexed = resolve_target(reference)?;
                 // Refused before the table pre-step can unlist a table or rename its columns.
-                self.guard_locked(session, &indexed)?;
-                match Self::table_pre_step(session, &indexed, call.args.last())? {
+                match self.prepare_value_write(session, target, &indexed, call.args.last())? {
                     PreWrite::Same => Ok(PreWrite::Replace(indexed)),
                     other => Ok(other),
                 }
@@ -307,6 +306,47 @@ impl WorkbookAutomation {
             },
         )
     }
+    /// Expand only the write destination. Reads and addresses still see the active sheet.
+    /// The one command below checks protection on every member and prepares one batch of edits.
+    fn prepare_value_write(
+        &self,
+        session: &mut HostSession,
+        target: &ObjectRef,
+        reference: &ReferenceLike,
+        value: Option<&AutoValue>,
+    ) -> Result<PreWrite, AutoError> {
+        if let ObjectKey::RangeView { selection_window: Some(number), .. } = target.key {
+            let workbook = self.workbook_identity()?;
+            let id = crate::runtime::window_table::WindowId { workbook, number };
+            let runtime = self.runtime();
+            if !runtime.windows.exists(id) {
+                return Err(AutoError::Disconnected);
+            }
+            let model = session.host().model();
+            let cell = runtime.windows.selection_cell(id);
+            let sheets = cell.borrow().selected_tabs(reference.sheet(), model);
+            if sheets.len() > 1 {
+                let mut areas = Vec::new();
+                for sheet in sheets {
+                    let at = |key: CellKey| CellKey::new(sheet, key.row(), key.column()).expect("valid worksheet address");
+                    for area in reference.areas() {
+                        let area = GridArea::new(at(area.first()), at(area.last())).expect("one sheet");
+                        self.guard_area(session, area)?;
+                        // Never unlist a table or rename headers on just one member before
+                        // discovering a refusal on another sheet.
+                        if model.definitions().tables().iter().any(|t| t.area.intersection(area).is_some()) {
+                            return Err(AutoError::not_modelled("Grouped selection touching a table", "dc-xf7g3"));
+                        }
+                        areas.push(area);
+                    }
+                }
+                return Ok(PreWrite::Replace(ReferenceLike::three_d(areas).expect("nonempty selection")));
+            }
+        }
+        self.guard_locked(session, reference)?;
+        Self::table_pre_step(session, reference, value)
+    }
+
     /// A value write: a table the target touches is first brought to what Excel does (dc-piw0.10 Q13):
     /// a write over a whole table range deletes the table, a write over header cells renames the columns
     /// (made unique) and leaves the cells below to the ordinary write.
@@ -323,8 +363,7 @@ impl WorkbookAutomation {
             |session, reference| match reference {
                 Some(reference) => {
                     // Refused before the table pre-step can unlist a table or rename its columns.
-                    self.guard_locked(session, reference)?;
-                    Self::table_pre_step(session, reference, call.args.last())
+                    self.prepare_value_write(session, target, reference, call.args.last())
                 }
                 None => Ok(PreWrite::Same),
             },

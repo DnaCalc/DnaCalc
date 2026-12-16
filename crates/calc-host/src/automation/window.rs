@@ -294,7 +294,8 @@ impl WorkbookAutomation {
     fn window_selected_sheets(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         let window = self.live_window(target)?;
-        let selected = self.runtime().windows.selection_cell(window).borrow().sheet();
+        let cell = self.runtime().windows.selection_cell(window);
+        let selected = cell.borrow().sheet();
         let sheet = match selected {
             Some(sheet) => sheet,
             None => match self.window_active_sheet(target, call)? {
@@ -307,7 +308,7 @@ impl WorkbookAutomation {
         };
         Ok(AutoValue::Object(object("Sheets", ObjectKey::SheetGroup {
             workbook: window.workbook,
-            sheets: vec![sheet],
+            sheets: cell.borrow().selected_tabs(sheet, &self.metadata()?.model),
             selection_snapshot: true,
         })))
     }

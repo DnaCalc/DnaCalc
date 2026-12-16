@@ -2,8 +2,10 @@
 //! [`WindowId`]. Excel counts windows per workbook (`Book1:2`); until `NewWindow` exists every
 //! workbook has window number 1. What a macro or a COM client sets on a window lives here, once, so
 //! the caption, state and window-level display flags are the same value for every caller of the
-//! runtime. The table holds no selection or scroll yet (dc-mjtfh moves those with `ViewCommand`).
-use std::{cell::RefCell, collections::HashMap};
+//! runtime. Each window owns its selection and its per-sheet view.
+use calc_value::SheetId;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 
 /// `WindowId = (WorkbookId, window number)`, as `Window.WindowNumber` counts per workbook.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -121,6 +123,23 @@ impl WindowTable {
     pub(crate) fn exists(&self, id: WindowId) -> bool {
         self.numbers(id.workbook).contains(&id.number)
     }
+    /// A tab leaving the workbook or becoming hidden leaves every live group. A snapshot
+    /// already held by a caller still names the sheets that were selected at the time.
+    pub(crate) fn retain_visible_tabs(&self, workbook: u64, model: &crate::ModelRoot) {
+        for (window, cell) in self.selections.borrow().iter() {
+            if window.workbook != workbook || cell.borrow().grouped.is_empty() {
+                continue;
+            }
+            let mut state = cell.borrow_mut();
+            state.grouped.retain(|&id| {
+                model.sheet_by_id(id).is_some_and(|tab| tab.visibility() == calc_doc_model::SheetVisibility::Visible)
+            });
+            if state.grouped.len() < 2 {
+                state.grouped.clear();
+            }
+        }
+    }
+
     /// A workbook closed: its windows and their records go with it.
     pub(crate) fn forget(&self, workbook: u64) {
         self.numbers.borrow_mut().remove(&workbook);
@@ -136,6 +155,8 @@ impl WindowTable {
 #[derive(Default, Clone)]
 pub(crate) struct SelectionState {
     pub current: crate::Selection,
+    /// Empty for a single tab. The active sheet is a member of every nonempty group.
+    pub grouped: BTreeSet<SheetId>,
     pub chart: Option<calc_doc_model::value::SheetId>,
     pub embedded_chart: Option<(calc_doc_model::value::SheetId, String)>,
     pub remembered: std::collections::BTreeMap<calc_doc_model::value::SheetId, crate::Selection>,
@@ -164,12 +185,28 @@ impl SelectionState {
         }
         self.current = selection;
         self.chart = chart;
+        if !self.sheet().is_some_and(|sheet| self.grouped.contains(&sheet)) {
+            self.grouped.clear();
+        }
         true
+    }
+
+    /// Read the live group in workbook order. A retained SelectedSheets collection instead
+    /// keeps the snapshot it took here, even if a member is subsequently deleted.
+    pub(crate) fn selected_tabs(&self, active: SheetId, model: &crate::ModelRoot) -> Vec<SheetId> {
+        if !self.grouped.contains(&active) {
+            return vec![active];
+        }
+        model.sheets().iter()
+            .filter(|tab| self.grouped.contains(&tab.id()) && tab.visibility() == calc_doc_model::SheetVisibility::Visible)
+            .map(calc_doc_model::SheetEntry::id)
+            .collect()
     }
 
     /// Nothing was ever selected in it.
     pub(crate) fn is_unset(&self) -> bool {
         self.current == crate::Selection::default()
+            && self.grouped.is_empty()
             && self.chart.is_none()
             && self.embedded_chart.is_none()
             && self.remembered.is_empty()

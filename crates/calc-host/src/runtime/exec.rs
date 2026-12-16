@@ -286,7 +286,6 @@ impl HostRuntime {
     /// keeping the selection the window held on the sheet it leaves. A hidden or unknown sheet, or a window that is
     /// not open, is refused.
     fn activate_in_window(&self, actor: Actor, workbook: u64, number: u32, sheet: calc_value::SheetId) -> Result<(), AutoError> {
-        let failed = || AutoError::excel(1004, "Activate method of Worksheet class failed");
         let id = crate::runtime::window_table::WindowId { workbook, number };
         if !self.windows.exists(id) {
             return Err(AutoError::excel(1004, "The window is not open"));
@@ -297,7 +296,19 @@ impl HostRuntime {
             .shared(crate::DomainWorkbookId::of_book(workbook))
             .ok_or_else(|| AutoError::excel(1004, "Activate method failed: the workbook is not open"))?;
         let held = session.try_borrow().map_err(|_| busy())?;
-        if !crate::automation::WorkbookAutomation::visible_sheet(&held, sheet) {
+        self.activate_other_window(actor, id, sheet, &held)
+    }
+
+    /// The same operation when an automation caller already holds the workbook session.
+    pub(crate) fn activate_other_window(
+        &self,
+        actor: Actor,
+        id: super::window_table::WindowId,
+        sheet: calc_value::SheetId,
+        held: &crate::HostSession,
+    ) -> Result<(), AutoError> {
+        let failed = || AutoError::excel(1004, "Activate method of Worksheet class failed");
+        if !crate::automation::WorkbookAutomation::visible_sheet(held, sheet) {
             return Err(failed());
         }
         let cell = self.windows.selection_cell(id);
@@ -320,8 +331,7 @@ impl HostRuntime {
         };
         state.set(next, chart);
         drop(state);
-        drop(held);
-        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window: number });
+        self.publish(actor, super::feed::RuntimeEvent::Selection { workbook: id.workbook, window: id.number });
         Ok(())
     }
 
