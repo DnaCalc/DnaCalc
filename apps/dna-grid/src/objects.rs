@@ -96,19 +96,18 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
         match answer {
             Ok(answer) => {
                 let body = answer.body;
-                let total = body.charts.len() + body.hidden_charts.len() + body.drawings.len()
-                    + body.controls.len() + body.unread_charts + body.unread_drawings;
-                let objects = if from_cells {
-                    pane_targets(body, sheet)
+                let objects = if matches!(direction, Traversal::All) {
+                    let pane = pane_targets(body, sheet);
+                    if !pane.complete {
+                        return session.refuse(calc_skin::Refusal::NotModelled {
+                            owner: "dc-971p.74".into(),
+                            what: "Selecting all worksheet objects when some cannot be identified".into(),
+                        });
+                    }
+                    pane.targets
                 } else {
                     visible_targets(body, sheet)
                 };
-                if from_cells && objects.len() != total {
-                    return session.refuse(calc_skin::Refusal::NotModelled {
-                        owner: "dc-971p.74".into(),
-                        what: "Go To Special on a sheet with unsupported objects".into(),
-                    });
-                }
                 if from_cells && objects.is_empty() {
                     session.refuse(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() });
                     return dna_kit::dialogs::go_to::no_objects(session);
@@ -213,27 +212,46 @@ fn visible_targets(objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, S
     paintable(objects, sheet).into_iter().map(|object| (object.source, object.title)).collect()
 }
 
-/// Go To Special and the Selection Pane can address named drawings even
-/// when they are hidden or have no renderer. Keep painting and Tab separate.
-pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> Vec<(SourceRef, String)> {
+pub(super) struct PaneTargets {
+    pub targets: Vec<(SourceRef, String)>,
+    complete: bool,
+}
+
+/// Go To Special and the Selection Pane address top-level names independently
+/// of rendering. A group owns its children and a Forms control owns its caption.
+pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> PaneTargets {
     let hidden = std::mem::take(&mut objects.hidden_charts);
     let drawings = std::mem::take(&mut objects.drawings);
-    let chart_count = objects.charts.len();
-    let mut visible = visible_targets(objects, sheet);
-    let controls = visible.split_off(chart_count);
+    let controls = std::mem::take(&mut objects.controls);
+    let hidden_controls = std::mem::take(&mut objects.hidden_controls);
+    let control_ids: BTreeSet<_> = controls.iter().map(|control| control.id)
+        .chain(hidden_controls.iter().map(|&(_, id, _)| id)).collect();
+    let mut complete = objects.unread_charts == 0 && objects.unread_drawings == 0;
     let named = |name: String| (SourceRef::Object { sheet, name: name.clone() }, name);
-    let mut targets = Vec::with_capacity(hidden.len() + chart_count + drawings.len() + controls.len());
-    let mut visible = visible.into_iter();
+    let mut targets = Vec::new();
+    let mut visible = visible_targets(objects, sheet).into_iter();
     for (index, name) in hidden {
         targets.extend(visible.by_ref().take(index.saturating_sub(targets.len())));
         targets.push(named(name));
     }
     targets.extend(visible);
     targets.extend(drawings.into_iter()
-        .filter(|drawing| drawing.kind != DrawingKind::Group && !drawing.name.is_empty())
+        .filter(|drawing| !control_ids.contains(&drawing.id))
         .map(|drawing| named(drawing.name)));
+    let start = targets.len();
+    let mut controls = controls.into_iter().map(|control| named(control.name));
+    for (index, _, name) in hidden_controls {
+        targets.extend(controls.by_ref().take(index.saturating_sub(targets.len() - start)));
+        targets.push(named(name));
+    }
     targets.extend(controls);
-    targets
+    let mut seen = BTreeSet::new();
+    targets.retain(|(source, _)| {
+        let unique = matches!(source, SourceRef::Object { name, .. } if !name.is_empty() && seen.insert(name.clone()));
+        complete &= unique;
+        unique
+    });
+    PaneTargets { targets, complete }
 }
 
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {

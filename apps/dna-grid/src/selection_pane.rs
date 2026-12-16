@@ -99,7 +99,7 @@ fn panel(session: Session) -> AnyView {
                 let sheet = Sheet(at.0, at.1);
                 match objects.at(Some(query::Objects { sheet })) {
                     Live::Ready(answer) => {
-                        let targets = super::objects::pane_targets(answer.body, sheet);
+                        let targets = super::objects::pane_targets(answer.body, sheet).targets;
                         if targets.is_empty() {
                             return view! { <p>"No worksheet objects"</p> }.into_any();
                         }

@@ -1363,11 +1363,11 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             objects::traverse(session, objects::Traversal::All)
         })
         .when("mode:ready"),
-        ViewCommand::new(view, "grid.select-all-objects", "Select All Worksheet Objects", &["Ctrl+a"], move |_| {
+        ViewCommand::new(view, "grid.select-all-objects", "Select All Worksheet Objects", &["Ctrl+a", "Ctrl+Shift+Space"], move |_| {
             objects::traverse(session, objects::Traversal::All)
         })
         .when("mode:object"),
-        ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a"], move |_| {
+        ViewCommand::new(view, "grid.select-all", "Select Region or Worksheet", &["Ctrl+a", "Ctrl+Shift+Space"], move |_| {
             let active = session.active().ok_or("No worksheet cell is selected.")?;
             session.local::<AddSelection>().0.set(None);
             session.select_special(query::SpecialCellsOf {
