@@ -3875,7 +3875,32 @@ fn detect_period(y: &[f64]) -> usize {
                 || (standardized_power[k] > 0.0 && standardized_power[k] >= standardized_mean))
     };
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
-    let tail_declines = |lag: usize| lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0;
+    let tail_declines = |lag: usize| {
+        // Compare the fitted heights at the two middle lags. If they
+        // tie, pairing the lag products can resolve the direction. In
+        // fb1 det12a0 row 92 both heights round to -0.2549783578108175
+        // but the paired fit falls by two ULP. Excel 20625 keeps five.
+        let middle_change = |fit: LagFit| {
+            let half = fit.slope.value() * 0.5;
+            (fit.mean + half) - (fit.mean - half)
+        };
+        let fit = lag_fit(&u[lag + 1..=lag + 4], false);
+        let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
+        let mut declines = fit.slope.value() < 0.0;
+        if middle_change(fit) == 0.0 {
+            let change = middle_change(lag_fit(&tail, false));
+            if change != 0.0 {
+                declines = change < 0.0;
+            }
+        }
+        // A fall means increasing drops from the crest. The centered
+        // lag weights doubled are [-3, -1, 1, 3]. Reject a reversal,
+        // keeping the fitted decision on a tie. In det12a0 row 121 the
+        // later weighted drop is one ULP smaller and Excel keeps zero.
+        let peak = paired_lag(lag);
+        let [a, b, c, d] = tail.map(|v| peak - v);
+        declines && 3.0 * a + b <= 3.0 * d + c
+    };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
     let eleven_bin = fundamental_bin(11);
