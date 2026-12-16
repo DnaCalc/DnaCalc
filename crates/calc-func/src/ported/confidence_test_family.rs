@@ -62,7 +62,9 @@ pub fn z_test_kernel(
         last_left = total;
         total = excel_x87_add(total, value);
     }
-    let mean = excel_x87_div(crate::adjust_final_sum(last_left, total), count);
+    // A mean below the normal range is 0, as AVERAGE's is (Excel 16.0.20625, sweep280 2026-12-16:
+    // Z.TEST of {0, 2^-1022} at x = sigma = 2^-1022 is 0.9213503964748575, z = sqrt(2); at x = 0, 0.5).
+    let mean = excel_underflow_to_zero(excel_x87_div(crate::adjust_final_sum(last_left, total), count));
     let sigma = match sigma {
         Some(value) => value,
         None => {
