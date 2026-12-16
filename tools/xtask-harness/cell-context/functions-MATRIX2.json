@@ -1,0 +1,8 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"MATRIX2": {"sheets": [{"name": "D", "cells": {"A1": "=2.5*2^-1022", "A2": "=-2*2^-1022", "A3": "=1*2^-1022", "A4": "=-1.25*2^-1022", "B1": "=3*2^-1022", "B2": "=-3.5*2^-1022"}}], "names": {}}}, "cases": [
+{"id": "MATRIX2 0000", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT({1,1,1,1},A1:A4)", "layout_sha": "932e8960abd4d6a3ccd13999837405f6bad737ad4ef469d6f17060fb5338d237"},
+{"id": "MATRIX2 0001", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT({1,1;1,-1},B1:B2)", "layout_sha": "d0db3c580c991a5e7a61f4df118304c3ef6e596fa0d8bfef3b73a4486c2f2a58"},
+{"id": "MATRIX2 0002", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT({1,1;2,1},A1:A2)", "layout_sha": "1881beba1b9d4bf5a05b534ec1d77daf3d8029764e0555125648c4683196c87a"},
+{"id": "MATRIX2 0003", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT(TRANSPOSE(A1:A4),{1;1;1;1})", "layout_sha": "3002e00c5bd0db3f16c852b08e09f0d5fa8e394ee543f0ab0af2ea948578732f"},
+{"id": "MATRIX2 0004", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT({1,1,1},A2:A4)", "layout_sha": "201e92ffeb52bb38a7ec3503cee82da7588fcd9703895a3395cf8c73b4f89ad0"},
+{"id": "MATRIX2 0005", "function": "MMULT", "layout": "MATRIX2", "at": "D!AC1", "formula": "=MMULT({-1,-1},B1:B2)", "layout_sha": "7a6cbb00a48eb26f28efd96dfd160f81b6bbedf3ea3e8d1eb114cc5625c42597"}
+]}
