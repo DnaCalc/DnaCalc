@@ -716,6 +716,16 @@ fn least_squares(
         .iter()
         .map(|(_, column)| squares_from(column, 0))
         .collect();
+    // Before the relative collinearity tests, a fit through the origin has
+    // rank zero if every column, including the response, has squared norm
+    // at most 2^-41. Two entries of 2^-21 meet the bound exactly, while
+    // their successors give a nonzero rank (Excel 20625, dc-q1jw4).
+    if !use_const
+        && initial.iter().all(|&s| s <= COLLINEAR_REMAINDER)
+        && squares_from(&target, 0) <= COLLINEAR_REMAINDER
+    {
+        matrix.clear();
+    }
     let mut diagonal = vec![0.0; p];
     // Pivot by the remaining sum of squares, then apply the collinearity test (5 above).
     let mut j = 0;
@@ -772,12 +782,13 @@ fn least_squares(
         let mut v = matrix[j].1[j..].to_vec();
         v[0] = v0;
         // Excel 20625 replaces an overflowing dot-product term, running sum,
-        // or doubled sum with zero before continuing the reflector.
+        // doubled sum or quotient with zero before continuing the reflector.
         let reflect = |a: &mut [f64]| {
             let t = v.iter().zip(a[j..].iter()).fold(0.0, |sum, (vi, ai)| {
                 regression_intermediate(add(sum, regression_intermediate(mul(*vi, *ai))))
             });
-            let f = div(regression_intermediate(mul(2.0, t)), vv);
+            let twice_dot = regression_intermediate(mul(2.0, t));
+            let f = regression_intermediate(div(twice_dot, vv));
             for (ai, vi) in a[j..].iter_mut().zip(v.iter()) {
                 *ai = regression_intermediate(excel_numeric::excel_x87_sub(
                     *ai,
@@ -1064,7 +1075,9 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
     } else if predictors == 0 || residual_ms == 0.0 {
         0.0
     } else {
-        div(div(ss_reg, predictors as f64), residual_ms)
+        // Even with both mean squares normal, their ratio can overflow.
+        // Excel stores zero in that case (dc-q1jw4).
+        regression_intermediate(div(div(ss_reg, predictors as f64), residual_ms))
     };
     // A zero diagonal leaves its row and column zero in the inverse.
     // A norm can overflow before a later, independent column (dc-zis2b).
