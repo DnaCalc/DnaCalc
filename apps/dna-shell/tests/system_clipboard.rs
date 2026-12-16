@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 mod page;
-use page::Page;
+use page::{Page, format_of};
 
 /// The system clipboard as the page sees it through its bridge.
 fn clipboard(page: &Page) -> Rc<RefCell<Option<String>>> {
@@ -227,8 +227,79 @@ fn a_table_event_queues_the_cells_and_rejects_bad_shapes_atomically() {
     assert_eq!(page.shown(page.at(3, 1)), "");
 }
 
+/// Native-only: uses the Classic clipboard bridge, workbook service and XLSX codec.
+#[test]
+fn external_cell_styles_follow_their_entries_through_undo_and_save() {
+    use calc_skin::clipboard::CellStyle;
+    use calc_skin::{FormatColor, HorizontalAlignment, UnderlineStyle};
+    let page = Page::open();
+    clipboard(&page);
+    enter(&page, 3, 3, "old");
+    select(&page, (2, 2), (2, 2));
+    let before = page.session.stamp().unwrap().model.0;
+    let input = |last| Input::Table {
+        rows: vec![vec!["7".into(), "=B2*2".into()], vec!["=TODAY()".into(), String::new()]],
+        styles: [
+            (0, CellStyle { bold: Some(true), color: Some([17, 34, 102]), ..Default::default() }),
+            (1, CellStyle { italic: Some(true), horizontal: Some(HorizontalAlignment::Center), ..Default::default() }),
+            (2, CellStyle { underline: Some(true), strike: Some(true), ..Default::default() }),
+            (last, CellStyle { background: Some([255, 204, 102]), ..Default::default() }),
+        ].into(),
+        local_copy: None,
+    };
+    let paste = |last| {
+        assert!(!page.press("Ctrl+V", Focus::Stage));
+        assert!(system_clipboard::paste_event(page.session, input(last)));
+        page.settle();
+    };
+    paste(4);
+    assert_eq!(page.shown(page.at(3, 3)), "old", "an out-of-range style refuses the whole table");
+    assert_eq!(page.session.stamp().unwrap().model.0, before);
+    paste(3);
+    assert_eq!(page.session.stamp().unwrap().model.0, before + 1);
+    let format = |row, col| {
+        let at = page.at(row, col);
+        format_of(&page, Area(at, at)).common
+    };
+    let check = || {
+        assert_eq!(page.shown(page.at(2, 2)), "7");
+        assert_eq!(page.shown(page.at(2, 3)), "14");
+        assert_eq!(page.shown(page.at(3, 3)), "");
+        let number = format(2, 2);
+        assert_eq!(number.bold, Some(true));
+        assert_eq!(number.font_color, Some(FormatColor::Rgb([17, 34, 102])));
+        let formula = format(2, 3);
+        assert_eq!(formula.italic, Some(true));
+        assert_eq!(formula.bold, Some(false));
+        assert_eq!(formula.horizontal, Some(HorizontalAlignment::Center));
+        let date = format(3, 2);
+        assert_eq!(date.underline, Some(UnderlineStyle::Single));
+        assert_eq!(date.strikethrough, Some(true));
+        assert_eq!(date.number_format.as_deref(), Some("m/d/yyyy"));
+        assert_eq!(format(3, 3).fill_color, Some(FormatColor::Rgb([255, 204, 102])));
+    };
+    check();
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(3, 3)), "old");
+    assert_eq!(format(3, 3).fill_color, Some(FormatColor::Automatic));
+    assert_eq!(format(2, 2).bold, Some(false));
+    assert!(page.press("Ctrl+y", Focus::Stage));
+    check();
+    let bytes = page.host.with_session(calc_skin::SelectionCause::Open, |book| {
+        let mut bytes = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    page.session.open("Pasted.xlsx".into(), bytes);
+    page.settle();
+    assert_eq!(page.session.stamp().unwrap().model.0, 0);
+    check();
+    enter(&page, 2, 2, "10");
+    assert_eq!(page.shown(page.at(2, 3)), "20");
+}
+
 fn table(rows: Vec<Vec<String>>) -> Input {
-    Input::Table { rows, local_copy: None }
+    Input::Table { styles: Default::default(), rows, local_copy: None }
 }
 
 fn hold_menu_paste(page: &Page) -> Box<dyn FnOnce(Option<Input>)> {
@@ -324,7 +395,7 @@ fn the_current_table_reuses_its_formula_and_a_cut_can_only_move_once() {
     });
     let send = |rows, local_copy| {
         assert!(!page.press("Ctrl+V", Focus::Stage));
-        assert!(system_clipboard::paste_event(session, Input::Table { rows, local_copy }));
+        assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows, local_copy }));
         page.settle();
     };
     enter(&page, 1, 1, "7");
@@ -411,7 +482,7 @@ fn rapid_paste_uses_the_latest_copy_while_the_browser_still_reports_the_previous
     assert_ne!(old.id, new.id);
     select(&page, (3, 1), (3, 1));
     assert!(!page.press("Ctrl+V", Focus::Stage));
-    assert!(system_clipboard::paste_event(session, Input::Table { rows: old.rows, local_copy: Some(old.id) }));
+    assert!(system_clipboard::paste_event(session, Input::Table { styles: Default::default(), rows: old.rows, local_copy: Some(old.id) }));
     page.settle();
     written(true);
     assert_eq!(page.shown(page.at(3, 1)), "new");

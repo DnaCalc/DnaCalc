@@ -490,7 +490,7 @@ impl State {
         for change in &request.changes {
             match change {
                 Change::Model(
-                    ModelChange::Enter { at, .. } | ModelChange::RewriteFormula { at, .. },
+                    ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. } | ModelChange::RewriteFormula { at, .. },
                 ) => {
                     expects.push(batch::source_area(GridArea::cell(cell(*at)?)));
                 }

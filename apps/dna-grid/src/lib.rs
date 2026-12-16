@@ -2851,7 +2851,8 @@ fn worksheet(
                         } else {
                             text.into_any()
                         };
-                        let fill = cell.and_then(|cell| cell.conditional_fill).map(rgb_css);
+                        let fill = cell.and_then(|cell| cell.display_fill()).map(rgb_css);
+                        let ink = cell.and_then(|cell| cell.font_color).map(rgb_css);
                         let borders = merged::borders(drawn, &cells, |at| {
                             row_bands.iter().any(|&(a, b)| (a..=b).contains(&at.2))
                                 && layout.height(at.2) > 0. && columns.binary_search(&at.3).is_ok()
@@ -2933,7 +2934,7 @@ fn worksheet(
                                 class:dna-active=move || active.get() == Some(key)
                                 style:inset-block-start=pinned_top.clone()
                                 style:inset-inline-start=pinned_left(column)
-                                style=("--dna-sheet-cell-fill", fill)
+                                style:color=ink style=("--dna-sheet-cell-fill", fill)
                                 style=("--dna-cell-indent", indent)
                                 style:border-block-start=borders.top.map(border_css)
                                 style:border-inline-start=borders.left.map(border_css)

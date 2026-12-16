@@ -759,9 +759,13 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
         .filter_map(|projected| {
             let at = projected.at();
             let formats = conditional.entry(at.sheet()).or_insert_with(|| host.conditional_formats(at.sheet()));
-            let fill = formats.look(host, at).and_then(|look| match look.fill? {
+            let look = formats.look(host, at);
+            let channels = |color| match color {
                 calc_host::LookColor::Rgb(rgb) => rgb_channels(&rgb),
                 calc_host::LookColor::Indexed(index) => host.indexed_color(index).as_deref().and_then(rgb_channels),
+            };
+            let (fill, ink) = look.map_or((None, None), |look| {
+                (look.fill.and_then(channels), look.font_color.and_then(channels))
             });
             let visible = !matches!(projected.value(), ProjectedValue::Empty)
                 || host.cell_style(at) != 0 || fill.is_some();
@@ -820,6 +824,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 cell.hyperlink = hyperlink;
                 cell.review = review;
                 cell.conditional_fill = fill;
+                cell.font_color = ink.or(cell.font_color);
                 cell.pivot_reference = pivot_reference;
                 cell
             })
@@ -1051,6 +1056,7 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
     let style = host.cell_style(at);
     let alignment = host.cell_alignment(at);
     let value = value.as_ref().map_or(RawValue::Blank, raw);
+    let (font_effects, font_color, solid_fill) = crate::cell_format::grid_style(host, style);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));
     WorkbookCell {
@@ -1066,7 +1072,9 @@ pub(crate) fn show_cell(state: &State, projected: &ProjectedCell) -> WorkbookCel
         alignment: alignment.map(crate::cell_format::grid_alignment).unwrap_or_default(),
         general_number,
         wrap_text: alignment.is_some_and(|alignment| alignment.wrap_text),
-        font_effects: crate::cell_format::font_effects(host, style),
+        font_effects,
+        font_color,
+        solid_fill,
         conditional_fill: None,
         pivot_reference: None,
         hyperlink: None,

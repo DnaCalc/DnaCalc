@@ -594,6 +594,7 @@ pub(crate) fn prepare(
     let mut page_setup = None;
     // The edits of the cells a person typed (Enter, Enter Selection), for the formats Excel gives them.
     let mut typed = Vec::new();
+    let mut styled = BTreeMap::new();
     let removes_anchor = request.changes.iter().any(|change| {
         matches!(change, Change::Presentation(PresentationChange::RemoveAnchor { .. }))
     });
@@ -786,6 +787,7 @@ pub(crate) fn prepare(
                     areas.push(GridArea::cell(at));
                 }
                 ModelChange::Enter { at, text }
+                | ModelChange::EnterStyled { at, text, .. }
                 | ModelChange::RewriteFormula {
                     at, new_text: text, ..
                 } => {
@@ -803,7 +805,16 @@ pub(crate) fn prepare(
                         )?;
                     }
                     let entry = prepare_entry(&state.session(), at, text)?;
-                    if matches!(change, ModelChange::Enter { .. }) {
+                    if let ModelChange::EnterStyled { style, .. } = change {
+                        require_current_model(request, base.model)?;
+                        if state.session().host().sheet_contents_protected(at.sheet()) {
+                            return Err(Refusal::Protected(source_area(GridArea::cell(at))));
+                        }
+                        if styled.insert(at, *style).is_some() {
+                            return Err(invalid("A clipboard cell has more than one style"));
+                        }
+                    }
+                    if matches!(change, ModelChange::Enter { .. } | ModelChange::EnterStyled { .. }) {
                         typed.extend(entry.iter().cloned());
                     }
                     edits.extend(entry);
@@ -1776,10 +1787,18 @@ pub(crate) fn prepare(
             }
         }
     }
+    if !styled.is_empty() && request.changes.iter().any(|change| !matches!(
+        change, Change::Model(ModelChange::Enter { .. } | ModelChange::EnterStyled { .. })
+    )) {
+        return Err(invalid("Paste the table as one workbook change"));
+    }
     // A batch that formats cells itself (an entry with a line break wraps its cell) keeps its own
     // formats: its style table is the one committed.
     if !typed.is_empty() && !edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
-        let formats = state.session().prepare_entry_formats(&typed).map_err(refusal)?;
+        let mut formats = state.session().prepare_entry_formats(&typed).map_err(refusal)?;
+        if !styled.is_empty() {
+            crate::cell_format::style_entries(state.session().host(), &styled, &mut formats)?;
+        }
         if !edits.iter().any(|edit| matches!(edit, CellEdit::AxisFormat(_))) {
             edits.extend(crate::cell_format::entry_width(state, &typed, &formats));
         }
@@ -1787,6 +1806,7 @@ pub(crate) fn prepare(
             // The cells whose format the preview reports, and the page redraws.
             ranges_with_metadata.extend(typed.iter().filter_map(|edit| match edit {
                 CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                CellEdit::Clear { area } if styled.contains_key(&area.first()) => Some(*area),
                 _ => None,
             }));
             edits.extend(formats);

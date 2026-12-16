@@ -18965,7 +18965,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Wait(Check::Value("name-box", "A1")),
             Action::ExternalClipboard(
-                "<table><tr><td>7</td><td>=A1*2</td></tr><tr><td>Top &amp; bottom<br>line two</td><td></td></tr></table>",
+                concat!(
+                    "<table><tr><td data-copy-style='font-weight:bold;color:#126'>7</td><td data-copy-style='font-style:italic'>=A1*2</td></tr>",
+                    "<tr><td>Top &amp; bottom<br>line two</td><td data-copy-style='background-color:rgb(255, 204, 102)'></td></tr></table>"
+                ),
                 true,
             ),
             Action::Keys("grid", "\u{e009}v\u{e000}"),
@@ -18976,12 +18979,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=A3]", "")),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Wait(Check::Js("one paste edit", "__dnaProbe().stamp.model === 1")),
+            // The selection tints B2. Inspect the authored fill outside the selection.
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Wait(Check::Js("cell formats follow the number, formula and blank", r#"(() => {
+                const style = at => getComputedStyle(document.querySelector('[data-cell='+at+']'));
+                return style('A1').fontWeight === '700' && style('A1').color === 'rgb(17, 34, 102)'
+                    && style('B1').fontStyle === 'italic' && style('B1').fontWeight === '400'
+                    && style('B2').backgroundColor === 'rgb(255, 204, 102)';
+            })()"#)),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Js("the preview shows the same text and fill colors", r#"(() => {
+                const cells = document.querySelectorAll('[data-print-page] td');
+                return cells.length === 4 && cells[0].textContent === '7' && cells[1].textContent === '14'
+                    && getComputedStyle(cells[0]).color === 'rgb(17, 34, 102)'
+                    && getComputedStyle(cells[3]).backgroundColor === 'rgb(255, 204, 102)';
+            })()"#)),
+            Action::Click("[data-dnacalc='classic-print-preview'] button:first-child"),
+            Action::Wait(Check::Absent("classic-print-preview")),
             Action::KeyChord("\u{e009}", "z"),
         ],
         checks: &[
             Check::Text("[data-cell=A1]", ""),
             Check::Text("[data-cell=B1]", ""),
             Check::Text("[data-cell=A2]", ""),
+            Check::Js("Undo also removes the formatting", r#"(() => {
+                const style = at => getComputedStyle(document.querySelector('[data-cell='+at+']'));
+                return style('A1').fontWeight === '400' && style('B1').fontStyle === 'normal'
+                    && style('B2').backgroundColor !== 'rgb(255, 204, 102)';
+            })()"#),
             Check::Js("one Undo", "__dnaProbe().stamp.model === 2"),
         ],
     },
@@ -19071,7 +19097,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A1")),
             // Supply a browser read result without asking for permission to the user's clipboard.
             Action::Wait(Check::Js("supply a table with a different text alternative", r#"(() => {
-                window.__html = '<table><tr><td>Top<br>Bottom</td><td>9</td><td>=B1*2</td></tr></table>';
+                window.__html = '<table><tr><td>Top<br>Bottom</td><td style="text-decoration:underline line-through">9</td><td>=B1*2</td></tr></table>';
                 Object.defineProperties(navigator.clipboard, {
                     read: {configurable:true, value:async () => [new ClipboardItem({
                         'text/plain': new Blob(['wrong'], {type:'text/plain'}),
@@ -19084,6 +19110,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hvp"),
             Action::Wait(Check::Text("[data-cell=C1]", "18")),
             Action::Wait(Check::Js("the break stays in A1", r#"document.querySelector('[data-cell=A1]').textContent === 'Top\nBottom'"#)),
+            Action::Wait(Check::Js("Home Paste keeps both decorations", r#"(() => {
+                const line = getComputedStyle(document.querySelector('[data-cell=B1]')).textDecorationLine;
+                return line.includes('underline') && line.includes('line-through');
+            })()"#)),
             Action::Click("[data-cell=B1]"),
             Action::Wait(Check::Js("supply a merged table", "(window.__html = '<table><tr><td colspan=2>merged</td></tr></table>')")),
             Action::Keys("grid", "\u{e03a}hvp"),

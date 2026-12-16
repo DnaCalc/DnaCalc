@@ -904,7 +904,8 @@ fn region(
                     style:margin-left=px(left) style:margin-right=px(right)>{entry}</span>}.into_any()
             } else { entry };
             Some(view! {<td class=classes colspan=piece.map(|p|p.columns) rowspan=piece.map(|p|p.rows)
-                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c|c.conditional_fill).map(rgb))
+                style=("--dna-cell-indent",indent) style=("--dna-sheet-cell-fill",cells.get(&key).and_then(|c| c.display_fill()).map(rgb))
+                style:color=cell.and_then(|c| c.font_color).map(rgb)
                 style:border-top=edges.top.map(border) style:border-left=edges.left.map(border)
                 style:border-right=edges.right.map(border) style:border-bottom=edges.bottom.map(border)
             >{entry}</td>})

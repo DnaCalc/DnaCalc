@@ -2421,7 +2421,30 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 return Err(reason);
             }
             let source_text = serde_json::to_string(text).unwrap();
-            let expected=session.script(&format!("var e=document.createElement('{}');e.id='dc-external-clipboard';{} document.body.appendChild(e);e.focus();{} return {};",if *html {"div"} else {"textarea"},if *html {format!("e.contentEditable='true';e.innerHTML={source_text};")} else {format!("e.value={source_text};")},if *html {"var r=document.createRange();r.selectNodeContents(e);var s=getSelection();s.removeAllRanges();s.addRange(r);"} else {"e.select();"},if *html {"e.innerText"} else {"e.value"}))?;
+            // The site's CSP rejects inline style attributes in innerHTML. For styled test
+            // sources set the cell properties through the DOM before the real browser copy.
+            let source = if *html {
+                format!(r#"
+                    e.contentEditable = 'true';
+                    e.innerHTML = {source_text};
+                    for (const cell of e.querySelectorAll('td[data-copy-style],th[data-copy-style]')) {{
+                        cell.style.cssText = cell.dataset.copyStyle;
+                        cell.removeAttribute('data-copy-style');
+                    }}
+                "#)
+            } else {
+                format!("e.value={source_text};")
+            };
+            let expected = session.script(&format!(
+                "var e=document.createElement('{}');e.id='dc-external-clipboard';{source} document.body.appendChild(e);e.focus();{} return {};",
+                if *html { "div" } else { "textarea" },
+                if *html {
+                    "var r=document.createRange();r.selectNodeContents(e);var s=getSelection();s.removeAllRanges();s.addRange(r);"
+                } else {
+                    "e.select();"
+                },
+                if *html { "e.innerText" } else { "e.value" },
+            ))?;
             session.keys("#dc-external-clipboard", "\u{E009}c\u{E000}")?;
             // WebDriver can return before the OS copy has finished. Read it back through a real
             // native paste into another editor, rather than racing the app against an old clipboard.

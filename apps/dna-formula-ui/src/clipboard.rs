@@ -1,5 +1,5 @@
 //! Read a clipboard table without inserting pasted content into the page.
-use calc_skin::clipboard::{escape, matrix_shape};
+use calc_skin::clipboard::{CellStyle, TableStyles, escape, matrix_shape};
 use leptos::prelude::{document, window};
 use wasm_bindgen::JsCast;
 
@@ -92,9 +92,63 @@ pub async fn read_system() -> Result<(String, String), wasm_bindgen::JsValue> {
     Ok((text, html))
 }
 
+fn rgb(value: &str) -> Option<[u8; 3]> {
+    if let Some(hex) = value.strip_prefix('#') {
+        if !hex.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let n = u32::from_str_radix(hex, 16).ok()?;
+        return match hex.len() {
+            3 => Some([((n >> 8) * 17) as u8, (((n >> 4) & 15) * 17) as u8, ((n & 15) * 17) as u8]),
+            6 => Some([(n >> 16) as u8, (n >> 8) as u8, n as u8]),
+            _ => None,
+        };
+    }
+    let channels = value.strip_prefix("rgb(")?.strip_suffix(')')?;
+    let mut parts = channels.split(',').map(|s| s.trim().parse::<u8>().ok());
+    let rgb = [parts.next()??, parts.next()??, parts.next()??];
+    parts.next().is_none().then_some(rgb)
+}
+
+/// Accept literal cell properties only. No CSS, URLs or class names reach the document.
+fn inline_style(value: &str) -> CellStyle {
+    use calc_skin::HorizontalAlignment;
+    let mut style = CellStyle::default();
+    for declaration in value.split(';') {
+        let Some((key, value)) = declaration.split_once(':') else { continue };
+        let value = value.trim().to_ascii_lowercase();
+        match (key.trim().to_ascii_lowercase().as_str(), value.as_str()) {
+            ("font-weight", "bold" | "700" | "800" | "900") => style.bold = Some(true),
+            ("font-weight", "normal" | "400") => style.bold = Some(false),
+            ("font-style", "italic" | "oblique") => style.italic = Some(true),
+            ("font-style", "normal") => style.italic = Some(false),
+            ("text-decoration" | "text-decoration-line", value) => {
+                if value == "none" {
+                    style.underline = Some(false);
+                    style.strike = Some(false);
+                } else if !value.is_empty() && value.split_ascii_whitespace().all(|word| matches!(word, "underline" | "line-through")) {
+                    style.underline = Some(value.contains("underline"));
+                    style.strike = Some(value.contains("line-through"));
+                }
+            }
+            ("color", value) => style.color = rgb(value).or(style.color),
+            ("background-color" | "background", value) => style.background = rgb(value).or(style.background),
+            ("text-align", "center") => style.horizontal = Some(HorizontalAlignment::Center),
+            ("text-align", "left") => style.horizontal = Some(HorizontalAlignment::Left),
+            ("text-align", "right") => style.horizontal = Some(HorizontalAlignment::Right),
+            _ => {}
+        }
+    }
+    style
+}
+
 /// Reconstruct only table structure before asking the browser to parse it. Inert templates still
 /// report CSP violations for style attributes in some browsers, so those never reach the parser.
 pub fn table_markup(html: &str) -> String {
+    markup(html, None)
+}
+
+fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
     let mut out = String::new();
     let mut rest = html;
     let mut blocked = None::<String>;
@@ -200,6 +254,17 @@ pub fn table_markup(html: &str) -> String {
                 attrs = &attrs[len..];
                 value
             };
+            // The browser may repair the table or reorder its rows. Carry an index through
+            // that repair instead of assuming the source order matches the decoded cells.
+            if key == "style" && matches!(name.as_str(), "td" | "th")
+                && let Some(styles) = styles.as_deref_mut()
+            {
+                let style = inline_style(value);
+                if style != CellStyle::default() {
+                    out.push_str(&format!(" data-cell-style=\"{}\"", styles.len()));
+                    styles.push(style);
+                }
+            }
             if matches!(
                 key.as_str(),
                 "rowspan" | "colspan" | "data-dnacalc-clipboard" | "data-dnacalc-session"
@@ -219,6 +284,7 @@ pub fn table_markup(html: &str) -> String {
 /// A table can contain a DNA Calc copy token. Only the matching session can use it.
 pub struct HtmlTable {
     pub rows: Vec<Vec<String>>,
+    pub styles: TableStyles,
     pub token: Option<(String, u64)>,
 }
 
@@ -237,7 +303,10 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
         .map_err(|_| "HTML parsing is unavailable")?
         .dyn_into::<web_sys::HtmlTemplateElement>()
         .map_err(|_| "HTML parsing is unavailable")?;
-    template.set_inner_html(&table_markup(html));
+    let mut inline = Vec::new();
+    template.set_inner_html(&markup(html, Some(&mut inline)));
+    let mut styles = TableStyles::new();
+    let mut offset = 0;
     let Some(table) = template
         .content()
         .query_selector("table")
@@ -295,6 +364,13 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
                     }
                 }
             }
+            if let Some(style) = cell.get_attribute("data-cell-style")
+                .and_then(|id| id.parse::<usize>().ok())
+                .and_then(|id| inline.get(id))
+            {
+                styles.insert(offset, *style);
+            }
+            offset += 1;
             row.push(cell.text_content().unwrap_or_default());
         }
         if !row.is_empty() {
@@ -302,5 +378,47 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
         }
     }
     matrix_shape(&rows)?;
-    Ok(Some(HtmlTable { rows, token }))
+    Ok(Some(HtmlTable { rows, styles, token }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn only_typed_cell_properties_survive_clipboard_markup() {
+        let html = concat!(
+            "<style>td{color:red}</style><table style='color:#444'><tr>",
+            "<th data-cell-style='42' onclick='bad' style='FONT-WEIGHT:700; color:#126; text-align:center'>A</th>",
+            "<td style='background-image:url(bad); color:var(--other); font-style:italic'>B</td>",
+            "<td style='color:#123456; background:rgb(255, 204, 102); text-decoration:underline line-through'></td>",
+            "<td style='color:#xyz; background-color:rgb(1,2,300); color:rgb(1,2,3,4)'>C</td></tr></table>"
+        );
+        let mut styles = Vec::new();
+        assert_eq!(
+            markup(html, Some(&mut styles)),
+            concat!(
+                "<table><tr><th data-cell-style=\"0\">A</th><td data-cell-style=\"1\">B</td>",
+                "<td data-cell-style=\"2\"></td><td>C</td></tr></table>"
+            )
+        );
+        assert_eq!(styles, [
+            CellStyle {
+                bold: Some(true),
+                color: Some([17, 34, 102]),
+                horizontal: Some(calc_skin::HorizontalAlignment::Center),
+                ..Default::default()
+            },
+            CellStyle { italic: Some(true), ..Default::default() },
+            CellStyle {
+                color: Some([18, 52, 86]),
+                background: Some([255, 204, 102]),
+                underline: Some(true),
+                strike: Some(true),
+                ..Default::default()
+            }
+        ]);
+        assert_eq!(table_markup(html), "<table><tr><th>A</th><td>B</td><td></td><td>C</td></tr></table>");
+    }
 }

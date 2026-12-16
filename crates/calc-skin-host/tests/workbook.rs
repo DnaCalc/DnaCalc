@@ -4706,7 +4706,14 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
     operator.commit(batch(1, vec![enter(a1, "8"), enter(a2, "3"), enter(threshold, "5")])).unwrap();
     let source = Area(a1, a3);
     let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
-    operator.commit(revised(2, stamp, ModelChange::AddConditionalRule {
+    // Leave A3 entirely empty. Only its conditional format makes it visible.
+    operator.commit(format_cells(2, stamp, vec![Area(a1, a2)], CellFormatting {
+        fill_color: Some(FormatColor::Rgb([255, 204, 102])),
+        font_color: Some(FormatColor::Rgb([17, 34, 102])),
+        ..Default::default()
+    })).unwrap();
+    let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(3, stamp, ModelChange::AddConditionalRule {
         sheet,
         rule: Box::new(NewConditionalRule {
             areas: vec![source],
@@ -4723,12 +4730,22 @@ fn conditional_fill_reaches_blank_cells_and_refreshes_when_a_distant_input_chang
     let pink = Some([255, 199, 206]);
     assert_eq!(colors(ask(&operator, cells.clone())), [(a1, pink), (a2, None), (a3, pink)]);
 
+    let visible = || ask(&operator, cells.clone()).cells.into_iter().map(|cell| {
+        if cell.at != a3 {
+            assert_eq!(cell.font_color, Some([17, 34, 102]));
+        }
+        cell.display_fill()
+    }).collect::<Vec<_>>();
+    let amber = Some([255, 204, 102]);
+    assert_eq!(visible(), [pink, amber, pink]);
+
     let watch = operator.watch(cells.request(), BUDGET).unwrap();
     assert!(operator.next_frame().unwrap().is_some());
-    operator.commit(batch(3, vec![enter(threshold, "10")])).unwrap();
+    operator.commit(batch(4, vec![enter(threshold, "10")])).unwrap();
     let changed = operator.next_frame().unwrap().expect("conditional fills must refresh the watched window");
     assert!(changed.updates.iter().any(|update| matches!(update, Update::Ready { watch: changed_id, .. }
         | Update::Tiles { watch: changed_id, .. } if *changed_id == watch)));
+    assert_eq!(visible(), [amber, amber, pink]);
     assert_eq!(colors(ask(&operator, cells)), [(a1, None), (a2, None), (a3, pink)]);
 }
 
