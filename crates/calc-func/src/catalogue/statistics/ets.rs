@@ -3333,18 +3333,29 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
     if peak <= mean + 2.5 * variance.max(0.0).sqrt() {
         return false;
     }
-    let (total, squares) = power[1..].iter().fold((0.0, 0.0), |(sum, squares), &bin| {
+    // Measure the excess in bin order. For the variance, accumulate
+    // both moments of the smaller bins before adding the unit peak.
+    // Adding it early can absorb the low bits of several squared terms
+    // and move a score of 2.5 above the cutoff (fb1 det12a0 row 38).
+    let mut total = 0.0;
+    let (mut rest, mut squares) = (0.0, 0.0);
+    for (k, &bin) in power.iter().enumerate().skip(1) {
         let normalized = bin / power[top];
-        (sum + normalized, squares + normalized * normalized)
-    });
-    let mean = total / count;
-    let normalized_variance = squares / (count - 1.0) - mean * mean;
+        total += normalized;
+        if k != top {
+            rest += normalized;
+            squares += normalized * normalized;
+        }
+    }
+    let excess = 1.0 - total / count;
+    let mean = (rest + 1.0) / count;
+    let normalized_variance = (squares + 1.0) / (count - 1.0) - mean * mean;
     // Variance scales with the square of the peak. Normalizing before
     // or after taking moments can round the score to opposite sides of
     // the strict test. Excel keeps five when either score ties at 2.5
     // (fb1 confirm54224 row 4 and confirm54032 row 18, dc-9ikqp).
     let rescaled_variance = variance / square;
-    exceeds_cutoff(1.0 - mean, normalized_variance.max(rescaled_variance))
+    exceeds_cutoff(excess, normalized_variance.max(rescaled_variance))
 }
 
 /// Compare peak / second >= (2n - 3) / n without rounding the cutoff
