@@ -530,6 +530,10 @@ fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfi
     let bytes = text.as_bytes();
     let currency = profile.map_or("", |p| p.currency_symbol).as_bytes();
     let host = profile.is_some_and(measured_host_reader);
+    // en-ZA (dc-agp44). Application reports NBSP for the system group
+    // mark. Numeric input uses International's ASCII space, including
+    // when splitting a mixed fraction. An NBSP in the text stays invalid.
+    let thousands = if host && thousands == "\u{a0}" { " " } else { thousands };
     let euro = "€".as_bytes();
     let currency_length = |at: usize| {
         if !currency.is_empty() && bytes[at..].starts_with(currency) {
