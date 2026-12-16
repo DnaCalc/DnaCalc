@@ -163,6 +163,13 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
 /// with space grouping, but is a numerator with comma grouping.
 /// Leave a possible date ("1 /7", "1/7") for the calendar reader.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
+    // A compact clock needs no calendar (dc-4ca50). As for a marked
+    // time, leave a space after the coefficient's sign in place.
+    if matches!(separators, None | Some((".", "," | " " | "\u{a0}")))
+        && let Ok(time) = numeric_time(text.trim_end_matches(' '))
+    {
+        return Ok(time);
+    }
     // A standalone AM/PM time uses no date order, clock or numeric
     // separators. A point after the marker belongs to the seconds
     // field (dc-sp0wb). Keep the blank after a sign significant.
@@ -179,9 +186,14 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
         return Err(Unread::Rejected);
     }
     let text = text.trim_matches(' ');
+    // Inspect the digits inside a percent form, but pass the complete
+    // text to number so it scales both parts of a mixed fraction.
+    let percent = text.strip_suffix('%').or_else(|| text.strip_prefix('%'));
+    let amount = percent.map_or(text, |s| s.trim_matches(' '));
+    let integer_percent = percent.is_some() && amount.bytes().all(|b| b.is_ascii_digit());
     // Only a mixed fraction can put a space between two runs of
     // digits before a slash. Spaces beside the slash do not count.
-    let mixed = text.split_once('/').is_some_and(|(left, right)| {
+    let mixed = amount.split_once('/').is_some_and(|(left, right)| {
         left.trim_end_matches(' ').contains(' ')
             && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
             && right.bytes().all(|b| b.is_ascii_digit())
@@ -189,7 +201,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     let grouped = text.contains([' ', ','])
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
     if let Some((".", group @ ("," | " "))) = separators
-        && (mixed || grouped)
+        && (mixed || grouped || integer_percent)
     {
         return number(text, ".", group, None)?.ok_or(Unread::Rejected);
     }
@@ -202,7 +214,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     // digits ("0 035.4" fails). Leave the reverse order undecided:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
-    if separators.is_none() && (mixed || spaced) {
+    if separators.is_none() && (mixed || spaced || integer_percent) {
         let plain = number(text, ".", "", None);
         if plain == number(text, ".", " ", None) {
             return plain?.ok_or(Unread::Rejected);
@@ -210,7 +222,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     }
     // Even without a measured separator pair, reject a fraction
     // whose fields are invalid with grouping disabled.
-    if mixed && fraction_fields(text, false).is_none() {
+    if mixed && fraction_fields(amount, false).is_none() {
         return Err(Unread::Rejected);
     }
     Err(Unread::NotModelled)
