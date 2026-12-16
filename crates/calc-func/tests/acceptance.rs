@@ -10365,13 +10365,18 @@ fn cfunc_m3_5__criteria_semantics() {
         ),
     ] {
         let id = surface(Notation::Call, spelling).id();
-        let expected = if values[fault_index].as_array().is_some() {
-            Err(FunctionFault::ReferenceRequired {
-                id,
-                index: fault_index,
-            })
-        } else {
-            Ok(CalcValue::error(WorksheetErrorCode::Value))
+        // An array there is lifted over, each element a value where a reference is taken
+        // (Excel 16.0.20625, 2026-12-16: `=COUNTIF(IF(TRUE,{1,2}),1)` and
+        // `=SUMIFS(B2:B3,IF(TRUE,{1,2}),1)` spill #VALUE! twice).
+        let expected = match values[fault_index].as_array() {
+            Some(array) => Ok(CalcValue::array(
+                CalcArray::new(
+                    array.shape(),
+                    vec![CalcValue::error(WorksheetErrorCode::Value); array.cell_count()],
+                )
+                .unwrap(),
+            )),
+            None => Ok(CalcValue::error(WorksheetErrorCode::Value)),
         };
         assert_eq!(
             conditional_call(spelling, values, &fast, s),

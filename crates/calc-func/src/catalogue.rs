@@ -227,6 +227,12 @@ impl CatalogueEntry {
         self.parameters[self.parameter_index(index)].lifts_arrays
     }
 
+    /// Whether the kernel lifts argument `index`, which the arity admits, over an array or a
+    /// range of several cells ([`calc_catalogue::Parameter::kernel_lifts`]).
+    pub(crate) fn kernel_lifts(&self, index: usize) -> bool {
+        self.parameters[self.parameter_index(index)].kernel_lifts
+    }
+
     /// The entry class of argument `index`, which the arity admits: its group's parameter's when
     /// it lies in a repeating group beyond the named parameters, else the last named one's.
     pub(crate) fn entry_class(&self, index: usize) -> EntryClass {

@@ -3535,7 +3535,9 @@ fn database_criteria_cell_longer_than_255() {
     exact(call_on(&mut sheet, "DCOUNT", vec![db, n(1.5), criteria]), 0.0);
 }
 
-/// Excel 20527 validates database and criteria reference heights before inspecting the field.
+/// Excel 20527 validates database and criteria reference heights before inspecting the field,
+/// after the field's own error (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C1,#N/A,A1:A2)` and
+/// `=DGET(A1:C3,#N/A,A1:A1)` are #N/A).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn database_one_row_is_not_a_database() {
@@ -3553,17 +3555,17 @@ fn database_one_row_is_not_a_database() {
         "DSTDEVP", "DSUM", "DVAR", "DVARP",
     ] {
         for db in [one_cell.clone(), one_row.clone()] {
-            for field in [n(1.0), t("Key"), e(NA)] {
+            for (field, code) in [(n(1.0), Value), (t("Key"), Value), (e(NA), NA)] {
                 error(
                     call_on(&mut sheet, name, vec![db.clone(), field, criteria.clone()]),
-                    Value,
+                    code,
                 );
             }
         }
-        for field in [n(1.0), t("Key"), e(NA)] {
+        for (field, code) in [(n(1.0), Value), (t("Key"), Value), (e(NA), NA)] {
             error(
                 call_on(&mut sheet, name, vec![valid.clone(), field, criteria_header.clone()]),
-                Value,
+                code,
             );
         }
     }
@@ -3578,7 +3580,81 @@ fn database_one_row_is_not_a_database() {
     exact(call_on(&mut sheet, "DSUM", vec![large, n(1.0), criteria]), 0.0);
 }
 
-/// The single-call surface requires a criteria reference independently of formula lifting.
+/// A count with no field counts the blank records below the database's last held row down to the
+/// sheet's last used row, which the host states, and refuses when it does not say (Excel 16.0.20625,
+/// 2026-12-16: over K a, blank, b in A1:A4 with nothing below row 4, `=DCOUNT(A1:B5,,E1:E2)` is
+/// 3, `=DCOUNT(A1:B3,,E1:E2)` 2, and `=DCOUNT(A:C,,F1:F2)` 1 where only one record meets K = #N/A).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn database_counts_blank_records_down_to_the_last_used_row() {
+    struct Used(Host, Option<u32>);
+    impl HostFacts for Used {
+        fn pivot_data_cell(
+            &mut self,
+            name: &str,
+            areas: &[calc_func::value::GridArea],
+            items: &[(String, CalcValue)],
+        ) -> calc_func::PivotLookup {
+            self.0.pivot_data_cell(name, areas, items)
+        }
+        fn is_external_sheet(&mut self, sheet: SheetId) -> bool {
+            self.0.is_external_sheet(sheet)
+        }
+        fn sheet_named(&mut self, name: &str) -> Option<SheetId> {
+            self.0.sheet_named(name)
+        }
+        fn sheet_name(&mut self, sheet: SheetId) -> Option<String> {
+            self.0.sheet_name(sheet)
+        }
+        fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_func::WorkbookFacts>> {
+            None
+        }
+        fn caller(&mut self) -> Option<CellKey> {
+            self.0.caller()
+        }
+        fn is_formula(&mut self, cell: CellKey) -> Option<bool> {
+            self.0.is_formula(cell)
+        }
+        fn formula_text(&mut self, cell: CellKey) -> Option<Option<String>> {
+            self.0.formula_text(cell)
+        }
+        fn sheet_index(&mut self, sheet: SheetId) -> Option<u32> {
+            self.0.sheet_index(sheet)
+        }
+        fn sheet_count(&mut self) -> Option<u32> {
+            self.0.sheet_count()
+        }
+        fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
+            self.1.filter(|_| sheet == self.0.sheet)
+        }
+    }
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![t("K"), t("a")]);
+    sheet.column(1, 2, vec![t("V"), n(10.0)]);
+    sheet.column(4, 1, vec![t("b")]);
+    sheet.column(4, 2, vec![n(20.0)]);
+    sheet.column(1, 5, vec![t("K")]);
+    sheet.column(1, 6, vec![t("K"), e(NA)]);
+    let every = sheet.area(1, 5, 2, 5);
+    let env = host();
+    let mut count = |sheet: &mut Sheet, used: Option<u32>, rows: u32, criteria: &CalcValue| {
+        let mut facts = Used(Host { sheet: sheet.id, formulas: Vec::new() }, used);
+        let database = sheet.area(1, 1, rows, 2);
+        call_in(&env, Some(sheet), Some(&mut facts), "DCOUNT", vec![database, CalcValue::missing(), criteria.clone()])
+    };
+    exact(count(&mut sheet, Some(4), 5, &every), 3.0);
+    exact(count(&mut sheet, Some(4), 3, &every), 2.0);
+    exact(count(&mut sheet, Some(4), 1_048_576, &every), 3.0);
+    exact(count(&mut sheet, Some(9), 1_048_576, &every), 8.0);
+    assert!(count(&mut sheet, None, 5, &every).is_err());
+    // A blank record that fails the criteria needs no used row.
+    let none = sheet.area(1, 6, 2, 6);
+    exact(count(&mut sheet, None, 1_048_576, &none), 0.0);
+}
+
+/// The criteria must be a reference: an array there is lifted over, each element a value where a
+/// reference is taken (Excel 16.0.20625, 2026-12-16: `=DGET(A1:C6,"V",{"K";"x"})` spills two
+/// #VALUE!), and one value is #VALUE!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn database_requires_criteria_reference() {
@@ -3587,7 +3663,11 @@ fn database_requires_criteria_reference() {
     sheet.column(1, 2, vec![t("Value"), n(7.0)]);
     let database = sheet.area(1, 1, 2, 2);
     let criteria = arr_values(vec![vec![t("Key")], vec![n(1.0)]]);
-    error(call_on(&mut sheet, "DSUM", vec![database, n(2.0), criteria]), Value);
+    let lifted = call_on(&mut sheet, "DSUM", vec![database.clone(), n(2.0), criteria]);
+    let lifted = lifted.as_ref().ok().and_then(CalcValue::as_array).expect("an array");
+    assert_eq!(lifted.shape().rows, 2);
+    assert!(lifted.iter_row_major().all(|cell| cell.as_error() == Some(Value)));
+    error(call_on(&mut sheet, "DSUM", vec![database, n(2.0), t("Key")]), Value);
 }
 
 /// Live Excel 16.0 b20625 (Touchstone ng6, dc-j9k.574 / dc-j9k.575): numeric database

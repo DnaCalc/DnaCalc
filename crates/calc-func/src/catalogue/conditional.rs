@@ -861,6 +861,10 @@ pub(super) enum Criterion {
     NotBlank,
     /// `<`, `<=`, `>` or `>=` with no operand: no cell.
     Never,
+    /// An error named by a spelling the formula language does not write (#SPILL!, #CALC!,
+    /// #FIELD! and the others, in any case): it equals no cell, so `<>` meets every cell and the
+    /// other operators none.
+    Unwritten(Op),
     /// Numeric criterion; the flag records whether the operand is a qualified overflow encoding.
     Number(Op, f64, bool),
     Logical(Op, bool),
@@ -871,11 +875,14 @@ pub(super) enum Criterion {
     Pattern(Op, Vec<Token>),
 }
 
-/// The error literals a criterion may name, as the formula language spells them. Excel reads no
-/// other: `"#SPILL!"` or `"#CALC!"` is text, which meets no error cell (Excel 16.0.20625,
-/// 2026-12-16: SUMIF over #SPILL!, 5, #CALC!, #DIV/0! and #N/A with criterion "#SPILL!" or
-/// "#CALC!" adds nothing, "<>#CALC!" every row, "#BUSY!", "<#BUSY!", "<#FIELD!" and
-/// ">#BLOCKED!" nothing, while "<#GETTING_DATA" adds the #DIV/0! and #N/A rows).
+/// The error literals a criterion may name, as the formula language spells them. Another error's
+/// spelling names no value: `"#SPILL!"` or `"#CALC!"` meets no cell, neither the error nor the
+/// text ([`Criterion::Unwritten`]; Excel 16.0.20625, 2026-12-16: SUMIF over #SPILL!, 5, #CALC!,
+/// #DIV/0! and #N/A with criterion "#SPILL!" or "#CALC!" adds nothing, "<>#CALC!" every row,
+/// "#BUSY!", "<#BUSY!", "<#FIELD!" and ">#BLOCKED!" nothing; COUNTIF over #DIV/0!, the text
+/// #CALC!, #FIELD!, #CALC!, the text #CALC!zz and the text #FIELD! counts 0 for "#CALC!", "#calc!",
+/// "=#CALC!", ">#CALC!" and "#FIELD!", 6 for "<>#CALC!" and "<>#FIELD!", 2 for "#CALC!*"), while
+/// "<#GETTING_DATA" adds the #DIV/0! and #N/A rows.
 const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 8] = [
     ("#NULL!", WorksheetErrorCode::Null),
     ("#DIV/0!", WorksheetErrorCode::Div0),
@@ -951,6 +958,11 @@ fn criterion(
         }
         _ => argument,
     };
+    // A LAMBDA asks for no cell's value (Excel 16.0.20625, 2026-12-16:
+    // `=SUMIF(B1:B3,LAMBDA(x,x),C1:C3)` is 0 over a #CALC! cell, `=COUNTIF(A1:B4,LAMBDA(x,x))` 0).
+    if value.callable_value().is_some() {
+        return Ok(Criterion::Never);
+    }
     match value.core_ref() {
         CoreRef::Number(n) if value.is_excel_overflow() => {
             Ok(Criterion::Number(Op::Equal, n, true))
@@ -978,41 +990,56 @@ pub(super) fn database_criterion(
     index: usize,
     value: &CalcValue,
 ) -> Step<Option<Criterion>> {
+    let spelled: Vec<u16>;
+    let units = match value.core_ref() {
+        CoreRef::Empty | CoreRef::Missing => return Ok(None),
+        // Empty text is a beginning every text has: it meets the text cells, blank cells not
+        // (Excel 16.0.20625, 2026-12-16: over W "", 5 and blanks, `=DCOUNTA(A1:C6,,I1:I2)` with
+        // I2 empty text is 1, and so is `=DCOUNT(A:C,,I1:I2)`).
+        CoreRef::Text(text) if text.len_utf16_code_units() == 0 => {
+            return Ok(Some(Criterion::Pattern(Op::Equal, vec![Token::Run])));
+        }
+        CoreRef::Text(text) => text.utf16_code_units(),
+        // An error cell is read as its spelling: an error the formula language writes asks for
+        // that error, as an *IFS criterion does, and #SPILL!, #FIELD!, #CALC! and the others are
+        // text (Excel 16.0.20625, 2026-12-16: #N/A under Qty over 1, 2, blank and 5 makes DSUM 0
+        // and DGET #VALUE!; under K over #DIV/0!, #N/A, #FIELD! and #CALC! cells, #DIV/0! and
+        // #N/A each find their record, #FIELD! and #CALC! none).
+        CoreRef::Error(code) => {
+            spelled = code.excel_spelling().encode_utf16().collect();
+            &spelled
+        }
+        _ => return database_value_criterion(site, index, value).map(Some),
+    };
+    let written = [b'<', b'>', b'='].iter().any(|&b| units[0] == u16::from(b));
+    let criterion = criterion_text(site, index, units, false)?;
+    Ok(Some(match criterion {
+        Criterion::Text(Op::Equal, literal) if !written => {
+            let mut tokens = wildcard::literal(&literal);
+            tokens.push(Token::Run);
+            Criterion::Pattern(Op::Equal, tokens)
+        }
+        Criterion::Pattern(Op::Equal, mut tokens) if !written => {
+            if tokens.last() != Some(&Token::Run) {
+                tokens.push(Token::Run);
+            }
+            Criterion::Pattern(Op::Equal, tokens)
+        }
+        other => other,
+    }))
+}
+
+/// A criteria cell holding a number or a logical: that value.
+fn database_value_criterion(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Criterion> {
     match value.core_ref() {
-        CoreRef::Empty | CoreRef::Missing => Ok(None),
-        CoreRef::Text(text) if text.len_utf16_code_units() == 0 => Ok(None),
-        CoreRef::Text(text) => {
-            let units = text.utf16_code_units();
-            let written = [b'<', b'>', b'='].iter().any(|&b| units[0] == u16::from(b));
-            let criterion = criterion_text(site, index, units, false)?;
-            Ok(Some(match criterion {
-                Criterion::Text(Op::Equal, literal) if !written => {
-                    let mut tokens = wildcard::literal(&literal);
-                    tokens.push(Token::Run);
-                    Criterion::Pattern(Op::Equal, tokens)
-                }
-                Criterion::Pattern(Op::Equal, mut tokens) if !written => {
-                    if tokens.last() != Some(&Token::Run) {
-                        tokens.push(Token::Run);
-                    }
-                    Criterion::Pattern(Op::Equal, tokens)
-                }
-                other => other,
-            }))
-        }
-        CoreRef::Number(n) if value.is_excel_overflow() => {
-            Ok(Some(Criterion::Number(Op::Equal, n, true)))
-        }
-        CoreRef::Number(n) => Ok(Some(Criterion::Number(
+        CoreRef::Number(n) if value.is_excel_overflow() => Ok(Criterion::Number(Op::Equal, n, true)),
+        CoreRef::Number(n) => Ok(Criterion::Number(
             Op::Equal,
             site.argument(index, coerce::operand(n))?,
             false,
-        ))),
-        CoreRef::Logical(b) => Ok(Some(Criterion::Logical(Op::Equal, b))),
-        // An error cell asks for that error, as an *IFS criterion does (Excel 16.0.20625,
-        // 2026-12-16: #N/A under Qty over 1, 2, blank and 5 makes DSUM 0 and DGET #VALUE!).
-        CoreRef::Error(code) => Ok(Some(Criterion::Error(Op::Equal, code))),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        )),
+        CoreRef::Logical(b) => Ok(Criterion::Logical(Op::Equal, b)),
+        _ => Err(site.not_modelled(Some(index))),
     }
 }
 
@@ -1068,6 +1095,12 @@ fn criterion_text(
         .find(|(spelling, _)| spells(rest, spelling))
     {
         return Ok(Criterion::Error(op, code));
+    }
+    if WorksheetErrorCode::all()
+        .iter()
+        .any(|code| spells(rest, code.excel_spelling()))
+    {
+        return Ok(Criterion::Unwritten(op));
     }
     // A criterion is a wildcard pattern when it holds * or ?; then ~ takes any next character
     // literally and a final ~ is dropped. Without them it is plain text, a ~ included (Excel
@@ -1138,6 +1171,7 @@ impl Criterion {
             Criterion::Blank => Ok(Match::of(blank)),
             Criterion::NotBlank => Ok(Match::of(!blank)),
             Criterion::Never => Ok(Match::No),
+            Criterion::Unwritten(op) => Ok(Match::of(*op == Op::NotEqual)),
             Criterion::Number(op, operand, operand_overflow) => {
                 let cell = match value.core_ref() {
                     CoreRef::Number(n) => Some((n, value.is_excel_overflow())),

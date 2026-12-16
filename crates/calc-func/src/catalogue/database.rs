@@ -6,8 +6,9 @@
 //! by label (any case) and each later row is one set of conditions, a record matching when it
 //! meets every condition of any row. A criteria cell is read as a criterion of the *IFS functions
 //! ([`super::conditional`]), except that text with no operator matches the text that begins with
-//! it; a blank criteria cell sets no condition, and a criteria reference needs a row below its
-//! labels. The field is a label or a 1-based column number; DCOUNT and DCOUNTA may leave it out to
+//! it (empty text: every text cell), an error is read as its spelling, and a blank criteria cell
+//! sets no condition; a criteria reference needs a row below its labels. An array given as the
+//! database or the criteria lifts the call. The field is a label or a 1-based column number; DCOUNT and DCOUNTA may leave it out to
 //! count matching records (a blank cell as the field is #VALUE!). A label the database lacks in the field is #VALUE!. A criteria
 //! header that names no field (or is blank) makes its cells computed criteria: a nonzero number or
 //! TRUE holds for every record, zero, FALSE, text and errors for none (live Excel, dc-j9k.271-.273).
@@ -93,9 +94,8 @@ fn field(
     headers: &[Option<Vec<u16>>],
     optional: bool,
 ) -> Step<Option<usize>> {
+    // The field's error and a LAMBDA field are found before ([`database`]).
     match value.core_ref() {
-        // A LAMBDA is no field (Excel 16.0.20625, 2026-12-16: #VALUE!).
-        _ if value.callable_value().is_some() => fail(W::Value),
         // Only an omitted field counts the records; a blank cell is field 0, #VALUE! (Excel 20625,
         // Touchstone 2026-11-26, dc-j9k.555 and .557).
         CoreRef::Missing if optional => Ok(None),
@@ -112,7 +112,6 @@ fn field(
                 .map(Some)
                 .ok_or(Exit::Error(W::Value))
         }
-        CoreRef::Error(code) => fail(code),
         _ => {
             let n = site.number_argument(1, value)?;
             // The column number is floored with the tolerance of the date arguments: 0.9999999 is
@@ -152,15 +151,15 @@ fn matching(
         let mut conditions = Vec::new();
         for c in 0..criteria.cols {
             let cell = &criteria.cells[r * criteria.cols + c];
-            // A header that names no field (or is blank or an error) makes the cell a computed
-            // criterion: a blank sets no condition, a nonzero number or TRUE holds for every record,
-            // and zero, FALSE, text and an error hold for none (live Excel, dc-j9k.271-.273).
-            let column = match &criteria.cells[c].core_ref() {
-                CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) => {
-                    let name = label(site, 2, &criteria.cells[c])?.expect("a header with a value has a label");
-                    find_label(site, headers, &name)?
-                }
-                _ => None,
+            // A header names a field by its label, an error by its spelling as in the database's
+            // label row (Excel 16.0.20625, 2026-12-16: over labels "K", #DIV/0! and blank,
+            // `=DGET(A1:C3,"",B1:B2)` with #DIV/0! over #CALC! finds no record: #VALUE!). A header
+            // that names no field (or is blank) makes the cell a computed criterion: a blank sets
+            // no condition, a nonzero number or TRUE holds for every record, and zero, FALSE,
+            // text and an error hold for none (live Excel, dc-j9k.271-.273).
+            let column = match label(site, 2, &criteria.cells[c])? {
+                Some(name) => find_label(site, headers, &name)?,
+                None => None,
             };
             let Some(column) = column else {
                 // A formula cell under a non-field header is a per-record computed criterion in
@@ -237,21 +236,23 @@ fn criterion_verdict(site: &Site<'_>, criterion: &Criterion, cell: &CalcValue) -
     criterion.verdict(site, 0, cell)
 }
 
-/// The database argument as a grid. A database larger than the grid limit (a whole-column
-/// reference, `$E:$J`) is read as the rows down to its last held cell, when no all-blank record
-/// below can change the result: every kind with a field reads only numbers or non-blank cells of
-/// that column, DGET included (dc-r526). A count of records with no field keeps the refusal,
-/// since a blank record could match its criteria.
+/// The database argument as a grid, and whether its last record stands for the blank records
+/// below the last held row. A reference is read as the rows down to its last held cell and one
+/// blank record for the rows below, which are alike (so a whole column, `$E:$J`, costs what it
+/// holds): a field reads only numbers or non-blank cells of its column, DGET included (dc-r526),
+/// so they add nothing, and a count of records with no field gets nothing from them when the
+/// blank record fails the criteria (Excel 16.0.20625, 2026-12-16: `=DCOUNT(A:C,,F1:F2)` is 1
+/// where one record meets K = #N/A). When it meets them, Excel counts the blank records down to
+/// the sheet's last used row (`=DCOUNT(A1:B5,,E1:E2)` over a, blank, b is 3 where row 5 is past
+/// it, `=DCOUNT(A1:B3,,E1:E2)` 2 and `=DCOUNT(A:C,,K1:K2)` 8), which the host does not say: not
+/// modelled.
 fn database_grid(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
-) -> Step<Grid> {
-    let no_field = matches!(a[1].core_ref(), CoreRef::Missing);
-    if !no_field
-        && let CoreRef::Reference(reference) = a[0].core_ref()
+) -> Step<(Grid, Option<BlankRecords>)> {
+    if let CoreRef::Reference(reference) = a[0].core_ref()
         && let [area] = reference.areas()
-        && area.cell_count() > GRID_LIMIT
     {
         let first = area.first();
         let cols = area.column_count() as usize;
@@ -265,7 +266,9 @@ fn database_grid(
             ));
             Ok(())
         })?;
-        let rows = held.iter().map(|(row, _, _)| row + 1).max().unwrap_or(1);
+        let held_rows = held.iter().map(|(row, _, _)| row + 1).max().unwrap_or(1);
+        let all_rows = area.row_count() as usize;
+        let rows = (held_rows + 1).min(all_rows);
         if (rows * cols) as u64 > GRID_LIMIT {
             return Err(site.not_modelled(Some(0)));
         }
@@ -273,14 +276,80 @@ fn database_grid(
         for (row, column, value) in held {
             cells[row * cols + column] = value;
         }
-        return Ok(Grid {
+        let grid = Grid {
             rows,
             cols,
             cells,
             held: true,
+        };
+        let blank = (held_rows < all_rows).then(|| BlankRecords {
+            sheet: area.sheet(),
+            first: first.row() + held_rows as u32,
+            last: area.last().row(),
         });
+        return Ok((grid, blank));
     }
-    grid(site, a, 0, sv)
+    Ok((grid(site, a, 0, sv)?, None))
+}
+
+/// The rows of a database below its last held row, which its last record stands for.
+struct BlankRecords {
+    sheet: crate::value::SheetId,
+    first: u32,
+    last: u32,
+}
+
+impl BlankRecords {
+    /// How many of them are records: those down to the sheet's last used row, when the host says
+    /// where that is.
+    fn below(&self, sv: &mut EvalServices<'_>) -> Option<usize> {
+        let used = sv.host()?.last_used_row(self.sheet)?;
+        Some(used.min(self.last).saturating_sub(self.first - 1) as usize)
+    }
+}
+
+/// The call lifted over an array given as the database or the criteria, as the evaluator lifts
+/// a value parameter: one call per element, each element a value where a reference is taken
+/// (Excel 16.0.20625, 2026-12-16: `=DSUM(IF(TRUE,{"K","V";"a",5}),"V",D1:D2)` spills four
+/// #VALUE!, also with #N/A as the field, `{"K",#N/A;"a",5}` keeps its #N/A, and
+/// `=DGET(A1:C6,"V",{"K";"x"})` spills two #VALUE!). `None` when neither is an array.
+fn lifted(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+    kind: Kind,
+) -> Step<Option<CalcValue>> {
+    let array = |index: usize| a[index].as_array().filter(|_| a[index].callable_value().is_none());
+    let shapes = [array(0), array(2)];
+    let rows = shapes.iter().flatten().map(|array| array.shape().rows).max();
+    let cols = shapes.iter().flatten().map(|array| array.shape().cols).max();
+    let (Some(rows), Some(cols)) = (rows, cols) else {
+        return Ok(None);
+    };
+    let mut cells = Vec::with_capacity(rows * cols);
+    for r in 0..rows {
+        for c in 0..cols {
+            let mut call = a.to_vec();
+            for (index, held) in [(0, shapes[0]), (2, shapes[1])] {
+                let Some(held) = held else { continue };
+                let shape = held.shape();
+                let at = (if shape.rows == 1 { 0 } else { r }, if shape.cols == 1 { 0 } else { c });
+                call[index] = held
+                    .get(at.0, at.1)
+                    .cloned()
+                    .unwrap_or_else(|| CalcValue::error(W::NA));
+            }
+            cells.push(match database(site, &call, sv, kind) {
+                Ok(value) => value,
+                Err(Exit::Error(code)) => CalcValue::error(code),
+                Err(other) => return Err(other),
+            });
+        }
+    }
+    Ok(Some(CalcValue::array(
+        crate::value::CalcArray::new(crate::value::ArrayShape { rows, cols }, cells)
+            .expect("the lifted arguments' shape"),
+    )))
 }
 
 fn database(
@@ -289,45 +358,48 @@ fn database(
     sv: &mut EvalServices<'_>,
     kind: Kind,
 ) -> Step<CalcValue> {
-    // Excel 16.0.20625 (2026-12-16): a LAMBDA, or a reference of several areas, as the database
-    // or the criteria is #VALUE!; after the database's own error and the heights of the
-    // references, an error given as the field and then as the criteria is the result before the
-    // field's label is looked up
-    // (`=DGET(B2:D6,"Amount",#N/A)` #N/A where "Amount" names no column, `=DGET(B2:D6,#N/A,#DIV/0!)`
-    // #N/A).
-    let several_areas = |value: &CalcValue| value.as_reference().is_some_and(|r| r.areas().len() > 1);
-    if a[0].callable_value().is_some() || several_areas(&a[0]) {
+    if let Some(result) = lifted(site, a, sv, kind)? {
+        return Ok(result);
+    }
+    // The arguments are checked in one pass, in Excel's order (Excel 16.0.20625, 2026-12-16):
+    // a database that is one value is its error or #VALUE! (`=DGET(IF(TRUE,#DIV/0!),#N/A,E1:E2)`
+    // is #DIV/0!, `=DGET(LAMBDA(x,x),#N/A,E1:E2)` #VALUE!); then the field's error, a LAMBDA
+    // field read as #VALUE!, then the criteria's error (`=DGET(A1:C1,#N/A,A1:A2)`,
+    // `=DGET((A1:A2,B1:B2),#N/A,A1:A2)`, `=DGET(A1:C3,#N/A,A1:A1)` and
+    // `=DGET(A1:C3,#N/A,LAMBDA(x,x))` are #N/A, `=DGET(A1:C3,LAMBDA(x,x),#N/A)` #VALUE!,
+    // `=DGET(A1:C1,1,#N/A)` and `=DGET(A1:C3,"zz",#N/A)` #N/A); then a database or criteria of
+    // several areas or of one row, or criteria that are no reference, are #VALUE!; then the
+    // field names its column (`=DGET(A1:C3,,A1:A2)` is #VALUE!, only DCOUNT and DCOUNTA may
+    // leave it out).
+    let error = |value: &CalcValue| match value.core_ref() {
+        _ if value.callable_value().is_some() => None,
+        CoreRef::Error(code) => Some(code),
+        _ => None,
+    };
+    if a[0].callable_value().is_some() || a[0].as_reference().is_none() {
+        return fail(error(&a[0]).unwrap_or(W::Value));
+    }
+    if a[1].callable_value().is_some() {
         return fail(W::Value);
     }
-    if !matches!(a[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_)) {
-        return match a[0].core_ref() {
-            CoreRef::Error(code) => fail(code),
-            _ => fail(W::Value),
-        };
+    for value in [&a[1], &a[2]] {
+        if let Some(code) = error(value) {
+            return fail(code);
+        }
     }
-    // Excel requires database and criteria references to include a row below their labels.
-    // Inspect the references before their contents or the field: whole-column databases can
-    // be compressed to held cells by `database_grid`, but still have many blank record rows.
-    for &index in &[0, 2] {
-        if let CoreRef::Reference(reference) = a[index].core_ref()
-            && let [area] = reference.areas()
-            && area.row_count() == 1
-        {
+    for value in [&a[0], &a[2]] {
+        let one_area = match value.as_reference().filter(|_| value.callable_value().is_none()) {
+            Some(reference) => match reference.areas() {
+                [area] => Some(*area),
+                _ => None,
+            },
+            None => None,
+        };
+        if one_area.is_none_or(|area| area.row_count() == 1) {
             return fail(W::Value);
         }
     }
-    if a[1].callable_value().is_none()
-        && let CoreRef::Error(code) = a[1].core_ref()
-    {
-        return fail(code);
-    }
-    if a[2].callable_value().is_some() || several_areas(&a[2]) {
-        return fail(W::Value);
-    }
-    if let CoreRef::Error(code) = a[2].core_ref() {
-        return fail(code);
-    }
-    let database = database_grid(site, a, sv)?;
+    let (database, blank_records) = database_grid(site, a, sv)?;
     if database.rows == 0 || database.cols == 0 {
         return fail(W::Value);
     }
@@ -337,23 +409,19 @@ fn database(
     }
     let optional = matches!(kind, Kind::Count | Kind::CountA);
     let column = field(site, &a[1], &headers, optional)?;
-    if !matches!(a[2].core_ref(), CoreRef::Reference(_)) {
-        return match a[2].core_ref() {
-            CoreRef::Error(code) => fail(code),
-            _ => fail(W::Value),
-        };
-    }
-    let criteria_area = match a[2].core_ref() {
-        CoreRef::Reference(reference) => match reference.areas() {
-            [area] => Some(*area),
-            _ => None,
-        },
+    let criteria_area = match a[2].as_reference().map(|reference| reference.areas()) {
+        Some([area]) => Some(*area),
         _ => None,
     };
     let criteria = grid(site, a, 2, sv)?;
     let records = matching(site, &database, &headers, &criteria, criteria_area, sv)?;
     let Some(column) = column else {
-        return site.number(records.len() as f64);
+        let mut count = records.len();
+        if let Some(blank) = blank_records.filter(|_| records.last() == Some(&(database.rows - 2))) {
+            // The grid's last record is one of them; count them all.
+            count = count - 1 + blank.below(sv).ok_or_else(|| site.not_modelled(Some(0)))?;
+        }
+        return site.number(count as f64);
     };
     let cell = |record: usize| &database.cells[(record + 1) * database.cols + column];
     if kind == Kind::Get {

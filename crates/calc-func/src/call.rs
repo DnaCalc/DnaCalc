@@ -210,6 +210,15 @@ pub trait HostFacts {
     /// How many sheets the workbook holds.
     fn sheet_count(&mut self) -> Option<u32>;
 
+    /// The last row of `sheet` that holds a cell, the end of its used range: the D functions
+    /// count no blank record below it (Excel 16.0.20625, 2026-12-16: `=DCOUNT(A1:B5,,E1:E2)` over
+    /// a, blank, b with nothing on the sheet below row 4 is 3, `=DCOUNT(A1:B3,,E1:E2)` 2). The
+    /// default does not say.
+    fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
+        let _ = sheet;
+        None
+    }
+
     /// The host's facts about the workbook's file, formats and views and about the application
     /// ([`WorkbookFacts`]), which CELL and INFO read (dc-uar).
     fn workbook_facts(&mut self) -> Option<Arc<dyn WorkbookFacts>>;
@@ -864,35 +873,137 @@ fn prepare_eager(
     arguments: &mut dyn PreparedArguments,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
-    // Every argument is evaluated; the first one that decides the call's result does so, unless a
-    // value parameter before it holds an error, which is then the result (Excel 16.0.20625,
-    // 2026-12-16: CELL(#DIV/0!,#REF!) and CELL(#DIV/0!,IF(TRUE,#N/A)) are #DIV/0!,
-    // RANK(#N/A,IF(TRUE,5)) and SUBTOTAL(#N/A,IF(TRUE,5)) #N/A, while SUMIF(IF(TRUE,5),#N/A) and
-    // OFFSET(IF(TRUE,5),#N/A,0) are #VALUE!).
-    let mut result = None;
-    let mut value_error = None;
+    // Every argument is evaluated first, into the scratch the kernel reads.
+    let start = evaluated.len();
     for index in 0..arguments.count() {
-        let value = arguments.argument(index);
-        if result.is_some() {
-            continue;
-        }
-        if value_error.is_none()
-            && entry.parameter_class(index) == ParameterClass::Value
-            && value.callable_value().is_none()
-            && let CoreRef::Error(code) = value.core_ref()
-        {
-            value_error = Some(code);
-        }
-        match given_as(entry, index, value) {
+        evaluated.push(arguments.argument(index));
+    }
+    if let Some(result) = not_a_reference(entry, &evaluated[start..]) {
+        evaluated.truncate(start);
+        return Ok(Some(result));
+    }
+    let mut kept = start;
+    for read in start..evaluated.len() {
+        let value = std::mem::replace(&mut evaluated[read], CalcValue::empty());
+        match given_as(entry, read - start, value) {
             Given::Value(value) => {
-                admit_argument(entry, index, &value)?;
-                evaluated.push(value);
+                admit_argument(entry, read - start, &value)?;
+                evaluated[kept] = value;
+                kept += 1;
             }
             Given::Skipped => {}
-            Given::Result(code) => result = Some(CalcValue::error(value_error.unwrap_or(code))),
         }
     }
-    Ok(result)
+    evaluated.truncate(kept);
+    Ok(None)
+}
+
+/// A parameter that takes only a reference, given a value a formula computed, decides the call
+/// (dc-ifc, Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!),
+/// FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel
+/// 16.0.20625 on 2026-12-16 for the rest). The call is lifted over every array at such a
+/// parameter, and over every array or range of several cells at a parameter its kernel lifts (the
+/// criteria), as the kernels lift (rows and columns broadcast from one, #N/A beyond a shorter
+/// one). Each element of the result is the error of a value parameter before the first
+/// parameter whose value is no reference (a LAMBDA read there as #VALUE!), else that value's own
+/// error, else #VALUE!: a blank, a number, text, a LAMBDA. (`=SUMIF(IF(TRUE,5),1)`,
+/// `=SUMIF(CHOOSE(1,,A1:A3),1)`, `=OFFSET(LAMBDA([x],x)(),0,0)` and `=RANK(1,CHOOSE(1,,B2:B3))`
+/// are #VALUE!, `=SUMIF(IF(TRUE,#N/A),1)` #N/A, `=CELL(#DIV/0!,#REF!)` #DIV/0!,
+/// `=CELL(LAMBDA(x,x),IF(TRUE,#N/A))` #VALUE!, `=SUMIF(IF(TRUE,{1,#N/A}),1)` spills
+/// #VALUE!|#N/A, `=CELL(#DIV/0!,IF(TRUE,{1,#N/A}))` #DIV/0!|#DIV/0!, `=SUMIF(IF(TRUE,5),{1,2})`
+/// #VALUE!|#VALUE!, `=COUNTIF(IF(TRUE,#N/A),A1:A2)` #N/A over #N/A,
+/// `=COUNTIF(IF(TRUE,{1,2}),{1;2})` and `=SUMIF(IF(TRUE,{1,2}),1,IF(TRUE,{3;4}))` two by two
+/// #VALUE!, `=SUMIF(B2:B3,{10,20},IF(TRUE,{1,#N/A}))` #VALUE!|#N/A.) An array holding a
+/// reference reaches the kernel, which refuses it. `None` when every such parameter has a
+/// reference.
+fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcValue> {
+    let reference_only = |index: usize| entry.parameter_class(index) == ParameterClass::Reference;
+    // A LAMBDA is no reference also where a formula must write one (the D functions' database).
+    let refuses = |index: usize, value: &CalcValue| match value.callable_value() {
+        Some(_) => reference_only(index) || entry.entry_class(index) == calc_catalogue::EntryClass::Reference,
+        None => reference_only(index) && value.as_reference().is_none(),
+    };
+    let failing = values.iter().enumerate().any(|(index, value)| {
+        refuses(index, value)
+            && !value.as_array().is_some_and(|array| {
+                array.iter_row_major().any(|element| element.as_reference().is_some())
+            })
+    });
+    if !failing {
+        return None;
+    }
+    // Each lifted argument's rows and columns.
+    let lifted: Vec<Option<(usize, usize)>> = values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            if value.callable_value().is_some() {
+                return None;
+            }
+            match value.core_ref() {
+                CoreRef::Array(array) if reference_only(index) || entry.kernel_lifts(index) => {
+                    Some((array.shape().rows, array.shape().cols))
+                }
+                CoreRef::Reference(reference) if entry.kernel_lifts(index) => match reference.areas() {
+                    [area] if area.cell_count() > 1 => {
+                        Some((area.row_count() as usize, area.column_count() as usize))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            }
+        })
+        .collect();
+    let outcome = |row: usize, column: usize| {
+        let mut value_error = None;
+        for (index, value) in values.iter().enumerate() {
+            let element = match (value.core_ref(), lifted[index]) {
+                (CoreRef::Array(array), Some((rows, columns))) => {
+                    let (r, c) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
+                    match array.get(r, c) {
+                        Some(element) => element.clone(),
+                        None => CalcValue::error(WorksheetErrorCode::NA),
+                    }
+                }
+                _ => value.clone(),
+            };
+            let read = if element.callable_value().is_some() {
+                Some(WorksheetErrorCode::Value)
+            } else {
+                match element.core_ref() {
+                    CoreRef::Error(code) => Some(code),
+                    _ => None,
+                }
+            };
+            if refuses(index, &element) {
+                let own = read.unwrap_or(WorksheetErrorCode::Value);
+                return CalcValue::error(value_error.unwrap_or(own));
+            }
+            if value_error.is_none()
+                && entry.parameter_class(index) == ParameterClass::Value
+                && (element.callable_value().is_none()
+                    || !calc_catalogue::arguments::takes_value_as_is(entry.spelling))
+            {
+                value_error = read;
+            }
+        }
+        unreachable!("a parameter that takes only a reference has none")
+    };
+    let rows = lifted.iter().flatten().map(|shape| shape.0).max();
+    let columns = lifted.iter().flatten().map(|shape| shape.1).max();
+    let (Some(rows), Some(columns)) = (rows, columns) else {
+        return Some(outcome(0, 0));
+    };
+    let mut cells = Vec::with_capacity(rows * columns);
+    for row in 0..rows {
+        for column in 0..columns {
+            cells.push(outcome(row, column));
+        }
+    }
+    Some(CalcValue::array(
+        crate::value::CalcArray::new(crate::value::ArrayShape { rows, cols: columns }, cells)
+            .expect("a lifted result of the arguments' shape"),
+    ))
 }
 
 /// What an argument becomes before an eager kernel reads it.
@@ -901,30 +1012,19 @@ enum Given {
     Value(CalcValue),
     /// Nothing: the argument is passed over.
     Skipped,
-    /// The call's result is this error.
-    Result(WorksheetErrorCode),
 }
 
-/// Three kinds of argument reach a kernel as something else, or never (Excel 16.0.20625, lane cf-stats,
+/// Two kinds of argument reach a kernel as something else, or never (Excel 16.0.20625, lane cf-stats,
 /// 2026-12-16; `calc_catalogue::arguments` lists the calls).
 ///
 /// A LAMBDA given where a value is read is #VALUE! (`=VALUE(LAMBDA(x,x))`, `=TEXT(..,"0")`,
 /// `=IMABS(..)`), except to the functions that ask what kind of value they were given
 /// ([`calc_catalogue::arguments::takes_value_as_is`]: `=ISERROR(LAMBDA(x,x))` is FALSE,
-/// `=MATCH(LAMBDA(x,x),{1;2;3},0)` #N/A). Given
-/// where only a reference is taken, it makes the call #VALUE! (`=ROW(LAMBDA(x,x))`,
-/// `=SUMIF(LAMBDA(x,x),">1")`, `=SUBTOTAL(9,..)`). Given where a reference or an array is
-/// taken it stays itself: the kernel reads it as a one-element array (`=ROWS(LAMBDA(x,x))` is
-/// 1), whose element is #VALUE! read as a number ([`crate::catalogue`]'s argument readers).
-///
-/// A parameter that takes only a reference, given a value a formula computed: an error is the
-/// call's result, any other value #VALUE! (dc-ifc, Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0),
-/// AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1) and
-/// ROWS(#REF!) are #REF!; Excel 16.0.20625 on 2026-12-16: SUMIF(IF(TRUE,#N/A),1) is #N/A, and
-/// SUMIF(IF(TRUE,5),1), SUMIF(A1:A2,2,IF(TRUE,5)), SUMIFS(B1:B2,IF(TRUE,5),1),
-/// COUNTIF(IF(TRUE,5),5), RANK(1,IF(TRUE,5)), SUBTOTAL(9,IF(TRUE,5)), AREAS(IF(TRUE,5)) and
-/// CELL("row",IF(TRUE,5)) #VALUE!). A blank or omitted one, which Excel does not let a formula write
-/// there, and an array, which the evaluator lifts over, stay refused.
+/// `=MATCH(LAMBDA(x,x),{1;2;3},0)` #N/A). Given where only a reference is taken it decides the
+/// call ([`not_a_reference`]: `=ROW(LAMBDA(x,x))`, `=SUMIF(LAMBDA(x,x),">1")` and
+/// `=SUBTOTAL(9,..)` are #VALUE!). Given where a reference or an array is taken it stays itself:
+/// the kernel reads it as a one-element array (`=ROWS(LAMBDA(x,x))` is 1), whose element is
+/// #VALUE! read as a number ([`crate::catalogue`]'s argument readers).
 ///
 /// An argument left out at a required position of a ToolPak function is #N/A, one left out in
 /// its repeated list is passed over, and a reference of several areas given to it is #VALUE!
@@ -933,22 +1033,12 @@ enum Given {
 fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
     use calc_catalogue::arguments as rule;
     if value.callable_value().is_some() {
-        let reference_only = entry.parameter_class(index) == ParameterClass::Reference
-            || entry.entry_class(index) == calc_catalogue::EntryClass::Reference;
         return match entry.parameter_class(index) {
-            _ if reference_only => Given::Result(WorksheetErrorCode::Value),
             ParameterClass::Value if !rule::takes_value_as_is(entry.spelling) => {
                 Given::Value(CalcValue::error(WorksheetErrorCode::Value))
             }
             _ => Given::Value(value),
         };
-    }
-    if entry.parameter_class(index) == ParameterClass::Reference {
-        match value.core_ref() {
-            CoreRef::Reference(_) | CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_) => {}
-            CoreRef::Error(code) => return Given::Result(code),
-            _ => return Given::Result(WorksheetErrorCode::Value),
-        }
     }
     if !rule::toolpak(entry.spelling) {
         return Given::Value(value);
@@ -1136,13 +1226,12 @@ mod tests {
             ),
             Ok(CalcValue::error(crate::value::WorksheetErrorCode::NA))
         );
-        for refused in [CalcValue::empty(), CalcValue::missing()] {
+        // A blank or omitted value a formula computed is #VALUE! too (Excel 16.0.20625,
+        // 2026-12-16: `=SUMIF(CHOOSE(1,,A1:A3),1)` and `=OFFSET(LAMBDA([x],x)(),0,0)` are #VALUE!).
+        for blank in [CalcValue::empty(), CalcValue::missing()] {
             assert_eq!(
-                call(&reference_only, refused),
-                Err(FunctionFault::ReferenceRequired {
-                    id: TEST_ID,
-                    index: 0
-                })
+                call(&reference_only, blank),
+                Ok(CalcValue::error(crate::value::WorksheetErrorCode::Value))
             );
         }
         assert_eq!(call(&reference_only, a_reference()), Ok(CalcValue::empty()));
