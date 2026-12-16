@@ -1,0 +1,11 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"YIELDMAT-FRESH": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}, "cases": [
+{"id": "YIELDMAT-FRESH 0000", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45001,44000,0,1E-305,0)", "layout_sha": "450fc21733b17d2cd47313dce3456081f2bbad111c7fc116e931f3ff4eb92e27"},
+{"id": "YIELDMAT-FRESH 0001", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45001,44000,0,1E-306,0)", "layout_sha": "3b74d40be268474a3cd7e5ad50e78f579942ebf628ee140141bb2ede9d547ea0"},
+{"id": "YIELDMAT-FRESH 0002", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45001,44000,0,3E-306,0)", "layout_sha": "40c8fe92ea4b15f535ae361d5b89d1463a18d57d8c004c6b54def94dfc4f9d23"},
+{"id": "YIELDMAT-FRESH 0003", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45365,44000,0,1E-306,0)", "layout_sha": "0d3ca2c03fb43c587d9d2bfcaa384775722848b2e99f59c5a5281fff5babfce6"},
+{"id": "YIELDMAT-FRESH 0004", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45365,44000,0,1E-307,0)", "layout_sha": "23f63abed00da12e046614d9ba637aba48de996a16e0a63678ffebea0b4e8f87"},
+{"id": "YIELDMAT-FRESH 0005", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45365,44000,0,1E-308,0)", "layout_sha": "182c49268252281f050f478aebcd186e77cf49882ff5dae39aaaf86d1075ebb0"},
+{"id": "YIELDMAT-FRESH 0006", "function": "YIELDMAT", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=YIELDMAT(45000,45365,44000,1E+300,1E-300,0)", "layout_sha": "a05c6e7f20dd3305d89c6f30619a1918049107fa47a4a881f60d26f532cae105"},
+{"id": "YIELDMAT-FRESH 0009", "function": "MDURATION", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=MDURATION(45000,45100,0.05,1E+307,1,0)", "layout_sha": "15e1fdac120d4cf59dc2d029a3ed61a34655a0c470e23803e7dfeefb512556fe"},
+{"id": "YIELDMAT-FRESH 0011", "function": "PRICE", "layout": "YIELDMAT-FRESH", "at": "D!AC1", "formula": "=PRICE(45000,45100,0.05,1E+307,1E-300,1,0)", "layout_sha": "17e05a34b872ff53f73210b925df363f1f104b4166deb6d49d0edfc4b309922d"}
+]}

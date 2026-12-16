@@ -13,6 +13,16 @@ pub(crate) fn excel_underflow_to_zero(value: f64) -> f64 {
     }
 }
 
+/// One stored step of the security formulas that go on past an overflow: an x87 result stored to
+/// binary64, where an overflow or a subnormal reads back as 0 and the formula continues with it
+/// (ODDLPRICE, ODDLYIELD: Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11; YIELDMAT:
+/// sweep280, where YIELDMAT(45000,45001,44000,0,1E-305,0), whose quotient times the year ratio
+/// overflows, and YIELDMAT(45000,45365,44000,0,1E-306,0), whose price over 100 is subnormal,
+/// are 0).
+pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
+    if value.is_infinite() || value.is_subnormal() { 0.0 } else { value }
+}
+
 /// Argument-domain pre-check applied before a real kernel runs. Named after the Excel
 /// behaviour it encodes rather than carrying a free numeric limit, so the policy stays a
 /// fully comparable (`Eq`) value and the magic threshold lives in one place (`check_arg`).
