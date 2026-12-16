@@ -18,6 +18,7 @@
 //! is refused here too.
 
 use super::comparison::{self, Want};
+use super::lookup;
 use super::kit::{fail, grid, opt_flag, scalar_error};
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -33,46 +34,35 @@ use std::collections::HashMap;
 
 use calc_catalogue::ported::arrays::{CODE, ENTRIES as DECLARATIONS};
 
-/// W111 typed array-function controls distinguish a direct scalar source error from an error
-/// held in an actual array or reference.
-fn source_error(arguments: &[CalcValue]) -> Step<()> {
-    scalar_error(&arguments[0])
-}
-
-/// SORT, SORTBY and UNIQUE give #VALUE! for a reference of several areas in any argument, before
-/// any argument's error (Excel 16.0.20625, 2026-12-16: `=SORT((A1:A2,B1:B2),#N/A)`,
-/// `=SORT(A1:A4,1,(E1,E2))`, `=SORTBY(A1:A4,E1:E4,(E1,E2))` and `=UNIQUE((A1:A2,B1:B2))` are
-/// #VALUE!; FILTER gives #REF!).
-fn several_areas(arguments: &[CalcValue]) -> bool {
-    arguments
-        .iter()
-        .any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1))
-}
-
-/// The source's error when it is one value, or a reference to one cell holding an error: an error
-/// held in an array or a larger reference stays held (Excel 16.0.20625, 2026-12-16:
-/// `=UNIQUE(#DIV/0!,"bad")` is #DIV/0!, `=UNIQUE(A7,"bad")` over #N/A is #N/A).
-fn one_value_source_error(original: &CalcValue, array: &CalcArray) -> Step<()> {
-    scalar_error(original)?;
-    if original.as_reference().is_some()
-        && array.shape() == (ArrayShape { rows: 1, cols: 1 })
-        && let Some(value) = array.get(0, 0)
-    {
-        scalar_error(value)?;
+/// SORT's, SORTBY's and UNIQUE's arguments, read left to right as OxFunc's kernels take them: a
+/// reference of several areas is #VALUE!, and an error given as one value or held in a
+/// one-cell reference is the result, whichever argument comes first (Excel 16.0.20625,
+/// 2026-12-16: `=SORT(#N/A,(A1,B1))` is #N/A and `=SORT((A1,B1),#N/A)` #VALUE!,
+/// `=SORT(A1:A4,1,#N/A,(A1,B1))` #N/A, `=SORTBY(A1:A4,(A1,B1),#N/A)` #VALUE!,
+/// `=SORTBY(A1:A4,C1)` over #N/A #N/A, `=UNIQUE(A1:A4,#N/A,(A1,B1))` #N/A,
+/// `=UNIQUE(#DIV/0!,"bad")` #DIV/0!, while an error held in an array or a larger reference stays
+/// held). The other checks of the arguments' values come after.
+fn read_in_order(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+) -> Step<Vec<CalcValue>> {
+    let mut out = Vec::with_capacity(a.len());
+    for index in 0..a.len() {
+        if a[index].as_reference().is_some_and(|r| r.areas().len() > 1) {
+            return fail(WorksheetErrorCode::Value);
+        }
+        let prepared = prepared_one(site, a, index, sv)?;
+        let one = match prepared.as_array() {
+            Some(array) if a[index].as_reference().is_some() && array.cell_count() == 1 => {
+                array.get(0, 0).expect("the only cell in the reference")
+            }
+            _ => &prepared,
+        };
+        scalar_error(one)?;
+        out.push(prepared);
     }
-    Ok(())
-}
-
-fn scalar_argument_error(original: &CalcValue, prepared: &CalcValue) -> Step<()> {
-    let value = if original.as_reference().is_some()
-        && let Some(array) = prepared.as_array()
-        && array.cell_count() == 1
-    {
-        array.get(0, 0).expect("the only cell in the reference")
-    } else {
-        prepared
-    };
-    scalar_error(value)
+    Ok(out)
 }
 
 /// The arguments as OxFunc's kernels take them: each reference read as the array of its values.
@@ -185,25 +175,34 @@ fn run(
     result(site, kernel(&args))
 }
 
-/// FILTER(array, include, [if_empty]). An omitted array or include is #VALUE! (grid 2026-12-16:
-/// `=FILTER({1;2;3},)`), then an error given directly as array or as include is the result, and a reference of several areas to either is #REF!
-/// (Excel 16.0.20625, 2026-12-16: `=FILTER(,#DIV/0!)` is #VALUE!, `=FILTER(A1:B4,#N/A)` #N/A,
-/// while `=FILTER(A1:B4,A4)` over an error cell is #VALUE! as a mask of the wrong shape, and
-/// `=FILTER((A1:A2,B1:B2),{1;1})` is #REF!). The mask and the fallback are read as
-/// [`k::eval_filter_prepared`] describes.
+/// FILTER(array, include, [if_empty]). The array, then include: omitted it is #VALUE!, an error
+/// given directly is the result; then a reference of several areas to either is #REF! (Excel
+/// 16.0.20625, 2026-12-16: `=FILTER({1;2;3},)` and `=FILTER(,#DIV/0!)` are #VALUE!,
+/// `=FILTER(#DIV/0!,)` #DIV/0!, `=FILTER(A1:B4,#N/A)` #N/A, `=FILTER((A1:A2,B1:B2),#N/A)` and
+/// `=FILTER(#N/A,(A1:A2,B1:B2))` #N/A, `=FILTER((A1:A2,B1:B2),{1;1})` #REF!, while
+/// `=FILTER(A1:B4,A4)` over an error cell is #VALUE! as a mask of the wrong shape). if_empty is
+/// read only when nothing is kept, a reference of several areas there as #VALUE!
+/// (`=FILTER(A1:B4,{1;0;0;0},(E1,E2))` keeps the first row, `{0;0;0;0}` gives #VALUE!). The mask
+/// and the fallback are read as [`k::eval_filter_prepared`] describes.
 fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if args[0].is_missing() || args[1].is_missing() {
-        return fail(WorksheetErrorCode::Value);
+    let several_areas = |arg: &CalcValue| arg.as_reference().is_some_and(|r| r.areas().len() > 1);
+    for arg in &args[..2] {
+        if arg.is_missing() {
+            return fail(WorksheetErrorCode::Value);
+        }
+        scalar_error(arg)?;
     }
-    source_error(args)?;
-    scalar_error(&args[1])?;
-    if args[..2]
-        .iter()
-        .any(|arg| arg.as_reference().is_some_and(|r| r.areas().len() > 1))
-    {
+    if args[..2].iter().any(several_areas) {
         return fail(WorksheetErrorCode::Ref);
     }
-    let prepared = prepared(site, args, services)?;
+    let mut prepared = Vec::with_capacity(args.len());
+    for index in 0..args.len() {
+        prepared.push(if several_areas(&args[index]) {
+            CalcValue::error(WorksheetErrorCode::Value)
+        } else {
+            prepared_one(site, args, index, services)?
+        });
+    }
     let mut stopped = false;
     let output = k::eval_filter_prepared(&prepared, |columns, mask| {
         let (Some(observer), Some(source)) =
@@ -324,7 +323,7 @@ fn choose(
     sv: &mut EvalServices<'_>,
     kernel: fn(&[CalcValue]) -> Result<CalcValue, E>,
 ) -> Step<CalcValue> {
-    source_error(a)?;
+    scalar_error(&a[0])?;
     let args = prepared(site, a, sv)?;
     let mut flat = vec![args[0].clone()];
     for arg in &args[1..] {
@@ -378,20 +377,31 @@ fn descending(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<
     }
 }
 
-/// The rank of a value's kind in the sort order.
+/// The rank of a value's kind in the sort order: a function value after text and before the
+/// logicals, as XMATCH orders it (Excel 16.0.20625, 2026-12-16: `=SORTBY({1;2},VSTACK(LAMBDA(x,x),"a"))`
+/// gives 2;1, `VSTACK(TRUE,LAMBDA(x,x))` 2;1, `VSTACK(ABS,FALSE)` 1;2).
 fn kind(value: &CalcValue) -> u8 {
+    if value.callable_value().is_some() {
+        return 3;
+    }
     match value.core_ref() {
         CoreRef::Empty | CoreRef::Missing => 0,
         CoreRef::Number(_) => 1,
         CoreRef::Text(_) => 2,
-        CoreRef::Logical(_) => 3,
-        CoreRef::Error(_) => 4,
-        CoreRef::Array(_) | CoreRef::Reference(_) => 5,
+        CoreRef::Logical(_) => 4,
+        CoreRef::Error(_) => 5,
+        CoreRef::Array(_) | CoreRef::Reference(_) => 6,
     }
 }
 
-/// The order of two values for SORT and SORTBY.
+/// The order of two values for SORT and SORTBY; two function values as XMATCH orders them
+/// ([`lookup::callable_order`]).
 fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
+    match (lookup::callable_name(x), lookup::callable_name(y)) {
+        (Some(a), Some(b)) => return Ok(lookup::callable_order(a, b)),
+        (Some(_), None) | (None, Some(_)) => return Ok(kind(x).cmp(&kind(y))),
+        (None, None) => {}
+    }
     match (x.core_ref(), y.core_ref()) {
         (CoreRef::Number(a), CoreRef::Number(b)) => {
             if x.is_excel_overflow() || y.is_excel_overflow() {
@@ -540,21 +550,8 @@ fn line(array: &CalcArray, index: usize, by_col: bool) -> Vec<CalcValue> {
 /// SORT: by the sort_index columns (rows, `by_col`), each with its order; an array of indices
 /// with an array of orders, or one order for all.
 fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if several_areas(a) {
-        return fail(WorksheetErrorCode::Value);
-    }
-    source_error(a)?;
-    let args = prepared(site, a, sv)?;
+    let args = read_in_order(site, a, sv)?;
     let array = as_array(&args[0]);
-    one_value_source_error(&a[0], &array)?;
-    // Excel 16.0.20625 (dc-j9k.524/.525): a scalar error in sort_index, sort_order or by_col
-    // propagates left to right before any invalid-value check.
-    for (original, argument) in a.iter().zip(&args).skip(1).take(2) {
-        scalar_argument_error(original, argument)?;
-    }
-    if let Some(by_col) = args.get(3) {
-        scalar_error(by_col)?;
-    }
     let by_col = opt_flag(site, &args, 3, false)?;
     let ArrayShape { rows, cols } = array.shape();
     let (len, width) = if by_col { (cols, rows) } else { (rows, cols) };
@@ -610,16 +607,10 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 /// SORTBY: by each by_array, a row or column the length of the array's rows (or of its columns,
 /// when the array is one row and a key is a row), with its order.
 fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if several_areas(a) {
-        return fail(WorksheetErrorCode::Value);
-    }
-    let args = prepared(site, a, sv)?;
     // An argument that is one error value is the result (Excel 16.0.20430, 2026-10-25, dc-6au:
     // `=SORTBY(1,#REF!)` #REF!, `=SORTBY(1,#DIV/0!)` #DIV/0!, `=SORTBY({3;1;2},{3;1;2},#REF!)`
     // and `=SORTBY(1,1,#REF!)` #REF!).
-    for (original, argument) in a.iter().zip(&args) {
-        scalar_argument_error(original, argument)?;
-    }
+    let args = read_in_order(site, a, sv)?;
     let array = as_array(&args[0]);
     let ArrayShape { rows, cols } = array.shape();
     let mut keys: Vec<(Vec<CalcValue>, bool)> = Vec::new();
@@ -665,8 +656,13 @@ fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
 
 /// Whether two cells are the same for UNIQUE: numbers when equal as binary64 (OxFunc's rule;
 /// qualified overflow encodings compare by exact bit identity), text ignoring case under the
-/// collation, and otherwise equal kinds with equal values.
+/// collation, function values by name (every LAMBDA one; Excel 16.0.20625, 2026-12-16:
+/// `=ROWS(UNIQUE(VSTACK(SUM,MAX,SUM)))` is 2, `VSTACK(LAMBDA(x,x),SUM,LAMBDA(y,y+1))` 2), and
+/// otherwise equal kinds with equal values.
 fn same(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<bool> {
+    if lookup::callable_name(x).is_some() || lookup::callable_name(y).is_some() {
+        return Ok(lookup::callable_name(x) == lookup::callable_name(y));
+    }
     match (x.core_ref(), y.core_ref()) {
         (CoreRef::Text(a), CoreRef::Text(b)) => {
             comparison::texts(a.utf16_code_units(), b.utf16_code_units(), Want::Equality)
@@ -700,6 +696,10 @@ fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
     for (cell, reference) in cells.iter().zip(references) {
         if let Some(reference) = reference {
             key.push_str(&format!("r{reference:x}|"));
+            continue;
+        }
+        if let Some(name) = lookup::callable_name(cell) {
+            key.push_str(&format!("c{name}|"));
             continue;
         }
         match cell.core_ref() {
@@ -783,12 +783,8 @@ fn held_reference_keys(
 }
 
 fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if several_areas(a) {
-        return fail(WorksheetErrorCode::Value);
-    }
-    let args = prepared(site, a, sv)?;
+    let args = read_in_order(site, a, sv)?;
     let array = as_array(&args[0]);
-    one_value_source_error(&a[0], &array)?;
     let by_col = opt_flag(site, &args, 1, false)?;
     let exactly_once = opt_flag(site, &args, 2, false)?;
     let ArrayShape { rows, cols } = array.shape();
@@ -915,14 +911,14 @@ ported_shared_family! {
     // A call of TAKE or DROP may give a reference (dc-mx3x): `=COUNTBLANK(TAKE(B1,B1))` and
     // `=TAKE(B1,B1)(3)` enter, and so do DROP's.
     6 take_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         match sub_area(s, a, true)? {
             Some(reference) => Ok(reference),
             None => run(s, a, sv, k::eval_take_prepared),
         }
     }
     7 drop_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         match sub_area(s, a, false)? {
             Some(reference) => Ok(reference),
             None => run(s, a, sv, k::eval_drop_prepared),
@@ -952,14 +948,14 @@ ported_shared_family! {
         run(s, a, sv, k::eval_hstack_prepared)
     }
     12 tocol_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         match by_area(s, a, sv, k::eval_tocol_prepared, true)? {
             Some(value) => Ok(value),
             None => run(s, a, sv, k::eval_tocol_prepared),
         }
     }
     13 torow_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         match by_area(s, a, sv, k::eval_torow_prepared, false)? {
             Some(value) => Ok(value),
             None => run(s, a, sv, k::eval_torow_prepared),
@@ -972,7 +968,7 @@ ported_shared_family! {
         run_wrap(s, a, sv, k::eval_wrapcols_prepared)
     }
     16 expand_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         let mut args = Vec::with_capacity(a.len());
         args.push(prepared_one(s, a, 0, sv)?);
         // Fn2 EXPAND reads a one-cell reference's scalar error before padding. An actual

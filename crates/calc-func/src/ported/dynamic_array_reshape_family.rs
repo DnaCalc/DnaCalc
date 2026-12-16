@@ -6,8 +6,6 @@
 use crate::coerce::{self, Numeric, Stop};
 use crate::value::CalcValue;
 use crate::value::{ArrayShape, CalcArray, CoreRef, CoreValue, WorksheetErrorCode};
-use std::cmp::Ordering;
-use std::collections::HashMap;
 
 /// Why a prepared argument did not read as a number or a logical.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,10 +35,6 @@ pub(crate) fn coerce_prepared_to_number(value: &CalcValue) -> Result<f64, Coerci
     }
 }
 
-fn coerce_scalar_calc_value_to_number(value: &CalcValue) -> Result<f64, CoercionError> {
-    coerce_prepared_to_number(value)
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum DynamicArrayReshapeEvalError {
     ArityMismatch {
@@ -61,15 +55,15 @@ pub enum DynamicArrayReshapeEvalError {
     InvalidIncludeShape,
 }
 
+/// A value as one cell of an array: itself, with what it is (a LAMBDA stays one, a qualified
+/// overflow stays qualified; Excel 16.0.20625, 2026-12-16: `=INDEX(FILTER(LAMBDA(x,x+1),TRUE),1)(5)`
+/// is 6, `=INDEX(VSTACK(SUM,MAX),2,1)({1,5})` 5), a blank or omitted value as a blank cell, and
+/// an array or a reference, which no cell holds, as #VALUE!.
 fn scalar_cell(arg: &CalcValue) -> CalcValue {
     match arg.core_ref() {
-        CoreRef::Number(n) => CalcValue::number(n),
-        CoreRef::Text(t) => CalcValue::text(t.clone()),
-        CoreRef::Logical(b) => CalcValue::logical(b),
-        CoreRef::Error(code) => CalcValue::error(code),
-        CoreRef::Reference(_) => CalcValue::error(WorksheetErrorCode::Value),
-        CoreRef::Array(_) => CalcValue::error(WorksheetErrorCode::Value),
+        CoreRef::Reference(_) | CoreRef::Array(_) => CalcValue::error(WorksheetErrorCode::Value),
         CoreRef::Missing | CoreRef::Empty => CalcValue::empty(),
+        _ => arg.clone(),
     }
 }
 
@@ -77,14 +71,6 @@ fn materialize_array_arg(arg: &CalcValue) -> CalcArray {
     match arg.core_ref() {
         CoreRef::Array(array) => array.clone(),
         _ => CalcArray::from_scalar(scalar_cell(arg)),
-    }
-}
-
-fn scalar_calc_value(value: &CalcValue) -> CalcValue {
-    match value.core_ref() {
-        CoreRef::Array(_) | CoreRef::Reference(_) => CalcValue::error(WorksheetErrorCode::Value),
-        CoreRef::Missing | CoreRef::Empty => CalcValue::empty(),
-        _ => value.clone(),
     }
 }
 
@@ -117,17 +103,6 @@ impl<'a> StackArgSource<'a> {
     }
 }
 
-fn prepared_from_array_cell(cell: &CalcValue) -> CalcValue {
-    match cell.core_ref() {
-        CoreRef::Number(n) => CalcValue::number(n),
-        CoreRef::Text(t) => CalcValue::text(t.clone()),
-        CoreRef::Logical(b) => CalcValue::logical(b),
-        CoreRef::Error(code) => CalcValue::error(code),
-        CoreRef::Empty | CoreRef::Missing => CalcValue::empty(),
-        CoreRef::Array(_) | CoreRef::Reference(_) => CalcValue::error(WorksheetErrorCode::Value),
-    }
-}
-
 pub(crate) fn parse_integer(prepared: &CalcValue) -> Result<isize, DynamicArrayReshapeEvalError> {
     let raw =
         coerce_prepared_to_number(prepared).map_err(DynamicArrayReshapeEvalError::Preparation)?;
@@ -154,29 +129,6 @@ pub(crate) fn truncated_integer(
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
     Ok(raw as isize)
-}
-
-fn parse_integer_calc(value: &CalcValue) -> Result<isize, DynamicArrayReshapeEvalError> {
-    // The same scalar-context rule `parse_integer` reads through `coerce_prepared_to_number`
-    // (a blank count is 0), so the two prep helpers stay equivalent on a blank argument.
-    let raw = coerce_scalar_calc_value_to_number(value)
-        .map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    if !raw.is_finite() {
-        return Err(DynamicArrayReshapeEvalError::InvalidCount);
-    }
-    let truncated = raw.trunc();
-    if (truncated - raw).abs() > f64::EPSILON {
-        return Err(DynamicArrayReshapeEvalError::InvalidCount);
-    }
-    Ok(truncated as isize)
-}
-
-fn parse_positive_integer(prepared: &CalcValue) -> Result<usize, DynamicArrayReshapeEvalError> {
-    let value = parse_integer(prepared)?;
-    if value < 1 {
-        return Err(DynamicArrayReshapeEvalError::InvalidCount);
-    }
-    Ok(value as usize)
 }
 
 fn parse_bool_like(prepared: &CalcValue) -> Result<bool, DynamicArrayReshapeEvalError> {
@@ -229,10 +181,11 @@ fn build_calc_array(
         .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult)
 }
 
-/// FILTER's if_empty when nothing is kept: its value, a blank cell read as 0 (Excel 16.0.20625,
-/// 2026-12-16: `=FILTER(A1:B4,{0;0;0;0},E1)` over a blank E1 is 0, `E1:E2` spills 0 and its
-/// text). An argument written but omitted is no fallback: the result is #CALC!, as with none
-/// (`=FILTER(A1:B4,{0;0;0;0},)`).
+/// FILTER's if_empty when nothing is kept: its value, a one-cell fallback's blank read as 0 and
+/// a larger one's blank cells kept blank (Excel 16.0.20625, 2026-12-16: `=FILTER(A1:B4,{0;0;0;0},E1)`
+/// over a blank E1 is 0 and not blank, `E1:E3` over 7, blank, 9 keeps its blank,
+/// `=ISBLANK(INDEX(FILTER(A1:B4,{0;0;0;0},A3:B3),1,1))` is TRUE). An argument written but
+/// omitted is no fallback: the result is #CALC!, as with none (`=FILTER(A1:B4,{0;0;0;0},)`).
 fn value_from_if_empty_arg(arg: &CalcValue) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let zero_for_blank = |value: &CalcValue| match value.core_ref() {
         CoreRef::Empty | CoreRef::Missing => CalcValue::number(0.0),
@@ -241,43 +194,17 @@ fn value_from_if_empty_arg(arg: &CalcValue) -> Result<CalcValue, DynamicArrayRes
     Ok(match arg.core_ref() {
         CoreRef::Missing => return Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
         // An array produced by FILTER's fallback spills when INDEX extracts it from a group cell.
-        CoreRef::Array(array) if arg.callable_value().is_none() => {
-            let cells = array.iter_row_major().map(zero_for_blank).collect();
+        CoreRef::Array(array) => {
+            let cells = if array.cell_count() == 1 {
+                array.iter_row_major().map(zero_for_blank).collect()
+            } else {
+                array.iter_row_major().cloned().collect()
+            };
             let array = CalcArray::new(array.shape(), cells).expect("the fallback's shape");
             CalcValue::array(array.computed_for_group_index())
         }
         _ => zero_for_blank(arg),
     })
-}
-
-fn row_signature(array: &CalcArray, row: usize) -> Vec<CalcValue> {
-    array.row_slice(row).expect("validated row").to_vec()
-}
-
-fn column_signature(array: &CalcArray, col: usize) -> Vec<CalcValue> {
-    (0..array.shape().rows)
-        .map(|row| array.get(row, col).expect("validated col").clone())
-        .collect()
-}
-
-fn cell_signature(cell: &CalcValue) -> String {
-    match cell.core_ref() {
-        CoreRef::Number(n) => format!("n:{n:?}"),
-        CoreRef::Text(t) => format!("t:{}", t.to_string_lossy()),
-        CoreRef::Logical(b) => format!("b:{b}"),
-        CoreRef::Error(code) => format!("e:{code:?}"),
-        CoreRef::Empty | CoreRef::Missing => "m:".to_string(),
-        CoreRef::Array(_) => "a:".to_string(),
-        CoreRef::Reference(_) => "r:".to_string(),
-    }
-}
-
-fn signature_key(cells: &[CalcValue]) -> String {
-    cells
-        .iter()
-        .map(cell_signature)
-        .collect::<Vec<_>>()
-        .join("\u{001f}")
 }
 
 fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
@@ -292,27 +219,6 @@ fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
         }
     }
     cells
-}
-
-fn compare_cell_values(lhs: &CalcValue, rhs: &CalcValue) -> Ordering {
-    match (lhs.core_ref(), rhs.core_ref()) {
-        (CoreRef::Number(a), CoreRef::Number(b)) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
-        (CoreRef::Text(a), CoreRef::Text(b)) => a.to_string_lossy().cmp(&b.to_string_lossy()),
-        (CoreRef::Logical(a), CoreRef::Logical(b)) => a.cmp(&b),
-        (CoreRef::Empty | CoreRef::Missing, CoreRef::Empty | CoreRef::Missing) => Ordering::Equal,
-        (CoreRef::Error(a), CoreRef::Error(b)) => (a as u8).cmp(&(b as u8)),
-        (CoreRef::Empty | CoreRef::Missing, _) => Ordering::Less,
-        (_, CoreRef::Empty | CoreRef::Missing) => Ordering::Greater,
-        (CoreRef::Number(_), _) => Ordering::Less,
-        (_, CoreRef::Number(_)) => Ordering::Greater,
-        (CoreRef::Text(_), _) => Ordering::Less,
-        (_, CoreRef::Text(_)) => Ordering::Greater,
-        (CoreRef::Logical(_), _) => Ordering::Less,
-        (_, CoreRef::Logical(_)) => Ordering::Greater,
-        (CoreRef::Error(_), _) => Ordering::Less,
-        (_, CoreRef::Error(_)) => Ordering::Greater,
-        _ => Ordering::Equal,
-    }
 }
 
 /// CHOOSEROWS/CHOOSECOLS selectors: every selector is read first (truncated toward zero; an error
@@ -555,19 +461,6 @@ pub fn eval_torow_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArray
     eval_flatten_prepared(args, false)
 }
 
-pub fn eval_transpose_prepared(
-    args: &[CalcValue],
-) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(&args[0]);
-    let mut cells = Vec::with_capacity(array.shape().rows * array.shape().cols);
-    for row in 0..array.shape().cols {
-        for col in 0..array.shape().rows {
-            cells.push(array.get(col, row).expect("validated transpose").clone());
-        }
-    }
-    build_array(array.shape().cols, array.shape().rows, cells)
-}
-
 pub fn eval_vstack_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let sources: Vec<StackArgSource<'_>> = args.iter().map(StackArgSource::new).collect();
     let rows: usize = sources.iter().map(|source| source.shape().rows).sum();
@@ -708,9 +601,14 @@ fn build_filter_mask(
     } else {
         return Err(DynamicArrayReshapeEvalError::InvalidIncludeShape);
     };
+    // A LAMBDA there is read as its worksheet face, #CALC! (Excel 16.0.20625, 2026-12-16:
+    // `=FILTER({1;2;3},LAMBDA(x,x))` and `=FILTER({1;2},VSTACK(TRUE,LAMBDA(x,x)))` are #CALC!).
     let mask = include
         .iter_row_major()
         .map(|cell| match coerce::logical(cell) {
+            _ if cell.callable_value().is_some() => Err(DynamicArrayReshapeEvalError::Preparation(
+                CoercionError::WorksheetError(WorksheetErrorCode::Calc),
+            )),
             Ok(keep) => Ok(keep),
             Err(Stop::Error(code)) => Err(DynamicArrayReshapeEvalError::Preparation(
                 CoercionError::WorksheetError(code),
@@ -777,291 +675,6 @@ fn filtered_array(
     build_calc_array(rows, cols, cells)
         .map(CalcArray::computed_for_group_index)
         .map(CalcValue::array)
-}
-
-fn parse_sort_order(arg: Option<&CalcValue>) -> Result<bool, DynamicArrayReshapeEvalError> {
-    let Some(arg) = arg else {
-        return Ok(false);
-    };
-    if matches!(arg.core_ref(), CoreRef::Missing | CoreRef::Empty) {
-        return Ok(false);
-    }
-    match parse_integer(arg)? {
-        1 => Ok(false),
-        -1 => Ok(true),
-        _ => Err(DynamicArrayReshapeEvalError::InvalidSortOrder),
-    }
-}
-
-fn parse_sort_index(
-    arg: Option<&CalcValue>,
-    len: usize,
-) -> Result<usize, DynamicArrayReshapeEvalError> {
-    let Some(arg) = arg else {
-        return Ok(0);
-    };
-    let scalarized;
-    let arg = match arg.core_ref() {
-        CoreRef::Array(array) => {
-            scalarized = array
-                .get(0, 0)
-                .map(prepared_from_array_cell)
-                .ok_or(DynamicArrayReshapeEvalError::InvalidSortIndex)?;
-            &scalarized
-        }
-        _ => arg,
-    };
-    if matches!(arg.core_ref(), CoreRef::Missing | CoreRef::Empty) {
-        return Ok(0);
-    }
-    let idx = parse_integer(arg)?;
-    if idx < 1 || idx as usize > len {
-        return Err(DynamicArrayReshapeEvalError::InvalidSortIndex);
-    }
-    Ok(idx as usize - 1)
-}
-
-pub fn eval_sort_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(&args[0]);
-    let by_col = args
-        .get(3)
-        .map(parse_bool_like)
-        .transpose()?
-        .unwrap_or(false);
-    let descending = parse_sort_order(args.get(2))?;
-    let sort_across_columns = by_col;
-
-    if sort_across_columns {
-        let sort_index = parse_sort_index(args.get(1), array.shape().rows)?;
-        let mut order: Vec<usize> = (0..array.shape().cols).collect();
-        order.sort_by(|lhs, rhs| {
-            let lhs_cell = array.get(sort_index, *lhs).expect("validated column");
-            let rhs_cell = array.get(sort_index, *rhs).expect("validated column");
-            let ord = compare_cell_values(lhs_cell, rhs_cell);
-            if descending { ord.reverse() } else { ord }
-        });
-        let mut cells = Vec::with_capacity(array.shape().rows * array.shape().cols);
-        for row in 0..array.shape().rows {
-            for col in &order {
-                cells.push(array.get(row, *col).expect("validated cell").clone());
-            }
-        }
-        return build_array(array.shape().rows, array.shape().cols, cells);
-    }
-
-    let sort_index = parse_sort_index(args.get(1), array.shape().cols)?;
-    let mut order: Vec<usize> = (0..array.shape().rows).collect();
-    order.sort_by(|lhs, rhs| {
-        let lhs_cell = array.get(*lhs, sort_index).expect("validated row");
-        let rhs_cell = array.get(*rhs, sort_index).expect("validated row");
-        let ord = compare_cell_values(lhs_cell, rhs_cell);
-        if descending { ord.reverse() } else { ord }
-    });
-    let mut cells = Vec::with_capacity(array.shape().rows * array.shape().cols);
-    for row in order {
-        cells.extend(array.row_slice(row).expect("validated row").iter().cloned());
-    }
-    build_array(array.shape().rows, array.shape().cols, cells)
-}
-
-#[derive(Debug, Clone)]
-struct SortbyKeySpec {
-    keys: CalcArray,
-    descending: bool,
-}
-
-fn parse_sortby_key_specs(
-    args: &[CalcValue],
-) -> Result<Vec<SortbyKeySpec>, DynamicArrayReshapeEvalError> {
-    let mut specs = Vec::new();
-    let mut idx = 1usize;
-    while idx < args.len() {
-        let keys = materialize_array_arg(&args[idx]);
-        idx += 1;
-        let descending = match args.get(idx) {
-            None => false,
-            Some(arg) if matches!(arg.core_ref(), CoreRef::Array(_)) => false,
-            Some(arg) if matches!(arg.core_ref(), CoreRef::Missing | CoreRef::Empty) => {
-                idx += 1;
-                false
-            }
-            Some(arg) => {
-                let descending = parse_sort_order(Some(arg))?;
-                idx += 1;
-                descending
-            }
-        };
-        specs.push(SortbyKeySpec { keys, descending });
-    }
-    Ok(specs)
-}
-
-fn sortby_column_keys(
-    by_array: &CalcArray,
-    len: usize,
-) -> Result<Vec<CalcValue>, DynamicArrayReshapeEvalError> {
-    if by_array.shape().rows == 1 && by_array.shape().cols == len {
-        return Ok((0..by_array.shape().cols)
-            .map(|col| by_array.get(0, col).expect("validated key").clone())
-            .collect());
-    }
-    if by_array.shape().cols == 1 && by_array.shape().rows == len {
-        return Ok((0..by_array.shape().rows)
-            .map(|row| by_array.get(row, 0).expect("validated key").clone())
-            .collect());
-    }
-    Err(DynamicArrayReshapeEvalError::InvalidIncludeShape)
-}
-
-fn sortby_row_keys(
-    by_array: &CalcArray,
-    len: usize,
-) -> Result<Vec<CalcValue>, DynamicArrayReshapeEvalError> {
-    if by_array.shape().cols == 1 && by_array.shape().rows == len {
-        return Ok((0..by_array.shape().rows)
-            .map(|row| by_array.get(row, 0).expect("validated key").clone())
-            .collect());
-    }
-    if by_array.shape().rows == 1 && by_array.shape().cols == len {
-        return Ok((0..by_array.shape().cols)
-            .map(|col| by_array.get(0, col).expect("validated key").clone())
-            .collect());
-    }
-    Err(DynamicArrayReshapeEvalError::InvalidIncludeShape)
-}
-
-pub fn eval_sortby_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(&args[0]);
-    let specs = parse_sortby_key_specs(args)?;
-
-    if array.shape().rows == 1 && array.shape().cols > 1 {
-        let key_specs = specs
-            .iter()
-            .map(|spec| {
-                sortby_column_keys(&spec.keys, array.shape().cols)
-                    .map(|keys| (keys, spec.descending))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-
-        let mut order: Vec<usize> = (0..array.shape().cols).collect();
-        order.sort_by(|lhs, rhs| {
-            for (keys, descending) in &key_specs {
-                let ord = compare_cell_values(&keys[*lhs], &keys[*rhs]);
-                if ord != Ordering::Equal {
-                    return if *descending { ord.reverse() } else { ord };
-                }
-            }
-            Ordering::Equal
-        });
-
-        let mut cells = Vec::with_capacity(array.shape().cols);
-        for col in order {
-            cells.push(array.get(0, col).expect("validated cell").clone());
-        }
-        return build_array(array.shape().rows, array.shape().cols, cells);
-    }
-
-    let key_specs = specs
-        .iter()
-        .map(|spec| {
-            sortby_row_keys(&spec.keys, array.shape().rows).map(|keys| (keys, spec.descending))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut order: Vec<usize> = (0..array.shape().rows).collect();
-    order.sort_by(|lhs, rhs| {
-        for (keys, descending) in &key_specs {
-            let ord = compare_cell_values(&keys[*lhs], &keys[*rhs]);
-            if ord != Ordering::Equal {
-                return if *descending { ord.reverse() } else { ord };
-            }
-        }
-        Ordering::Equal
-    });
-
-    let mut cells = Vec::with_capacity(array.shape().rows * array.shape().cols);
-    for row in order {
-        cells.extend(array.row_slice(row).expect("validated row").iter().cloned());
-    }
-    build_array(array.shape().rows, array.shape().cols, cells)
-}
-
-pub fn eval_unique_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(&args[0]);
-    let by_col = args
-        .get(1)
-        .map(parse_bool_like)
-        .transpose()?
-        .unwrap_or(false);
-    let exactly_once = args
-        .get(2)
-        .map(parse_bool_like)
-        .transpose()?
-        .unwrap_or(false);
-
-    if !by_col {
-        let mut counts: HashMap<String, usize> = HashMap::new();
-        let mut signatures = Vec::with_capacity(array.shape().rows);
-        for row in 0..array.shape().rows {
-            let sig = row_signature(&array, row);
-            let key = signature_key(&sig);
-            *counts.entry(key.clone()).or_insert(0) += 1;
-            signatures.push((key, sig));
-        }
-
-        let mut seen: HashMap<String, bool> = HashMap::new();
-        let mut cells = Vec::new();
-        let mut out_rows = 0usize;
-        for (key, sig) in signatures {
-            let count = *counts.get(&key).expect("signature counted");
-            if exactly_once && count != 1 {
-                continue;
-            }
-            if !exactly_once && seen.insert(key, true).is_some() {
-                continue;
-            }
-            out_rows += 1;
-            cells.extend(sig);
-        }
-        if out_rows == 0 {
-            return Err(DynamicArrayReshapeEvalError::EmptyArrayResult);
-        }
-        return build_array(out_rows, array.shape().cols, cells);
-    }
-
-    let mut counts: HashMap<String, usize> = HashMap::new();
-    let mut signatures = Vec::with_capacity(array.shape().cols);
-    for col in 0..array.shape().cols {
-        let sig = column_signature(&array, col);
-        let key = signature_key(&sig);
-        *counts.entry(key.clone()).or_insert(0) += 1;
-        signatures.push((key, sig));
-    }
-
-    let mut seen: HashMap<String, bool> = HashMap::new();
-    let mut kept = Vec::new();
-    for (key, sig) in signatures {
-        let count = *counts.get(&key).expect("signature counted");
-        if exactly_once && count != 1 {
-            continue;
-        }
-        if !exactly_once && seen.insert(key, true).is_some() {
-            continue;
-        }
-        kept.push(sig);
-    }
-    if kept.is_empty() {
-        return Err(DynamicArrayReshapeEvalError::EmptyArrayResult);
-    }
-    let rows = kept[0].len();
-    let cols = kept.len();
-    let mut cells = Vec::with_capacity(rows * cols);
-    for row in 0..rows {
-        for col in 0..cols {
-            cells.push(kept[col][row].clone());
-        }
-    }
-    build_array(rows, cols, cells)
 }
 
 pub fn map_dynamic_array_reshape_error_to_ws(

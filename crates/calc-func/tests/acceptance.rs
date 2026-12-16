@@ -12394,6 +12394,8 @@ const CALLER_OWNER: Owner = Owner {
 const INDEX_AREA: &str = "a reference to the cells selected, documented (Microsoft's INDEX page: row_num or column_num 0 returns the reference of the whole column or row); captured: AREAS(INDEX(A1:C3,0,2)) is 1, and AREAS of a value that is not a reference is #VALUE!";
 /// Why an INDEX of an array with a 0 index gives an array.
 const INDEX_ARRAY: &str = "the array of the column selected, documented (Microsoft's INDEX page: column_num of an array with row_num 0 returns the whole column); captured: ROWS and SUM of it are 2 and 6";
+/// Why INDEX of a one-column array with column_num omitted gives an array.
+const INDEX_ROW: &str = "the array of the row selected, as column_num 0 gives it; measured (Excel 16.0.20625, 2026-12-16): TYPE(INDEX({5;6;7},2)) is 64 as TYPE(INDEX({5;6;7},2,0)), while TYPE(INDEX({5;6;7},2,1)) and TYPE(INDEX({5,6,7},2)) are 1";
 /// Why a lookup of a blank cell gives Empty.
 const BLANK_RESULT: &str = "Empty, an unmeasured choice of value consistent with the capture: & joins VLOOKUP of a blank cell and CHOOSE of an omitted value as empty text, where a 0 would join as \"0\"";
 /// Why XLOOKUP with a lookup array of one cell gives the whole return array of one row or column.
@@ -13449,7 +13451,15 @@ fn reference_result_rows(s: &mut TestSheet, quiet: bool) -> Rows {
         array_arg(excel, rows)
     };
     lk!(r, s, "INDEX", [line("{1,2,3}", true), num("2")], n(2.0));
-    lk!(r, s, "INDEX", [line("{1;2;3}", false), num("2")], n(2.0));
+    lk_shape!(
+        r,
+        s,
+        "INDEX",
+        [line("{1;2;3}", false), num("2")],
+        Gives::Array(vec![vec![2.0]]),
+        INDEX_ROW,
+        N(2.0)
+    );
     lk!(
         r,
         s,
