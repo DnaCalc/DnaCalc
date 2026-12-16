@@ -558,9 +558,12 @@ ported_shared_family! {
         direct_first(s, a)?;
         out(s, k::moment_stats_family::skew_p_kernel(&all(s, a, sv, Held::Numbers)?))
     }
+    // The percent is read before the array, and checked after it (Excel 16.0.20625, lane
+    // cf-stats: `=TRIMMEAN({1,#N/A},"x")` and `=TRIMMEAN(D1:D3,LAMBDA(x,x))` with #DIV/0! in D2
+    // are #VALUE!, `=TRIMMEAN(E1:E2,2)` with #N/A in E1 is #N/A), as QUARTILE reads its quart.
     49 trimmean |s, a, sv| {
-        let mut values = list(s, a, 0, sv)?;
         let percent = num(s, a, 1)?;
+        let mut values = list(s, a, 0, sv)?;
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
     }
     50 standardize |s, a, sv| {
