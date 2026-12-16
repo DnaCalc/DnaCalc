@@ -3891,9 +3891,16 @@ mod tests {
                     legacy_ref,
                 ),
             ] {
+                // Only a reference is taken here, so a dynamic formula runs the function once for each
+                // element of a computed array (Excel 16.0.20625, sweep280 reflift and reflift2).
+                let range_array = if mode == LiftingMode::Dynamic {
+                    Lifting::Elementwise
+                } else {
+                    Lifting::Whole
+                };
                 for &index in range_indices {
                     for (origin, want) in [
-                        (LiftingOrigin::Array, Lifting::Whole),
+                        (LiftingOrigin::Array, range_array),
                         (LiftingOrigin::Range, Lifting::Whole),
                         (LiftingOrigin::ReferenceArray, ref_array),
                     ] {
