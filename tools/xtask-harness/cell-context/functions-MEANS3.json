@@ -1,0 +1,18 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"MEANS3": {"sheets": [{"name": "D", "cells": {"A1": "=NA()", "A2": "0x4000000000000000"}}], "names": {}}}, "cases": [
+{"id": "MEANS3 0000", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(#REF!,\"x\")", "layout_sha": "52b5d7c0a910e7d3a937a4fe48d1a871e2c0e800ea51d5bab472456d8c989155"},
+{"id": "MEANS3 0001", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(\"x\",#N/A)", "layout_sha": "a4ba33c9a58ad31b07cedd44c8ea5417a5af5fb3e01a842d47e3214567e278ed"},
+{"id": "MEANS3 0002", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(\"3\",#N/A)", "layout_sha": "42f496594d4fc594ff28d1766cff0ce096b3f180582fd87da88644c1791b2ff8"},
+{"id": "MEANS3 0003", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(TRUE,\"x\")", "layout_sha": "d97cecfd6c5d591d4e09df42f46d175aea964c5b6f7fe81047c6771ff8de9eff"},
+{"id": "MEANS3 0004", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,#DIV/0!)", "layout_sha": "dfe9b907a4d09a77a460e0cf16d49b632de98c517a975608d0ab29fef2a28dcf"},
+{"id": "MEANS3 0005", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(A1,\"x\")", "layout_sha": "bd4945416759c302d66acc26acae1a96176b5e210d9397e82e423ab2f2c496bf"},
+{"id": "MEANS3 0006", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(#NUM!,LAMBDA(x,x))", "layout_sha": "0b115af6a0a7822f48b46877379332b50f27c5477cc959008d54f949e87aae68"},
+{"id": "MEANS3 0007", "function": "PERCENTRANK", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK(\"x\",#N/A,#REF!)", "layout_sha": "ea7525be982dcee0cbbcc67275d8f6269ff1e1f966b478027353e7f94ff5dc08"},
+{"id": "MEANS3 0008", "function": "PERCENTRANK", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK(#NULL!,#N/A,#REF!)", "layout_sha": "b3e8f136ab01c54168b2274bb848ec621d0815d9e7d6d38ffc366b3634207ab9"},
+{"id": "MEANS3 0009", "function": "PERCENTRANK", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK(A1:A2,#DIV/0!,\"x\")", "layout_sha": "c1943dc72571c7d32c7374f9cc99dd961238a6060b3872f119d1b6f74c16499a"},
+{"id": "MEANS3 0010", "function": "PERCENTRANK", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK(A1:A2,2,\"x\")", "layout_sha": "82183ddb310fc0c5cc42735ef65d35cc54317d65e1c27cc67430ebfc044a7ed5"},
+{"id": "MEANS3 0011", "function": "PERCENTRANK.EXC", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK.EXC(5,#N/A,\"x\")", "layout_sha": "9b7b7a3dc5b5be26cd30e5dcb5cf9cb8bad9b70d36a2cd3598b387d5ef9e2109"},
+{"id": "MEANS3 0012", "function": "PERCENTRANK.EXC", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK.EXC(5,\"x\",#N/A)", "layout_sha": "0f335b0e0f561a1511e214cc37b91ef4a7ff33a40c4694589b567d1c2bbaa83b"},
+{"id": "MEANS3 0013", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(#N/A,#DIV/0!)", "layout_sha": "10cd49b63ad10ebef219cc6ed72b82db40e7c9e9121050f7923c8c52683be6cc"},
+{"id": "MEANS3 0014", "function": "TRIMMEAN", "layout": "MEANS3", "at": "D!AC1", "formula": "=TRIMMEAN(#DIV/0!,#N/A)", "layout_sha": "84dd1a058055659beb36bef1ae34341b68caa58b5ba9bb48aa65a440bf9bf0a7"},
+{"id": "MEANS3 0015", "function": "PERCENTRANK", "layout": "MEANS3", "at": "D!AC1", "formula": "=PERCENTRANK(#DIV/0!,#N/A)", "layout_sha": "545bcf43c2837e20c0f46f4e58fb7e14dc7d66ff4794879648bf7d3100873e76"}
+]}

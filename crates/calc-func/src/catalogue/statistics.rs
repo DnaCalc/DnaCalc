@@ -211,9 +211,9 @@ fn quartile(
     )
 }
 
-/// PERCENTRANK and its siblings read the array given directly first, through number coercion,
-/// then x and the significance, then the values a range or an array holds; a significance left
-/// out is 3 (Excel 16.0.20625, lane cf-stats: `=PERCENTRANK(#N/A,#DIV/0!)` is #N/A,
+/// PERCENTRANK and its siblings read the arguments given directly first, in order, through
+/// number coercion (the array, x, the significance), then the values a range or an array holds,
+/// as TRIMMEAN does; a significance left out is 3 (Excel 16.0.20625, lane cf-stats: `=PERCENTRANK(#N/A,#DIV/0!)` is #N/A,
 /// `=PERCENTRANK(#REF!,"bad")` #REF!, `=PERCENTRANK("bad",#N/A)` #VALUE!,
 /// `=PERCENTRANK(B1:B2,"x")` with errors in B1:B2 #VALUE!, `=PERCENTRANK(A1:A5,3,)` over 1..5 0.5
 /// and `=PERCENTRANK(A1:A5,3.3,Z1)` with Z1 blank #NUM!).
@@ -223,7 +223,7 @@ fn percent_rank(
     sv: &mut EvalServices<'_>,
     mode: PercentRankMode,
 ) -> Step<CalcValue> {
-    direct_first(site, &a[..1])?;
+    direct_first(site, a)?;
     let x = num(site, a, 1)?;
     let significance = if given(a, 2) { num(site, a, 2)? } else { 3.0 }.trunc() as i64;
     let mut values = list(site, a, 0, sv)?;
@@ -555,10 +555,13 @@ ported_shared_family! {
         direct_first(s, a)?;
         out(s, k::moment_stats_family::skew_p_kernel(&all(s, a, sv, Held::Numbers)?))
     }
-    // The percent is read before the array, and checked after it (Excel 16.0.20625, lane
-    // cf-stats: `=TRIMMEAN({1,#N/A},"x")` and `=TRIMMEAN(D1:D3,LAMBDA(x,x))` with #DIV/0! in D2
-    // are #VALUE!, `=TRIMMEAN(E1:E2,2)` with #N/A in E1 is #N/A), as QUARTILE reads its quart.
+    // The arguments given directly are read first, in order, the values a range or an array holds
+    // after them, and the percent's range is checked last, as PERCENTRANK reads (Excel
+    // 16.0.20625, lane cf-stats: `=TRIMMEAN(#N/A,#DIV/0!)` is #N/A, `=TRIMMEAN({1,#N/A},"x")` and
+    // `=TRIMMEAN(D1:D3,LAMBDA(x,x))` with #DIV/0! in D2 #VALUE!, `=TRIMMEAN(E1:E2,2)` with #N/A in
+    // E1 #N/A).
     49 trimmean |s, a, sv| {
+        direct_first(s, a)?;
         let percent = num(s, a, 1)?;
         let mut values = list(s, a, 0, sv)?;
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
