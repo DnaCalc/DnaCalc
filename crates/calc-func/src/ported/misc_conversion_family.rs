@@ -554,10 +554,6 @@ fn convert_linear_readings(unit: &str) -> Vec<LinearUnit> {
     readings
 }
 
-fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
-    convert_linear_readings(unit).into_iter().next()
-}
-
 /// 10^exponent for a prefix, the x87 scaling Excel's number reader applies (one factor per
 /// hexadecimal digit of the exponent): the nearest double for every exponent up to 10^+-144 but
 /// 10^126, which is one unit above it (sweep280, Excel 16.0.20625: CONVERT(1,"Ym3","am3") is
@@ -634,6 +630,11 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     if !number.is_finite() {
         return Err(WorksheetErrorCode::Value);
     }
+    // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
+    // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
+    // before the division (lane fzb1, designed set 11 convert/pairs-energy, 4 rows confirmed alone),
+    // and CONVERT(1E-305, "mK", "uK") 0, the kelvin prefix's product 1e-308 flushed (sweep280).
+    let flush = |value: f64| if value.is_subnormal() { 0.0 } else { value };
     if let Some(converted) = convert_temperature(number, from, to) {
         return Ok(converted);
     }
@@ -657,13 +658,13 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
         let from_exp = if matches!(to_short, "Rank" | "Reau") { 0 } else { from_exp };
         let to_exp = if from_short == "Reau" { 0 } else { to_exp };
         let scaled = if from_exp != 0 {
-            excel_x87_mul(number, convert_decimal_power10(from_exp))
+            flush(excel_x87_mul(number, convert_decimal_power10(from_exp)))
         } else {
             number
         };
         if let Some(kelvin) = convert_temperature(scaled, from_k, to_k) {
             return Ok(if to_exp != 0 {
-                excel_x87_div(kelvin, convert_decimal_power10(to_exp))
+                flush(excel_x87_div(kelvin, convert_decimal_power10(to_exp)))
             } else {
                 kelvin
             });
@@ -680,10 +681,6 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     // Frozen W109 G4-05 graph, selected before and exact on the disjoint
     // 10,418-row publication check. Every arithmetic site is an x87 PC64 op
     // followed by a binary64 store; prefix scaling is a separate final site.
-    // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
-    // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
-    // before the division (lane fzb1, designed set 11 convert/pairs-energy, 4 rows confirmed alone).
-    let flush = |value: f64| if value.is_subnormal() { 0.0 } else { value };
     let product = flush(excel_x87_mul(number, from.factor_to_base));
     // A product past binary64 is no overflow in Excel 20625 (CONVERT(5e307, "ell", "yd") is
     // 6.25e307, CONVERT(5e307, "in^2", "in^2") is 5e307): the division comes first then, which
@@ -703,12 +700,11 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     } else {
         convert_decimal_power10(prefix_exponent)
     };
-    let scaled = excel_x87_mul(core, prefix_delta);
-    Ok(if binary == 0 {
-        scaled
-    } else {
-        scaled * 2.0_f64.powi(binary)
-    })
+    // The binary prefix's power of two scales that product in the registers, before its one store
+    // (sweep280, Excel 16.0.20625: CONVERT(1E+300, "Ybit", "Yibit") is 1e324 / 2^80,
+    // 8.271806125530278E+299, though 1e300 * 10^24 is past binary64). Folding the exact power of two
+    // into the factor gives the same bits.
+    Ok(excel_x87_mul(core, prefix_delta * 2.0_f64.powi(binary)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -834,16 +830,6 @@ pub fn euroconvert_kernel(
     } else {
         round_to_decimals(converted, target_currency.decimals)
     })
-}
-
-pub fn percentof_kernel(subset_sum: f64, total_sum: f64) -> Result<f64, WorksheetErrorCode> {
-    if !subset_sum.is_finite() || !total_sum.is_finite() {
-        return Err(WorksheetErrorCode::Value);
-    }
-    if total_sum == 0.0 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    Ok(subset_sum / total_sum)
 }
 
 #[cfg(test)]
@@ -1042,13 +1028,6 @@ mod tests {
             euroconvert_kernel(10.0, "DEM", "FRF", None, Some(2.0)),
             Err(WorksheetErrorCode::Num)
         );
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn percentof_maps_ratio_and_div0() {
-        assert_close(percentof_kernel(15.0, 60.0).unwrap(), 0.25, 1.0e-12);
-        assert_eq!(percentof_kernel(1.0, 0.0), Err(WorksheetErrorCode::Div0));
     }
 
     /// W111-5 G8-07, live Excel 20430 strings: negatives, amounts under one baht, decimal

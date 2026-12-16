@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"CONVERT-STORES":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=CONVERT(1E-300,\"mK\",\"nK\")","function":"CONVERT","id":"CONVERT-STORES 0000","layout":"CONVERT-STORES","layout_sha":"32081f90368aa466f1115fe86d8cba283186cbda42893a2d4dd0e2b62472e3e0"},
+{"at":"D!AC1","formula":"=CONVERT(2E-306,\"mK\",\"K\")","function":"CONVERT","id":"CONVERT-STORES 0001","layout":"CONVERT-STORES","layout_sha":"59082ef7456693d54bb1d4c40127b244c1423074819fcbeb8625b1384d6fcef4"},
+{"at":"D!AC1","formula":"=CONVERT(3E-306,\"mK\",\"kK\")","function":"CONVERT","id":"CONVERT-STORES 0002","layout":"CONVERT-STORES","layout_sha":"dab40b29ce26dc793e8a7d321f8ef82bd9b384cbf4750c03d53e24820b6a7bed"},
+{"at":"D!AC1","formula":"=CONVERT(5E-306,\"uK\",\"K\")","function":"CONVERT","id":"CONVERT-STORES 0003","layout":"CONVERT-STORES","layout_sha":"adb9945906f9a2bd5e07537ce78bd9360d7d63801684c64966cdc6e368f023cc"},
+{"at":"D!AC1","formula":"=CONVERT(5E-306,\"mK\",\"C\")","function":"CONVERT","id":"CONVERT-STORES 0004","layout":"CONVERT-STORES","layout_sha":"0141f5b38a4df8737524c405e1d145e0bf715e7537d4751b2c97e86651214aa6"},
+{"at":"D!AC1","formula":"=CONVERT(5E-306,\"mK\",\"F\")","function":"CONVERT","id":"CONVERT-STORES 0005","layout":"CONVERT-STORES","layout_sha":"f3904bbeca745221e92e49c6304ff2e59fd194333d515849d610a0df1e699d69"},
+{"at":"D!AC1","formula":"=CONVERT(1E-300,\"MK\",\"mK\")","function":"CONVERT","id":"CONVERT-STORES 0006","layout":"CONVERT-STORES","layout_sha":"5c066160b0d3bfa2e501f4f5ea144312f262d69bb6bcbd5f570b81737c686f73"},
+{"at":"D!AC1","formula":"=CONVERT(2E-305,\"mK\",\"uK\")","function":"CONVERT","id":"CONVERT-STORES 0008","layout":"CONVERT-STORES","layout_sha":"cbff6d81edfbb87280b8bb3f97a5e6e36beace292c826932238493bd7be92643"},
+{"at":"D!AC1","formula":"=CONVERT(1E300,\"Ebit\",\"Eibit\")","function":"CONVERT","id":"CONVERT-STORES 0009","layout":"CONVERT-STORES","layout_sha":"d004e2711ce01d46f20b51496e554a372d8d5948a0088dd5d1d2b5fe5d39d7fe"},
+{"at":"D!AC1","formula":"=CONVERT(1E290,\"Ybyte\",\"Yibyte\")","function":"CONVERT","id":"CONVERT-STORES 0010","layout":"CONVERT-STORES","layout_sha":"1fb6391604ebf94b79d2b423d985a96d9f0447756ba5d3e029fcbc0e83848fba"},
+{"at":"D!AC1","formula":"=CONVERT(1E300,\"Zbit\",\"Yibit\")","function":"CONVERT","id":"CONVERT-STORES 0011","layout":"CONVERT-STORES","layout_sha":"545e1745eebd2573b7accbebe52beca598ad2405926af27a72ca3b38ead3b48c"},
+{"at":"D!AC1","formula":"=CONVERT(1E300,\"Ybit\",\"Zibit\")","function":"CONVERT","id":"CONVERT-STORES 0012","layout":"CONVERT-STORES","layout_sha":"0ddc1c279d004e5166f5bdd69d8b91ba6367986e61cbce081d4f4bd4f8cd9fb2"},
+{"at":"D!AC1","formula":"=CONVERT(1E-300,\"Yibit\",\"ybit\")","function":"CONVERT","id":"CONVERT-STORES 0014","layout":"CONVERT-STORES","layout_sha":"1e61d3897df96c1d78c35bc6ac58ae1903d7469aed3042e678d218859a63cc45"},
+{"at":"D!AC1","formula":"=CONVERT(1E-290,\"ybit\",\"Yibit\")","function":"CONVERT","id":"CONVERT-STORES 0015","layout":"CONVERT-STORES","layout_sha":"3a7018ad3743916c3be72a0c28a5eff9c1873b6068275c561db967b64a0a4503"},
+{"at":"D!AC1","formula":"=CONVERT(1.5E284,\"Ybyte\",\"Yibit\")","function":"CONVERT","id":"CONVERT-STORES 0016","layout":"CONVERT-STORES","layout_sha":"9953e51c4e1d51094962da33179a7504c08a34e21977589e9a855ff166757d67"},
+{"at":"D!AC1","formula":"=CONVERT(3E300,\"Pbit\",\"Pibyte\")","function":"CONVERT","id":"CONVERT-STORES 0017","layout":"CONVERT-STORES","layout_sha":"80a1aed6142d6df337697d8c5629407c9712310d5b0da43344ec72b2a354c778"}
+]}
