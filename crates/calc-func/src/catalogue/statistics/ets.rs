@@ -597,8 +597,66 @@ fn bin_interval(mut members: impl Iterator<Item = f64>) -> Option<f64> {
     members.all(|gap| (gap - first).abs() <= 3e-7).then_some(first)
 }
 
+/// A distant final observation can leave zero duration for the
+/// initial run (Excel 16.0.20625, fb1 span, gap9e and gap9limit).
+/// Of 600 scaled and shifted runs in span, the 301 with equal
+/// binary64 differences give #DIV/0!, in either order. For an
+/// irregular prefix, step selection must first succeed.
+fn cancelled_prefix(times: &[f64], intervals: &[f64], sorted: &[(usize, f64)], minimum_width: f64) -> Option<WorksheetErrorCode> {
+    let count = intervals.len();
+    let span = times[count] - times[0];
+    if count < 3 || !span.is_finite() {
+        return None;
+    }
+    let minimum = sorted[0].1;
+    let maximum = sorted[count - 1].1;
+    let spread = sorted[count - 2].1 - minimum;
+    if span != intervals[count - 1] {
+        // With one oversized gap and the prefix in one bin, measure
+        // from the end of the aligned run. In fb1 slot, with step
+        // 2^-100, subtracting one step from 2^54 steps rounds back
+        // to the span. The intervening gap of 2^31 - 1 steps still
+        // fits a signed slot count.
+        if spread >= minimum_width
+            || !oversized_gap((intervals[count - 1] / minimum).round())
+            || oversized_gap((sorted[count - 2].1 / minimum).round())
+        {
+            return None;
+        }
+        let (start, end) = anchor_run(times, minimum)?;
+        if start != 0 || times[count] - times[end] != span {
+            return None;
+        }
+    }
+    if spread <= 3e-7 {
+        return Some(WorksheetErrorCode::Div0);
+    }
+    // A spread of 3.1e-7 still fits the 4e-7 width floor, but
+    // needs a bin start instead of a measured interval. At 2^74
+    // the refinements reach that width. At 2^100 they do not.
+    // With another gap outside the bin, it suffices to separate
+    // that gap from the majority (fb1 gap9c, huge14p).
+    let first_count = sorted.partition_point(|&(_, gap)| gap - minimum < minimum_width);
+    // As in histogram_step, test the tenth-step window in bin
+    // spacings. Its rightmost center k that reaches bin zero has
+    // 9k <= base. In fb1 spandiff the gaps 1 and 1.125 fit, but
+    // only the order starting with 1 has a placement anchor.
+    let base = minimum / minimum_width;
+    let center = (base / 9.0).floor();
+    let last = (spread / minimum_width).floor();
+    let window_covers_prefix = 10.0 * (last - center) - center <= base;
+    if first_count > count / 2 || (run_interval(intervals[0], minimum) && window_covers_prefix) {
+        let spacing = if first_count >= count - 1 { minimum_width } else { sorted[first_count].1 - minimum };
+        if !resolves_spacing(minimum, maximum, spacing) {
+            return Some(WorksheetErrorCode::Num);
+        }
+        return Some(WorksheetErrorCode::Div0);
+    }
+    None
+}
+
 /// The timeline's step, and how its times are laid on it.
-fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Slotting)> {
+fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64, Slotting)> {
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let minimum = sorted[0].1;
@@ -658,13 +716,10 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
         return Ok((step, Slotting::Consecutive));
     }
 
-    // With at least two intervals in the absolute closeness band (as in pass 1 below),
-    // subtracting the final gap from the stored span can leave a zero length for the
-    // preceding run. Check after histogram overflow, which needs no such division.
-    // Excel 16.0.20625, dc-d53zp: of 600 scaled and shifted runs with a distant endpoint,
-    // exactly the 301 with equal binary64 differences give #DIV/0!, in either order.
-    if count >= 3 && span.is_finite() && span == intervals[count - 1] && sorted[count - 2].1 - minimum <= 3e-7 {
-        return fail(WorksheetErrorCode::Div0);
+    // Histogram overflow above uses consecutive observations and
+    // needs no division by the remaining duration.
+    if let Some(error) = cancelled_prefix(times, intervals, &sorted, minimum_width) {
+        return fail(error);
     }
     // Before a distant endpoint, a regular prefix fits in the first
     // histogram bin even when the dates are so large that one ULP
@@ -1120,7 +1175,7 @@ fn prepare(
         return fail(WorksheetErrorCode::Div0);
     }
     let span = times[times.len() - 1] - times[0];
-    let (step, slotting) = timeline_step(site, &intervals, span)?;
+    let (step, slotting) = timeline_step(site, &times, &intervals)?;
     if let Some(split) = turn
         && t[0] > times[0]
         && t[0] < t[split - 1]
