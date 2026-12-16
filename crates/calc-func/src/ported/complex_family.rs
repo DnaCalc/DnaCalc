@@ -720,7 +720,9 @@ fn double_angle_hyperbolic(doubled: f64) -> (f64, f64) {
         return (1.0 + (doubled * doubled) / 2.0, series);
     }
     let exponential = crate::ported::exp_fn::exp_kernel(doubled);
-    let reciprocal = 1.0 / exponential;
+    // As in hyperbolic_parts, round the reciprocal in extended precision before
+    // storing it. Subtraction in sinh can magnify a one-bit change (dc-j9k.78).
+    let reciprocal = excel_x87_recip(exponential);
     let sinh = if magnitude <= 0.01 {
         series
     } else {

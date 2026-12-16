@@ -3332,32 +3332,41 @@ fn flank_turns(
         sum += v;
         cross += i as f64 * v;
     }
+    let flank_mean = sum / mf;
 
     // On three consecutive lags the fitted slope is exactly half the
     // endpoint difference. Check that chord with lag products paired
     // from opposite ends, so reversing the samples preserves each sum.
-    // In fb1 det12a160 row 10 both sides of the normal equation then
-    // round to -47.25343308420743. Excel 20625 rejects period six.
     if left_lags.len() == 3 || right_lags.len() == 3 {
         let chord = |i| {
             let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
-            let side = LagSlope { sxy: c - a, sxx: 2.0 };
             // Subtract the fitted line from the flank. Its remaining slope
             // is the difference of the two slopes. In fb1 det12a160 row 14
             // the raw comparison differs by one ULP but both residual
             // products round to -26.35545853063446. Excel 20625 keeps zero.
             let mean = (a + b + c) / 3.0;
+            let slope = (c - a) * 0.5;
             let mut residual_sum = 0.0;
             let mut residual_cross = 0.0;
             for &j in indices {
                 let dx = j as f64 - (i + 1) as f64;
-                let residual = paired_lag(j) - (mean + dx * side.value());
+                let residual = paired_lag(j) - (mean + dx * slope);
                 residual_sum += residual;
                 residual_cross += j as f64 * residual;
             }
             if mf * residual_cross == sx * residual_sum {
                 return Some(std::cmp::Ordering::Equal);
             }
+            // For the raw equation use local indices 0, 1, 2 and heights
+            // relative to the flank mean. Then 3 Σxx - (Σx)² = 6.
+            // Sum the endpoints first. In fb1 det12a160 row 27 both sides
+            // round to -141.76028969747026 and Excel 20625 rejects six.
+            // Adding the middle height first loses six on det12b800 row 148.
+            let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
+            let side = LagSlope {
+                sxy: 3.0 * (mid + 2.0 * last) - 3.0 * (first + last + mid),
+                sxx: 6.0,
+            };
             raw(side, sum, cross)
         };
         let rising = if peak { Less } else { Greater };
@@ -3368,14 +3377,14 @@ fn flank_turns(
         }
     }
 
-    // Measure both fits from the first lag of the side. Subtracting
-    // that common height leaves the slopes unchanged in exact arithmetic.
-    // Pair equidistant lags in the side's centered moment so its mean
-    // cancels. In fb1 det12a0 row 7 the falling side (lags 9..13)
-    // instead rises relative to the flank after this translation.
-    // Excel 20625 rejects eight and keeps four.
+    // Subtracting a constant height leaves the slope unchanged. For a
+    // three-lag chord, measure the flank from the middle lag and use
+    // the endpoint difference directly. In fb1 det12a0 row 20 this
+    // reverses the apparent rise and Excel 20625 keeps four. Subtracting
+    // the middle height from each endpoint before taking their difference
+    // also reverses det12c480 row 96, where Excel keeps eight.
     let relative_slope = |start: usize, len: usize, side: LagSlope| {
-        let origin = paired_lag(start);
+        let origin = paired_lag(if len == 3 { start + 1 } else { start });
         let height = |i| paired_lag(i) - origin;
         let (mut sum, mut cross) = (0.0, 0.0);
         for &i in indices {
@@ -3383,10 +3392,16 @@ fn flank_turns(
             sum += v;
             cross += i as f64 * v;
         }
-        let mid = (len - 1) as f64 * 0.5;
-        let moment = (0..len / 2)
-            .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
-            .sum::<f64>();
+        let moment = if len == 3 {
+            paired_lag(start + 2) - paired_lag(start)
+        } else {
+            // Pair equidistant lags relative to the first height. In
+            // det12a0 row 7 the apparent fall over lags 9..13 disappears.
+            let mid = (len - 1) as f64 * 0.5;
+            (0..len / 2)
+                .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
+                .sum::<f64>()
+        };
         (moment * (mf * xx - sx * sx)).partial_cmp(&(side.sxx * (mf * cross - sx * sum)))
     };
     let rising = if peak { Greater } else { Less };
@@ -3394,6 +3409,36 @@ fn flank_turns(
         || relative_slope(split, right_lags.len(), right) != Some(rising.reverse())
     {
         return (false, false);
+    }
+
+    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
+    let flank_slope = flank_xy / sxx;
+    if left_lags.len() == right_lags.len() {
+        // Reflected sides have the same regression denominator. Subtract
+        // the fitted flank and compare the two numerators with zero,
+        // accumulating both from the outside toward the split. On fb1
+        // det12a0 row 6 the right products tie at 25.52732903983997.
+        // Starting at the split loses eight on det12c320 row 68.
+        let len = left_lags.len();
+        let residual_turn = |right: bool| {
+            let (mut sx, mut sy, mut xy) = (0.0, 0.0, 0.0);
+            for offset in (0..len).rev() {
+                let i = if right {
+                    split + offset
+                } else {
+                    split - offset
+                };
+                let x = i as f64;
+                let residual = paired_lag(i) - (flank_mean + (x - mx) * flank_slope);
+                sx += x;
+                sy += residual;
+                xy += x * residual;
+            }
+            (len as f64 * xy).partial_cmp(&(sx * sy))
+        };
+        let turn =
+            residual_turn(false) == Some(rising) && residual_turn(true) == Some(rising.reverse());
+        return (turn && peak, turn && valley);
     }
 
     // Compare the fitted lines over the same unit interval, centered
@@ -3406,9 +3451,7 @@ fn flank_turns(
         let at = |x: f64| intercept + x * slope;
         at(mx + 0.5) - at(mx - 0.5)
     };
-    let flank_mean = sum / mf;
-    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
-    let flank_change = change(mx, flank_mean, flank_xy / sxx);
+    let flank_change = change(mx, flank_mean, flank_slope);
     let side_turn = |start: usize, len: usize, side: LagSlope| {
         let lags = start..start + len;
         let mid = start as f64 + (len - 1) as f64 * 0.5;
@@ -3464,6 +3507,38 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
         sums[index % 2] += left * right;
     }
     sums[0] + sums[1]
+}
+
+// Pair products at opposite ends of the overlap before accumulating.
+fn paired_lag_sum(samples: &[f64], lag: usize, mean: f64) -> f64 {
+    let count = samples.len() - lag;
+    let product = |i: usize| (samples[i] - mean) * (samples[i + lag] - mean);
+    let mut sum = 0.0;
+    for i in 0..count / 2 {
+        sum += product(i) + product(count - 1 - i);
+    }
+    if count % 2 == 1 {
+        sum += product(count / 2);
+    }
+    sum
+}
+
+// Difference of two mean lag products on standardized samples. Subtract
+// contributions at the same starting sample before summing. The longer
+// lag runs out first, leaving only the crest's contribution at the end.
+fn lag_drop(samples: &[f64], crest: usize, lag: usize) -> f64 {
+    let crest_count = samples.len() - crest;
+    let lag_count = samples.len() - lag;
+    let mut drop = 0.0;
+    for i in 0..crest_count {
+        let peak = samples[i] * samples[i + crest] / crest_count as f64;
+        drop += if i < lag_count {
+            peak - samples[i] * samples[i + lag] / lag_count as f64
+        } else {
+            peak
+        };
+    }
+    drop
 }
 
 // The spectral calculation stores each product separately. Both an overflow
@@ -3799,18 +3874,8 @@ fn detect_period(y: &[f64]) -> usize {
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
             && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
-    let paired_product = |lag: usize| {
-        let count = n - lag;
-        let product = |i: usize| d[i] * d[i + lag];
-        let mut sum = 0.0;
-        for i in 0..count / 2 {
-            sum += product(i) + product(count - 1 - i);
-        }
-        if count % 2 == 1 {
-            sum += product(count / 2);
-        }
-        (sum / denominator) * n as f64 / count as f64
-    };
+    let paired_product =
+        |lag: usize| (paired_lag_sum(&d, lag, 0.0) / denominator) * n as f64 / (n - lag) as f64;
     // Overlapping sides and flanks share the same paired correlations.
     let paired = vec![std::cell::OnceCell::new(); n];
     let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
@@ -3820,12 +3885,54 @@ fn detect_period(y: &[f64]) -> usize {
         // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
         // and the standardized lags reverse order. Excel 20625 rejects
         // four. In laggen250 row 146 the standardized lags tie but
-        // pairing the products reverses them. Require a reversal on
-        // either check to reject the fall (mirror250 row 14).
-        b < n && u[a] > u[b]
-            && (u[peak] - u[a] != u[peak] - u[b]
-                || (paired_lag(a) >= paired_lag(b)
-                    && normalized_lag(a).zip(normalized_lag(b)).is_none_or(|(x, y)| x >= y)))
+        // pairing the products reverses them.
+        if b >= n || u[a].partial_cmp(&u[b]) != Some(std::cmp::Ordering::Greater) {
+            return false;
+        }
+        let tied = u[peak] - u[a] == u[peak] - u[b];
+        let da = paired_lag(peak) - paired_lag(a);
+        let db = paired_lag(peak) - paired_lag(b);
+        if !tied && da != db {
+            return true;
+        }
+        if tied {
+            // In laggen25160 row 11 both lag comparisons tie. Taking the
+            // difference before summing gives 0.7653393923291194 then
+            // 0.7653393923291193. Excel rejects four.
+            if paired_lag(a) < paired_lag(b)
+                || standardized
+                    .as_ref()
+                    .is_some_and(|z| lag_drop(z, peak, a) > lag_drop(z, peak, b))
+            {
+                return false;
+            }
+            if da != db {
+                // Fit the two distinct drops at their original lag indices.
+                // A positive slope requires Σxy > mean(x) Σy. In det12a0
+                // row 127 the left moment rounds below the right by one ULP.
+                let xy = a as f64 * da + b as f64 * db;
+                let midpoint = (a + b) as f64 * 0.5;
+                if xy <= midpoint * (da + db) {
+                    return false;
+                }
+            }
+        }
+        if da == db
+            && let Some(z) = &standardized
+        {
+            // Equal drops have zero slope. Resolve their order on the
+            // standardized samples, whose rounded mean can be nonzero.
+            // The paired means reverse on mirror250 row 81 but keep the
+            // fall on the scaled history in row 82.
+            let mean = z.iter().sum::<f64>() / n as f64;
+            let covariance = |lag| paired_lag_sum(z, lag, mean) / (n - lag) as f64;
+            if covariance(a) < covariance(b) {
+                return false;
+            }
+        }
+        normalized_lag(a)
+            .zip(normalized_lag(b))
+            .is_none_or(|(x, y)| x >= y)
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
