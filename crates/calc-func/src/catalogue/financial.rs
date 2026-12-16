@@ -199,13 +199,12 @@ fn cumulative_out(
     out_with_subnormal(site, result.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
 }
 
-/// DOLLARDE's and DOLLARFR's argument: a logical is #VALUE! (OxFunc's surface admits numbers,
-/// numeric text and blank cells only).
+/// DOLLARDE's and DOLLARFR's argument, read in turn: left out is #N/A, a logical #VALUE! (sweep280,
+/// Excel 16.0.20625: `=DOLLARDE(#DIV/0!,)` is #DIV/0! and `=DOLLARDE("x",)` #VALUE!, while
+/// `=DOLLARDE(,#DIV/0!)` is #N/A).
 fn dollar_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
-    match a[index].core_ref() {
-        CoreRef::Logical(_) => fail(W::Value),
-        _ => num(site, a, index),
-    }
+    required_number(&a[index])?;
+    num(site, a, index)
 }
 
 /// FVSCHEDULE coerces direct numeric text or a single referenced text cell; a logical is #VALUE!
@@ -533,16 +532,10 @@ ported_shared_family! {
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     28 dollarde_fn |s, a, sv| {
-        if a.iter().any(CalcValue::is_missing) {
-            return fail(W::NA);
-        }
         // A subnormal result is +0 (na5 sweep1).
         out_flushing_subnormal(s, dollar::dollarde_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }
     29 dollarfr_fn |s, a, sv| {
-        if a.iter().any(CalcValue::is_missing) {
-            return fail(W::NA);
-        }
         // A subnormal result is +0 (na5 sweep1).
         out_flushing_subnormal(s, dollar::dollarfr_kernel(dollar_num(s, a, 0)?, dollar_num(s, a, 1)?))
     }
