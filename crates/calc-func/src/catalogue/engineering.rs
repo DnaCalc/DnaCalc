@@ -74,29 +74,26 @@ fn between(
     out_text(kernel(&t, p))
 }
 
-/// Coefficients outside the decimal grammar use numeric argument
-/// coercion (dc-3k5n). A partial context can still decide amounts.
-fn read_coefficient(site: &Site<'_>, index: usize, text: &str) -> Step<f64> {
-    use crate::value_text::{Unread, coefficient_without_profile};
-    if let Some(n) = site.coerced_text(index, &text_value(text))? {
-        return Ok(n);
-    }
-    coefficient_without_profile(text, site.number_separators()).map_err(|why| match why {
-        Unread::Rejected => Exit::Error(WorksheetErrorCode::Num),
-        Unread::NotModelled => site.not_modelled(Some(index)),
-    })
-}
-
 /// A value as a complex number.
 fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedComplex> {
     match value.core_ref() {
         CoreRef::Number(n) => Ok(ParsedComplex::new(n, 0.0, None)),
         CoreRef::Text(t) => match String::from_utf16(t.utf16_code_units()) {
             Ok(text) => {
+                // Coefficients outside the decimal grammar use numeric argument coercion (dc-3k5n).
                 let mut refusal = None;
                 let parsed = parse_complex_text_with(&text, &mut |coefficient| {
-                    match read_coefficient(site, index, coefficient) {
-                        Ok(n) => Some(n),
+                    match site.coerced_text(index, &text_value(coefficient)) {
+                        // Without a locale profile text that could be a date, time or percentage is not
+                        // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
+                        Ok(None)
+                            if coefficient.bytes().any(|b| b.is_ascii_digit())
+                                && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
+                        {
+                            refusal.get_or_insert(site.not_modelled(Some(index)));
+                            None
+                        }
+                        Ok(read) => read,
                         Err(Exit::Error(_)) => None,
                         Err(other) => {
                             refusal.get_or_insert(other);

@@ -159,276 +159,6 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
-fn grouped_digits(text: &str) -> bool {
-    text.contains([' ', ','])
-        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'))
-}
-
-/// Excel 20625 (dc-dwoly). A space between digit runs before a
-/// slash distinguishes a mixed fraction from a possible date ("1 /7").
-/// Leave spacing at the slash and field widths to fraction_fields.
-fn mixed_fraction_text(amount: &str, separators: Option<(&str, &str)>) -> bool {
-    let Some((left, right)) = amount.split_once('/') else {
-        return false;
-    };
-    // A comma after only zeros depends on the locale (dc-h1ssj).
-    let comma = separators == Some((".", ",")) && !left.trim_start_matches('0').starts_with(',');
-    let right = if slash_is_numeric(separators) { right } else { right.trim_start_matches(' ') };
-    left.trim_end_matches(' ').contains(' ')
-        && left.bytes().all(|b| b.is_ascii_digit() || b == b' ' || (comma && b == b','))
-        && right.bytes().all(|b| b.is_ascii_digit())
-}
-
-/// Application can report NBSP when International gives ASCII space
-/// (dc-hoh2p). Without a locale, only decide an ASCII amount if using
-/// the space as a group mark and leaving it ungrouped agree.
-fn unambiguous_space_number(text: &str) -> Result<f64, Unread> {
-    let plain = number(text, ".", "", None);
-    if plain != number(text, ".", " ", None) {
-        return Err(Unread::NotModelled);
-    }
-    plain?.ok_or(Unread::Rejected)
-}
-
-/// W111 (dc-bnbht). Read the forms of a numeric argument that need no
-/// currency, calendar or unknown separator. This includes a complex
-/// coefficient. Keep time distinct so coerced_text can check leading blanks.
-pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str)>) -> Result<Reading, Unread> {
-    if !matches!(separators, None | Some((".", "," | " " | "\u{a0}"))) {
-        return Err(Unread::NotModelled);
-    }
-    if separators.is_some_and(|(point, group)| {
-        rejected_comma_number(units, point, group) || rejected_comparison_number(units, point, group)
-    }) {
-        return Err(Unread::Rejected);
-    }
-    let raw = String::from_utf16(units).map_err(|_| Unread::NotModelled)?;
-    let text = raw.trim_matches(' ');
-    // A group mark can separate digits, never precede or follow the
-    // entire amount. Only ordinary spaces are padding.
-    let padding = ['\t', '\r', '\n', '\u{a0}'];
-    if text.starts_with(padding) || text.ends_with(padding) {
-        return Err(Unread::Rejected);
-    }
-    if let Ok(time) = numeric_time(text) {
-        return Ok(Reading::DateTime(time));
-    }
-    // Inspect the digits, then let number handle signs and scaling on
-    // the original text. In "1 120/7" the 120 joins the integer with
-    // space grouping but is a numerator with comma grouping (dc-08pjx).
-    if text.contains('/') {
-        let amount = text.trim_start_matches([' ', '+', '-', '(', '%']).trim_end_matches([' ', ')', '%']);
-        if mixed_fraction_text(amount, separators) {
-            if let Some((".", group @ ("," | " "))) = separators {
-                return number(text, ".", group, None)?.map(Reading::Number).ok_or(Unread::Rejected);
-            }
-            return unambiguous_space_number(text).map(Reading::Number);
-        }
-    }
-    // W111 (dc-h1ssj). A space or comma between digits cannot be a
-    // numeric date separator. Use the supplied grouping rule. With a
-    // comma group after only zeros, rejection depends on the locale.
-    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text).trim_start_matches(' ');
-    if let Some((".", group)) = separators
-        && grouped_digits(unsigned)
-        && !(group == "," && unsigned.trim_start_matches('0').starts_with(','))
-    {
-        if group == "\u{a0}" {
-            return unambiguous_space_number(text).map(Reading::Number);
-        }
-        return number(text, ".", group, None)?.map(Reading::Number).ok_or(Unread::Rejected);
-    }
-    // A space inside the digits can group them. A point also needs
-    // a known decimal separator. Leave signs and scaling to number.
-    if text.contains(['%', '(', ')'])
-        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'%' | b'(' | b')' | b'+' | b'-')
-            || (b == b'.' && separators.is_some()))
-        && !text.trim_matches([' ', '%', '(', ')', '+', '-']).contains(' ')
-    {
-        return number(text, ".", "", None)?.map(Reading::Number).ok_or(Unread::Rejected);
-    }
-    Err(Unread::NotModelled)
-}
-
-/// Additional decisions specific to complex coefficients when the
-/// shared numeric argument reader leaves text undecided.
-pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
-    let spaced = text.starts_with(' ');
-    // A standalone AM/PM time uses no date order, clock or numeric
-    // separators. A point after the marker belongs to the seconds
-    // field (dc-sp0wb).
-    if matches!(separators, None | Some((".", "," | " " | "\u{a0}")))
-        && text.is_ascii()
-        && text.contains(' ')
-        && (text.contains(':') || text.bytes().any(|b| b.is_ascii_alphabetic()))
-        && let Ok(mut fields) = tokens(text.trim_start_matches(' '))
-    {
-        let body = fields.strip_suffix(&[Token::Sep(' ')]).unwrap_or(&fields);
-        if marked_time_only(body) {
-            return if spaced { Err(Unread::Rejected) } else { standalone_time(body) };
-        }
-        // Keep a trailing blank for after_time: a comma requires it.
-        // One number after a complete time cannot form a date. In
-        // "5 a5/2" both 5 and 2 remain, so leave it to the calendar.
-        if let Some(time) = time_at(body, 0)
-            && time.date_head.is_none()
-            && marked_time_only(&body[..time.taken])
-            && matches!(after_time(&fields[time.taken..]), None | Some([Token::Number(..)]))
-        {
-            return Err(Unread::Rejected);
-        }
-        // Excel 20625 (dc-f1j36). In "5 a0/5" and "0/5 12:00" the
-        // time leaves the same invalid pair as in "0/5".
-        let end = body.len();
-        if !spaced && text.contains('/')
-            && let Ok((date, Some(_))) = split_time(&mut fields[..end])
-            && impossible_slash_date(date)
-        {
-            return Err(Unread::Rejected);
-        }
-    }
-    if !possible_coefficient(text, separators) {
-        return Err(Unread::Rejected);
-    }
-    let text = text.trim_matches(' ');
-    let grouped = grouped_digits(text);
-    // The shared reader left a zero leading group undecided. The
-    // measured IM* grammar rejects it (dc-08pjx).
-    if grouped && separators == Some((".", ",")) {
-        return Err(Unread::Rejected);
-    }
-    if text.is_ascii() && rejected_slash_date(text, separators) {
-        return Err(Unread::Rejected);
-    }
-    // Excel 20625 (dc-f77we). Two different marks between three
-    // digit runs can only be a group mark followed by a decimal mark.
-    // Check that reading without assuming it was the caller's choice.
-    // A leading group of zeros before a comma depends on the locale.
-    if separators.is_none() && grouped && text.contains(' ') {
-        let mut marks = text.match_indices([' ', '.', ',']);
-        if let (Some((i, group)), Some((j, point)), None) = (marks.next(), marks.next(), marks.next())
-            && i > 0 && i + 1 < j && j + 1 < text.len()
-            && group != point && group != ","
-            && number(text, point, group, None)?.is_none()
-        {
-            return Err(Unread::Rejected);
-        }
-    }
-    // When a space precedes a point, the space would have to group
-    // digits ("0 035.4" fails). The reverse order can be valid:
-    // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
-    let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
-    if separators.is_none() && spaced {
-        return unambiguous_space_number(text);
-    }
-    // With unmeasured separators we can still reject invalid fields.
-    let percent = text.strip_suffix('%').or_else(|| text.strip_prefix('%'));
-    let amount = percent.map_or(text, |s| s.trim_matches(' '));
-    if mixed_fraction_text(amount, separators) && fraction_fields(amount, false).is_none() {
-        return Err(Unread::Rejected);
-    }
-    Err(Unread::NotModelled)
-}
-
-/// Only a custom separator can make a slash part of a decimal number.
-fn slash_is_numeric(separators: Option<(&str, &str)>) -> bool {
-    separators.is_some_and(|(point, group)| point.contains('/') || group.contains('/'))
-}
-
-/// Excel 20625 (dc-b14sk). Every numeric date needs a month. With
-/// three fields, a different field must supply the day. Zero can be
-/// a short year in a triple. In a pair, Excel rejects a zero field
-/// in either position before short-year expansion (dc-26qob, dc-lx645).
-fn impossible_slash_date(date: &[Token]) -> bool {
-    use Token::{Number, Sep};
-    let month = |n: &i64| (1..=12).contains(n);
-    match date {
-        [Number(a, _), Sep('/'), Number(b, _)] => *a == 0 || *b == 0 || (!month(a) && !month(b)),
-        [Number(a, _), Sep('/'), Number(b, _), Sep('/'), Number(c, _)] => {
-            let fields = [*a, *b, *c];
-            !fields.iter().any(month) || fields.into_iter().filter(|n| (1..=31).contains(n)).count() < 2
-        }
-        _ => false,
-    }
-}
-
-fn rejected_slash_date(text: &str, separators: Option<(&str, &str)>) -> bool {
-    let Some((left, right)) = text.split_once('/') else {
-        return false;
-    };
-    if slash_is_numeric(separators) {
-        return false;
-    }
-    let date = tokens(text);
-    if date.as_deref().is_ok_and(impossible_slash_date) {
-        return true;
-    }
-    if let Ok([Token::Number(a, wa), Token::Sep('/'), Token::Number(b, wb)]) = date.as_deref() {
-        // Excel 20625 (dc-fld4r). Above 31 the only possible role is a year,
-        // in either order. Only the measured settings rule out padded days
-        // and months (dc-08pjx).
-        let measured = matches!(separators, Some((".", "," | " ")));
-        return [(*a, *wa), (*b, *wb)].into_iter().any(|(n, width)| {
-            (n > 31 || (measured && width > 2))
-                && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
-        });
-    }
-    // The complex reader has consumed the separating sign. A second
-    // sign rules out a date (dc-eh6xz), as does a field too long for
-    // tokens. Check for two bare digit runs to exclude mixed numbers.
-    let unsigned = left.strip_prefix(['+', '-']);
-    (unsigned.is_some() || matches!(date, Err(Unread::Rejected)))
-        && date_number(unsigned.unwrap_or(left).trim_matches(' ')).is_some()
-        && date_number(right.trim_start_matches(' ')).is_some()
-}
-
-/// Could the coefficient still be an amount, date or time after
-/// failing the complex decimal grammar (dc-8ujx4)?
-fn possible_coefficient(text: &str, separators: Option<(&str, &str)>) -> bool {
-    if !text.bytes().any(|b| b.is_ascii_digit())
-        || text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
-    {
-        return false;
-    }
-    let text = text.trim_matches(' ');
-    // Excel 20625 (dc-cmdlz). A label such as "X3" must satisfy
-    // the number grammar even when it looks like a cell address. Keep
-    // punctuated references and custom numeric separators undecided.
-    if let Some(i) = text.find(|c: char| c.is_ascii_alphabetic()) {
-        let alphanumeric = text.bytes().all(|b| b.is_ascii_alphanumeric());
-        if alphanumeric {
-            if separators.is_some_and(|(point, group)| {
-                [point, group].into_iter().any(|s| !s.is_empty() && text.contains(s))
-            }) {
-                return true;
-            }
-        } else if text.bytes().all(|b| b.is_ascii_alphanumeric() || b"$:![]".contains(&b)) {
-            return true;
-        }
-        if crate::number_words::cannot_be_number(&text.encode_utf16().collect::<Vec<_>>()) {
-            // The measured vocabulary is en-ZA. Leave an amount with
-            // another supported currency prefix (such as kr) undecided.
-            // In an alphanumeric amount only the exponent marker can
-            // follow the currency as a letter ("R1E2" versus "R1C1").
-            let amount = text.trim_start_matches([' ', '(', '+', '-', '%']);
-            return crate::locale::ALL_LOCALE_IDS.iter().any(|&id| {
-                let symbol = crate::locale::format_profile(id).currency_symbol;
-                amount.strip_prefix(symbol).is_some_and(|rest| {
-                    !alphanumeric || rest.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'e' | b'E'))
-                })
-            });
-        }
-        // Digits, commas and blanks before an AM/PM marker leave only
-        // the standalone hour form. Check its field width and separator.
-        if meridiem(&text[i..]).is_some()
-            && text[..i].bytes().all(|b| b.is_ascii_digit() || matches!(b, b',' | b' '))
-        {
-            return tokens(text).is_ok_and(|ts| standalone_time(&ts).is_ok());
-        }
-    }
-    true
-}
-
 /// Excel 20625 en-ZA (dc-3k5n). Of the non-ASCII numeric characters
 /// tested between two ASCII digits, these 17 decimal sets and the nine
 /// Ethiopic units below read as digits. Fullwidth digits do not.
@@ -522,7 +252,7 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
         text
     };
     let profile = context.profile;
-    if let Some(n) = number(numeric, profile.decimal_separator, profile.thousands_separator, Some(profile))? {
+    if let Some(n) = number(numeric, profile)? {
         if has_measured_space {
             return Err(Unread::NotModelled);
         }
@@ -538,16 +268,18 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
 
 // --- numbers ------------------------------------------------------------------------------------
 
-/// Number text, `None` when the text is not in the number form. Only
-/// a full profile supplies currency symbols.
-fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfile>) -> Result<Option<f64>, Unread> {
+/// Number text, `None` when the text is not in the number form (it may be a date or a fraction).
+fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     let bytes = text.as_bytes();
-    let currency = profile.map_or("", |p| p.currency_symbol).as_bytes();
-    let host = profile.is_some_and(measured_host_reader);
+    let currency = profile.currency_symbol.as_bytes();
+    let host = measured_host_reader(profile);
     // en-ZA (dc-agp44). Application reports NBSP for the system group
     // mark. Numeric input uses International's ASCII space, including
     // when splitting a mixed fraction. An NBSP in the text stays invalid.
-    let thousands = if host && thousands == "\u{a0}" { " " } else { thousands };
+    let thousands = match profile.thousands_separator {
+        "\u{a0}" if host => " ",
+        separator => separator,
+    };
     let euro = "€".as_bytes();
     let currency_length = |at: usize| {
         if !currency.is_empty() && bytes[at..].starts_with(currency) {
@@ -559,7 +291,7 @@ fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfi
         }
     };
     let group = thousands.as_bytes();
-    let point = point.as_bytes();
+    let point = profile.decimal_separator.as_bytes();
     let mut at = 0;
     let (mut signed, mut negative, mut paren, mut has_currency, mut percent) =
         (false, false, false, false, false);
@@ -593,8 +325,7 @@ fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfi
     }
     // A mixed fraction has the same signs, currency and percent markers
     // as a decimal. Scan its whole part with the usual grouping rules.
-    let mixed = fraction_fields(&text[at..], thousands == " ")
-        .map(|(whole, suffix, n, d)| (whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)));
+    let mixed = fraction(&text[at..], thousands == " ");
     let whole_end = mixed.map_or(bytes.len(), |(whole, _, _)| at + whole.len());
     // The mantissa: digits with group separators, then a decimal point and digits.
     let mut digits = String::new();
@@ -620,7 +351,7 @@ fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfi
                 // start a group with either measured ASCII separator.
                 // "0,123" fails, "01,000" is 1000. In "0 123/2" the
                 // fraction reader already ended the whole part.
-                if (group == b" " || (group == b"," && (host || profile.is_none())))
+                if (group == b" " || (group == b"," && host))
                     && group_run.is_none()
                     && digits.bytes().all(|d| d == b'0')
                 {
@@ -761,8 +492,8 @@ pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
 }
 
 /// Split a mixed number into the whole part, the suffix after the
-/// denominator and both fraction fields (Excel 20625 en-ZA, dc-3k5n).
-fn fraction_fields(text: &str, space_grouping: bool) -> Option<(&str, &str, f64, f64)> {
+/// denominator and the quotient (Excel 20625 en-ZA, dc-3k5n).
+fn fraction(text: &str, space_grouping: bool) -> Option<(&str, &str, f64)> {
     let (left, right) = text.split_once('/')?;
     let (whole, numerator) = left.rsplit_once(' ')?;
     if !whole.ends_with(|c: char| c.is_ascii_digit()) {
@@ -795,7 +526,7 @@ fn fraction_fields(text: &str, space_grouping: bool) -> Option<(&str, &str, f64,
     if d == 0.0 {
         return None;
     }
-    Some((whole, suffix, n, d))
+    Some((whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)))
 }
 
 // --- dates and times ----------------------------------------------------------------------------
@@ -1549,26 +1280,6 @@ pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
         return Err(Unread::NotModelled);
     }
     standalone_time(&tokens(text)?)
-}
-
-/// A final slash can close a time ("01 a.0/"). An interior slash or
-/// dash, or a month name, can introduce a date ("5 a5/2", "5 a Jan 2").
-fn marked_time_only(fields: &[Token]) -> bool {
-    if !matches!(fields.first(), Some(Token::Number(..))) {
-        return false;
-    }
-    let body = fields.strip_suffix(&[Token::Sep('/')]).unwrap_or(fields);
-    let mut marked = false;
-    for (i, token) in body.iter().enumerate() {
-        match token {
-            Token::Number(..) | Token::Fraction(..) | Token::Sep(' ' | ':' | '.') => {}
-            Token::Word(word) if i > 0 && body[i - 1] == Token::Sep(' ') && meridiem(word).is_some() => {
-                marked = true;
-            }
-            _ => return false,
-        }
-    }
-    marked
 }
 
 fn standalone_time(tokens: &[Token]) -> Result<f64, Unread> {

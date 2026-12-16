@@ -258,7 +258,8 @@ fn typed_input_rows_reach_the_workbook_exactly() {
 }
 
 /// Every jnt section capture records the Excel environment with its user culture and separators: the
-/// corpus harness builds the locale profile from them for ambiguous number text such as "1/2".
+/// corpus harness builds the locale profile from them, and without a profile number text such as
+/// "50%" or "(2)" given to a number argument is refused as not modelled (189 rows of the workbook).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn section_captures_record_the_locale_of_their_excel() {

@@ -3182,7 +3182,14 @@ fn mixed_operands_rows(s: &mut TestSheet, quiet: bool) -> Rows {
         [txt("1,000"), num("0")],
         Refused(Some(0))
     );
-    row!(r, s, PLUS, [txt("50%"), num("0")], N(0.5));
+    owned_by!(
+        r,
+        s,
+        NUMBER_TEXT,
+        PLUS,
+        [txt("50%"), num("0")],
+        Refused(Some(0))
+    );
     row!(
         r,
         s,
@@ -16675,7 +16682,7 @@ fn cfunc_m3_6__excel_comparison() {
 // meet = a number. The words the rule lets Excel read inside number text, as measured in Excel on
 // this machine under the Windows locale en-ZA, are the month names and their prefixes of three
 // letters or more, A, P, AM, PM, E and R (en-ZA's currency symbol); text holding only those words,
-// or none, still needs the number reader. An undecided reading is owned by dc-uar.
+// or none, and text beyond printable ASCII stay refused as not modelled, owned by dc-uar.
 //
 // Each hand-written row asserts the value Excel gives, as captured, or, for a form the rule leaves
 // undecided, the refusal beside the value Excel gives (1/2+0 states none: Excel reads 1/2 as a
@@ -16866,8 +16873,9 @@ const UNDECIDED_TEXT: Owner = NUMBER_TEXT;
 /// The cells the dc-e00t rows read. A1:A8 hold labels holding digits, as the criteria ranges of
 /// the Ofgem price-cap workbooks do, beside the number 2016 (A5) and the text 2016 (A6); A7 is A1
 /// in lower case. B1:B8 hold the powers of two 1 to 128, so a sum names the rows it added. C1 and
-/// C2 hold labels as criteria. C3:C10 include a date, a time, an amount in R, a label with an
-/// en dash, a label of 314 characters, the text 2016-17, the mixed fraction 1 1/2 and the date 1/2.
+/// C2 hold labels as criteria; C3:C10 hold forms the rule leaves undecided (a date, a time, an
+/// amount in R, a label with an en dash, the text 2016-17 and the fractions 1 1/2 and 1/2) or
+/// decides (a label of 314 characters).
 fn digit_labels_sheet() -> TestSheet {
     let long = vec!["2016-17 Winter"; 21].join(" ");
     let mut cells: Vec<(String, String, CalcValue)> = Vec::new();
@@ -17192,8 +17200,7 @@ fn digit_label_rows(s: &mut TestSheet, quiet: bool) -> LabelRows {
     // Fractions: 1 1/2, and 1/2, as an operand, as a criterion and as a criterion whose ranges
     // have one shape. As an operand, 1/2 states no value: Excel reads it in this locale as a date,
     // 2 January of the year Excel calculates it in, so its value changes with the year.
-    // A one-digit numerator cannot complete a digit group (dc-dwoly).
-    label!(r, s, PLUS, [cell(s, "C9"), num("0")], N(1.5));
+    undecided!(r, s, PLUS, [cell(s, "C9"), num("0")], 0, N(1.5));
     label_check(
         r,
         s,
@@ -17202,7 +17209,7 @@ fn digit_label_rows(s: &mut TestSheet, quiet: bool) -> LabelRows {
         LabelOutcome::Undecided(0, None),
         true,
     );
-    label!(r, s, named("COUNTIF"), [a(s), at(s, "C9")], N(0.0));
+    undecided!(r, s, named("COUNTIF"), [a(s), at(s, "C9")], 1, N(0.0));
     undecided!(r, s, named("COUNTIF"), [a(s), at(s, "C10")], 1, N(0.0));
     undecided!(r, s, named("SUMIFS"), [b(s), a(s), txt("1/2")], 2, N(0.0));
 
@@ -17388,7 +17395,7 @@ fn dc_e00t__digit_labels_as_text() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: {} rows through calc_func::invoke: {hand} written by hand, of which {} compute the value Excel gives (the mixed fraction 1 1/2 as an operand and criterion, the labels as operands, as IF's condition, as SUM's and COUNT's direct arguments, in comparisons, and as criteria and range cells of COUNTIF, COUNTIFS, SUMIF, SUMIFS, AVERAGEIF, AVERAGEIFS, MAXIFS and MINIFS, text written like a date or a time that holds such a word, and SUMIFS over ranges of different shapes beside an undecided criterion) and {} are refused (a date with a month name, a time, an amount in R, a label with an en dash, the text 2016-17 and the date 1/2), each beside the value Excel gives apart from 1/2+0, whose value in Excel is a date in the year Excel calculates it in; and {generated} generated, {} words in {} forms as \"text\"+0, of which {} hold a word no number text holds and give #VALUE!, 1e5 gives 100000 and {} are refused; every refusal is owned by {}",
+        "ACCEPT-NOTE: {CASE}: {} rows through calc_func::invoke: {hand} written by hand, of which {} compute the value Excel gives (the labels as operands, as IF's condition, as SUM's and COUNT's direct arguments, in comparisons, and as criteria and range cells of COUNTIF, COUNTIFS, SUMIF, SUMIFS, AVERAGEIF, AVERAGEIFS, MAXIFS and MINIFS, text written like a date or a time that holds such a word, and SUMIFS over ranges of different shapes beside an undecided criterion) and {} are refused (a date with a month name, a time, an amount in R, a label with an en dash, the text 2016-17 and the fractions 1 1/2 and 1/2), each beside the value Excel gives apart from 1/2+0, whose value in Excel is a date in the year Excel calculates it in; and {generated} generated, {} words in {} forms as \"text\"+0, of which {} hold a word no number text holds and give #VALUE!, 1e5 gives 100000 and {} are refused; every refusal is owned by {}",
         rows.oracle.len(),
         hand - refused(hand_rows),
         refused(hand_rows),
