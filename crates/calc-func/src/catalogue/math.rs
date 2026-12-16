@@ -341,7 +341,12 @@ ported_shared_family! {
         let left = matrix(s, a, 0, sv)?;
         let right = matrix(s, a, 1, sv)?;
         let product = k::matrix_family::mmult_kernel(&left, &right).map_err(Exit::Error)?;
-        out_matrix(s, &product)
+        // A cell below the normal range is published as it is (see matrix_family's sums).
+        let mut rows = Vec::with_capacity(product.len());
+        for row in product {
+            rows.push(row.into_iter().map(|n| out_with_subnormal(s, Ok(n))).collect::<Step<Vec<_>>>()?);
+        }
+        crate::value::CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| s.not_modelled(None))
     }
     52 munit |s, a, sv| {
         let n = num(s, a, 0)?.trunc();

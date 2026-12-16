@@ -7,6 +7,9 @@ use crate::value::WorksheetErrorCode;
 // range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
 // fxo3, 2026-12-12: MMULT({1.2e-154,1.2e-154},{1e-154;1e-154}) is 0, not 2.4e-308, and
 // MINVERSE of {4e300,-4,-3e-300;1e300,4,-4e10;-6e-10,-2e-300,0} matches cell for cell only so).
+// Sums and differences keep such a result (Excel 16.0.20625, lane cf-stats:
+// MMULT({1,1},{1.5;-1}*2^-1022) is 0x0008000000000000 and MMULT({1,1,1},{1.5;-1;1}*2^-1022)
+// 0x0018000000000000).
 fn mul(a: f64, b: f64) -> f64 {
     excel_underflow_to_zero(excel_x87_mul(a, b))
 }
@@ -15,9 +18,6 @@ fn div(a: f64, b: f64) -> f64 {
     excel_underflow_to_zero(excel_x87_div(a, b))
 }
 
-fn add(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_x87_add(a, b))
-}
 
 /// A matrix function's answer is one #NUM! when any of its values overflows (dc-tfjbx: MMULT of
 /// {-7e300,-2} and {-2e10,1e300,9e-300,-1e300;-2e-10,9,0,2e-300} is #NUM!, not three #NUM! cells
@@ -205,7 +205,7 @@ pub(crate) fn mmult_kernel(
             let mut acc = 0.0;
             for inner_idx in 0..left_cols {
                 let term = finite(mul(left_row[inner_idx], right[inner_idx][col_idx]))?;
-                acc = if inner_idx == 0 { term } else { finite(add(acc, term))? };
+                acc = if inner_idx == 0 { term } else { finite(excel_x87_add(acc, term))? };
             }
             row.push(acc);
         }
