@@ -927,9 +927,9 @@ fn place_distant_ends(times: &[f64], step: f64, positions: &mut [usize], regular
     Ok(Some(mark))
 }
 
-/// Keep the first reading in each occupied slot. As in anchored_positions,
-/// interpolate to the observed mark within a tenth of a step, otherwise
-/// use whole steps from the previous occupied time (fb1 grow16, neg15).
+/// Keep the first reading in each occupied slot. A distant final
+/// observation can move the penultimate mark. Count back from this
+/// mark, aligning to the earlier reading within a tenth of a step.
 fn distant_grid(times: &[f64], positions: &[usize], step: f64, mark: Option<f64>) -> GridTimes {
     let mut occupied = vec![times[0]];
     let mut last = 0;
@@ -940,11 +940,19 @@ fn distant_grid(times: &[f64], positions: &[usize], step: f64, mark: Option<f64>
         }
         let mut next = times[i];
         if gap > 1 {
-            if i + 2 == times.len() {
-                next = mark.unwrap_or(next);
-            }
             let distance = gap as f64 * step;
-            if ((next - times[last]) - distance).abs() > 0.1 * step {
+            if i + 2 == times.len()
+                && let Some(returned) = mark
+            {
+                // In fb1 otherend15 the walk returns to 12. Three
+                // steps of 0.7000000000000002 give a mark near 9.9,
+                // outside the alignment band around 9.8.
+                next = returned;
+                let previous = returned - distance;
+                if (previous - times[last]).abs() > 0.1 * step {
+                    *occupied.last_mut().unwrap() = previous;
+                }
+            } else if ((next - times[last]) - distance).abs() > 0.1 * step {
                 next = times[last] + distance;
             }
         }
@@ -1795,7 +1803,15 @@ fn anchored_positions(
         // Project from it when the pair spans one step to its successor.
         let shared_first = next == Some(0.0)
             && times.get(end + 2).is_some_and(|&time| run_interval(time - times[end], step));
-        months.is_none() && (unaligned || (shared_first && skips))
+        // A shared endpoint can hide the skip. If the first interval
+        // after that skip is irregular, project the tail before choosing
+        // the nearer reading in the shared slot (fb1 ref13g).
+        let shared = tail.partition_point(|&slot| slot == tail[0]);
+        let after_shared = shared > 1
+            && shared + 1 < tail.len()
+            && tail[shared] - tail[0] > 1.0
+            && !run_interval(times[end + shared + 1] - times[end + shared], step);
+        months.is_none() && (unaligned || (shared_first && skips) || after_shared)
     };
     if projected_tail {
         let start = end - usize::from(shared_end);
@@ -1826,6 +1842,20 @@ fn anchored_positions(
             }
         } else {
             grid[occupied] = grid[i];
+        }
+        // A shared slot before a gap can supply more than one
+        // interpolation endpoint. Count back from the next mark and
+        // use the nearest aligned reading, keeping the later on a tie.
+        if gap > 1.0 && i > before + 1 && months.is_none() {
+            let at = grid[occupied] - gap * step;
+            let mut error = 0.1 * step;
+            for &time in &times[before..i] {
+                let distance = (time - at).abs();
+                if distance <= error {
+                    grid[occupied - 1] = time;
+                    error = distance;
+                }
+            }
         }
         occupied += 1;
         before = i;
