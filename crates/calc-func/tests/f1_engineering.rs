@@ -3549,6 +3549,24 @@ fn complex_without_separators_reads_marked_times() {
     error(call("IMREAL", vec![t("011:00 a")]), Num);
 }
 
+/// Excel 20625 (dc-4ca50). A numeric clock alone supplies a fraction of a day.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_without_locale_reads_numeric_times() {
+    exact(call("IMREAL", vec![t("5:30")]), f64::from_bits(0x3fcd_5555_5555_5555));
+    exact(complex_with_group("IMREAL", "12:34:56.789", ","), f64::from_bits(0x3fe0_c6ce_8151_7c73));
+    text(call("IMCOS", vec![t("00:05")]), "0.999993971842476");
+    text(complex_with_group("IMTAN", "23:59", ","), "1.55503146176553");
+}
+
+/// Excel 20625 (dc-4ca50). The percent applies to the whole mixed number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_without_locale_reads_percentages() {
+    exact(complex_with_group("IMREAL", "10%", ","), f64::from_bits(0x3fb9_9999_9999_999a));
+    exact(call("IMREAL", vec![t("1 1/2%")]), f64::from_bits(0x3f8e_b851_eb85_1eb8));
+}
+
 /// Excel 20625 (dc-26qob). A two-field date cannot begin with zero.
 /// A blank next to the slash supplies no numerator for a mixed number.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
