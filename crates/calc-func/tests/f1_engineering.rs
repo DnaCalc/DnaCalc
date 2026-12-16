@@ -3472,6 +3472,52 @@ fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
     );
 }
 
+/// Excel 16.0.20625 (dc-8ujx4, fzx1 and deep). None of these coefficients
+/// can be read as an amount, a date or a time, even without a locale.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_rejects_malformed_coefficients_without_a_profile() {
+    use calc_func::value::CalcValue;
+    for (first, second) in [
+        (",10a", t("a_42Zc5213c")),
+        ("XZ_ ,00", CalcValue::empty()),
+        ("Z_,4", CalcValue::empty()),
+        ("a3/5X", t("3e150+4e150i")),
+    ] {
+        error(call("IMDIV", vec![t(first), second]), Num);
+    }
+    for (name, input) in [
+        ("IMCSC", "b_2Za"),
+        ("IMCOS", "012 a"),
+        ("IMCOS", "1 2/242122"),
+        ("IMREAL", "15  1/3 "),
+        ("IMTAN", "2  2/31"),
+    ] {
+        error(call(name, vec![t(input)]), Num);
+    }
+}
+
+/// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_rejects_empty_leading_group_with_recorded_separators() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    for (name, input, group) in [
+        ("IMREAL", "0,524", ","),
+        ("IMCOS", "0,331", ","),
+        ("IMTAN", "00,454", ","),
+        ("IMABS", "0 4354", " "),
+    ] {
+        let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
+        let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
+        error(
+            invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new()),
+            Num,
+        );
+    }
+}
+
 /// Fuzz dc-j9k.726: Excel reads the coefficient "44/2" as 1 February 1944 (IMLOG10 is 4.20690679293086). Without a locale
 /// profile the date is not modelled, so the call is refused rather than answering #NUM!.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

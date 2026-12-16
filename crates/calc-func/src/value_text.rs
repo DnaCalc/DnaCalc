@@ -159,6 +159,62 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
+/// After the complex decimal reader has rejected a coefficient, could
+/// it still be an amount, date or time? A true result keeps the refusal
+/// when the caller supplied no locale (dc-8ujx4, Excel 20625).
+pub(crate) fn coefficient_needs_profile(text: &str, separators: Option<(&str, &str)>) -> bool {
+    if !text.bytes().any(|b| b.is_ascii_digit())
+        || text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
+    {
+        return false;
+    }
+    let text = text.trim_matches(' ');
+    // Keep reference-like tokens undecided. In compound text apply the
+    // same vocabulary as numeric argument coercion.
+    if let Some(i) = text.find(|c: char| c.is_ascii_alphabetic()) {
+        if text.bytes().all(|b| b.is_ascii_alphanumeric() || b"$:![]".contains(&b)) {
+            return true;
+        }
+        if crate::number_words::cannot_be_number(&text.encode_utf16().collect::<Vec<_>>()) {
+            // The measured vocabulary is en-ZA. Leave an amount with
+            // another supported currency prefix (such as kr) undecided.
+            let amount = text.trim_start_matches([' ', '(', '+', '-', '%']);
+            return crate::locale::ALL_LOCALE_IDS.iter().any(|&id| {
+                amount.starts_with(crate::locale::format_profile(id).currency_symbol)
+            });
+        }
+        // Digits, commas and blanks before an AM/PM marker leave only
+        // the standalone hour form. Check its field width and separator.
+        if meridiem(&text[i..]).is_some()
+            && text[..i].bytes().all(|b| b.is_ascii_digit() || matches!(b, b',' | b' '))
+        {
+            return tokens(text).is_ok_and(|ts| time_at(&ts, 0).is_some_and(|t| t.taken == ts.len()));
+        }
+        return true;
+    }
+    // Only a mixed fraction can put a space between two runs of digits
+    // before a slash. A space beside the slash itself is valid date syntax.
+    if let Some((left, right)) = text.split_once('/')
+        && left.trim_end_matches(' ').contains(' ')
+        && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
+        && right.bytes().all(|b| b.is_ascii_digit())
+    {
+        return fraction_fields(text, matches!(separators, Some((".", " ")))).is_some();
+    }
+    // In a plain amount a group cannot start after leading zeros alone.
+    // Without the recorded separators the comma might be a decimal point.
+    if let Some((".", group @ ("," | " "))) = separators
+        && let Some((first, rest)) = text.split_once(group)
+        && !first.is_empty()
+        && first.bytes().all(|b| b == b'0')
+        && rest.starts_with(|c: char| c.is_ascii_digit())
+        && rest.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+    {
+        return false;
+    }
+    true
+}
+
 /// Excel 20625 en-ZA (dc-3k5n). Of the non-ASCII numeric characters
 /// tested between two ASCII digits, these 17 decimal sets and the nine
 /// Ethiopic units below read as digits. Fullwidth digits do not.
@@ -316,7 +372,8 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     }
     // A mixed fraction has the same signs, currency and percent markers
     // as a decimal. Scan its whole part with the usual grouping rules.
-    let mixed = fraction(&text[at..], profile);
+    let mixed = fraction_fields(&text[at..], profile.thousands_separator == " ")
+        .map(|(whole, suffix, n, d)| (whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)));
     let whole_end = mixed.map_or(bytes.len(), |(whole, _, _)| at + whole.len());
     // The mantissa: digits with group separators, then a decimal point and digits.
     let mut digits = String::new();
@@ -483,8 +540,8 @@ pub(crate) fn decimal(digits: &str, scale: i64) -> Option<f64> {
 }
 
 /// Split a mixed number into the whole part, the suffix after the
-/// denominator and the stored quotient (Excel 20625 en-ZA, dc-3k5n).
-fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a str, f64)> {
+/// denominator and both fraction fields (Excel 20625 en-ZA, dc-3k5n).
+fn fraction_fields(text: &str, space_grouping: bool) -> Option<(&str, &str, f64, f64)> {
     let (left, right) = text.split_once('/')?;
     let (whole, numerator) = left.rsplit_once(' ')?;
     if !whole.ends_with(|c: char| c.is_ascii_digit()) {
@@ -492,7 +549,7 @@ fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a 
     }
     // With space grouping, three or more digits after a nonzero whole
     // part belong to that integer. "1 123/2" fails but "0 123/2" is 61.5.
-    if profile.thousands_separator == " " {
+    if space_grouping {
         let first = whole.split(' ').next()?;
         if first.bytes().all(|b| b == b'0') {
             if first != whole {
@@ -517,7 +574,7 @@ fn fraction<'a>(text: &'a str, profile: &FormatProfile) -> Option<(&'a str, &'a 
     if d == 0.0 {
         return None;
     }
-    Some((whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)))
+    Some((whole, suffix, n, d))
 }
 
 // --- dates and times ----------------------------------------------------------------------------
