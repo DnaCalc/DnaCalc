@@ -11,6 +11,42 @@ use f1_support::*;
 
 const PI: f64 = std::f64::consts::PI;
 
+/// Excel 16.0.20430, W111 typed worksheet calls (dc-bnbht). Integer percentages
+/// and parentheses need neither a decimal separator nor a grouping convention.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn number_arguments_without_locale_read_integer_amounts() {
+    exact(call("SIN", vec![t("2%")]), f64::from_bits(0x3f94_7a87_cda5_5867));
+    exact(call("ATAN", vec![t("(2)")]), f64::from_bits(0xbff1_b6e1_92eb_be44));
+    error(call("LN", vec![t("(2)")]), Num);
+    error(call("EXP", vec![t("2%%")]), Value);
+    exact(
+        call("BINOM.DIST", vec![n(1.0), n(2.0), t("50%"), b(false)]),
+        f64::from_bits(0x3fdf_ffff_ffff_ffff),
+    );
+    exact(
+        call("POISSON.DIST", vec![n(0.0), t("50%"), b(false)]),
+        f64::from_bits(0x3fe3_68b2_fc6f_960a),
+    );
+}
+
+/// W111 standalone hours and minutes have no calendar fields.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn number_arguments_without_locale_read_standalone_times() {
+    exact(call("COS", vec![t("1:00")]), f64::from_bits(0x3fef_f8e3_d1a4_667c));
+    exact(call("LN", vec![t("24:00")]), 0.0);
+}
+
+/// W111 rejected whitespace gives the error of the enclosing function.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn number_arguments_without_locale_reject_invalid_spacing() {
+    error(call("ATAN", vec![t("\t1")]), Value);
+    error(call("SIN", vec![t("2\u{a0}")]), Value);
+    error(call("IMREAL", vec![t("1\r+2i")]), Num);
+}
+
 /// Excel 16.0.20625.20142 (fuzz sweep, seed 7264069796474122654, dc-j9k.834): SERIESSUM keeps a
 /// fractional power below the normal range and stores the coefficient product, which is +0 when it
 /// is below the normal range. At x = 2^-1022 the first term 1 * x^(1 + 2^-44) is 0, the later terms

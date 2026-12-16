@@ -3182,14 +3182,7 @@ fn mixed_operands_rows(s: &mut TestSheet, quiet: bool) -> Rows {
         [txt("1,000"), num("0")],
         Refused(Some(0))
     );
-    owned_by!(
-        r,
-        s,
-        NUMBER_TEXT,
-        PLUS,
-        [txt("50%"), num("0")],
-        Refused(Some(0))
-    );
+    row!(r, s, PLUS, [txt("50%"), num("0")], N(0.5));
     row!(
         r,
         s,

@@ -159,19 +159,46 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
+/// W111 (dc-bnbht). Read the forms of a numeric argument that need no
+/// currency, calendar or choice of separators. This includes a complex
+/// coefficient. Keep time distinct so coerced_text can check leading blanks.
+pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str)>) -> Result<Reading, Unread> {
+    if !matches!(separators, None | Some((".", "," | " " | "\u{a0}"))) {
+        return Err(Unread::NotModelled);
+    }
+    if separators.is_some_and(|(point, group)| {
+        rejected_comma_number(units, point, group) || rejected_comparison_number(units, point, group)
+    }) {
+        return Err(Unread::Rejected);
+    }
+    let raw = String::from_utf16(units).map_err(|_| Unread::NotModelled)?;
+    let text = raw.trim_matches(' ');
+    // A group mark can separate digits, never precede or follow the
+    // entire amount. Only ordinary spaces are padding.
+    let padding = ['\t', '\r', '\n', '\u{a0}'];
+    if text.starts_with(padding) || text.ends_with(padding) {
+        return Err(Unread::Rejected);
+    }
+    if let Ok(time) = numeric_time(text) {
+        return Ok(Reading::DateTime(time));
+    }
+    // A space inside the digits can group them. A point also needs
+    // a known decimal separator. Leave signs and scaling to number.
+    if text.contains(['%', '(', ')'])
+        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b'%' | b'(' | b')' | b'+' | b'-')
+            || (b == b'.' && separators.is_some()))
+        && !text.trim_matches([' ', '%', '(', ')', '+', '-']).contains(' ')
+    {
+        return number(text, ".", "", None)?.map(Reading::Number).ok_or(Unread::Rejected);
+    }
+    Err(Unread::NotModelled)
+}
+
 /// Excel 20625 (dc-08pjx). In "1 120/7" the 120 joins the integer
 /// with space grouping, but is a numerator with comma grouping.
 /// Leave a possible date ("1 /7", "1/7") for the calendar reader.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
-    // A blank after the complex sign is a leading blank in numeric
-    // coercion. It rules out a standalone clock, but not an amount
-    // (dc-jhkto, Site::coerced_text).
     let spaced = text.starts_with(' ');
-    if matches!(separators, None | Some((".", "," | " " | "\u{a0}")))
-        && let Ok(time) = numeric_time(text.trim_matches(' '))
-    {
-        return if spaced { Err(Unread::Rejected) } else { Ok(time) };
-    }
     // A standalone AM/PM time uses no date order, clock or numeric
     // separators. A point after the marker belongs to the seconds
     // field (dc-sp0wb).
@@ -213,7 +240,6 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     // text to number so it scales both parts of a mixed fraction.
     let percent = text.strip_suffix('%').or_else(|| text.strip_prefix('%'));
     let amount = percent.map_or(text, |s| s.trim_matches(' '));
-    let integer_percent = percent.is_some() && amount.bytes().all(|b| b.is_ascii_digit());
     // Only a mixed fraction can put a space between two runs of
     // digits before a slash. Ignore spaces beside the slash here,
     // but let fraction_fields check adjacency on the original text.
@@ -226,7 +252,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     let grouped = text.contains([' ', ','])
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
     if let Some((".", group @ ("," | " "))) = separators
-        && (mixed || grouped || integer_percent)
+        && (mixed || grouped)
     {
         return number(text, ".", group, None)?.ok_or(Unread::Rejected);
     }
@@ -259,7 +285,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     // digits ("0 035.4" fails). The reverse order can be valid:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
-    if separators.is_none() && (mixed || spaced || integer_percent) {
+    if separators.is_none() && (mixed || spaced) {
         let plain = number(text, ".", "", None);
         if plain == number(text, ".", " ", None) {
             return plain?.ok_or(Unread::Rejected);

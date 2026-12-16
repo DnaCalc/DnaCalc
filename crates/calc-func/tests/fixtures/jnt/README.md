@@ -30,8 +30,8 @@ The answers are the legacy Excel readings (OxFunc, build 20430), imported by
 **Environment.** The section captures carry the environment of Excel 16.0.20527 on this machine (user culture
 en-ZA, its separators), copied from a catalogue live capture by `jnt_import.py environment` (run it after each
 `cargo xtask capture --split`), with a calculation clock of 2026-11-09, the day of the live read-back. The
-corpus harness builds the locale profile that number text needs from the environment: without it, a number
-argument given "50%", "(2)" or "1/2" is refused as not modelled (189 rows). The answers are untouched.
+corpus harness uses that environment for number text such as "1/2", which needs calendar context.
+Integer percentages and parenthesized integers need no locale. The answers are untouched.
 
 **Hand rows (dc-vdma).** A row written by hand from a unit test (`tools/excel-service/jnt_hand.py`) is asked to the
 question service only when the service can ask the formula the row holds. The service builds every number as a cell,
