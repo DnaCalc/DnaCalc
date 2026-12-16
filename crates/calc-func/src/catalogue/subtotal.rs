@@ -248,7 +248,10 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
         }
         _ => return fail(WorksheetErrorCode::Value),
     };
-    site.number(result)
+    // Each function above has made its own result: a subnormal one is published as it is (sweep280,
+    // Excel 16.0.20625: SUBTOTAL and AGGREGATE 4, 5, 9 and 12 over cells holding 2^-1074 to 2^-1072
+    // are those subnormals), the mean's and the product's having been flushed above.
+    super::kit::out_with_subnormal(site, Ok(result))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -293,13 +296,12 @@ ported_shared_family! {
             errors: matches!(options, 2 | 3 | 6 | 7),
         };
         if function <= 13 {
-            // The reference form reads references only: a value there (a number, an array) is
-            // #VALUE! (Excel 16.0.20430, 2026-10-25, dc-6au: `=AGGREGATE(1,1,{1,2})`,
-            // `=AGGREGATE(9,0,1)` and `=AGGREGATE(1,1,A1:A3*1)` are #VALUE!). An error value
-            // there is not measured and stays refused. Option 4 ignores nothing and accepts
-            // scalar inputs in the legacy test corpus (dc-jnt).
-            if options != 4
-                && a[2..].iter().any(|argument| {
+            // The reference form reads references only: a value there (a number, an array, a logical)
+            // is #VALUE! whatever the option, and an error is that error (Excel 16.0.20430, dc-6au:
+            // `=AGGREGATE(1,1,{1,2})`, `=AGGREGATE(9,0,1)` and `=AGGREGATE(1,1,A1:A3*1)` are #VALUE!;
+            // sweep280, Excel 16.0.20625: `=AGGREGATE(9,4,1)`, `=AGGREGATE(9,4,G1:G4,2)` and
+            // `=AGGREGATE(9,4,G1:G4,TRUE)` #VALUE!, `=AGGREGATE(9,4,G1:G4,#N/A)` #N/A).
+            if a[2..].iter().any(|argument| {
                     !matches!(argument.core_ref(), CoreRef::Reference(_) | CoreRef::Error(_))
                         && !argument.is_missing()
                 })
@@ -313,21 +315,30 @@ ported_shared_family! {
         if a.len() != 4 {
             return fail(WorksheetErrorCode::Value);
         }
-        // k given by a one-cell reference (the parameter takes references for the reference
-        // form) is that cell's value (Excel 16.0.20527 serial recaptures: =AGGREGATE(B1,C1,D1,E1)
-        // with k in E1, admit2-more-AGGREGATE-0433).
+        // k given by a reference is the cell implicit intersection reads: its only cell, or the one in
+        // the formula's row or column; a reference that meets neither, or of several areas, is #VALUE!,
+        // and so is an error in that cell, while an error typed as k propagates (below) (Excel
+        // 16.0.20527 serial recaptures, admit2-more-AGGREGATE-0433; Excel 16.0.20625, dc-j9k.531;
+        // sweep280, formula at AC1: k G1:G2 and G:G read G1, H1:H2 reads H1, G2:G3, H1:I1, G1:H2 and
+        // (G1,H1) are #VALUE!).
         let k = match a[3].core_ref() {
-            CoreRef::Reference(reference)
-                if matches!(reference.areas(), [area] if area.cell_count() == 1) =>
-            {
+            CoreRef::Reference(reference) => {
+                let [area] = reference.areas() else {
+                    return fail(WorksheetErrorCode::Value);
+                };
+                let at = if area.cell_count() == 1 {
+                    area.first()
+                } else {
+                    let caller = sv.host().and_then(|host| host.caller()).ok_or_else(|| s.not_modelled(Some(3)))?;
+                    super::lookup::intersected(*area, caller).ok_or(Exit::Error(WorksheetErrorCode::Value))?
+                };
                 let mut cell = CalcValue::empty();
                 let reader = aggregate::reader(s, sv, 3)?;
-                read_reference(s, reader, reference, 3, &mut |_, _, value| {
+                let one = crate::value::ReferenceLike::cell(at);
+                read_reference(s, reader, &one, 3, &mut |_, _, value| {
                     cell = value.clone();
                     Ok(())
                 })?;
-                // Excel 16.0.20625 (dc-j9k.531): an error in the k cell is #VALUE!; an error typed
-                // as k propagates (below).
                 if matches!(cell.core_ref(), CoreRef::Error(_)) {
                     return fail(WorksheetErrorCode::Value);
                 }
@@ -368,6 +379,8 @@ ported_shared_family! {
         };
         // The percentile and quartile forms publish a subnormal interpolated value
         // (Excel 16.0.20625, lane fxd1 2026-12-11: AGGREGATE 16-19, 6 of 6).
-        if function >= 16 { super::kit::out_with_subnormal(s, result) } else { super::kit::out(s, result) }
+        // Every form publishes a subnormal value as it is (Excel 16.0.20625, lane fxd1 2026-12-11:
+        // AGGREGATE 16-19, 6 of 6; sweep280: LARGE and SMALL of cells holding 2^-1074 to 2^-1072).
+        super::kit::out_with_subnormal(s, result)
     }
 }
