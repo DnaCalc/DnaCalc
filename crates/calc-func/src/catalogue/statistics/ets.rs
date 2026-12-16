@@ -716,7 +716,9 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     let single_bin = (25.0 * (maximum - minimum) / minimum).floor() < 1.0;
     let majority = !tied && 2 * best.0 > count && !(distinct >= 3 && single_bin);
 
-    // A longer majority still determines the step (e.g. -X,0,s,X when X-s rounds to X).
+    // A majority at the maximum still determines the step (e.g.
+    // -X,0,s,X when X-s rounds to X). An interior majority does not
+    // bypass histogram overflow (fb1 major58, 384 STAT 8 calls).
     // For the overflow check the width is divided by five twice, with a binary64 store
     // after each division. The same stored width sets the later window count.
     // Excel 16.0.20625, dc-d53zp: all 225 triples bracketing the first infinite quotient
@@ -739,16 +741,17 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     };
     let in_first = |gap: f64| gap - minimum < first_width;
     let first_majority = in_first(sorted[count / 2].1);
-    if (!majority || same_interval(intervals[best.1], minimum))
+    if (!majority || !same_interval(intervals[best.1], maximum))
         && maximum.is_finite()
         && ((maximum - minimum) / minimum_width).is_infinite()
     {
         // Even when the bin count overflows, a majority in the first
-        // bin can supply a measured step. With the 4e-7 width floor,
-        // 2e-10 followed by 1e-10 gives the first gap at either end
-        // of the timeline (fb1 huge14a). Otherwise use the bin start.
+        // bin can supply a measured step. Check all gaps below the
+        // maximum together. With equal distant end gaps the first
+        // interior gap wins, but moving one end by one ULP leaves a
+        // second distinct gap and forces the bin start (fb1 span58).
         let step = if first_majority {
-            bin_interval(intervals.iter().copied().filter(|&gap| in_first(gap))).unwrap_or(minimum)
+            bin_interval(intervals.iter().copied().filter(|&gap| gap < maximum)).unwrap_or(minimum)
         } else {
             minimum
         };
@@ -1484,11 +1487,29 @@ fn prepare(
     } else {
         false
     };
-    // If the final gap itself is negative infinity, keep the last
-    // reading with the preceding maximum. A finite projection one ULP
-    // short of the minimum still walks back from the maximum (fb1 fall19).
-    let trailing = if infinite_return || (copies > 0 && tail == 1) { tail } else { 0 };
-    let mark = if infinite_return {
+    // A single trailing minimum follows a negative infinite gap.
+    // With a finite projection, keep it with the preceding maximum
+    // even one ULP short of the minimum (fb1 fall19).
+    let trailing = if copies > 0 { tail } else { 0 };
+    // With a finite projection and a zero final gap, the return starts
+    // at the minimum itself. All preceding times are at or above that
+    // mark. Only the last reading occupies the second slot, still dated
+    // at the maximum (Excel 20625, fb1 targets50 and hold58).
+    let repeated_end = trailing > 1 && !infinite_return;
+    let infinite_end = trailing == 1 && !infinite_return && (final_gap / step).is_infinite();
+    let mark = if repeated_end {
+        positions.fill(0);
+        *positions.last_mut().unwrap() = 1;
+        None
+    } else if infinite_end {
+        // Only the forward projection overflows. The last two readings
+        // share the maximum's slot and the first interior reading shares
+        // the minimum's (fb1 confirm58 and return58, impulse forecasts).
+        for position in &mut positions[1..] {
+            *position -= 1;
+        }
+        None
+    } else if infinite_return {
         // The infinite return across the last gap leaves both endpoints
         // with the last interior reading. Further copies advance again.
         let end = positions.len() - 1;
@@ -1504,7 +1525,7 @@ fn prepare(
     let mut extra_leading = 0;
     let mut leading_missing = 0;
     let mut leading_mark = None;
-    if copies > trailing + 1 {
+    if !repeated_end && !infinite_end && copies > trailing + 1 {
         // Count back from the returned mark across both end gaps.
         // When the right end absorbs the whole interior, project
         // from that mark itself (fb1 bound19 and both20).
@@ -1590,6 +1611,11 @@ fn prepare(
     }
 
     let last = match &grid {
+        // Across an overflowing drop with an infinite return, the longer
+        // end gap determines the forecast origin. A tie keeps the final
+        // minimum. The largest double cannot win as a leading interval
+        // (fb1 drop58 and limit58, including its immediate predecessor).
+        _ if infinite_return && (final_gap >= intervals[0] || intervals[0] == f64::MAX) => times[0],
         Some(grid) => times[grid.last],
         None => times[positions.partition_point(|&position| position < last_position)],
     };
@@ -1607,9 +1633,17 @@ fn prepare(
         .collect();
     if trailing > 0 {
         pairs.rotate_left(trailing);
-        let start = pairs.len() - trailing;
-        for (i, pair) in pairs[start..].iter_mut().enumerate() {
-            pair.0 = last_position + i;
+        if repeated_end {
+            let (last, earlier) = pairs.split_last_mut().unwrap();
+            for pair in earlier {
+                pair.0 = 0;
+            }
+            last.0 = last_position;
+        } else {
+            let start = pairs.len() - trailing;
+            for (i, pair) in pairs[start..].iter_mut().enumerate() {
+                pair.0 = last_position + i;
+            }
         }
     }
     if extra_leading > 0 {
@@ -4419,10 +4453,11 @@ pub(super) fn evaluate(
     };
     let series = prepare(site, y, t, completion, aggregation)?;
     let target = target.unwrap_or(series.last);
-    // An infinite distance in steps from the last time forecasts at the last slot, before the first
-    // time too (see the horizon below).
+    // Both signs of infinite distance in steps forecast at the last
+    // slot. The preceding finite quotient still hits the index limit
+    // (fb1 bound58 and limit58, Excel 16.0.20625).
     let distance_in_steps = (target - series.last) / series.step;
-    let infinitely_before = output == Output::Forecast && distance_in_steps == f64::NEG_INFINITY;
+    let infinite_forecast = output == Output::Forecast && distance_in_steps.is_infinite();
     // Consecutive slots can cover much less time than the original timestamps.
     // This also happens when a regular run has an oversized end gap compressed
     // to one slot. Apply the prehistory limit from the first fitted slot,
@@ -4431,7 +4466,7 @@ pub(super) fn evaluate(
     // and fb1 back27 and translate27 with a distant first or last time.
     let first_horizon = -((series.values.len() - 1) as f64);
     let before_slots = series.check_slot_start && output == Output::Forecast && distance_in_steps < first_horizon;
-    if (target < series.first || before_slots) && !infinitely_before {
+    if (target < series.first || before_slots) && !infinite_forecast {
         // An unordered timeline forecasts within one step before its first time as a sorted one
         // does (lane cbn1: 205 recorded rows of times -24.39, 402.99, 185.14, 418.33), and further
         // before it is #NUM! as a sorted one is (all 46 such re-asked fuzz and bank rows, shuffled
@@ -4499,6 +4534,7 @@ pub(super) fn evaluate(
         let rounded_distance = target - series.last;
         if distance_bound.is_finite()
             && rounded_distance.is_finite()
+            && !infinite_forecast
             && rounded_distance > distance_bound
         {
             return fail(WorksheetErrorCode::Num);
@@ -4526,17 +4562,20 @@ pub(super) fn evaluate(
         if calendar.is_some() && h <= first_horizon - 1.0 {
             return fail(WorksheetErrorCode::Num);
         }
-        // A target whose distance before the last time overflows in steps forecasts at the last
+        // A target whose distance from the last time overflows in steps forecasts at the last
         // slot (lane cbn1, run 7, Excel 16.0.20625: times -1e-307, DBL_MAX, 0.001 forecast the
         // fitted value of the last slot for every target from -10 to 1e300; with 8.94e303 for DBL_MAX,
         // a finite 8.9e306 steps before it, target 10 is #NUM!; re-asked fuzz seed 20261217 +1,091
         // FORECAST.ETS rows, none lost).
-        let h = if infinitely_before && calendar.is_none() { 0.0 } else { h };
+        let h = if infinite_forecast && calendar.is_none() { 0.0 } else { h };
         let exact_division = calendar.is_none() && exact_distance.is_some()
             && h * series.step == distance
             && (h.fract() == 0.0 || h.mul_add(series.step, -distance) == 0.0);
         if !exact_division && !matches!(output, Output::Forecast | Output::Confidence) {
             return Err(unfinished(site));
+        }
+        if h == f64::INFINITY {
+            return fail(WorksheetErrorCode::Num);
         }
         if h.fract() != 0.0 && (!matches!(output, Output::Forecast | Output::Confidence) || h >= i32::MAX as f64) {
             return Err(unfinished(site));
