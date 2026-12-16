@@ -17,6 +17,13 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
   Its roll-out sections are superseded by the bulk-port plan.
 - The tracker: `br ready`, then `br show <id>`.
 - Before changing or calling a crate, read its `CONTRACT.md` when present.
+- Before any work on how a function computes its answer (last bits, wrong values, choices such as
+  ETS season detection), read `docs/research/last-bit-guide.md` and
+  `docs/research/fuzz-playbook.md`. Excel's kernels are small programs someone typed: look for the
+  one rule that explains the whole group, never a condition per failing row. The match count tests a
+  finished idea and never steers the search. A rule lands only after fresh Excel answers that did not
+  help choose it; if those do not improve, or the number of conditions keeps growing, the shape is
+  wrong: stop and say so. Without Excel, add no new numeric rule.
 
 ## Workspace
 
