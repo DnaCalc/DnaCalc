@@ -195,8 +195,18 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
     }
-    // Without separators, reject only a fraction that would fail
-    // even if the space could never be a group separator.
+    // With just digits and spaces, possibly followed by /digits, no
+    // decimal mark occurs. The only choice is whether a space groups
+    // digits. Both readings must agree (dc-yxf6e). For example, "1 3/2"
+    // is always 2.5, but "1 100/2" depends on the grouping rule.
+    if separators.is_none() && (mixed || (grouped && !text.contains(['.', ',']))) {
+        let plain = number(text, ".", "", None);
+        if plain == number(text, ".", " ", None) {
+            return plain?.ok_or(Unread::Rejected);
+        }
+    }
+    // Even without a measured separator pair, reject a fraction
+    // whose fields are invalid with grouping disabled.
     if mixed && fraction_fields(text, false).is_none() {
         return Err(Unread::Rejected);
     }

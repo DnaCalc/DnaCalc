@@ -3509,6 +3509,26 @@ fn complex_with_group(
     invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
 }
 
+/// Excel 20625 (dc-yxf6e). A one- or two-digit numerator cannot
+/// complete a digit group, even when the group separator is a space.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_unambiguous_spaces_in_mixed_fractions() {
+    for (input, expected) in [("1 3/2", 2.5), ("5 12/1", 17.0), ("1 99/2", 50.5)] {
+        exact(call("IMREAL", vec![t(input)]), expected);
+    }
+}
+
+/// Excel 20625 (dc-yxf6e). Neither grouping nor a mixed fraction
+/// can account for the space in these coefficients.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_unambiguous_spaces_after_only_zeros() {
+    for (name, input) in [("IMREAL", "0 351"), ("IMABS", "0 4354"), ("IMCSC", "-0 0101")] {
+        error(call(name, vec![t(input)]), Num);
+    }
+}
+
 /// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
