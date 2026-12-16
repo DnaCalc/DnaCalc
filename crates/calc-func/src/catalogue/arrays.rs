@@ -62,22 +62,23 @@ fn read_in_order(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<CalcValue>> {
-    let mut out = Vec::with_capacity(a.len());
-    for index in 0..a.len() {
-        if a[index].as_reference().is_some_and(|r| r.areas().len() > 1) {
-            return fail(WorksheetErrorCode::Value);
-        }
-        let prepared = prepared_one(site, a, index, sv)?;
-        let one = match prepared.as_array() {
-            Some(array) if a[index].as_reference().is_some() && array.cell_count() == 1 => {
-                array.get(0, 0).expect("the only cell in the reference")
-            }
-            _ => &prepared,
-        };
-        scalar_error(one)?;
-        out.push(prepared);
+    (0..a.len()).map(|index| read_one(site, a, index, sv)).collect()
+}
+
+/// Argument `index` read as [`read_in_order`] reads each.
+fn read_one(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if a[index].as_reference().is_some_and(|r| r.areas().len() > 1) {
+        return fail(WorksheetErrorCode::Value);
     }
-    Ok(out)
+    let prepared = prepared_one(site, a, index, sv)?;
+    let one = match prepared.as_array() {
+        Some(array) if a[index].as_reference().is_some() && array.cell_count() == 1 => {
+            array.get(0, 0).expect("the only cell in the reference")
+        }
+        _ => &prepared,
+    };
+    scalar_error(one)?;
+    Ok(prepared)
 }
 
 /// The arguments as OxFunc's kernels take them: each reference read as the array of its values.
@@ -799,10 +800,19 @@ fn held_reference_keys(
 }
 
 fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let args = read_in_order(site, a, sv)?;
+    // UNIQUE reads by_col whole, as a logical, before it reads exactly_once, where SORT reads
+    // every argument's error first (Excel 16.0.20625, lookup r3, 2026-12-17:
+    // `=UNIQUE({1;2},"bad",#REF!)` is #VALUE!, `=SORT({1;2},"bad",#REF!)` #REF!).
+    let mut args = Vec::with_capacity(a.len());
+    let mut flags = [false; 2];
+    for index in 0..a.len() {
+        args.push(read_one(site, a, index, sv)?);
+        if index > 0 {
+            flags[index - 1] = opt_flag(site, &args, index, false)?;
+        }
+    }
+    let [by_col, exactly_once] = flags;
     let array = as_array(&args[0]);
-    let by_col = opt_flag(site, &args, 1, false)?;
-    let exactly_once = opt_flag(site, &args, 2, false)?;
     let ArrayShape { rows, cols } = array.shape();
     let len = if by_col { cols } else { rows };
     let mut lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();
