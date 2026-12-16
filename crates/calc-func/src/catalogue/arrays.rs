@@ -185,14 +185,14 @@ fn run(
     result(site, kernel(&args))
 }
 
-/// FILTER(array, include, [if_empty]). An omitted array is #VALUE!, then an error given directly
-/// as array or as include is the result, and a reference of several areas to either is #REF!
+/// FILTER(array, include, [if_empty]). An omitted array or include is #VALUE! (grid 2026-12-16:
+/// `=FILTER({1;2;3},)`), then an error given directly as array or as include is the result, and a reference of several areas to either is #REF!
 /// (Excel 16.0.20625, 2026-12-16: `=FILTER(,#DIV/0!)` is #VALUE!, `=FILTER(A1:B4,#N/A)` #N/A,
 /// while `=FILTER(A1:B4,A4)` over an error cell is #VALUE! as a mask of the wrong shape, and
 /// `=FILTER((A1:A2,B1:B2),{1;1})` is #REF!). The mask and the fallback are read as
 /// [`k::eval_filter_prepared`] describes.
 fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if args[0].is_missing() {
+    if args[0].is_missing() || args[1].is_missing() {
         return fail(WorksheetErrorCode::Value);
     }
     source_error(args)?;
