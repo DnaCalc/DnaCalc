@@ -520,38 +520,29 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .map_err(Exit::Error)
 }
 
+/// TRANSPOSE turns rows into columns and keeps every element as it is: a blank cell of a range
+/// stays blank, an error stays that error and a function stays a function. What is not an array
+/// is one value: a one-cell reference gives that cell's value (a blank cell 0) and a number,
+/// text, logical or error comes back as it is, while a function becomes a one-element array, the
+/// array a function given where an array is taken is. Excel 16.0.20625 (lookup r3b/TRANSPOSE,
+/// 2026-12-17): `=TRANSPOSE(A1:A3)&"|"` over 5, a blank and #DIV/0! is {"5|","|",#DIV/0!},
+/// `=TRANSPOSE(VSTACK(A2))&"|"` "|", `=TYPE(TRANSPOSE(A2))` 1 and `=TRANSPOSE(A2)&"|"` "0|",
+/// `=TYPE(TRANSPOSE(5))` 1, `=TYPE(TRANSPOSE({5}))` 64, `=TYPE(TRANSPOSE(SUM))` 64 and
+/// `=INDEX(TRANSPOSE(HSTACK(SUM,MAX)),2,1)({1,5})` 5.
 fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if a[0].callable_value().is_some() {
-        return Ok(a[0].clone());
-    }
-    if a[0].is_missing() {
-        return Ok(CalcValue::number(0.0));
-    }
-    let g = grid(site, a, 0, sv)?;
-    if !g.held {
-        return Ok(a[0].clone());
-    }
-    let mut rows = Vec::with_capacity(g.cols);
-    for c in 0..g.cols {
-        let mut row = Vec::with_capacity(g.rows);
-        for r in 0..g.rows {
-            let value = g.cells[r * g.cols + c].clone();
-            // A blank cell transposes as 0, as an array formula over a blank cell gives.
-            row.push(if matches!(value.core_ref(), CoreRef::Empty) {
-                CalcValue::number(0.0)
-            } else {
-                value
-            });
-        }
-        rows.push(row);
-    }
-    // A one-cell reference gives its value; a one-cell array stays an array (Excel 16.0.20625,
-    // 2026-12-16: `=TYPE(TRANSPOSE(A1))` and `=TYPE(TRANSPOSE(A1:A1))` are 1, `=TRANSPOSE(B5)`
-    // over a blank cell 0, `=TYPE(TRANSPOSE({5}))` and `=TYPE(TRANSPOSE(LAMBDA(x,x)))` 64).
-    if rows.len() == 1 && rows[0].len() == 1 && a[0].as_reference().is_some() {
-        return Ok(rows.remove(0).remove(0));
-    }
-    CalcArray::from_rows(rows)
+    let given = match a[0].core_ref() {
+        CoreRef::Missing => return Ok(CalcValue::number(0.0)),
+        _ if a[0].callable_value().is_some() => CalcValue::array(CalcArray::from_scalar(a[0].clone())),
+        _ => super::kit::as_result(site, a, 0, sv)?,
+    };
+    let CoreRef::Array(array) = given.core_ref() else {
+        return Ok(given);
+    };
+    let shape = array.shape();
+    let transposed = (0..shape.cols)
+        .map(|c| (0..shape.rows).map(|r| array.get(r, c).expect("a cell").clone()).collect())
+        .collect();
+    CalcArray::from_rows(transposed)
         .map(CalcArray::computed_for_group_index)
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
