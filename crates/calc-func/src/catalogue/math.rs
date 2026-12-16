@@ -365,9 +365,10 @@ ported_shared_family! {
     }
 }
 
-/// GCD's and LCM's integers: each argument's numbers (a held logical is #VALUE!, a blank cell of
-/// a multi-cell argument is 0 and a direct omitted argument after the first is skipped), each at
-/// least 0 and at most 2^53, truncated.
+/// GCD's and LCM's integers: each argument's numbers (a held logical is #VALUE! and a blank cell
+/// of a multi-cell argument is 0), each at least 0 and at most 2^53, truncated. An omitted first
+/// argument is #N/A and a later one is passed over before the kernel runs (ToolPak arguments,
+/// `crate::call`).
 fn integer_groups(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -375,14 +376,8 @@ fn integer_groups(
 ) -> Step<Vec<i64>> {
     let mut numbers = Vec::new();
     let mut any = false;
-    for (index, argument) in a.iter().enumerate() {
-        if argument.is_missing() {
-            if index == 0 {
-                return fail(WorksheetErrorCode::NA);
-            }
-            continue;
-        }
-        let Grid { cells, held, .. } = grid(site, a, index, services)?;
+    for index in 0..a.len() {
+        let Grid { cells, .. } = grid(site, a, index, services)?;
         let multi = cells.len() > 1;
         for cell in &cells {
             match cell.core_ref() {
@@ -399,7 +394,6 @@ fn integer_groups(
                 }
             }
         }
-        let _ = held;
     }
     if !any {
         return fail(WorksheetErrorCode::Value);
@@ -436,21 +430,17 @@ fn sum_pairwise(
     // `=SUMX2MY2({#NUM!;1},{1;2;3})` and `=SUMXMY2({#DIV/0!;1},{1;2;3})` are #N/A). The shapes
     // may differ: the cells pair in row-major order when the counts agree (dc-j9k.313, .328, .331:
     // a 2 by 2 range against a column of four).
-    let (left_count, right_count) = {
-        let left = grid(site, a, 0, services)?;
-        let right = grid(site, a, 1, services)?;
-        (left.cells.len(), right.cells.len())
-    };
-    if left_count != right_count {
+    let (left, right) = (grid(site, a, 0, services)?, grid(site, a, 1, services)?);
+    if left.cells.len() != right.cells.len() {
         return fail(WorksheetErrorCode::NA);
     }
-    let left = numeric_cells(site, a, 0, services).map_err(super::kit::paired_cell_error)?;
-    let right = numeric_cells(site, a, 1, services).map_err(super::kit::paired_cell_error)?;
-    if !left.1.iter().any(Option::is_some) || !right.1.iter().any(Option::is_some) {
+    let left = numbers(&left.cells).map_err(super::kit::paired_cell_error)?;
+    let right = numbers(&right.cells).map_err(super::kit::paired_cell_error)?;
+    if !left.iter().any(Option::is_some) || !right.iter().any(Option::is_some) {
         return fail(WorksheetErrorCode::Div0);
     }
     let mut sum = 0.0;
-    for (x, y) in left.1.iter().zip(&right.1) {
+    for (x, y) in left.iter().zip(&right) {
         if let (Some(x), Some(y)) = (x, y) {
             sum = if staged_sum { k::excel_numeric::excel_x87_add(sum, term(*x, *y)) } else { sum + term(*x, *y) };
         }
@@ -458,27 +448,16 @@ fn sum_pairwise(
     out_with_subnormal(site, Ok(sum))
 }
 
-/// An argument's shape (rows, columns) and its cells' numbers.
-type NumericCells = ((usize, usize), Vec<Option<f64>>);
-
-/// An argument's shape and, per cell, its number (`None` for text, a logical or a blank); an
-/// error cell is the result.
-fn numeric_cells(
-    site: &Site<'_>,
-    a: &[CalcValue],
-    index: usize,
-    services: &mut crate::call::EvalServices<'_>,
-) -> Step<NumericCells> {
-    let g = grid(site, a, index, services)?;
-    let mut cells = Vec::with_capacity(g.cells.len());
-    for cell in &g.cells {
-        cells.push(match cell.core_ref() {
-            CoreRef::Number(n) => Some(n),
-            CoreRef::Error(code) => return fail(code),
-            _ => None,
-        });
-    }
-    Ok(((g.rows, g.cols), cells))
+/// Per cell, its number (`None` for text, a logical or a blank); an error cell is the result.
+fn numbers(cells: &[CalcValue]) -> Step<Vec<Option<f64>>> {
+    cells
+        .iter()
+        .map(|cell| match cell.core_ref() {
+            CoreRef::Number(n) => Ok(Some(n)),
+            CoreRef::Error(code) => fail(code),
+            _ => Ok(None),
+        })
+        .collect()
 }
 
 /// An argument as a matrix of numbers: every cell must hold a number (an error cell is the
