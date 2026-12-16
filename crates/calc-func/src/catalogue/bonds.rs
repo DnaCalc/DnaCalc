@@ -93,13 +93,6 @@ fn bond_out(site: &Site<'_>, result: Result<f64, bond::BondCoreEvalError>) -> St
     }
 }
 
-/// A result whose last step is a product or quotient: a subnormal one is +0, as Excel's
-/// multiplication and division give it (na5 sweep1: ACCRINTM's rate and par, RECEIVED's
-/// investment and TBILLEQ's discount at the least or largest subnormal).
-fn flushed(result: f64) -> f64 {
-    if result.is_subnormal() { 0.0 } else { result }
-}
-
 fn bill_out(
     site: &Site<'_>,
     result: Result<f64, bill::DiscountBillYearfracEvalError>,
@@ -281,7 +274,11 @@ ported_shared_family! {
         let rate = required_num(s, a, 2)?;
         let par = if given(a, 3) { num_without_logical(s, a, 3)? } else { 1000.0 };
         let basis = if given(a, 4) { num_without_logical(s, a, 4)? } else { 0.0 };
-        bond_out(s, bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis)).map(flushed))
+        // A result whose last step is a product or quotient: a subnormal one is +0 (na5 sweep1:
+        // ACCRINTM's rate and par, RECEIVED's investment and TBILLEQ's discount at the least or
+        // largest subnormal).
+        let accrued = bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis));
+        super::kit::out_flushing_subnormal(s, accrued.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
     }
     10 coupdaybs_fn |s, a, sv| {
         let (settlement, maturity, frequency, b) = coupon_args(s, a, sv)?;
@@ -317,19 +314,19 @@ ported_shared_family! {
     }
     18 received_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
-        bill_out(s, bill::received_kernel(settlement, maturity, x, y, basis).map(flushed))
+        let received = bill::received_kernel(settlement, maturity, x, y, basis);
+        super::kit::out_flushing_subnormal(s, received.map_err(|error| bill::map_discount_bill_yearfrac_error_to_ws(&error)))
     }
     19 pricedisc_fn |s, a, sv| {
         let (settlement, maturity, x, y, basis) = security_arguments(s, a, sv)?;
         // A subnormal price is published (Excel 16.0.20625, lane fxc1: 6.405e-309).
-        match bill::pricedisc_kernel(settlement, maturity, x, y, basis) {
-            Ok(price) if price.is_subnormal() => Ok(CalcValue::number(price)),
-            result => bill_out(s, result),
-        }
+        let price = bill::pricedisc_kernel(settlement, maturity, x, y, basis);
+        super::kit::out_with_subnormal(s, price.map_err(|error| bill::map_discount_bill_yearfrac_error_to_ws(&error)))
     }
     20 tbilleq_fn |s, a, sv| {
         let [settlement, maturity, rate] = bill_arguments(s, a, sv)?;
-        bill_out(s, bill::tbilleq_kernel(settlement, maturity, rate).map(flushed))
+        let equivalent = bill::tbilleq_kernel(settlement, maturity, rate);
+        super::kit::out_flushing_subnormal(s, equivalent.map_err(|error| bill::map_discount_bill_yearfrac_error_to_ws(&error)))
     }
     21 tbillprice_fn |s, a, sv| {
         let [settlement, maturity, rate] = bill_arguments(s, a, sv)?;

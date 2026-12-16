@@ -150,7 +150,7 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
             exponent,
             crate::ported::excel_numeric::excel_log(ratio),
         );
-        if exponent != 0.5 && product.is_infinite() {
+        if product.is_infinite() {
             1.0
         } else {
             crate::ported::excel_numeric::excel_pow_positive(ratio, exponent)
