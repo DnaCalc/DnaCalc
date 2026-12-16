@@ -205,6 +205,12 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     {
         return number(text, ".", group, None)?.ok_or(Unread::Rejected);
     }
+    // The whole part of a mixed fraction can itself be grouped (dc-x4asm).
+    // Accept "1,234 5/7" only when the number reader confirms it. A failed
+    // group after leading zeros can depend on the locale.
+    if separators == Some((".", ",")) && amount.contains(',') && amount.contains('/') {
+        return number(text, ".", ",", None)?.ok_or(Unread::NotModelled);
+    }
     if text.is_ascii() && rejected_date_pair(text, separators) {
         return Err(Unread::Rejected);
     }
