@@ -3605,6 +3605,18 @@ fn complex_reads_mixed_fractions_with_recorded_separators() {
     error(complex_with_group("IMREAL", "0 035.4", ","), Num);
 }
 
+/// Excel 20625 (dc-x4asm). Commas group the whole part before
+/// the space that introduces the numerator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_grouped_whole_in_mixed_fraction() {
+    let input = "1,234 5/7";
+    exact(complex_with_group("IMREAL", input, ","), f64::from_bits(0x4093_4adb_6db6_db6e));
+    exact(complex_with_group("IMAGINARY", input, ","), 0.0);
+    text(complex_with_group("IMCOS", input, ","), "-0.997663486901926");
+    text(complex_with_group("IMTAN", input, ","), "0.0684795973177536");
+}
+
 /// Excel 20625 (dc-08pjx). These two readings use the same text.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
