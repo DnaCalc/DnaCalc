@@ -37,6 +37,7 @@ const RANGE_CRITERIA: &[Parameter] = &[
         .legacy(super::LegacyPlace::ArrayAlwaysLiftReferences),
     Parameter::value_or_reference("criteria")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 const SUM_RANGE: &[Parameter] = &[
@@ -45,6 +46,7 @@ const SUM_RANGE: &[Parameter] = &[
         .legacy(super::LegacyPlace::ArrayAlwaysLiftReferences),
     Parameter::value_or_reference("criteria")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("sum_range").entry(EntryClass::Reference),
 ];
@@ -52,6 +54,7 @@ const AVERAGE_RANGE: &[Parameter] = &[
     Parameter::reference("range").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("average_range").entry(EntryClass::Reference),
 ];
@@ -61,10 +64,12 @@ const COUNT_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria1")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria2")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 const SUM_PAIRS: &[Parameter] = &[
@@ -72,10 +77,12 @@ const SUM_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria1")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria2")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 const AVERAGE_PAIRS: &[Parameter] = &[
@@ -83,10 +90,12 @@ const AVERAGE_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria1")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria2")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 const MAX_PAIRS: &[Parameter] = &[
@@ -94,10 +103,12 @@ const MAX_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria1")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria2")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 const MIN_PAIRS: &[Parameter] = &[
@@ -105,10 +116,12 @@ const MIN_PAIRS: &[Parameter] = &[
     Parameter::reference("criteria_range1").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria1")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
     Parameter::reference("criteria_range2").entry(EntryClass::Reference),
     Parameter::value_or_reference("criteria2")
         .kernel_lifts()
+        .criterion()
         .legacy(super::LegacyPlace::IntersectReference),
 ];
 
