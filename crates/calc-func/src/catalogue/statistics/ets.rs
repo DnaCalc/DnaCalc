@@ -3243,6 +3243,26 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
     exceeds_cutoff(1.0 - mean, variance)
 }
 
+/// Compare peak / second >= (2n - 3) / n without rounding the cutoff
+/// or the product. At n = 26 a rounded product admits peaks just below
+/// 49/26, while a strict comparison loses an exact tie (fb1 det12d,
+/// Excel 16.0.20625). The periodogram keeps only normal positive powers.
+fn dominant_bin(peak: f64, second: f64, n: usize) -> bool {
+    if second == 0.0 {
+        return false;
+    }
+    if peak >= 2.0 * second {
+        return true;
+    }
+    // The powers are less than a factor of two apart, so aligning
+    // their 53-bit significands takes at most one extra bit.
+    const UNIT: u64 = 1 << 52;
+    let significand = |v: f64| ((v.to_bits() & (UNIT - 1)) | UNIT) as u128;
+    let shift = (peak.to_bits() >> 52) - (second.to_bits() >> 52);
+    let n = n as u128;
+    (significand(peak) << shift) * n >= significand(second) * (2 * n - 3)
+}
+
 /// The automatic period of FORECAST.ETS.SEASONALITY and seasonality 1.
 /// Measured on Excel 20527 / 20625 (eng24, ig1, sx1, Carbon cb24, dc-j9k.68,
 /// dc-j9k.106, dc-j9k.107):
@@ -3337,7 +3357,7 @@ fn detect_period(y: &[f64]) -> usize {
     };
     let mut second = runner_up(&power, top);
     // The short-period ratio needs two surviving bins.
-    let dominant = second > 0.0 && power[top] >= (2.0 - 3.0 / n as f64) * second;
+    let dominant = dominant_bin(power[top], second, n);
     let p_top = (n as f64 / top as f64 - 0.5 - 1e-12).ceil() as usize;
     let dominant_period = if dominant && p_top >= 2 && p_top <= last_lag.min(5) { p_top } else { 0 };
     if n <= 10 {
