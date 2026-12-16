@@ -163,9 +163,10 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
 /// with space grouping, but is a numerator with comma grouping.
 /// Leave a possible date ("1 /7", "1/7") for the calendar reader.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
-    // A marked time alone needs neither a date order nor a clock. Keep the
-    // blank after a sign significant, as in Site::coerced_text.
-    if matches!(separators, Some((".", "," | " ")))
+    // A standalone AM/PM time uses no date order, clock or numeric
+    // separators. A point after the marker belongs to the seconds
+    // field (dc-sp0wb). Keep the blank after a sign significant.
+    if matches!(separators, None | Some((".", "," | " ")))
         && text.is_ascii()
         && text.contains(' ')
         && text.bytes().any(|b| b.is_ascii_alphabetic())
@@ -195,11 +196,13 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
     }
-    // With just digits and spaces, possibly followed by /digits, no
-    // decimal mark occurs. The only choice is whether a space groups
-    // digits. Both readings must agree (dc-yxf6e). For example, "1 3/2"
-    // is always 2.5, but "1 100/2" depends on the grouping rule.
-    if separators.is_none() && (mixed || (grouped && !text.contains(['.', ',']))) {
+    // Both readings of a space must agree (dc-yxf6e). For example,
+    // "1 3/2" is always 2.5, but "1 100/2" depends on grouping.
+    // When a space precedes a point, the space would have to group
+    // digits ("0 035.4" fails). Leave the reverse order undecided:
+    // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
+    let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
+    if separators.is_none() && (mixed || spaced) {
         let plain = number(text, ".", "", None);
         if plain == number(text, ".", " ", None) {
             return plain?.ok_or(Unread::Rejected);
