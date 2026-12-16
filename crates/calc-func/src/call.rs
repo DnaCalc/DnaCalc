@@ -864,12 +864,24 @@ fn prepare_eager(
     arguments: &mut dyn PreparedArguments,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
-    // Every argument is evaluated; the first one that decides the call's result does so.
+    // Every argument is evaluated; the first one that decides the call's result does so, unless a
+    // value parameter before it holds an error, which is then the result (Excel 16.0.20625,
+    // 2026-12-16: CELL(#DIV/0!,#REF!) and CELL(#DIV/0!,IF(TRUE,#N/A)) are #DIV/0!,
+    // RANK(#N/A,IF(TRUE,5)) and SUBTOTAL(#N/A,IF(TRUE,5)) #N/A, while SUMIF(IF(TRUE,5),#N/A) and
+    // OFFSET(IF(TRUE,5),#N/A,0) are #VALUE!).
     let mut result = None;
+    let mut value_error = None;
     for index in 0..arguments.count() {
         let value = arguments.argument(index);
         if result.is_some() {
             continue;
+        }
+        if value_error.is_none()
+            && entry.parameter_class(index) == ParameterClass::Value
+            && value.callable_value().is_none()
+            && let CoreRef::Error(code) = value.core_ref()
+        {
+            value_error = Some(code);
         }
         match given_as(entry, index, value) {
             Given::Value(value) => {
@@ -877,7 +889,7 @@ fn prepare_eager(
                 evaluated.push(value);
             }
             Given::Skipped => {}
-            Given::Result(code) => result = Some(CalcValue::error(code)),
+            Given::Result(code) => result = Some(CalcValue::error(value_error.unwrap_or(code))),
         }
     }
     Ok(result)
