@@ -3223,6 +3223,29 @@ fn lag_mse(vals: &[f64], fit: LagFit, from_right: bool, residual: LagResidual) -
     sse / m
 }
 
+// For centered observations y, fitted changes p and residuals r = y - p,
+// the normal equation gives sum(r*p) = 0. Thus mean(r*y) and
+// mean(r*(y+p)) both measure the unexplained variance, mean(r*r).
+// Accumulate both from the outer edge of the segment toward the split.
+fn lag_error_projections(vals: &[f64], fit: LagFit, from_right: bool) -> (f64, f64) {
+    let m = vals.len() as f64;
+    let mid = 0.5 * (m - 1.0);
+    let slope = fit.slope.value();
+    let terms = vals.iter().enumerate().map(|(i, &v)| {
+        let y = v - fit.mean;
+        let p = slope * (i as f64 - mid);
+        let r = y - p;
+        (r * y, r * (y + p))
+    });
+    let add = |(a, b), (x, y)| (a + x, b + y);
+    let (covariance, variance) = if from_right {
+        terms.rev().fold((0.0, 0.0), add)
+    } else {
+        terms.fold((0.0, 0.0), add)
+    };
+    (covariance / m, variance / m)
+}
+
 // On three equally spaced lags the residuals are proportional to
 // [1, -2, 1]. Project onto that vector directly (squared norm six)
 // to check the saving independently of the rounded mean and slope.
@@ -3230,6 +3253,23 @@ fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
     let end = (a + c - 2.0 * b) / 6.0;
     let middle = -2.0 * end;
     (end * end + middle * middle + end * end) / 3.0
+}
+
+// Increase in squared error when extending a line by one equally
+// spaced lag. The prediction is (m+1)/2 steps from the center. For
+// leverage h = 1/m + ((m+1)/2)^2 / Sxx the refit retains 1/(1+h)
+// of the squared prediction error, or m(m-1)/((m+1)(m+2)).
+fn lag_extension_sse(values: &[f64], next: f64, prepend: bool) -> f64 {
+    let m = values.len() as f64;
+    let fit = lag_fit(values, prepend);
+    let rise = fit.slope.value() * ((m + 1.0) * 0.5);
+    let predicted = if prepend {
+        fit.mean - rise
+    } else {
+        fit.mean + rise
+    };
+    let residual = next - predicted;
+    residual * residual * ((m * (m - 1.0)) / ((m + 1.0) * (m + 2.0)))
 }
 
 /// Check for a hill or valley against the flanking lags at their original
@@ -3443,16 +3483,25 @@ fn periodogram_divisor(n: usize) -> f64 {
     n as f64 * 0.875
 }
 
-fn periodograms(samples: &[f64], deviation: f64) -> (Vec<f64>, Vec<f64>, bool) {
+struct Periodograms {
+    power: Vec<f64>,
+    standardized_power: Vec<f64>,
+    paired_mean: f64,
+    lost_power: bool,
+}
+
+fn periodograms(samples: &[f64], deviation: f64) -> Periodograms {
     let n = samples.len();
     let divisor = periodogram_divisor(n);
     let mut power = vec![0.0; n / 2 + 1];
     let mut standardized = vec![0.0; power.len()];
     let scaled: Vec<_> = samples.iter().map(|&v| if deviation > 0.0 { v / deviation } else { 0.0 }).collect();
     let mut lost_power = false;
+    let mut paired_total = 0.0;
     for (k, slot) in power.iter_mut().enumerate().skip(1) {
         let (mut re, mut im) = (0.0, 0.0);
         let (mut scaled_re, mut scaled_im) = (0.0, 0.0);
+        let (mut paired_re, mut paired_im) = (scaled[0], 0.0);
         for (t, &v) in samples.iter().enumerate() {
             let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
             let (cos, sin) = (angle.cos(), angle.sin());
@@ -3460,6 +3509,17 @@ fn periodograms(samples: &[f64], deviation: f64) -> (Vec<f64>, Vec<f64>, bool) {
             im += v * sin;
             scaled_re += scaled[t] * cos;
             scaled_im += scaled[t] * sin;
+            // Samples t and n-t have conjugate phase factors. Pair them
+            // before multiplication for an independent sum of bin powers.
+            if t > 0 && t < n - t {
+                paired_re += (scaled[t] + scaled[n - t]) * cos;
+                paired_im += (scaled[t] - scaled[n - t]) * sin;
+            }
+        }
+        // The unpaired midpoint has phase k*pi.
+        if n % 2 == 0 {
+            let midpoint = scaled[n / 2];
+            paired_re += if k % 2 == 0 { midpoint } else { -midpoint };
         }
         // On radix-two lengths the Nyquist bin is exactly real. A rounded
         // sin(pi) can otherwise supply a spurious runner-up after overflow.
@@ -3475,9 +3535,15 @@ fn periodograms(samples: &[f64], deviation: f64) -> (Vec<f64>, Vec<f64>, bool) {
         };
         *slot = bin(re, im);
         standardized[k] = bin(scaled_re, scaled_im);
+        paired_total += bin(paired_re, paired_im);
         lost_power |= *slot != re * re + im * im;
     }
-    (power, standardized, lost_power)
+    Periodograms {
+        power,
+        standardized_power: standardized,
+        paired_mean: paired_total / (n / 2) as f64,
+        lost_power,
+    }
 }
 
 fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
@@ -3637,7 +3703,12 @@ fn detect_period(y: &[f64]) -> usize {
     let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
     let variance = spectral_store(sum / (n - 1) as f64);
     let deviation = variance.sqrt();
-    let (mut power, standardized_power, lost_power) = periodograms(&te, deviation);
+    let Periodograms {
+        mut power,
+        standardized_power,
+        paired_mean,
+        lost_power,
+    } = periodograms(&te, deviation);
     if n == 5 && !lost_power && denominator.is_normal() {
         // Measured five-point boundary (eng21 five_quadric: 22 switch points
         // on 12 residual planes fit one quadric to 7e-7): period two exactly
@@ -3827,6 +3898,33 @@ fn detect_period(y: &[f64]) -> usize {
                         if predicted > saving {
                             continue;
                         }
+                        // Only accept a reversal in the projected error if
+                        // both forms agree. In fb1 det12a0 row 76 both give
+                        // 0.016164504377802202 against a saving of
+                        // 0.016164504377802195. Excel 20625 keeps eight.
+                        // On det12c160 rows 105 and 113 opposite forms
+                        // reverse alone and Excel keeps four on each.
+                        let (cov_l, var_l) = lag_error_projections(&u[left..=t], sl, false);
+                        let (cov_r, var_r) = lag_error_projections(long_right, reflected, true);
+                        if cov_l - cov_r > saving && var_l - var_r > saving {
+                            continue;
+                        }
+                        // Both long fits contain best_t..=t. With more
+                        // than two points this shared fit can have its
+                        // own error. Cancel it before adding the two
+                        // outer lags on each side. In fb1 det12a0 row
+                        // 73 the resulting increase exceeds the saving
+                        // by one ULP. Excel 20625 keeps period eight.
+                        if t - best_t > 1 {
+                            let shared = &u[best_t..=t];
+                            let extra_left = lag_extension_sse(shared, u[best_t - 1], true)
+                                + lag_extension_sse(&u[best_t - 1..=t], u[left], true);
+                            let extra_right = lag_extension_sse(shared, u[t + 1], false)
+                                + lag_extension_sse(&u[best_t..=t + 1], u[right], false);
+                            if (extra_left - extra_right) / (t - left + 1) as f64 > saving {
+                                continue;
+                            }
+                        }
                     }
                 }
                 best_left = mse_l;
@@ -3867,6 +3965,16 @@ fn detect_period(y: &[f64]) -> usize {
     // row 53. Only the former reaches the standardized mean, and Excel
     // gives nine and four respectively (dc-9ikqp, Excel 20625).
     let standardized_mean = standardized_power[1..].iter().sum::<f64>() / half as f64;
+    // Keep a bin reaching either mean, using its original power for
+    // both comparisons. In det12a0 row 52 bin four ties the paired
+    // mean at 24.705067646764387, while row 54 ties only the direct
+    // mean. Excel 20625 gives nine on both. Pairing the candidate
+    // too loses period four on det12d160 row 53 (dc-9ikqp).
+    let standardized_mean = if !rescale && paired_mean.is_normal() {
+        standardized_mean.min(paired_mean)
+    } else {
+        standardized_mean
+    };
     let eligible_power = |k: usize| {
         let score = power[k];
         score > 0.0
@@ -3885,20 +3993,45 @@ fn detect_period(y: &[f64]) -> usize {
             lag_products[k] * (n as f64 / (n - k) as f64) / denominator
         });
         let slope = lag_fit(&adjusted, false).slope.value();
-        // On a tie or overflow, use the energy-first correlations.
-        let declines = if slope == 0.0 || !slope.is_finite() {
-            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
-        } else {
+        // A fall means increasing drops from the crest. The centered
+        // lag weights doubled are [-3, -1, 1, 3].
+        let weighted = |[a, b, c, d]: [f64; 4]| (3.0 * a + b, 3.0 * d + c);
+        // On relative drops from the positive peak, the sign of the
+        // slope is the sign of the first moment about offset 1.5.
+        let relative_moment = || {
+            let peak = u[lag];
+            let drops = [1, 2, 3, 4].map(|i| (peak - u[lag + i]) / peak);
+            let [a, b, c, d] = drops;
+            let moment = b + 2.0 * c + 3.0 * d;
+            let midpoint = 1.5 * (a + b + c + d);
+            (moment, midpoint, drops)
+        };
+        if slope == 0.0 {
+            // In fb1 det12a0 row 96 the moment exceeds the midpoint by
+            // one ULP and Excel 20625 keeps five. On a second tie compare
+            // the centered weights directly (det12c640 row 42).
+            let (moment, midpoint, drops) = relative_moment();
+            let (early, late) = weighted(drops);
+            return moment > midpoint || (moment == midpoint && late > early);
+        }
+        let declines = if slope.is_finite() {
             slope < 0.0
+        } else {
+            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
         };
         let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
-        // A fall means increasing drops from the crest. The centered
-        // lag weights doubled are [-3, -1, 1, 3]. Reject a reversal,
-        // keeping the fitted decision on a tie. In det12a0 row 121 the
-        // later weighted drop is one ULP smaller and Excel keeps zero.
+        // A decline needs both the fitted fall and no reversal in the
+        // weighted drops. Resolve equal weights with the relative moment.
+        // In det12a0 row 159 both weights round to 2.1132759758382056
+        // but the moment falls one ULP short and Excel keeps zero.
+        // In det12c0 row 158 the moment rises but so does the fitted tail.
         let peak = paired_lag(lag);
-        let [a, b, c, d] = tail.map(|v| peak - v);
-        declines && 3.0 * a + b <= 3.0 * d + c
+        let (early, late) = weighted(tail.map(|v| peak - v));
+        if declines && early == late {
+            let (moment, midpoint, _) = relative_moment();
+            return moment >= midpoint;
+        }
+        declines && early < late
     };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;

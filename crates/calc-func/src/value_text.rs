@@ -164,6 +164,17 @@ fn grouped_digits(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'))
 }
 
+/// Application can report NBSP when International gives ASCII space
+/// (dc-hoh2p). Without a locale, only decide an ASCII amount if using
+/// the space as a group mark and leaving it ungrouped agree.
+fn unambiguous_space_number(text: &str) -> Result<f64, Unread> {
+    let plain = number(text, ".", "", None);
+    if plain != number(text, ".", " ", None) {
+        return Err(Unread::NotModelled);
+    }
+    plain?.ok_or(Unread::Rejected)
+}
+
 /// W111 (dc-bnbht). Read the forms of a numeric argument that need no
 /// currency, calendar or unknown separator. This includes a complex
 /// coefficient. Keep time distinct so coerced_text can check leading blanks.
@@ -191,10 +202,13 @@ pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str
     // numeric date separator. Use the supplied grouping rule. With a
     // comma group after only zeros, rejection depends on the locale.
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text).trim_start_matches(' ');
-    if let Some((".", group @ (" " | ","))) = separators
+    if let Some((".", group)) = separators
         && grouped_digits(unsigned)
         && !(group == "," && unsigned.trim_start_matches('0').starts_with(','))
     {
+        if group == "\u{a0}" {
+            return unambiguous_space_number(text).map(Reading::Number);
+        }
         return number(text, ".", group, None)?.map(Reading::Number).ok_or(Unread::Rejected);
     }
     // A space inside the digits can group them. A point also needs
@@ -217,7 +231,7 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     // A standalone AM/PM time uses no date order, clock or numeric
     // separators. A point after the marker belongs to the seconds
     // field (dc-sp0wb).
-    if matches!(separators, None | Some((".", "," | " ")))
+    if matches!(separators, None | Some((".", "," | " " | "\u{a0}")))
         && text.is_ascii()
         && text.contains(' ')
         && (text.contains(':') || text.bytes().any(|b| b.is_ascii_alphabetic()))
@@ -302,11 +316,8 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     // digits ("0 035.4" fails). The reverse order can be valid:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
-    if separators.is_none() && (mixed || spaced) {
-        let plain = number(text, ".", "", None);
-        if plain == number(text, ".", " ", None) {
-            return plain?.ok_or(Unread::Rejected);
-        }
+    if (separators.is_none() && (mixed || spaced)) || (separators == Some((".", "\u{a0}")) && mixed) {
+        return unambiguous_space_number(text);
     }
     // Even without a measured separator pair, reject a fraction
     // whose fields are invalid with grouping disabled.
@@ -530,6 +541,10 @@ fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfi
     let bytes = text.as_bytes();
     let currency = profile.map_or("", |p| p.currency_symbol).as_bytes();
     let host = profile.is_some_and(measured_host_reader);
+    // en-ZA (dc-agp44). Application reports NBSP for the system group
+    // mark. Numeric input uses International's ASCII space, including
+    // when splitting a mixed fraction. An NBSP in the text stays invalid.
+    let thousands = if host && thousands == "\u{a0}" { " " } else { thousands };
     let euro = "€".as_bytes();
     let currency_length = |at: usize| {
         if !currency.is_empty() && bytes[at..].starts_with(currency) {

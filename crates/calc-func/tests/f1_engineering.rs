@@ -3527,6 +3527,24 @@ fn complex_unambiguous_spaces_in_mixed_fractions() {
     }
 }
 
+/// Excel, cbn1 im_reader_value (dc-hoh2p). A short numerator cannot
+/// form a group. A zero whole part cannot start one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn partial_nbsp_group_keeps_unambiguous_coefficients() {
+    exact(complex_with_group("IMREAL", "5 12/1", "\u{a0}"), 17.0);
+    exact(complex_with_group("IMREAL", "1 3/2", "\u{a0}"), 2.5);
+    error(complex_with_group("IMREAL", "0 035.4", "\u{a0}"), Num);
+}
+
+/// The same worksheet readings include valid and overwide hours.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn partial_nbsp_group_keeps_marked_times() {
+    exact(complex_with_group("IMREAL", "11 a", "\u{a0}"), f64::from_bits(0x3fdd_5555_5555_5555));
+    error(complex_with_group("IMREAL", "011:00 a", "\u{a0}"), Num);
+}
+
 /// Excel 20625 (dc-yxf6e). Neither grouping nor a mixed fraction
 /// can account for the space in these coefficients.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

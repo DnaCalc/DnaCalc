@@ -30,13 +30,17 @@ fn value_and_array_to_text_use_tolerant_format_flag() {
 /// This machine's settings: en-ZA with `.` and a space, the 1900 date system, and a clock in
 /// 2026 (VALUE("1/2") read 2 January 2026).
 fn host() -> CalcEnvironment {
+    host_with_group(" ")
+}
+
+fn host_with_group(group: &str) -> CalcEnvironment {
     CalcEnvironment {
         compatibility_version: 1,
         date_system: DateSystem::System1900,
         profile: Some(
             FormatProfile::for_culture("en-ZA")
                 .unwrap()
-                .with_separators(".", " ")
+                .with_separators(".", group)
                 .unwrap(),
         ),
         now: Some(46318.6),
@@ -2058,6 +2062,37 @@ fn yearless_date_text_uses_today_clock_across_functions_and_arithmetic() {
     }
 }
 
+/// Excel 20430 W111 and 20527 Touchstone (dc-agp44). On en-ZA the
+/// Application setting is NBSP, but numeric input groups with ASCII space.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn host_application_group_reads_spaces_in_amounts() {
+    let env = host_with_group("\u{a0}");
+    exact(c(&env, "SIN", vec![t("2 000")]), f64::from_bits(0x3fed_c2e2_34ee_9247));
+    error(c(&env, "EXP", vec![t("2 000")]), Num);
+    exact(c(&env, "VALUE", vec![t("R1 234.50")]), 1234.5);
+}
+
+/// Touchstone 29bedb2b6722. An NBSP in the input is still invalid.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn host_application_group_rejects_nonbreaking_input_space() {
+    let env = host_with_group("\u{a0}");
+    for name in ["VALUE", "ABS"] {
+        error(c(&env, name, vec![t("1\u{a0}234.5")]), Value);
+    }
+}
+
+/// Excel, cbn1 im_reader_value.json. With space grouping the three digits
+/// belong to the whole number and cannot also supply a numerator.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn host_application_group_distinguishes_a_fraction_from_grouped_digits() {
+    let env = host_with_group("\u{a0}");
+    error(c(&env, "IMREAL", vec![t("1 100/2")]), Num);
+    exact(c(&env, "IMREAL", vec![t("1 351")]), 1351.0);
+}
+
 /// dc-rw9wi: the en-ZA host with Application separators "." and "," (use_system_separators
 /// off; Touchstone, Excel 16.0.20625.20142, 2026-12-06) reads text as it does with "." and a
 /// space: NUMBERVALUE falls back to the VALUE grammar for date and time text, a thin or other
@@ -2069,13 +2104,7 @@ fn yearless_date_text_uses_today_clock_across_functions_and_arithmetic() {
 fn the_host_reads_date_text_under_its_other_group_separators() {
     let host_with = |group: &str| CalcEnvironment {
         now: Some(46362.5),
-        profile: Some(
-            FormatProfile::for_culture("en-ZA")
-                .unwrap()
-                .with_separators(".", group)
-                .unwrap(),
-        ),
-        ..host()
+        ..host_with_group(group)
     };
     let numbervalue = |env: &CalcEnvironment, args: &[&str]| {
         c(env, "NUMBERVALUE", args.iter().map(|a| t(a)).collect())
