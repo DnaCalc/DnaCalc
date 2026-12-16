@@ -599,6 +599,15 @@ fn bin_interval(mut members: impl Iterator<Item = f64>) -> Option<f64> {
     members.all(|gap| (gap - first).abs() <= 3e-7).then_some(first)
 }
 
+/// Subtract the time after the aligned run from the full span.
+/// Even with a distant leading date the two binary64 differences
+/// can coincide (fb1 gap9hold, CONFINT 129 and SEASONALITY 231).
+fn run_duration_cancelled(times: &[f64], end: usize) -> bool {
+    let last = times[times.len() - 1];
+    let span = last - times[0];
+    span.is_finite() && last - times[end] == span
+}
+
 /// A distant final observation can leave zero duration for the
 /// initial run (Excel 16.0.20625, fb1 span, gap9e and gap9limit).
 /// Of 600 scaled and shifted runs in span, the 301 with equal
@@ -747,10 +756,15 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
             if endpoint {
                 return Ok((step, Slotting::EndpointBin));
             }
-            // Even when subsequent readings share the second slot,
-            // subtracting its date can exhaust the duration of the
-            // initial run (fb1 gap9hold, STAT 167 and CONFINT 189).
-            if step == intervals[0] && times[count] - times[1] == times[count] - times[0] {
+            // Measure through the last aligned reading. Subtracting
+            // one step can leave the span unchanged even when subtracting
+            // the whole run does not (fb1 gap9hold, SEASONALITY 122).
+            // Readings sharing the second slot do not extend the run.
+            let end = intervals
+                .iter()
+                .take_while(|&&d| run_interval(d, step))
+                .count();
+            if step == intervals[0] && run_duration_cancelled(times, end) {
                 return fail(WorksheetErrorCode::Div0);
             }
             return Ok((step, Slotting::Anchored));
@@ -1006,26 +1020,45 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
 }
 
 /// Place the tail and return the time used to fill any gap before it.
-fn place_distant_ends(times: &[f64], step: f64, positions: &mut [usize], regular: bool) -> Step<Option<f64>> {
+fn place_distant_ends(
+    times: &[f64],
+    step: f64,
+    positions: &mut [usize],
+    regular: bool,
+    run_end: usize,
+) -> Step<Option<f64>> {
     let end = times.len() - 1;
-    let previous = times[end - 1];
-    // Walk the final gap in both directions. Each leg rounds its own
+    // Walk the tail in both directions. Each leg rounds its own
     // step count. Adding 0.5 in binary64 matters even for whole counts
     // above 2^52. From 5 to 2^53 + 2 at unit step the forward mark is
     // 2^53 + 4 and the return mark is 4 (fb1 half16, Excel 16.0.20625).
-    let steps_to = |time: f64| (((time - previous) / step) + 0.5).floor();
-    let forward_steps = steps_to(times[end]);
-    if forward_steps.is_infinite() {
-        // Adjacent endpoint probes in inf16 and pulse16: when the
-        // quotient overflows, the last two readings share a slot.
-        positions[end] = positions[end - 1];
-        return Ok(None);
+    let steps = |gap: f64| (gap / step + 0.5).floor();
+    let mut mark = times[run_end];
+    for &next in &times[run_end + 1..] {
+        let count = steps(next - mark);
+        if count.is_infinite() {
+            // Adjacent endpoint probes in inf16 and pulse16: when the
+            // quotient overflows, the last two readings share a slot.
+            positions[end] = positions[end - 1];
+            return Ok(None);
+        }
+        mark += count * step;
     }
-    let forward = previous + forward_steps * step;
-    let mark = forward - steps_to(forward) * step;
-    if !mark.is_finite() {
-        return Ok(None);
+    // A return can reach the start of the interior before traversing
+    // all the gaps. In fb1 gap9hold 9 the first subtraction reaches
+    // zero, so even the penultimate reading shares the slot at zero.
+    let mut at = end;
+    while at > run_end {
+        at -= 1;
+        mark -= steps(mark - times[at]) * step;
+        if !mark.is_finite() {
+            return Ok(None);
+        }
+        if mark <= times[1] {
+            break;
+        }
     }
+    let previous = times[at];
     let collapsed = times[1] >= 0.0 && mark == 0.0;
     if !collapsed && (mark == previous || !regular) {
         return Ok(None);
@@ -1033,26 +1066,27 @@ fn place_distant_ends(times: &[f64], step: f64, positions: &mut [usize], regular
     // Count backwards to the first interior time. On a half step
     // the later slot wins, so -0.5 belongs to zero and -0.51 does not.
     let steps = ((mark - times[1]) / step - 0.5).ceil().max(0.0);
-    // Include the leading gap and the final slot. Even with no
+    // Include the leading gap and the remaining tail. Even with no
     // collisions, at least 70% of the grid must be occupied.
-    if (steps + positions[1] as f64 + 2.0) * 7.0 > times.len() as f64 * 10.0 {
+    if (steps + positions[1] as f64 + (times.len() - at) as f64) * 7.0 > times.len() as f64 * 10.0 {
         return fail(WorksheetErrorCode::Num);
     }
     // STAT 7 pulse probes put missing slots before this mark.
     // If it moves earlier, the displaced tail shares its slot.
-    let penultimate = steps as usize + positions[1];
-    for slot in &mut positions[1..end - 1] {
-        *slot = (*slot).min(penultimate);
+    let returned = steps as usize + positions[1];
+    for slot in &mut positions[1..at] {
+        *slot = (*slot).min(returned);
     }
     // With at least one empty slot, a mark exactly halfway between
     // slots also puts the last two readings before the gap together.
     // STAT 7 with zero completion gives each half the response of the
     // earlier slot (fb1 tied15). Count this collision as missing below.
-    if end >= 4 && penultimate > positions[end - 1] && ((mark - previous) / step).fract() == 0.5 {
-        positions[end - 2] = positions[end - 3];
+    if at >= 3 && returned > positions[at] && ((mark - previous) / step).fract() == 0.5 {
+        positions[at - 1] = positions[at - 2];
     }
-    positions[end - 1] = penultimate;
-    positions[end] = penultimate + 1;
+    for (i, slot) in positions[at..].iter_mut().enumerate() {
+        *slot = returned + i;
+    }
     Ok(Some(mark))
 }
 
@@ -1277,6 +1311,7 @@ fn prepare(
         && intervals.len() >= 3
         && intervals[1..intervals.len() - 1].iter().all(|&d| regular_interval(d, step));
     let mut every_huge_one = regular_run;
+    let mut tail_anchor = None;
     // For irregular histories the earlier anchor rule remains.
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
     // #DIV/0! where the timeline is anchored at its first time; anchored at a later time (the first
@@ -1292,23 +1327,46 @@ fn prepare(
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
-        if largest < 9_007_199_254_740_992.0 {
-            // While counts still have unit spacing, consecutive
-            // oversized gaps after a regular majority each advance
-            // one slot, just like a single trailing gap. In fb1 gap9c
-            // (Excel 16.0.20625), appending 2^32 and 2^36 to 0,1,2
-            // gives #NUM! but appending them to 0,1,2,3 gives step 1.
-            let prefix = intervals.len() - huge_gaps;
+        let prefix = intervals.len() - huge_gaps;
+        if prefix > huge_gaps
+            && intervals[..prefix]
+                .iter()
+                .all(|&d| regular_interval(d, step))
+        {
+            // Consecutive oversized gaps after a regular majority
+            // each advance one slot, just like a single trailing gap.
+            // In fb1 gap9c (Excel 16.0.20625), appending 2^32 and
+            // 2^36 to 0,1,2 gives #NUM! but appending them to
+            // 0,1,2,3 gives step 1.
+            if run_duration_cancelled(&times, prefix) {
+                return fail(WorksheetErrorCode::Div0);
+            }
+            every_huge_one = true;
+        } else if largest < 9_007_199_254_740_992.0 {
             // The first step can also be followed by readings that
             // all round to its slot (fb1 gap9hold, SEASONALITY 167).
             every_huge_one = prefix > huge_gaps
                 && regular_interval(intervals[0], step)
-                && (intervals[1..prefix].iter().all(|&d| regular_interval(d, step))
-                    || (times[prefix] - times[1]) / step < 0.5);
+                && (times[prefix] - times[1]) / step < 0.5;
         } else if !moderate {
             match anchor_run(&times, step) {
                 None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
-                Some((anchor, _)) if anchor > 0 => every_huge_one = true,
+                Some((anchor, end)) if anchor > 0 => {
+                    if run_duration_cancelled(&times, end) {
+                        return fail(WorksheetErrorCode::Div0);
+                    }
+                    // An oversized first gap, the aligned run, then
+                    // only oversized gaps. Count back through all of
+                    // them before aggregating coincident readings.
+                    if first_huge
+                        && anchor == 1
+                        && huge_gaps > 2
+                        && gaps[end..].iter().all(|&d| oversized_gap(d))
+                    {
+                        tail_anchor = Some(end);
+                    }
+                    every_huge_one = true;
+                }
                 _ => return fail(WorksheetErrorCode::Div0),
             }
         }
@@ -1397,7 +1455,9 @@ fn prepare(
         positions[end] = positions[end - 1];
         None
     } else if distant_ends {
-        place_distant_ends(&times, step, &mut positions, regular_run)?
+        place_distant_ends(&times, step, &mut positions, regular_run, times.len() - 2)?
+    } else if let Some(end) = tail_anchor {
+        place_distant_ends(&times, step, &mut positions, true, end)?
     } else {
         None
     };
