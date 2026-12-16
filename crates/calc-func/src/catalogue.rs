@@ -893,7 +893,19 @@ mod shared_declaration_equivalence {
                         assert_eq!(class, Some(super::ParameterClass::ValueOrReference), "T");
                         class = Some(super::ParameterClass::Value);
                     }
-                    (i, class, entry.entry_class(i), entry.legacy_place(i))
+                    // ... and TEXTSPLIT taking pad_with whole, an array of pads being #VALUE!
+                    // (Excel 16.0, 2026-12-16, sweep280 text/textsplit.txt:
+                    // TEXTSPLIT(A1,",",";",,,{1,2}) is #VALUE!, not lifted).
+                    let mut place = entry.legacy_place(i);
+                    if entry.id() == super::FunctionId::new(calc_catalogue::ported::text_format::CODE, 15) && i == 5 {
+                        assert_eq!(
+                            (class, place),
+                            (Some(super::ParameterClass::ValueOrReference), Some(super::LegacyPlace::AggregateAtRoot)),
+                            "TEXTSPLIT pad_with"
+                        );
+                        (class, place) = (Some(super::ParameterClass::Value), Some(super::LegacyPlace::Default));
+                    }
+                    (i, class, entry.entry_class(i), place)
                 })
                 .collect();
             actual.push_str(&format!(
