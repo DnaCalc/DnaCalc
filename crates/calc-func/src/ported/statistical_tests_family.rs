@@ -1,13 +1,32 @@
 use crate::ported::chi_f_t_family::chisq_dist_rt_kernel;
 use crate::ported::excel_numeric::excel_sqrt_staged;
-use crate::ported::real_policy::excel_underflow_to_zero;
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+use crate::ported::real_policy::{excel_stored_or_zero, excel_underflow_to_zero};
 use crate::ported::special_math_common::bratio;
 use crate::value::WorksheetErrorCode;
+
+// One stored step of the statistic built from the samples' moments: an x87 result stored to
+// binary64, read back as 0 when it overflows or falls below the normal range (Excel 16.0.20625,
+// sweep280 2026-12-16: an overflowing pooled sum `T.TEST({-7E+153,7E+153},{-7E+153,7E+153},2,2)`,
+// an overflowing square of a Welch term `T.TEST({0,1E+154},{1E+154,0},2,3)` and an overflowing
+// paired sum or doubled covariance are #DIV/0! through the zero standard error or Welch
+// denominator; a subnormal pooled variance `T.TEST({0,4.2E-154},{0,0,0,0},2,2)`, Welch term
+// `T.TEST({0,0,4E-77},{0,0,0},2,3)`, paired cross product `T.TEST({1E-154,2E-154,3E-154},
+// {3E-154,2E-154,1E-154},2,1)` and beta argument `T.TEST({0,1},{3.5E+153,3.5E+153},2,1)` (0) read
+// as 0; the edges sit where the stored step leaves the range).
+fn add(a: f64, b: f64) -> f64 {
+    excel_stored_or_zero(excel_x87_add(a, b))
+}
+fn mul(a: f64, b: f64) -> f64 {
+    excel_stored_or_zero(excel_x87_mul(a, b))
+}
+fn div(a: f64, b: f64) -> f64 {
+    excel_stored_or_zero(excel_x87_div(a, b))
+}
 
 /// The mean as Excel's T.TEST forms it: each addition and the division on the x87, each stored
 /// (Excel 16.0.20625, lane fxd1 2026-12-11, as F.TEST's samples, dc-j9k.74).
 fn sample_mean(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
     if values.is_empty() {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -31,33 +50,33 @@ fn sample_variance(values: &[f64]) -> Result<f64, WorksheetErrorCode> {
     )))
 }
 
-fn validate_positive_df(df: f64) -> Result<f64, WorksheetErrorCode> {
-    if !df.is_finite() || df <= 0.0 {
-        Err(WorksheetErrorCode::Num)
-    } else {
-        Ok(df)
-    }
-}
-
 fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorCode> {
     if !abs_t.is_finite() || abs_t < 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
-    let v = validate_positive_df(df)?;
     // Excel 20527 T.TEST uses the rounded complement of z=df/(df+t^2),
     // unlike the independently formed pair in T.DIST (dc-bc1o). Each step is
     // stored from the x87 (double rounding): t^2, df + t^2, the quotient and
     // the complement (Excel 16.0.20625.20174, dc-j9k.830: 1,849 of 1,849 T.TEST
     // rows of types 1-3; binary64 steps gave 1,812).
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let t2 = excel_x87_mul(abs_t, abs_t);
     // An overflowing square is #NUM!, as in T.DIST's tails (Excel 16.0.20625, sweep280: the paired
     // `T.TEST({0,1},{1E+154,1E+154},2,1)`, t = 2E+154).
     if !t2.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    let den = excel_x87_add(v, t2);
-    let z = excel_x87_div(v, den);
+    let den = excel_x87_add(df, t2);
+    // A Welch df stored as 0 (its square of the summed terms overflowed) makes z = 0 / (0 + t^2):
+    // #DIV/0! at t = 0, and #NUM! for the zero shape otherwise (Excel 16.0.20625, sweep280
+    // 2026-12-16: T.TEST of {-a,a} against itself at a = 9.727E+76, type 3, is #DIV/0!; against
+    // {a, 1E+76 - a} #NUM!).
+    if den == 0.0 {
+        return Err(WorksheetErrorCode::Div0);
+    }
+    if !(df > 0.0) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let z = div(df, den);
     let two_tail = bratio(df / 2.0, 0.5, z, excel_x87_sub(1.0, z)).0;
     match tails {
         1 => Ok(two_tail / 2.0),
@@ -67,30 +86,10 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
 }
 
 pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
-    use crate::ported::variance_common::centered_variance_from_mean;
-
-    if array1.len() < 2 || array2.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    // Excel 16.0.20625.20142 stores the sample sum and each step of the
-    // centered variance through x87 rounding (dc-j9k.74, Touchstone).
-    let variance = |values: &[f64]| {
-        let sum = values.iter().copied().fold(0.0, excel_x87_add);
-        let mean = excel_x87_div(sum, values.len() as f64);
-        // A subnormal square stores as +0 (Excel 16.0.20625, lane fxd1 2026-12-11: fuzz seeds
-        // 1211073 of F.TEST and FTEST, a variance of such squares is 0 and #DIV/0!; as Z.TEST's,
-        // dc-j9k.409).
-        // The stored variance flushes the same way.
-        crate::ported::real_policy::excel_underflow_to_zero(centered_variance_from_mean(
-            values,
-            mean,
-            (values.len() - 1) as f64,
-            crate::ported::real_policy::excel_underflow_to_zero,
-        ))
-    };
-    let var1 = variance(array1);
-    let var2 = variance(array2);
+    // The samples' variances are T.TEST's (Excel 16.0.20625.20142, dc-j9k.74, Touchstone; a
+    // subnormal square or variance is 0: fuzz seeds 1211073 of F.TEST and FTEST).
+    let var1 = sample_variance(array1)?;
+    let var2 = sample_variance(array2)?;
     // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.799): an overflowed variance (or mean) in either sample
     // is #NUM! ahead of a zero variance in the other, which is #DIV/0!.
     if !var1.is_finite() || !var2.is_finite() {
@@ -102,13 +101,13 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     // Equal stored variances put the second sample's degrees of freedom first.
     let (ratio, df1, df2) = if var1 > var2 {
         (
-            crate::ported::excel_numeric::excel_x87_div(var1, var2),
+            excel_x87_div(var1, var2),
             (array1.len() - 1) as f64,
             (array2.len() - 1) as f64,
         )
     } else {
         (
-            crate::ported::excel_numeric::excel_x87_div(var2, var1),
+            excel_x87_div(var2, var1),
             (array2.len() - 1) as f64,
             (array1.len() - 1) as f64,
         )
@@ -159,19 +158,26 @@ pub(crate) fn t_test_paired_kernel(
     let n = xs.len() as f64;
     // Every step is an x87 operation stored to binary64 (Excel 16.0.20625, lane fxd1 2026-12-11:
     // the sweep rows of TTEST with a constant first sample).
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let (mx, my) = (sample_mean(&xs)?, sample_mean(&ys)?);
     let (vx, vy) = (sample_variance(&xs)?, sample_variance(&ys)?);
     if !(mx.is_finite() && my.is_finite() && vx.is_finite() && vy.is_finite()) {
         return Err(WorksheetErrorCode::Num);
     }
     let cross = xs.iter().zip(&ys).fold(0.0, |sum, (x, y)| {
-        excel_x87_add(sum, excel_x87_mul(excel_x87_sub(*x, mx), excel_x87_sub(*y, my)))
+        add(sum, mul(excel_x87_sub(*x, mx), excel_x87_sub(*y, my)))
     });
-    let cov = excel_x87_div(cross, n - 1.0);
-    let var = excel_x87_add(excel_x87_sub(vx, excel_x87_mul(2.0, cov)), vy).max(0.0);
+    let cov = div(cross, n - 1.0);
+    // The one step whose overflow is #NUM!, not 0, is the variance less twice the covariance
+    // (Excel 16.0.20625, sweep280 2026-12-16: for {-a,a} against {a,-a}, vx - 2 cov = 6a^2,
+    // #NUM! from a = 5.5E+153 to 6.68E+153; #DIV/0! where only the sum 8a^2 overflows, from
+    // 4.75E+153, or the doubled covariance 4a^2, from 6.72E+153).
+    let less_cov = excel_x87_sub(vx, mul(2.0, cov));
+    if less_cov.is_infinite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let var = add(excel_underflow_to_zero(less_cov), vy).max(0.0);
     let mean = excel_x87_sub(mx, my);
-    let se = excel_sqrt_staged(excel_x87_div(var, n));
+    let se = excel_sqrt_staged(div(var, n));
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -194,10 +200,9 @@ pub(crate) fn t_test_equal_variance_kernel(
         return Err(WorksheetErrorCode::Num);
     }
     let df = (array1.len() + array2.len() - 2) as f64;
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let (n1, n2) = (array1.len() as f64, array2.len() as f64);
-    let pooled = excel_x87_div(excel_x87_add(excel_x87_mul(n1 - 1.0, var1), excel_x87_mul(n2 - 1.0, var2)), df);
-    let se = excel_sqrt_staged(excel_x87_mul(pooled, excel_x87_add(excel_x87_div(1.0, n1), excel_x87_div(1.0, n2))));
+    let pooled = div(add(mul(n1 - 1.0, var1), mul(n2 - 1.0, var2)), df);
+    let se = excel_sqrt_staged(mul(pooled, add(div(1.0, n1), div(1.0, n2))));
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
@@ -219,25 +224,21 @@ pub(crate) fn t_test_unequal_variance_kernel(
     if !(mean1.is_finite() && mean2.is_finite() && var1.is_finite() && var2.is_finite()) {
         return Err(WorksheetErrorCode::Num);
     }
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
-    let term1 = excel_x87_div(var1, array1.len() as f64);
-    let term2 = excel_x87_div(var2, array2.len() as f64);
-    let sum = excel_x87_add(term1, term2);
+    let term1 = div(var1, array1.len() as f64);
+    let term2 = div(var2, array2.len() as f64);
+    let sum = add(term1, term2);
     let se = excel_sqrt_staged(sum);
     if se == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    // A subnormal stored square reads as zero here too (Excel 16.0.20625, sweep280:
-    // `T.TEST({0,1E-80},{0,2E-80},2,3)` is #DIV/0!, both squares of the terms near 1E-321).
-    let square = |term: f64| excel_underflow_to_zero(excel_x87_mul(term, term));
-    let denom = excel_x87_add(
-        excel_x87_div(square(term1), (array1.len() - 1) as f64),
-        excel_x87_div(square(term2), (array2.len() - 1) as f64),
+    let denom = add(
+        div(mul(term1, term1), (array1.len() - 1) as f64),
+        div(mul(term2, term2), (array2.len() - 1) as f64),
     );
     if denom == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let df = excel_x87_div(excel_x87_mul(sum, sum), denom);
+    let df = div(mul(sum, sum), denom);
     t_probability(excel_x87_div(excel_x87_sub(mean1, mean2), se).abs(), df, tails)
 }
 
