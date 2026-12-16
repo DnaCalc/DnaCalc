@@ -1513,6 +1513,50 @@ impl Client {
     }
 }
 
+/// Home border commands name one rectangle. Express their strokes as a range format
+/// so grouped sheets share one style table, including their neighbours' facing edges.
+fn grouped_border_format(change: &ModelChange) -> Option<ModelChange> {
+    use calc_skin::{BorderLine, BorderSide, BorderStroke, EdgeStroke, FormatColor, RangeBorders};
+
+    let stroke = |line| Some(EdgeStroke { line, color: FormatColor::Automatic });
+    let thin = stroke(BorderLine::Thin);
+    let outside = |edge| RangeBorders {
+        left: edge, top: edge, right: edge, bottom: edge, ..Default::default()
+    };
+    let all = |edge| RangeBorders {
+        inside_horizontal: edge, inside_vertical: edge, ..outside(edge)
+    };
+    let (selected, borders) = match change {
+        ModelChange::SetAllBorders { selected } => (selected, all(thin)),
+        ModelChange::ClearBorders { selected } => (selected, all(Some(EdgeStroke::NONE)).with_diagonals(EdgeStroke::NONE)),
+        ModelChange::SetOutlineBorder { selected } => (selected, outside(thin)),
+        ModelChange::SetThickOutlineBorder { selected } => (selected, outside(stroke(BorderLine::Thick))),
+        ModelChange::SetHorizontalBorders { selected, top, bottom } => {
+            let bottom = match bottom {
+                BorderStroke::Thin => thin,
+                BorderStroke::Thick => stroke(BorderLine::Thick),
+                BorderStroke::Double => stroke(BorderLine::Double),
+            };
+            (selected, RangeBorders { top: if *top { thin } else { None }, bottom, ..Default::default() })
+        }
+        ModelChange::SetSideBorder { selected, side } => {
+            let mut borders = RangeBorders::default();
+            match side {
+                BorderSide::Left => borders.left = thin,
+                BorderSide::Top => borders.top = thin,
+                BorderSide::Right => borders.right = thin,
+                BorderSide::Bottom => borders.bottom = thin,
+            }
+            (selected, borders)
+        }
+        _ => return None,
+    };
+    Some(ModelChange::FormatCells {
+        areas: vec![*selected],
+        format: Box::new(CellFormatting { borders, ..Default::default() }),
+    })
+}
+
 /// Expand the confirmed selection before preview so conflict checks, recovery and Undo see
 /// exactly the same destinations. Explicit references from other tools stay explicit.
 fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: Submission) -> Result<(), Refusal> {
@@ -1539,6 +1583,8 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
         }
         Ok(areas.iter().map(|Area(a, b)| Area(key(sheet, *a), key(sheet, *b))).collect())
     };
+    let border = grouped_border_format(change);
+    let change = border.as_ref().unwrap_or(change);
     if let ModelChange::FormatCells { areas, format } = change {
         if submission != Submission::Direct || format.merge.is_some() {
             return Err(unsupported());

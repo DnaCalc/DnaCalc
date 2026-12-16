@@ -5075,3 +5075,123 @@ fn classic_grouped_formats_keep_each_sheets_styles_edges_and_widths() {
         assert_eq!(common(sheet).number_format.as_deref(), Some("d-mmm-yy"));
     }
 }
+
+/// Native-only: runs Home and Format Cells through the Classic shell and workbook carrier.
+#[test]
+fn classic_grouped_home_borders_share_edges_and_restore_each_sheets_diagonals() {
+    use calc_skin::grid::{Key, Sheet};
+
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let second = session.summary().unwrap().sheets[0].sheet;
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let select_block = |sheet| {
+        session.select_cell(at(sheet, 2, 2));
+        page.settle();
+        assert!(page.press("Shift+ArrowRight", Focus::Stage));
+        assert!(page.press("Shift+ArrowDown", Focus::Stage));
+    };
+    select_block(second);
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    dialog::show(session, "border");
+    set(&page, "border.style", Value::Choice(Some("thin".into())));
+    dialog::press(session, "border.diagonal-up");
+    dialog::press(session, "border.diagonal-down");
+    dialog::accept(session).unwrap();
+    page.settle();
+
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let first = session.summary().unwrap().sheets[0].sheet;
+    select_block(first);
+    session.group_worksheets(vec![first, second]);
+    page.settle();
+    let selection = session.selection().unwrap();
+    assert_eq!(selection.grouped, [first, second]);
+    assert_eq!(selection.target, SourceRef::Cells {
+        sheet: first, areas: vec![Area(at(first, 2, 2), at(first, 3, 3))],
+    });
+    let edges = |sheet| format_of(&page, Area(at(sheet, 2, 2), at(sheet, 3, 3))).common.borders;
+    let facing = |sheet| {
+        let below = at(sheet, 4, 2);
+        format_of(&page, Area(below, below)).common.borders.top
+    };
+    let none = Some(EdgeStroke::NONE);
+    let stroke = |line| Some(EdgeStroke { line, color: FormatColor::Automatic });
+    let thin = stroke(BorderLine::Thin);
+    let blank = edges(page.sheet);
+    assert_eq!(edges(first), blank);
+    assert_eq!(edges(second).diagonal_up, thin);
+    assert_eq!(edges(second).diagonal_down, thin);
+    let mut before = session.stamp().unwrap().model;
+    let mut check = |outside, inside, bottom, clear: bool| {
+        assert_eq!(session.stamp().unwrap().model.0, before.0 + 1, "{:?}", session.last_refusal());
+        before = session.stamp().unwrap().model;
+        for sheet in [first, second] {
+            let b = edges(sheet);
+            assert_eq!([b.top, b.left, b.right], [outside; 3], "{before:?} {sheet:?}");
+            assert_eq!([b.inside_horizontal, b.inside_vertical], [inside; 2]);
+            assert_eq!([b.bottom, facing(sheet)], [bottom; 2]);
+            let diagonal = if sheet == second && !clear { thin } else { none };
+            assert_eq!([b.diagonal_up, b.diagonal_down], [diagonal; 2]);
+        }
+        assert_eq!(edges(page.sheet), blank);
+        assert_eq!(facing(page.sheet), none);
+    };
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    check(thin, none, thin, false);
+    key_tip(&page, &["h", "b", "a"]);
+    check(thin, thin, thin, false);
+    key_tip(&page, &["h", "b", "t"]);
+    let thick = stroke(BorderLine::Thick);
+    check(thick, thin, thick, false);
+    key_tip(&page, &["h", "b", "b"]);
+    let double = stroke(BorderLine::Double);
+    check(thick, thin, double, false);
+    key_tip(&page, &["h", "b", "o"]);
+    check(thick, thin, thin, false);
+    key_tip(&page, &["h", "b", "n"]);
+    check(none, none, none, true);
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    check(thick, thin, thin, false);
+}
+
+/// Native-only: drives Classic with a merge on the second grouped worksheet.
+#[test]
+fn classic_grouped_home_borders_refuse_inside_lines_through_a_merge_on_another_sheet() {
+    use calc_skin::grid::Key;
+
+    let page = Page::open();
+    let session = page.session;
+    let original = select(&page, (2, 2), (3, 3));
+    key_tip(&page, &["h", "m", "m"]);
+    assert_eq!(geometry(&page).merges, [original]);
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let new = session.summary().unwrap().sheets[0].sheet;
+    let block = Area(Key(new.0, new.1, 2, 2), Key(new.0, new.1, 3, 3));
+    session.select_cell(block.0);
+    session.group_worksheets(vec![new, page.sheet]);
+    page.settle();
+    assert!(page.press("Shift+ArrowRight", Focus::Stage));
+    assert!(page.press("Shift+ArrowDown", Focus::Stage));
+    assert_eq!(session.selection().unwrap().grouped, [new, page.sheet]);
+    let before = session.stamp().unwrap().model;
+    key_tip(&page, &["h", "b", "a"]);
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::NotModelled { what, .. }) if what.contains("merged cells")));
+    assert_eq!(session.stamp().unwrap().model, before);
+    for area in [block, original] {
+        let edges = format_of(&page, area).common.borders;
+        assert_eq!([edges.top, edges.inside_horizontal, edges.inside_vertical], [Some(EdgeStroke::NONE); 3]);
+    }
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    for area in [block, original] {
+        let edges = format_of(&page, area).common.borders;
+        assert_eq!(edges.top.unwrap().line, BorderLine::Thin);
+        assert_eq!([edges.inside_horizontal, edges.inside_vertical], [Some(EdgeStroke::NONE); 2]);
+    }
+}

@@ -19354,10 +19354,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"),
         ],
     },
+    Case {
+        name: "Classic Home Thick Outside Borders changes both grouped sheets in one Undo",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active",
+                "__dnaProbe().stamp.model === 1 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e008}\u{e014}\u{e015}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hbt"),
+            Action::Wait(Check::Js("one grouped border edit", "__dnaProbe().stamp.model === 2")),
+            Action::Wait(Check::Js("Sheet2 has a thick outline and thin gridlines inside", "(() => {
+                const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
+                return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
+                    && cell('C3').borderRightWidth === '3px' && cell('B2').borderRightWidth === '1px';
+            })()")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Js("Sheet1 has the same outline", "(() => {
+                const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
+                return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
+                    && cell('C3').borderRightWidth === '3px' && cell('B2').borderRightWidth === '1px';
+            })()")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 3")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Js("Sheet1 lost its outline",
+                "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomWidth === '1px'")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Js("Sheet2 lost its outline",
+                "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomWidth === '1px'"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 521;
+const DIALOG_CASES: usize = 522;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23761,4 +23802,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-special-object-controls", 518),
     dialog_single_case("classic-grouped-tabs", 519),
     dialog_single_case("classic-grouped-format", 520),
+    dialog_single_case("classic-grouped-borders", 521),
 ];

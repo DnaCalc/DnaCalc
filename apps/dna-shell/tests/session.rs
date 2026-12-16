@@ -5752,4 +5752,13 @@ fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
     for sheet in [new, protected] {
         assert_eq!(page::format_of(&page, Area(at(sheet), at(sheet))).common.bold, Some(false));
     }
+    assert!(page.press("Ctrl+Shift+&", Focus::Stage));
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::Excel { reason }) if reason.contains("protected")));
+    assert_eq!(session.stamp().unwrap().model, before);
+    for sheet in [new, protected] {
+        let above = Key(sheet.0, sheet.1, 1, 2);
+        assert_eq!(page::format_of(&page, Area(at(sheet), at(sheet))).common.borders.top, Some(calc_skin::EdgeStroke::NONE));
+        assert_eq!(page::format_of(&page, Area(above, above)).common.borders.bottom, Some(calc_skin::EdgeStroke::NONE));
+    }
 }
