@@ -732,6 +732,24 @@ fn classic_show_formulas_is_a_worksheet_view_change() {
     }), Some(true));
 }
 
+fn save_protected(book: &mut HostSession, sheet: calc_host::value::SheetId) -> Vec<u8> {
+    let policy = calc_doc::SavePolicy {
+        views: Some(Arc::new(calc_doc::SaveViews {
+            revision: book.host().model().revision().get(),
+            active_sheet: Some(sheet),
+            sheets: Default::default(),
+            display_objects: None,
+            protections: [(
+                sheet, Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
+            )].into(),
+        })),
+        ..Default::default()
+    };
+    let mut bytes = Vec::new();
+    book.save(&policy, &mut bytes).unwrap();
+    bytes
+}
+
 /// Native-only: opens a protected scratch workbook and reads the Classic cell projection.
 #[test]
 fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
@@ -757,21 +775,7 @@ fn classic_show_formulas_respects_hidden_styles_on_protected_sheets() {
             ],
         });
         assert!(receipt.accepted(), "{:?}", receipt.error);
-        let policy = calc_doc::SavePolicy {
-            views: Some(Arc::new(calc_doc::SaveViews {
-                revision: book.host().model().revision().get(),
-                active_sheet: Some(at.sheet()),
-                sheets: Default::default(),
-                display_objects: None,
-                protections: [(
-                    at.sheet(), Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
-                )].into(),
-            })),
-            ..Default::default()
-        };
-        let mut bytes = Vec::new();
-        book.save(&policy, &mut bytes).unwrap();
-        bytes
+        save_protected(book, at.sheet())
     });
     page.session.open("Hidden Formula.xlsx".into(), bytes);
     page.settle();
@@ -3975,21 +3979,7 @@ fn only_the_unlocked_cell_of_a_protected_sheet_is_drafted_and_accepts_entry() {
             ],
         });
         assert!(receipt.accepted(), "{:?}", receipt.error);
-        let policy = calc_doc::SavePolicy {
-            views: Some(Arc::new(calc_doc::SaveViews {
-                revision: workbook.host().model().revision().get(),
-                active_sheet: Some(at.sheet()),
-                sheets: Default::default(),
-                display_objects: None,
-                protections: [(
-                    at.sheet(), Some(calc_doc::SheetProtectionSave { contents: true, file: Default::default() }),
-                )].into(),
-            })),
-            ..Default::default()
-        };
-        let mut bytes = Vec::new();
-        workbook.save(&policy, &mut bytes).unwrap();
-        bytes
+        save_protected(workbook, at.sheet())
     });
     session.open("Protected.xlsx".into(), original);
     page.settle();
@@ -5706,9 +5696,21 @@ fn classic_grouped_tabs_enter_clear_and_undo_both_sheets() {
         assert_eq!(page.shown(end(sheet)), "");
     }
 
-    // Never apply an unsupported grouped format only to the active sheet.
     let before = session.stamp().unwrap().model;
     assert!(page.press("Ctrl+b", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    for sheet in [new, original] {
+        assert_eq!(page::format_of(&page, Area(at(sheet), end(sheet))).common.bold, Some(true));
+    }
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    for sheet in [new, original] {
+        assert_eq!(page::format_of(&page, Area(at(sheet), end(sheet))).common.bold, Some(false));
+    }
+
+    // Never apply a grouped merge only to the active sheet.
+    let before = session.stamp().unwrap().model;
+    session.command("classic.merge-center").unwrap();
+    page.settle();
     assert!(matches!(session.last_refusal(),
         Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
     assert_eq!(session.stamp().unwrap().model, before);
@@ -5721,4 +5723,33 @@ fn classic_grouped_tabs_enter_clear_and_undo_both_sheets() {
     assert!(session.selection().unwrap().grouped.is_empty());
     assert_eq!(session.active(), Some(at(new)));
     assert_eq!(session.stamp().unwrap().model, before);
+}
+
+/// Native-only: runs the Classic shell with a protected workbook and its in-process worker.
+#[test]
+fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
+    use calc_skin::grid::Area;
+
+    let page = Page::open();
+    let session = page.session;
+    let bytes = page.host.with_session(SelectionCause::Open, |book| save_protected(book, page.sheet.id()));
+    session.open("Protected.xlsx".into(), bytes);
+    page.settle();
+    let protected = session.summary().unwrap().sheets[0].sheet;
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let new = session.summary().unwrap().sheets[0].sheet;
+    assert_ne!(new, protected);
+    let at = |sheet: Sheet| Key(sheet.0, sheet.1, 2, 2);
+    session.select_cell(at(new));
+    session.group_worksheets(vec![new, protected]);
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, [new, protected]);
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+b", Focus::Stage));
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::Excel { reason }) if reason.contains("protected")));
+    assert_eq!(session.stamp().unwrap().model, before);
+    for sheet in [new, protected] {
+        assert_eq!(page::format_of(&page, Area(at(sheet), at(sheet))).common.bold, Some(false));
+    }
 }

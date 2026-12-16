@@ -198,20 +198,52 @@ pub(crate) fn check_border_merges(
     Ok(())
 }
 
+/// A group repeats the same selection, once per worksheet in tab order.
+/// The journal keeps these rectangles but does not restore the tab selection.
+fn areas_per_sheet(areas: &[GridArea], selection: Option<&State>) -> Result<usize, Refusal> {
+    let Some(first) = areas.first() else {
+        return Err(invalid("Select cells to format"));
+    };
+    let count = areas.iter().take_while(|area| area.sheet() == first.sheet()).count();
+    let corners = |area: &GridArea| (area.first().row(), area.first().column(), area.last().row(), area.last().column());
+    if let Some(state) = selection {
+        if state.grouped.is_empty() {
+            return if count == areas.len() { Ok(count) } else { Err(Refusal::StaleSelection) };
+        }
+        if state.grouped.len().checked_mul(count) != Some(areas.len())
+            || !state.selection.areas.iter().map(corners).eq(areas[..count].iter().map(corners))
+        {
+            return Err(Refusal::StaleSelection);
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for (index, member) in areas.chunks(count).enumerate() {
+        let sheet = member[0].sheet();
+        if selection.is_some_and(|state| state.grouped[index].id() != sheet) {
+            return Err(Refusal::StaleSelection);
+        }
+        if !seen.insert(sheet) || member.iter().any(|area| area.sheet() != sheet)
+            || !member.iter().map(corners).eq(areas[..count].iter().map(corners))
+        {
+            return Err(invalid("Select the same cells on each grouped worksheet"));
+        }
+    }
+    Ok(count)
+}
+
 /// The edits of one Format Cells commit, and the areas whose cells or formats they touch.
 pub(crate) fn prepare(
     state: &State,
     selected: &[Area],
     format: &CellFormatting,
+    selection_bound: bool,
 ) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
     let session = &state.session();
     let host = session.host();
     let mut areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
-    let Some(first) = areas.first() else {
-        return Err(invalid("Select cells to format"));
-    };
-    if areas.iter().any(|area| area.sheet() != first.sheet()) {
-        return Err(invalid("Format cells on one worksheet at a time"));
+    let per_sheet = areas_per_sheet(&areas, selection_bound.then_some(state))?;
+    if per_sheet != areas.len() && format.merge.is_some() {
+        return Err(unavailable("dc-971p.74", "Merging or unmerging grouped worksheets"));
     }
     // A single overlapping merge can move the retained cell outside the initial
     // selection (ww23). Format and invalidate the same rectangle the command merges.
@@ -290,7 +322,7 @@ pub(crate) fn prepare(
     if borders != RangeEdges::default() {
         for (index, area) in areas.iter().enumerate() {
             let (top, left, bottom, right) = reach(*area);
-            if areas[..index].iter().any(|other| {
+            if areas[..index].iter().rev().take_while(|other| other.sheet() == area.sheet()).any(|other| {
                 let (first, last) = (other.first(), other.last());
                 first.row() <= bottom && top <= last.row() && first.column() <= right && left <= last.column()
             }) {
@@ -334,11 +366,13 @@ pub(crate) fn prepare(
     if let Some(code) = patch.number_format.as_deref()
         && !code.eq_ignore_ascii_case("general")
         && format.merge != Some(true)
-        && let [area] = areas.as_slice()
-        && area.cell_count() == 1
-        && let Some(value) = current_number(host, area.first())
+        && per_sheet == 1 && areas[0].cell_count() == 1
     {
-        edits.extend(widen_for_number(host, area.first(), &value, code, format.shrink));
+        for area in &areas {
+            if let Some(value) = current_number(host, area.first()) {
+                edits.extend(widen_for_number(host, area.first(), &value, code, format.shrink));
+            }
+        }
     }
     if let Some(merge) = format.merge {
         let command = if merge {

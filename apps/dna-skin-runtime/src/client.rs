@@ -1152,7 +1152,7 @@ impl Client {
             return changes;
         }
         if !selection.grouped.is_empty()
-            && let Err(reason) = expand_grouped_entry(&mut batch, &selection, submission)
+            && let Err(reason) = expand_grouped_change(&mut batch, &selection, submission)
         {
             self.seam = None;
             let mut changes = self.refuse(reason);
@@ -1513,9 +1513,9 @@ impl Client {
     }
 }
 
-/// Expand the confirmed draft before preview so conflict checks, recovery and Undo see
+/// Expand the confirmed selection before preview so conflict checks, recovery and Undo see
 /// exactly the same destinations. Explicit references from other tools stay explicit.
-fn expand_grouped_entry(batch: &mut Batch, selection: &Selection, submission: Submission) -> Result<(), Refusal> {
+fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: Submission) -> Result<(), Refusal> {
     let unsupported = || Refusal::NotModelled {
         owner: "dc-971p.74".into(),
         what: "This operation on grouped worksheets".into(),
@@ -1532,27 +1532,43 @@ fn expand_grouped_entry(batch: &mut Batch, selection: &Selection, submission: Su
             Ok(())
         };
     };
+    let key = |sheet: Sheet, at: Key| Key(sheet.0, sheet.1, at.2, at.3);
+    let areas_on_sheet = |sheet, areas: &[Area]| -> Result<Vec<Area>, Refusal> {
+        if areas.iter().any(|Area(a, b)| Sheet(a.0, a.1) != source || Sheet(b.0, b.1) != source) {
+            return Err(Refusal::StaleSelection);
+        }
+        Ok(areas.iter().map(|Area(a, b)| Area(key(sheet, *a), key(sheet, *b))).collect())
+    };
+    if let ModelChange::FormatCells { areas, format } = change {
+        if submission != Submission::Direct || format.merge.is_some() {
+            return Err(unsupported());
+        }
+        if !matches!(&selection.target, SourceRef::Cells { areas: confirmed, .. } if confirmed == areas) {
+            return Err(Refusal::StaleSelection);
+        }
+        // All members must patch the same style table. Keep the explicit rectangles
+        // in one change so recovery can replay it without the original tab selection.
+        let mut selected = Vec::new();
+        for &sheet in &selection.grouped {
+            selected.extend(areas_on_sheet(sheet, areas)?);
+        }
+        batch.changes = vec![Change::Model(ModelChange::FormatCells { areas: selected, format: format.clone() })];
+        return Ok(());
+    }
     let mut changes = Vec::new();
     for &sheet in &selection.grouped {
-        let key = |at: Key| Key(sheet.0, sheet.1, at.2, at.3);
-        let areas_on_sheet = |areas: &[Area]| -> Result<Vec<Area>, Refusal> {
-            if areas.iter().any(|Area(a, b)| Sheet(a.0, a.1) != source || Sheet(b.0, b.1) != source) {
-                return Err(Refusal::StaleSelection);
-            }
-            Ok(areas.iter().map(|Area(a, b)| Area(key(*a), key(*b))).collect())
-        };
         let edit = match change {
             ModelChange::Enter { at, text } if submission == Submission::Draft && *at == active => {
-                ModelChange::Enter { at: key(*at), text: text.clone() }
+                ModelChange::Enter { at: key(sheet, *at), text: text.clone() }
             }
             ModelChange::EnterSelection { at, areas, text } if submission == Submission::Draft && *at == active => {
-                ModelChange::EnterSelection { at: key(*at), areas: areas_on_sheet(areas)?, text: text.clone() }
+                ModelChange::EnterSelection { at: key(sheet, *at), areas: areas_on_sheet(sheet, areas)?, text: text.clone() }
             }
             ModelChange::EnterLiteral { at, areas, value } if submission == Submission::Draft && *at == active => {
-                ModelChange::EnterLiteral { at: key(*at), areas: areas_on_sheet(areas)?, value: value.clone() }
+                ModelChange::EnterLiteral { at: key(sheet, *at), areas: areas_on_sheet(sheet, areas)?, value: value.clone() }
             }
             ModelChange::ClearContents { areas } if submission == Submission::Direct => {
-                ModelChange::ClearContents { areas: areas_on_sheet(areas)? }
+                ModelChange::ClearContents { areas: areas_on_sheet(sheet, areas)? }
             }
             _ => return Err(unsupported()),
         };

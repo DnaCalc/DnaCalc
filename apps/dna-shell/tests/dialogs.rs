@@ -4972,3 +4972,106 @@ fn rapid_font_and_number_shortcuts_wait_for_each_previous_change() {
     expected.bold = Some(true);
     assert_eq!(format(target), expected);
 }
+
+/// Native-only: runs the Classic shortcuts and Format Cells over the workbook carrier.
+#[test]
+fn classic_grouped_formats_keep_each_sheets_styles_edges_and_widths() {
+    use calc_skin::grid::{Key, Sheet};
+
+    let page = classic_with_us_formats();
+    let session = page.session;
+    let original = page.sheet;
+    let at = |sheet: Sheet| Key(sheet.0, sheet.1, 2, 2);
+    let common = |sheet| format_of(&page, Area(at(sheet), at(sheet))).common;
+    enter(&page, 2, 2, "=1234.5");
+    session.select_cell(at(original));
+    page.settle();
+    assert!(page.press("Ctrl+i", Focus::Stage));
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let new = session.summary().unwrap().sheets[0].sheet;
+    session.select_cell(at(new));
+    page.settle();
+    session.begin_edit(at(new), Some("abc".into()));
+    session.commit_edit();
+    page.settle();
+    session.select_cell(at(new));
+    session.group_worksheets(vec![new, original]);
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, [new, original]);
+
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+b", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    for sheet in [new, original] {
+        assert_eq!(common(sheet).bold, Some(true));
+        assert_eq!(common(sheet).italic, Some(sheet == original));
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    for sheet in [new, original] {
+        assert_eq!(common(sheet).bold, Some(false));
+        assert_eq!(common(sheet).italic, Some(sheet == original));
+    }
+
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+1", Focus::Stage));
+    dialog::poll(session);
+    assert!(dialog::is_ready(session));
+    dialog::show(session, "border");
+    assert_eq!(dialog::key(session, &key("o", true, false), DialogFocus::Frame), KeyAction::Press("border.preset-outline"));
+    dialog::show(session, "fill");
+    set(&page, "fill.color", Value::Choice(Some("FFFF00".into())));
+    assert_eq!(dialog::key(session, &key("Enter", false, false), DialogFocus::Frame), KeyAction::Accept);
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    let left = |sheet: Sheet| {
+        let a2 = Key(sheet.0, sheet.1, 2, 1);
+        format_of(&page, Area(a2, a2)).common.borders.right
+    };
+    let thin = EdgeStroke { line: BorderLine::Thin, color: FormatColor::Automatic };
+    for sheet in [new, original] {
+        assert_eq!(common(sheet).fill_color, Some(FormatColor::Rgb([255, 255, 0])));
+        assert_eq!(common(sheet).borders.left, Some(thin));
+        assert_eq!(left(sheet), Some(thin));
+        assert_eq!(common(sheet).italic, Some(sheet == original));
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    for sheet in [new, original] {
+        assert_eq!(common(sheet).pattern, Some(FillPattern::None));
+        assert_eq!(common(sheet).borders.left, Some(EdgeStroke::NONE));
+        assert_eq!(left(sheet), Some(EdgeStroke::NONE));
+    }
+
+    let width = |sheet| calc_skin::worksheet_metrics(&geometry_on(&page, sheet)).width(2);
+    let widths = [new, original].map(width);
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+Shift+#", Focus::Stage));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(width(new), widths[0]);
+    assert!(width(original) > widths[1]);
+    assert_eq!(common(new).number_format, common(original).number_format);
+    assert_eq!(page.shown(at(new)), "abc");
+    assert_eq!(page.shown(at(original)), "18-May-03");
+    let fitted = [new, original].map(width);
+    let saved = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let capture = saved.clone();
+    session.save_copy(move |result| *capture.borrow_mut() = Some(result.unwrap().1));
+    page.settle();
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!([new, original].map(width), widths);
+    for sheet in [new, original] {
+        assert_eq!(common(sheet).number_format.as_deref(), Some("General"));
+    }
+
+    session.open("Grouped formats.xlsx".into(), saved.take().unwrap());
+    page.settle();
+    let tabs = session.summary().unwrap().sheets;
+    assert_eq!(tabs.len(), 2);
+    let reopened = [tabs[0].sheet, tabs[1].sheet];
+    assert_eq!(reopened.map(width), fitted);
+    assert_eq!(page.shown(at(reopened[0])), "abc");
+    assert_eq!(page.shown(at(reopened[1])), "18-May-03");
+    for (index, sheet) in reopened.into_iter().enumerate() {
+        assert_eq!(common(sheet).italic, Some(index == 1));
+        assert_eq!(common(sheet).number_format.as_deref(), Some("d-mmm-yy"));
+    }
+}

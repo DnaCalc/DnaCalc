@@ -1466,7 +1466,7 @@ pub(crate) fn prepare(
                     if request.changes.len() != 1 && !wraps_entry {
                         return Err(invalid("Apply Format Cells as one workbook change"));
                     }
-                    let (prepared, touched) = crate::cell_format::prepare(state, selected, format)?;
+                    let (prepared, touched) = crate::cell_format::prepare(state, selected, format, request.selection_seq.is_some())?;
                     edits.extend(prepared);
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);

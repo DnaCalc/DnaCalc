@@ -314,3 +314,36 @@ fn classic_recovers_show_formulas_with_the_worksheet() {
     let stamp = restored.session.stamp().unwrap();
     assert_eq!((stamp.model, stamp.view), (after.model, after.view));
 }
+
+/// Native-only: reopens a Classic session and replays its journal through the workbook carrier.
+#[test]
+fn classic_grouped_format_replays_on_both_sheets_without_a_live_group() {
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    assert!(first.press("Shift+F11", dna_kit::Focus::Stage));
+    let new = first.session.summary().unwrap().sheets[0].sheet;
+    first.session.select_cell(calc_skin::grid::Key(new.0, new.1, 2, 2));
+    first.session.group_worksheets(vec![new, first.sheet]);
+    first.settle();
+    assert!(first.press("Ctrl+b", dna_kit::Focus::Stage));
+    assert_eq!(first.session.stamp().unwrap().model.0, 2);
+    let past = history(&first);
+    drop(first);
+
+    let restored = started(&store);
+    restored.session.command(recovery::RESTORE).unwrap();
+    restored.settle();
+    assert_eq!(past, history(&restored));
+    assert!(restored.session.selection().unwrap().grouped.is_empty());
+    let tabs = restored.session.summary().unwrap().sheets;
+    assert_eq!(tabs.len(), 2);
+    for bold in [true, false] {
+        if !bold {
+            assert!(restored.press("Ctrl+z", dna_kit::Focus::Stage));
+        }
+        for tab in &tabs {
+            let at = calc_skin::grid::Key(tab.sheet.0, tab.sheet.1, 2, 2);
+            assert_eq!(page::format_of(&restored, Area(at, at)).common.bold, Some(bold));
+        }
+    }
+}

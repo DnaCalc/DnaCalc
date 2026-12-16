@@ -6944,3 +6944,44 @@ fn add_print_area_bridges_rectangles_and_refuses_incomplete_or_stale_edits() {
     operator.run(Operation::Undo).unwrap();
     assert_eq!(ask(&operator, request), saved);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn grouped_formats_require_the_whole_confirmed_selection_and_matching_rectangles() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetBefore { before: sheet })).unwrap();
+    let new = ask(&operator, query::Summary).sheets[0].sheet;
+    let cell = |sheet: Sheet, column| {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        Area(at, at)
+    };
+    let a = cell(sheet, 1);
+    let b = cell(new, 1);
+    let mut selection = Selection {
+        seq: 0,
+        target: target(a.0),
+        active: Some(a.0),
+        grouped: Vec::new(),
+        item: None,
+    };
+    operator.select(selection.clone(), 1).unwrap();
+    selection.grouped = vec![new, sheet];
+    operator.select(selection, 2).unwrap();
+    let seq = operator.next_frame().unwrap().unwrap().events.into_iter().find_map(|event| match event {
+        Event::Selection { selection, cause: SelectionCause::ClientEcho { client_seq: 2 } } => Some(selection.seq),
+        _ => None,
+    }).unwrap();
+    let prepare = |areas, selection_seq| {
+        let mut batch = format_cells(2, stamp(), areas, CellFormatting { bold: Some(true), ..Default::default() });
+        batch.selection_seq = selection_seq;
+        operator.preview(&batch, PreviewDepth::WritesOnly).unwrap().refusal
+    };
+    assert_eq!(prepare(vec![b, a], Some(seq)), None);
+    assert_eq!(prepare(vec![a], Some(seq)), Some(Refusal::StaleSelection));
+    assert_eq!(prepare(vec![a, b], Some(seq)), Some(Refusal::StaleSelection));
+    assert_eq!(prepare(vec![cell(new, 3), cell(sheet, 3)], Some(seq)), Some(Refusal::StaleSelection));
+    assert!(matches!(prepare(vec![b, cell(sheet, 2)], None), Some(Refusal::Invalid { .. })));
+    assert!(matches!(prepare(vec![b, a, b], None), Some(Refusal::Invalid { .. })));
+}

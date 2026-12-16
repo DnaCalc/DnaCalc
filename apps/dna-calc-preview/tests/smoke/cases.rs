@@ -19309,10 +19309,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Count("[data-dnacalc=grouped-sheets]", 0),
         ],
     },
+    Case {
+        name: "Classic formats grouped cells once and restores their different styles together",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "i"),
+            Action::Wait(Check::Js("Sheet1 starts italic", "getComputedStyle(document.querySelector('[data-cell=B2]')).fontStyle === 'italic'")),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active",
+                "__dnaProbe().stamp.model === 2 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "b"),
+            Action::Wait(Check::Js("one grouped format", "__dnaProbe().stamp.model === 3")),
+            Action::Wait(Check::Js("Sheet2 is bold without italic", "(() => {
+                const f = getComputedStyle(document.querySelector('[data-cell=B2]'));
+                return f.fontWeight === '700' && f.fontStyle === 'normal';
+            })()")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Js("Sheet1 is bold and remains italic", "(() => {
+                const f = getComputedStyle(document.querySelector('[data-cell=B2]'));
+                return f.fontWeight === '700' && f.fontStyle === 'italic';
+            })()")),
+            Action::Click("[data-cell=B2]"),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 4")),
+            // Undo can return to the tab where the edit began. Inspect each sheet by name.
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Js("Sheet1 is italic only", "(() => {
+                const f = getComputedStyle(document.querySelector('[data-cell=B2]'));
+                return f.fontWeight === '400' && f.fontStyle === 'italic';
+            })()")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Js("Sheet2 is plain again", "(() => {
+                const f = getComputedStyle(document.querySelector('[data-cell=B2]'));
+                return f.fontWeight === '400' && f.fontStyle === 'normal';
+            })()"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 520;
+const DIALOG_CASES: usize = 521;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23715,4 +23760,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-special-object-shapes", 517),
     dialog_single_case("classic-special-object-controls", 518),
     dialog_single_case("classic-grouped-tabs", 519),
+    dialog_single_case("classic-grouped-format", 520),
 ];
