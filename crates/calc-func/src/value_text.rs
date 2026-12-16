@@ -188,13 +188,13 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     });
     let grouped = text.contains([' ', ','])
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
-    if let Some((".", group @ ("," | " "))) = separators {
-        if mixed || grouped {
-            return number(text, ".", group, None)?.ok_or(Unread::Rejected);
-        }
-        if text.is_ascii() && rejected_date_pair(text) {
-            return Err(Unread::Rejected);
-        }
+    if let Some((".", group @ ("," | " "))) = separators
+        && (mixed || grouped)
+    {
+        return number(text, ".", group, None)?.ok_or(Unread::Rejected);
+    }
+    if text.is_ascii() && rejected_date_pair(text, separators) {
+        return Err(Unread::Rejected);
     }
     // Both readings of a space must agree (dc-yxf6e). For example,
     // "1 3/2" is always 2.5, but "1 100/2" depends on grouping.
@@ -216,22 +216,30 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     Err(Unread::NotModelled)
 }
 
-/// Excel 20625 (dc-08pjx). As in date_of, a zero first field fails
-/// before short-year expansion. A field wider than two digits can
-/// only be a year. Leave the order and any missing year undecided.
-fn rejected_date_pair(text: &str) -> bool {
+/// Excel 20625 (dc-26qob). With just two fields there is no whole
+/// part for a mixed fraction, and date_of rejects a zero first field
+/// before short-year expansion. Leave possible dates undecided.
+fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
     let Some((left, right)) = text.split_once('/') else {
         return false;
     };
-    let Some(a) = date_number(left.trim_end_matches(' ')) else {
+    let left = left.trim_end_matches(' ');
+    let Some(a) = date_number(left) else {
         return false;
     };
     let Some(b) = date_number(right.trim_start_matches(' ')) else {
         return false;
     };
-    a.0 == 0 || [a, b].into_iter().any(|(n, width)| {
-        width > 2 && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
-    })
+    // date_number keeps only the first nine digits of a long field.
+    // No built-in numeric separator uses a slash. Respect custom ones.
+    if left.bytes().all(|digit| digit == b'0') {
+        return separators.is_none_or(|(point, group)| !point.contains('/') && !group.contains('/'));
+    }
+    // Only apply the measured field widths with the original settings (dc-08pjx).
+    matches!(separators, Some((".", "," | " ")))
+        && [a, b].into_iter().any(|(n, width)| {
+            width > 2 && !year_field(n, width).is_ok_and(|year| (1900..=9999).contains(&year))
+        })
 }
 
 /// Could the coefficient still be an amount, date or time after

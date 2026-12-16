@@ -3549,6 +3549,19 @@ fn complex_without_separators_reads_marked_times() {
     error(call("IMREAL", vec![t("011:00 a")]), Num);
 }
 
+/// Excel 20625 (dc-26qob). A two-field date cannot begin with zero.
+/// A blank next to the slash supplies no numerator for a mixed number.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_without_separators_rejects_zero_first_date_field() {
+    for (name, input) in [("IMREAL", "0/5"), ("IMCOS", "00/1"), ("IMTAN", "-00/2"), ("IMLOG10", "00/ 4")] {
+        error(call(name, vec![t(input)]), Num);
+    }
+    error(call("IMDIV", vec![t("00 /5"), t("134217727.5")]), Num);
+    error(call("IMPOWER", vec![t("0/1"), t("1")]), Num);
+    error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
+}
+
 /// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
