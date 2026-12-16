@@ -467,106 +467,88 @@ fn case_member(ch: char) -> bool {
     )
 }
 
-fn push_singleton_or_original(
-    out: &mut String,
-    mapped: impl Iterator<Item = char>,
-    original: char,
-) {
+/// Rust's single-character mapping of `ch`, where both ends belong to Excel's casing repertoire;
+/// `ch` itself otherwise.
+fn singleton_or_original(mapped: impl Iterator<Item = char>, original: char) -> char {
     let mut chars = mapped;
     match (chars.next(), chars.next()) {
-        (Some(single), None) if case_member(original) && case_member(single) => out.push(single),
-        _ => out.push(original),
+        (Some(single), None) if case_member(original) && case_member(single) => single,
+        _ => original,
     }
 }
 
-fn push_upper(out: &mut String, ch: char) {
-    // Excel maps individual BMP code units. A supplementary letter's surrogate pair stays
-    // unchanged (fn1 UPPER, U+10428), as do non-expanding ligatures and sharp s.
-    if ch as u32 > 0xFFFF {
-        out.push(ch);
-        return;
-    }
+/// UPPER of one BMP character. Non-expanding ligatures and sharp s stay as they are.
+fn upper_of(ch: char) -> char {
     match ch {
-        'ß' => out.push('ß'),
-        'ά' => out.push('Α'),
-        'έ' => out.push('Ε'),
-        'ή' => out.push('Η'),
-        'ί' => out.push('Ι'),
-        'ό' => out.push('Ο'),
-        'ύ' => out.push('Υ'),
-        'ώ' => out.push('Ω'),
-        'ΐ' => out.push('Ϊ'),
-        'ΰ' => out.push('Ϋ'),
-        _ => push_singleton_or_original(out, ch.to_uppercase(), ch),
+        'ß' => 'ß',
+        'ά' => 'Α',
+        'έ' => 'Ε',
+        'ή' => 'Η',
+        'ί' => 'Ι',
+        'ό' => 'Ο',
+        'ύ' => 'Υ',
+        'ώ' => 'Ω',
+        'ΐ' => 'Ϊ',
+        'ΰ' => 'Ϋ',
+        _ => singleton_or_original(ch.to_uppercase(), ch),
     }
 }
 
 // Excel's final sigma depends on the following separator, even at
 // the start of a string. The separator set differs from PROPER's word
-// boundaries. For example, an opening parenthesis keeps sigma medial.
-fn final_sigma(chars: &[char], index: usize) -> bool {
-    chars[index] == 'Σ' && chars.get(index + 1).is_none_or(|&ch| {
-        matches!(ch, '\t' | '\n' | '\r' | ' '..='\'' | '+'..='/' | ':'..='@' | '['..=']' | '_' | '{'..='}')
-    })
+// boundaries. For example, an opening parenthesis keeps sigma medial,
+// and so does a surrogate (half of a pair, or alone).
+fn final_sigma(units: &[u16], index: usize) -> bool {
+    units[index] == 0x03A3
+        && units.get(index + 1).is_none_or(|&unit| {
+            u8::try_from(unit).is_ok_and(|byte| {
+                matches!(byte, b'\t' | b'\n' | b'\r' | b' '..=b'\'' | b'+'..=b'/' | b':'..=b'@' | b'['..=b']' | b'_' | b'{'..=b'}')
+            })
+        })
 }
 
-fn push_lower(out: &mut String, ch: char, is_final_sigma: bool) {
-    // The delivered fn3 LOWER/PROPER readings preserve supplementary pairs.
-    if ch as u32 > 0xFFFF {
-        out.push(ch);
-        return;
-    }
+/// LOWER of one BMP character.
+fn lower_of(ch: char, is_final_sigma: bool) -> char {
     match ch {
-        'İ' => out.push('i'),
-        'ϒ' => out.push('υ'),
-        'ϓ' => out.push('ύ'),
-        'ϔ' => out.push('ϋ'),
+        'İ' => 'i',
+        'ϒ' => 'υ',
+        'ϓ' => 'ύ',
+        'ϔ' => 'ϋ',
         // Georgian Asomtavruli lowers to Mkhedruli.
-        'Ⴀ'..='Ⴥ' => out.push(char::from_u32(ch as u32 + 0x30).unwrap()),
-        'Σ' if is_final_sigma => out.push('ς'),
-        _ => push_singleton_or_original(out, ch.to_lowercase(), ch),
+        'Ⴀ'..='Ⴥ' => char::from_u32(ch as u32 + 0x30).expect("Mkhedruli"),
+        'Σ' if is_final_sigma => 'ς',
+        _ => singleton_or_original(ch.to_lowercase(), ch),
     }
 }
 
-/// Whether a text is valid UTF-16; the casing kernels read characters and refuse other text.
+/// Whether a text is valid UTF-16.
 pub(crate) fn is_well_formed(text: &ExcelText) -> bool {
     std::char::decode_utf16(text.utf16_code_units().iter().copied()).all(|c| c.is_ok())
 }
 
-/// The characters of `text`, an unpaired surrogate as its code unit.
-fn characters(text: &ExcelText) -> Vec<Result<char, u16>> {
-    std::char::decode_utf16(text.utf16_code_units().iter().copied())
-        .map(|item| item.map_err(|unpaired| unpaired.unpaired_surrogate()))
-        .collect()
-}
-
-/// `text` with each character mapped by `push`, an unpaired surrogate kept as it is. Every
-/// mapping keeps a character's length, so the result is as long as `text`.
-fn mapped(items: &[Result<char, u16>], mut push: impl FnMut(&mut String, char, usize)) -> ExcelText {
-    let mut out: Vec<u16> = Vec::with_capacity(items.len());
-    let mut buffer = String::new();
-    for (index, item) in items.iter().enumerate() {
-        match item {
-            Ok(ch) => {
-                buffer.clear();
-                push(&mut buffer, *ch, index);
-                out.extend(buffer.encode_utf16());
+/// `text` with each UTF-16 code unit mapped by `map`: Excel's case rules take one BMP character
+/// to one, and keep a surrogate (half of a character outside the BMP, which stays as it is, or
+/// alone) unchanged (fn1 UPPER, U+10428; fn3 LOWER and PROPER; sweep280 text/casing2.txt).
+fn mapped(text: &ExcelText, mut map: impl FnMut(&[u16], usize, char) -> char) -> ExcelText {
+    let units = text.utf16_code_units();
+    let out = (0..units.len())
+        .map(|index| match char::from_u32(u32::from(units[index])) {
+            Some(ch) => {
+                let to = map(units, index, ch);
+                u16::try_from(u32::from(to)).expect("a case rule keeps a character in the BMP")
             }
-            Err(unit) => out.push(*unit),
-        }
-    }
-    text(out)
+            None => units[index],
+        })
+        .collect();
+    self::text(out)
 }
 
 pub(crate) fn upper(text: &ExcelText) -> ExcelText {
-    mapped(&characters(text), |out, ch, _| push_upper(out, ch))
+    mapped(text, |_, _, ch| upper_of(ch))
 }
 
 pub(crate) fn lower(text: &ExcelText) -> ExcelText {
-    let items = characters(text);
-    // An unpaired surrogate after Σ reads as no separator.
-    let chars: Vec<char> = items.iter().map(|item| item.unwrap_or('\u{FFFD}')).collect();
-    mapped(&items, |out, ch, index| push_lower(out, ch, final_sigma(&chars, index)))
+    mapped(text, |units, index, ch| lower_of(ch, final_sigma(units, index)))
 }
 
 // PROPER's word continuation class is independent of case conversion.
@@ -655,27 +637,31 @@ fn proper_letter(ch: char) -> bool {
 }
 
 pub(crate) fn proper(text: &ExcelText) -> ExcelText {
-    let items = characters(text);
-    // An unpaired surrogate reads as no letter and no separator.
-    let chars: Vec<char> = items.iter().map(|item| item.unwrap_or('\u{FFFD}')).collect();
-    mapped(&items, |out, ch, index| {
-        // A word starts after anything but a letter. PROPER treats a supplementary pair as a word
-        // boundary (fn3-proper-002).
-        let start_of_word = index == 0 || !proper_letter(chars[index - 1]);
-        if start_of_word && proper_letter(ch) {
+    mapped(text, |units, index, ch| {
+        // A word starts after anything but a letter: a surrogate is none, so a character outside
+        // the BMP ends a word (fn3-proper-002).
+        let after_letter =
+            index > 0 && char::from_u32(u32::from(units[index - 1])).is_some_and(proper_letter);
+        if !after_letter && proper_letter(ch) {
             // PROPER lowercases before capitalizing (dc-m118n). Its initial
             // Greek vowels retain tonos, unlike the UPPER mapping.
             match ch {
-                'İ' => out.push('I'),
-                'ά' | 'έ' | 'ή' | 'ί' | 'ό' | 'ύ' | 'ώ' => out.extend(ch.to_uppercase()),
-                'ϒ' => out.push('Υ'),
-                'ϓ' => out.push('Ύ'),
-                'ϔ' => out.push('Ϋ'),
-                'Ⴀ'..='Ⴥ' => push_lower(out, ch, false),
-                _ => push_upper(out, ch),
+                'İ' => 'I',
+                'ά' => 'Ά',
+                'έ' => 'Έ',
+                'ή' => 'Ή',
+                'ί' => 'Ί',
+                'ό' => 'Ό',
+                'ύ' => 'Ύ',
+                'ώ' => 'Ώ',
+                'ϒ' => 'Υ',
+                'ϓ' => 'Ύ',
+                'ϔ' => 'Ϋ',
+                'Ⴀ'..='Ⴥ' => lower_of(ch, false),
+                _ => upper_of(ch),
             }
         } else {
-            push_lower(out, ch, final_sigma(&chars, index));
+            lower_of(ch, final_sigma(units, index))
         }
     })
 }
