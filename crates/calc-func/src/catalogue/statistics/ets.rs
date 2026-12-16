@@ -791,11 +791,20 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
         }
         return Ok((minimum, Slotting::Anchored));
     }
-    // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
-    // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
-    // 3.0 in binary64; Excel takes three bins and answers the shortest where four bins are #NUM!;
-    // 161 re-asked STAT rows, none lost).
-    let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
+    // With just two gaps the short histogram is decisive. Store its
+    // relative width after each division, as for the window count.
+    // For gaps 3e-6 and 3.36e-6 (and their doubles) the quotient is
+    // exactly three, giving four bins and #NUM! (fb1 micro, STAT 8).
+    // For 267.99073290565144 and 300.1496208543296 the quotient stays
+    // below three, so the shorter gap wins (cbn1, fuzz seed 20261219).
+    let relative_width = if minimum < 1e-5 { minimum / 5.0 / 5.0 } else { minimum_width };
+    let bins = if count == 2 && relative_width > 0.0 {
+        ((maximum - minimum) / relative_width).floor() + 1.0
+    } else {
+        // Keep the extended count for longer timelines and when the
+        // relative width would underflow.
+        crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0
+    };
     // Up to three bins, the whole range fits the short histogram.
     // Count the upper edge as a possible fourth start. Choose the
     // fullest bin (lower on ties) before grouping close spellings.

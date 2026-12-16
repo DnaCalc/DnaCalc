@@ -4322,12 +4322,12 @@ fn ets_in_history_step_back_is_stored_x87() {
     );
 }
 
-/// The histogram's bin count is floored in the x87 registers (lane cbn1, run 7, fuzz seed
-/// 20261219): intervals 267.99 and 300.15 give 25 (max - min) / min a hair below 3, 3.0 in binary64,
-/// so three bins and the shortest interval, where four bins of two intervals are #NUM!.
+/// For these two gaps the spread divided by the stored width is one ULP below three.
+/// Multiplying the spread by 25 first gives 3.0 in binary64 and an extra bin.
+/// Excel takes the shorter interval (lane cbn1, run 7, fuzz seed 20261219).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn ets_bin_count_floors_in_extended_precision() {
+fn ets_two_gaps_just_below_three_bin_widths_take_the_shorter_gap() {
     let w = f64::from_bits;
     let stat = |statistic: f64| {
         call("FORECAST.ETS.STAT", vec![
