@@ -3280,6 +3280,7 @@ fn flank_turns(
     indices: &[usize],
     split: usize,
     paired_lag: impl Fn(usize) -> f64,
+    normalized_lag: impl Fn(usize) -> Option<f64>,
     (left, left_lags): (LagSlope, &[f64]),
     (right, right_lags): (LagSlope, &[f64]),
 ) -> (bool, bool) {
@@ -3357,17 +3358,43 @@ fn flank_turns(
             if mf * residual_cross == sx * residual_sum {
                 return Some(std::cmp::Ordering::Equal);
             }
-            // For the raw equation use local indices 0, 1, 2 and heights
-            // relative to the flank mean. Then 3 Σxx - (Σx)² = 6.
-            // Sum the endpoints first. In fb1 det12a160 row 27 both sides
-            // round to -141.76028969747026 and Excel 20625 rejects six.
-            // Adding the middle height first loses six on det12b800 row 148.
+            // For three consecutive indices around x, 3 Σxx - (Σx)² = 6
+            // at any origin. Measure heights from the flank mean and
+            // sum the endpoints first (fb1 det12b800 row 148).
             let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
-            let side = LagSlope {
-                sxy: 3.0 * (mid + 2.0 * last) - 3.0 * (first + last + mid),
-                sxx: 6.0,
+            let side = |x: f64| {
+                let xy = (x - 1.0) * first + (x + 1.0) * last + x * mid;
+                LagSlope {
+                    sxy: 3.0 * xy - (3.0 * x) * (first + last + mid),
+                    sxx: 6.0,
+                }
             };
-            raw(side, sum, cross)
+            // With both coordinates relative to the flank centroid, the
+            // raw equation ties on det12a160 row 21 and its reversal.
+            // Confirm the tie using centered moments of the standardized
+            // correlations. Both products round to 5.7594538588281114 on
+            // row 21. They differ by two ULPs on the reversal, where
+            // Excel 20625 keeps six (fb1 confirm93000 row 20).
+            let relative = side((i + 1) as f64 - mx);
+            if raw(relative, sum, cross) == Some(std::cmp::Ordering::Equal)
+                && let Some(lags) = indices
+                    .iter()
+                    .copied()
+                    .map(&normalized_lag)
+                    .collect::<Option<Vec<_>>>()
+            {
+                let mean = lags.iter().sum::<f64>() / mf;
+                let xy = indices
+                    .iter()
+                    .zip(lags)
+                    .map(|(&j, v)| (j as f64 - mx) * (v - mean))
+                    .sum::<f64>();
+                if relative.sxy * sxx == relative.sxx * xy {
+                    return Some(std::cmp::Ordering::Equal);
+                }
+            }
+            // Otherwise use local indices 0, 1, 2 (det12a160 row 27).
+            raw(side(1.0), sum, cross)
         };
         let rising = if peak { Less } else { Greater };
         if (left_lags.len() == 3 && chord(split - 2) != Some(rising))
@@ -4057,6 +4084,7 @@ fn detect_period(y: &[f64]) -> usize {
             &flank,
             best_t,
             paired_lag,
+            normalized_lag,
             (best_sl.slope, &u[left..=best_t]),
             (best_sr.slope, &u[best_t..=right]),
         );
