@@ -119,7 +119,12 @@ fn calendar_months(step: f64, first: f64, last: f64, intervals: &[f64], slotting
     }
     let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
     let maximum = intervals.iter().copied().fold(0.0, f64::max);
-    let width = if minimum == maximum {
+    // Use the width of the selected bin after refinement, as for
+    // years above. At 181.41669660334867 days the original width
+    // misses 181.5, but the selected bin spans it (fb1 ref13g1120).
+    let width = if let Slotting::BinStart(width) = slotting {
+        width
+    } else if minimum == maximum {
         0.0
     } else {
         let bins = crate::ported::excel_numeric::excel_x87_bin_floor(maximum, minimum) + 1.0;
@@ -1558,9 +1563,11 @@ fn prepare(
         && !intervals.iter().all(|&d| run_interval(d, step))
     {
         let next = positions.partition_point(|&p| p == 0);
-        if positions.get(next) == Some(&1)
-            && calendar_gap(&times, &positions, next, grid.aligned, step, months)
-        {
+        // The first occupied date after the start can already be
+        // several periods away. In fb1 ref13g1120, two 15-year
+        // periods before day 12452 still leave a partial period
+        // between the projected date and day zero.
+        if next < positions.len() && calendar_gap(&times, &positions, next, grid.aligned, step, months) {
             for position in &mut positions[next..] {
                 *position = position.checked_add(1).ok_or_else(|| unfinished(site))?;
             }
@@ -2084,19 +2091,12 @@ fn anchored_positions(
             && (aligned == end
                 || (tail[tail.len() - 1] > tail[1]
                     && !times[end + 1..].windows(2).any(|p| run_interval(p[1] - p[0], step))));
-        // The earlier reading can also win the comparison in anchor_run.
-        // Project from it when the pair spans one step to its successor.
-        let shared_first = next == Some(0.0)
-            && times.get(end + 2).is_some_and(|&time| run_interval(time - times[end], step));
-        // A shared endpoint can hide the skip. If the first interval
-        // after that skip is irregular, project the tail before choosing
-        // the nearer reading in the shared slot (fb1 ref13g).
-        let shared = tail.partition_point(|&slot| slot == tail[0]);
-        let after_shared = shared > 1
-            && shared + 1 < tail.len()
-            && tail[shared] - tail[0] > 1.0
-            && !run_interval(times[end + shared + 1] - times[end + shared], step);
-        months.is_none() && (unaligned || (shared_first && skips) || after_shared)
+        // A shared endpoint leaves two possible origins for the
+        // projection. Count back from the final mark projected from
+        // the first reading, even if neither reading aligns with its
+        // successor. In fb1 ref13g480 row 93 the next gap is 1.10015
+        // steps and the final mark is five steps from the first.
+        months.is_none() && (unaligned || (next == Some(0.0) && skips))
     };
     if projected_tail {
         let start = end - usize::from(shared_end);
