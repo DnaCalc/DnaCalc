@@ -104,17 +104,22 @@ enum Item<'a> {
     Logical(bool),
     Error(WorksheetErrorCode),
     Blank,
+    /// A LAMBDA: no cell holds one, and in XMATCH's order its kind follows text and precedes
+    /// the logicals (Excel 16.0.20625, 2026-12-16: `=XMATCH(LAMBDA(x,x),{"a","b"},-1)` is 2,
+    /// `{TRUE,FALSE}` with match_mode 1 is 2, `=XMATCH(LAMBDA(x,x),LAMBDA(x,x))` 1).
+    Callable,
 }
 
 impl Item<'_> {
-    /// The kind's place in XMATCH's order: numbers, text, logicals, errors, blank cells.
+    /// The kind's place in XMATCH's order: numbers, text, LAMBDAs, logicals, errors, blank cells.
     fn rank(self) -> u8 {
         match self {
             Item::Number(_) | Item::Overflow(_) => 0,
             Item::Text(_) => 1,
-            Item::Logical(_) => 2,
-            Item::Error(_) => 3,
-            Item::Blank => 4,
+            Item::Callable => 2,
+            Item::Logical(_) => 3,
+            Item::Error(_) => 4,
+            Item::Blank => 5,
         }
     }
 }
@@ -122,6 +127,9 @@ impl Item<'_> {
 /// A held value as an item. A blank cell is Blank; an array or a reference held in a cell or an
 /// array, and a number that is not a worksheet number, are refused naming argument `index`.
 fn item<'v>(site: &Site<'_>, index: usize, value: &'v CalcValue) -> Step<Item<'v>> {
+    if value.callable_value().is_some() {
+        return Ok(Item::Callable);
+    }
     Ok(match value.core_ref() {
         CoreRef::Number(n) if value.is_excel_overflow() => Item::Overflow(n),
         CoreRef::Number(n) => Item::Number(site.argument(index, coerce::operand(n))?),
@@ -145,8 +153,13 @@ enum BlankKey {
 }
 
 /// The lookup value, argument 0: its error is the result, an array is refused (Excel lifts the
-/// function over it), and a blank or omitted value reads as `blank` says.
+/// function over it), a blank or omitted value reads as `blank` says, and a LAMBDA matches no
+/// cell (Excel 16.0.20625, 2026-12-16: `=MATCH(LAMBDA(x,x),B1:B5,0)` is #N/A in every
+/// match_type, `=MATCH(LAMBDA(x,x),B1:B5,"abc")` #VALUE!).
 fn lookup_key<'v>(site: &Site<'_>, value: &'v CalcValue, blank: BlankKey) -> Step<Item<'v>> {
+    if value.callable_value().is_some() {
+        return Ok(Item::Callable);
+    }
     match value.core_ref() {
         CoreRef::Error(code) => Err(Exit::Error(code)),
         CoreRef::Empty | CoreRef::Missing if blank == BlankKey::Zero => Ok(Item::Number(0.0)),
@@ -174,7 +187,7 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
             .map_err(|_| site.not_modelled(None)),
         (Item::Logical(x), Item::Logical(y)) => Ok(x == y),
         (Item::Error(x), Item::Error(y)) => Ok(x == y),
-        (Item::Blank, Item::Blank) => Ok(true),
+        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(true),
         _ => Ok(false),
     }
 }
@@ -219,7 +232,7 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
             (Some(x), Some(y)) => Ok(x.cmp(&y)),
             _ => Err(site.not_modelled(None)),
         },
-        (Item::Blank, Item::Blank) => Ok(Ordering::Equal),
+        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(Ordering::Equal),
         (a, b) => Ok(a.rank().cmp(&b.rank())),
     }
 }
@@ -324,7 +337,7 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
         Item::Number(number) => CalcValue::number(number),
         Item::Logical(value) => CalcValue::logical(value),
         Item::Blank => return Ok(String::new()),
-        Item::Overflow(_) => return Err(site.not_modelled(Some(index))),
+        Item::Overflow(_) | Item::Callable => return Err(site.not_modelled(Some(index))),
         Item::Error(code) => return Err(Exit::Error(code)),
     };
     let units = site.argument(index, coerce::text(&value))?;
@@ -706,6 +719,9 @@ enum Shape<'a> {
 }
 
 fn shape(value: &CalcValue, index: usize) -> Shape<'_> {
+    if value.callable_value().is_some() {
+        return Shape::Grid(Grid::One(value));
+    }
     match value.core_ref() {
         CoreRef::Reference(reference) => match reference.areas() {
             [area] => Shape::Grid(Grid::Area { area: *area, index }),
@@ -1019,6 +1035,10 @@ fn regex_search(
     key: Item<'_>,
     from_end: bool,
 ) -> Step<Option<u64>> {
+    // A LAMBDA is no pattern and matches nothing (`=XMATCH(LAMBDA(x,x),{"a",TRUE},3)` is #N/A).
+    if matches!(key, Item::Callable) {
+        return Ok(None);
+    }
     let target = Target::regex(site, key)?;
     let matches_blank = target.hits(site, Item::Blank)?;
     let held = line.held(site, services)?;
@@ -1069,15 +1089,40 @@ fn position(site: &Site<'_>, at: u64) -> Step<CalcValue> {
 /// MATCH(lookup_value, lookup_array, [match_type]): the 1-based position of the lookup value in a
 /// row or a column. match_type is read as a number and only its sign counts: 0 an exact match
 /// (with wildcards), positive (the default) the bisection, negative the descending walk; an
-/// omitted or blank match_type is 0. A lookup array that is not one row or one column, a
-/// reference of several areas, and a lookup array that is a single value and not a reference are
-/// #N/A, as is no match.
+/// omitted or blank match_type is 0. A reference match_type is read at the cell where it meets the
+/// formula's row or column, as implicit intersection reads it; a reference that does not meet it,
+/// of several areas, or whose cell holds an error or text that is no number, is #REF!. A lookup
+/// array that is not one row or one column, a reference of several areas, and a lookup array that
+/// is a single value and not a reference are #N/A, as is no match; a single text value is first
+/// read as a number, #VALUE! when it does not read as one (text of more than 255 UTF-16 code units
+/// is not read).
 fn match_(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(MATCH, services);
     Site::finish(matched(&site, arguments, services))
+}
+
+/// The cell of `area` that a formula at `caller` reads by implicit intersection: the area's
+/// only cell, else the cell in the caller's row of a one-column area, in its column of a one-row
+/// area, or the caller's own cell inside a larger area; `None` when the area does not meet the
+/// caller's row or column on its sheet.
+fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
+    let (first, last) = (area.first(), area.last());
+    if area.cell_count() == 1 {
+        return Some(first);
+    }
+    if area.sheet() != caller.sheet() {
+        return None;
+    }
+    let pick = |from: u32, to: u32, at: u32| match from == to {
+        true => Some(from),
+        false => (from..=to).contains(&at).then_some(at),
+    };
+    let row = pick(first.row(), last.row(), caller.row())?;
+    let column = pick(first.column(), last.column(), caller.column())?;
+    CellKey::new(area.sheet(), row, column).ok()
 }
 
 fn matched(
@@ -1098,6 +1143,17 @@ fn matched(
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
+        // Excel 16.0.20625 (2026-12-16): `=MATCH(5,"5",0)`, `"5%"` and `"R5"` (en-ZA) are #N/A,
+        // `"a"`, `""`, `"TRUE"` and `"1/1/2000"` #VALUE! whatever the lookup value, before
+        // match_type's error; `=MATCH(5,REPT("a",256),0)` is #N/A.
+        Shape::Grid(Grid::One(value)) => {
+            if let CoreRef::Text(text) = value.core_ref()
+                && text.utf16_code_units().len() <= 255
+            {
+                site.number_argument(1, value)?;
+            }
+            None
+        }
         Shape::Grid(grid) => Some(grid),
         Shape::Areas | Shape::Blank => None,
     };
@@ -1105,19 +1161,31 @@ fn matched(
         None => 1.0,
         Some(value) if value.is_missing() || value.is_empty() => 0.0,
         Some(value) => match value.core_ref() {
+            // Excel 16.0.20625 (2026-12-16), formula at AC1: `=MATCH(6,B1:B5,D1:D8)` reads D1,
+            // `A:A` A1, `A1:AD1` the formula's own cell, while `D7:D8`, `A1:D1`, `D1:E2` and
+            // `(D1:D8,D7)` are #REF!.
             CoreRef::Reference(reference) => {
+                let ref_error = Exit::Error(WorksheetErrorCode::Ref);
                 let [area] = reference.areas() else {
-                    return Err(Exit::Error(WorksheetErrorCode::Ref));
+                    return Err(ref_error);
                 };
-                if area.cell_count() != 1 {
-                    return Err(Exit::Error(WorksheetErrorCode::Ref));
-                }
-                let cell = cell_value(site, services, 2, area.first())?;
+                let at = if area.cell_count() == 1 {
+                    area.first()
+                } else {
+                    let caller = services
+                        .host()
+                        .and_then(|host| host.caller())
+                        .ok_or_else(|| site.not_modelled(Some(2)))?;
+                    intersected(*area, caller).ok_or(ref_error)?
+                };
+                let cell = cell_value(site, services, 2, at)?;
                 match cell.core_ref() {
                     CoreRef::Empty => 0.0,
                     CoreRef::Error(_) => return Err(Exit::Error(WorksheetErrorCode::Ref)),
-                    _ => index_number(site, 2, &cell)
-                        .map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?,
+                    _ => index_number(site, 2, &cell).map_err(|exit| match exit {
+                        Exit::Error(_) => Exit::Error(WorksheetErrorCode::Ref),
+                        fault => fault,
+                    })?,
                 }
             }
             _ => index_number(site, 2, value)?,

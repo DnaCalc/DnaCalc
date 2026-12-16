@@ -474,7 +474,7 @@ LOGNORMDIST	full	20131,?	3299	3299	-	exact	56561f87c7+changes	0	3299	0	0	0	0	0	1
 LOGNORMDIST	pinned	20131	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 LOOKUP	full	20527	3360	3360	-	exact	56561f87c7+changes	0	3360	0	0	0	0	0	5	21	510	5	54	-	-	hard/AMD-23-1
 LOWER	full	20527	2112	2112	-	exact	56561f87c7+changes	0	2112	0	0	0	0	0	7	14	26	10	18	-	-	hard/AMD-23-1
-MATCH	full	20527	3373	3373	-	exact	56561f87c7+changes	0	3373	0	0	0	0	0	7	27	510	6	54	-	-	hard/AMD-23-1
+MATCH	full	20527	3373	3373	-	exact	5b5f4d9432+changes	0	3373	0	0	0	0	0	7	27	510	6	54	-	-	hard/AMD-23-1
 MATCH	pinned	20527	13	13	-	exact	0377801bcd	0	13	0	0	0	0	0	-	-	-	-	-	-	-	-
 MAX	canary	20430,20625	558	558	-	exact	1960c95f52+changes	0	558	0	0	0	0	0	457	2270	3048	62	72	43	43	hard/INTEL-6-60
 MAX	full	20430	1211	1211	-	exact	56561f87c7+changes	0	1211	0	0	0	0	0	7	10	3048	35	72	22	43	hard/AMD-23-1
@@ -802,8 +802,8 @@ WORKDAY.INTL	pinned	20430	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-
 WRAPCOLS	full	16.0.20625.20108,20527	3013	3010	-	structural	56561f87c7+changes	0	3010	0	0	0	3	0	9	26	510	12	54	-	-	hard/AMD-23-1
 WRAPROWS	full	16.0.20625.20108,20527	3007	3007	-	exact	56561f87c7+changes	0	3007	0	0	0	0	0	7	19	510	11	54	-	-	hard/AMD-23-1
 XIRR	full	16.0.20625,16.0.20625.20108,20527	3255	3255	-	exact	56561f87c7+changes	0	3255	0	0	0	0	0	32	89	510	34	54	-	-	hard/AMD-23-1
-XLOOKUP	full	20527	3360	3360	-	exact	56561f87c7+changes	0	3360	0	0	0	0	0	5	30	968	5	72	-	-	hard/AMD-23-1
-XMATCH	full	16.0.20625.20108,20527	3399	3399	-	exact	6b8e981f0c+changes	0	3399	0	0	0	0	0	7	27	510	9	54	-	-	hard/INTEL-6-60
+XLOOKUP	full	20527	3360	3360	-	exact	5b5f4d9432+changes	0	3360	0	0	0	0	0	5	30	968	5	72	-	-	hard/AMD-23-1
+XMATCH	full	16.0.20625.20108,20527	3399	3399	-	exact	5b5f4d9432+changes	0	3399	0	0	0	0	0	7	27	510	9	54	-	-	hard/AMD-23-1
 XNPV	full	16.0.20625.20108,20131,?	3521	3521	-	exact	bf150b113e+changes	0	3521	0	0	0	0	0	11	32	510	8	54	-	-	hard/INTEL-6-60
 XNPV	pinned	20131,?	120	120	-	exact	0377801bcd	0	120	0	0	0	0	0	-	-	-	-	-	-	-	-
 XOR	full	20430	1212	1212	-	exact	56561f87c7+changes	0	1212	0	0	0	0	0	7	136	17696	108	288	-	-	hard/AMD-23-1
