@@ -486,16 +486,19 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
         // Past DBL_MAX, adding the unit is an overflow: #NUM!, as Excel gives it.
         return Err(Exit::Error(WorksheetErrorCode::Num));
     }
+    // A unit below the normal range, 10^-308 and smaller, is not added, whichever the sign (Excel
+    // 16.0.20527; sweep280, Excel 16.0.20625: ROUNDUP(1.00000014705586E-146, 324) is the number).
+    if position < -307 {
+        return Ok(flush(lower));
+    }
     // The power-of-ten unit is published from PC64 before the addition.
     // All616 exponent controls (-307..308) agree, including the double-rounding
     // discriminator at10^126. General coefficient conversion is a separate step.
     let unit = site.nearest(&ExactDecimal::unit(position).rounded_pc64())?;
-    // A unit below the normal range is not added, whichever the sign, and a positive number whose
-    // reading lies less than 2^-1026 above the truncation, both as binary64, stays at it (Excel
-    // 16.0.20527: ROUNDUP(1.0001086461844975E-307,307) is 1E-307, while
+    // A positive number whose reading lies less than 2^-1026 above the truncation, both as
+    // binary64, stays at it (Excel 16.0.20527: ROUNDUP(1.0001086461844975E-307,307) is 1E-307, while
     // ROUNDUP(-1.0001086461844975E-307,307) is -2E-307). The negative rule has no such distance.
-    if unit.is_subnormal() || (wide.is_none() && number > 0.0 && site.nearest(&reading)? - lower < SMALLEST_DISTANCE)
-    {
+    if wide.is_none() && number > 0.0 && site.nearest(&reading)? - lower < SMALLEST_DISTANCE {
         return Ok(flush(lower));
     }
     let magnitude = site.add(lower.abs(), unit)?;

@@ -655,12 +655,6 @@ pub enum FunctionFault {
         /// Catalogue entry that reached the unavailable arithmetic site.
         id: FunctionId,
     },
-    /// The kernel returned [`CoreRef::Missing`], which marks an omitted argument and is never a
-    /// function's result ([`CoreRef::Empty`] is).
-    MissingReturned {
-        /// Catalogue entry that returned the omitted-argument marker.
-        id: FunctionId,
-    },
 }
 
 /// The kernel of an eager entry: its arguments, all evaluated and admitted, and the services.
@@ -794,7 +788,7 @@ pub fn invoke(
                 source: arguments,
                 count: supplied,
             };
-            admit_return(entry.id, kernel(&mut selectable, services)?)
+            kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
             scratch.arguments.clear();
@@ -850,9 +844,7 @@ pub fn invoke_slice(
         scratch.task = None;
         scratch.task_target = None;
     }
-    result?
-        .map(|value| admit_return(target.entry.id, value))
-        .transpose()
+    result
 }
 
 fn run_eager(
@@ -865,7 +857,7 @@ fn run_eager(
     if let Some(value) = prepare_eager(entry, arguments, evaluated)? {
         return Ok(value);
     }
-    admit_return(entry.id, kernel(evaluated, services)?)
+    kernel(evaluated, services)
 }
 
 fn prepare_eager(
@@ -898,112 +890,40 @@ fn prepare_eager(
     Ok(None)
 }
 
-/// A parameter that takes only a reference, given a value a formula computed, decides the call
-/// (dc-ifc, Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!),
-/// FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel
-/// 16.0.20625 on 2026-12-16 for the rest). The call is lifted over every array at such a
-/// parameter, and over every array or range of several cells at a parameter its kernel lifts (the
-/// criteria), as the kernels lift (rows and columns broadcast from one, #N/A beyond a shorter
-/// one). Each element of the result is the error of a value parameter before the first
-/// parameter whose value is no reference (a LAMBDA read there as #VALUE!), else that value's own
-/// error, else #VALUE!: a blank, a number, text, a LAMBDA. (`=SUMIF(IF(TRUE,5),1)`,
-/// `=SUMIF(CHOOSE(1,,A1:A3),1)`, `=OFFSET(LAMBDA([x],x)(),0,0)` and `=RANK(1,CHOOSE(1,,B2:B3))`
-/// are #VALUE!, `=SUMIF(IF(TRUE,#N/A),1)` #N/A, `=CELL(#DIV/0!,#REF!)` #DIV/0!,
-/// `=CELL(LAMBDA(x,x),IF(TRUE,#N/A))` #VALUE!, `=SUMIF(IF(TRUE,{1,#N/A}),1)` spills
-/// #VALUE!|#N/A, `=CELL(#DIV/0!,IF(TRUE,{1,#N/A}))` #DIV/0!|#DIV/0!, `=SUMIF(IF(TRUE,5),{1,2})`
-/// #VALUE!|#VALUE!, `=COUNTIF(IF(TRUE,#N/A),A1:A2)` #N/A over #N/A,
-/// `=COUNTIF(IF(TRUE,{1,2}),{1;2})` and `=SUMIF(IF(TRUE,{1,2}),1,IF(TRUE,{3;4}))` two by two
-/// #VALUE!, `=SUMIF(B2:B3,{10,20},IF(TRUE,{1,#N/A}))` #VALUE!|#N/A.) An array holding a
-/// reference reaches the kernel, which refuses it. `None` when every such parameter has a
-/// reference.
+/// A parameter that takes only a reference, given a value a formula computed, decides the call: the
+/// result is the error of a value parameter before it (a LAMBDA read there as #VALUE!), else the
+/// value's own error, else #VALUE!, for a blank, a number, text, an array or a LAMBDA (dc-ifc, Excel
+/// 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!),
+/// CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel 16.0.20625 on 2026-12-16:
+/// `=SUMIF(IF(TRUE,5),1)`, `=SUMIF(CHOOSE(1,,A1:A3),1)`, `=OFFSET(LAMBDA([x],x)(),0,0)` and
+/// `=RANK(1,CHOOSE(1,,B2:B3))` are #VALUE!, `=SUMIF(IF(TRUE,#N/A),1)` #N/A, `=CELL(#DIV/0!,#REF!)`
+/// #DIV/0!, `=CELL(LAMBDA(x,x),IF(TRUE,#N/A))` #VALUE!). CalcFml has lifted such a call over its
+/// arrays before. An array holding a reference reaches the kernel, which refuses it. `None` when
+/// every such parameter has a reference.
 fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcValue> {
-    let reference_only = |index: usize| entry.parameter_class(index) == ParameterClass::Reference;
-    // A LAMBDA is no reference also where a formula must write one (the D functions' database).
-    let refuses = |index: usize, value: &CalcValue| match value.callable_value() {
-        Some(_) => reference_only(index) || entry.entry_class(index) == calc_catalogue::EntryClass::Reference,
-        None => reference_only(index) && value.as_reference().is_none(),
+    let error = |value: &CalcValue| match value.core_ref() {
+        _ if value.callable_value().is_some() => Some(WorksheetErrorCode::Value),
+        CoreRef::Error(code) => Some(code),
+        _ => None,
     };
-    let failing = values.iter().enumerate().any(|(index, value)| {
-        refuses(index, value)
+    let refused = values.iter().enumerate().position(|(index, value)| {
+        let callable = value.callable_value().is_some();
+        // A LAMBDA is no reference also where a formula must write one (the D functions' database).
+        (entry.parameter_class(index) == ParameterClass::Reference
+            || callable && entry.entry_class(index) == calc_catalogue::EntryClass::Reference)
+            && (callable || value.as_reference().is_none())
             && !value.as_array().is_some_and(|array| {
                 array.iter_row_major().any(|element| element.as_reference().is_some())
             })
+    })?;
+    let before = values[..refused].iter().enumerate().find_map(|(index, value)| {
+        let read_as_a_value = entry.parameter_class(index) == ParameterClass::Value
+            && (value.callable_value().is_none()
+                || !calc_catalogue::arguments::takes_value_as_is(entry.spelling, index));
+        error(value).filter(|_| read_as_a_value)
     });
-    if !failing {
-        return None;
-    }
-    // Each lifted argument's rows and columns.
-    let lifted: Vec<Option<(usize, usize)>> = values
-        .iter()
-        .enumerate()
-        .map(|(index, value)| {
-            if value.callable_value().is_some() {
-                return None;
-            }
-            match value.core_ref() {
-                CoreRef::Array(array) if reference_only(index) || entry.kernel_lifts(index) => {
-                    Some((array.shape().rows, array.shape().cols))
-                }
-                CoreRef::Reference(reference) if entry.kernel_lifts(index) => match reference.areas() {
-                    [area] if area.cell_count() > 1 => {
-                        Some((area.row_count() as usize, area.column_count() as usize))
-                    }
-                    _ => None,
-                },
-                _ => None,
-            }
-        })
-        .collect();
-    let outcome = |row: usize, column: usize| {
-        let mut value_error = None;
-        for (index, value) in values.iter().enumerate() {
-            let element = match (value.core_ref(), lifted[index]) {
-                (CoreRef::Array(array), Some((rows, columns))) => {
-                    let (r, c) = (if rows == 1 { 0 } else { row }, if columns == 1 { 0 } else { column });
-                    match array.get(r, c) {
-                        Some(element) => element.clone(),
-                        None => CalcValue::error(WorksheetErrorCode::NA),
-                    }
-                }
-                _ => value.clone(),
-            };
-            let read = if element.callable_value().is_some() {
-                Some(WorksheetErrorCode::Value)
-            } else {
-                match element.core_ref() {
-                    CoreRef::Error(code) => Some(code),
-                    _ => None,
-                }
-            };
-            if refuses(index, &element) {
-                let own = read.unwrap_or(WorksheetErrorCode::Value);
-                return CalcValue::error(value_error.unwrap_or(own));
-            }
-            if value_error.is_none()
-                && entry.parameter_class(index) == ParameterClass::Value
-                && (element.callable_value().is_none()
-                    || !calc_catalogue::arguments::takes_value_as_is(entry.spelling))
-            {
-                value_error = read;
-            }
-        }
-        unreachable!("a parameter that takes only a reference has none")
-    };
-    let rows = lifted.iter().flatten().map(|shape| shape.0).max();
-    let columns = lifted.iter().flatten().map(|shape| shape.1).max();
-    let (Some(rows), Some(columns)) = (rows, columns) else {
-        return Some(outcome(0, 0));
-    };
-    let mut cells = Vec::with_capacity(rows * columns);
-    for row in 0..rows {
-        for column in 0..columns {
-            cells.push(outcome(row, column));
-        }
-    }
-    Some(CalcValue::array(
-        crate::value::CalcArray::new(crate::value::ArrayShape { rows, cols: columns }, cells)
-            .expect("a lifted result of the arguments' shape"),
-    ))
+    let own = || error(&values[refused]).unwrap_or(WorksheetErrorCode::Value);
+    Some(CalcValue::error(before.unwrap_or_else(own)))
 }
 
 /// What an argument becomes before an eager kernel reads it.
@@ -1034,7 +954,7 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
     use calc_catalogue::arguments as rule;
     if value.callable_value().is_some() {
         return match entry.parameter_class(index) {
-            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling) => {
+            ParameterClass::Value if !rule::takes_value_as_is(entry.spelling, index) => {
                 Given::Value(CalcValue::error(WorksheetErrorCode::Value))
             }
             _ => Given::Value(value),
@@ -1092,14 +1012,6 @@ fn subnormal_argument_refused(entry: &CatalogueEntry, index: usize, value: &Calc
         && matches!(entry.spelling, "ERF" | "ERF.PRECISE")
 }
 
-fn admit_return(id: FunctionId, value: CalcValue) -> Result<CalcValue, FunctionFault> {
-    if value.is_missing() {
-        Err(FunctionFault::MissingReturned { id })
-    } else {
-        Ok(value)
-    }
-}
-
 impl FunctionCallTarget<'_> {
     /// Runs this entry through [`invoke`].
     pub fn invoke(
@@ -1131,13 +1043,6 @@ mod tests {
         fn argument(&mut self, index: usize) -> CalcValue {
             self.0[index].clone()
         }
-    }
-
-    fn returns_missing(
-        _: &[CalcValue],
-        _: &mut EvalServices<'_>,
-    ) -> Result<CalcValue, FunctionFault> {
-        Ok(CalcValue::missing())
     }
 
     fn returns_empty(
@@ -1187,18 +1092,6 @@ mod tests {
         let mut sheets: IdAllocator<SheetId> = IdAllocator::new();
         let sheet = sheets.issue().unwrap();
         CalcValue::reference(ReferenceLike::cell(CellKey::new(sheet, 1, 1).unwrap()))
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn a_raw_return_may_be_empty_but_never_missing() {
-        let missing = entry(ParameterClass::ValueOrReference, returns_missing);
-        let empty = entry(ParameterClass::ValueOrReference, returns_empty);
-        assert_eq!(
-            call(&missing, CalcValue::number(1.0)),
-            Err(FunctionFault::MissingReturned { id: TEST_ID })
-        );
-        assert_eq!(call(&empty, CalcValue::number(1.0)), Ok(CalcValue::empty()));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

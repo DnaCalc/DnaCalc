@@ -308,59 +308,12 @@ impl BlankRecords {
     }
 }
 
-/// The call lifted over an array given as the database or the criteria, as the evaluator lifts
-/// a value parameter: one call per element, each element a value where a reference is taken
-/// (Excel 16.0.20625, 2026-12-16: `=DSUM(IF(TRUE,{"K","V";"a",5}),"V",D1:D2)` spills four
-/// #VALUE!, also with #N/A as the field, `{"K",#N/A;"a",5}` keeps its #N/A, and
-/// `=DGET(A1:C6,"V",{"K";"x"})` spills two #VALUE!). `None` when neither is an array.
-fn lifted(
-    site: &Site<'_>,
-    a: &[CalcValue],
-    sv: &mut EvalServices<'_>,
-    kind: Kind,
-) -> Step<Option<CalcValue>> {
-    let array = |index: usize| a[index].as_array().filter(|_| a[index].callable_value().is_none());
-    let shapes = [array(0), array(2)];
-    let rows = shapes.iter().flatten().map(|array| array.shape().rows).max();
-    let cols = shapes.iter().flatten().map(|array| array.shape().cols).max();
-    let (Some(rows), Some(cols)) = (rows, cols) else {
-        return Ok(None);
-    };
-    let mut cells = Vec::with_capacity(rows * cols);
-    for r in 0..rows {
-        for c in 0..cols {
-            let mut call = a.to_vec();
-            for (index, held) in [(0, shapes[0]), (2, shapes[1])] {
-                let Some(held) = held else { continue };
-                let shape = held.shape();
-                let at = (if shape.rows == 1 { 0 } else { r }, if shape.cols == 1 { 0 } else { c });
-                call[index] = held
-                    .get(at.0, at.1)
-                    .cloned()
-                    .unwrap_or_else(|| CalcValue::error(W::NA));
-            }
-            cells.push(match database(site, &call, sv, kind) {
-                Ok(value) => value,
-                Err(Exit::Error(code)) => CalcValue::error(code),
-                Err(other) => return Err(other),
-            });
-        }
-    }
-    Ok(Some(CalcValue::array(
-        crate::value::CalcArray::new(crate::value::ArrayShape { rows, cols }, cells)
-            .expect("the lifted arguments' shape"),
-    )))
-}
-
 fn database(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     kind: Kind,
 ) -> Step<CalcValue> {
-    if let Some(result) = lifted(site, a, sv, kind)? {
-        return Ok(result);
-    }
     // The arguments are checked in one pass, in Excel's order (Excel 16.0.20625, 2026-12-16):
     // a database that is one value is its error or #VALUE! (`=DGET(IF(TRUE,#DIV/0!),#N/A,E1:E2)`
     // is #DIV/0!, `=DGET(LAMBDA(x,x),#N/A,E1:E2)` #VALUE!); then the field's error, a LAMBDA
@@ -408,7 +361,22 @@ fn database(
         headers.push(label(site, 0, &database.cells[c])?);
     }
     let optional = matches!(kind, Kind::Count | Kind::CountA);
-    let column = field(site, &a[1], &headers, optional)?;
+    // A field read from one cell names the column its value does, an error the column labelled
+    // with that error; a larger reference is no field (Excel 16.0.20625, sweep280 dbf).
+    let held_field = match a[1].core_ref() {
+        CoreRef::Reference(_) => {
+            let read = grid(site, a, 1, sv)?;
+            let [cell] = &read.cells[..] else { return fail(W::Value) };
+            Some(match label(site, 1, cell)? {
+                Some(text) if matches!(cell.core_ref(), CoreRef::Error(_)) => {
+                    CalcValue::text(crate::value::ExcelText::from_utf16_code_units(text))
+                }
+                _ => cell.clone(),
+            })
+        }
+        _ => None,
+    };
+    let column = field(site, held_field.as_ref().unwrap_or(&a[1]), &headers, optional)?;
     let criteria_area = match a[2].as_reference().map(|reference| reference.areas()) {
         Some([area]) => Some(*area),
         _ => None,

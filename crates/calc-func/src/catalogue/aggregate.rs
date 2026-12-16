@@ -737,6 +737,10 @@ fn factor(
                 if element.as_array().is_some() && element.callable_value().is_none() {
                     continue;
                 }
+                if element.callable_value().is_some() {
+                    held_error = Some(WorksheetErrorCode::Value);
+                    break;
+                }
                 match entry(element) {
                     Ok(Some(n)) => numbers.push((offset as u64, n)),
                     Ok(None) => {}
@@ -755,6 +759,7 @@ fn factor(
                 held_error,
             })
         }
+        _ if argument.callable_value().is_some() => Err(Exit::Error(WorksheetErrorCode::Value)),
         CoreRef::Empty | CoreRef::Missing => Err(Exit::Error(WorksheetErrorCode::Value)),
         CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Error(_) => {
             Ok(Factor {
@@ -1086,11 +1091,15 @@ fn read_values(
             }
             CoreRef::Array(array) => {
                 for element in array.iter_row_major() {
-                    visit(index, Origin::Element, element)?;
+                    if element.callable_value().is_some() {
+                        visit(index, Origin::Element, &CalcValue::error(WorksheetErrorCode::Value))?;
+                    } else {
+                        visit(index, Origin::Element, element)?;
+                    }
                 }
             }
-            // A LAMBDA is the one-element array holding it, and its element is #VALUE! read as a
-            // number (Excel 16.0.20625, lane cf-stats: `=SUM(D1:D3,LAMBDA(x,x))` with #DIV/0! in
+            // A LAMBDA is the one-element array holding it, and its element, as any LAMBDA an
+            // array holds, is #VALUE! read as a number (`=SUM(HSTACK(LAMBDA(x,x),1))`; Excel 16.0.20625, lane cf-stats: `=SUM(D1:D3,LAMBDA(x,x))` with #DIV/0! in
             // D2 is #DIV/0!, as are STDEV, VAR, SKEW, MEDIAN and MODE of the same, while
             // `=SUM({1,#N/A},"x")` is #VALUE!; `=COUNT(LAMBDA(x,x))` is 0, `=COUNTA(..)` 1).
             _ if argument.callable_value().is_some() => {

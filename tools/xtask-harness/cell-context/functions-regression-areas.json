@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"regression-areas":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000","A2":"0x4008000000000000","B1":"0x4010000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LINEST(,)","function":"LINEST","id":"regression-areas 0000","layout":"regression-areas","layout_sha":"38ff7c2447addee293f3ba41d7c4b66e0ec3e09f59e462432766b6dd601a4d3b"},
+{"at":"D!AC1","formula":"=LINEST(,{1;2})","function":"LINEST","id":"regression-areas 0001","layout":"regression-areas","layout_sha":"fd5f75d56fe1cd2ee6338ad3a84c52c9a8b640bfc0253bd99a6af0b71c628c4b"},
+{"at":"D!AC1","formula":"=LINEST(,\"x\")","function":"LINEST","id":"regression-areas 0002","layout":"regression-areas","layout_sha":"81ae5a0a89fe6a352c1dbdb93fdd5fc1295d4f33aa517eccfc5ed8e0753edcf6"},
+{"at":"D!AC1","formula":"=LINEST(,{1,2;3,4})","function":"LINEST","id":"regression-areas 0003","layout":"regression-areas","layout_sha":"88b30779931ada6096675e6f72bc469386e0940b823486945608d4313ee245ed"},
+{"at":"D!AC1","formula":"=TREND(,(A2,B1))","function":"TREND","id":"regression-areas 0004","layout":"regression-areas","layout_sha":"f9fde2a3d940957f2ce84bfc02f647a6b967d4660c019fee3cb3eb6632418b5d"},
+{"at":"D!AC1","formula":"=TREND((A1,B1),,)","function":"TREND","id":"regression-areas 0005","layout":"regression-areas","layout_sha":"c0d25d04e6089073864c958b1566bd09f3c6b7289bbc8f1bd83823948e710e73"},
+{"at":"D!AC1","formula":"=TREND({1;2;3},{1;2;3},(A2,B1))","function":"TREND","id":"regression-areas 0006","layout":"regression-areas","layout_sha":"ea278d3a570fdad4ae2023e979a5481d9963e8249ca178cd9f5bd7f8083ebedb"},
+{"at":"D!AC1","formula":"=TREND({1;2;3},{1;2;3},(A2,B1),FALSE)","function":"TREND","id":"regression-areas 0007","layout":"regression-areas","layout_sha":"ce57655ee820be4c5ce3d5008ff6dc102651d62904ddd4c584a8c396d260c659"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;2},(A2,B1))","function":"GROWTH","id":"regression-areas 0008","layout":"regression-areas","layout_sha":"c73f239530c7567f0c4aa9e43bfe08a4f9557cd108995f01717dcf404cef11d7"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;\"a\";3},(A2,B1))","function":"GROWTH","id":"regression-areas 0009","layout":"regression-areas","layout_sha":"7f1d4485f732a2cb5aca3eb54326e3fd5203f61b81495ab50a17326016dc604a"},
+{"at":"D!AC1","formula":"=LOGEST({1;2;3},{1;2;3},TRUE,(A2,B1))","function":"LOGEST","id":"regression-areas 0010","layout":"regression-areas","layout_sha":"2fd15ac6c9b97d3807086f58653dc8a111fd0488004fea678da5d2f50bf3ef4c"},
+{"at":"D!AC1","formula":"=LOGEST({-1;2;3},{1;2;3},(A1,B1))","function":"LOGEST","id":"regression-areas 0011","layout":"regression-areas","layout_sha":"e70eb97b2b698d606c7e730935303ba7309b2ecb48d3feaada3a6eab23e8178a"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},(A1,B1),\"x\")","function":"LINEST","id":"regression-areas 0012","layout":"regression-areas","layout_sha":"0c388d3acda8555193511d21959bb0ac0f2e497f501f9752b63b51e05d08dbe2"},
+{"at":"D!AC1","formula":"=LINEST({1;\"b\";3},(A1,B1))","function":"LINEST","id":"regression-areas 0013","layout":"regression-areas","layout_sha":"11435afe66e37b50edb0785e1c2f3bffcab6b66acf333f5b6403a94a5921821f"},
+{"at":"D!AC1","formula":"=TREND({1;2;3},{1;2;3},{1;2},(A2,B1))","function":"TREND","id":"regression-areas 0014","layout":"regression-areas","layout_sha":"e78445a4ac0f030879a3ead8c469b81a2bdbddd733fbfeaadcb5793ab7d147b6"},
+{"at":"D!AC1","formula":"=TREND({1;2;3},(A1,B1),,\"x\")","function":"TREND","id":"regression-areas 0015","layout":"regression-areas","layout_sha":"33c4c142212d3ecd3c7ddbd4dfd3bc961c8f075d215f9a445ec6d9d290e093cf"}
+]}

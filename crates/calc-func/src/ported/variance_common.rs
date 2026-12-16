@@ -31,7 +31,8 @@ pub fn variance_from_values(
     // bank controls distinguish these steps from ordinary binary64. A square below the normal
     // range is 0, in this pass as in the centred one (Excel 16.0.20625, lane cf-stats:
     // VAR.S(1.4E-154,-1.4E-154) is 0, VAR.S of {2E-154,-2E-154,1.4E-154,-1.4E-154}
-    // 2.6666666666666666e-308 and VAR.P of it 0, as the squares 1.96e-308 dropped give).
+    // 2.6666666666666666e-308 and VAR.P of it 0, as the squares 1.96e-308 dropped give; the same in
+    // SUBTOTAL 7, 10 and 11 and AGGREGATE 8, 10 and 11, sweep280).
     let count = values.len() as f64;
     let total = values.iter().fold(0.0, |s, &x| add(s, x));
     let squares = values.iter().fold(0.0, |q, &x| add(q, excel_underflow_to_zero(mul(x, x))));

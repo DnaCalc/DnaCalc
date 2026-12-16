@@ -521,6 +521,12 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if a[0].callable_value().is_some() {
+        return Ok(a[0].clone());
+    }
+    if a[0].is_missing() {
+        return Ok(CalcValue::number(0.0));
+    }
     let g = grid(site, a, 0, sv)?;
     if !g.held {
         return Ok(a[0].clone());

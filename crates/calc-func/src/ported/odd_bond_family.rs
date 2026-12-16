@@ -13,6 +13,7 @@ use crate::locale::{
 };
 use crate::ported::bond_core_family::excel_bond_pow;
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::CalcValue;
 use crate::value::WorksheetErrorCode;
 
@@ -329,8 +330,12 @@ fn coup_days(
     }
 }
 
-/// F# `coupNumber` with `isWholeNumber=true`: the count of whole quasi-coupon
-/// periods between settlement and the first coupon (used as `Nq`).
+/// F# `coupNumber` with `isWholeNumber=true`: the count of whole quasi-coupon periods between
+/// settlement and the first coupon (used as `Nq`). Each date is a whole number of steps from the
+/// start, as in [`find_pcd_ncd`], not from the date before it (sweep280 neon, Excel 16.0.20625:
+/// settling on 29 Aug 2024 with the first coupon on 29 Aug 2025, semi-annual, the walk is 28 Feb
+/// 2025 then 29 Aug 2025, one period; chained, 28 Feb then 28 Aug counted two and priced 94.34 for
+/// 97.19).
 fn whole_coupon_count(
     mat: i64,
     settl: i64,
@@ -346,9 +351,9 @@ fn whole_coupon_count(
     };
     let start_date = change_month(settl, 0, end_of_month)?;
     let mut coupons = if settl < start_date { 1.0 } else { 0.0 };
-    let mut front = change_month(start_date, months_per_coupon, end_of_month)?;
-    while front < mat {
-        front = change_month(front, months_per_coupon, end_of_month)?;
+    let mut steps = 1;
+    while change_month(start_date, steps * months_per_coupon, end_of_month)? < mat {
+        steps += 1;
         coupons += 1.0;
     }
     Ok(coupons)
@@ -411,6 +416,10 @@ fn oddfprice_inner(
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
 
+    // Each discounted term is a quotient or product stored as +0 below the normal range, while
+    // their sum keeps a subnormal, as in PRICE (sweep280, Excel 16.0.20625: ODDFPRICE(45850,47724,
+    // 45800,45898,0,0.5,3E-308,2,0) is 0, its redemption term about 1E-309).
+    let stored = excel_underflow_to_zero;
     // Like the regular bond, store each operation from x87 before the
     // next one. At a first discount of 1.0125^84 the quotient can round
     // to a binary64 midpoint in extended precision (dc-rndzd).
@@ -426,17 +435,17 @@ fn oddfprice_inner(
         if !p1.is_finite() || !p2.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
-        let term1 = excel_x87_div(redemption, p1);
-        let term2 = excel_x87_div(excel_x87_div(excel_x87_mul(coupon, dfc), e), p2);
+        let term1 = stored(excel_x87_div(redemption, p1));
+        let term2 = stored(excel_x87_div(excel_x87_div(excel_x87_mul(coupon, dfc), e), p2));
         let mut term3 = 0.0;
         for index in aggr_indices(2, n as i64) {
             let pk = excel_bond_pow(x, excel_x87_add(index as f64 - 1.0, y));
             if !pk.is_finite() {
                 return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
             }
-            term3 = excel_x87_add(term3, excel_x87_div(coupon, pk));
+            term3 = excel_x87_add(term3, stored(excel_x87_div(coupon, pk)));
         }
-        let term4 = excel_x87_mul(excel_x87_mul(excel_x87_div(a, e), rate / m), 100.0);
+        let term4 = stored(excel_x87_mul(excel_x87_mul(excel_x87_div(a, e), rate / m), 100.0));
         (term1, term2, term3, term4)
     } else {
         // Long odd first coupon: accumulate day-count fractions over each quasi
@@ -492,17 +501,17 @@ fn oddfprice_inner(
         if !p1.is_finite() || !p2.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
-        let term1 = excel_x87_div(redemption, p1);
-        let term2 = excel_x87_div(excel_x87_mul(coupon, dcnl), p2);
+        let term1 = stored(excel_x87_div(redemption, p1));
+        let term2 = stored(excel_x87_div(excel_x87_mul(coupon, dcnl), p2));
         let mut term3 = 0.0;
         for index in aggr_indices(1, n as i64) {
             let pk = excel_bond_pow(x, excel_x87_add(index as f64 + nq, y));
             if !pk.is_finite() {
                 return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
             }
-            term3 = excel_x87_add(term3, excel_x87_div(coupon, pk));
+            term3 = excel_x87_add(term3, stored(excel_x87_div(coupon, pk)));
         }
-        let term4 = excel_x87_mul(coupon, anl);
+        let term4 = stored(excel_x87_mul(coupon, anl));
         (term1, term2, term3, term4)
     };
 
@@ -827,8 +836,15 @@ pub fn oddfyield_kernel(
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
         slope = excel_x87_add(slope, excel_x87_div(excel_x87_mul(rex, redemption), r_disc1));
-        slope = -slope / f;
+        // As in YIELD, a slope below the normal range is stored as 0, and the infinite correction
+        // publishes the iterate reached (sweep280, Excel 16.0.20625:
+        // ODDFYIELD(45850,47724,45800,45898,0,3E-308,3E-308,2,0) is the seed 0.4319136172765447,
+        // as YIELD(45850,47724,0,3E-308,3E-308,2,0) is).
+        slope = excel_underflow_to_zero(-slope / f);
         let step = excel_x87_div(excel_x87_sub(price, pr), slope);
+        if step.is_infinite() {
+            return Ok(y);
+        }
         if !step.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }

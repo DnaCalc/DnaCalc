@@ -1079,7 +1079,7 @@ fn match_(
 /// only cell, else the cell in the caller's row of a one-column area, in its column of a one-row
 /// area, or the caller's own cell inside a larger area; `None` when the area does not meet the
 /// caller's row or column on its sheet.
-fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
+pub(super) fn intersected(area: GridArea, caller: CellKey) -> Option<CellKey> {
     let (first, last) = (area.first(), area.last());
     if area.cell_count() == 1 {
         return Some(first);
@@ -1922,12 +1922,7 @@ fn choose(
     if n < 1.0 || n > (arguments.count() - 1) as f64 {
         return Ok(CalcValue::error(WorksheetErrorCode::Value));
     }
-    let chosen = arguments.argument(n as usize)?;
-    Ok(if chosen.is_missing() {
-        CalcValue::empty()
-    } else {
-        chosen
-    })
+    arguments.argument(n as usize)
 }
 
 // ---------------------------------------------------------------------------------------------

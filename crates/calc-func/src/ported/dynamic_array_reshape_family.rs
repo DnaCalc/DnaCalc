@@ -545,6 +545,7 @@ pub fn eval_wraprows_prepared(
     };
     let pad_cell = args
         .get(2)
+        .filter(|pad| !pad.is_missing())
         .map(scalar_cell)
         .unwrap_or(CalcValue::error(WorksheetErrorCode::NA));
     let flat = flatten_cells(&source, false);
@@ -570,6 +571,7 @@ pub fn eval_wrapcols_prepared(
     };
     let pad_cell = args
         .get(2)
+        .filter(|pad| !pad.is_missing())
         .map(scalar_cell)
         .unwrap_or(CalcValue::error(WorksheetErrorCode::NA));
     let flat = flatten_cells(&source, false);
@@ -606,9 +608,9 @@ fn build_filter_mask(
     let mask = include
         .iter_row_major()
         .map(|cell| match coerce::logical(cell) {
-            _ if cell.callable_value().is_some() => Err(DynamicArrayReshapeEvalError::Preparation(
-                CoercionError::WorksheetError(WorksheetErrorCode::Calc),
-            )),
+            // A LAMBDA is #CALC! here (Excel 16.0.20625, sweep280 filtlam:
+            // `=FILTER({1;2},VSTACK(1,LAMBDA(x,x)))`).
+            _ if cell.callable_value().is_some() => Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
             Ok(keep) => Ok(keep),
             Err(Stop::Error(code)) => Err(DynamicArrayReshapeEvalError::Preparation(
                 CoercionError::WorksheetError(code),

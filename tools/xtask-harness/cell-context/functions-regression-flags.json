@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"regression-flags":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000","A2":"0x4008000000000000","B1":"0x4010000000000000","B2":"text:x"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},\"x\")","function":"LINEST","id":"regression-flags 0000","layout":"regression-flags","layout_sha":"d66b9848350fc8767224a4d1cbd3b1f670503926058afe4b3a2ae0946830228e"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},B2)","function":"LINEST","id":"regression-flags 0001","layout":"regression-flags","layout_sha":"1ab4bc5a5b818c635855a389c935147dd410151cb07db9038879b73addfa070e"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},TRUE,\"x\")","function":"LINEST","id":"regression-flags 0002","layout":"regression-flags","layout_sha":"c22ef36a5d65520670e42f31356200e640cacc8c759b2d75abd61feabf7be2dd"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},\"x\",#N/A)","function":"LINEST","id":"regression-flags 0003","layout":"regression-flags","layout_sha":"f2787c9df0ba6de8be58267fa6edd859acc7517b144c1c103e81da6d16f2fbfe"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},#N/A,\"x\")","function":"LINEST","id":"regression-flags 0004","layout":"regression-flags","layout_sha":"51fb49120d989640fe50a3f37ae34b6a9d61fb057afb4a5b4f90a34e24b2025d"},
+{"at":"D!AC1","formula":"=LINEST(#N/A,{1;2},\"x\")","function":"LINEST","id":"regression-flags 0005","layout":"regression-flags","layout_sha":"b15e0385ecc55aa59a6af78505ecb6f5277f1d48bc52e9e57615e07001f40092"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},\"\")","function":"LINEST","id":"regression-flags 0006","layout":"regression-flags","layout_sha":"04d6264478a73a290e43348b63f16c2f807520f22c2b76e50fb606581dc40f48"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},{1;2},\"TRUE\")","function":"LINEST","id":"regression-flags 0007","layout":"regression-flags","layout_sha":"265520bb7d6d327c81dfd5495dbb52614b3e721789f90513c0c2bfc53ca69945"},
+{"at":"D!AC1","formula":"=TREND({1;2;3},{1;2},,\"x\")","function":"TREND","id":"regression-flags 0008","layout":"regression-flags","layout_sha":"99919011d788e88d19cf9c140dddfe0827133149ac84fa8913a6bfefdc59c1f9"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;2},#N/A,\"x\")","function":"GROWTH","id":"regression-flags 0009","layout":"regression-flags","layout_sha":"08075410c43de863cbf4c569e861cd79f4af56b6fcd1bc8b3938105b80f1be1b"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;2},\"x\",\"x\")","function":"GROWTH","id":"regression-flags 0010","layout":"regression-flags","layout_sha":"788c958a6aa47dc965b147897faf5a266da69973d0dd19891c558a3a6c04bafa"},
+{"at":"D!AC1","formula":"=GROWTH({1;2;3},{1;2},\"x\")","function":"GROWTH","id":"regression-flags 0011","layout":"regression-flags","layout_sha":"48a20ab5ab6c8e097a5c15318d6870f4135e7c900a50f2f8c11a436b872b2c97"},
+{"at":"D!AC1","formula":"=LOGEST({1;2;3},{1;2},\"x\")","function":"LOGEST","id":"regression-flags 0012","layout":"regression-flags","layout_sha":"cb67f339148a3aebfbf0fcb2b3ecd14cf93e97775b2e1633ab35d9fa6e790d2a"},
+{"at":"D!AC1","formula":"=LOGEST(\"x\",{1;2})","function":"LOGEST","id":"regression-flags 0013","layout":"regression-flags","layout_sha":"d0ec53d19c734552c401de3f1ead45391354e1817166698e1a6a83e0ca35e52d"},
+{"at":"D!AC1","formula":"=LINEST(\"x\",{1;2})","function":"LINEST","id":"regression-flags 0014","layout":"regression-flags","layout_sha":"50ba1b76b9c053b21b7685019f082d1437991eac9a16af856a3cafcc72479cee"},
+{"at":"D!AC1","formula":"=LINEST({1;2;3},\"x\")","function":"LINEST","id":"regression-flags 0015","layout":"regression-flags","layout_sha":"b49533bf2e0989f2ad60510e752bb1cf43b0435c9fe1459f433575f82e69e997"}
+]}

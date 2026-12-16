@@ -34,6 +34,21 @@ use std::collections::HashMap;
 
 use calc_catalogue::ported::arrays::{CODE, ENTRIES as DECLARATIONS};
 
+/// W111 typed array-function controls distinguish a direct scalar source error from an error
+/// held in an actual array or reference.
+/// An array left out is #VALUE! (Excel 16.0.20625, sweep280 omit2: `=TAKE(,1)`, `=TOCOL(,1)`,
+/// `=CHOOSEROWS(,1)`, `=HSTACK(1,)` and `=LAMBDA([x],VSTACK(x,1))()`).
+fn source_error(arguments: &[CalcValue]) -> Step<()> {
+    source_given(&arguments[0])
+}
+
+fn source_given(argument: &CalcValue) -> Step<()> {
+    if argument.is_missing() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    scalar_error(argument)
+}
+
 /// SORT's, SORTBY's and UNIQUE's arguments, read left to right as OxFunc's kernels take them: a
 /// reference of several areas is #VALUE!, and an error given as one value or held in a
 /// one-cell reference is the result, whichever argument comes first (Excel 16.0.20625,
@@ -323,7 +338,7 @@ fn choose(
     sv: &mut EvalServices<'_>,
     kernel: fn(&[CalcValue]) -> Result<CalcValue, E>,
 ) -> Step<CalcValue> {
-    scalar_error(&a[0])?;
+    source_error(a)?;
     let args = prepared(site, a, sv)?;
     let mut flat = vec![args[0].clone()];
     for arg in &args[1..] {
@@ -911,14 +926,14 @@ ported_shared_family! {
     // A call of TAKE or DROP may give a reference (dc-mx3x): `=COUNTBLANK(TAKE(B1,B1))` and
     // `=TAKE(B1,B1)(3)` enter, and so do DROP's.
     6 take_fn |s, a, sv| {
-        scalar_error(&a[0])?;
+        source_error(a)?;
         match sub_area(s, a, true)? {
             Some(reference) => Ok(reference),
             None => run(s, a, sv, k::eval_take_prepared),
         }
     }
     7 drop_fn |s, a, sv| {
-        scalar_error(&a[0])?;
+        source_error(a)?;
         match sub_area(s, a, false)? {
             Some(reference) => Ok(reference),
             None => run(s, a, sv, k::eval_drop_prepared),
@@ -932,30 +947,23 @@ ported_shared_family! {
     }
     10 vstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
-        for source in a { scalar_error(source)?; }
+        for source in a { source_given(source)?; }
         run(s, a, sv, k::eval_vstack_prepared)
     }
     11 hstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
-        for source in a { scalar_error(source)?; }
-        // dc-h9u: a row of functions, as GROUPBY and PIVOTBY take them
-        // (`GROUPBY(A2:A9,B2:B9,HSTACK(SUM,MAX))`, Excel 16.0.20527).
-        if a.iter().all(|v| v.callable_value().is_some()) {
-            return CalcArray::from_rows(vec![a.to_vec()])
-                .map(CalcValue::array)
-                .ok_or_else(|| s.not_modelled(None));
-        }
+        for source in a { source_given(source)?; }
         run(s, a, sv, k::eval_hstack_prepared)
     }
     12 tocol_fn |s, a, sv| {
-        scalar_error(&a[0])?;
+        source_error(a)?;
         match by_area(s, a, sv, k::eval_tocol_prepared, true)? {
             Some(value) => Ok(value),
             None => run(s, a, sv, k::eval_tocol_prepared),
         }
     }
     13 torow_fn |s, a, sv| {
-        scalar_error(&a[0])?;
+        source_error(a)?;
         match by_area(s, a, sv, k::eval_torow_prepared, false)? {
             Some(value) => Ok(value),
             None => run(s, a, sv, k::eval_torow_prepared),
