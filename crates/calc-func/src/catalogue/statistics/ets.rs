@@ -3411,6 +3411,36 @@ fn flank_turns(
         return (false, false);
     }
 
+    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
+    let flank_slope = flank_xy / sxx;
+    if left_lags.len() == right_lags.len() {
+        // Reflected sides have the same regression denominator. Subtract
+        // the fitted flank and compare the two numerators with zero,
+        // accumulating both from the outside toward the split. On fb1
+        // det12a0 row 6 the right products tie at 25.52732903983997.
+        // Starting at the split loses eight on det12c320 row 68.
+        let len = left_lags.len();
+        let residual_turn = |right: bool| {
+            let (mut sx, mut sy, mut xy) = (0.0, 0.0, 0.0);
+            for offset in (0..len).rev() {
+                let i = if right {
+                    split + offset
+                } else {
+                    split - offset
+                };
+                let x = i as f64;
+                let residual = paired_lag(i) - (flank_mean + (x - mx) * flank_slope);
+                sx += x;
+                sy += residual;
+                xy += x * residual;
+            }
+            (len as f64 * xy).partial_cmp(&(sx * sy))
+        };
+        let turn =
+            residual_turn(false) == Some(rising) && residual_turn(true) == Some(rising.reverse());
+        return (turn && peak, turn && valley);
+    }
+
     // Compare the fitted lines over the same unit interval, centered
     // on the flanking lags. In exact arithmetic each change is its slope.
     // Form the intercept first. In fb1 det12a0 row 3 both changes round
@@ -3421,8 +3451,7 @@ fn flank_turns(
         let at = |x: f64| intercept + x * slope;
         at(mx + 0.5) - at(mx - 0.5)
     };
-    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
-    let flank_change = change(mx, flank_mean, flank_xy / sxx);
+    let flank_change = change(mx, flank_mean, flank_slope);
     let side_turn = |start: usize, len: usize, side: LagSlope| {
         let lags = start..start + len;
         let mid = start as f64 + (len - 1) as f64 * 0.5;
