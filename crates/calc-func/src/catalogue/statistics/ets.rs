@@ -4134,11 +4134,39 @@ fn detect_period(y: &[f64]) -> usize {
         // In det12c0 row 158 the moment rises but so does the fitted tail.
         let peak = paired_lag(lag);
         let (early, late) = weighted(tail.map(|v| peak - v));
-        if declines && early == late {
-            let (moment, midpoint, _) = relative_moment();
+        if !declines || early > late {
+            return false;
+        }
+        let (moment, midpoint, _) = relative_moment();
+        if early == late {
+            if moment == midpoint
+                && let Some(samples) = &standardized
+            {
+                // Both comparisons tie in fb1 det12a0 row 101. Subtract
+                // the overlapping products before summing each drop.
+                // The late weight is then one ULP smaller, reversing
+                // the fitted fall. An exact tie retains the fitted sign.
+                let (early, late) = weighted([1, 2, 3, 4].map(|i| lag_drop(samples, lag, lag + i)));
+                return late >= early;
+            }
             return moment >= midpoint;
         }
-        declines && early < late
+        // If the relative moment does not confirm the fall, check the
+        // centroid of the drops at offsets 1 through 4. A declining
+        // tail puts it beyond 2.5. In fb1 det12a0 row 112 the cross
+        // product ties, but the quotient rounds just below 2.5.
+        if moment <= midpoint
+            && let Some(samples) = &standardized
+        {
+            let height = |k| paired_lag_sum(samples, k, 0.0) / (n - k) as f64;
+            let peak = height(lag);
+            let [a, b, c, d] = [1, 2, 3, 4].map(|i| (peak - height(lag + i)) / peak);
+            let sum = a + b + c + d;
+            if sum > 0.0 && (a + 2.0 * b + 3.0 * c + 4.0 * d) / sum < 2.5 {
+                return false;
+            }
+        }
+        true
     };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
