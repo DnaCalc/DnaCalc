@@ -3216,7 +3216,12 @@ fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
 /// Check for a hill or valley against the flanking lags at their original
 /// indices. Excel 20625 rejects ties in either the centered moments
 /// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
-fn flank_turns(u: &[f64], indices: &[usize], left: LagSlope, right: LagSlope) -> (bool, bool) {
+fn flank_turns(
+    u: &[f64],
+    indices: &[usize],
+    (left, left_lags): (LagSlope, &[f64]),
+    (right, right_lags): (LagSlope, &[f64]),
+) -> (bool, bool) {
     let turns = |up: LagSlope, down: LagSlope, flank: LagSlope| up.above(flank) && flank.above(down);
     if indices.len() < 2 {
         return (turns(left, right, LagSlope::FLAT), turns(right, left, LagSlope::FLAT));
@@ -3252,7 +3257,32 @@ fn flank_turns(u: &[f64], indices: &[usize], left: LagSlope, right: LagSlope) ->
             && raw(up) == Some(std::cmp::Ordering::Less)
             && raw(down) == Some(std::cmp::Ordering::Greater)
     };
-    (hill(left, right), hill(right, left))
+    let (peak, valley) = (hill(left, right), hill(right, left));
+    if !peak && !valley {
+        return (false, false);
+    }
+
+    // Removing a common linear trend preserves the difference of the
+    // slopes. Fit that trend with a separate intercept for each group,
+    // adding the side's centered sums to the flank's normal equation.
+    // Near parallel lines can reverse order after removing the trend.
+    // In det12a0 row 62 the residual cross products are 3.0753e-14
+    // and 3.1086e-14. Excel rejects the apparent rise and returns zero.
+    let residual_turn = |side: LagSlope, vals: &[f64]| {
+        let trend = (mf * xy - sx * sy + mf * side.sxy) / (mf * xx - sx * sx + mf * side.sxx);
+        let mid = (vals.len() - 1) as f64 * 0.5;
+        let mean = vals.iter().sum::<f64>() / vals.len() as f64;
+        let moment = |dx: f64, dy: f64| dx * (dy - dx * trend);
+        let side_xy = vals.iter().enumerate().map(|(i, v)| moment(i as f64 - mid, v - mean)).sum::<f64>();
+        let flank_xy = indices.iter().map(|&i| moment(i as f64 - mx, u[i] - my)).sum::<f64>();
+        (side_xy * sxx).partial_cmp(&(flank_xy * side.sxx))
+    };
+    use std::cmp::Ordering::{Greater, Less};
+    match (residual_turn(left, left_lags), residual_turn(right, right_lags)) {
+        (Some(Greater), Some(Less)) => (peak, false),
+        (Some(Less), Some(Greater)) => (false, valley),
+        _ => (false, false),
+    }
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
@@ -3643,7 +3673,12 @@ fn detect_period(y: &[f64]) -> usize {
         } else {
             (lfs..a).chain((b + 1)..(b + 4).min(n)).collect()
         };
-        let (hill, valley) = flank_turns(&u, &flank, best_sl, best_sr);
+        let (hill, valley) = flank_turns(
+            &u,
+            &flank,
+            (best_sl, &u[left..=best_t]),
+            (best_sr, &u[best_t..=right]),
+        );
         (hill, best_t, valley)
     };
 
