@@ -335,10 +335,7 @@ impl ParsedComplex {
         let em = crate::ported::exp_fn::exp_kernel(-x);
         let inv = excel_x87_recip(em);
         let sinh = if x.abs() <= 0.01 {
-            // Either sum can land on a binary64 midpoint after extended rounding.
-            // Store the cubic correction before adding the fifth-order term (dc-07t5x).
-            let cubic = excel_x87_add(x, (x * x * x) / 6.0);
-            excel_x87_add(cubic, (x * x * x * x * x) / 120.0)
+            sinh_series(x)
         } else {
             excel_x87_sub(inv, em) / 2.0
         };
@@ -699,6 +696,13 @@ impl ParsedComplex {
     }
 }
 
+/// Either sum can land on a binary64 midpoint after extended rounding.
+/// Store the cubic correction before adding the fifth-order term (dc-07t5x, dc-nbc6p).
+fn sinh_series(x: f64) -> f64 {
+    let cubic = excel_x87_add(x, (x * x * x) / 6.0);
+    excel_x87_add(cubic, (x * x * x * x * x) / 120.0)
+}
+
 /// `(cosh d, sinh d)` at IMTAN's and IMCOT's doubled imaginary part `d = 2y` (Excel 16.0.20625,
 /// lane cbn1, dc-j9k.78): `1 + d^2/2` and the series `d + d^3/6 + d^5/120` up to |d| = 0.0001, the
 /// series with the exponential's cosh up to 0.01, `(e -/+ 1/e) / 2` from `e = EXP(d)` below 20,
@@ -713,18 +717,15 @@ fn double_angle_hyperbolic(doubled: f64) -> (f64, f64) {
             return (half, if doubled < 0.0 { -half } else { half });
         }
     }
-    let series = doubled
-        + (doubled * doubled * doubled) / 6.0
-        + (doubled * doubled * doubled * doubled * doubled) / 120.0;
     if magnitude <= HYPERBOLIC_COSH_SERIES_MAX {
-        return (1.0 + (doubled * doubled) / 2.0, series);
+        return (1.0 + (doubled * doubled) / 2.0, sinh_series(doubled));
     }
     let exponential = crate::ported::exp_fn::exp_kernel(doubled);
     // As in hyperbolic_parts, round the reciprocal in extended precision before
     // storing it. Subtraction in sinh can magnify a one-bit change (dc-j9k.78).
     let reciprocal = excel_x87_recip(exponential);
     let sinh = if magnitude <= 0.01 {
-        series
+        sinh_series(doubled)
     } else {
         (exponential - reciprocal) / 2.0
     };

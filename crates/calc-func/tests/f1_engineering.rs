@@ -823,6 +823,8 @@ fn complex_tangent_and_cotangent_share_the_double_angle_hyperbolic_parts() {
     }
     for (input, expected) in [
         (midpoint, "60.3510169862298+22.6670071791569i"),
+        // Excel 20527, sx1 axis probe. The cubic sum rounds to a midpoint (dc-nbc6p).
+        ("0+0.00012533936419251i", "-7978.3394644885i"),
         ("-0.000571634012864158+0.000572601449771909i", "-873.206269728263-874.684471106608i"),
         ("-6.48781167152824-10.9049300323094i", "-2.68490003113721E-10+1.00000000061901i"),
         ("0+0.000138461883592253i", "-7222.20426112988i"),
