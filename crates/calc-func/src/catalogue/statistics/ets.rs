@@ -3885,20 +3885,35 @@ fn detect_period(y: &[f64]) -> usize {
             lag_products[k] * (n as f64 / (n - k) as f64) / denominator
         });
         let slope = lag_fit(&adjusted, false).slope.value();
-        // On a tie or overflow, use the energy-first correlations.
-        let declines = if slope == 0.0 || !slope.is_finite() {
-            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
-        } else {
+        // A fall means increasing drops from the crest. The centered
+        // lag weights doubled are [-3, -1, 1, 3].
+        let weighted = |[a, b, c, d]: [f64; 4]| (3.0 * a + b, 3.0 * d + c);
+        if slope == 0.0 {
+            // Resolve a flat fit on the relative drops from the positive
+            // peak. At offsets 0..3 the raw first moment must exceed
+            // 1.5 times the sum. In fb1 det12a0 row 96 it does by one
+            // ULP and Excel 20625 keeps five. On a second tie compare
+            // the centered weights directly (det12c640 row 42).
+            let peak = u[lag];
+            let drops = [1, 2, 3, 4].map(|i| (peak - u[lag + i]) / peak);
+            let [a, b, c, d] = drops;
+            let moment = b + 2.0 * c + 3.0 * d;
+            let midpoint = 1.5 * (a + b + c + d);
+            let (early, late) = weighted(drops);
+            return moment > midpoint || (moment == midpoint && late > early);
+        }
+        let declines = if slope.is_finite() {
             slope < 0.0
+        } else {
+            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
         };
         let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
-        // A fall means increasing drops from the crest. The centered
-        // lag weights doubled are [-3, -1, 1, 3]. Reject a reversal,
-        // keeping the fitted decision on a tie. In det12a0 row 121 the
-        // later weighted drop is one ULP smaller and Excel keeps zero.
+        // Reject a reversal, keeping the fitted decision on a tie. In
+        // det12a0 row 121 the later weighted drop is one ULP smaller
+        // and Excel keeps zero.
         let peak = paired_lag(lag);
-        let [a, b, c, d] = tail.map(|v| peak - v);
-        declines && 3.0 * a + b <= 3.0 * d + c
+        let (early, late) = weighted(tail.map(|v| peak - v));
+        declines && early <= late
     };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
