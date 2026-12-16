@@ -3332,32 +3332,41 @@ fn flank_turns(
         sum += v;
         cross += i as f64 * v;
     }
+    let flank_mean = sum / mf;
 
     // On three consecutive lags the fitted slope is exactly half the
     // endpoint difference. Check that chord with lag products paired
     // from opposite ends, so reversing the samples preserves each sum.
-    // In fb1 det12a160 row 10 both sides of the normal equation then
-    // round to -47.25343308420743. Excel 20625 rejects period six.
     if left_lags.len() == 3 || right_lags.len() == 3 {
         let chord = |i| {
             let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
-            let side = LagSlope { sxy: c - a, sxx: 2.0 };
             // Subtract the fitted line from the flank. Its remaining slope
             // is the difference of the two slopes. In fb1 det12a160 row 14
             // the raw comparison differs by one ULP but both residual
             // products round to -26.35545853063446. Excel 20625 keeps zero.
             let mean = (a + b + c) / 3.0;
+            let slope = (c - a) * 0.5;
             let mut residual_sum = 0.0;
             let mut residual_cross = 0.0;
             for &j in indices {
                 let dx = j as f64 - (i + 1) as f64;
-                let residual = paired_lag(j) - (mean + dx * side.value());
+                let residual = paired_lag(j) - (mean + dx * slope);
                 residual_sum += residual;
                 residual_cross += j as f64 * residual;
             }
             if mf * residual_cross == sx * residual_sum {
                 return Some(std::cmp::Ordering::Equal);
             }
+            // For the raw equation use local indices 0, 1, 2 and heights
+            // relative to the flank mean. Then 3 Σxx - (Σx)² = 6.
+            // Sum the endpoints first. In fb1 det12a160 row 27 both sides
+            // round to -141.76028969747026 and Excel 20625 rejects six.
+            // Adding the middle height first loses six on det12b800 row 148.
+            let (first, mid, last) = (a - flank_mean, b - flank_mean, c - flank_mean);
+            let side = LagSlope {
+                sxy: 3.0 * (mid + 2.0 * last) - 3.0 * (first + last + mid),
+                sxx: 6.0,
+            };
             raw(side, sum, cross)
         };
         let rising = if peak { Less } else { Greater };
@@ -3412,7 +3421,6 @@ fn flank_turns(
         let at = |x: f64| intercept + x * slope;
         at(mx + 0.5) - at(mx - 0.5)
     };
-    let flank_mean = sum / mf;
     let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
     let flank_change = change(mx, flank_mean, flank_xy / sxx);
     let side_turn = |start: usize, len: usize, side: LagSlope| {
