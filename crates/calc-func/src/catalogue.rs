@@ -886,6 +886,14 @@ mod shared_declaration_equivalence {
                         );
                         class = Some(super::ParameterClass::ValueOrReference);
                     }
+                    // ... and the const and stats of LINEST, LOGEST, TREND and GROWTH taking a
+                    // reference whole (lane cf-stats, Excel 16.0.20625: LINEST(A1:A4,B1:B4,C1:C2)
+                    // gives one fit, read at C1).
+                    if matches!((entry.spelling(), i), ("LINEST" | "LOGEST", 2 | 3) | ("TREND" | "GROWTH", 3))
+                    {
+                        assert_eq!(class, Some(super::ParameterClass::ValueOrReference), "{} {i}", entry.spelling());
+                        class = Some(super::ParameterClass::Value);
+                    }
                     // ... and T reading a range at its first cell, as N does (lane fxc1, Excel
                     // 16.0.20625: T(A2:A3) is A2's text).
                     if entry.id() == super::FunctionId::new(calc_catalogue::ported::text_functions::CODE, 27) && i == 0 {

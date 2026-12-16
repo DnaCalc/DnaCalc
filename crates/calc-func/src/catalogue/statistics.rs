@@ -644,12 +644,16 @@ enum RegressionNumbers {
 
 /// LINEST, LOGEST, TREND and GROWTH: OxFunc's evaluation over the arguments with each reference
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
-/// number results published by the number rule. A LAMBDA is the array holding it, whose element
-/// is #VALUE! ([`grid`]). A reference of several areas has no shape: #REF!, after any error given
-/// directly (Excel 16.0.20625, lane cf-stats: `=LINEST((A1,A2))`, `=TREND({1;2;3},(A1:A2,C1))` and
-/// `=GROWTH({1;2;3},{1;2;3},(A1,C1))` are #REF!, `=LINEST((A1:A2,B1:B3),#N/A)` and
-/// `=LINEST(#N/A,(A1:A2,B1:B3))` #N/A; `=LINEST({1;2;4},LAMBDA(x,x))` is #REF! and
-/// `=LINEST(LAMBDA(x,x),{1;2})` #VALUE!).
+/// number results published by the number rule. They read in three steps (Excel 16.0.20625,
+/// lane cf-stats): an error given directly, in any argument, is the result, the first in argument
+/// order (`=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
+/// `=TREND({1,2;3,4},1/0)` #DIV/0!, `=LINEST((A1:A2,B1:B3),#N/A)` #N/A); then shapes that do not
+/// agree are #REF!, a reference of several areas among them (`=LINEST((A1,A2))`,
+/// `=LINEST(D1,{1,2;3,4})` with #DIV/0! in D1); then a value that a range or an array holds and
+/// that is not a number is #VALUE!, an error included (`=LINEST(D1,{1;2;3})`,
+/// `=LINEST(A1:A4,B1:B4,C3)` with #N/A in C3). A LAMBDA is the array holding it, whose element is
+/// #VALUE! ([`grid`]: `=LINEST({1;2;4},LAMBDA(x,x))` is #REF!, `=LINEST(LAMBDA(x,x),{1;2})`
+/// #VALUE!).
 fn regression(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -657,13 +661,13 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     publication: RegressionNumbers,
 ) -> Step<CalcValue> {
+    if let Some(code) = a.iter().find_map(|argument| match argument.core_ref() {
+        CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+        _ => None,
+    }) {
+        return fail(code);
+    }
     if a.iter().any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1)) {
-        if let Some(code) = a.iter().find_map(|argument| match argument.core_ref() {
-            CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
-            _ => None,
-        }) {
-            return fail(code);
-        }
         return fail(WorksheetErrorCode::Ref);
     }
     let mut read = Vec::with_capacity(a.len());
