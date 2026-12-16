@@ -12,7 +12,7 @@
 //! only; COUNTA counts every cell that is not blank); SUM's total is the same sequential sum.
 
 use super::aggregate::{self, read_reference};
-use super::kit::{fail, num};
+use super::kit::{fail, num, scalar_error};
 use crate::call::{EvalServices, SubtotalExclusions};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::percentile_common::{percentile_exc_kernel, percentile_inc_kernel};
@@ -296,25 +296,34 @@ ported_shared_family! {
             errors: matches!(options, 2 | 3 | 6 | 7),
         };
         if function <= 13 {
-            // The reference form reads references only: a value there (a number, an array, a logical)
-            // is #VALUE! whatever the option, and an error is that error (Excel 16.0.20430, dc-6au:
-            // `=AGGREGATE(1,1,{1,2})`, `=AGGREGATE(9,0,1)` and `=AGGREGATE(1,1,A1:A3*1)` are #VALUE!;
-            // sweep280, Excel 16.0.20625: `=AGGREGATE(9,4,1)`, `=AGGREGATE(9,4,G1:G4,2)` and
-            // `=AGGREGATE(9,4,G1:G4,TRUE)` #VALUE!, `=AGGREGATE(9,4,G1:G4,#N/A)` #N/A).
-            if a[2..].iter().any(|argument| {
-                    !matches!(argument.core_ref(), CoreRef::Reference(_) | CoreRef::Error(_))
-                        && !argument.is_missing()
-                })
-            {
+            // The reference form reads references only. Its arguments are taken in order: the first
+            // left-out one is #VALUE! and the first error is that error, whatever the option; only
+            // then is a value (a number, text, a logical, an array, a LAMBDA) #VALUE!, and only then
+            // are the referenced cells read (Excel 16.0.20430, dc-6au: `=AGGREGATE(1,1,{1,2})`,
+            // `=AGGREGATE(9,0,1)` and `=AGGREGATE(1,1,A1:A3*1)` are #VALUE!; sweep280, Excel
+            // 16.0.20625, G3 holding #DIV/0!: `=AGGREGATE(9,6,)`, `=AGGREGATE(9,6,G1:G2,)` and
+            // `=AGGREGATE(9,4,,#N/A)` #VALUE!, `=AGGREGATE(9,4,#N/A,)`, `=AGGREGATE(9,4,1,#N/A)`,
+            // `=AGGREGATE(9,4,LAMBDA(x,x),#N/A)` and `=AGGREGATE(9,4,G1:G4,#N/A)` #N/A,
+            // `=AGGREGATE(9,4,G1:G2,G3)` #DIV/0!).
+            for argument in &a[2..] {
+                if argument.is_missing() {
+                    return fail(WorksheetErrorCode::Value);
+                }
+                scalar_error(argument)?;
+            }
+            if a[2..].iter().any(|argument| !matches!(argument.core_ref(), CoreRef::Reference(_))) {
                 return fail(WorksheetErrorCode::Value);
             }
             let values = held_values(s, a, 2, sv, rule, function != 3)?;
             return compute(s, function, &values);
         }
-        // The array form: AGGREGATE(function_num, options, array, k).
-        if a.len() != 4 {
+        // The array form: AGGREGATE(function_num, options, array, k). The array is read before k: a
+        // left-out array is #VALUE!, and its own error comes before k's (sweep280, Excel 16.0.20625:
+        // `=AGGREGATE(14,6,,1)` #VALUE!, `=AGGREGATE(14,4,#N/A,#DIV/0!)` #N/A); a left-out k is 0.
+        if a.len() != 4 || a[2].is_missing() {
             return fail(WorksheetErrorCode::Value);
         }
+        scalar_error(&a[2])?;
         // k given by a reference is the cell implicit intersection reads: its only cell, or the one in
         // the formula's row or column; a reference that meets neither, or of several areas, is #VALUE!,
         // and so is an error in that cell, while an error typed as k propagates (below) (Excel
@@ -377,8 +386,6 @@ ported_shared_family! {
                 else { percentile_exc_kernel(&mut numbers, q / 4.0) }
             }
         };
-        // The percentile and quartile forms publish a subnormal interpolated value
-        // (Excel 16.0.20625, lane fxd1 2026-12-11: AGGREGATE 16-19, 6 of 6).
         // Every form publishes a subnormal value as it is (Excel 16.0.20625, lane fxd1 2026-12-11:
         // AGGREGATE 16-19, 6 of 6; sweep280: LARGE and SMALL of cells holding 2^-1074 to 2^-1072).
         super::kit::out_with_subnormal(s, result)

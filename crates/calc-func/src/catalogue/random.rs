@@ -50,7 +50,11 @@ ported_shared_family! {
         if bottom > top {
             return fail(WorksheetErrorCode::Num);
         }
-        let lo = bottom.ceil();
+        // The bottom rounds up as minus the floor of its negation, and Excel's negation loses a
+        // positive number below 2^-1026 (NUM.SUBNORMAL.NEGATE, `excel_hi16_zero`), so such a bottom
+        // rounds up to 0 (sweep280, Excel 16.0.20625: RANDBETWEEN(b,b) is 0 for b = 2^-1074, 2^-1027
+        // and 2^-1026 - 2^-1074, and 1 for 2^-1026, 2^-1026 + 2^-1074 and 2^-1023).
+        let lo = if super::kit::excel_hi16_zero(bottom) { 0.0 } else { bottom.ceil() };
         let hi = top.floor().max(lo);
         // A collapsed range has the same result for every unit draw.
         // If a stream is present, still consume and validate its next draw

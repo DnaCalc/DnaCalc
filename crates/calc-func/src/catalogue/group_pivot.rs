@@ -4,7 +4,8 @@
 //! PERCENTOF({1,2},{1,2,3,4}) 0.3, PERCENTOF("1",4) and PERCENTOF(TRUE,4) 0.25, PERCENTOF(,4) 0,
 //! PERCENTOF(1,0) #DIV/0!, PERCENTOF(1,"a") #VALUE!, PERCENTOF(#N/A,4) #N/A; over a reference only
 //! its numbers count, and a union is summed area by area; an error a reference or an array holds
-//! is #NUM! (PERCENTOF(C1,4) over C1 = #N/A, PERCENTOF({1,#N/A},4)), a direct error the error.
+//! is #NUM! (PERCENTOF(C1,4) over C1 = #N/A, PERCENTOF({1,#N/A},4)), as is a LAMBDA, a direct error
+//! the error.
 
 use super::aggregate::{Held, direct_first, each_number};
 
@@ -35,7 +36,11 @@ fn percentof(
     for (index, total) in sums.iter_mut().enumerate() {
         let left = &mut last_left[index];
         let one = std::slice::from_ref(&arguments[index]);
-        let held = matches!(one[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_));
+        // A LAMBDA is held as well, as the one-element array holding it (sweep280, Excel 16.0.20625:
+        // PERCENTOF(LAMBDA(x,x),{2,3,5,10}) and PERCENTOF(SUM,4) are #NUM!, while
+        // PERCENTOF(LAMBDA(x,x),#VALUE!) is #VALUE!, the direct error read first).
+        let held = one[0].callable_value().is_some()
+            || matches!(one[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_));
         read = read
             .and_then(|()| {
                 each_number(&site, one, services, Held::Numbers, &mut |n| {

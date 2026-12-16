@@ -5,7 +5,9 @@ pub fn csc_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     ExcelRealPolicy::CIRCULAR_TRIG.check_arg(n)?;
     // W109 G4-01: CSC = RN53(RN64(1/SIN)) over the published SIN chain.
     let sin = crate::ported::excel_numeric::excel_sin(n);
-    if sin == 0.0 {
+    // A sine below the normal range divides as zero (NUM.SUBNORMAL.DIVISOR; sweep280, Excel
+    // 16.0.20625: CSC and IMCSC of 2^-1023 computed in a cell are #DIV/0! and #NUM!).
+    if sin.abs() < f64::MIN_POSITIVE {
         return Err(WorksheetErrorCode::Div0);
     }
     Ok(crate::ported::excel_numeric::excel_x87_recip(sin))

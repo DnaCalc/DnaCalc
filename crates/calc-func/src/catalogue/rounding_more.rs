@@ -1,22 +1,22 @@
 //! The rounding functions F1 adds beside the rounding family, ported from OxFunc
 //! (functions/ceiling_floor_family.rs at 6fca3518): CEILING.MATH, CEILING.PRECISE, FLOOR.MATH,
-//! FLOOR.PRECISE and ISO.CEILING. The significance defaults to 1 and the mode to 0 when the call
-//! does not reach them; an argument left empty is read as 0.
+//! FLOOR.PRECISE and ISO.CEILING. A left-out significance is 1 and a left-out mode 0, whether the
+//! call stops before them, writes them empty or passes on an omitted LAMBDA parameter
+//! (`CEILING.MATH(-10.3,,1)` is -11 in Excel 16.0.20625; a blank cell is still 0).
 
-use super::kit::{num_with_subnormal, opt, out};
+use super::kit::{given, num_with_subnormal, opt, out};
 use crate::kernel::{Site, Step};
 use crate::ported::ceiling_floor_family as cf;
 use crate::value::{CalcValue, WorksheetErrorCode};
 
 use calc_catalogue::ported::rounding_more::{CODE, ENTRIES as DECLARATIONS};
 
-/// The significance, 1 when the call does not reach it; a subnormal one is kept for the kernel's
-/// rule (dc-hlpbw).
+/// The significance, 1 when left out; a subnormal one is kept for the kernel's rule (dc-hlpbw).
 fn significance(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
-    if a.len() > 1 {
+    if given(a, 1) {
         num_with_subnormal(site, a, 1)
     } else {
-        opt(site, a, 1, 1.0)
+        Ok(1.0)
     }
 }
 

@@ -1,0 +1,13 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"PERCENTOF-LAMBDA":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=PERCENTOF(LAMBDA(x,x),#VALUE!)","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0000","layout":"PERCENTOF-LAMBDA","layout_sha":"d6d364e1ae21523c4232026687c4c174e429a53de70a50f552b08d62c524fbb1"},
+{"at":"D!AC1","formula":"=PERCENTOF(#N/A,LAMBDA(x,x))","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0001","layout":"PERCENTOF-LAMBDA","layout_sha":"5bee5ba626118d27370ddaf0ed23f5b636443f4b4bbe819430f9fc3922ed3321"},
+{"at":"D!AC1","formula":"=PERCENTOF(LAMBDA(x,x),{1,#DIV/0!})","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0002","layout":"PERCENTOF-LAMBDA","layout_sha":"09a2bcddb4491afbf27789f8050745b16c0943d80651a798a1384ab8eaae66f0"},
+{"at":"D!AC1","formula":"=PERCENTOF(1,HSTACK(LAMBDA(x,x),2))","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0003","layout":"PERCENTOF-LAMBDA","layout_sha":"107c3716bfa68bae7276a3535d8b8fb13d5fb18d2361013144111a92d0fd1d78"},
+{"at":"D!AC1","formula":"=PERCENTOF(LAMBDA(x,x),0)","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0004","layout":"PERCENTOF-LAMBDA","layout_sha":"fb1b90b77d18e41a887e4067c0afcc42b43a3a1f3fcd65d2ac8d8854cb837504"},
+{"at":"D!AC1","formula":"=PERCENTOF(LAMBDA(x,x),{2,3,5,10})","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0005","layout":"PERCENTOF-LAMBDA","layout_sha":"6a9e3febffc1650df36f0367aa694a4469e2de688a3110e5e551f3b9c49c50da"},
+{"at":"D!AC1","formula":"=PERCENTOF({2,3},LAMBDA(x,x))","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0006","layout":"PERCENTOF-LAMBDA","layout_sha":"2dcb45af9b0b33f6877a4d07ce866afdc21f131b2e6f88af899999c2c0e9235b"},
+{"at":"D!AC1","formula":"=PERCENTOF(SUM,4)","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0007","layout":"PERCENTOF-LAMBDA","layout_sha":"0faaea2bcce98badb788fe97e5fb3974d8c8321c57f9b6c29e6da38152f17db8"},
+{"at":"D!AC1","formula":"=PERCENTOF(VSTACK(1,LAMBDA(x,x)),4)","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0008","layout":"PERCENTOF-LAMBDA","layout_sha":"8bd874f7aa2cff9fe7deddf7d289f6ddada9a91acd30c1a0051612867fa65a04"},
+{"at":"D!AC1","formula":"=PERCENTOF(1,\"a\")","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0009","layout":"PERCENTOF-LAMBDA","layout_sha":"891bc2612d63a9f40a0c0f07e6a3c64d092be95fa56586f40bbbccd746017893"},
+{"at":"D!AC1","formula":"=PERCENTOF(LAMBDA(x,x),\"a\")","function":"PERCENTOF","id":"PERCENTOF-LAMBDA 0010","layout":"PERCENTOF-LAMBDA","layout_sha":"b7c5df54accec5dd790439f8a0a61f876a0dd4efc602aa2d86e357962902aecd"}
+]}
