@@ -555,6 +555,74 @@ fn go_to_special_objects_includes_hidden_charts_and_rectangles_and_restores_the_
     }
 }
 
+fn check_object_names(book: Vec<u8>, expected: &[&str]) {
+    let page = Page::open();
+    let session = page.session;
+    session.open("Objects.xlsx".into(), book);
+    page.settle();
+    let sheet = session.summary().unwrap().sheets[0].sheet;
+    let at = |r, c| calc_skin::grid::Key(sheet.0, sheet.1, r, c);
+    let mut selected = session.selection().unwrap();
+    selected.active = Some(at(2, 2));
+    selected.target = SourceRef::Cells { sheet, areas: vec![Area(at(2, 2), at(4, 4))] };
+    session.select(selected.clone());
+    page.settle();
+    let model = session.stamp().unwrap().model;
+    open(&page, dna_kit::dialogs::go_to::GO_TO_SPECIAL);
+    set(&page, "special.select", Value::Choice(Some("objects".into())));
+    dialog::accept(session).unwrap();
+    page.settle();
+    let names = expected.iter().map(|name| name.to_string()).collect();
+    let all = SourceRef::Objects { sheet, names };
+    assert_eq!(session.selection().unwrap().target, all);
+    for shortcut in ["Ctrl+Shift+ ", "Ctrl+a"] {
+        let mut single = session.selection().unwrap();
+        single.target = SourceRef::Object { sheet, name: expected.last().unwrap().to_string() };
+        session.select(single);
+        page.settle();
+        assert!(page.press(shortcut, Focus::Stage));
+        assert_eq!(session.selection().unwrap().target, all);
+    }
+    assert_eq!(session.active(), selected.active);
+    assert!(page.press("Escape", Focus::Stage));
+    assert_eq!(session.selection().unwrap().target, selected.target);
+    assert_eq!(session.stamp().unwrap().model, model);
+}
+
+/// Native-only: remove the unread diagram anchor from the drawing fixture before opening it.
+#[test]
+fn go_to_special_objects_selects_a_group_once_without_its_children() {
+    let source = include_bytes!("../../../crates/calc-doc/tests/fixtures/drawing/drawing-layer.xlsx");
+    let part = "xl/drawings/drawing1.xml";
+    let drawing = support::d1::part_text(source, part);
+    let (readable, diagram) = drawing.rsplit_once("<xdr:twoCellAnchor>").unwrap();
+    assert!(diagram.contains("Diagram 8"));
+    let xml = format!("{readable}</xdr:wsDr>");
+    check_object_names(support::d1::replace_part(source, part, xml.as_bytes()), &[
+        "Rectangle 1", "TextBox 2", "Picture 3", "Straight Arrow Connector 4", "Group 5",
+    ]);
+}
+
+/// Native-only: reopen the real Forms workbook with visible and hidden linked controls.
+#[test]
+fn go_to_special_objects_counts_each_control_once_including_hidden_controls() {
+    let source = include_bytes!("../../../crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx");
+    let part = "xl/drawings/vmlDrawing1.vml";
+    let vml = support::d1::part_text(source, part);
+    let hidden = vml.replace("z-index:2", "z-index:2;visibility:hidden");
+    assert_ne!(hidden, vml);
+    let names = [
+        "Button 1", "Check Box 2", "Option Button 3", "Option Button 4", "List Box 5", "Scroll Bar 6",
+        "Spinner 7", "Drop Down 8", "Group Box 9", "Label 10", "Option Button 11", "Option Button 12",
+    ];
+    check_object_names(source.to_vec(), &names);
+    let book = support::d1::replace_part(source, part, hidden.as_bytes());
+    check_object_names(book.clone(), &names);
+    // Without the caption shapes the names can only come from the controls.
+    let empty = br#"<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"/>"#;
+    check_object_names(support::d1::replace_part(&book, "xl/drawings/drawing1.xml", empty), &names);
+}
+
 /// Native-only: drive Go To Special and selection through the real worksheet object service.
 #[test]
 fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
@@ -594,6 +662,17 @@ fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
         "Drawings.xlsx".into(),
         include_bytes!("../../../crates/calc-doc/tests/fixtures/drawing/drawing-layer.xlsx").to_vec(),
     );
+    page.settle();
+    let before = session.selection();
+    objects();
+    assert_eq!(session.selection(), before);
+    assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+
+    // Two distinct controls with the same name cannot share a name-based selection.
+    let controls = include_bytes!("../../../crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx");
+    let part = "xl/worksheets/sheet1.xml";
+    let duplicate = support::d1::part_text(controls, part).replace("Label 10", "Button 1");
+    session.open("Duplicate.xlsx".into(), support::d1::replace_part(controls, part, duplicate.as_bytes()));
     page.settle();
     let before = session.selection();
     objects();

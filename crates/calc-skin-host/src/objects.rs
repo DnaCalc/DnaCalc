@@ -137,7 +137,7 @@ pub(crate) fn worksheet_objects(
     if print.is_some() {
         return Ok(WorksheetObjects {
             charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
-            controls: Vec::new(), unread_charts, unread_drawings,
+            controls: Vec::new(), hidden_controls: Vec::new(), unread_charts, unread_drawings,
         });
     }
     let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
@@ -196,6 +196,10 @@ pub(crate) fn worksheet_objects(
             })
         })
         .collect::<Result<_, Refusal>>()?;
+    let hidden_controls = definitions.controls(id).iter().enumerate()
+        .filter(|(_, control)| control.hidden)
+        .map(|(index, control)| (index, control.id, control.name.clone()))
+        .collect();
     let hidden_charts = definitions.charts(id).iter().enumerate()
         .filter(|(_, chart)| chart.hidden)
         .map(|(index, chart)| (index, chart.name.clone()))
@@ -206,6 +210,7 @@ pub(crate) fn worksheet_objects(
         drawings,
         sparklines,
         controls,
+        hidden_controls,
         unread_charts,
         unread_drawings,
     })

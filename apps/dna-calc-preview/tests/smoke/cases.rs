@@ -8032,6 +8032,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "false")),
             Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "false")),
             Action::KeyChord("\u{e009}", "a"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Wait(Check::Js("Ctrl+A leaves all entries unchanged", "__dnaProbe().stamp.model === 4")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e009}\u{e008} \u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "false")),
+            Action::Wait(Check::Attr("[data-cell=E5]", "aria-selected", "false")),
+            Action::Keys("grid", "\u{e009}\u{e008} \u{e000}"),
         ],
         checks: &[
             Check::Attr("[data-cell=A1]", "aria-selected", "true"),
@@ -19168,10 +19179,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting shapes leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic Go To Special selects each Forms control once without operating it",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Wait(Check::Text("[data-cell=B2]", "TRUE")),
+            Action::Into("name-box", "B2:D4"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=D4]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}hfds"),
+            Action::Wait(Check::Rendered("[data-dialog='go-to-special'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='special.select'] [value='objects']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("mode", "Object")),
+            Action::KeyChord("\u{e00a}", "\u{e03a}"),
+            Action::Wait(Check::Count("[data-object-name][aria-pressed='true']", 12)),
+            Action::Wait(Check::Attr("[data-object-name='Button 1']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-object-name='Option Button 12']", "aria-pressed", "true")),
+            Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "data-object-selected", "true")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+            Action::Click("[data-object-name='List Box 5']"),
+            Action::Wait(Check::Attr("[data-object-name='List Box 5']", "aria-pressed", "true")),
+            Action::Wait(Check::Count("[data-object-name][aria-pressed='true']", 1)),
+            Action::Keys("grid", "\u{e009}\u{e008} \u{e000}"),
+            Action::Wait(Check::Count("[data-object-name][aria-pressed='true']", 12)),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[
+            Check::Count("[data-object-name]", 12),
+            Check::Count("[data-object-name][aria-pressed='true']", 0),
+            Check::Value("name-box", "B2"),
+            Check::Js("Escape restores all nine cells",
+                "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'B2,C2,D2,B3,C3,D3,B4,C4,D4'"),
+            Check::Attr("[data-worksheet-control='Check Box 2']", "aria-checked", "true"),
+            Check::Text("[data-cell=B2]", "TRUE"),
+            Check::Js("selecting controls leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 518;
+const DIALOG_CASES: usize = 519;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23572,4 +23622,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-special-object-range", 515),
     dialog_single_case("classic-special-object-empty", 516),
     dialog_single_case("classic-special-object-shapes", 517),
+    dialog_single_case("classic-special-object-controls", 518),
 ];

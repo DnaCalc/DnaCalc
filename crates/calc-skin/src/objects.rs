@@ -13,6 +13,9 @@ pub struct WorksheetObjects {
     pub drawings: Vec<DrawingObject>,
     pub sparklines: Vec<SparklineObject>,
     pub controls: Vec<FormControlObject>,
+    /// Zero-based order, drawing ID and name of controls omitted from the visible control views.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_controls: Vec<(usize, u32, String)>,
     pub unread_charts: usize,
     pub unread_drawings: usize,
 }

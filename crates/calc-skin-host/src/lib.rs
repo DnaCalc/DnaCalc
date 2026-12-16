@@ -232,12 +232,12 @@ impl State {
         let held = self.session(); let host = held.host();
         let charts = host.model().definitions().charts(sheet.id());
         let shapes = host.shapes(sheet.id());
-        let controls = host.loaded().sheet(sheet.id()).map(|sheet| sheet.shapes().controls.as_slice()).unwrap_or(&[]);
+        let controls = host.model().definitions().controls(sheet.id());
         let mut seen = BTreeSet::new();
         !names.is_empty() && names.iter().all(|name| {
             seen.insert(name) && (charts.iter().any(|chart| chart.name == *name)
                 || shapes.iter().any(|shape| shape.name == *name && !shape.name.is_empty())
-                || controls.iter().any(|control| control.name == *name && control.kind == "CheckBox"))
+                || controls.iter().any(|control| !control.name.is_empty() && control.name == *name))
         })
     }
 
