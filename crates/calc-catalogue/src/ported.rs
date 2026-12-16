@@ -657,7 +657,7 @@ pub mod text_format {
     12 "PHONETIC" (1, 1) [F "reference" @Reference] three_d (None, Some(&[]), None); context [Cells]; ;
     13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] three_d (None, None, Some(&[])); ;
     14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] three_d (None, None, Some(&[])); ;
-    15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", V "pad_with"] three_d (None, None, Some(&[])); ;
+    15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", R "pad_with" ~ AggregateAtRoot] three_d (None, None, Some(&[])); ;
     16 "REGEXTEST" (2, 3) [V "text", V "pattern", V "case_sensitivity"] three_d (None, None, Some(&[])); ;
     17 "REGEXEXTRACT" (2, 4) [V "text", V "pattern", V "return_mode", V "case_sensitivity"] three_d (None, None, Some(&[])); ;
     18 "REGEXREPLACE" (3, 5) [V "text", V "pattern", V "replacement", V "occurrence", V "case_sensitivity"] three_d (None, None, Some(&[])); ;

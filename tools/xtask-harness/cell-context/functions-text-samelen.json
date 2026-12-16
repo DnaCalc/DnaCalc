@@ -1,0 +1,18 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"text-samelen": {"sheets": [{"name": "D", "cells": {"A1": "=\"a\"&UNICHAR(173)&\"b\"", "A2": "=\"ab\"&UNICHAR(173)", "A3": "=UNICHAR(173)&\"ab\"", "A4": "=\"*e\"&UNICHAR(769)", "A5": "=\"x\"&UNICHAR(173)&UNICHAR(8203)", "A6": "=\"x\"&UNICHAR(8203)&UNICHAR(173)", "A7": "=\"ab\"&UNICHAR(8203)"}}], "names": {}}}, "cases": [
+{"id": "text-samelen 0000", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A1,VSTACK(A2),0)", "layout_sha": "86838999cf11753ce54eeb8561afe6ae423b35bb592f20c638771c7a60ae5649"},
+{"id": "text-samelen 0001", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A2,VSTACK(A1),0)", "layout_sha": "68d3040b95791b4aa05aabcf6d14552a785b62da5e38daebbe5f4c660c0287b3"},
+{"id": "text-samelen 0002", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A3,VSTACK(A1),0)", "layout_sha": "ee8be080c14c1bddda3f47747eb5738bc69c83a8d38df5441436eec2d982c98a"},
+{"id": "text-samelen 0003", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A1,A2:A3,0)", "layout_sha": "acad469193eea726863e14eedff7da8492e8ce18282f4a066cb1912d3ccc5c0b"},
+{"id": "text-samelen 0004", "function": "VLOOKUP", "layout": "text-samelen", "at": "D!AC1", "formula": "=VLOOKUP(A1,A2,1,0)", "layout_sha": "b4556e3733734b77fbda9733fac0a707279b8e90373ba35df96bc34bcecf8a4c"},
+{"id": "text-samelen 0005", "function": "XMATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=XMATCH(A1,VSTACK(A2),2)", "layout_sha": "dc9c73419b58bb9beb8bcba1f6b7562f95f8318d64d5468b00177554cbef4910"},
+{"id": "text-samelen 0006", "function": "XMATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=XMATCH(A1,VSTACK(A2))", "layout_sha": "b4aae92e70d95ed52d0950cebfb06d5727e72fd5ac9076764a553f2b89815dd7"},
+{"id": "text-samelen 0007", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A5,VSTACK(A6),0)", "layout_sha": "a4c84ac97c79e6f67fe980d957f0431f9f26dc692782babea150fce18f812c1b"},
+{"id": "text-samelen 0008", "function": "MATCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=MATCH(A2,VSTACK(A7),0)", "layout_sha": "bafc0c0887ef8323f0a0e82b84c28d3c549d36b7861bdc3dec016e2b07c88103"},
+{"id": "text-samelen 0009", "function": "?", "layout": "text-samelen", "at": "D!AC1", "formula": "=A2=A7", "layout_sha": "c1e5580bd270ef8b7506910d65e9a76609e0900d2c839315b1aa446ea3fa7151"},
+{"id": "text-samelen 0010", "function": "?", "layout": "text-samelen", "at": "D!AC1", "formula": "=A1=A2", "layout_sha": "c14f5f01e0aff43c041cfb08e3fb0ea916a690d096a4014ef32692449a1a6054"},
+{"id": "text-samelen 0011", "function": "?", "layout": "text-samelen", "at": "D!AC1", "formula": "=A5=A6", "layout_sha": "a75c69326f70f6a673da8f1dddaabd2b32a3fdb2e4e898e12b7c2d00d781849c"},
+{"id": "text-samelen 0012", "function": "COUNTIF", "layout": "text-samelen", "at": "D!AC1", "formula": "=COUNTIF(A4,\"~*é\")", "layout_sha": "950bbb3244d5b5f725fda311ec5aec39c58d5aad426116777e573fa26fe4e47e"},
+{"id": "text-samelen 0013", "function": "COUNTIF", "layout": "text-samelen", "at": "D!AC1", "formula": "=COUNTIF(A4,\"~*é*\")", "layout_sha": "7a7988fc00a7937fad5426b91847800efdf961244c9d8d2104ac6c3a9fa78dbe"},
+{"id": "text-samelen 0014", "function": "COUNTIF", "layout": "text-samelen", "at": "D!AC1", "formula": "=COUNTIF(A2,A1)", "layout_sha": "fd25df013d0469e4c0e2612b4af044198ad0eb98dae1abf37d9d11f2badb65d1"},
+{"id": "text-samelen 0015", "function": "SEARCH", "layout": "text-samelen", "at": "D!AC1", "formula": "=SEARCH(A1,A2)", "layout_sha": "2934e144fb9ea215949552287c810fea0ac0f475d14b205dbd3c45a00420c0d6"}
+]}

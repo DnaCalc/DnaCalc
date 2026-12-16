@@ -1509,23 +1509,17 @@ pub(crate) fn numbervalue_percent(mut value: f64, percent_count: u32) -> f64 {
 
 // --- TEXTBEFORE and TEXTAFTER (text_delim_family.rs) -------------------------------------------
 
-fn fold_ascii_case(unit: u16) -> u16 {
-    if (b'A' as u16..=b'Z' as u16).contains(&unit) {
-        unit + 32
+/// The code units TEXTBEFORE, TEXTAFTER and TEXTSPLIT match in: with match_mode 1, those of
+/// LOWER of the whole text, so σ matches Σ inside a word and ς only a final Σ (Excel 16.0,
+/// 2026-12-16, sweep280 text/casepairs.txt: 2,611 pairs of BMP characters related by case, every
+/// one as LOWER of the text and of the delimiter compare; TEXTSPLIT of Σ splits at ς, TEXTBEFORE
+/// of Σ followed by z at σ). LOWER keeps the length, so a match's place holds in the text.
+fn matched_units(text: &ExcelText, case_insensitive: bool) -> Vec<u16> {
+    if case_insensitive {
+        super::text_kernels::lower(text).utf16_code_units().to_vec()
     } else {
-        unit
+        text.utf16_code_units().to_vec()
     }
-}
-
-fn units_match(left: &[u16], right: &[u16], case_insensitive: bool) -> bool {
-    left.len() == right.len()
-        && left.iter().zip(right).all(|(l, r)| {
-            if case_insensitive {
-                fold_ascii_case(*l) == fold_ascii_case(*r)
-            } else {
-                l == r
-            }
-        })
 }
 
 /// Whether TEXTBEFORE or TEXTAFTER is asked for.
@@ -1545,7 +1539,30 @@ pub(crate) enum Delimited {
     BadInstance,
 }
 
-/// TEXTBEFORE or TEXTAFTER over any of `delimiters` (the first found at each position).
+/// The length of the longest of `needles` found in `folded` at `at`.
+fn longest_at(folded: &[u16], needles: &[Vec<u16>], at: usize) -> Option<usize> {
+    needles
+        .iter()
+        .filter(|needle| at + needle.len() <= folded.len() && folded[at..at + needle.len()] == needle[..])
+        .map(Vec::len)
+        .max()
+}
+
+/// TEXTBEFORE or TEXTAFTER over any of `delimiters`.
+///
+/// The delimiters are found at their starts: at each start the longest that matches there is
+/// taken. A positive instance counts them from the left, the scan moving on past each one found; a
+/// negative instance counts them from the right, the scan stepping back from the last start by the
+/// length found, so a delimiter found next may reach into the one found before it (Excel 16.0,
+/// 2026-12-16, sweep280 text/overlap.txt: TEXTAFTER("abc",{"a","ab"},1) is c,
+/// TEXTAFTER("abab",{"a","aba"},2) #N/A, TEXTBEFORE("abc",{"bc","c"},-1) ab, TEXTAFTER("xabab",
+/// {"b","ab"},-2) empty, while TEXTBEFORE("aaa","aa",-2) is #N/A, dc-n59z1).
+///
+/// An empty delimiter, alone or among others, is found at once: at the start for a positive
+/// instance and at the end for a negative one, at any instance; in a text of one code unit it is
+/// found at the end for either (Excel 16.0, 2026-12-16, sweep280 text/textbefore.txt: "", {""} and
+/// {"","-"} alike over a, abc, the empty text and an emoji at instances -2 to 2000000000;
+/// Excel 16.0.20625, lt2 dc-6hlvj).
 pub(crate) fn delimited(
     side: Side,
     text: &ExcelText,
@@ -1553,29 +1570,15 @@ pub(crate) fn delimited(
     instance: isize,
     case_insensitive: bool,
     match_end: bool,
-    single_delimiter: bool,
 ) -> Delimited {
     let requested = instance.unsigned_abs();
     if instance == 0 {
         return Delimited::BadInstance;
     }
-    // Excel's empty single delimiter ignores the ordinary length bound. When
-    // the input is exactly one UTF-16 unit, BEFORE returns it and AFTER is empty.
-    if single_delimiter && delimiters[0].utf16_code_units().is_empty() {
-        let one_unit = text.len_utf16_code_units() == 1;
-        let whole = match (side, instance < 0, one_unit) {
-            (Side::Before, _, true) | (Side::Before, true, false) | (Side::After, false, false) => {
-                text.clone()
-            }
-            _ => ExcelText::from_utf16_code_units(Vec::new()),
-        };
-        return Delimited::Text(whole);
-    }
-    // An empty delimiter among several, or a one-cell {""}, matches at once at either end, at any
-    // instance: no bound applies (Excel 16.0.20625, lt2 dc-6hlvj, instances up to 12 in 10 units).
     if delimiters.iter().any(|d| d.utf16_code_units().is_empty()) {
-        let whole = match (side, instance < 0) {
-            (Side::After, false) | (Side::Before, true) => text.clone(),
+        let at_end = instance < 0 || text.len_utf16_code_units() == 1;
+        let whole = match (side, at_end) {
+            (Side::Before, true) | (Side::After, false) => text.clone(),
             _ => ExcelText::from_utf16_code_units(Vec::new()),
         };
         return Delimited::Text(whole);
@@ -1587,37 +1590,28 @@ pub(crate) fn delimited(
         return Delimited::BadInstance;
     }
     let units = text.utf16_code_units();
-    // The boundaries: (start, length) of each delimiter found, left to right, not overlapping.
-    // A negative instance searches from the end: the scan runs right to left, so overlapping
-    // delimiters pair up from the right (Excel 16.0.20625, dc-n59z1).
+    let folded = matched_units(text, case_insensitive);
+    let needles: Vec<Vec<u16>> = delimiters.iter().map(|d| matched_units(d, case_insensitive)).collect();
+    // The boundaries: (start, length) of each delimiter found, in the order of the scan.
     let mut boundaries = Vec::new();
     if instance < 0 {
-        let mut end = units.len();
-        while end > 0 {
-            let found = delimiters.iter().find_map(|delimiter| {
-                let needle = delimiter.utf16_code_units();
-                (needle.len() <= end && units_match(&units[end - needle.len()..end], needle, case_insensitive))
-                    .then_some(needle.len())
-            });
-            match found {
+        let mut at = units.len().checked_sub(1);
+        while let Some(start) = at {
+            at = match longest_at(&folded, &needles, start) {
                 Some(length) => {
-                    boundaries.push((end - length, length));
-                    end -= length;
+                    boundaries.push((start, length));
+                    start.checked_sub(length)
                 }
-                None => end -= 1,
-            }
+                None => start.checked_sub(1),
+            };
         }
-        boundaries.reverse();
+        if match_end {
+            boundaries.push((0, 0));
+        }
     } else {
         let mut at = 0usize;
         while at < units.len() {
-            let found = delimiters.iter().find_map(|delimiter| {
-                let needle = delimiter.utf16_code_units();
-                (at + needle.len() <= units.len()
-                    && units_match(&units[at..at + needle.len()], needle, case_insensitive))
-                .then_some(needle.len())
-            });
-            match found {
+            match longest_at(&folded, &needles, at) {
                 Some(length) => {
                     boundaries.push((at, length));
                     at += length;
@@ -1625,23 +1619,11 @@ pub(crate) fn delimited(
                 None => at += 1,
             }
         }
-    }
-    if match_end {
-        if instance < 0 {
-            boundaries.insert(0, (0, 0));
-        } else {
+        if match_end {
             boundaries.push((units.len(), 0));
         }
     }
-    let selected = if instance < 0 {
-        boundaries
-            .len()
-            .checked_sub(requested)
-            .and_then(|index| boundaries.get(index))
-    } else {
-        boundaries.get(requested - 1)
-    };
-    match selected {
+    match boundaries.get(requested - 1) {
         Some(&(start, length)) => Delimited::Text(ExcelText::from_utf16_code_units(match side {
             Side::Before => units[..start].to_vec(),
             Side::After => units[start + length..].to_vec(),
@@ -1653,9 +1635,11 @@ pub(crate) fn delimited(
 // --- TEXTSPLIT (array_text_split_family.rs) -----------------------------------------------------
 
 /// TEXTSPLIT's rows of cells: one left-to-right scan of `text`. At each position the column
-/// delimiters are tried before the row delimiters (first listed match), so a delimiter in both sets
-/// splits columns and a row delimiter inside a longer column delimiter is never reached (Excel
-/// 20527, Touchstone 2026-11-26, dc-j9k.548 and .549). With `ignore_empty` an empty cell is dropped
+/// delimiters are tried before the row delimiters, the longest of a set that matches there taken,
+/// so a delimiter in both sets splits columns and a row delimiter inside a longer column delimiter
+/// is never reached (Excel 20527, Touchstone 2026-11-26, dc-j9k.548 and .549; Excel 16.0,
+/// 2026-12-16, sweep280 text/overlap.txt: TEXTSPLIT("xaby",{"a","ab"}) is x and y, as with
+/// {"ab","a"}, while TEXTSPLIT("xaby","a","ab") is x and by). With `ignore_empty` an empty cell is dropped
 /// and an empty row is dropped; a non-empty row of only delimiters still has one empty cell.
 pub(crate) fn split_grid(
     text: &ExcelText,
@@ -1665,22 +1649,19 @@ pub(crate) fn split_grid(
     case_insensitive: bool,
 ) -> Vec<Vec<ExcelText>> {
     let units = text.utf16_code_units();
+    let folded = matched_units(text, case_insensitive);
     let empty = || ExcelText::from_utf16_code_units(Vec::new());
-    let columns = columns.unwrap_or(&[]);
-    let rows_by = rows_by.unwrap_or(&[]);
+    let fold_all = |delimiters: Option<&[ExcelText]>| -> Vec<Vec<u16>> {
+        delimiters.unwrap_or(&[]).iter().map(|d| matched_units(d, case_insensitive)).collect()
+    };
+    let columns = fold_all(columns);
+    let rows_by = fold_all(rows_by);
     let mut out: Vec<Vec<ExcelText>> = Vec::new();
     let mut cells: Vec<ExcelText> = Vec::new();
-    let mut row_start = 0usize;
     let mut cell_start = 0usize;
     let mut at = 0usize;
-    let find = |delimiters: &[ExcelText], at: usize| {
-        delimiters.iter().find_map(|delimiter| {
-            let needle = delimiter.utf16_code_units();
-            (at + needle.len() <= units.len() && units_match(&units[at..at + needle.len()], needle, case_insensitive))
-                .then_some(needle.len())
-        })
-    };
-    let end_row = |out: &mut Vec<Vec<ExcelText>>, cells: &mut Vec<ExcelText>, row_start: usize, at: usize| {
+    let find = |delimiters: &[Vec<u16>], at: usize| longest_at(&folded, delimiters, at);
+    let end_row = |out: &mut Vec<Vec<ExcelText>>, cells: &mut Vec<ExcelText>| {
         // With ignore_empty a row left with no cell is dropped (Excel 16.0.20625, dc-j9k.545).
         if !cells.is_empty() || !ignore_empty {
             if cells.is_empty() {
@@ -1692,19 +1673,18 @@ pub(crate) fn split_grid(
         }
     };
     while at < units.len() {
-        if let Some(length) = find(columns, at) {
+        if let Some(length) = find(&columns, at) {
             if at > cell_start || !ignore_empty {
                 cells.push(ExcelText::from_utf16_code_units(units[cell_start..at].to_vec()));
             }
             at += length;
             cell_start = at;
-        } else if let Some(length) = find(rows_by, at) {
+        } else if let Some(length) = find(&rows_by, at) {
             if at > cell_start || !ignore_empty {
                 cells.push(ExcelText::from_utf16_code_units(units[cell_start..at].to_vec()));
             }
-            end_row(&mut out, &mut cells, row_start, at);
+            end_row(&mut out, &mut cells);
             at += length;
-            row_start = at;
             cell_start = at;
         } else {
             at += 1;
@@ -1713,7 +1693,7 @@ pub(crate) fn split_grid(
     if cell_start < units.len() || !ignore_empty {
         cells.push(ExcelText::from_utf16_code_units(units[cell_start..].to_vec()));
     }
-    end_row(&mut out, &mut cells, row_start, units.len());
+    end_row(&mut out, &mut cells);
     // Nothing left after ignore_empty: the caller answers #CALC! (Excel 16.0.20625, dc-j9k.545).
     out
 }
@@ -1796,10 +1776,10 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_negative_instance_pairs_overlapping_delimiters_from_the_right() {
         let aa = [t("aa")];
-        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, -1, false, false, true), Delimited::Text(t("a")));
-        assert_eq!(delimited(Side::After, &t("aaa"), &aa, -1, false, false, true), Delimited::Text(t("")));
-        assert_eq!(delimited(Side::Before, &t("AaA"), &aa, -1, true, false, true), Delimited::Text(t("A")));
-        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, 1, false, false, true), Delimited::Text(t("")));
+        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, -1, false, false), Delimited::Text(t("a")));
+        assert_eq!(delimited(Side::After, &t("aaa"), &aa, -1, false, false), Delimited::Text(t("")));
+        assert_eq!(delimited(Side::Before, &t("AaA"), &aa, -1, true, false), Delimited::Text(t("A")));
+        assert_eq!(delimited(Side::Before, &t("aaa"), &aa, 1, false, false), Delimited::Text(t("")));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -1816,23 +1796,23 @@ mod tests {
         let text = t("a-b-c");
         let dash = [t("-")];
         assert_eq!(
-            delimited(Side::Before, &text, &dash, 1, false, false, true),
+            delimited(Side::Before, &text, &dash, 1, false, false),
             Delimited::Text(t("a"))
         );
         assert_eq!(
-            delimited(Side::After, &text, &dash, -1, false, false, true),
+            delimited(Side::After, &text, &dash, -1, false, false),
             Delimited::Text(t("c"))
         );
         assert_eq!(
-            delimited(Side::Before, &text, &dash, 3, false, false, true),
+            delimited(Side::Before, &text, &dash, 3, false, false),
             Delimited::NotFound
         );
         assert_eq!(
-            delimited(Side::Before, &text, &dash, 3, false, true, true),
+            delimited(Side::Before, &text, &dash, 3, false, true),
             Delimited::Text(t("a-b-c"))
         );
         assert_eq!(
-            delimited(Side::Before, &text, &dash, 0, false, false, true),
+            delimited(Side::Before, &text, &dash, 0, false, false),
             Delimited::BadInstance
         );
         assert_eq!(

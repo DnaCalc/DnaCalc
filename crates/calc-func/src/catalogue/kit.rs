@@ -371,6 +371,13 @@ pub(super) struct Grid {
     pub(super) held: bool,
 }
 
+/// Whether `value` is a reference of several areas on one sheet, a union such as (A1:A2,B1:B3);
+/// a 3-D reference, whose areas lie on several sheets, is not one.
+pub(super) fn is_union(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Reference(reference)
+        if reference.areas().len() > 1 && !reference.spans_sheets())
+}
+
 pub(super) fn grid(
     site: &Site<'_>,
     arguments: &[CalcValue],
