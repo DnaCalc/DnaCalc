@@ -3497,25 +3497,49 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
     }
 }
 
+fn complex_with_group(
+    name: &str,
+    input: &str,
+    group: &str,
+) -> Result<calc_func::value::CalcValue, calc_func::FunctionFault> {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
+    invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
+}
+
 /// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_rejects_empty_leading_group_with_recorded_separators() {
-    use calc_func::value::NumericMode;
-    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
     for (name, input, group) in [
         ("IMREAL", "0,524", ","),
         ("IMCOS", "0,331", ","),
         ("IMTAN", "00,454", ","),
         ("IMABS", "0 4354", " "),
     ] {
-        let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
-        let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
-        error(
-            invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new()),
-            Num,
-        );
+        error(complex_with_group(name, input, group), Num);
     }
+}
+
+/// Excel 20625 (dc-08pjx). With comma grouping a space can start
+/// the numerator of a mixed fraction but cannot join integer digits.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_reads_mixed_fractions_with_recorded_separators() {
+    exact(complex_with_group("IMREAL", "1 120/7", ","), f64::from_bits(0x4032_2492_4924_9249));
+    exact(complex_with_group("IMREAL", "45 245/2 ", ","), 167.5);
+    error(complex_with_group("IMREAL", "1 351", ","), Num);
+    error(complex_with_group("IMREAL", "0 035.4", ","), Num);
+}
+
+/// Excel 20625 (dc-08pjx). These two readings use the same text.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_reads_grouped_digits_with_recorded_separators() {
+    exact(complex_with_group("IMAGINARY", "- 1 5302 ", " "), 0.0);
+    error(complex_with_group("IMAGINARY", "- 1 5302 ", ","), Num);
 }
 
 /// Fuzz dc-j9k.726: Excel reads the coefficient "44/2" as 1 February 1944 (IMLOG10 is 4.20690679293086). Without a locale

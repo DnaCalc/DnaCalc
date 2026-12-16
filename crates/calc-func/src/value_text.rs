@@ -159,10 +159,38 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
-/// After the complex decimal reader has rejected a coefficient, could
-/// it still be an amount, date or time? A true result keeps the refusal
-/// when the caller supplied no locale (dc-8ujx4, Excel 20625).
-pub(crate) fn coefficient_needs_profile(text: &str, separators: Option<(&str, &str)>) -> bool {
+/// Excel 20625 (dc-08pjx). The recorded separators decide grouped
+/// digits and mixed fractions. In "1 120/7" the 120 joins the integer
+/// with space grouping, but is a numerator with comma grouping.
+/// Leave a possible date ("1 /7", "1/7") for the calendar reader.
+pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
+    if !possible_coefficient(text) {
+        return Err(Unread::Rejected);
+    }
+    let text = text.trim_matches(' ');
+    // Only a mixed fraction can put a space between two runs of
+    // digits before a slash. Spaces beside the slash do not count.
+    let mixed = text.split_once('/').is_some_and(|(left, right)| {
+        left.trim_end_matches(' ').contains(' ')
+            && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
+            && right.bytes().all(|b| b.is_ascii_digit())
+    });
+    let grouped = text.contains([' ', ','])
+        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
+    if let Some((".", group @ ("," | " "))) = separators && (mixed || grouped) {
+        return number(text, ".", group, None)?.ok_or(Unread::Rejected);
+    }
+    // Without separators, reject only a fraction that would fail
+    // even if the space could never be a group separator.
+    if mixed && fraction_fields(text, false).is_none() {
+        return Err(Unread::Rejected);
+    }
+    Err(Unread::NotModelled)
+}
+
+/// Could the coefficient still be an amount, date or time after
+/// failing the complex decimal grammar (dc-8ujx4)?
+fn possible_coefficient(text: &str) -> bool {
     if !text.bytes().any(|b| b.is_ascii_digit())
         || text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
     {
@@ -190,27 +218,6 @@ pub(crate) fn coefficient_needs_profile(text: &str, separators: Option<(&str, &s
         {
             return tokens(text).is_ok_and(|ts| time_at(&ts, 0).is_some_and(|t| t.taken == ts.len()));
         }
-        return true;
-    }
-    // Only a mixed fraction can put a space between two runs of digits
-    // before a slash. A space beside the slash itself is valid date syntax.
-    if let Some((left, right)) = text.split_once('/')
-        && left.trim_end_matches(' ').contains(' ')
-        && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
-        && right.bytes().all(|b| b.is_ascii_digit())
-    {
-        return fraction_fields(text, matches!(separators, Some((".", " ")))).is_some();
-    }
-    // In a plain amount a group cannot start after leading zeros alone.
-    // Without the recorded separators the comma might be a decimal point.
-    if let Some((".", group @ ("," | " "))) = separators
-        && let Some((first, rest)) = text.split_once(group)
-        && !first.is_empty()
-        && first.bytes().all(|b| b == b'0')
-        && rest.starts_with(|c: char| c.is_ascii_digit())
-        && rest.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-    {
-        return false;
     }
     true
 }
@@ -307,7 +314,8 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
     } else {
         text
     };
-    if let Some(n) = number(numeric, context.profile)? {
+    let profile = context.profile;
+    if let Some(n) = number(numeric, profile.decimal_separator, profile.thousands_separator, Some(profile))? {
         if has_measured_space {
             return Err(Unread::NotModelled);
         }
@@ -323,22 +331,24 @@ pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, 
 
 // --- numbers ------------------------------------------------------------------------------------
 
-/// Number text, `None` when the text is not in the number form (it may be a date or a fraction).
-fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
+/// Number text, `None` when the text is not in the number form. Only
+/// a full profile supplies currency symbols.
+fn number(text: &str, point: &str, thousands: &str, profile: Option<&FormatProfile>) -> Result<Option<f64>, Unread> {
     let bytes = text.as_bytes();
-    let currency = profile.currency_symbol.as_bytes();
+    let currency = profile.map_or("", |p| p.currency_symbol).as_bytes();
+    let host = profile.is_some_and(measured_host_reader);
     let euro = "€".as_bytes();
     let currency_length = |at: usize| {
         if !currency.is_empty() && bytes[at..].starts_with(currency) {
             currency.len()
-        } else if measured_host_reader(profile) && bytes[at..].starts_with(euro) {
+        } else if host && bytes[at..].starts_with(euro) {
             euro.len()
         } else {
             0
         }
     };
-    let group = profile.thousands_separator.as_bytes();
-    let point = profile.decimal_separator.as_bytes();
+    let group = thousands.as_bytes();
+    let point = point.as_bytes();
     let mut at = 0;
     let (mut signed, mut negative, mut paren, mut has_currency, mut percent) =
         (false, false, false, false, false);
@@ -372,7 +382,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     }
     // A mixed fraction has the same signs, currency and percent markers
     // as a decimal. Scan its whole part with the usual grouping rules.
-    let mixed = fraction_fields(&text[at..], profile.thousands_separator == " ")
+    let mixed = fraction_fields(&text[at..], thousands == " ")
         .map(|(whole, suffix, n, d)| (whole, suffix, crate::ported::excel_numeric::excel_x87_div(n, d)));
     let whole_end = mixed.map_or(bytes.len(), |(whole, _, _)| at + whole.len());
     // The mantissa: digits with group separators, then a decimal point and digits.
@@ -399,7 +409,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
                 // start a group with either measured ASCII separator.
                 // "0,123" fails, "01,000" is 1000. In "0 123/2" the
                 // fraction reader already ended the whole part.
-                if (group == b" " || (group == b"," && measured_host_reader(profile)))
+                if (group == b" " || (group == b"," && (host || profile.is_none())))
                     && group_run.is_none()
                     && digits.bytes().all(|d| d == b'0')
                 {
@@ -464,7 +474,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     // Euro may also follow the amount, inside or outside parentheses;
     // the configured Rand remains prefix-only (fn8 paired currency controls).
     let take_euro = |at: &mut usize, has_currency: &mut bool| {
-        if !*has_currency && measured_host_reader(profile) && bytes[*at..].starts_with(euro) {
+        if !*has_currency && host && bytes[*at..].starts_with(euro) {
             *has_currency = true;
             *at += euro.len();
             skip(at);
@@ -496,7 +506,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
     if at != bytes.len() {
         return Ok(None);
     }
-    if has_currency && percent && measured_host_reader(profile) {
+    if has_currency && percent && host {
         return Err(Unread::Rejected);
     }
     let scale = exponent - fraction_digits - if percent { 2 } else { 0 };
