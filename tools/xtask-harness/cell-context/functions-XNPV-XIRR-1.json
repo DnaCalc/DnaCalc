@@ -1,0 +1,9 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"XNPV-XIRR-1": {"sheets": [{"name": "D", "cells": {"M1": "0x40e5f90000000000", "M3": "0x40e6120000000000", "N1": "0xc059000000000000", "N2": "0x4049000000000000"}}], "names": {}}}, "cases": [
+{"id": "XNPV-XIRR-1 0000", "function": "XIRR", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XIRR({-100,#N/A,50},{45000,45100,-5})", "layout_sha": "e44d0c84e6c91e2ef2262f2eafcb0de6f1d9e9d7a0253cf6fb47873e793165d7"},
+{"id": "XNPV-XIRR-1 0001", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,{TRUE,110},{45000,45365})", "layout_sha": "e970f626bb77bda468940a5bd5d793e9bccd6401621ed44c5dc150d86f05e1e6"},
+{"id": "XNPV-XIRR-1 0002", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,M1:M2,{45000,45365})", "layout_sha": "16c140176550d785ea7d0f87430382074ca0fdc5b4bfcc03acd082c85dbf0195"},
+{"id": "XNPV-XIRR-1 0003", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,{\"-100\",#N/A},{45000,45365})", "layout_sha": "70fa3ab20474404b2ed1f2929d0b8b65353dbef5f5690344aac7b1ebf3bf8387"},
+{"id": "XNPV-XIRR-1 0004", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,\"x\"},{\"45000\",45365})", "layout_sha": "1c7381f84725a12addf9afff6db77e7c438088a90de95d40b386719b827ef31e"},
+{"id": "XNPV-XIRR-1 0005", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,110},{\"x\",#N/A})", "layout_sha": "9584313271175fe90d63a788891d4f5e93ee888f7613648ef7182ed3d922b459"},
+{"id": "XNPV-XIRR-1 0006", "function": "XNPV", "layout": "XNPV-XIRR-1", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,110},{TRUE,45365})", "layout_sha": "1f75bca7f401cef3722f59ce565c8023263b14091f8eb62ee385300ee53c427a"}
+]}

@@ -1,3 +1,4 @@
+use crate::ported::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 use crate::value::{CalcValue, CoreRef, CoreValue};
 
@@ -694,7 +695,9 @@ pub(crate) fn xnpv_kernel_f64(
         if !pow.is_finite() || pow <= 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        let term = excel_x87_div(value, pow);
+        // A discounted flow below the normal range is +0 (sweep280, Excel 16.0.20625:
+        // XNPV(10,{1E-307,1E-300},{45000,48650}) is 1E-307 exactly).
+        let term = excel_underflow_to_zero(excel_x87_div(value, pow));
         if !term.is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
