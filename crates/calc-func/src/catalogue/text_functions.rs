@@ -179,13 +179,18 @@ fn capped(text: ExcelText, code: WorksheetErrorCode) -> Step<CalcValue> {
 }
 
 /// The cells an argument of CONCAT or TEXTJOIN gives, in row-major order: a reference's cells
-/// (a blank cell as Empty) or an array's elements, or the argument itself.
+/// (a blank cell as Empty) or an array's elements, or the argument itself. A union of areas is
+/// #VALUE!, as a TEXTJOIN delimiter too (Excel 16.0, sweep280 grid: CONCAT((A1:A2,B1:B3)),
+/// TEXTJOIN(", ",TRUE,(A1:A2,B1:B3)) and TEXTJOIN((A1:A2,B1:B3),TRUE,{"a";"b"})).
 fn cells(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<Grid> {
+    if super::kit::is_union(&a[index]) {
+        return fail(WorksheetErrorCode::Value);
+    }
     grid(site, a, index, sv)
 }
 
@@ -198,11 +203,30 @@ fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>>
     Ok(site.argument(index, coerce::text(value))?.into_owned())
 }
 
+/// The first argument of `a[from..]` that is an error value itself. CONCAT and TEXTJOIN prepare
+/// their arguments in order before reading any reference or array: an error given as an argument
+/// is the result, ahead of an error in a cell and of a result too long (Excel 16.0, 2026-12-16,
+/// sweep280 text/textjoin3.txt: CONCAT(A8,1/0) is #DIV/0! with #N/A in A8, CONCAT of 32,767 a's,
+/// "b" and NA() #N/A, while CONCAT of 32,767 a's, "b" and a cell holding #N/A is #CALC!).
+fn argument_error(a: &[CalcValue], from: usize) -> Step<()> {
+    match a.iter().skip(from).find_map(direct_error) {
+        Some(code) => fail(code),
+        None => Ok(()),
+    }
+}
+
+/// The error a value is, a function value (a LAMBDA) apart: that one is #VALUE! where its text
+/// is read (dc-effu3; sweep280 grid: TEXTJOIN(LAMBDA(x,x),TRUE,{"a";"b"}) is #VALUE!).
+fn direct_error(value: &CalcValue) -> Option<WorksheetErrorCode> {
+    value.callable_value().is_none().then(|| value.as_error()).flatten()
+}
+
 fn concat(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
+    argument_error(a, 0)?;
     let mut joined: Vec<u16> = Vec::new();
     for index in 0..a.len() {
         let g = cells(site, a, index, sv)?;
@@ -273,6 +297,7 @@ fn delimiters(
 ) -> Step<Vec<Vec<u16>>> {
     let mut found = Vec::new();
     match a[0].core_ref() {
+        _ if super::kit::is_union(&a[0]) => return fail(WorksheetErrorCode::Value),
         CoreRef::Reference(reference) => {
             for &area in reference.areas() {
                 let one = [CalcValue::reference(crate::value::ReferenceLike::area(
@@ -293,37 +318,47 @@ fn delimiters(
     Ok(found)
 }
 
+/// TEXTJOIN. The delimiter is checked for an error given as the argument, then ignore_empty is
+/// read, then the texts are checked for one ([`argument_error`]); only then are the delimiter's
+/// and the texts' cells read (Excel 16.0, 2026-12-16, sweep280 text/textjoin*.txt:
+/// TEXTJOIN(1/0,"x","a") is #DIV/0!, TEXTJOIN(",","x",1/0) #VALUE!, TEXTJOIN(#DIV/0! in a cell,
+/// #N/A in a cell,"a") #N/A).
+///
+/// Before each text after the first joined, the length so far with the next delimiter and that
+/// text is checked against what a cell holds, #CALC! beyond it, even for an empty text that
+/// ignore_empty then leaves out; a left-out text does not move the delimiters on (32,767 a's,
+/// then a blank: #CALC! with "," and the text with ""; with {"",","} and two blanks the text).
 fn textjoin(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
-    let delimiters = delimiters(site, a, sv)?;
+    if let Some(code) = direct_error(&a[0]) {
+        return fail(code);
+    }
     let ignore_empty = super::kit::flag(site, a, 1)?;
+    argument_error(a, 2)?;
+    let delimiters = delimiters(site, a, sv)?;
     let mut joined: Vec<u16> = Vec::new();
     let mut parts = 0usize;
     for index in 2..a.len() {
         let g = cells(site, a, index, sv)?;
         for value in &g.cells {
-            if ignore_empty && matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
-                continue;
+            let units = match value.core_ref() {
+                CoreRef::Empty | CoreRef::Missing => Vec::new(),
+                _ => cell_text(site, index, value)?,
+            };
+            let delimiter: &[u16] = match (parts, delimiters.len()) {
+                (0, _) | (_, 0) => &[],
+                (_, count) => &delimiters[(parts - 1) % count],
+            };
+            if joined.len() + delimiter.len() + units.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+                return fail(WorksheetErrorCode::Calc);
             }
-            let units = cell_text(site, index, value)?;
             if ignore_empty && units.is_empty() {
                 continue;
             }
-            let delimiter: &[u16] = if delimiters.is_empty() {
-                &[]
-            } else {
-                &delimiters[parts.saturating_sub(1) % delimiters.len()]
-            };
-            let extra = units.len() + if parts == 0 { 0 } else { delimiter.len() };
-            if joined.len() + extra > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
-                return fail(WorksheetErrorCode::Calc);
-            }
-            if parts > 0 {
-                joined.extend_from_slice(delimiter);
-            }
+            joined.extend_from_slice(delimiter);
             joined.extend_from_slice(&units);
             parts += 1;
         }
