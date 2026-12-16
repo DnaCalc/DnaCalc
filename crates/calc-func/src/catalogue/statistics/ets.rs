@@ -298,9 +298,14 @@ fn exact_total(values: &[f64]) -> Option<f64> {
     (absolute <= 1u128 << 52).then(|| values.iter().sum())
 }
 
+// Relative agreement establishes the run for placement. The absolute
+// band decides whether its gaps also represent a single measured step.
+fn regular_interval(a: f64, b: f64) -> bool {
+    (a - b).abs() <= a.min(b) * 1e-9
+}
+
 fn close_intervals(a: f64, b: f64) -> bool {
-    let difference = (a - b).abs();
-    difference <= 3e-7 && difference <= a.min(b) * 1e-9
+    (a - b).abs() <= 3e-7 && regular_interval(a, b)
 }
 
 /// Intervals the step selection counts as one: within 3e-7 and below 1% of the shorter
@@ -569,15 +574,19 @@ fn separate_end_gaps(intervals: &[f64]) -> bool {
     let first = intervals[0];
     let last = intervals[intervals.len() - 1];
     let minimum = intervals.iter().copied().fold(f64::INFINITY, f64::min);
+    resolves_spacing(minimum, first.max(last), first.min(last) - minimum)
+}
+
+fn resolves_spacing(minimum: f64, maximum: f64, spacing: f64) -> bool {
     let finest = minimum.max(1e-5) / 5.0 / 5.0;
-    let mut width = (last.max(first) - minimum) / LAST_BIN;
+    let mut width = (maximum - minimum) / LAST_BIN;
     for _ in 0..9 {
-        if first.min(last) - minimum >= width {
+        if spacing >= width {
             return true;
         }
         width = refinement_width(width, finest);
     }
-    first.min(last) - minimum >= width
+    spacing >= width
 }
 
 /// Compare with the first interval in timeline order. The smallest
@@ -656,6 +665,27 @@ fn timeline_step(site: &Site<'_>, intervals: &[f64], span: f64) -> Step<(f64, Sl
     // exactly the 301 with equal binary64 differences give #DIV/0!, in either order.
     if count >= 3 && span.is_finite() && span == intervals[count - 1] && sorted[count - 2].1 - minimum <= 3e-7 {
         return fail(WorksheetErrorCode::Div0);
+    }
+    // Before a distant endpoint, a regular prefix fits in the first
+    // histogram bin even when the dates are so large that one ULP
+    // exceeds the absolute band. In fb1 span0 row 4, the four gaps
+    // differ by four ULPs. Excel reports the bin start (the minimum),
+    // despite three identical longer gaps. Use the same bin test as
+    // for shorter timelines before accepting a repeated interval.
+    let prefix = &intervals[..count - 1];
+    if prefix.len() >= 2
+        && oversized_gap(intervals[count - 1] / minimum)
+        && maximum.is_finite()
+        && prefix.iter().all(|&d| regular_interval(d, minimum))
+        && bin_interval(prefix.iter().copied()).is_none()
+    {
+        // A bin start needs a resolved width. For the 1e36 run
+        // in fb1 gap9limit, nine refinements reach the finest
+        // width at a final date of 2^90 steps but not at 2^120.
+        if !resolves_spacing(minimum, maximum, minimum_width) {
+            return fail(WorksheetErrorCode::Num);
+        }
+        return Ok((minimum, Slotting::Anchored));
     }
     // The count is formed and floored in the x87 registers (lane cbn1, run 7, fuzz seed 20261219:
     // intervals 267.99073290565144 and 300.1496208543296 give 25 (max - min) / min = 3 - 2.1e-16,
@@ -1146,7 +1176,7 @@ fn prepare(
     let regular_run = walk
         && (first_huge || last_huge)
         && intervals.len() >= 3
-        && intervals[1..intervals.len() - 1].iter().all(|&d| close_intervals(d, step));
+        && intervals[1..intervals.len() - 1].iter().all(|&d| regular_interval(d, step));
     let mut every_huge_one = regular_run;
     // For irregular histories the earlier anchor rule remains.
     // Two or more such gaps, the largest at least 2^53 steps and none between 10^6 and 2^31 steps, are
@@ -1177,7 +1207,7 @@ fn prepare(
         // With two distinct end gaps the interior must supply a
         // strict majority, then the shorter gap must resolve.
         let interior = intervals.len() - 2;
-        if !close_intervals(other, step)
+        if !regular_interval(other, step)
             && ((regular_run && interior <= intervals.len() / 2) || !separate_end_gaps(&intervals))
         {
             return fail(WorksheetErrorCode::Num);
