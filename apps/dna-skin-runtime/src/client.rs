@@ -618,6 +618,15 @@ impl Client {
 
     pub fn refuse(&mut self, reason: Refusal) -> Changes {
         let text = refusal_text(reason.clone());
+        self.record_refusal(reason, text)
+    }
+
+    /// Keep a refusal reported by a modal dialog out of the status strip.
+    pub fn refuse_in_dialog(&mut self, reason: Refusal) -> Changes {
+        self.record_refusal(reason, String::new())
+    }
+
+    fn record_refusal(&mut self, reason: Refusal, text: String) -> Changes {
         let notice = self.notice != text || self.last_refusal.as_ref() != Some(&reason);
         self.notice = text;
         self.last_refusal = Some(reason);

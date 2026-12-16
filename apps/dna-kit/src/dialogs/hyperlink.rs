@@ -40,6 +40,60 @@ pub static FAMILY: Family = Family {
     modal: true,
 };
 
+/// A workbook-local hyperlink destination. The sheet name is quoted using
+/// the same rules as Define Name. No file path or cloud address is published.
+pub const LINK_TO_RANGE: &str = "grid.link-to-range";
+
+pub fn range_link(session: Session, target: &Target) -> Result<String, &'static str> {
+    let book = session.summary().ok_or("Open a workbook first.")?;
+    if !book.name.contains('.') {
+        return Err("Save the workbook before linking to a range.");
+    }
+    let [area] = target.areas.as_slice() else { return Err("Select one continuous range."); };
+    let sheet = book.sheets.iter().find(|s| s.sheet == target.sheet).ok_or("Select a worksheet.")?;
+    Ok(format!("#{}!{}", calc_skin::address::quoted_sheet(&sheet.name), super::absolute_area(*area)))
+}
+
+pub fn show_range_link(session: Session, target: Target) -> Result<(), String> {
+    use leptos::prelude::*;
+    static RANGE: Family = Family {
+        id: "link-to-range",
+        command: LINK_TO_RANGE,
+        label: "Link to this Range",
+        chords: &[],
+        target: Target::selection,
+        spec: |_| Spec {
+            id: "link-to-range",
+            title: "Link to this Range",
+            accept: "",
+            tabs: vec![Tab {
+                id: "range",
+                label: "Range",
+                fields: vec![Field::new("range.link", "Copy this link for use in this workbook", Kind::Custom)],
+            }],
+        },
+        begin: Family::no_read,
+        poll: |session, target, state| match range_link(session, target) {
+            Ok(link) => {
+                state.set_text("range.link", link);
+                Live::Ready(())
+            }
+            Err(reason) => Live::Refused(calc_skin::Refusal::Invalid { reason: reason.into() }),
+        },
+        end: Family::no_end,
+        enabled: Family::always,
+        changed: Family::unlinked,
+        custom: |session, id| view! {
+            <input type="text" readonly aria-label="Link to this Range"
+                prop:value=move || crate::dialog::read(session, |s| s.text(id).to_owned()).unwrap_or_default()
+                on:focus=move |event| { event_target::<leptos::web_sys::HtmlInputElement>(&event).select() }/>
+        }.into_any(),
+        commit: |_, _| Ok(Commit::Nothing),
+        ..FAMILY
+    };
+    crate::dialog::open_with_target(session, &RANGE, || Ok(target))
+}
+
 fn target(session: Session) -> Result<Target, String> {
     let target = Target::selection(session)?;
     if target.areas != [Area(target.active, target.active)] {

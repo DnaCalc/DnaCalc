@@ -30,7 +30,7 @@ mod printing;
 mod review;
 pub mod sheets;
 pub mod skin;
-pub mod style;
+pub use dna_formula_ui::style;
 mod tables;
 pub mod tree;
 pub mod web;

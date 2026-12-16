@@ -43,6 +43,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
         ];
         let patch = FormatPatch {
             number_format: Some("0.0000 \"units\"".into()),
+            regional_red_currency: false,
             horizontal: Some("right".into()),
             vertical: Some("center".into()),
             wrap: Some(true),

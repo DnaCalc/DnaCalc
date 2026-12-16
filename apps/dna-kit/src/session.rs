@@ -573,6 +573,10 @@ impl Session {
         self.update(|client| client.refuse(reason));
     }
 
+    pub(crate) fn refuse_in_dialog(self, reason: Refusal) {
+        self.update(|client| client.refuse_in_dialog(reason));
+    }
+
     // Reactive reads
 
     pub fn stamp(self) -> Option<Stamp> {

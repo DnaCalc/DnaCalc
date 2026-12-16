@@ -3091,6 +3091,15 @@ fn worksheet_objects_keep_pictures_sparklines_and_linked_controls() {
         .is_some_and(|text| text.iter().any(|line| line == "Include tax"))));
     let list = objects.controls.iter().find(|control| control.id == 1029).unwrap();
     assert_eq!(list.items.len(), 4);
+    assert_eq!(list.selected, Some(2));
+    assert_eq!(objects.controls.len(), 12);
+    assert!(objects.controls.iter().all(|control| control.frame.is_some()));
+    let checked = objects.controls.iter().filter(|c| c.checked == "Checked")
+        .map(|c| c.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(checked, ["Check Box 2", "Option Button 4", "Option Button 12"]);
+    let scroll = objects.controls.iter().find(|c| c.kind == "Scroll").unwrap();
+    assert!(scroll.horizontal);
+    assert_eq!(scroll.value, 30);
     assert!(objects.controls.iter().any(|control| control.id == 1025 && control.has_macro));
 }
 

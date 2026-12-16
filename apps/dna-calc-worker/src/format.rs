@@ -6,6 +6,7 @@ use dna_calc_model::format::{BorderPatch, FormatPatch, FormatSelection};
 pub fn host_patch(p: FormatPatch) -> calc_host::FormatPatch {
     calc_host::FormatPatch {
         number_format: p.number_format,
+        regional_red_currency: false,
         horizontal: p.horizontal,
         vertical: p.vertical,
         wrap: p.wrap,

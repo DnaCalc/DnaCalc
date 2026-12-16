@@ -663,6 +663,10 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
         }
         event.prevent_default();
     };
+    // A message with only an acknowledgement has no change to cancel.
+    // Escape still dismisses it through the dialog key handler.
+    let acknowledgement = spec.accept == "OK" && spec.tabs.len() == 1
+        && matches!(spec.tabs[0].fields.as_slice(), [Field { kind: Kind::Note, .. }]);
     let tabbed = spec.tabs.len() > 1;
     let strip = tabbed.then(|| {
         let tabs = spec.tabs.iter().enumerate().map(|(index, tab)| {
@@ -748,8 +752,10 @@ fn frame(session: Session, host: Host, family: &'static Family) -> impl IntoView
                         <button type="submit" data-dnacalc="dialog-ok" data-command=ACCEPT
                             disabled=move || !ready()>{accept_label}</button>
                     })}
-                    <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
-                        on:click=move |_| cancel(session)>{cancel_label}</button>
+                    {(!acknowledgement).then(|| view! {
+                        <button type="button" data-dnacalc="dialog-cancel" data-command=CANCEL
+                            on:click=move |_| cancel(session)>{cancel_label}</button>
+                    })}
                 </footer>
             </form>
         </dialog>

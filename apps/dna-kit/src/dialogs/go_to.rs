@@ -189,8 +189,13 @@ pub fn no_objects(session: Session) {
         commit: |_, _| Ok(Commit::Nothing),
         ..SPECIAL_FAMILY
     };
-    if crate::dialog::open(session).is_none() {
-        let _ = crate::dialog::open_with_target(session, &EMPTY, || Target::selection(session));
+    let reason = calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() };
+    if crate::dialog::open(session).is_none()
+        && crate::dialog::open_with_target(session, &EMPTY, || Target::selection(session)).is_ok()
+    {
+        session.refuse_in_dialog(reason);
+    } else {
+        session.refuse(reason);
     }
 }
 

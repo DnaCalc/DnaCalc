@@ -6,6 +6,7 @@ use calc_skin::{
     Batch, Budget, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, RawValue, Selection, SourceRef,
     WorksheetObjects, query,
 };
+use dna_formula_ui::style::styled;
 use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::*;
 use std::collections::BTreeSet;
@@ -109,7 +110,6 @@ pub(super) fn traverse(session: Session, direction: Traversal) -> Result<(), Str
                     visible_targets(body, sheet)
                 };
                 if from_cells && objects.is_empty() {
-                    session.refuse(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() });
                     return dna_kit::dialogs::go_to::no_objects(session);
                 }
                 let target = match direction {
@@ -160,31 +160,25 @@ struct PaintedObject {
     visual: Visual,
 }
 
-#[derive(Clone, Copy)]
-struct Checkbox {
-    id: u32,
-    checked: bool,
-}
-
 enum Visual {
     Image { url: String, picture: Option<PictureStyle> },
-    Checkbox(Checkbox),
+    Control(Box<calc_skin::FormControlObject>),
     /// The selection frame only. The sheet does not paint an invented fill or text.
-    Rectangle,
+    Frame,
 }
 
 impl Visual {
     fn picture(&self) -> Option<PictureStyle> {
         match self {
             Self::Image { picture, .. } => *picture,
-            Self::Checkbox(_) | Self::Rectangle => None,
+            _ => None,
         }
     }
 
-    fn checkbox(&self) -> Option<Checkbox> {
+    fn control(&self) -> Option<&calc_skin::FormControlObject> {
         match self {
-            Self::Checkbox(checkbox) => Some(*checkbox),
-            Self::Image { .. } | Self::Rectangle => None,
+            Self::Control(control) => Some(control),
+            _ => None,
         }
     }
 }
@@ -217,15 +211,19 @@ pub(super) struct PaneTargets {
     complete: bool,
 }
 
+fn control_ids(objects: &WorksheetObjects) -> BTreeSet<u32> {
+    objects.controls.iter().map(|control| control.id)
+        .chain(objects.hidden_controls.iter().map(|&(_, id, _)| id)).collect()
+}
+
 /// Go To Special and the Selection Pane address top-level names independently
 /// of rendering. A group owns its children and a Forms control owns its caption.
 pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> PaneTargets {
+    let control_ids = control_ids(&objects);
     let hidden = std::mem::take(&mut objects.hidden_charts);
     let drawings = std::mem::take(&mut objects.drawings);
     let controls = std::mem::take(&mut objects.controls);
     let hidden_controls = std::mem::take(&mut objects.hidden_controls);
-    let control_ids: BTreeSet<_> = controls.iter().map(|control| control.id)
-        .chain(hidden_controls.iter().map(|&(_, id, _)| id)).collect();
     let mut complete = objects.unread_charts == 0 && objects.unread_drawings == 0;
     let named = |name: String| (SourceRef::Object { sheet, name: name.clone() }, name);
     let mut targets = Vec::new();
@@ -255,6 +253,7 @@ pub(super) fn pane_targets(mut objects: WorksheetObjects, sheet: Sheet) -> PaneT
 }
 
 fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
+    let control_ids = control_ids(&objects);
     objects.charts.into_iter().map(|chart| {
         let title = if chart.image.uses_saved_values {
             format!("{}. Uses saved chart data", chart.image.label)
@@ -269,18 +268,20 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             visual: Visual::Image { url: chart.image.data_url, picture: None },
         }
     }).chain(objects.drawings.into_iter().filter_map(|shape| {
-        if !shape.hidden && shape.kind == DrawingKind::Shape && shape.geometry.as_deref() == Some("rect")
-            && shape.rotation == 0
-        {
+        if shape.hidden || control_ids.contains(&shape.id) {
+            return None;
+        }
+        let rectangle = shape.kind == DrawingKind::Shape && shape.geometry.as_deref() == Some("rect");
+        if shape.kind == DrawingKind::Group || (rectangle && shape.rotation == 0) {
             return Some(PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
                 bounds: shape.frame?,
                 description: shape.name.clone(),
                 title: shape.name,
-                visual: Visual::Rectangle,
+                visual: Visual::Frame,
             });
         }
-        if shape.hidden || shape.kind != DrawingKind::Picture {
+        if shape.kind != DrawingKind::Picture {
             return None;
         }
         let style = PictureStyle::of(&shape)?;
@@ -298,17 +299,13 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             },
         })
     })).chain(objects.controls.into_iter().filter_map(|control| {
-        if control.kind != "CheckBox" {
-            return None;
-        }
-        let Some(RawValue::Logical(checked)) = control.linked_value else { return None; };
         Some(PaintedObject {
             source: SourceRef::Object { sheet, name: control.name.clone() },
             bounds: control.frame?,
-            description: control.caption.filter(|text| !text.is_empty())
+            description: control.caption.clone().filter(|text| !text.is_empty())
                 .unwrap_or_else(|| control.name.clone()),
-            title: control.name,
-            visual: Visual::Checkbox(Checkbox { id: control.id, checked }),
+            title: control.name.clone(),
+            visual: Visual::Control(Box::new(control)),
         })
     })).collect()
 }
@@ -433,9 +430,13 @@ pub(super) fn layer(
                 let context_target = target.clone();
                 let title = object.title.clone();
                 let picture = object.visual.picture();
-                let checkbox = object.visual.checkbox();
+                let control = object.visual.control();
+                // Only the linked logical checkbox has an operation in Classic.
+                // All other faces select the object without changing its link.
+                let checkbox = control.filter(|c| c.kind == "CheckBox" && matches!(c.linked_value, Some(RawValue::Logical(_))));
+                let toggle = checkbox.map(|c| c.id);
                 let is_chart = matches!(object.visual, Visual::Image { picture: None, .. });
-                let rectangle = matches!(object.visual, Visual::Rectangle);
+                let frame = matches!(object.visual, Visual::Frame);
                 let selected_now = move || session.selection().is_some_and(|selection| {
                     selection.target.object_names()
                         .is_some_and(|(owner, names)| owner == sheet && names.contains(&selected))
@@ -452,28 +453,37 @@ pub(super) fn layer(
                         view! { <img src=url.clone() alt=object.description.clone() draggable="false"
                             style:left=image_left style:top=image_top style:width=image_width style:height=image_height/> }.into_any()
                     },
-                    Visual::Rectangle => ().into_any(),
-                    Visual::Checkbox(checkbox) => view! {
-                        <span class="dna-sheet-checkbox-box" aria-hidden="true">
-                            {checkbox.checked.then_some("✓")}
-                        </span>
-                        <span>{object.description.clone()}</span>
-                    }.into_any()
+                    Visual::Frame => ().into_any(),
+                    Visual::Control(c) => {
+                        let markup = calc_skin::control_markup(calc_skin::ControlFace {
+                            kind: &c.kind,
+                            caption: c.caption.as_deref(),
+                            checked: &c.checked,
+                            selected: c.selected,
+                            items: &c.items,
+                            horizontal: c.horizontal,
+                            value: c.value,
+                            min: c.min.unwrap_or(0),
+                            max: c.max.unwrap_or(100),
+                        }, width, height, layout.scale);
+                        view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
+                    }
                 };
                 Some(view! {
                     <button type="button" class="dna-sheet-object"
                         class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
                         data-worksheet-chart=is_chart.then_some(name.clone())
-                        data-worksheet-shape=rectangle.then_some(name.clone())
-                        style:background=rectangle.then_some("transparent")
-                        style:display=move || (rectangle && !frame_selected()).then_some("none")
+                        data-worksheet-shape=frame.then_some(name.clone())
+                        style:background=(frame || control.is_some()).then_some("transparent")
+                        style:display=move || (frame && !frame_selected()).then_some("none")
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
-                        data-worksheet-control=checkbox.is_some().then_some(name.clone()) title=title
+                        data-worksheet-control=control.is_some().then_some(name.clone()) title=title
+                        aria-label=control.map(|_| object.description.clone())
                         aria-hidden=(!primary).then_some("true") tabindex=(!primary).then_some("-1")
                         role=checkbox.map(|_| "checkbox")
-                        aria-checked=checkbox.map(|checkbox| checkbox.checked.to_string())
+                        aria-checked=checkbox.map(|c| (c.checked == "Checked").to_string())
                         data-object-selected=move || selected_now().to_string()
-                        aria-pressed=move || checkbox.is_none().then(|| {
+                        aria-pressed=move || toggle.is_none().then(|| {
                             session.selection().is_some_and(|selection| selection.target.object_names()
                                 .is_some_and(|(owner, names)| owner == sheet && names.contains(&pressed)))
                                 .to_string()
@@ -483,10 +493,10 @@ pub(super) fn layer(
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:click=move |event: leptos::ev::MouseEvent| {
-                            let invocation = match checkbox.filter(|_| !event.ctrl_key()) {
-                                Some(checkbox) => Invocation {
+                            let invocation = match toggle.filter(|_| !event.ctrl_key()) {
+                                Some(id) => Invocation {
                                     command: CommandId::new("grid.toggle-checkbox"),
-                                    args: serde_json::json!((sheet, checkbox.id)),
+                                    args: serde_json::json!((sheet, id)),
                                 },
                                 None => Invocation {
                                     command: CommandId::new("grid.select-object"),

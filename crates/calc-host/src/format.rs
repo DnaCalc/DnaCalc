@@ -30,6 +30,29 @@ mod regional_format_tests {
     use super::*;
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn regional_currency_never_redefines_an_imported_format() {
+        let code = "R#,##0.00;[Red]-R#,##0.00".to_owned();
+        let mut table = StyleTable::default();
+        let custom = number_format_id(&mut table, &code).unwrap();
+        assert_eq!(custom, 164);
+        assert_eq!(regional_currency_id(&mut table, &code).unwrap(), 8);
+        assert_eq!(regional_currency_id(&mut table, &code).unwrap(), 8);
+        assert_eq!(table.number_formats.len(), 2);
+
+        let other = "£#,##0.00;[Red]-£#,##0.00".to_owned();
+        assert_eq!(regional_currency_id(&mut table, &other).unwrap(), 165);
+        assert_eq!(table.number_formats[1].code, code);
+        let mut imported = StyleTable::default();
+        imported.cell_formats.push(CellFormat {
+            number_format_id: Some(8),
+            ..Default::default()
+        });
+        assert_eq!(regional_currency_id(&mut imported, &code).unwrap(), 164);
+        assert_eq!(imported.number_format_code(0), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn builtins_follow_the_profile_and_declared_codes_win() {
         let mut table = StyleTable::default();
         table.cell_formats = [14, 22, 37]
@@ -185,6 +208,9 @@ mod regional_format_tests {
 pub struct FormatPatch {
     /// Excel number format code.
     pub number_format: Option<String>,
+    /// The regional currency shortcut uses Excel's two-decimal red-negative
+    /// currency slot when the workbook has no conflicting definition.
+    pub regional_red_currency: bool,
     /// Horizontal alignment keyword.
     pub horizontal: Option<String>,
     /// Vertical alignment keyword.
@@ -555,6 +581,27 @@ pub(crate) fn number_format_id(table: &mut StyleTable, code: &String) -> Result<
     Ok(id)
 }
 
+/// Excel stores the regional two-decimal currency with red negatives as
+/// number format 8 (calc-engine fixtures dc_10y and l3). A custom format
+/// with the same text can be read back differently, e.g. an escaped R.
+/// Never change an existing format or introduce a new definition for an
+/// ID an imported cell or style already references.
+fn regional_currency_id(table: &mut StyleTable, code: &String) -> Result<u32, String> {
+    const ID: u32 = 8;
+    if let Some(format) = table.number_formats.iter().find(|f| f.id == ID) {
+        if &format.code == code {
+            return Ok(ID);
+        }
+    } else if !table.cell_formats.iter().chain(&table.cell_style_formats)
+        .any(|xf| xf.number_format_id == Some(ID))
+        && !table.differential_formats.iter().any(|d| d.number_format.as_ref().is_some_and(|f| f.id == ID))
+    {
+        table.number_formats.push(NumberFormat { id: ID, code: code.clone() });
+        return Ok(ID);
+    }
+    number_format_id(table, code)
+}
+
 /// Resolve one style without changing the table's imported records. Derivations retain the
 /// source index so the codec can copy unknown XML fields into the appended record.
 pub fn patched_style(
@@ -595,7 +642,11 @@ pub fn patched_style(
         .cloned()
         .unwrap_or_default();
     if let Some(code) = &patch.number_format {
-        let id = number_format_id(table, code)?;
+        let id = if patch.regional_red_currency {
+            regional_currency_id(table, code)?
+        } else {
+            number_format_id(table, code)?
+        };
         xf.number_format_id = Some(id);
         xf.apply_number_format = true;
     }

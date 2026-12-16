@@ -21,6 +21,7 @@ pub mod clipboard;
 pub mod editor;
 pub mod formula_field;
 pub mod ribbon;
+pub mod style;
 pub mod theme;
 pub mod trace_panel;
 pub mod web;

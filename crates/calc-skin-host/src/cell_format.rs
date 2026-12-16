@@ -281,6 +281,8 @@ pub(crate) fn prepare(
     };
     let patch = FormatPatch {
         number_format: regional.or(format.number_format.as_ref()).cloned(),
+        regional_red_currency: matches!(format.number_shortcut, Some(NumberFormatShortcut::Currency))
+            && regional.is_some_and(|code| code.contains(";[Red]")),
         horizontal: format.horizontal.map(|value| horizontal(value).into()),
         vertical: format.vertical.map(|value| vertical(value).into()),
         wrap: format.wrap,
@@ -450,7 +452,10 @@ fn widen_for_number(host: &HostState, at: CellKey, value: &calc_host::value::Cal
     {
         ink += 12usize.saturating_sub(text.chars().filter(char::is_ascii_digit).count()) as f64 * digit;
     }
-    let width = (ink + mark) / digit;
+    // With Normal label advances Excel leaves three extra pixels for a
+    // named month at 96 dpi (wck1 round 5, 52.5 pt for 18-May-03).
+    let padding = if month_name { (digit / 2.).floor() } else { mark };
+    let width = (ink + padding) / digit;
     if width > 255. {
         return Vec::new();
     }

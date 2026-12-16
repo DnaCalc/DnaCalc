@@ -18905,8 +18905,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ContextClick("[data-cell=B3]", false),
             Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='classic.paste-all']:disabled", true)),
             Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='classic.paste-special']:disabled", true)),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.follow-hyperlink']:disabled", true)),
+            Action::Wait(Check::Rendered("[data-dnacalc=worksheet-cell-menu] [data-command='grid.link-to-range']:enabled", true)),
             Action::Keys("[data-dnacalc=worksheet-cell-menu] [data-command='classic.cut-cells']", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=worksheet-cell-menu]")),
+            Action::ContextClick("[data-cell=B3]", false),
+            Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='grid.link-to-range']"),
+            Action::Wait(Check::Value("[data-field='range.link'] input[readonly]", "#Sheet1!$B$3")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='link-to-range']")),
+            Action::Wait(Check::Value("name-box", "B3")),
+            Action::Wait(Check::Js("showing the range link made no edit", "__dnaProbe().stamp.model === 0")),
             Action::Into("name-box", "B2:C3"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
@@ -19185,10 +19194,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='special.select'] [value='objects']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Text("[data-dialog='no-objects'] [data-field='objects.message']", "No objects found.")),
+            Action::Wait(Check::Count("[data-dialog='no-objects'] footer button", 1)),
+            Action::Wait(Check::Text("dialog-ok", "OK")),
             Action::Keys("dialog-ok", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dialog='no-objects']")),
         ],
         checks: &[
+            Check::Js("the notice leaves no status message", "!__dnaProbe().notice.includes('No worksheet objects')"),
             Check::Value("name-box", "B2"),
             Check::Js("the range stays selected",
                 "Array.from(document.querySelectorAll('[data-cell][aria-selected=true]'),c => c.dataset.cell).join() === 'B2,C2,D2,B3,C3,D3,B4,C4,D4'"),
@@ -19244,6 +19256,27 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-object-name='Button 1']", "aria-pressed", "true")),
             Action::Wait(Check::Attr("[data-object-name='Option Button 12']", "aria-pressed", "true")),
             Action::Wait(Check::Attr("[data-worksheet-control='Check Box 2']", "data-object-selected", "true")),
+            Action::Wait(Check::Count("[data-worksheet-control][data-object-selected=true]", 12)),
+            Action::Wait(Check::Js("each selected control has a visible face and selection outline", r#"
+                [...document.querySelectorAll('[data-object-name]')].every(item => {
+                    const face = document.querySelector('[data-worksheet-control="' + item.dataset.objectName + '"]');
+                    return face?.offsetWidth > 0 && face.offsetHeight > 0 && face.childElementCount > 0
+                        && getComputedStyle(face).outlineStyle === 'solid';
+                })"#)),
+            Action::Wait(Check::Js("the styled list selection, scroll arrows and group caption use their own positions", r#"
+                (() => {
+                    const list = document.querySelector("[data-worksheet-control='List Box 5'] [data-index='2']");
+                    const bar = document.querySelector("[data-worksheet-control='Scroll Bar 6']");
+                    const caption = document.querySelector("[data-worksheet-control='Group Box 9'] span > span");
+                    const left = bar.querySelector('[data-act=dec]').getBoundingClientRect();
+                    const right = bar.querySelector('[data-act=inc]').getBoundingClientRect();
+                    return getComputedStyle(list).backgroundColor === 'rgb(0, 120, 215)'
+                        && left.right < right.left && left.top === right.top && caption.offsetTop === 0;
+                })()"#)),
+            Action::Wait(Check::TextContains("[data-worksheet-control='Button 1']", "Run")),
+            Action::Wait(Check::TextContains("[data-worksheet-control='Group Box 9']", "Options")),
+            Action::Wait(Check::TextContains("[data-worksheet-control='List Box 5']", "East")),
+            Action::Wait(Check::TextContains("[data-worksheet-control='Drop Down 8']", "South")),
             Action::Keys("grid", "\u{e00c}"),
             Action::Wait(Check::Text("mode", "Ready")),
             Action::Click("[data-object-name='List Box 5']"),
@@ -19254,6 +19287,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e00c}"),
         ],
         checks: &[
+            Check::Count("[data-worksheet-control][data-object-selected=false]", 12),
             Check::Count("[data-object-name]", 12),
             Check::Count("[data-object-name][aria-pressed='true']", 0),
             Check::Value("name-box", "B2"),
@@ -19445,10 +19479,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "getComputedStyle(document.querySelector('[data-cell=C2]')).fontWeight === '400'"),
         ],
     },
+    Case {
+        name: "Classic frames a selected group once at the group anchor",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/drawing-layer.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "drawing-layer.xlsx")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e00a}", "\u{e03a}"),
+            Action::Wait(Check::Rendered("[data-object-name='Group 5']", true)),
+            Action::Click("[data-object-name='Group 5']"),
+            Action::Wait(Check::Attr("[data-object-name='Group 5']", "aria-pressed", "true")),
+            Action::Wait(Check::Rendered("[data-worksheet-shape='Group 5'][data-object-selected=true]", true)),
+            Action::Wait(Check::Js("one 200 by 100 outline for the group", r#"
+                (() => { const frames = document.querySelectorAll('[data-worksheet-shape][data-object-selected=true]');
+                return frames.length === 1 && frames[0].offsetWidth === 200 && frames[0].offsetHeight === 100
+                    && getComputedStyle(frames[0]).outlineStyle === 'solid' })()"#)),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Rendered("[data-worksheet-shape='Group 5']", false),
+            Check::Absent("[data-worksheet-shape='Oval 6'], [data-worksheet-shape='Rectangle 7']"),
+            Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 523;
+const DIALOG_CASES: usize = 524;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23854,4 +23912,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-grouped-format", 520),
     dialog_single_case("classic-grouped-borders", 521),
     dialog_single_case("classic-grouped-paste", 522),
+    dialog_single_case("classic-special-object-group", 523),
 ];

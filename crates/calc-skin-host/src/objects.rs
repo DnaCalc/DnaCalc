@@ -170,9 +170,10 @@ pub(crate) fn worksheet_objects(
         .map(|(control, at)| (control.id, Key::of(at)))
         .collect();
     let controls = host
-        .form_controls(id)
+        .displayed_form_controls(id)
         .into_iter()
-        .map(|view| {
+        .map(|display| {
+            let view = display.view;
             let control = view.control;
             let linked_cell = links.get(&control.id).copied();
             meter.work(
@@ -188,6 +189,10 @@ pub(crate) fn worksheet_objects(
                 caption: control.caption,
                 linked_cell,
                 linked_value: linked_cell.and(view.linked.as_ref().map(raw)),
+                checked: display.checked,
+                selected: display.selected,
+                value: display.value,
+                horizontal: control.horizontal,
                 items: view.items,
                 min: control.min,
                 max: control.max,

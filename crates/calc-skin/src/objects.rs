@@ -164,6 +164,15 @@ pub struct FormControlObject {
     pub caption: Option<String>,
     pub linked_cell: Option<Key>,
     pub linked_value: Option<RawValue>,
+    /// Current face, including a radio group's shared link and stored fallbacks.
+    #[serde(default)]
+    pub checked: String,
+    #[serde(default)]
+    pub selected: Option<usize>,
+    #[serde(default)]
+    pub value: i64,
+    #[serde(default)]
+    pub horizontal: bool,
     pub items: Vec<String>,
     pub min: Option<i64>,
     pub max: Option<i64>,

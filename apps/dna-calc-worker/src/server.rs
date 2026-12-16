@@ -5550,89 +5550,35 @@ impl Server {
         })
     }
 
-    /// The sheet's form controls with the state each shows now (dc-zjsg.8): a check box from its linked cell (TRUE
-    /// checked, FALSE unchecked, an error mixed), else its stored state; the radio buttons of the sheet as one group
-    /// (their place by identity, the group's linked cell the first one names; a group box's own group not yet
-    /// modelled); a list or combo box's selection and a scroll bar's or spinner's value from the linked cell, else
-    /// as stored.
     fn drawn_controls(&self, sheet: Sheet) -> Vec<dna_calc_model::controls::DrawnControl> {
         Self::drawn_controls_for(&self.book.host(), sheet)
     }
 
     fn drawn_controls_for(host: &HostState, sheet: Sheet) -> Vec<dna_calc_model::controls::DrawnControl> {
-        use calc_host::FormControlView;
-        use calc_value::CalcValue;
-        let views = host.form_controls(sheet.id());
-        let number = |v: &Option<CalcValue>| match v.as_ref().map(|v| v.core_ref()) {
-            Some(calc_value::CoreRef::Number(n)) => Some(n),
-            Some(calc_value::CoreRef::Logical(b)) => Some(if b { 1.0 } else { 0.0 }),
-            _ => None,
-        };
-        // Option buttons go in groups: those inside one group box are a group, those inside none are the sheet's
-        // group. A button is inside the smallest group box its whole rectangle lies in (ASSUMED until Excel answers).
-        // Within a group the buttons count from 1 in the order they were made (their identities), and the group
-        // shares the first linked cell any of them states.
-        let rect = |v: &FormControlView| host.anchor_rectangle(sheet.id(), &v.control.anchor);
-        let boxes: Vec<(u32, (f64, f64, f64, f64))> = views.iter().filter(|v| v.control.kind == "GBox").map(|v| (v.control.id, rect(v))).collect();
-        let group_of = |v: &FormControlView| -> Option<u32> {
-            let (l, t, w, h) = rect(v);
-            boxes
-                .iter()
-                .filter(|(_, (bl, bt, bw, bh))| l >= *bl && t >= *bt && l + w <= bl + bw && t + h <= bt + bh)
-                .min_by(|a, b| (a.1.2 * a.1.3).total_cmp(&(b.1.2 * b.1.3)))
-                .map(|(id, _)| *id)
-        };
-        let mut radios: Vec<(&FormControlView, Option<u32>)> = views.iter().filter(|v| v.control.kind == "Radio").map(|v| (v, group_of(v))).collect();
-        radios.sort_by_key(|(v, _)| v.control.id);
-        let group = |id: u32| -> (Vec<&FormControlView>, Option<CellKey>, Option<f64>) {
-            let of = radios.iter().find(|(v, _)| v.control.id == id).and_then(|(_, g)| *g);
-            let members: Vec<&FormControlView> = radios.iter().filter(|(_, g)| *g == of).map(|(v, _)| *v).collect();
-            let link = members.iter().find_map(|v| v.link);
-            let value = members.iter().find(|v| v.link.is_some()).and_then(|v| number(&v.linked));
-            (members, link, value)
-        };
-        views
-            .iter()
-            .filter_map(|v| {
-                let c = &v.control;
+        host.displayed_form_controls(sheet.id())
+            .into_iter()
+            .filter_map(|display| {
+                let v = display.view;
+                let c = v.control;
                 let place = Self::drawing_place(host, sheet, &c.anchor, None)?;
-                let (mut link, mut position) = (v.link, 0);
-                let checked = match c.kind.as_str() {
-                    "CheckBox" => v.checkbox_state().to_owned(),
-                    "Radio" => {
-                        let (members, group_link, group_value) = group(c.id);
-                        position = members.iter().position(|r| r.control.id == c.id).map_or(1, |p| p + 1);
-                        link = group_link;
-                        match group_value {
-                            Some(n) => if n == position as f64 { "Checked" } else { "Unchecked" }.to_owned(),
-                            None => c.checked.clone().unwrap_or_else(|| "Unchecked".into()),
-                        }
-                    }
-                    _ => "Unchecked".to_owned(),
-                };
-                let stored = |value: Option<i64>| number(&v.linked).map(|n| n as i64).or(value);
-                let selected = match c.kind.as_str() {
-                    "List" | "Drop" => stored(c.selected).filter(|&n| n >= 1).map(|n| (n - 1) as usize),
-                    _ => None,
-                };
                 Some(dna_calc_model::controls::DrawnControl {
                     id: c.id,
-                    name: c.name.clone(),
-                    kind: c.kind.clone(),
+                    name: c.name,
+                    kind: c.kind,
                     place,
-                    caption: c.caption.clone(),
-                    checked,
-                    selected,
-                    value: stored(c.value).unwrap_or(0),
+                    caption: c.caption,
+                    checked: display.checked,
+                    selected: display.selected,
+                    value: display.value,
                     min: c.min.unwrap_or(0),
                     max: c.max.unwrap_or(100),
                     increment: c.increment.unwrap_or(1),
                     page: c.page.unwrap_or(10),
-                    items: v.items.clone(),
+                    items: v.items,
                     horizontal: c.horizontal,
-                    link: link.map(Key::of),
-                    position,
-                    macro_name: c.macro_name.clone(),
+                    link: display.link.map(Key::of),
+                    position: display.position,
+                    macro_name: c.macro_name,
                 })
             })
             .collect()

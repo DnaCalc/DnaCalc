@@ -2,7 +2,7 @@
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
 use calc_skin::{CellFilter, ModelChange, Refusal, ViewId, address, grid::Key};
-use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::review};
+use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{hyperlink, review}};
 use leptos::{
     ev::{MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -64,7 +64,7 @@ const ITEMS: [Item; 19] = [
     (dna_kit::dialogs::define_name::OPEN, "Define Name…"),
     (dna_kit::dialogs::hyperlink::OPEN, "Link"),
     (super::hyperlinks::FOLLOW, "Open Hyperlink"),
-    ("grid.link-to-range", "Link to this Range"),
+    (hyperlink::LINK_TO_RANGE, "Link to this Range"),
 ];
 
 #[derive(Clone)]
@@ -112,7 +112,6 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
     match action {
         "grid.quick-analysis" => Some("Quick Analysis is unavailable in Classic."),
         "grid.get-data-from-table" => Some("Classic cannot create Power Query connections."),
-        "grid.link-to-range" => Some("Sharing a link to a workbook range is unavailable in Classic."),
         "grid.sort-fill" | "grid.sort-font" | "grid.sort-icon" => Some("Classic can sort by values only."),
         "grid.filter-icon" => Some("Classic cannot filter by conditional formatting icons."),
         paste_special::PASTE | paste_special::OPEN => {
@@ -123,6 +122,7 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
         _ => session.local::<CellMenu>().0.with_untracked(|menu| {
             let menu = menu.as_ref()?;
             match action {
+                hyperlink::LINK_TO_RANGE => hyperlink::range_link(session, &menu.target).err(),
                 CLEAR if menu.clear.is_none() => Some("The selected column has no filter to clear."),
                 REAPPLY if !menu.reapply => Some("There is no active filter to reapply."),
                 super::hyperlinks::FOLLOW if menu.link.is_none() => Some("The selected cell has no hyperlink."),
@@ -408,6 +408,8 @@ fn choose(session: Session, action: &'static str) -> Result<(), String> {
         session.submit(menu.target.batch("Clear Column Filter", ModelChange::SetColumnFilter {
             at, values: Vec::new(), blank: false, clear: true,
         }));
+    } else if action == hyperlink::LINK_TO_RANGE {
+        return hyperlink::show_range_link(session, menu.target);
     } else if let Some((stamp, link)) = menu.link.filter(|_| action == super::hyperlinks::FOLLOW) {
         super::hyperlinks::follow(session, stamp, &link);
     } else {

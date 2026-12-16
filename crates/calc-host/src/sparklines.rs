@@ -237,6 +237,22 @@ pub struct FormControlView {
     pub items: Vec<String>,
 }
 
+/// A visible Forms control with its linked or stored display state resolved.
+pub struct DisplayedFormControl {
+    /// Original definition and input range.
+    pub view: FormControlView,
+    /// The effective link, shared by option buttons in a group.
+    pub link: Option<CellKey>,
+    /// One-based option button position, zero for other controls.
+    pub position: usize,
+    /// Checked, Unchecked or Mixed.
+    pub checked: String,
+    /// Zero-based selection for a list or combo box.
+    pub selected: Option<usize>,
+    /// Current spinner or scroll bar value.
+    pub value: i64,
+}
+
 impl FormControlView {
     /// State of a Forms checkbox after applying its linked cell, if any.
     pub fn checkbox_state(&self) -> &str {
@@ -280,6 +296,59 @@ impl HostState {
         let clicked = controls.iter_mut().find(|control| control.id == id)?;
         clicked.checked = check.then(|| "Checked".into());
         Some(crate::SkinIntent::Edit { edits: vec![crate::CellEdit::Controls { sheet, controls }] })
+    }
+
+    /// Both worksheet views use the same radio groups and linked-cell precedence.
+    pub fn displayed_form_controls(&self, sheet: SheetId) -> Vec<DisplayedFormControl> {
+        use std::collections::BTreeMap;
+        let views = self.form_controls(sheet);
+        let number = |view: &FormControlView| match view.linked.as_ref().map(CalcValue::core_ref) {
+            Some(CoreRef::Number(n)) => Some(n),
+            Some(CoreRef::Logical(b)) => Some(if b { 1.0 } else { 0.0 }),
+            _ => None,
+        };
+        // As in the original worker, assume the smallest enclosing group box
+        // owns each option button. The rest form one group on the sheet.
+        let rect = |v: &FormControlView| self.anchor_rectangle(sheet, &v.control.anchor);
+        let boxes: Vec<_> = views.iter().filter(|v| v.control.kind == "GBox")
+            .map(|v| (v.control.id, rect(v))).collect();
+        let mut groups = BTreeMap::<_, Vec<usize>>::new();
+        for (index, view) in views.iter().enumerate().filter(|(_, v)| v.control.kind == "Radio") {
+            let (x, y, w, h) = rect(view);
+            let owner = boxes.iter()
+                .filter(|(_, (l, t, bw, bh))| x >= *l && y >= *t && x + w <= l + bw && y + h <= t + bh)
+                .min_by(|a, b| (a.1.2 * a.1.3).total_cmp(&(b.1.2 * b.1.3)))
+                .map(|(id, _)| *id);
+            groups.entry(owner).or_default().push(index);
+        }
+        let mut options = vec![None; views.len()];
+        for members in groups.values_mut() {
+            members.sort_by_key(|&i| views[i].control.id);
+            let linked = members.iter().map(|&i| &views[i]).find(|v| v.link.is_some());
+            for (index, &i) in members.iter().enumerate() {
+                options[i] = Some((index + 1, linked.and_then(|v| v.link), linked.and_then(number)));
+            }
+        }
+        views.into_iter().zip(options).map(|(view, option)| {
+            let c = &view.control;
+            let (position, link, group_value) = option.unwrap_or((0, view.link, None));
+            let checked = match c.kind.as_str() {
+                "CheckBox" => view.checkbox_state(),
+                "Radio" => match group_value {
+                    Some(n) if n == position as f64 => "Checked",
+                    Some(_) => "Unchecked",
+                    None => c.checked.as_deref().unwrap_or("Unchecked"),
+                },
+                _ => "Unchecked",
+            }.to_owned();
+            let linked = number(&view).map(|n| n as i64);
+            let selected = match c.kind.as_str() {
+                "List" | "Drop" => linked.or(c.selected).filter(|&n| n >= 1).map(|n| (n - 1) as usize),
+                _ => None,
+            };
+            let value = linked.or(c.value).unwrap_or(0);
+            DisplayedFormControl { view, link, position, checked, selected, value }
+        }).collect()
     }
 
     /// The sheet's form controls as the file states them, each with its linked cell's current value and its input

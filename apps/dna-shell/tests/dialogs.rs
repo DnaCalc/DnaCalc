@@ -682,6 +682,7 @@ fn go_to_special_objects_selects_the_charts_and_keeps_the_active_cell() {
     assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "No worksheet objects".into() }));
     let alert = dialog::state(session).expect("No objects found dialog");
     assert_eq!(alert.spec.id, "no-objects");
+    assert_eq!(session.notice(), "");
     assert_eq!(alert.spec.tabs[0].fields[0].label, "No objects found.");
     assert_eq!(dialog::key(session, &key("Escape", false, false), DialogFocus::Frame), KeyAction::Cancel);
     assert!(dialog::state(session).is_none());
@@ -4755,9 +4756,9 @@ fn quick_formats_after_enter_and_up_change_only_the_formula_and_undo_separately(
 #[test]
 fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
     for (shortcut, code, display) in [
-        ("#", "dd-mmm-yy", "18-May-03"),
         ("@", "hh:mm", "12:00"),
         ("$", "R#,##0.00;[Red]-R#,##0.00", "R1,234.50"),
+        ("#", "dd-mmm-yy", "18-May-03"),
     ] {
         let page = classic_with_us_formats();
         page.host.set_number_shortcuts(calc_skin_host::NumberShortcuts {
@@ -4780,6 +4781,7 @@ fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
         assert_eq!(session.entry(), "=1234.5");
         assert_eq!(page.shown(page.at(6, 2)), "");
         if shortcut == "#" {
+            assert_eq!(before, 64.);
             assert!(width() > before, "the date needs more than the standard {before} pixels");
         }
         assert_eq!(format_of(&page, Area(at, at)).common.number_format.as_deref(), Some(code));
@@ -4789,6 +4791,19 @@ fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
         let capture = saved.clone();
         session.save_copy(move |result| *capture.borrow_mut() = Some(result.unwrap().1));
         page.settle();
+        if shortcut == "$" {
+            let xml = support::d1::part_text(saved.borrow().as_ref().unwrap(), "xl/styles.xml");
+            assert!(xml.contains(&format!(r#"formatCode="{code}""#)), "{xml}");
+            // Excel's rand format in calc-engine's dc_10y and l3 workbooks
+            // uses the built-in red-negative two-decimal currency slot.
+            assert!(xml.contains(r#"<numFmt numFmtId="8" "#), "{xml}");
+            let sheet = support::d1::part_text(saved.borrow().as_ref().unwrap(), "xl/worksheets/sheet1.xml");
+            let cell = sheet.split_once(r#"r="B5""#).unwrap().1.split_once('>').unwrap().0;
+            let index: usize = cell.split_once(r#"s=""#).unwrap().1.split('"').next().unwrap().parse().unwrap();
+            let xfs = xml.split_once("<cellXfs").unwrap().1.split_once("</cellXfs>").unwrap().0;
+            let xf = xfs.split("<xf ").nth(index + 1).unwrap().split('>').next().unwrap();
+            assert!(xf.contains(r#"numFmtId="8""#), "{xf}");
+        }
         assert!(page.press("Ctrl+z", Focus::Stage));
         assert_eq!(width(), before);
         assert_eq!(session.entry(), "=1234.5");
@@ -4797,6 +4812,9 @@ fn rapid_number_shortcuts_follow_the_workbook_region_and_widen_the_date() {
         let sheet = session.summary().unwrap().sheets[0].sheet;
         let at = calc_skin::grid::Key(sheet.0, sheet.1, 5, 2);
         assert_eq!(calc_skin::worksheet_metrics(&geometry_on(&page, sheet)).width(2), fitted);
+        if shortcut == "#" {
+            assert_eq!(fitted, 70., "Excel 16.0.20625 widened B to 52.5 points");
+        }
         assert_eq!(format_of(&page, Area(at, at)).common.number_format.as_deref(), Some(code));
         assert_eq!(page.shown(at), display);
     }

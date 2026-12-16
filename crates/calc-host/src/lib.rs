@@ -318,7 +318,7 @@ pub use calc_doc_model::{
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{Points, ShapeChange, ShapeOrder};
-pub use sparklines::{FormControlView, SparklineChange, SparklineView};
+pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
 pub use review::ReviewAction;
