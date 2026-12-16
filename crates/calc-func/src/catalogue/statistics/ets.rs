@@ -1513,7 +1513,11 @@ struct GridTimes {
 fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
     let project = |from: f64, to: f64| {
         let (count, mark) = if let Some(k) = months {
-            let count = calendar_horizon(from, to, k)?.round();
+            // As in the prefix walk, the later calendar date wins a tie.
+            // From day 623, day 485 is halfway between 439 and 531
+            // (fb1 checkgap21). It belongs to 531, one quarter back.
+            let raw = calendar_horizon(from, to, k)?;
+            let count = if raw.fract() == -0.5 { raw.trunc() } else { raw.round() };
             (count, calendar_dates(from, k, true)(count as i64))
         } else {
             let raw = (to - from) / step;
@@ -1719,8 +1723,21 @@ fn anchored_positions(
         if origin == 0 && end + 1 < times.len() {
             place_calendar_prefix(&times[1..], step, k, end - 1, &mut slots[1..], &mut grid[1..])?;
             slots[0] = slots[1] - 1.0;
-        } else if origin > 0 && times[origin] - times[origin - 1] > 0.5 * step {
-            place_calendar_prefix(times, step, k, end, &mut slots, &mut grid)?;
+        } else if slots[origin] > slots[0] {
+            // Leave a shared first slot to calendar_gap. At a later
+            // shared slot count back from the reading nearer the
+            // mark one period before the next observation. One
+            // quarter before 1109.125 is 1017.125, so 1019 wins over
+            // 1008 even though the gap from 1008 exceeds 1.1 steps.
+            let mut start = end;
+            if end + 2 < times.len() && slots[end + 1] == slots[end] && slots[end + 2] == slots[end] + 1.0 {
+                let at = calendar_dates(times[end + 2], k, true)(-1);
+                let error = (times[end] - at).abs();
+                if error <= 0.1 * step && (times[end + 1] - at).abs() <= error {
+                    start += 1;
+                }
+            }
+            place_calendar_prefix(times, step, k, start, &mut slots, &mut grid)?;
         }
     }
     // A short gap outside the alignment band can still advance one
@@ -1750,11 +1767,15 @@ fn anchored_positions(
         (shared_end && skips)
             || (matches!(slotting, Slotting::BinStart(_)) && (subannual.is_some() || skips))
     } else {
-        // When the first gap skips a slot and no later reading
-        // resets the grid, count back from the final mark. In fb1
-        // ref13g, projecting four steps and subtracting one differs
-        // by one bit from projecting three steps directly.
-        let unaligned = next.is_some_and(|gap| gap > 1.0) && aligned == end;
+        // After a skip, count back from the final mark if the walk
+        // never realigns or the later slots have no regular interval.
+        // In fb1 calendar21 the final 100s are over 1.1 steps each.
+        // Their combined displacement can still put the last reading
+        // within a tenth of a step of the grid.
+        let unaligned = next.is_some_and(|gap| gap > 1.0)
+            && (aligned == end
+                || (tail[tail.len() - 1] > tail[1]
+                    && !times[end + 1..].windows(2).any(|p| run_interval(p[1] - p[0], step))));
         // The earlier reading can also win the comparison in anchor_run.
         // Project from it when the pair spans one step to its successor.
         let shared_first = next == Some(0.0)
