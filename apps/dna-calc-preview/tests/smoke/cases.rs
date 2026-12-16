@@ -19097,7 +19097,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A1")),
             // Supply a browser read result without asking for permission to the user's clipboard.
             Action::Wait(Check::Js("supply a table with a different text alternative", r#"(() => {
-                window.__html = '<table><tr><td>Top<br>Bottom</td><td style="text-decoration:underline line-through">9</td><td>=B1*2</td></tr></table>';
+                window.__html = `<style><!--
+                    .xl65 {font-weight:700; color:#126}
+                    .xl66 {font-style:italic; color:#951}
+                --></style><table><tr><td class=xl65>Top<br>Bottom</td>
+                    <td style="text-decoration:underline line-through;color:#264" class="xl66 xl65">9</td>
+                    <td class=xl66>=B1*2</td></tr></table>`;
                 Object.defineProperties(navigator.clipboard, {
                     read: {configurable:true, value:async () => [new ClipboardItem({
                         'text/plain': new Blob(['wrong'], {type:'text/plain'}),
@@ -19114,6 +19119,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const line = getComputedStyle(document.querySelector('[data-cell=B1]')).textDecorationLine;
                 return line.includes('underline') && line.includes('line-through');
             })()"#)),
+            Action::Wait(Check::Js("class formats stay on their cells and inline color wins", r#"(() => {
+                const style = at => getComputedStyle(document.querySelector('[data-cell='+at+']'));
+                return style('A1').fontWeight === '700' && style('A1').color === 'rgb(17, 34, 102)'
+                    && style('B1').fontWeight === '700' && style('B1').fontStyle === 'italic'
+                    && style('B1').color === 'rgb(34, 102, 68)' && style('C1').fontStyle === 'italic'
+                    && style('C1').color === 'rgb(153, 85, 17)' && style('C1').fontWeight === '400';
+            })()"#)),
             Action::Click("[data-cell=B1]"),
             Action::Wait(Check::Js("supply a merged table", "(window.__html = '<table><tr><td colspan=2>merged</td></tr></table>')")),
             Action::Keys("grid", "\u{e03a}hvp"),
@@ -19128,6 +19140,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=B1]", ""),
             Check::Text("[data-cell=C1]", ""),
             Check::Text("[data-cell=A2]", ""),
+            Check::Absent("[data-cell=A1].dna-font-bold"),
+            Check::Absent("[data-cell=B1]:is(.dna-font-bold,.dna-font-italic,.dna-font-underline,.dna-font-strike)"),
+            Check::Absent("[data-cell=C1].dna-font-italic"),
+            Check::Js("Undo removes the table and formats together", "__dnaProbe().stamp.model === 2"),
         ],
     },
     Case {
