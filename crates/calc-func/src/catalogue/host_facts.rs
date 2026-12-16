@@ -26,7 +26,8 @@ use crate::format::cell_info;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::address;
 use crate::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, ExcelText, ReferenceLike, SheetId, WorksheetErrorCode,
+    CalcArray, CalcValue, CellKey, CoreRef, ExcelText, MAX_COLUMNS, MAX_ROWS,
+    ReferenceLike, SheetId, WorksheetErrorCode,
 };
 use std::sync::Arc;
 
@@ -182,21 +183,31 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         "address" => {
             let caller = sv.host().and_then(|host| host.caller());
             let cell = |key: CellKey| format!("${}${}", column_letters(key.column()), key.row());
-            // Of a union, the first area's first cell and then each later area whole (Excel
+            // Of a union, the first area's first cell and then each later area whole: an area
+            // of every row as its columns, else one of every column as its rows (Excel
             // 16.0.20625, 2026-12-16: `=CELL("address",(B3:C4,D9:E10))` is "$B$3,$D$9:$E$10",
-            // `(D9,B3)` "$D$9,$B$3").
+            // `(D9,B3)` "$D$9,$B$3"; 2026-12-17, lookup r3b/CELLSHEET: `(B3,A1:A1048576)`
+            // "$B$3,$A:$A", `(B3,3:5)` "$B$3,$3:$5", `(B3,A:XFD)` "$B$3,$1:$1048576",
+            // `(B3,A2:A1048576)` "$B$3,$A$2:$A$1048576", `(A:A,B3)` "$A$1,$B$3").
             let areas = match a.get(1).map(CalcValue::core_ref) {
                 Some(CoreRef::Reference(reference)) => reference.areas(),
                 _ => &[],
             };
             let mut local = cell(at);
             for area in areas.iter().skip(1) {
+                let (first, last) = (area.first(), area.last());
+                let every_row = first.row() == 1 && last.row() == MAX_ROWS;
+                let every_column = first.column() == 1 && last.column() == MAX_COLUMNS;
                 local.push(',');
-                local.push_str(&cell(area.first()));
-                if area.cell_count() > 1 {
-                    local.push(':');
-                    local.push_str(&cell(area.last()));
-                }
+                local.push_str(&if every_row && !every_column {
+                    format!("${}:${}", column_letters(first.column()), column_letters(last.column()))
+                } else if every_column {
+                    format!("${}:${}", first.row(), last.row())
+                } else if area.cell_count() > 1 {
+                    format!("{}:{}", cell(first), cell(last))
+                } else {
+                    cell(first)
+                });
             }
             match caller {
                 Some(caller) if caller.sheet() == at.sheet() => Ok(text(&local)),
@@ -354,7 +365,10 @@ fn fieldvalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let sheet = if a.is_empty() || a[0].is_missing() {
+    // Only a call without its argument asks for the caller's sheet: an omitted value a formula
+    // gives is a value that names no sheet (Excel 16.0.20625, lookup r3b/CELLSHEET, 2026-12-17:
+    // `=SHEET(IF(TRUE,))`, `=SHEET(CHOOSE(1,))` and `=LAMBDA([x],SHEET(x))()` are #N/A).
+    let sheet = if a.is_empty() {
         sv.host()
             .and_then(|host| host.caller())
             .map(|cell| cell.sheet())
@@ -389,7 +403,7 @@ fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Ca
 }
 
 fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if !a.is_empty() && !a[0].is_missing() {
+    if !a.is_empty() {
         // The sheets the reference spans: one, or each sheet of a 3-D reference (L3, dc-m3u;
         // Excel 16.0, 2026-10-23: `=SHEETS(Ja:Ma!A1)` is 3).
         if let CoreRef::Reference(reference) = a[0].core_ref() {
@@ -398,10 +412,13 @@ fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
             sheets.dedup();
             return site.number(sheets.len() as f64);
         }
-        // A value that is no reference is #N/A, an error value the result (Excel 16.0.20430,
-        // 2026-10-25, dc-6au: `=SHEETS(1)`, `=SHEETS("a")`, `=SHEETS({1,2})` and
-        // `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)` #REF!).
+        // A value that is no reference is #N/A, an error value the result, and an omitted value
+        // a formula gives #VALUE! (Excel 16.0.20430, 2026-10-25, dc-6au: `=SHEETS(1)`,
+        // `=SHEETS("a")`, `=SHEETS({1,2})` and `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)`
+        // #REF!; 16.0.20625, lookup r3b/CELLSHEET, 2026-12-17: `=SHEETS(IF(TRUE,))`,
+        // `=SHEETS(CHOOSE(1,))` and `=LAMBDA([x],SHEETS(x))()` #VALUE!).
         return match a[0].core_ref() {
+            CoreRef::Missing => fail(WorksheetErrorCode::Value),
             CoreRef::Error(code) if a[0].callable_value().is_none() => fail(code),
             _ => fail(WorksheetErrorCode::NA),
         };
