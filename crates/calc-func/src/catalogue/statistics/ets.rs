@@ -1682,7 +1682,7 @@ fn prepare(
             let endpoints = if i < extra_leading {
                 // Fill from the projected date. At this magnitude
                 // subtracting one step can leave it unchanged (fb1 fillcheck20).
-                leading_mark.map(|mark| (times[0], mark))
+                leading_mark.map(|mark| (times[0], mark, step))
             } else {
                 // The extra calendar slot and a calendar selected by a
                 // histogram bin interpolate by period, even when the dates
@@ -1691,27 +1691,28 @@ fn prepare(
                     .filter(|_| i != 0 || !extra_first)
                     .filter(|_| calendar.is_none() || !matches!(slotting, Slotting::BinStart(_)))
                     .map(|g| {
-                        // For monthly, quarterly and half-year steps the
-                        // dates locate the slots. Interpolate between
-                        // evenly spaced marks, keeping the multiply
-                        // before the divide (fb1 calendar21 and edge14k).
+                        // Monthly, quarterly and half-year dates locate the
+                        // slots. Interpolate in whole periods, multiplying
+                        // the change before dividing by the period count.
+                        // Scaling both distances by 178.98911036467177 days
+                        // changes three of four fills in fb1 avg11c960.
                         if calendar.is_some_and(|months| months < 12) {
-                            (0.0, gap as f64 * step)
+                            (0.0, gap as f64, 1.0)
                         } else {
-                            (g.times[i - extra_leading], g.times[i + 1 - extra_leading])
+                            (g.times[i - extra_leading], g.times[i + 1 - extra_leading], step)
                         }
                     })
             };
-            let mut time = endpoints.map_or(0.0, |(_, next)| next);
+            let mut time = endpoints.map_or(0.0, |(_, next, _)| next);
             // Count back one step at a time. Storing each subtraction matters
             // when two or more slots need filling (Excel 16.0.20625).
             for j in (1..gap).rev() {
                 let cell = &mut completed[start + j - 1];
-                if let Some((previous, next)) = endpoints
+                if let Some((previous, next, stride)) = endpoints
                     && previous < next
                 {
                     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
-                    time = excel_x87_sub(time, step);
+                    time = excel_x87_sub(time, stride);
                     let change = excel_x87_sub(values[i + 1], values[i]);
                     let product = excel_x87_mul(change, excel_x87_sub(time, previous));
                     let delta = excel_x87_div(product, excel_x87_sub(next, previous));
