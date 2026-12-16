@@ -215,6 +215,7 @@ fn impower_drops_squares_below_the_normal_range() {
 }
 
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Value};
+use f1_support::call_with_group as complex_with_group;
 use f1_support::*;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3495,18 +3496,6 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
     ] {
         error(call(name, vec![t(input)]), Num);
     }
-}
-
-fn complex_with_group(
-    name: &str,
-    input: &str,
-    group: &str,
-) -> Result<calc_func::value::CalcValue, calc_func::FunctionFault> {
-    use calc_func::value::NumericMode;
-    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
-    let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
-    let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
-    invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
 }
 
 /// Excel 20625 (dc-cmdlz). A time marker needs a space after the hour.

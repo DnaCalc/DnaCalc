@@ -159,8 +159,13 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
     digit
 }
 
+fn grouped_digits(text: &str) -> bool {
+    text.contains([' ', ','])
+        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'))
+}
+
 /// W111 (dc-bnbht). Read the forms of a numeric argument that need no
-/// currency, calendar or choice of separators. This includes a complex
+/// currency, calendar or unknown separator. This includes a complex
 /// coefficient. Keep time distinct so coerced_text can check leading blanks.
 pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str)>) -> Result<Reading, Unread> {
     if !matches!(separators, None | Some((".", "," | " " | "\u{a0}"))) {
@@ -181,6 +186,16 @@ pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str
     }
     if let Ok(time) = numeric_time(text) {
         return Ok(Reading::DateTime(time));
+    }
+    // W111 (dc-h1ssj). A space or comma between digits cannot be a
+    // numeric date separator. Use the supplied grouping rule. With a
+    // comma group after only zeros, rejection depends on the locale.
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text).trim_start_matches(' ');
+    if let Some((".", group @ (" " | ","))) = separators
+        && grouped_digits(unsigned)
+        && !(group == "," && unsigned.trim_start_matches('0').starts_with(','))
+    {
+        return number(text, ".", group, None)?.map(Reading::Number).ok_or(Unread::Rejected);
     }
     // A space inside the digits can group them. A point also needs
     // a known decimal separator. Leave signs and scaling to number.
@@ -249,12 +264,14 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
             && right.bytes().all(|b| b.is_ascii_digit())
     });
-    let grouped = text.contains([' ', ','])
-        && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'));
-    if let Some((".", group @ ("," | " "))) = separators
-        && (mixed || grouped)
-    {
+    let grouped = grouped_digits(text);
+    if let Some((".", group @ ("," | " "))) = separators && mixed {
         return number(text, ".", group, None)?.ok_or(Unread::Rejected);
+    }
+    // The shared reader left a zero leading group undecided. The
+    // measured IM* grammar rejects it (dc-08pjx).
+    if grouped && separators == Some((".", ",")) {
+        return Err(Unread::Rejected);
     }
     // The whole part of a mixed fraction can itself be grouped (dc-x4asm).
     // Accept "1,234 5/7" only when the number reader confirms it. A failed

@@ -106,6 +106,13 @@ pub fn call(spelling: &str, args: Vec<CalcValue>) -> Result<CalcValue, FunctionF
     )
 }
 
+/// A text argument with a decimal point and a known group mark, without a locale.
+pub fn call_with_group(name: &str, input: &str, group: &str) -> Result<CalcValue, FunctionFault> {
+    let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
+    let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
+    invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
+}
+
 /// `spelling` called on `args`, reading references from `sheet`.
 pub fn call_on(
     sheet: &mut Sheet,

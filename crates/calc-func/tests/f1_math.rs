@@ -11,6 +11,31 @@ use f1_support::*;
 
 const PI: f64 = std::f64::consts::PI;
 
+/// Excel 16.0.20430, W111 numeric-text (dc-h1ssj). With space grouping,
+/// the argument reads as 2000. EXP reports overflow after conversion.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_arguments_with_space_grouping() {
+    for (name, bits) in [
+        ("SIN", 0x3fed_c2e2_34ee_9247),
+        ("COS", 0xbfd7_8475_0e7f_6c29),
+        ("ATAN", 0x3ff9_1fef_0a8c_abe5),
+        ("LN", 0x401e_6752_f96f_46de),
+    ] {
+        exact(call_with_group(name, "2 000", " "), f64::from_bits(bits));
+    }
+    error(call_with_group("EXP", "2 000", " "), Num);
+}
+
+/// The paired W111 comma forms fail during conversion, before arithmetic.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numeric_arguments_with_space_grouping_reject_commas() {
+    for name in ["SIN", "COS", "ATAN", "LN", "EXP"] {
+        error(call_with_group(name, "2,000", " "), Value);
+    }
+}
+
 /// Excel 16.0.20430, W111 typed worksheet calls (dc-bnbht). Integer percentages
 /// and parentheses need neither a decimal separator nor a grouping convention.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
