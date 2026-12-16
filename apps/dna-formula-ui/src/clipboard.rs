@@ -142,6 +142,180 @@ fn inline_style(value: &str) -> CellStyle {
     style
 }
 
+/// A class can occur in several rules and a cell can have several classes. Keep
+/// source order per property so looking up a cell never scans the whole sheet.
+#[derive(Default)]
+struct ClassStyle {
+    bold: Option<(usize, bool)>,
+    italic: Option<(usize, bool)>,
+    underline: Option<(usize, bool)>,
+    strike: Option<(usize, bool)>,
+    color: Option<(usize, [u8; 3])>,
+    background: Option<(usize, [u8; 3])>,
+    horizontal: Option<(usize, calc_skin::HorizontalAlignment)>,
+}
+
+#[derive(Default)]
+struct ClassRules {
+    classes: std::collections::BTreeMap<String, ClassStyle>,
+    order: usize,
+}
+
+impl ClassRules {
+    fn read(&mut self, css: &str) {
+        let literals = literal_css(css);
+        let mut rest = literals.trim().trim_start_matches("<!--");
+        while let Some((selector, body)) = rest.split_once('{') {
+            // Skip a whole nested block (for example @media), including all
+            // its rules, without dropping the unconditional rules after it.
+            let mut depth = 1;
+            let Some((end, _)) = body.match_indices(['{', '}']).find(|&(_, brace)| {
+                if brace == "{" {
+                    depth += 1
+                } else {
+                    depth -= 1
+                }
+                depth == 0
+            }) else {
+                break;
+            };
+            let declarations = &body[..end];
+            rest = &body[end + 1..];
+            if declarations.contains('{') {
+                continue;
+            }
+            let Some(class) = selector.trim().strip_prefix('.') else {
+                continue;
+            };
+            if class.is_empty()
+                || !class
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            {
+                continue;
+            }
+            let style = inline_style(declarations);
+            if style == CellStyle::default() {
+                continue;
+            }
+            self.order += 1;
+            let rule = self.classes.entry(class.to_owned()).or_default();
+            let order = self.order;
+            rule.bold = style.bold.map(|v| (order, v)).or(rule.bold);
+            rule.italic = style.italic.map(|v| (order, v)).or(rule.italic);
+            rule.underline = style.underline.map(|v| (order, v)).or(rule.underline);
+            rule.strike = style.strike.map(|v| (order, v)).or(rule.strike);
+            rule.color = style.color.map(|v| (order, v)).or(rule.color);
+            rule.background = style.background.map(|v| (order, v)).or(rule.background);
+            rule.horizontal = style.horizontal.map(|v| (order, v)).or(rule.horizontal);
+        }
+    }
+
+    fn resolve(&self, names: &str, inline: CellStyle) -> CellStyle {
+        fn last<T>(values: impl Iterator<Item = (usize, T)>) -> Option<T> {
+            values.max_by_key(|&(order, _)| order).map(|(_, v)| v)
+        }
+        let rules: Vec<_> = names
+            .split_ascii_whitespace()
+            .filter_map(|s| self.classes.get(s))
+            .collect();
+        if rules.is_empty() {
+            return inline;
+        }
+        CellStyle {
+            bold: inline.bold.or_else(|| last(rules.iter().filter_map(|r| r.bold))),
+            italic: inline.italic.or_else(|| last(rules.iter().filter_map(|r| r.italic))),
+            underline: inline
+                .underline
+                .or_else(|| last(rules.iter().filter_map(|r| r.underline))),
+            strike: inline.strike.or_else(|| last(rules.iter().filter_map(|r| r.strike))),
+            color: inline.color.or_else(|| last(rules.iter().filter_map(|r| r.color))),
+            background: inline
+                .background
+                .or_else(|| last(rules.iter().filter_map(|r| r.background))),
+            horizontal: inline
+                .horizontal
+                .or_else(|| last(rules.iter().filter_map(|r| r.horizontal))),
+        }
+    }
+}
+
+/// Do not interpret punctuation inside comments or strings (including quoted
+/// spreadsheet formats) as rule or declaration boundaries.
+fn literal_css(css: &str) -> String {
+    let mut out = String::new();
+    let mut chars = css.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '/' if chars.next_if_eq(&'*').is_some() => {
+                while let Some(c) = chars.next() {
+                    if c == '*' && chars.next_if_eq(&'/').is_some() {
+                        break;
+                    }
+                }
+                out.push(' ');
+            }
+            '\'' | '"' => {
+                while let Some(ch) = chars.next() {
+                    if ch == c {
+                        break;
+                    }
+                    if ch == '\\' {
+                        chars.next();
+                    }
+                }
+                out.push('?');
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn unconditional_css(attrs: &str) -> bool {
+    attributes(attrs).all(|(name, value)| match name.as_str() {
+        "type" => value.trim().eq_ignore_ascii_case("text/css"),
+        "media" => value.trim().eq_ignore_ascii_case("all"),
+        _ => true,
+    })
+}
+
+fn attributes(mut attrs: &str) -> impl Iterator<Item = (String, &str)> {
+    std::iter::from_fn(move || {
+        while !attrs.trim_start().is_empty() {
+            attrs = attrs.trim_start();
+            let len = attrs
+                .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')
+                .unwrap_or(attrs.len());
+            if len == 0 {
+                attrs = &attrs[1..];
+                continue;
+            }
+            let key = attrs[..len].to_ascii_lowercase();
+            attrs = attrs[len..].trim_start();
+            if !attrs.starts_with('=') {
+                continue;
+            }
+            attrs = attrs[1..].trim_start();
+            let value = if attrs.starts_with(['\'', '"']) {
+                let quote = attrs.as_bytes()[0] as char;
+                attrs = &attrs[1..];
+                let len = attrs.find(quote).unwrap_or(attrs.len());
+                let value = &attrs[..len];
+                attrs = &attrs[(len + 1).min(attrs.len())..];
+                value
+            } else {
+                let len = attrs.find(|c: char| c.is_ascii_whitespace()).unwrap_or(attrs.len());
+                let value = &attrs[..len];
+                attrs = &attrs[len..];
+                value
+            };
+            return Some((key, value));
+        }
+        None
+    })
+}
+
 /// Reconstruct only table structure before asking the browser to parse it. Inert templates still
 /// report CSP violations for style attributes in some browsers, so those never reach the parser.
 pub fn table_markup(html: &str) -> String {
@@ -152,6 +326,8 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
     let mut out = String::new();
     let mut rest = html;
     let mut blocked = None::<String>;
+    let mut rules = ClassRules::default();
+    let mut sheet: Option<&str> = None;
     while !rest.is_empty() {
         let Some(start) = rest.find('<') else {
             if blocked.is_none() {
@@ -192,6 +368,7 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
             }
             break;
         };
+        let tag = rest;
         let inside = rest[1..end].trim();
         rest = &rest[end + 1..];
         let closing = inside.starts_with('/');
@@ -200,15 +377,23 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
             .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
             .unwrap_or(inside.len());
         let name = inside[..n].to_ascii_lowercase();
-        let mut attrs = &inside[n..];
+        let attrs = &inside[n..];
         if let Some(held) = &blocked {
             if closing && &name == held {
+                if let Some(css) = sheet.take() {
+                    // Both slices end at the end of the clipboard. Include any
+                    // HTML comment wrapper skipped by the markup scanner.
+                    rules.read(&css[..css.len() - tag.len()]);
+                }
                 blocked = None;
             }
             continue;
         }
         if matches!(name.as_str(), "script" | "style" | "template") {
             if !closing {
+                if styles.is_some() && name == "style" && unconditional_css(attrs) {
+                    sheet = Some(rest);
+                }
                 blocked = Some(name);
             }
             continue;
@@ -224,45 +409,15 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
             out.push('/');
         }
         out.push_str(&name);
-        while !closing && !attrs.trim_start().is_empty() {
-            attrs = attrs.trim_start();
-            let len = attrs
-                .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')
-                .unwrap_or(attrs.len());
-            if len == 0 {
-                attrs = &attrs[1..];
-                continue;
-            }
-            let key = attrs[..len].to_ascii_lowercase();
-            attrs = attrs[len..].trim_start();
-            if !attrs.starts_with('=') {
-                continue;
-            }
-            attrs = attrs[1..].trim_start();
-            let value = if attrs.starts_with(['\'', '"']) {
-                let quote = attrs.as_bytes()[0] as char;
-                attrs = &attrs[1..];
-                let len = attrs.find(quote).unwrap_or(attrs.len());
-                let value = &attrs[..len];
-                attrs = &attrs[(len + 1).min(attrs.len())..];
-                value
-            } else {
-                let len = attrs
-                    .find(|c: char| c.is_ascii_whitespace())
-                    .unwrap_or(attrs.len());
-                let value = &attrs[..len];
-                attrs = &attrs[len..];
-                value
-            };
-            // The browser may repair the table or reorder its rows. Carry an index through
-            // that repair instead of assuming the source order matches the decoded cells.
-            if key == "style" && matches!(name.as_str(), "td" | "th")
-                && let Some(styles) = styles.as_deref_mut()
-            {
-                let style = inline_style(value);
-                if style != CellStyle::default() {
-                    out.push_str(&format!(" data-cell-style=\"{}\"", styles.len()));
-                    styles.push(style);
+        let cell = styles.is_some() && matches!(name.as_str(), "td" | "th");
+        let mut classes = "";
+        let mut inline = CellStyle::default();
+        for (key, value) in attributes(if closing { "" } else { attrs }) {
+            if cell {
+                match key.as_str() {
+                    "class" => classes = value,
+                    "style" => inline = inline_style(value),
+                    _ => {}
                 }
             }
             if matches!(
@@ -274,6 +429,15 @@ fn markup(html: &str, mut styles: Option<&mut Vec<CellStyle>>) -> String {
                 out.push_str("=\"");
                 out.push_str(&escape(value));
                 out.push('"');
+            }
+        }
+        // A browser can repair the table or reorder rows. Carry an index through
+        // that repair instead of assuming source order matches the decoded cells.
+        if cell && !closing && let Some(styles) = styles.as_deref_mut() {
+            let style = rules.resolve(classes, inline);
+            if style != CellStyle::default() {
+                out.push_str(&format!(" data-cell-style=\"{}\"", styles.len()));
+                styles.push(style);
             }
         }
         out.push('>');
@@ -303,8 +467,8 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
         .map_err(|_| "HTML parsing is unavailable")?
         .dyn_into::<web_sys::HtmlTemplateElement>()
         .map_err(|_| "HTML parsing is unavailable")?;
-    let mut inline = Vec::new();
-    template.set_inner_html(&markup(html, Some(&mut inline)));
+    let mut cell_styles = Vec::new();
+    template.set_inner_html(&markup(html, Some(&mut cell_styles)));
     let mut styles = TableStyles::new();
     let mut offset = 0;
     let Some(table) = template
@@ -366,7 +530,7 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
             }
             if let Some(style) = cell.get_attribute("data-cell-style")
                 .and_then(|id| id.parse::<usize>().ok())
-                .and_then(|id| inline.get(id))
+                .and_then(|id| cell_styles.get(id))
             {
                 styles.insert(offset, *style);
             }
@@ -384,6 +548,66 @@ pub fn decode_html(html: &str) -> Result<Option<HtmlTable>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn clipboard_classes_follow_rule_order_without_exposing_styles_to_the_page() {
+        let html = concat!(
+            "<style type='text/css'><!--\n",
+            ".xl65 {font-weight:700; color:#126; background:#fc6}\n",
+            ".xl66 {font-style:italic; color:#951}\n",
+            ".xl65 {font-weight:normal}\n",
+            "--></style><table><tr>",
+            "<td class='xl66 xl65'>A</td>",
+            "<th style='color:#264;font-weight:bold' class=xl65>B</th>",
+            "<td class=xl65></td><td class=XL65>C</td></tr></table>"
+        );
+        let mut styles = Vec::new();
+        assert_eq!(
+            markup(html, Some(&mut styles)),
+            concat!(
+                "<table><tr><td data-cell-style=\"0\">A</td><th data-cell-style=\"1\">B</th>",
+                "<td data-cell-style=\"2\"></td><td>C</td></tr></table>"
+            )
+        );
+        let first = CellStyle {
+            bold: Some(false),
+            color: Some([17, 34, 102]),
+            background: Some([255, 204, 102]),
+            ..Default::default()
+        };
+        assert_eq!(styles, [
+            CellStyle { italic: Some(true), color: Some([153, 85, 17]), ..first },
+            CellStyle { bold: Some(true), color: Some([34, 102, 68]), ..first },
+            first,
+        ]);
+        assert_eq!(table_markup(html), "<table><tr><td>A</td><th>B</th><td></td><td>C</td></tr></table>");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn clipboard_classes_ignore_inactive_rules_and_quoted_declarations() {
+        let html = concat!(
+            "<template><style>.x {color:#000}</style></template>",
+            "<style media='print'>.x {background:#123}</style>",
+            "<STYLE>/* .x {color:#abc} */ .x:hover {font-weight:bold}",
+            ".x {mso-number-format:'0; color:#fed; }'; text-align:right}",
+            "@media print { .x {font-style:italic} .x {color:#000} }",
+            ".x {text-decoration:underline}</STYLE>",
+            "<table><tr><td class=x>42</td><td>0</td></tr></table>"
+        );
+        let mut styles = Vec::new();
+        assert_eq!(
+            markup(html, Some(&mut styles)),
+            "<table><tr><td data-cell-style=\"0\">42</td><td>0</td></tr></table>"
+        );
+        assert_eq!(styles, [CellStyle {
+            horizontal: Some(calc_skin::HorizontalAlignment::Right),
+            underline: Some(true),
+            strike: Some(false),
+            ..Default::default()
+        }]);
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
