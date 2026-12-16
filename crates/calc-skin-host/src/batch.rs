@@ -564,6 +564,40 @@ fn plan_range_transfer(
     Ok((moving, paste, occupied))
 }
 
+pub(crate) fn check_group_size(area: GridArea, sheets: usize) -> Result<(), Refusal> {
+    let cells = area.cell_count().saturating_mul(sheets as u64);
+    if cells > calc_host::COPY_LIMIT {
+        return Err(Refusal::Excel { reason: calc_host::CopyRefusal::TooLarge { cells }.to_string() });
+    }
+    Ok(())
+}
+
+/// A copied group cannot be reduced to the active sheet. Validate the full
+/// batch before planning any writes, including the expanded single-cell target.
+fn check_paste_group(state: &State, request: &Batch, copied: &CopiedCells) -> Result<(), Refusal> {
+    let [first, ..] = copied.snapshots.as_ref() else { return Err(invalid("Copy worksheet cells again.")) };
+    if request.changes.len() == 1 && copied.snapshots.len() == 1 {
+        return Ok(());
+    }
+    if request.changes.len() == 1 {
+        return Err(Refusal::Excel { reason: "You can't paste cells copied from grouped worksheets onto a single sheet.".into() });
+    }
+    let targets = request.changes.iter().map(|change| match change {
+        Change::Model(ModelChange::PasteCopied { copy, to, contents: PasteContents::Special {
+            part: PastePart::All, transpose: false, skip_blanks: false, arithmetic: None,
+        } }) if *copy == copied.id => grid_area(*to),
+        _ => Err(unavailable("dc-971p.74", "Paste Special on grouped worksheets")),
+    }).collect::<Result<Vec<_>, _>>()?;
+    if crate::cell_format::areas_per_sheet(&targets, request.selection_seq.map(|_| state))? != 1 {
+        return Err(invalid("Select one paste destination per worksheet."));
+    }
+    if copied.snapshots.len() > 1 && copied.snapshots.len() != targets.len() {
+        return Err(invalid("Select the worksheets you copied from."));
+    }
+    let expanded = first.target(targets[0]).map_err(|error| Refusal::Excel { reason: error.to_string() })?;
+    check_group_size(expanded, targets.len())
+}
+
 pub(crate) fn prepare(
     state: &mut State,
     request: &Batch,
@@ -588,6 +622,7 @@ pub(crate) fn prepare(
     let mut presentation = Vec::new();
     let mut warnings = Vec::new();
     let mut paste_plan = None;
+    let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
     let mut structure = None;
@@ -1004,6 +1039,16 @@ pub(crate) fn prepare(
                     let copied = copied
                         .filter(|copied| (copied.workbook, copied.id) == (base.workbook, *copy))
                         .ok_or_else(|| invalid("Copy worksheet cells again before pasting."))?;
+                    if !checked_copy {
+                        check_paste_group(state, request, copied)?;
+                        checked_copy = true;
+                    }
+                    let to = grid_area(*to)?;
+                    let snapshot = match copied.snapshots.as_ref() {
+                        [only] => only,
+                        layers => layers.iter().find(|layer| layer.area().sheet() == to.sheet())
+                            .ok_or_else(|| invalid("Select the worksheets you copied from."))?,
+                    };
                     let plain = PasteCellOptions::default();
                     let (mode, transpose, options) = match contents {
                         PasteContents::Values => (Some(PasteMode::Values), false, plain),
@@ -1034,13 +1079,12 @@ pub(crate) fn prepare(
                         }
                     };
                     let held = state.session(); let host = held.host();
-                    let to = grid_area(*to)?;
                     let Some(mode) = mode else {
                         // Excel's Column Widths uses axis edits independently of cell options.
                         if host.sheet_contents_protected(to.sheet()) {
                             return Err(Refusal::Protected(SourceRef::Sheet(Sheet::of(to.sheet()))));
                         }
-                        let (target, widths) = prepare_paste_column_widths(host, &copied.snapshot, to)
+                        let (target, widths) = prepare_paste_column_widths(host, snapshot, to)
                             .map_err(|reason| Refusal::Excel { reason: reason.to_string() })?;
                         areas.push(target);
                         edits.extend(widths);
@@ -1048,11 +1092,11 @@ pub(crate) fn prepare(
                     };
                     let excel = |reason| Refusal::Excel { reason };
                     let plan = if *contents == PasteContents::Link {
-                        prepare_paste_oriented(host, PasteSource::Link(&copied.snapshot), to, mode, transpose)
+                        prepare_paste_oriented(host, PasteSource::Link(snapshot), to, mode, transpose)
                     } else if options == PasteCellOptions::default() {
-                        host.prepare_range_transfer(&copied.snapshot, to, false, transpose, mode)
+                        host.prepare_range_transfer(snapshot, to, false, transpose, mode)
                     } else {
-                        let source = PasteSource::Snapshot { snapshot: &copied.snapshot, cut: false };
+                        let source = PasteSource::Snapshot { snapshot, cut: false };
                         prepare_paste_oriented(host, source, to, mode, transpose)
                     }
                     .map_err(excel)?
@@ -1070,7 +1114,13 @@ pub(crate) fn prepare(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
-                    edits.extend(plan.into_edits(host).map_err(excel)?);
+                    let planned = plan.into_edits(host).map_err(excel)?;
+                    // Each plan starts at the same workbook revision. Replacing the
+                    // global style table twice could invalidate the first sheet's XFs.
+                    if request.changes.len() > 1 && planned.iter().any(|edit| matches!(edit, CellEdit::Styles(_))) {
+                        return Err(unavailable("dc-971p.74", "Restoring workbook styles during a grouped paste"));
+                    }
+                    edits.extend(planned);
                 }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;

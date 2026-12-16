@@ -347,3 +347,47 @@ fn classic_grouped_format_replays_on_both_sheets_without_a_live_group() {
         }
     }
 }
+
+/// Native-only: replays a grouped clipboard capture against a fresh workbook service.
+#[test]
+fn classic_grouped_copy_replays_the_two_sources_without_a_live_group() {
+    use calc_skin::grid::Key;
+    use dna_kit::Focus;
+
+    let store = Rc::new(MemoryStore::default());
+    let first = started(&store);
+    enter(&first, 1, 1, "=B1+7");
+    assert!(first.press("Shift+F11", Focus::Stage));
+    let new = first.session.summary().unwrap().sheets[0].sheet;
+    let source = Key(new.0, new.1, 1, 1);
+    first.session.select_cell(source);
+    first.settle();
+    first.session.begin_edit(source, Some("=B1+9".into()));
+    first.session.commit_edit();
+    first.settle();
+    first.session.select_cell(source);
+    first.session.group_worksheets(vec![new, first.sheet]);
+    first.settle();
+    assert!(first.press("Ctrl+C", Focus::Stage));
+    first.session.select_cell(Key(new.0, new.1, 3, 3));
+    first.settle();
+    assert!(first.press("Ctrl+V", Focus::Stage));
+    assert_eq!(first.session.stamp().unwrap().model.0, 4);
+    let past = history(&first);
+    drop(first);
+
+    let restored = started(&store);
+    restored.session.command(recovery::RESTORE).unwrap();
+    restored.settle();
+    assert_eq!(past, history(&restored));
+    assert!(restored.session.selection().unwrap().grouped.is_empty());
+    let tabs = restored.session.summary().unwrap().sheets;
+    assert_eq!(tabs.len(), 2);
+    for (tab, value) in tabs.iter().zip(["9", "7"]) {
+        assert_eq!(restored.shown(Key(tab.sheet.0, tab.sheet.1, 3, 3)), value);
+    }
+    assert!(restored.press("Ctrl+z", Focus::Stage));
+    for tab in tabs {
+        assert_eq!(restored.shown(Key(tab.sheet.0, tab.sheet.1, 3, 3)), "");
+    }
+}

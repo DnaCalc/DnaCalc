@@ -849,14 +849,30 @@ struct Local {
 struct CopiedCells {
     workbook: WorkbookId,
     id: u64,
-    snapshot: Rc<CopySnapshot>,
+    snapshots: Rc<[CopySnapshot]>,
 }
 
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
 /// or a macro's own `Range.Copy` replaced it.
 fn copied_cells(state: &State) -> Option<CopiedCells> {
-    let (page, snapshot) = state.runtime.page_copy()?;
-    Some(CopiedCells { workbook: WorkbookId(page.workbook), id: page.id, snapshot })
+    let (page, snapshots) = state.runtime.page_copy()?;
+    Some(CopiedCells { workbook: WorkbookId(page.workbook), id: page.id, snapshots })
+}
+
+fn capture_copy(state: &State, areas: &[GridArea]) -> Result<Vec<CopySnapshot>, Refusal> {
+    let first = areas.first().ok_or_else(|| invalid("Select cells to copy."))?;
+    let session = state.session();
+    let capture = |ranges| CopySnapshot::capture_areas(session.host(), ranges)
+        .map_err(|error| Refusal::Excel { reason: error.to_string() });
+    if areas.iter().all(|area| area.sheet() == first.sheet()) {
+        return Ok(vec![capture(areas)?]);
+    }
+    // Recovery replays the explicit sheets, independently of the current selection.
+    if cell_format::areas_per_sheet(areas, None)? != 1 {
+        return Err(unavailable("dc-971p.74", "Copying separate ranges on grouped worksheets"));
+    }
+    batch::check_group_size(*first, areas.len())?;
+    areas.chunks(1).map(capture).collect()
 }
 
 pub struct Connection {
@@ -1532,14 +1548,15 @@ impl WorkbookPort for Connection {
                         return Err(invalid("The clipboard request has expired."));
                     }
                 }
-                let snapshot = CopySnapshot::capture_areas(state.session().host(), &areas)
-                    .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
+                let snapshots = capture_copy(&state, &areas)?;
                 let page = calc_host::automation::PageCopy { workbook: workbook.0, id: copy, areas };
+                let mark = calc_host::automation::MarkedCopy::from_page(snapshots, page)
+                    .ok_or_else(|| invalid("Select cells to copy."))?;
                 state
                     .runtime
                     .execute_app(
                         calc_host::automation::Actor::User,
-                        calc_host::automation::AppCommand::MarkCopy(calc_host::automation::MarkedCopy::from_page(snapshot, page)),
+                        calc_host::automation::AppCommand::MarkCopy(mark),
                     )
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
                 return Ok(before);

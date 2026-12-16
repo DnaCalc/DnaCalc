@@ -73,17 +73,10 @@ impl std::fmt::Debug for MarkedCopy {
 }
 
 impl MarkedCopy {
-    /// What a page's Copy leaves (never a cut): the snapshot of `areas` and the page's token for it.
-    pub fn from_page(snapshot: calc_host_copy::CopySnapshot, page: clipboard::PageCopy) -> Self {
-        let area = MarkedArea {
-            sheet: snapshot.area().sheet(),
-            top: snapshot.area().first().row(),
-            left: snapshot.area().first().column(),
-            bottom: snapshot.area().last().row(),
-            right: snapshot.area().last().column(),
-            cut: false,
-        };
-        Self { area, clip: clipboard::Clip::from_page(snapshot, page) }
+    /// One immutable snapshot per source sheet. The active sheet supplies the visible mark.
+    pub fn from_page(snapshots: Vec<calc_host_copy::CopySnapshot>, page: clipboard::PageCopy) -> Option<Self> {
+        let area = snapshots.first()?.area();
+        Some(Self::new(area, clipboard::Clip::from_page(snapshots, page)))
     }
 
     pub(crate) fn new(area: GridArea, clip: clipboard::Clip) -> Self {
@@ -217,12 +210,12 @@ impl HostRuntime {
         subscription
     }
 
-    /// What the marked copy holds when a page's Copy left it: the page's token and the snapshot a paste writes.
+    /// What the marked copy holds when a page's Copy left it: the page's token and the snapshots a paste writes.
     /// `None` with nothing marked, or when the mark is a macro's `Range.Copy` (which no page can paste).
-    pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<crate::CopySnapshot>)> {
+    pub fn page_copy(&self) -> Option<(clipboard::PageCopy, Rc<[crate::CopySnapshot]>)> {
         let clipboard = self.app.clipboard.borrow();
         let clip = clipboard.as_ref()?;
-        Some((clip.page()?.clone(), clip.snapshot_rc()))
+        Some((clip.page()?.clone(), clip.snapshots()))
     }
 
     pub(crate) fn publish(&self, actor: Actor, event: RuntimeEvent) {

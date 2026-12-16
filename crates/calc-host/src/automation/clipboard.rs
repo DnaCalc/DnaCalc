@@ -47,7 +47,7 @@ struct Combine {
 
 /// What the last Copy or Cut left.
 pub(crate) struct Clip {
-    snapshot: Rc<CopySnapshot>,
+    snapshots: Rc<[CopySnapshot]>,
     cut: bool,
     /// Set when a page's Copy left it: the page's token for pasting it back.
     page: Option<PageCopy>,
@@ -68,11 +68,11 @@ impl Clip {
     pub(crate) fn page(&self) -> Option<&PageCopy> {
         self.page.as_ref()
     }
-    pub(crate) fn snapshot_rc(&self) -> Rc<CopySnapshot> {
-        Rc::clone(&self.snapshot)
+    pub(crate) fn snapshots(&self) -> Rc<[CopySnapshot]> {
+        Rc::clone(&self.snapshots)
     }
-    pub(crate) fn from_page(snapshot: CopySnapshot, page: PageCopy) -> Self {
-        Self { snapshot: Rc::new(snapshot), cut: false, page: Some(page) }
+    pub(crate) fn from_page(snapshots: Vec<CopySnapshot>, page: PageCopy) -> Self {
+        Self { snapshots: snapshots.into(), cut: false, page: Some(page) }
     }
     pub(crate) fn is_cut(&self) -> bool {
         self.cut
@@ -130,7 +130,7 @@ impl WorkbookAutomation {
                         ),
                     )
                 })?;
-            let marked = MarkedCopy::new(range.areas()[0], Clip { snapshot: Rc::new(snapshot), cut, page: None });
+            let marked = MarkedCopy::new(range.areas()[0], Clip { snapshots: Rc::from([snapshot]), cut, page: None });
             self.runtime().execute_app(self.actor(), AppCommand::MarkCopy(marked))?;
             Ok(AutoValue::Bool(true))
         })
@@ -286,6 +286,9 @@ impl WorkbookAutomation {
             let Some(clip) = clipboard.as_ref() else {
                 return Err(failed("PasteSpecial"));
             };
+            let [snapshot] = clip.snapshots.as_ref() else {
+                return Err(failed("PasteSpecial"));
+            };
             let to = if at_selection {
                 *session
                     .selection()
@@ -305,10 +308,10 @@ impl WorkbookAutomation {
             // The paste writes its destination, and a Cut also clears its source.
             self.guard_area(
                 session,
-                Self::written_area(clip.snapshot.area(), to, transpose),
+                Self::written_area(snapshot.area(), to, transpose),
             )?;
             if clip.cut {
-                self.guard_area(session, clip.snapshot.area())?;
+                self.guard_area(session, snapshot.area())?;
             }
             cut = clip.cut;
             if combine.column_widths {
@@ -316,7 +319,7 @@ impl WorkbookAutomation {
                     return Err(failed("PasteSpecial"));
                 }
                 let (target, edits) =
-                    prepare_paste_column_widths(session.host(), &clip.snapshot, to)
+                    prepare_paste_column_widths(session.host(), snapshot, to)
                         .map_err(|_| failed("PasteSpecial"))?;
                 self.guard_area(session, target)?;
                 return Ok(SessionCommand::Edit { edits });
@@ -324,7 +327,7 @@ impl WorkbookAutomation {
             let plan = prepare_paste_oriented(
                 session.host(),
                 PasteSource::Snapshot {
-                    snapshot: &clip.snapshot,
+                    snapshot,
                     cut: clip.cut,
                 },
                 to,

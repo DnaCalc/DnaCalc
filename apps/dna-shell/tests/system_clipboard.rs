@@ -634,3 +634,133 @@ fn grouped_paste_cannot_change_members_while_the_clipboard_is_pending() {
     assert_eq!(page.shown(start), "");
     assert_eq!(page.shown(page.at(1, 1)), "");
 }
+
+/// Native-only: sends Classic clipboard commands through the in-process workbook service.
+#[test]
+fn grouped_copy_keeps_each_sheets_source_and_undo_restores_both_destinations() {
+    use calc_skin::grid::{Key, Sheet};
+
+    let page = Page::open();
+    let session = page.session;
+    let held = clipboard(&page);
+    enter(&page, 1, 1, "10");
+    enter(&page, 1, 2, "=A1+1");
+    enter(&page, 3, 3, "old");
+    select(&page, (1, 1), (1, 1));
+    assert!(page.press("Ctrl+i", Focus::Stage));
+    assert!(page.press("Shift+F11", Focus::Stage));
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let sheets = session.summary().unwrap().sheets;
+    let (active, gap, original) = (sheets[0].sheet, sheets[1].sheet, page.sheet);
+    let at = |sheet: Sheet, row, col| Key(sheet.0, sheet.1, row, col);
+    let format = |key| format_of(&page, Area(key, key)).common;
+    let members = [active, original];
+    session.select_cell(at(active, 1, 1));
+    page.settle();
+    paste(&page, "20\t=A1*3");
+    session.select_cell(at(active, 1, 1));
+    page.settle();
+    assert!(page.press("Ctrl+b", Focus::Stage));
+    let select_source = || {
+        let mut selection = session.selection().unwrap();
+        selection.target = SourceRef::Cells { sheet: active, areas: vec![Area(at(active, 1, 1), at(active, 1, 2))] };
+        session.select(selection);
+        page.settle();
+    };
+    select_source();
+
+    // Copy before grouping. Both sheets receive the one source.
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    let text = held.borrow().clone().unwrap();
+    assert_eq!(text, "20\t60\r\n");
+    session.group_worksheets(members.to_vec());
+    session.select_cell(at(active, 3, 3));
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, members);
+    paste(&page, &text);
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 3, 3)), "20", "{:?}", session.last_refusal());
+        assert_eq!(page.shown(at(sheet, 3, 4)), "60");
+        assert_eq!(format(at(sheet, 3, 3)).bold, Some(true));
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(at(original, 3, 3)), "old");
+
+    // Group before copying. The system text still describes only the active sheet.
+    session.select_cell(at(active, 1, 1));
+    session.group_worksheets(members.to_vec());
+    page.settle();
+    select_source();
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    assert_eq!(held.borrow().as_ref(), Some(&text));
+    // Changing only the inactive member must not mix two different groups.
+    session.group_worksheets(vec![active, gap]);
+    session.select_cell(at(active, 3, 3));
+    page.settle();
+    let unchanged = session.stamp().unwrap().model;
+    paste(&page, &text);
+    assert_eq!(session.stamp().unwrap().model, unchanged);
+    assert_eq!(page.shown(at(active, 3, 3)), "");
+    assert_eq!(page.shown(at(gap, 3, 3)), "");
+    assert_eq!(page.shown(at(original, 3, 3)), "old");
+    session.group_worksheets(members.to_vec());
+    page.settle();
+    let before = session.stamp().unwrap().model.0;
+    paste(&page, &text);
+    assert_eq!(session.stamp().unwrap().model.0, before + 1, "{:?}", session.last_refusal());
+    assert_eq!(session.selection().unwrap().grouped, members);
+    assert_eq!(page.shown(at(active, 3, 3)), "20");
+    assert_eq!(page.shown(at(active, 3, 4)), "60");
+    assert_eq!(page.shown(at(original, 3, 3)), "10");
+    assert_eq!(page.shown(at(original, 3, 4)), "11");
+    assert_eq!(page.shown(at(gap, 3, 3)), "");
+    for sheet in members {
+        assert_eq!(format(at(sheet, 3, 3)).italic, Some(sheet == original));
+        assert_eq!(format(at(sheet, 3, 3)).bold, Some(sheet == active));
+    }
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(at(original, 3, 3)), "old");
+    assert_eq!(page.shown(at(active, 3, 3)), "");
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 3, 4)), "");
+        assert_eq!(format(at(sheet, 3, 3)).italic, Some(false));
+        assert_eq!(format(at(sheet, 3, 3)).bold, Some(false));
+    }
+}
+
+/// Native-only: checks the workbook revision and source after a real Classic Copy.
+#[test]
+fn grouped_copy_cannot_paste_just_the_active_sheet_after_ungrouping() {
+    check_ungrouped_paste("Ctrl+C");
+}
+
+/// Native-only: checks the workbook revision and source after a real Classic Cut.
+#[test]
+fn grouped_cut_cannot_move_just_the_active_sheet_after_ungrouping() {
+    check_ungrouped_paste("Ctrl+X");
+}
+
+fn check_ungrouped_paste(shortcut: &str) {
+    let page = Page::open();
+    let session = page.session;
+    let held = clipboard(&page);
+    enter(&page, 1, 1, "7");
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let new = session.summary().unwrap().sheets[0].sheet;
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    session.group_worksheets(vec![new, page.sheet]);
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped.len(), 2);
+    assert!(page.press(shortcut, Focus::Stage));
+    let text = held.borrow().clone().unwrap();
+    session.group_worksheets(Vec::new());
+    page.settle();
+    select(&page, (3, 3), (3, 3));
+    let before = session.stamp().unwrap().model;
+    paste(&page, &text);
+    assert_eq!(session.stamp().unwrap().model, before, "{shortcut}");
+    assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::Excel { reason }) if reason.contains("single sheet")), "{shortcut}");
+    assert_eq!(page.shown(page.at(1, 1)), "7");
+    assert_eq!(page.shown(page.at(3, 3)), "");
+}

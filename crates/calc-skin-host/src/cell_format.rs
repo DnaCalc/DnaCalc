@@ -200,7 +200,7 @@ pub(crate) fn check_border_merges(
 
 /// A group repeats the same selection, once per worksheet in tab order.
 /// The journal keeps these rectangles but does not restore the tab selection.
-fn areas_per_sheet(areas: &[GridArea], selection: Option<&State>) -> Result<usize, Refusal> {
+pub(crate) fn areas_per_sheet(areas: &[GridArea], selection: Option<&State>) -> Result<usize, Refusal> {
     let Some(first) = areas.first() else {
         return Err(invalid("Select cells to format"));
     };

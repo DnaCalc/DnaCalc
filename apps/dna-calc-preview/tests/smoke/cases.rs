@@ -19503,10 +19503,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic copies each grouped sheet's own formula and undoes both pastes together",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "=B1+7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active",
+                "__dnaProbe().stamp.model === 2 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::Click("[data-cell=A1]"),
+            Action::Into("formula-bar", "=B1+9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "9")),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e009}c\u{e000}"),
+            Action::Wait(Check::TextContains("strip", "Copied worksheet cells")),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("name-box", "C3")),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::Js("one grouped copy and paste", "__dnaProbe().stamp.model === 4")),
+            Action::Wait(Check::Text("[data-cell=C3]", "9")),
+            Action::Wait(Check::Value("formula-bar", "=D3+9")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=C3]", "7")),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Value("formula-bar", "=D3+7")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 5")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7")),
+            Action::Wait(Check::Text("[data-cell=C3]", "")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Text("[data-cell=A1]", "9")),
+        ],
+        checks: &[Check::Text("[data-cell=C3]", "")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 524;
+const DIALOG_CASES: usize = 525;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23913,4 +23955,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-grouped-borders", 521),
     dialog_single_case("classic-grouped-paste", 522),
     dialog_single_case("classic-special-object-group", 523),
+    dialog_single_case("classic-grouped-copy", 524),
 ];

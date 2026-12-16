@@ -69,6 +69,7 @@ struct CutSource {
     revision: Revision,
     id: u64,
     area: Area,
+    grouped: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -135,12 +136,30 @@ impl Clipboard {
     }
 
     fn copy(self, session: Session, paint: Option<bool>) -> Result<(), String> {
-        let Target { workbook, areas, .. } = Target::selection(session)?;
+        let Target { workbook, areas, sheet, .. } = Target::selection(session)?;
+        let group = session.selection().ok_or("Select worksheet cells first.")?.grouped;
         let id = self.next_id()?;
         let copy = CopySource {
             workbook, id, areas: Arc::from(areas.as_slice()), formats_only: paint.is_some(),
         };
+        // Keep the system export on the active tab. The workbook clipboard and
+        // recovery journal need the actual source on every tab, active first.
         let operation = match areas.as_slice() {
+            [area] if !group.is_empty() && paint.is_none() => {
+                let mut from = vec![*area];
+                for member in group.into_iter().filter(|member| *member != sheet) {
+                    let on_member = |at: Key| Key(member.0, member.1, at.2, at.3);
+                    from.push(Area(on_member(area.0), on_member(area.1)));
+                }
+                Operation::CopyAreas { workbook, copy: id, from }
+            }
+            _ if !group.is_empty() => {
+                session.refuse(Refusal::NotModelled {
+                    owner: "dc-971p.74".into(),
+                    what: "Format Painter or copying separate ranges on grouped worksheets".into(),
+                });
+                return Ok(());
+            }
             [from] => Operation::CopyCells { workbook, copy: id, from: *from },
             _ => Operation::CopyAreas { workbook, copy: id, from: areas },
         };
@@ -150,11 +169,12 @@ impl Clipboard {
             state.outline = Some(copy.clone());
             state.cut = None;
             state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
-            if paint.is_none() && copy.areas.len() == 1 {
+            if paint.is_none() && matches!(operation, Operation::CopyCells { .. }) {
                 state.system = Some(SystemText { id, text: None });
             }
         });
-        if paint.is_none() && copy.areas.len() == 1 {
+        let publish_after_capture = matches!(operation, Operation::CopyAreas { .. });
+        if paint.is_none() && !publish_after_capture {
             self.publish(session, id, copy.areas.to_vec());
         }
         session.operate_then(
@@ -165,7 +185,7 @@ impl Clipboard {
                 // Only the host knows whether closing the gaps between
                 // selected rows and columns gives a complete rectangle.
                 // Keep the last published copy when it refuses a diagonal.
-                let publish = accepted && paint.is_none() && copy.areas.len() > 1
+                let publish = accepted && paint.is_none() && publish_after_capture
                     && self.0.with_untracked(|state| state.sequence == id);
                 self.0.update(|state| {
                     if publish {
@@ -231,6 +251,7 @@ impl Clipboard {
 
     fn cut(self, session: Session) -> Result<(), String> {
         let Target { workbook, revision, areas, .. } = Target::selection(session)?;
+        let grouped = session.selection().is_some_and(|selection| !selection.grouped.is_empty());
         let [area] = areas.as_slice() else {
             return Err("Select one rectangular range of worksheet cells.".into());
         };
@@ -238,7 +259,7 @@ impl Clipboard {
         self.0.update(|state| {
             state.sequence = id;
             state.last_cut = id;
-            state.cut = Some(CutSource { workbook, revision, id, area: *area });
+            state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped });
             state.painter = None;
             state.pending = None;
             state.copied = None;
@@ -355,6 +376,15 @@ impl Clipboard {
         if cut.revision != stamp.model {
             self.clear_cut(cut);
             session.refuse(Refusal::StaleSelection);
+            return Ok(true);
+        }
+        // Ungrouping must never turn a multi-sheet Cut into a move of just one layer.
+        if cut.grouped {
+            session.refuse(if session.selection().is_some_and(|selection| selection.grouped.is_empty()) {
+                Refusal::Excel { reason: "You can't paste cells cut from grouped worksheets onto a single sheet.".into() }
+            } else {
+                Refusal::NotModelled { owner: "dc-971p.74".into(), what: "Moving cells on grouped worksheets".into() }
+            });
             return Ok(true);
         }
         let target = Target::selection(session)?;

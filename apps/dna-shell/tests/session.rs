@@ -5774,4 +5774,28 @@ fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
         assert_eq!(page.shown(at(sheet)), "");
         assert_eq!(page.shown(Key(sheet.0, sheet.1, 2, 3)), "");
     }
+    // A real internal copy checks the expanded destination on the inactive sheet too.
+    session.group_worksheets(Vec::new());
+    page.settle();
+    let source = Key(new.0, new.1, 1, 1);
+    session.select_cell(source);
+    page.settle();
+    session.begin_edit(source, Some("31".into()));
+    session.commit_edit();
+    page.settle();
+    session.select_cell(source);
+    page.settle();
+    assert!(page.press("Ctrl+C", Focus::Stage));
+    session.select_cell(at(new));
+    session.group_worksheets(vec![new, protected]);
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+V", Focus::Stage));
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::Excel { reason }) if reason.contains("protected")), "{:?}", session.last_refusal());
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert_eq!(page.shown(source), "31");
+    for sheet in [new, protected] {
+        assert_eq!(page.shown(at(sheet)), "");
+    }
 }

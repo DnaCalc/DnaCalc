@@ -1576,7 +1576,8 @@ pub enum Operation {
         off_origin: bool,
     },
     CopyCells { workbook: WorkbookId, copy: u64, from: Area },
-    /// Capture source areas that can collapse to one rectangular clipboard grid.
+    /// Capture areas that pack into one rectangle, or the same rectangle on
+    /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },

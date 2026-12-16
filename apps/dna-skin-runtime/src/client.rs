@@ -1649,6 +1649,11 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
     };
     let border = grouped_border_format(change);
     let change = border.as_ref().unwrap_or(change);
+    if let ModelChange::PasteCopied { to, .. } = change
+        && !matches!(&selection.target, SourceRef::Cells { areas, .. } if areas.as_slice() == [*to])
+    {
+        return Err(Refusal::StaleSelection);
+    }
     if let ModelChange::FormatCells { areas, format } = change {
         if submission != Submission::Direct || format.merge.is_some() {
             return Err(unsupported());
@@ -1679,6 +1684,9 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
             }
             ModelChange::ClearContents { areas } if submission == Submission::Direct => {
                 ModelChange::ClearContents { areas: areas_on_sheet(sheet, areas)? }
+            }
+            ModelChange::PasteCopied { copy, to, contents } if submission == Submission::Direct => {
+                ModelChange::PasteCopied { copy: *copy, to: Area(key(sheet, to.0), key(sheet, to.1)), contents: *contents }
             }
             _ => return Err(unsupported()),
         };
