@@ -3466,6 +3466,24 @@ fn sum_lag_products(samples: &[f64], lag: usize) -> f64 {
     sums[0] + sums[1]
 }
 
+// Difference of two mean lag products on standardized samples. Subtract
+// contributions at the same starting sample before summing. The longer
+// lag runs out first, leaving only the crest's contribution at the end.
+fn lag_drop(samples: &[f64], crest: usize, lag: usize) -> f64 {
+    let crest_count = samples.len() - crest;
+    let lag_count = samples.len() - lag;
+    let mut drop = 0.0;
+    for i in 0..crest_count {
+        let peak = samples[i] * samples[i + crest] / crest_count as f64;
+        drop += if i < lag_count {
+            peak - samples[i] * samples[i + lag] / lag_count as f64
+        } else {
+            peak
+        };
+    }
+    drop
+}
+
 // The spectral calculation stores each product separately. Both an overflow
 // and a subnormal product contribute zero (dc-uekq2, Excel 20625).
 fn spectral_store(value: f64) -> f64 {
@@ -3820,12 +3838,24 @@ fn detect_period(y: &[f64]) -> usize {
         // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
         // and the standardized lags reverse order. Excel 20625 rejects
         // four. In laggen250 row 146 the standardized lags tie but
-        // pairing the products reverses them. Require a reversal on
-        // either check to reject the fall (mirror250 row 14).
-        b < n && u[a] > u[b]
-            && (u[peak] - u[a] != u[peak] - u[b]
-                || (paired_lag(a) >= paired_lag(b)
-                    && normalized_lag(a).zip(normalized_lag(b)).is_none_or(|(x, y)| x >= y)))
+        // pairing the products reverses them.
+        if b >= n || u[a].partial_cmp(&u[b]) != Some(std::cmp::Ordering::Greater) {
+            return false;
+        }
+        if u[peak] - u[a] != u[peak] - u[b] {
+            return true;
+        }
+        // In laggen25160 row 11 both lag comparisons tie. Taking the
+        // difference before summing gives 0.7653393923291194 then
+        // 0.7653393923291193. Excel rejects four. Only a reversal
+        // rejects the fall here, as in the other two comparisons.
+        paired_lag(a) >= paired_lag(b)
+            && normalized_lag(a)
+                .zip(normalized_lag(b))
+                .is_none_or(|(x, y)| x >= y)
+            && standardized
+                .as_ref()
+                .is_none_or(|z| lag_drop(z, peak, a) <= lag_drop(z, peak, b))
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
