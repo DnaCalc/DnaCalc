@@ -34,7 +34,8 @@
 //!
 //! `cargo xtask cells predict [--family F]` prints DNA Calc's answers; `cargo xtask cells judge
 //! [--family F] [--report <json>]` compares them with every answered set and counts each case
-//! as matched, mismatched or refused (a refusal is a failure).
+//! as matched, mismatched or refused (a refusal is a failure). `cargo xtask cells ask BATCH` puts
+//! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]).
 use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
 use calc_host::value::{CalcValue, CellKey, CoreRef, ExcelText, GridArea, SheetId};
@@ -50,8 +51,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 pub const FORMAT: &str = "dnacalc-cell-context/1";
-const CASES: &str = "tools/xtask-harness/cell-context";
-const ANSWERS: &str = "readings/cell-context";
+pub(crate) const CASES: &str = "tools/xtask-harness/cell-context";
+pub(crate) const ANSWERS: &str = "readings/cell-context";
 const USAGE: &str = "cargo xtask cells predict [--family F] | cargo xtask cells judge [--family F] [--report <json>]";
 
 /// A1 column letters and row of `text` (`B12`, `$B$12`), 1-based.
@@ -134,7 +135,7 @@ fn constant(text: &str) -> Result<CellInput, String> {
 }
 
 /// The error formula Excel's side enters for an `error:` constant.
-fn error_formula(name: &str) -> Option<&'static str> {
+pub(crate) fn error_formula(name: &str) -> Option<&'static str> {
     Some(match name {
         "Null" => "=#NULL!",
         "Div0" => "=#DIV/0!",
@@ -899,7 +900,7 @@ fn format_single_result(built: Result<Value, String>) -> String {
 
 /// The locale a set's answers record (`capture_provenance.calculation_settings`): the user
 /// culture with Excel's International separators. Without them no profile is assumed.
-fn recorded_locale(set: &Value) -> Option<calc_host::FormatProfile> {
+pub(crate) fn recorded_locale(set: &Value) -> Option<calc_host::FormatProfile> {
     let settings = &set["capture_provenance"]["calculation_settings"];
     let culture = settings["user_culture"].as_str()?;
     let decimal = settings["international_decimal_separator"].as_str()?;
@@ -909,7 +910,7 @@ fn recorded_locale(set: &Value) -> Option<calc_host::FormatProfile> {
 
 /// The calculation clock a set's answers record: Excel's NOW() before and after its cases,
 /// used when both fall on one day (a serial date and time, as binary64 bits in hex).
-fn recorded_clock(set: &Value) -> Option<f64> {
+pub(crate) fn recorded_clock(set: &Value) -> Option<f64> {
     let settings = &set["capture_provenance"]["calculation_settings"];
     let read = |key: &str| {
         settings[key]
@@ -967,6 +968,15 @@ fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>), S
 }
 
 pub fn run(args: &[String]) -> ExitCode {
+    if args.first().is_some_and(|verb| verb == "ask") {
+        return match crate::cell_ask::run(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("xtask cells ask: {e}\n{}", crate::cell_ask::USAGE);
+                ExitCode::from(2)
+            }
+        };
+    }
     match run_inner(args) {
         Ok(code) => code,
         Err(e) => {

@@ -38,7 +38,10 @@ fn indirect(
 /// INDIRECT's result. `ref_text` is read as text (a number or a logical as its text, a blank
 /// cell or an omitted argument as empty text) and `a1` as a logical (omitted from the call: TRUE;
 /// written but omitted, or a blank cell: FALSE); an error of `ref_text`, and then of `a1`, is the
-/// result before any text is resolved. Text that names no reference is #REF!.
+/// result before any text is resolved. Text longer than 255 UTF-16 code units is #VALUE!, before
+/// `a1` is read (Excel 16.0.20625, 2026-12-16: `=INDIRECT(REPT(" ",254)&"A1")` and
+/// `=INDIRECT(REPT("a",256),#N/A)` are #VALUE!, `=INDIRECT(REPT(" ",253)&"A1")` is A1). Text that
+/// names no reference is #REF!.
 fn resolved(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -46,6 +49,9 @@ fn resolved(
 ) -> Step<CalcValue> {
     site.scalar_operands(arguments)?;
     let text = site.argument(0, coerce::text(&arguments[0]))?;
+    if text.len() > 255 {
+        return Err(Exit::Error(WorksheetErrorCode::Value));
+    }
     let a1 = match arguments.get(1) {
         None => true,
         Some(a1) => site.argument(1, coerce::logical(a1))?,

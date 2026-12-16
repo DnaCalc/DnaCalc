@@ -28,10 +28,13 @@ pub fn variance_from_values(
     // dc-j9k.13: the raw-moment identities have different store boundaries
     // for sample and population. Every arithmetic assignment stores from
     // x87 PC64, including the squares and the final division. Six original
-    // bank controls distinguish these steps from ordinary binary64.
+    // bank controls distinguish these steps from ordinary binary64. A square below the normal
+    // range is 0, in this pass as in the centred one (Excel 16.0.20625, lane cf-stats:
+    // VAR.S(1.4E-154,-1.4E-154) is 0, VAR.S of {2E-154,-2E-154,1.4E-154,-1.4E-154}
+    // 2.6666666666666666e-308 and VAR.P of it 0, as the squares 1.96e-308 dropped give).
     let count = values.len() as f64;
     let total = values.iter().fold(0.0, |s, &x| add(s, x));
-    let squares = values.iter().fold(0.0, |q, &x| add(q, mul(x, x)));
+    let squares = values.iter().fold(0.0, |q, &x| add(q, excel_underflow_to_zero(mul(x, x))));
     let square_total = mul(total, total);
     let (left, correction) = match divisor {
         VarianceDivisor::Sample => (squares, div(square_total, count)),

@@ -47,8 +47,11 @@ const TYPE_VALUE: &[Parameter] =
         .legacy(super::LegacyPlace::AggregateIntersectReference)];
 const N_VALUE: &[Parameter] = &[Parameter::value_or_reference("value")
     .legacy(super::LegacyPlace::AggregateRootArrayNestedLiftReferences)];
-const NUMBER: &[Parameter] =
-    &[Parameter::value_or_reference("number").legacy(super::LegacyPlace::AggregateAtRoot)];
+/// ISEVEN and ISODD read a reference themselves (`=ISEVEN(A1:A2)` is #VALUE!) and run once per
+/// element of an array: Excel 16.0.20625 (2026-12-16) spills `=ISEVEN({1,2})` as FALSE | TRUE.
+const NUMBER: &[Parameter] = &[Parameter::value_or_reference("number")
+    .legacy(super::LegacyPlace::AggregateAtRoot)
+    .lifts_arrays()];
 const ISREF_VALUE: &[Parameter] =
     &[Parameter::value_or_reference("value").legacy(super::LegacyPlace::AggregateAtRoot)];
 /// ISFORMULA's reference takes only an operand that may give one (dc-mx3x, Excel 16.0.20527,

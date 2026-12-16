@@ -421,10 +421,22 @@ fn given(a: &[CalcValue], index: usize) -> bool {
 
 /// A 0-or-1 flag argument (match modes, formats): another number is #VALUE!.
 fn binary_flag(site: &Site<'_>, a: &[CalcValue], index: usize, tolerant: bool) -> Step<bool> {
+    let n = flag_number(site, a, index)?;
+    binary(n, tolerant)
+}
+
+/// The number a 0-or-1 flag argument reads as, `None` when the call does not give it.
+fn flag_number(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<f64>> {
     if !given(a, index) {
-        return Ok(false);
+        return Ok(None);
     }
-    let n = num(site, a, index)?;
+    num(site, a, index).map(Some)
+}
+
+/// A flag read by [`flag_number`]: false when not given, else 0 or 1 once truncated (or floored
+/// with the date arguments' tolerance), any other number #VALUE!.
+fn binary(n: Option<f64>, tolerant: bool) -> Step<bool> {
+    let Some(n) = n else { return Ok(false) };
     if !n.is_finite() {
         return fail(WorksheetErrorCode::Value);
     }
@@ -453,6 +465,11 @@ fn delimiters(
     sv: &mut EvalServices<'_>,
     split_array_blanks: bool,
 ) -> Step<Vec<ExcelText>> {
+    // A union of areas is #VALUE! (Excel 16.0, sweep280 grid: TEXTBEFORE, TEXTAFTER and TEXTSPLIT
+    // with the delimiter (A1:A2,B1:B3)).
+    if super::kit::is_union(&a[index]) {
+        return fail(WorksheetErrorCode::Value);
+    }
     let g = grid(site, a, index, sv)?;
     let mut out = Vec::with_capacity(g.cells.len());
     for value in &g.cells {
@@ -479,51 +496,26 @@ fn text_delim(
     sv: &mut EvalServices<'_>,
     side: Side,
 ) -> Step<CalcValue> {
-    let scalar_delimiter = match a[1].core_ref() {
-        CoreRef::Array(_) => false,
-        CoreRef::Reference(reference) => {
-            matches!(reference.areas(), [area] if area.cell_count() == 1)
-        }
-        _ => true,
-    };
-    // Excel propagates errors in the searched text, delimiter and options before
-    // validating their non-error values. The if-not-found argument remains lazy.
-    if scalar_delimiter {
-        if let Some(code) = a[0].as_error() {
-            return fail(code);
-        }
-        // Delimiters can be one-cell references. Read that cell before looking
-        // at later options so its error keeps its original argument position.
-        let delimiter_error = if matches!(a[1].core_ref(), CoreRef::Reference(_)) {
-            grid(site, a, 1, sv)?.cells.first().and_then(CalcValue::as_error)
-        } else {
-            a[1].as_error()
-        };
-        if let Some(code) = delimiter_error.or_else(|| a.iter().skip(2).take(3).find_map(CalcValue::as_error)) {
-            return fail(code);
-        }
-    }
+    // The arguments are read in order, an error or a value that reads as no number the result as
+    // it is met; only then are the values checked (Excel 16.0, 2026-12-16, sweep280
+    // text/textbefore.txt: TEXTBEFORE("a","-","bad",1/0) is #VALUE!, TEXTBEFORE(#N/A,#DIV/0!)
+    // #N/A; Excel 20527, admit2-special-TEXTBEFORE-0069: match_mode 2 then match_end #NULL! is
+    // #NULL!).
     let text = text_arg(site, a, 0)?;
     let delimiters = delimiters(site, a, 1, sv, false)?;
-    let single_delimiter = scalar_delimiter && delimiters.len() == 1;
+    // The instance is floored with the tolerance of the date arguments, for one delimiter or
+    // several: -0.5 is -1 and 0.9999999999999999 is 1 (Excel 16.0, 2026-12-16, sweep280
+    // text/textbefore.txt, with "-", a cell, {"-"}, {"-","b"} and a range).
     let instance = if given(a, 2) {
         let n = num(site, a, 2)?;
-        let empty_single = single_delimiter && delimiters[0].len_utf16_code_units() == 0;
-        if !n.is_finite() || (!empty_single && n.trunc().abs() > 1e9) {
-            return fail(WorksheetErrorCode::Value);
-        }
-        // For a single delimiter Excel applies the same tolerant floor used by
-        // date and count arguments, including for negative fractions.
-        if single_delimiter {
-            tk::date_integer_floor(n) as isize
-        } else {
-            n.trunc() as isize
-        }
+        tk::date_integer_floor(n) as isize
     } else {
         1
     };
-    let case_insensitive = binary_flag(site, a, 3, false)?;
-    let match_end = binary_flag(site, a, 4, false)?;
+    let mode = flag_number(site, a, 3)?;
+    let end = flag_number(site, a, 4)?;
+    let case_insensitive = binary(mode, false)?;
+    let match_end = binary(end, false)?;
     // An explicitly supplied instance counts possible start positions of the shortest delimiter,
     // rather than just text units: beyond len(text) - len(shortest) + 1 it is #VALUE!, for one
     // delimiter (a one-cell array as a scalar, dc-j9k.159, .160) or several in any order (Excel
@@ -553,7 +545,6 @@ fn text_delim(
         instance,
         case_insensitive,
         match_end,
-        single_delimiter,
     ) {
         Delimited::Text(found) => Ok(CalcValue::text(found)),
         Delimited::BadInstance => fail(WorksheetErrorCode::Value),
@@ -603,11 +594,19 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     if columns.iter().chain(rows_by.iter()).flatten().any(|d| d.len_utf16_code_units() == 0) {
         return fail(WorksheetErrorCode::Value);
     }
+    // pad_with is one value: an array or a range of several cells is #VALUE! (Excel 16.0,
+    // 2026-12-16, sweep280 text/textsplit.txt: pad_with {1,2}); a blank cell pads with 0.
     let pad = match a.get(5) {
         None => CalcValue::error(WorksheetErrorCode::NA),
         Some(value) if value.is_missing() => CalcValue::error(WorksheetErrorCode::NA),
-        Some(value) if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
-        Some(value) => value.clone(),
+        Some(_) => {
+            let g = grid(site, a, 5, sv)?;
+            match g.cells.as_slice() {
+                [value] if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
+                [value] => value.clone(),
+                _ => return fail(WorksheetErrorCode::Value),
+            }
+        }
     };
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).

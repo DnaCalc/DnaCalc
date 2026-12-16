@@ -1,0 +1,11 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"iseven-arrays-2":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000","A2":"0x4000000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ISEVEN({1,2}+0)","function":"ISEVEN","id":"iseven-arrays-2 0000","layout":"iseven-arrays-2","layout_sha":"ba89707183c29c880587c5a1d6adf78308666bca0dfae55d90ced057baa62813"},
+{"at":"D!AC1","formula":"=ISEVEN(ABS({1,2}))","function":"ISEVEN","id":"iseven-arrays-2 0001","layout":"iseven-arrays-2","layout_sha":"a3a7b05e2b1ff2dac2666ae1f0b1632d7c9072cc0aa1295fdcce3047e6c5c7d7"},
+{"at":"D!AC1","formula":"=ISEVEN(SEQUENCE(2)+0)","function":"ISEVEN","id":"iseven-arrays-2 0002","layout":"iseven-arrays-2","layout_sha":"d0b53fa633ff9441cb4e241808a3cdfe591a582e445e20cd3d6300ce9bef5ee9"},
+{"at":"D!AC1","formula":"=IF({1,0},ISEVEN({1,2}))","function":"IF","id":"iseven-arrays-2 0003","layout":"iseven-arrays-2","layout_sha":"9a5f8daa1c3ab6af5f53273574a26a8bd99e21f87ab83d1c37222b8b721c955d"},
+{"at":"D!AC1","formula":"=LET(x,A1:A2,ISEVEN(x))","function":"LET","id":"iseven-arrays-2 0004","layout":"iseven-arrays-2","layout_sha":"18558a4bba06975c044954751b05ceb76763019ffb3d49bac73626113119dd01"},
+{"at":"D!AC1","formula":"=ISEVEN(A1:A2)","function":"ISEVEN","id":"iseven-arrays-2 0005","layout":"iseven-arrays-2","layout_sha":"05b60275eeb29801ee763280f6b8cce809e900a469798d95794e2e48a78a9e1f"},
+{"at":"D!AC1","formula":"=ISEVEN((A1,A2))","function":"ISEVEN","id":"iseven-arrays-2 0006","layout":"iseven-arrays-2","layout_sha":"d348423c07854aac898cf26dff2d9dd31fa6a7bde1ead8fa2a03bf8b41354d0f"},
+{"at":"D!AC1","formula":"=ISEVEN(OFFSET(A1,0,0,2))","function":"ISEVEN","id":"iseven-arrays-2 0007","layout":"iseven-arrays-2","layout_sha":"c28ebc21f25cfb5bbe81711ab24746d9718f78ccaafca87a2ff1e3ca3cd28dae"},
+{"at":"D!AC1","formula":"=SUMPRODUCT(--ISEVEN({1,2}))","function":"SUMPRODUCT","id":"iseven-arrays-2 0008","layout":"iseven-arrays-2","layout_sha":"377fbaf4ffcc150d12cab418d6d2ed218ee83b4d08607862fb3376a30f7e8001"}
+]}

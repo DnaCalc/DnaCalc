@@ -255,16 +255,19 @@ pub fn parameter_lifting(
 pub fn rejects_multi_cell_reference(entry: DeclarationRef, index: usize) -> bool {
     let traits = entry.traits();
     traits.reject_multi_cell_reference
-        || (!traits.lift_dynamic_references && lifts_only_array_constants(entry, index))
+        || (!traits.lift_dynamic_references
+            && single_value_slot(entry, index)
+            && lifts_only_array_constants(entry, index))
 }
 
 /// Whether value parameter `index` of `entry` is one where Excel's file form does not store a
 /// range as a dynamic array ([`file_form_lifts_range`]) yet an array constant there is lifted
 /// elementwise, so the formula is stored as a dynamic array (Excel 16.0.20625:
 /// EOMONTH({40000;41000},0) spills 40025|41029, COUPDAYBS(A1,B1,{2;2},D1) spills, T({0;0}) spills
-/// two empty texts).
+/// two empty texts). MATCH's match_type, which reads a range itself, does so too
+/// (MATCH(6,B1:B5,{0,-1,1}) spills #N/A|2|5).
 pub fn lifts_only_array_constants(entry: DeclarationRef, index: usize) -> bool {
-    single_value_slot(entry, index)
+    (single_value_slot(entry, index) || lifts_arrays(entry, index))
         && crate::declaration(entry.id()).is_some()
         && entry.file_form().is_some_and(|form| {
             !form.positions.is_empty() && !file_form_lifts_range(entry, form, index)

@@ -8,7 +8,7 @@
 
 use super::kit::{
     Grid, fail, given, grid, num, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, reject_logical, text, validate_paired_singletons, values,
+    out_flushing_subnormal, out_with_subnormal, reject_logical, text, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
@@ -310,16 +310,19 @@ ported_shared_family! {
         }, true)
     }
     49 mdeterm |s, a, sv| {
+        arrays_first(s, a, &[0], sv)?;
         let m = matrix(s, a, 0, sv)?;
         out(s, k::matrix_family::determinant_kernel(&m))
     }
     // R26 legacy INDEX(MINVERSE(CHOOSE(...))) retains the two-column matrix.
     50 minverse |s, a, sv| {
+        arrays_first(s, a, &[0], sv)?;
         let m = matrix(s, a, 0, sv)?;
         let inverse = k::matrix_family::inverse_kernel(&m).map_err(Exit::Error)?;
         out_matrix(s, &inverse)
     }
     51 mmult |s, a, sv| {
+        arrays_first(s, a, &[0, 1], sv)?;
         let left = matrix(s, a, 0, sv)?;
         let right = matrix(s, a, 1, sv)?;
         let product = k::matrix_family::mmult_kernel(&left, &right).map_err(Exit::Error)?;
@@ -407,7 +410,7 @@ fn sum_pairwise(
     term: fn(f64, f64) -> f64,
     staged_sum: bool,
 ) -> Step<CalcValue> {
-    validate_paired_singletons(site, a, [0, 1], services)?;
+    arrays_first(site, a, &[0, 1], services)?;
     // Arguments of different cell counts are #N/A before an error cell of either is read (Excel
     // 16.0.20527 through Touchstone, 2026-11-16: `=SUMX2PY2({#VALUE!;1},{1;2;3})`,
     // `=SUMX2MY2({#NUM!;1},{1;2;3})` and `=SUMXMY2({#DIV/0!;1},{1;2;3})` are #N/A). The shapes

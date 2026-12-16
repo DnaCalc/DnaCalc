@@ -11,9 +11,9 @@
 //! The paired statistics skip a position where either list
 //! holds no number, and lists of different sizes are #N/A.
 
-use super::aggregate::Held;
+use super::aggregate::{Held, direct_first};
 use super::kit::{
-    PairScalars, fail, given, grid, num, numbers, opt, out, out_matrix, out_with_subnormal, pairs, validate_paired_singletons, values,
+    PairScalars, fail, given, grid, num, numbers, opt, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -43,23 +43,6 @@ fn list(
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<f64>> {
     numbers(site, a, index, index + 1, sv, Held::Numbers)
-}
-
-/// Reads the direct arguments through number coercion first, so that their error comes before
-/// any held error, as MEDIAN, DEVSQ and HARMEAN order them, and AVEDEV, GEOMEAN, KURT, SKEW,
-/// SKEW.P and the STDEV and VAR functions too: Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1,
-/// dc-yzv1r) answers #VALUE! for each given a cell holding #N/A and then the literal "x" or "",
-/// and {1,#REF!} then "a".
-fn direct_first(site: &Site<'_>, a: &[CalcValue]) -> Step<()> {
-    for (index, argument) in a.iter().enumerate() {
-        if !matches!(
-            argument.core_ref(),
-            CoreRef::Reference(_) | CoreRef::Array(_)
-        ) {
-            site.number_argument(index, argument)?;
-        }
-    }
-    Ok(())
 }
 
 fn sorted(mut values: Vec<f64>) -> Vec<f64> {
@@ -296,7 +279,7 @@ fn statistical_pairs(
     site: &Site<'_>, a: &[CalcValue], x: usize, y: usize,
     scalars: PairScalars, sv: &mut EvalServices<'_>,
 ) -> Step<Vec<(f64, f64)>> {
-    validate_paired_singletons(site, a, [x.min(y), x.max(y)], sv)?;
+    arrays_first(site, a, &[x.min(y), x.max(y)], sv)?;
     pairs(site, a, x, y, scalars, sv).map_err(super::kit::paired_cell_error)
 }
 
@@ -661,7 +644,12 @@ enum RegressionNumbers {
 
 /// LINEST, LOGEST, TREND and GROWTH: OxFunc's evaluation over the arguments with each reference
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
-/// number results published by the number rule.
+/// number results published by the number rule. A LAMBDA is the array holding it, whose element
+/// is #VALUE! ([`grid`]). A reference of several areas has no shape: #REF!, after any error given
+/// directly (Excel 16.0.20625, lane cf-stats: `=LINEST((A1,A2))`, `=TREND({1;2;3},(A1:A2,C1))` and
+/// `=GROWTH({1;2;3},{1;2;3},(A1,C1))` are #REF!, `=LINEST((A1:A2,B1:B3),#N/A)` and
+/// `=LINEST(#N/A,(A1:A2,B1:B3))` #N/A; `=LINEST({1;2;4},LAMBDA(x,x))` is #REF! and
+/// `=LINEST(LAMBDA(x,x),{1;2})` #VALUE!).
 fn regression(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -669,9 +657,21 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     publication: RegressionNumbers,
 ) -> Step<CalcValue> {
+    if a.iter().any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1)) {
+        if let Some(code) = a.iter().find_map(|argument| match argument.core_ref() {
+            CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+            _ => None,
+        }) {
+            return fail(code);
+        }
+        return fail(WorksheetErrorCode::Ref);
+    }
     let mut read = Vec::with_capacity(a.len());
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
+            _ if argument.callable_value().is_some() => {
+                CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
+            }
             CoreRef::Reference(_) => {
                 let g = grid(site, a, index, sv)?;
                 let rows: Vec<Vec<CalcValue>> =

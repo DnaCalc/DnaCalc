@@ -362,13 +362,25 @@ pub(super) fn values(
 pub(super) const GRID_LIMIT: u64 = 1 << 22;
 
 /// One argument as a dense rectangle in row-major order: a reference of one area (a blank cell
-/// is Empty), an array, or a single value as 1 by 1.
+/// is Empty), an array, or a single value as 1 by 1. A LAMBDA given there is the one-element
+/// array holding it, and that element reads as #VALUE! (Excel 16.0.20625, lane cf-stats:
+/// `=CORREL(LAMBDA(x,x),{1;2;3})` is #N/A as `=CORREL({#VALUE!},{1;2;3})` is, and
+/// `=CORREL(LAMBDA(x,x),5)`, `=MDETERM(LAMBDA(x,x))` and `=T.TEST(LAMBDA(x,x),{1;2;3},2,2)` are
+/// #VALUE!). A reference of several areas is no rectangle: #VALUE! (`=CORREL((A1,B1),{1;2})`,
+/// `=MMULT((A1,B1),{1;2})`, `=MDETERM((A1,B1))`).
 pub(super) struct Grid {
     pub(super) rows: usize,
     pub(super) cols: usize,
     pub(super) cells: Vec<CalcValue>,
     /// Whether the cells come from a reference or an array, rather than a single direct value.
     pub(super) held: bool,
+}
+
+/// Whether `value` is a reference of several areas on one sheet, a union such as (A1:A2,B1:B3);
+/// a 3-D reference, whose areas lie on several sheets, is not one.
+pub(super) fn is_union(value: &CalcValue) -> bool {
+    matches!(value.core_ref(), CoreRef::Reference(reference)
+        if reference.areas().len() > 1 && !reference.spans_sheets())
 }
 
 pub(super) fn grid(
@@ -381,7 +393,7 @@ pub(super) fn grid(
     match argument.core_ref() {
         CoreRef::Reference(reference) => {
             let [area] = reference.areas() else {
-                return Err(site.not_modelled(Some(index)));
+                return fail(WorksheetErrorCode::Value);
             };
             if area.cell_count() > GRID_LIMIT {
                 return Err(site.not_modelled(Some(index)));
@@ -418,6 +430,12 @@ pub(super) fn grid(
                 held: true,
             })
         }
+        _ if argument.callable_value().is_some() => Ok(Grid {
+            rows: 1,
+            cols: 1,
+            cells: vec![CalcValue::error(WorksheetErrorCode::Value)],
+            held: true,
+        }),
         _ => Ok(Grid {
             rows: 1,
             cols: 1,
@@ -446,20 +464,29 @@ pub(super) fn grid_number(
     }
 }
 
-/// Paired statistical functions validate single-cell arguments in formula order before
-/// inspecting multi-cell samples. A referenced empty cell is VALUE, unlike an empty
-/// element inside a larger range or an array.
-pub(super) fn validate_paired_singletons(
+/// The arguments that take an array, read in formula order before any cell of a range or an
+/// element of an array (the paired statistics, the SUMX functions and the matrix functions): a
+/// direct error is the result, and so is #VALUE! for an argument left out, a reference of several
+/// areas, or a reference to one empty cell (unlike an empty element inside a larger range or an
+/// array). A LAMBDA there is an array ([`grid`]) and waits for its element to be read. Excel
+/// 16.0.20625 (lane cf-stats, 2026-12-16): `=CORREL(,#N/A)`, `=CORREL((A1:A2,B1:B3),#N/A)`,
+/// `=CORREL(,{1;#N/A})`, `=SUMXMY2(5,)` and `=MMULT(,5)` are #VALUE!; `=CORREL(#N/A,)`,
+/// `=CORREL(#N/A,(A1:A2,B1:B3))` and `=MMULT(LAMBDA(x,x),#N/A)` are #N/A.
+pub(super) fn arrays_first(
     site: &Site<'_>,
     arguments: &[CalcValue],
-    indices: [usize; 2],
+    indices: &[usize],
     services: &mut EvalServices<'_>,
 ) -> Step<()> {
-    for index in indices {
+    for &index in indices {
         let argument = &arguments[index];
+        if argument.callable_value().is_some() {
+            continue;
+        }
         match argument.core_ref() {
+            CoreRef::Missing => return fail(WorksheetErrorCode::Value),
             CoreRef::Reference(reference) => {
-                let [area] = reference.areas() else { continue };
+                let [area] = reference.areas() else { return fail(WorksheetErrorCode::Value) };
                 if area.cell_count() != 1 { continue; }
                 let cell = grid(site, arguments, index, services)?;
                 match cell.cells[0].core_ref() {

@@ -143,7 +143,10 @@ fn switch(
 /// The selected SWITCH argument, or no match without a default. Both shape admission
 /// and the kernel use this one selector; comparisons read no host or random services.
 fn switch_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>> {
-    if let CoreRef::Error(code) = arguments[0].core_ref() {
+    let callable = |value: &CalcValue| value.callable_value().is_some();
+    if !callable(&arguments[0])
+        && let CoreRef::Error(code) = arguments[0].core_ref()
+    {
         return fail(code);
     }
     let operand = |value: &CalcValue| match value.core_ref() {
@@ -155,6 +158,23 @@ fn switch_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>>
     let cases = arguments.len() - usize::from(has_default);
     let mut at = 1;
     while at + 1 < cases {
+        // A LAMBDA, as the expression or a case, matches nothing, another LAMBDA included (Excel
+        // 16.0.20625, 2026-12-16: `=SWITCH(LAMBDA(x,x),1,1,0)`, `=SWITCH(1,LAMBDA(x,x),1,0)` and
+        // `=SWITCH(LAMBDA(x,x),LAMBDA(x,x),1,0)` are 0).
+        // An array case still lifts the call over its elements (`=SWITCH(LAMBDA(x,x),2,1,{1,2},3)`
+        // spills #N/A twice), so it is no case to pass over here.
+        let case = &arguments[at];
+        if callable(case) {
+            at += 2;
+            continue;
+        }
+        if callable(&expression) {
+            if matches!(case.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+                return Err(site.not_modelled(Some(at)));
+            }
+            at += 2;
+            continue;
+        }
         let pair = [expression.clone(), operand(&arguments[at])];
         if reading_overflow_pair(&pair[0], &pair[1])
             || order(site, &pair, Want::Equality)? == Ordering::Equal

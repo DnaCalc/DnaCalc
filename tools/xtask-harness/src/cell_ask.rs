@@ -1,0 +1,799 @@
+//! `cargo xtask cells ask BATCH`: asks Excel and this build the same formulas and prints where the
+//! answers differ. With `--keep NAME` the questions and Excel's answers become a permanent test.
+//!
+//! A batch is a text file:
+//!
+//! ```text
+//! # a comment
+//! A1 = 3
+//! A2 = "text"
+//! A3 = TRUE
+//! A4 = =1/0
+//! =SUM(A1:A3)
+//! ```
+//!
+//! The assignments fill sheet `D`; each line that starts with `=` is entered at `D!AC1` of its own
+//! copy of that sheet. A cell-context set (`.json`) of one layout with one sheet works too.
+//!
+//! Excel is asked once for each formula over the same cells: its answers are saved after every
+//! request in `BATCH.answers.json`, an answered cell-context set, so a stopped run continues.
+//!
+//! A formula that keeps Excel busy past its deadline costs an Excel restart, and after six of
+//! those in an hour the service refuses everyone's questions. Such a formula is written to
+//! `slow-formulas.txt` beside the kept sets and is never sent again.
+use crate::cargo::Workspace;
+use crate::cell_context::{ANSWERS, CASES, FORMAT, a1, evaluate, recorded_clock, recorded_locale};
+use crate::fuzz::cluster::RowOutcome;
+use crate::fuzz::oracle::{answer_to_encoded, connect_client};
+use serde_json::{Map, Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use touchstone_client::{Answer, Arg, Client, Error, ProbeAnswer, Request};
+
+pub const USAGE: &str =
+    "cargo xtask cells ask <batch.txt|set.json> [--excel | --ours] [--all] [--keep NAME]";
+const SLOW: &str = "slow-formulas.txt";
+const ANCHOR: &str = "AC1";
+/// How long one request may wait. The shared Excel can be busy with other people's questions for
+/// many minutes, and waiting for a turn says nothing about a formula.
+const QUEUE: Duration = Duration::from_secs(3600);
+/// Formulas in one workbook, each on its own copy of the sheet, and workbooks in one request.
+const SHEETS: usize = 16;
+const BOOKS: usize = 10;
+/// Functions that read files, the web or other programs. The shared Excel is never asked them.
+const OUTSIDE: [&str; 13] = [
+    "CALL",
+    "COPILOT",
+    "DETECTLANGUAGE",
+    "IMAGE",
+    "IMPORTCSV",
+    "IMPORTTEXT",
+    "PY",
+    "REGISTER.ID",
+    "RTD",
+    "SQL.REQUEST",
+    "STOCKHISTORY",
+    "TRANSLATE",
+    "WEBSERVICE",
+];
+
+struct Options {
+    batch: PathBuf,
+    excel: bool,
+    ours: bool,
+    all: bool,
+    keep: Option<String>,
+}
+
+fn parse(args: &[String]) -> Result<Options, String> {
+    let (mut batch, mut keep) = (None, None);
+    let (mut excel, mut ours, mut all) = (true, true, false);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--excel" => ours = false,
+            "--ours" => excel = false,
+            "--all" => all = true,
+            "--keep" => keep = Some(it.next().ok_or("--keep needs a name")?.clone()),
+            flag if flag.starts_with("--") => return Err(format!("unknown argument {flag}")),
+            path if batch.is_none() => batch = Some(PathBuf::from(path)),
+            other => return Err(format!("one batch at a time: {other}")),
+        }
+    }
+    if !excel && !ours {
+        return Err("--excel and --ours exclude each other".to_owned());
+    }
+    if keep.as_ref().is_some_and(|name| {
+        name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    }) {
+        return Err("--keep takes a name of letters, digits, '.', '_' and '-'".to_owned());
+    }
+    Ok(Options {
+        batch: batch.ok_or("a batch file is required")?,
+        excel,
+        ours,
+        all,
+        keep,
+    })
+}
+
+/// The witness form of a cell written in a batch (`3`, `"text"`, `TRUE`, `=1/0`).
+fn cell_form(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    if text.starts_with('=') {
+        return Ok(text.to_owned());
+    }
+    if let Some(inner) = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    {
+        return Ok(format!("text:{}", inner.replace("\"\"", "\"")));
+    }
+    match text {
+        "TRUE" => Ok("logical:true".to_owned()),
+        "FALSE" => Ok("logical:false".to_owned()),
+        _ => text
+            .parse::<f64>()
+            .ok()
+            .filter(|number| number.is_finite())
+            .map(|number| format!("0x{:016x}", number.to_bits()))
+            .ok_or_else(|| format!("{text}: not a number, \"text\", TRUE, FALSE or =formula")),
+    }
+}
+
+/// The cells and the formulas (each once, in order) of a batch text.
+fn read_text(text: &str) -> Result<(Map<String, Value>, Vec<String>), String> {
+    let (mut cells, mut formulas, mut seen) = (Map::new(), Vec::new(), BTreeSet::new());
+    for (number, line) in text.lines().enumerate() {
+        if line.trim().is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('=') {
+            let formula = line.trim_end().to_owned();
+            if seen.insert(formula.clone()) {
+                formulas.push(formula);
+            }
+            continue;
+        }
+        let (cell, value) = line
+            .split_once(" = ")
+            .filter(|(cell, _)| a1(cell).is_some())
+            .ok_or_else(|| {
+                format!(
+                    "line {}: not `A1 = value`, a formula or a comment: {line}",
+                    number + 1
+                )
+            })?;
+        let form = cell_form(value).map_err(|why| format!("line {}: {why}", number + 1))?;
+        cells.insert(cell.to_owned(), Value::from(form));
+    }
+    Ok((cells, formulas))
+}
+
+/// The cells and formulas of a cell-context set with one layout of one sheet and no names.
+fn read_set(set: &Value) -> Result<(Map<String, Value>, Vec<String>), String> {
+    let layouts = set["layouts"].as_object().ok_or("the set has no layouts")?;
+    let only = layouts.values().next().filter(|_| layouts.len() == 1);
+    let sheets = only.and_then(|layout| layout["sheets"].as_array());
+    let sheet = sheets
+        .filter(|sheets| sheets.len() == 1)
+        .map(|sheets| &sheets[0]);
+    let plain = only.is_some_and(|layout| layout["names"].as_object().is_none_or(Map::is_empty));
+    let cells = sheet
+        .filter(|_| plain)
+        .and_then(|sheet| sheet["cells"].as_object());
+    let cells = cells.ok_or("only a set with one layout of one sheet and no names can be asked")?;
+    let mut seen = BTreeSet::new();
+    let formulas = set["cases"].as_array().into_iter().flatten();
+    let formulas = formulas.filter_map(|case| case["formula"].as_str().map(str::to_owned));
+    Ok((
+        cells.clone(),
+        formulas
+            .filter(|formula| seen.insert(formula.clone()))
+            .collect(),
+    ))
+}
+
+/// The name of each function called in `formula`, upper case, text in quotes left out.
+fn called(formula: &str) -> BTreeSet<String> {
+    let (mut names, mut name, mut quoted) = (BTreeSet::new(), String::new(), false);
+    for c in formula.chars() {
+        if c == '"' {
+            quoted = !quoted;
+        }
+        if quoted {
+            name.clear();
+        } else if c.is_ascii_alphanumeric() || c == '.' || c == '_' {
+            name.push(c.to_ascii_uppercase());
+        } else {
+            if c == '(' && !name.is_empty() {
+                names.insert(std::mem::take(&mut name));
+            }
+            name.clear();
+        }
+    }
+    names
+}
+
+/// Whether `formula` can see the name or the number of its sheet. It is asked in a workbook that
+/// holds sheet `D` alone, as ours is; the others share a workbook of `D0`, `D1` and so on.
+fn sees_its_sheet(formula: &str) -> bool {
+    let upper = formula.to_ascii_uppercase();
+    upper.contains("D!")
+        || called(&upper).iter().any(|name| {
+            matches!(
+                name.as_str(),
+                "SHEET" | "SHEETS" | "CELL" | "ADDRESS" | "INFO"
+            )
+        })
+}
+
+/// A witness-form cell as the Excel service takes it.
+fn wire_cell(form: &str) -> Value {
+    if form.starts_with('=') {
+        json!({"type": "formula", "formula": form})
+    } else if let Some(bits) = form.strip_prefix("0x") {
+        json!({"type": "number", "bits": bits})
+    } else if let Some(text) = form.strip_prefix("text:") {
+        json!({"type": "text", "value": text, "mode": "cell"})
+    } else if let Some(logical) = form.strip_prefix("logical:") {
+        json!({"type": "boolean", "value": logical.eq_ignore_ascii_case("true"), "mode": "cell"})
+    } else {
+        let code = crate::cell_context::error_formula(form.trim_start_matches("error:"));
+        json!({"type": "formula", "formula": code.unwrap_or("=#VALUE!")})
+    }
+}
+
+/// The workbook in which `formulas` are asked together.
+fn book(cells: &Map<String, Value>, formulas: &[String]) -> Value {
+    let wire: Map<String, Value> = cells
+        .iter()
+        .map(|(at, form)| (at.clone(), wire_cell(form.as_str().unwrap_or_default())))
+        .collect();
+    let name = |i: usize| {
+        if formulas.len() == 1 {
+            "D".to_owned()
+        } else {
+            format!("D{i}")
+        }
+    };
+    let sheets: Vec<Value> = (0..formulas.len())
+        .map(|i| json!({"name": name(i), "cells": wire}))
+        .collect();
+    let probes: Vec<Value> = formulas
+        .iter()
+        .enumerate()
+        .map(|(i, formula)| json!({"at": format!("{}!{ANCHOR}", name(i)), "formula": formula}))
+        .collect();
+    json!({"sheets": sheets, "names": {}, "probes": probes})
+}
+
+/// One probe's answer as a cell-context answer.
+fn probe_answer(probe: &ProbeAnswer) -> Value {
+    let form = |answer: &Answer| match answer_to_encoded(answer, false) {
+        Ok(form) if form == "empty" => "blank".to_owned(),
+        Ok(form) => form,
+        Err(RowOutcome::Unread { reason }) => format!("unread:{reason}"),
+        Err(_) => "unread:no value".to_owned(),
+    };
+    match probe {
+        ProbeAnswer::Refused(_) => json!({"value": "entry:refused", "spill": null}),
+        ProbeAnswer::Value { value, spill } => {
+            let spill = match spill {
+                Some(Answer::Array { rows, cols, cells }) if rows * cols > 1 => {
+                    let cells: Vec<String> = cells.iter().map(form).collect();
+                    json!(cells.chunks(*cols).collect::<Vec<_>>())
+                }
+                _ => Value::Null,
+            };
+            json!({"value": form(value), "spill": spill})
+        }
+    }
+}
+
+struct Excel {
+    client: Client,
+    environment: Option<Value>,
+}
+
+impl Excel {
+    /// Asks `books` in one request: each book's answers, or why it has none.
+    fn ask(
+        &mut self,
+        cells: &Map<String, Value>,
+        books: &[Vec<String>],
+    ) -> Result<Vec<Result<Vec<Value>, String>>, String> {
+        loop {
+            let rows = books
+                .iter()
+                .map(|formulas| vec![Arg::SheetCase(book(cells, formulas))]);
+            let request = Request::new("_CASE", rows.collect());
+            let reply = self
+                .client
+                .submit(request)
+                .and_then(|handle| handle.wait_timeout(QUEUE));
+            let why = match reply {
+                Ok(reply) => {
+                    self.environment = self.environment.take().or(reply.env);
+                    let answers = reply
+                        .rows
+                        .iter()
+                        .zip(books)
+                        .map(|(row, formulas)| match row {
+                            Answer::Case(probes) if probes.len() == formulas.len() => {
+                                Ok(probes.iter().map(probe_answer).collect())
+                            }
+                            Answer::Case(_) => {
+                                Err("Excel answered only some of the formulas".to_owned())
+                            }
+                            Answer::Crashed { detail } => Err(detail.clone()),
+                            Answer::Unread { reason } => Err(reason.clone()),
+                            other => Err(format!("{other:?}")),
+                        })
+                        .collect();
+                    return Ok(answers);
+                }
+                Err(error @ Error::Service { .. }) => error.to_string(),
+                // A lost connection or a long queue says nothing about the formulas.
+                Err(error) => return Err(format!("the Excel service: {error}")),
+            };
+            if !why.contains("excel-deadline-budget") {
+                return Ok(vec![Err(why); books.len()]);
+            }
+            println!(
+                "Excel takes no questions now: six slow formulas within the hour. Trying again every 3 minutes."
+            );
+            std::thread::sleep(Duration::from_secs(180));
+        }
+    }
+
+    /// Excel's answer to every formula of `formulas`. A book that fails is asked by itself, and
+    /// only then one formula at a time, so one bad formula does not cost the others.
+    fn answers(
+        &mut self,
+        cells: &Map<String, Value>,
+        books: &[Vec<String>],
+    ) -> Result<Vec<(String, Result<Value, String>)>, String> {
+        let mut out = Vec::new();
+        for (formulas, result) in books.iter().zip(self.ask(cells, books)?) {
+            let mut pair = |formulas: &[String], answers: Vec<Value>| {
+                out.extend(formulas.iter().cloned().zip(answers.into_iter().map(Ok)));
+            };
+            match result {
+                Ok(answers) => pair(formulas, answers),
+                Err(why) if formulas.len() == 1 && books.len() == 1 => {
+                    out.push((formulas[0].clone(), Err(why)));
+                }
+                Err(_) if books.len() > 1 => {
+                    out.extend(self.answers(cells, std::slice::from_ref(formulas))?);
+                }
+                Err(_) => {
+                    for formula in formulas {
+                        out.extend(self.answers(cells, &[vec![formula.clone()]])?);
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn case(cells: &Map<String, Value>, formula: &str) -> Value {
+    json!({"sheets": [{"name": "D", "cells": cells}], "names": {}, "at": format!("D!{ANCHOR}"), "formula": formula})
+}
+
+/// The case as a kept set holds it: its id and layout, and the hash that ties the answer to it.
+fn set_case(cells: &Map<String, Value>, formula: &str, id: &str, layout: &str) -> Value {
+    let resolved = case(cells, formula).to_string();
+    let mut ascii = String::with_capacity(resolved.len());
+    for unit in resolved.encode_utf16() {
+        match u8::try_from(unit) {
+            Ok(byte) if byte.is_ascii() => ascii.push(char::from(byte)),
+            _ => ascii.push_str(&format!("\\u{unit:04x}")),
+        }
+    }
+    let function = formula[1..]
+        .split('(')
+        .next()
+        .filter(|_| formula.contains('('))
+        .unwrap_or("?");
+    let plain = function
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.');
+    json!({"id": id, "function": if plain { function } else { "?" }, "layout": layout,
+        "at": format!("D!{ANCHOR}"), "formula": formula, "layout_sha": calc_verdict::sha256_hex(ascii.as_bytes())})
+}
+
+/// Our answer to every formula, on several threads. A panic is that formula's answer.
+fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &Value) -> Vec<Value> {
+    let (locale, clock) = (recorded_locale(settings), recorded_clock(settings));
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism()
+        .map_or(4, usize::from)
+        .clamp(1, 10);
+    let quiet = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut answers = vec![Value::Null; formulas.len()];
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads)
+            .map(|_| {
+                let work = || {
+                    let mut done = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(formula) = formulas.get(i) else {
+                            break;
+                        };
+                        let answer = catch_unwind(AssertUnwindSafe(|| {
+                            evaluate(&case(cells, formula), locale, clock)
+                        }))
+                        .unwrap_or_else(|panic| {
+                            let text = panic.downcast_ref::<String>().cloned();
+                            let text = text
+                                .or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
+                            Err(format!("PANIC {}", text.unwrap_or_default()))
+                        });
+                        done.push((
+                            i,
+                            answer.unwrap_or_else(
+                                |why| json!({"value": format!("fault:{why}"), "spill": null}),
+                            ),
+                        ));
+                    }
+                    done
+                };
+                let thread = std::thread::Builder::new().stack_size(64 << 20);
+                thread.spawn_scoped(scope, work).expect("a thread")
+            })
+            .collect();
+        for worker in workers {
+            for (i, answer) in worker.join().expect("panics are caught") {
+                answers[i] = answer;
+            }
+        }
+    });
+    std::panic::set_hook(quiet);
+    answers
+}
+
+/// A witness form for a reader: a number with its bits.
+fn shown(answer: &Value) -> String {
+    let one = |form: &str| match form
+        .strip_prefix("0x")
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+    {
+        Some(bits) => format!("{:?} [{bits:016x}]", f64::from_bits(bits)),
+        None => form.to_owned(),
+    };
+    let value = one(answer["value"].as_str().unwrap_or("?"));
+    let Some(rows) = answer["spill"].as_array() else {
+        return value;
+    };
+    let row = |row: &Value| {
+        let cells = row
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|cell| one(cell.as_str().unwrap_or("?")));
+        cells
+            .map(|cell| cell.split(" [").next().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+            .join(" | ")
+    };
+    format!(
+        "{value} spills {}",
+        rows.iter().map(row).collect::<Vec<_>>().join(" ; ")
+    )
+}
+
+fn clipped(text: &str) -> String {
+    let mut out: String = text.chars().take(230).collect();
+    if out.len() < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Writes a set with one case a line, so that a change to it reads as one.
+fn write_set(path: &Path, set: &Value) -> Result<(), String> {
+    let mut head = set.as_object().cloned().unwrap_or_default();
+    let cases = head.remove("cases").unwrap_or_default();
+    let head = Value::from(head).to_string();
+    let lines: Vec<String> = cases
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(Value::to_string)
+        .collect();
+    let text = format!(
+        "{}, \"cases\": [\n{}\n]}}\n",
+        &head[..head.len() - 1],
+        lines.join(",\n")
+    );
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, text)
+        .and_then(|()| std::fs::rename(&partial, path))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Excel's settings as an answered set records them.
+fn provenance(environment: &Value, clock: &str) -> Value {
+    let text = |key: &str| environment[key].as_str().unwrap_or_default().to_owned();
+    json!({"calculation_settings": {
+        "user_culture": text("user_culture"),
+        "international_decimal_separator": text("decimal_separator"),
+        "international_thousands_separator": text("thousands_separator"),
+        "calculation_clock": clock, "calculation_clock_after": clock}, "excel_build": text("file_version")})
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let options = parse(args)?;
+    let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
+    let read =
+        |path: &Path| std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()));
+    let json = |text: &str, path: &Path| {
+        serde_json::from_str::<Value>(text).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let text = read(&options.batch)?;
+    let (cells, formulas) = if options.batch.extension().is_some_and(|x| x == "json") {
+        read_set(&json(&text, &options.batch)?)?
+    } else {
+        read_text(&text)?
+    };
+    if formulas.is_empty() {
+        return Err("the batch has no formulas".to_owned());
+    }
+    let saved = options.batch.with_extension("answers.json");
+    let mut set = if saved.exists() {
+        json(&read(&saved)?, &saved)?
+    } else {
+        Value::Null
+    };
+    // Answers over other cells are of another question.
+    if set["layouts"]["d"]["sheets"][0]["cells"] != Value::from(cells.clone()) {
+        set = json!({"format": FORMAT, "family": "ask", "cases": [],
+            "layouts": {"d": {"sheets": [{"name": "D", "cells": cells}], "names": {}}}});
+    }
+    let mut excel: BTreeMap<String, Value> = set["cases"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|case| Some((case["formula"].as_str()?.to_owned(), case["answer"].clone())))
+        .collect();
+    let mut unasked: BTreeMap<String, String> = BTreeMap::new();
+    if options.excel {
+        let slow_path = ws.root.join(CASES).join(SLOW);
+        let mut slow: BTreeSet<String> = read(&slow_path)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        let mut todo = Vec::new();
+        for formula in formulas
+            .iter()
+            .filter(|formula| !excel.contains_key(*formula))
+        {
+            if slow.contains(formula) {
+                unasked.insert(
+                    formula.clone(),
+                    "not sent: it keeps Excel busy past its deadline".to_owned(),
+                );
+            } else if called(formula)
+                .iter()
+                .any(|name| OUTSIDE.contains(&name.as_str()))
+            {
+                unasked.insert(
+                    formula.clone(),
+                    "not sent: it reads files, the web or other programs".to_owned(),
+                );
+            } else {
+                todo.push(formula.clone());
+            }
+        }
+        if !todo.is_empty() {
+            let mut service = Excel {
+                client: connect_client(None)?,
+                environment: None,
+            };
+            let (alone, shared): (Vec<String>, Vec<String>) = todo
+                .into_iter()
+                .partition(|formula| sees_its_sheet(formula));
+            let mut books: Vec<Vec<String>> =
+                shared.chunks(SHEETS).map(<[String]>::to_vec).collect();
+            books.extend(alone.into_iter().map(|formula| vec![formula]));
+            let (total, mut asked) = (books.iter().map(Vec::len).sum::<usize>(), 0);
+            for request in books.chunks(BOOKS) {
+                for (formula, answer) in service.answers(&cells, request).map_err(|why| {
+                    format!(
+                        "{why}; the answers so far are in {}, run it again to go on",
+                        saved.display()
+                    )
+                })? {
+                    asked += 1;
+                    match answer {
+                        Ok(answer) => {
+                            excel.insert(formula, answer);
+                        }
+                        Err(why) => {
+                            if why.contains("deadline") && slow.insert(formula.clone()) {
+                                let lines: Vec<&str> = slow.iter().map(String::as_str).collect();
+                                std::fs::write(&slow_path, lines.join("\n") + "\n")
+                                    .map_err(|e| format!("{}: {e}", slow_path.display()))?;
+                            }
+                            unasked.insert(formula, why);
+                        }
+                    }
+                }
+                if set["capture_provenance"].is_null() {
+                    let now = service.answers(&Map::new(), &[vec!["=NOW()".to_owned()]])?;
+                    let now = now.first().and_then(|(_, answer)| answer.as_ref().ok());
+                    let clock = now.and_then(|answer| answer["value"].as_str()?.strip_prefix("0x"));
+                    if let (Some(clock), Some(environment)) = (clock, &service.environment) {
+                        set["capture_provenance"] = provenance(environment, clock);
+                    }
+                }
+                let cases = formulas.iter().enumerate().filter_map(|(i, formula)| {
+                    let mut case = set_case(&cells, formula, &format!("{i:04}"), "d");
+                    case["answer"] = excel.get(formula)?.clone();
+                    Some(case)
+                });
+                set["cases"] = cases.collect();
+                write_set(&saved, &set)?;
+                if total > 500 {
+                    println!("asked {asked} of {total}");
+                }
+            }
+        }
+    }
+    if options.ours {
+        report(&options, &cells, &formulas, &set, &excel, &unasked);
+    } else {
+        println!(
+            "Excel answered {} of {}",
+            formulas.len() - unasked.len(),
+            formulas.len()
+        );
+        for (formula, why) in &unasked {
+            println!("{formula} | {}", clipped(why));
+        }
+    }
+    match &options.keep {
+        Some(name) => keep(&ws.root, name, &cells, &formulas, &set, &excel),
+        None => Ok(()),
+    }
+}
+
+fn report(
+    options: &Options,
+    cells: &Map<String, Value>,
+    formulas: &[String],
+    set: &Value,
+    excel: &BTreeMap<String, Value>,
+    unasked: &BTreeMap<String, String>,
+) {
+    let mine = ours(cells, formulas, set);
+    let (mut same, mut lines) = (0, Vec::new());
+    for (formula, mine) in formulas.iter().zip(&mine) {
+        let theirs = excel.get(formula);
+        if theirs == Some(mine) {
+            same += 1;
+            if options.all {
+                lines.push(format!("{formula} | {} | same", clipped(&shown(mine))));
+            }
+            continue;
+        }
+        let theirs = theirs.map_or_else(
+            || {
+                unasked
+                    .get(formula)
+                    .cloned()
+                    .unwrap_or_else(|| "not asked".to_owned())
+            },
+            shown,
+        );
+        lines.push(format!(
+            "{formula} | {} | {}",
+            clipped(&theirs),
+            clipped(&shown(mine))
+        ));
+    }
+    println!(
+        "same {same} differ {}   (formula | Excel | ours)",
+        formulas.len() - same
+    );
+    for line in lines {
+        println!("{line}");
+    }
+}
+
+/// Keeps the batch in the cell-context family `functions`: the questions in this repository, the
+/// same with Excel's answers in the evidence repository, in a file of their own so that two people
+/// keeping batches never meet in one.
+fn keep(
+    root: &Path,
+    name: &str,
+    cells: &Map<String, Value>,
+    formulas: &[String],
+    set: &Value,
+    excel: &BTreeMap<String, Value>,
+) -> Result<(), String> {
+    let (mut questions, mut answers, mut left) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, formula) in formulas.iter().enumerate() {
+        let answer = excel.get(formula).filter(|answer| {
+            let value = answer["value"].as_str().unwrap_or("unread:");
+            value != "entry:refused" && !value.starts_with("unread:")
+        });
+        let Some(answer) = answer else {
+            left.push(formula);
+            continue;
+        };
+        let mut case = set_case(cells, formula, &format!("{name} {i:04}"), name);
+        questions.push(case.clone());
+        case["answer"] = answer.clone();
+        answers.push(case);
+    }
+    let layouts = json!({name: {"sheets": [{"name": "D", "cells": cells}], "names": {}}});
+    let file = format!("functions-{name}.json");
+    let evidence = crate::legacy::legacy_root(root)
+        .path
+        .join(crate::evidence::CHECKOUT)
+        .join(ANSWERS);
+    let (question_path, answer_path) = (root.join(CASES).join(&file), evidence.join(&file));
+    write_set(
+        &question_path,
+        &json!({"format": FORMAT, "family": "functions", "layouts": layouts, "cases": questions}),
+    )?;
+    write_set(
+        &answer_path,
+        &json!({"format": FORMAT, "family": "functions", "layouts": layouts, "cases": answers,
+        "capture_provenance": set["capture_provenance"]}),
+    )?;
+    println!(
+        "kept {} of {} in {file}, here and in the evidence repository",
+        questions.len(),
+        formulas.len()
+    );
+    for formula in left {
+        println!("no worksheet answer, not kept: {formula}");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_text_gives_cells_and_formulas() {
+        let (cells, formulas) = read_text(
+            "# a comment\nA1 = 3\nA2 = \"say \"\"x\"\"\"\nB10 = TRUE\nA4 = =1/0\n\n=A1 = 3\n=SUM(A1)\n=SUM(A1)\n",
+        )
+        .unwrap();
+        assert_eq!(cells["A1"], "0x4008000000000000");
+        assert_eq!(cells["A2"], "text:say \"x\"");
+        assert_eq!(cells["B10"], "logical:true");
+        assert_eq!(cells["A4"], "=1/0");
+        assert_eq!(formulas, ["=A1 = 3", "=SUM(A1)"]);
+        assert!(read_text("A1 : 3").is_err());
+        assert!(read_text("A1 = three").is_err());
+    }
+
+    #[test]
+    fn formulas_that_see_their_sheet_or_the_world_are_found() {
+        assert!(sees_its_sheet("=SUM(D!A1)") && sees_its_sheet("=sheet()"));
+        assert!(!sees_its_sheet("=SUM(#DIV/0!)") && !sees_its_sheet("=LEN(\"SHEET(\")"));
+        assert!(called("=IF(1,rtd(\"a\"))").contains("RTD"));
+        assert!(!called("=LEN(\"RTD(1)\")").contains("RTD"));
+    }
+
+    #[test]
+    fn our_answers_come_in_the_order_of_the_formulas() {
+        let (cells, formulas) =
+            read_text("A1 = 2\n=A1*3\n=TRANSPOSE({1;2})\n=1/0\n=ROW(7)\n").unwrap();
+        let answers = ours(&cells, &formulas, &Value::Null);
+        assert_eq!(answers[0]["value"], "0x4018000000000000");
+        assert_eq!(
+            answers[1]["spill"],
+            json!([["0x3ff0000000000000", "0x4000000000000000"]])
+        );
+        assert_eq!(answers[2]["value"], "error:Div0");
+        assert_eq!(answers[3]["value"], "entry:refused");
+        assert!(shown(&answers[0]).starts_with("6.0 [4018"));
+    }
+
+    #[test]
+    fn a_kept_case_hashes_as_the_sets_already_kept() {
+        // functions-*.json hold hashes of Python's canonical JSON: sorted keys, no blanks, ASCII.
+        let cells = Map::from_iter([("A1".to_owned(), Value::from("text:é"))]);
+        let expected = calc_verdict::sha256_hex(
+            r#"{"at":"D!AC1","formula":"=A1","names":{},"sheets":[{"cells":{"A1":"text:\u00e9"},"name":"D"}]}"#.as_bytes(),
+        );
+        assert_eq!(set_case(&cells, "=A1", "0000", "d")["layout_sha"], expected);
+    }
+}

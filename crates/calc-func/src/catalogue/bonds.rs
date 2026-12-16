@@ -24,22 +24,13 @@ use crate::value::{CalcValue, WorksheetErrorCode};
 
 use calc_catalogue::ported::bonds::{CODE, ENTRIES as DECLARATIONS};
 
-/// An optional argument at `index`, or `default` when it is omitted.
-fn or(site: &Site<'_>, a: &[CalcValue], index: usize, default: f64) -> Step<f64> {
-    if given(a, index) {
-        num(site, a, index)
-    } else {
-        Ok(default)
-    }
-}
-
 /// The bill functions admit and validate each date before reading the next scalar.
 fn bill_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 3]> {
     required_number(&a[0])?;
     let settlement = super::kit::checked_date_serial(date_1900(site, a, 0, sv)?)?;
     required_number(&a[1])?;
     let maturity = super::kit::checked_date_serial(date_1900(site, a, 1, sv)?)?;
-    let rate = super::kit::num_without_logical(site, a, 2)?;
+    let rate = required_num(site, a, 2)?;
     Ok([settlement, maturity, rate])
 }
 
@@ -74,13 +65,16 @@ fn security_arguments(
     Ok((settlement, maturity, third, fourth, basis))
 }
 
+/// A required argument left out is #N/A in every bond function, as it is read (sweep280, Excel
+/// 16.0.20625: `=PRICE(,46000,0.05,0.06,100,2,0)`, `=DURATION(45000,46000,,0.06,2,0)`,
+/// `=PRICEMAT(45000,46000,44000,,0.06,0)` and `=COUPDAYS(45000,46000,,1)` are #N/A).
 fn bond_date(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &EvalServices<'_>) -> Step<f64> {
-    reject_logical(&a[index])?;
+    required_number(&a[index])?;
     checked_date_serial(date_1900(site, a, index, sv)?)
 }
 
 fn bond_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
-    let frequency = num_without_logical(site, a, index)?;
+    let frequency = required_num(site, a, index)?;
     if let Err(error) = bond::freq(frequency) {
         return fail(bond::map_bond_core_error_to_ws(&error));
     }
@@ -92,8 +86,8 @@ fn bond_frequency(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
 fn duration_args(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 6]> {
     let settlement = bond_date(site, a, 0, sv)?;
     let maturity = bond_date(site, a, 1, sv)?;
-    let coupon = num_without_logical(site, a, 2)?;
-    let yield_rate = num_without_logical(site, a, 3)?;
+    let coupon = required_num(site, a, 2)?;
+    let yield_rate = required_num(site, a, 3)?;
     let frequency = bond_frequency(site, a, 4)?;
     let basis = if given(a, 5) { num_without_logical(site, a, 5)? } else { 0.0 };
     if settlement < 1.0 || maturity < 1.0 {
@@ -185,13 +179,13 @@ fn coupon_args(
     // dc-j9k.370/.373: `=COUPDAYSNC(29000,FALSE,4,2)` is #VALUE!, not #NUM!); a frequency that is
     // no 1, 2 or 4 is #NUM! before the basis is read (`=COUPNUM(40000,41000,3,"x")` is #NUM!),
     // and so is a negative basis, before it truncates (dc-j9k.372/.374).
-    reject_logical(&a[0])?;
-    reject_logical(&a[1])?;
+    required_number(&a[0])?;
+    required_number(&a[1])?;
     let (settlement, maturity) = (date_1900(site, a, 0, sv)?, date_1900(site, a, 1, sv)?);
     if let Err(code) = coupon::check_coupon_dates(settlement, maturity) {
         return fail(code);
     }
-    let frequency = num_without_logical(site, a, 2)?;
+    let frequency = required_num(site, a, 2)?;
     if let Err(code) = coupon::check_coupon_frequency(frequency) {
         return fail(code);
     }
@@ -212,9 +206,9 @@ ported_shared_family! {
         let basis = validated_bond_basis(s, a, 6)?;
         let settlement = bond_date(s, a, 0, sv)?;
         let maturity = bond_date(s, a, 1, sv)?;
-        let rate = num_without_logical(s, a, 2)?;
-        let yield_rate = num_without_logical(s, a, 3)?;
-        let redemption = num_without_logical(s, a, 4)?;
+        let rate = required_num(s, a, 2)?;
+        let yield_rate = required_num(s, a, 3)?;
+        let redemption = required_num(s, a, 4)?;
         let frequency = bond_frequency(s, a, 5)?;
         if settlement < 1.0 || maturity < 1.0 {
             return fail(WorksheetErrorCode::Num);
@@ -241,7 +235,7 @@ ported_shared_family! {
         // The optional basis is validated before the required arguments, as YIELD does.
         let basis = validated_bond_basis(s, a, 5)?;
         let (settlement, maturity, issue) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?);
-        let (rate, yield_rate) = (num_without_logical(s, a, 3)?, num_without_logical(s, a, 4)?);
+        let (rate, yield_rate) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
         // The final subtraction can publish a subnormal price (dc-2bxg7).
         let price = bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis));
         super::kit::out_with_subnormal(s, price.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
@@ -249,7 +243,7 @@ ported_shared_family! {
     6 yieldmat_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 5)?;
         let (settlement, maturity, issue) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?);
-        let (rate, price) = (num_without_logical(s, a, 3)?, num_without_logical(s, a, 4)?);
+        let (rate, price) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
         bond_out(s, bond::yieldmat_kernel(settlement, maturity, issue, rate, price, Some(basis)))
     }
     7 yielddisc_fn |s, a, sv| {

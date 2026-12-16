@@ -22,27 +22,26 @@
 //! included, is #VALUE!. Otherwise text may start with an operator (=, <>, <, >, <=, >=; none is
 //! =) followed by its operand: nothing (`""` matches blank cells and empty text, `=` blank cells
 //! only, `<>` every cell but a blank one, and <, <=, > or >= no cell), an error literal, a
-//! pattern when = or <> is followed by text holding * or ? (* any run, ? one character, ~
-//! makes a following *, ? or ~ literal and is itself literal before any other character or at
-//! the end), else a number when the operand reads as one by worksheet number coercion, a logical
+//! wildcard pattern ([`wildcard`]) when = or <> is followed by text holding * or ? (there ~
+//! takes any next character literally and a final ~ is dropped; without * or ? a ~ is text), else a number when the operand reads as one by worksheet number coercion, a logical
 //! when it spells TRUE or FALSE, and text otherwise (a label such as 2016-17 Winter, which
 //! coercion finds is no number, is text). An array criterion, or a reference of several cells, is
 //! answered element by element ([`lift`]). An operand that coercion refuses (number text by locale
-//! rules) and an error literal Excel added after #N/A are not modelled.
+//! rules) is not modelled. Only the seven error literals up to #N/A and #GETTING_DATA name errors:
+//! #SPILL!, #CALC! and the other errors Excel added after #N/A are text in a criterion.
 //!
 //! A cell meets a criterion by kind. A number criterion compares numbers; text meets it under =
 //! when the text reads as that number, never under <, <=, > or >=, and always under <>. A text
 //! criterion compares text; a logical criterion logicals, FALSE below TRUE; an error criterion
-//! errors, in the order #NULL!, #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A; a cell of another
-//! kind does not meet it. Apart from text under a number criterion, <> holds exactly where =
+//! errors, in the order #NULL!, #DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A, #GETTING_DATA,
+//! #SPILL!, #FIELD!, #CALC! (XMATCH's order); a cell of another kind does not meet it. Apart from text under a number criterion, <> holds exactly where =
 //! does not, blank cells included. Numbers compare by the comparison operators' rule and text by
 //! their text rule, so where that rule refuses (text holding a character beyond its collation's
 //! repertoire, and nearly equal numbers in the bands where Excel's rounding departs from the exact
-//! one) the cell's verdict is unknown; patterns match text ignoring case character by character
-//! (the simple lower-case mapping, so ß matches no ss) and are unknown on text holding a
-//! character beyond the BMP, except a pattern of * alone, which matches every text. The verdict is also unknown for text
-//! that coercion refuses against = a number, and for an error added after #N/A ordered against an
-//! error literal; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
+//! one) the cell's verdict is unknown; a pattern's literal runs match stretches of their own
+//! length that the comparison holds equal (so ß matches no ss), unknown where it cannot decide. The verdict is also unknown for text
+//! that coercion refuses against = a number, and for #BUSY!, #BLOCKED! or #CONNECT! ordered against
+//! another error; text spelling TRUE or FALSE is text, which no logical criterion meets. Text of any
 //! length compares, and text spelling an error literal is text, which no error criterion meets. A row's verdict is no when any criterion rules it
 //! out, else unknown when any verdict is unknown. A call refuses as not modelled when an unknown
 //! row decides its result: any such row for a count, and for the others one whose target cell
@@ -63,6 +62,7 @@
 
 use super::aggregate::{read_reference, reader};
 use super::comparison::{self, Want};
+use super::wildcard::{self, Token};
 use crate::call::{EvalServices, FunctionFault};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
@@ -850,17 +850,6 @@ impl Op {
     }
 }
 
-/// One element of a pattern.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Token {
-    /// This code unit, ASCII case ignored.
-    Unit(u16),
-    /// `?`: any one character.
-    One,
-    /// `*`: any run of characters, the empty run included.
-    Run,
-}
-
 /// A criterion as read from its argument.
 #[derive(Debug)]
 pub(super) enum Criterion {
@@ -878,14 +867,16 @@ pub(super) enum Criterion {
     Error(Op, WorksheetErrorCode),
     /// Text, its escapes resolved: equality, or an order.
     Text(Op, Vec<u16>),
-    /// Equality only.
+    /// A wildcard pattern ([`wildcard`]): equality only.
     Pattern(Op, Vec<Token>),
 }
 
-/// The error literals a criterion may name, as the formula language spells them, in the order an
-/// ordering criterion compares errors. A criterion naming an error that has no literal here is
-/// not modelled.
-const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 7] = [
+/// The error literals a criterion may name, as the formula language spells them. Excel reads no
+/// other: `"#SPILL!"` or `"#CALC!"` is text, which meets no error cell (Excel 16.0.20625,
+/// 2026-12-16: SUMIF over #SPILL!, 5, #CALC!, #DIV/0! and #N/A with criterion "#SPILL!" or
+/// "#CALC!" adds nothing, "<>#CALC!" every row, "#BUSY!", "<#BUSY!", "<#FIELD!" and
+/// ">#BLOCKED!" nothing, while "<#GETTING_DATA" adds the #DIV/0! and #N/A rows).
+const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 8] = [
     ("#NULL!", WorksheetErrorCode::Null),
     ("#DIV/0!", WorksheetErrorCode::Div0),
     ("#VALUE!", WorksheetErrorCode::Value),
@@ -893,15 +884,25 @@ const ERROR_CRITERIA: [(&str, WorksheetErrorCode); 7] = [
     ("#NAME?", WorksheetErrorCode::Name),
     ("#NUM!", WorksheetErrorCode::Num),
     ("#N/A", WorksheetErrorCode::NA),
+    ("#GETTING_DATA", WorksheetErrorCode::GettingData),
 ];
-const OTHER_ERRORS: [&str; 7] = [
-    "#GETTING_DATA",
-    "#BLOCKED!",
-    "#CONNECT!",
-    "#FIELD!",
-    "#SPILL!",
-    "#CALC!",
-    "#BUSY!",
+
+/// The order an ordering criterion compares errors in: the literals' order, then the errors Excel
+/// added after #N/A in XMATCH's order (Excel 16.0.20625, 2026-12-16, over the same cells:
+/// ">#N/A" adds the #SPILL! and #CALC! rows, "<#N/A" the #DIV/0! row, ">#NULL!" every error
+/// row). Where #BUSY!, #BLOCKED! and #CONNECT! fall is not known.
+const ERROR_ORDER: [WorksheetErrorCode; 11] = [
+    WorksheetErrorCode::Null,
+    WorksheetErrorCode::Div0,
+    WorksheetErrorCode::Value,
+    WorksheetErrorCode::Ref,
+    WorksheetErrorCode::Name,
+    WorksheetErrorCode::Num,
+    WorksheetErrorCode::NA,
+    WorksheetErrorCode::GettingData,
+    WorksheetErrorCode::Spill,
+    WorksheetErrorCode::Field,
+    WorksheetErrorCode::Calc,
 ];
 
 const TRUE_TEXT: &str = "TRUE";
@@ -924,8 +925,12 @@ fn criterion(
     let dereferenced;
     let value = match argument.core_ref() {
         CoreRef::Reference(reference) => {
+            // A reference of several areas reads as #VALUE!, which finds the #VALUE! cells
+            // (Excel 16.0.20625, 2026-12-16: SUMIF, COUNTIF, COUNTIFS, SUMIFS and AVERAGEIF over
+            // #VALUE!, 1, 3, blank, 0 with criterion (A1,B1) or (A1:A2,B1:B2) take the #VALUE!
+            // row alone).
             let [area] = reference.areas() else {
-                return Err(site.not_modelled(Some(index)));
+                return Ok(Criterion::Error(Op::Equal, WorksheetErrorCode::Value));
             };
             if area.cell_count() != 1 {
                 // A criterion of several cells lifts the function over them: not modelled.
@@ -982,7 +987,7 @@ pub(super) fn database_criterion(
             let criterion = criterion_text(site, index, units, false)?;
             Ok(Some(match criterion {
                 Criterion::Text(Op::Equal, literal) if !written => {
-                    let mut tokens: Vec<Token> = literal.into_iter().map(Token::Unit).collect();
+                    let mut tokens = wildcard::literal(&literal);
                     tokens.push(Token::Run);
                     Criterion::Pattern(Op::Equal, tokens)
                 }
@@ -1004,14 +1009,16 @@ pub(super) fn database_criterion(
             false,
         ))),
         CoreRef::Logical(b) => Ok(Some(Criterion::Logical(Op::Equal, b))),
-        CoreRef::Error(code) => Err(Exit::Error(code)),
+        // An error cell asks for that error, as an *IFS criterion does (Excel 16.0.20625,
+        // 2026-12-16: #N/A under Qty over 1, 2, blank and 5 makes DSUM 0 and DGET #VALUE!).
+        CoreRef::Error(code) => Ok(Some(Criterion::Error(Op::Equal, code))),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
 
-/// An error's place in the order of [`ERROR_CRITERIA`], when it has a literal there.
+/// An error's place in [`ERROR_ORDER`], when it has one.
 fn rank(code: WorksheetErrorCode) -> Option<usize> {
-    ERROR_CRITERIA.iter().position(|(_, known)| *known == code)
+    ERROR_ORDER.iter().position(|known| *known == code)
 }
 
 /// A criterion written as text; see the module documentation. `bounded` applies the *IFS
@@ -1062,53 +1069,16 @@ fn criterion_text(
     {
         return Ok(Criterion::Error(op, code));
     }
-    if OTHER_ERRORS.iter().any(|spelling| spells(rest, spelling)) {
-        return Err(site.not_modelled(Some(index)));
+    // A criterion is a wildcard pattern when it holds * or ?; then ~ takes any next character
+    // literally and a final ~ is dropped. Without them it is plain text, a ~ included (Excel
+    // 16.0.20527, dc-971p.37: =a~~ matches a~~ while =a~~* matches text beginning a~; Excel 16.0,
+    // 2026-12-16, sweep280 text/tilde.txt: ~a* matches what a* does, *~ every text, ~~a only ~~a).
+    if op.is_equality() && wildcard::has_wildcard(rest) {
+        return Ok(Criterion::Pattern(op, wildcard::pattern(rest)));
     }
-    let special = |unit: &u16| [b'*', b'?', b'~'].iter().any(|&b| *unit == u16::from(b));
-    // Excel 16.0.20527, dc-971p.37 service measurements (2026-11-13): tilde
-    // escapes activate only when * or ? occurs. Thus =a~~ matches a~~, while
-    // =a~~* matches text beginning a~ and =a~~~* matches the literal a~*.
-    if op.is_equality() && rest.iter().any(special) {
-        if !rest
-            .iter()
-            .any(|&unit| unit == u16::from(b'*') || unit == u16::from(b'?'))
-        {
-            return Ok(Criterion::Text(op, rest.to_vec()));
-        }
-        let mut tokens = Vec::with_capacity(rest.len());
-        let mut at = 0;
-        while at < rest.len() {
-            let unit = rest[at];
-            tokens.push(if unit == u16::from(b'~') {
-                match rest.get(at + 1) {
-                    Some(&next) if special(&next) => {
-                        at += 1;
-                        Token::Unit(next)
-                    }
-                    // Before any other character, or at the end, ~ is itself.
-                    _ => Token::Unit(unit),
-                }
-            } else if unit == u16::from(b'*') {
-                Token::Run
-            } else if unit == u16::from(b'?') {
-                Token::One
-            } else {
-                Token::Unit(unit)
-            });
-            at += 1;
-        }
-        if tokens.iter().all(|token| matches!(token, Token::Unit(_))) {
-            let literal = tokens
-                .into_iter()
-                .map(|token| match token {
-                    Token::Unit(unit) => unit,
-                    Token::One | Token::Run => unreachable!("only literal units remain"),
-                })
-                .collect();
-            return Ok(Criterion::Text(op, literal));
-        }
-        return Ok(Criterion::Pattern(op, tokens));
+    // No number is written with a ~.
+    if op.is_equality() && rest.contains(&u16::from(b'~')) {
+        return Ok(Criterion::Text(op, rest.to_vec()));
     }
     let operand = CalcValue::text(ExcelText::from_utf16_code_units(rest.to_vec()));
     let number = if bounded {
@@ -1262,22 +1232,10 @@ impl Criterion {
             Criterion::Pattern(op, tokens) => {
                 let equal = match value.as_text() {
                     None => Match::No,
-                    Some(text) => {
-                        let units = text.utf16_code_units();
-                        if tokens.iter().all(|token| *token == Token::Run) {
-                            Match::Yes
-                        } else if units.iter().any(|&unit| is_surrogate(unit))
-                            || tokens.iter().any(
-                                |token| matches!(token, Token::Unit(unit) if is_surrogate(*unit)),
-                            )
-                        {
-                            // A pattern over text holding a character beyond the BMP: whether ?
-                            // takes one character or one code unit there is not modelled.
-                            Match::Unknown
-                        } else {
-                            Match::of(wildcard(tokens, units))
-                        }
-                    }
+                    Some(text) => match wildcard::matches(tokens, text.utf16_code_units()) {
+                        Ok(matched) => Match::of(matched),
+                        Err(_) => Match::Unknown,
+                    },
                 };
                 Ok(equality(*op, equal))
             }
@@ -1292,49 +1250,6 @@ fn equality(op: Op, equal: Match) -> Match {
     } else {
         equal
     }
-}
-
-fn is_surrogate(unit: u16) -> bool {
-    (0xD800..=0xDFFF).contains(&unit)
-}
-
-/// Whether `text` (no surrogates) matches `pattern`, case ignored character by character through
-/// the simple lower-case mapping: Excel 16.0.20430 matched é* to Élan, ασ* to ΑΣ and ǆ* to ǅemal,
-/// and matched neither *SSE to Straße nor nai* to naïve (read ad hoc on this machine, dc-ip6).
-fn wildcard(pattern: &[Token], text: &[u16]) -> bool {
-    let fold = crate::ported::text_kernels::fold_unit;
-    let (mut p, mut t) = (0, 0);
-    // The last * met: its position in the pattern and the text position its run ends at.
-    let mut star: Option<(usize, usize)> = None;
-    while t < text.len() {
-        match pattern.get(p) {
-            Some(Token::Run) => {
-                star = Some((p, t));
-                p += 1;
-                continue;
-            }
-            Some(Token::One) => {
-                p += 1;
-                t += 1;
-                continue;
-            }
-            Some(Token::Unit(unit)) if fold(*unit) == fold(text[t]) => {
-                p += 1;
-                t += 1;
-                continue;
-            }
-            _ => {}
-        }
-        match star {
-            Some((at, end)) => {
-                p = at + 1;
-                t = end + 1;
-                star = Some((at, end + 1));
-            }
-            None => return false,
-        }
-    }
-    pattern[p..].iter().all(|token| *token == Token::Run)
 }
 
 #[cfg(test)]

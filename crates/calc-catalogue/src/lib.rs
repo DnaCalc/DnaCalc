@@ -99,6 +99,7 @@ mod file_function_ids;
 pub use file_function_ids::{EXCEL_FUNCTION_IDS, binary_function};
 
 pub mod admission;
+pub mod arguments;
 pub mod lifting;
 pub use lifting::{
     LegacyContext, Lifting, LiftingMode, LiftingOrigin, file_form_lifts_range, lifts_only_array_constants,

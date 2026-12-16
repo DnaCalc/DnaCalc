@@ -125,10 +125,7 @@ fn sum(
 /// Like [`direct_first`], admitting computed subnormals for SUM (dc-zat2n).
 fn direct_first_with_subnormal(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
-        if !matches!(
-            argument.core_ref(),
-            CoreRef::Reference(_) | CoreRef::Array(_)
-        ) {
+        if direct(argument) {
             super::kit::num_with_subnormal(site, arguments, index)?;
         }
     }
@@ -144,7 +141,7 @@ fn direct_first_with_subnormal(site: &Site<'_>, arguments: &[CalcValue]) -> Step
 fn direct_errors_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
-            CoreRef::Reference(_) | CoreRef::Array(_) => {}
+            _ if !direct(argument) => {}
             CoreRef::Number(n) if n.is_subnormal() || argument.is_excel_overflow() => {}
             _ => {
                 site.number_argument(index, argument)?;
@@ -156,17 +153,25 @@ fn direct_errors_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
 
 /// Reads the direct arguments through worksheet number coercion, in order, and stops at the first
 /// that is an error or that coercion stops on. Their numbers are not used: the fold reads them
-/// again in the reading order.
+/// again in the reading order. MEDIAN, DEVSQ, HARMEAN, AVEDEV, GEOMEAN, KURT, SKEW, SKEW.P and
+/// the STDEV and VAR functions read so: Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1, dc-yzv1r)
+/// answers #VALUE! for each given a cell holding #N/A and then the literal "x" or "", and
+/// {1,#REF!} then "a".
 pub(super) fn direct_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
-        if !matches!(
-            argument.core_ref(),
-            CoreRef::Reference(_) | CoreRef::Array(_)
-        ) {
+        if direct(argument) {
             site.number_argument(index, argument)?;
         }
     }
     Ok(())
+}
+
+/// Whether an aggregate reads `argument` as a direct value rather than as the values it holds: a
+/// reference and an array hold values, and so does a LAMBDA, the one-element array holding it
+/// ([`read_values`]).
+fn direct(argument: &CalcValue) -> bool {
+    argument.callable_value().is_none()
+        && !matches!(argument.core_ref(), CoreRef::Reference(_) | CoreRef::Array(_))
 }
 
 /// PRODUCT: the numbers multiplied from 1, or 0 when there is none. An omitted argument is passed
@@ -1011,7 +1016,10 @@ pub(super) fn each_value(
 /// Touchstone, lane fxo3, 2026-12-12): a scalar or a single cell that is an error is the answer,
 /// and a blank single cell is #VALUE!, in the order given, before an error inside a range
 /// (MODE(C1:C5,G1) with #NAME? in C4 and #N/A in G1 is #N/A, MODE(C1:C5,B1) with B1 blank
-/// #VALUE!; MODE, MODE.SNGL and MODE.MULT alike, 81 of 81 probes).
+/// #VALUE!; MODE, MODE.SNGL and MODE.MULT alike, 81 of 81 probes). MODE takes arrays, so a
+/// reference of several areas is #VALUE! in that order too (Excel 16.0.20625, lane cf-stats:
+/// `=MODE((A1,A1))`, `=MODE((A1:A2,B1:B3),#N/A)` and `=MODE(D1:D3,(A1,A1))` with #DIV/0! in D2
+/// are #VALUE!, `=MODE(#N/A,(A1:A2,B1:B3))` is #N/A).
 pub(super) fn mode_direct_first(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -1019,12 +1027,15 @@ pub(super) fn mode_direct_first(
 ) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
+            _ if !direct(argument) && argument.as_reference().is_none() => {}
+            CoreRef::Reference(reference) if reference.areas().len() > 1 => {
+                return Err(Exit::Error(WorksheetErrorCode::Value));
+            }
             CoreRef::Reference(reference) => {
                 if let Some(value) = single_cell(site, services, index, reference)? {
                     number_of(site, Held::ModeNumbers, index, Origin::Direct, &value)?;
                 }
             }
-            CoreRef::Array(_) => {}
             _ => {
                 number_of(site, Held::ModeNumbers, index, Origin::Direct, argument)?;
             }
@@ -1077,6 +1088,13 @@ fn read_values(
                 for element in array.iter_row_major() {
                     visit(index, Origin::Element, element)?;
                 }
+            }
+            // A LAMBDA is the one-element array holding it, and its element is #VALUE! read as a
+            // number (Excel 16.0.20625, lane cf-stats: `=SUM(D1:D3,LAMBDA(x,x))` with #DIV/0! in
+            // D2 is #DIV/0!, as are STDEV, VAR, SKEW, MEDIAN and MODE of the same, while
+            // `=SUM({1,#N/A},"x")` is #VALUE!; `=COUNT(LAMBDA(x,x))` is 0, `=COUNTA(..)` 1).
+            _ if argument.callable_value().is_some() => {
+                visit(index, Origin::Element, &CalcValue::error(WorksheetErrorCode::Value))?;
             }
             _ => visit(index, Origin::Direct, argument)?,
         }

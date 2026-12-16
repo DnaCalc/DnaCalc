@@ -15,7 +15,7 @@
 //! In the field's column, the counts, sums and extremes read numbers and skip text, logicals and
 //! blank cells (DCOUNTA counts every cell that is not blank; DCOUNT skips an error cell); the first error in a matching
 //! record is the result. DMAX and DMIN of no number are 0, DAVERAGE #DIV/0!; DGET gives the one
-//! matching record's cell, #VALUE! for none and #NUM! for several. A record whose verdict is not
+//! matching record whose field cell is not blank, #VALUE! for none and #NUM! for several. A record whose verdict is not
 //! modelled (see the *IFS criteria) refuses the call. The sums are a sequential left fold in
 //! record order, each addition an arithmetic site.
 
@@ -60,9 +60,30 @@ fn label(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<Vec<u1
     }
 }
 
-fn same_label(a: &[u16], b: &[u16]) -> bool {
-    use crate::ported::text_kernels::fold_unit;
-    a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| fold_unit(x) == fold_unit(y))
+/// Whether two labels name one field: equal as the comparison operators hold texts, so ß names
+/// the field ss and a soft hyphen is passed over (Excel 16.0, 2026-12-16, sweep280 text/crit.txt:
+/// DSUM over the labels ss, ß, a soft-hyphen b and Σa finds ss for ß, a soft-hyphen b for ab and
+/// Σa for ςa; a criteria label finds its field the same way). `None` where the comparison cannot
+/// decide.
+fn same_label(a: &[u16], b: &[u16]) -> Option<bool> {
+    super::comparison::texts(a, b, super::comparison::Want::Equality)
+        .ok()
+        .map(std::cmp::Ordering::is_eq)
+}
+
+/// The first of `headers` that names the field `name`, refused where the comparison cannot
+/// decide a label before it.
+fn find_label(site: &Site<'_>, headers: &[Option<Vec<u16>>], name: &[u16]) -> Step<Option<usize>> {
+    for (at, header) in headers.iter().enumerate() {
+        if let Some(header) = header {
+            match same_label(header, name) {
+                Some(true) => return Ok(Some(at)),
+                Some(false) => {}
+                None => return Err(site.not_modelled(None)),
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The database's column for a field argument.
@@ -73,14 +94,21 @@ fn field(
     optional: bool,
 ) -> Step<Option<usize>> {
     match value.core_ref() {
+        // A LAMBDA is no field (Excel 16.0.20625, 2026-12-16: #VALUE!).
+        _ if value.callable_value().is_some() => fail(W::Value),
         // Only an omitted field counts the records; a blank cell is field 0, #VALUE! (Excel 20625,
         // Touchstone 2026-11-26, dc-j9k.555 and .557).
         CoreRef::Missing if optional => Ok(None),
+        // Empty text names a blank label cell (Excel 16.0.20625, grid 2026-12-16: over labels
+        // blank, 2 and #DIV/0!, `=DGET(B2:D6,"",F2:F3)` reads the first column).
         CoreRef::Text(text) => {
             let units = text.utf16_code_units();
-            headers
-                .iter()
-                .position(|h| h.as_deref().is_some_and(|h| same_label(h, units)))
+            let found = if units.is_empty() {
+                headers.iter().position(|h| h.as_deref().is_none_or(<[u16]>::is_empty))
+            } else {
+                find_label(site, headers, units)?
+            };
+            found
                 .map(Some)
                 .ok_or(Exit::Error(W::Value))
         }
@@ -130,9 +158,7 @@ fn matching(
             let column = match &criteria.cells[c].core_ref() {
                 CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) => {
                     let name = label(site, 2, &criteria.cells[c])?.expect("a header with a value has a label");
-                    headers
-                        .iter()
-                        .position(|h| h.as_deref().is_some_and(|h| same_label(h, &name)))
+                    find_label(site, headers, &name)?
                 }
                 _ => None,
             };
@@ -214,17 +240,15 @@ fn criterion_verdict(site: &Site<'_>, criterion: &Criterion, cell: &CalcValue) -
 /// The database argument as a grid. A database larger than the grid limit (a whole-column
 /// reference, `$E:$J`) is read as the rows down to its last held cell, when no all-blank record
 /// below can change the result: every kind with a field reads only numbers or non-blank cells of
-/// that column (dc-r526). DGET, and a count of records with no field, keep the refusal, since a
-/// blank record could match their criteria.
+/// that column, DGET included (dc-r526). A count of records with no field keeps the refusal,
+/// since a blank record could match its criteria.
 fn database_grid(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
-    kind: Kind,
 ) -> Step<Grid> {
     let no_field = matches!(a[1].core_ref(), CoreRef::Missing);
-    if kind != Kind::Get
-        && !no_field
+    if !no_field
         && let CoreRef::Reference(reference) = a[0].core_ref()
         && let [area] = reference.areas()
         && area.cell_count() > GRID_LIMIT
@@ -265,6 +289,16 @@ fn database(
     sv: &mut EvalServices<'_>,
     kind: Kind,
 ) -> Step<CalcValue> {
+    // Excel 16.0.20625 (2026-12-16): a LAMBDA, or a reference of several areas, as the database
+    // or the criteria is #VALUE!; after the database's own error and the heights of the
+    // references, an error given as the field and then as the criteria is the result before the
+    // field's label is looked up
+    // (`=DGET(B2:D6,"Amount",#N/A)` #N/A where "Amount" names no column, `=DGET(B2:D6,#N/A,#DIV/0!)`
+    // #N/A).
+    let several_areas = |value: &CalcValue| value.as_reference().is_some_and(|r| r.areas().len() > 1);
+    if a[0].callable_value().is_some() || several_areas(&a[0]) {
+        return fail(W::Value);
+    }
     if !matches!(a[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_)) {
         return match a[0].core_ref() {
             CoreRef::Error(code) => fail(code),
@@ -282,7 +316,18 @@ fn database(
             return fail(W::Value);
         }
     }
-    let database = database_grid(site, a, sv, kind)?;
+    if a[1].callable_value().is_none()
+        && let CoreRef::Error(code) = a[1].core_ref()
+    {
+        return fail(code);
+    }
+    if a[2].callable_value().is_some() || several_areas(&a[2]) {
+        return fail(W::Value);
+    }
+    if let CoreRef::Error(code) = a[2].core_ref() {
+        return fail(code);
+    }
+    let database = database_grid(site, a, sv)?;
     if database.rows == 0 || database.cols == 0 {
         return fail(W::Value);
     }
@@ -312,17 +357,17 @@ fn database(
     };
     let cell = |record: usize| &database.cells[(record + 1) * database.cols + column];
     if kind == Kind::Get {
-        return match records.as_slice() {
-            [] => fail(W::Value),
-            [one] => {
-                let value = cell(*one).clone();
-                Ok(if matches!(value.core_ref(), CoreRef::Empty) {
-                    CalcValue::number(0.0)
-                } else {
-                    value
-                })
-            }
-            _ => fail(W::Num),
+        // A record whose field cell is blank is not a value to get (Excel 16.0.20625,
+        // 2026-12-16: over p 10, two blank records and q with a blank V, a criterion every record
+        // meets gets 10 from V and #NUM! from K; the one record "c", blank in Qty, gets #VALUE!).
+        let mut held = records
+            .iter()
+            .map(|&record| cell(record))
+            .filter(|value| !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing));
+        return match (held.next(), held.next()) {
+            (None, _) => fail(W::Value),
+            (Some(value), None) => Ok(value.clone()),
+            (Some(_), Some(_)) => fail(W::Num),
         };
     }
     if kind == Kind::CountA {
