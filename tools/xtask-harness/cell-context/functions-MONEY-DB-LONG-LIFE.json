@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"MONEY-DB-LONG-LIFE":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=DB(1000,100,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0000","layout":"MONEY-DB-LONG-LIFE","layout_sha":"81727dc01cba2d39a824171b7424f8373d643ccaada2c39b4d7d7c8f0a87aa09"},
+{"at":"D!AC1","formula":"=DB(1000,0,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0001","layout":"MONEY-DB-LONG-LIFE","layout_sha":"05348efefee691aead5d4b3b3437ae18448451137d169910ab43fbf2991ae768"},
+{"at":"D!AC1","formula":"=DB(1000,2000,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0002","layout":"MONEY-DB-LONG-LIFE","layout_sha":"8a61302fbb4ebe51ead5644063b98732359927efef0a0927153c36a149675356"},
+{"at":"D!AC1","formula":"=DB(1E+10,1E-300,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0003","layout":"MONEY-DB-LONG-LIFE","layout_sha":"90c861464e80c3c5bd464c686f82285c3e9ef99208ea2cb2f7003cbee4203552"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+300,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0004","layout":"MONEY-DB-LONG-LIFE","layout_sha":"5d0bb9ed24de2f97fc3a5ba51309b8acb74e3ca74b680f6a4374d51b64c3d9ca"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,9E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0005","layout":"MONEY-DB-LONG-LIFE","layout_sha":"fcdcad1ffed1245ac4655c60ca211c6fb8da484a1b4da6afeb6ba49a708865a5"},
+{"at":"D!AC1","formula":"=DB(1000,100,9E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0006","layout":"MONEY-DB-LONG-LIFE","layout_sha":"b3ee4b14fd601f4519989afb60f642a21e87bec5b2948f0afe00e122bac5c3bc"},
+{"at":"D!AC1","formula":"=DB(1000,0,9E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0007","layout":"MONEY-DB-LONG-LIFE","layout_sha":"e986781975e4b6d14da8b9485c357761480bbfb8a8306877133d73ebe30351f5"},
+{"at":"D!AC1","formula":"=DB(1E+300,1E-300,9E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0008","layout":"MONEY-DB-LONG-LIFE","layout_sha":"892f4160960432231f49a0bec20f00c9f6e098d7c06077681df240d3d8ef2dff"},
+{"at":"D!AC1","formula":"=DB(2^-1022,1E+300,4.5E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0009","layout":"MONEY-DB-LONG-LIFE","layout_sha":"4dc2e59221c51e0c6dde77558019e5036412a2d27e31684f0131dfde3f3f2e08"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,4.4E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0010","layout":"MONEY-DB-LONG-LIFE","layout_sha":"1e2c5bc30593b1062f2bf6b74203743f7d99f2fac54bbac5d24455e46fd30f8a"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,4.49E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0011","layout":"MONEY-DB-LONG-LIFE","layout_sha":"646a2e2c44abc2b42760a0c5411a86b1f9ece2f78224920c1a3c203961d19013"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,4.494E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0012","layout":"MONEY-DB-LONG-LIFE","layout_sha":"677a952f44f54d97ae26c9ce6cee1e5180a165cadad083a87d2f5031bb0f3d4c"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,4.4945E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0013","layout":"MONEY-DB-LONG-LIFE","layout_sha":"f799b804d7283c8823b1e146034a4c7c7a046c6acb74b08a2c2998d0be4ce179"},
+{"at":"D!AC1","formula":"=DB(1000,100,4.4945E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0014","layout":"MONEY-DB-LONG-LIFE","layout_sha":"af93160bc132e62542c420f38bcaf2469f2b7a603fcba8bd466cc77424e6c8c6"},
+{"at":"D!AC1","formula":"=DB(1E-300,1E+10,1E+300,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0015","layout":"MONEY-DB-LONG-LIFE","layout_sha":"8e12a134979d75425837a65ac722ab902249358a9d90780cdc89a10f5d2c3127"},
+{"at":"D!AC1","formula":"=DB(1000,0,1E+300,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0016","layout":"MONEY-DB-LONG-LIFE","layout_sha":"0b39747d7b4b0a37a7fa19648f441484365c47e4019af2cc22eaf453ad728591"},
+{"at":"D!AC1","formula":"=DB(1000,0,4.4E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0017","layout":"MONEY-DB-LONG-LIFE","layout_sha":"65aa18ce8160668a75233d98ca2f850374d4f4b4b43fd22643fb789d1232cbe0"},
+{"at":"D!AC1","formula":"=DB(1E+10,1E-300,4.4E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0018","layout":"MONEY-DB-LONG-LIFE","layout_sha":"ff08e32d460d4076393047000262a7f31c832548d5e75ce8c15287bbec11a188"},
+{"at":"D!AC1","formula":"=DB(1000,1E+300,1E+300,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0019","layout":"MONEY-DB-LONG-LIFE","layout_sha":"fd4095ce6ca51beffd1d6beda03ca1faa4744c5ea2a93e2c1fc7c167e700ea43"},
+{"at":"D!AC1","formula":"=DB(1000,1E+300,4.4E+307,0.5,6)","function":"DB","id":"MONEY-DB-LONG-LIFE 0020","layout":"MONEY-DB-LONG-LIFE","layout_sha":"6a8c4f4245baf941b5d8433e966b47dc1153e42fc645dd9e77954c4fe1e860df"}
+]}

@@ -117,7 +117,8 @@ pub fn pv(
     if zero_annuity_rate(periodic_rate)? {
         // At zero rate PV has FV's linear balance, including the product
         // store and the sign of a tiny residual after cancellation.
-        return Ok(-payment_balance(future_value, payment_value, 1.0, periods));
+        let result = -payment_balance(future_value, payment_value, None, periods);
+        return if result.is_finite() { Ok(result) } else { Err(FinancialError::Num) };
     }
     // A normal rate whose stored growth base rounds to one has a zero annuity term.
     // As FV: the growth of the stored 1 + rate, then the stored quotient of the balances, every step
@@ -160,15 +161,15 @@ pub fn fv(
     // R31 paired end/beginning unit calls identify division before timing,
     // with each operation stored from PC64.
     // Reuse FV's growth stage; PV retains its own composition above.
-    let term = if zero_annuity_rate(periodic_rate)? {
-        periods
+    let (factor, term) = if zero_annuity_rate(periodic_rate)? {
+        (None, periods)
     } else {
         // `factor - 1` is the x87 difference stored, as in PV and RATE (Excel 16.0.20625.20174, lane
         // fzb1's deep seed 1: FV(8.61529376749018,-10,-134455382.78177655) and
         // FV(0.3161732432004736,-34.34287067813153,2393.112215743751,-523.1957772265014) were one
         // unit off with the binary64 difference).
         let end_term = excel_underflow_to_zero(excel_x87_div(excel_x87_sub(factor, 1.0), periodic_rate));
-        excel_x87_mul(end_term, timing.factor(periodic_rate))
+        (Some(factor), excel_x87_mul(end_term, timing.factor(periodic_rate)))
     };
     // R31 public unit calls isolate both products from their growth and annuity
     // helpers. Separate nonzero pairs and addition ties identify the final store.
@@ -180,11 +181,18 @@ pub fn fv(
     }
 }
 
-/// The stored cashflow terms flush separately, before their stored sum.
-/// Two subnormal terms whose sum would be normal distinguish these stores
-/// from flushing only the published FV. RATE uses the same balance stage.
-fn payment_balance(present_value: f64, payment_value: f64, factor: f64, term: f64) -> f64 {
-    let present_component = excel_underflow_to_zero(excel_x87_mul(present_value, factor));
+/// The balance `pv * factor + pmt * term`, each product stored as +0 below the normal range before
+/// their stored sum. Two subnormal terms whose sum would be normal distinguish these stores from
+/// flushing only the published FV. RATE uses the same balance stage.
+///
+/// At a zero rate (`factor` None) the balance is `pv + pmt * nper`: the present value is not
+/// multiplied, so a subnormal one stays (sweep280, Excel 16.0.20625: FV(0,1,0,2^-1023) is -2^-1023
+/// and PV(0,1,2^-1025,2^-1025) is -2^-1025, the payment product +0; FV(0.1,1,0,2^-1023) is 0).
+fn payment_balance(present_value: f64, payment_value: f64, factor: Option<f64>, term: f64) -> f64 {
+    let present_component = match factor {
+        Some(factor) => excel_underflow_to_zero(excel_x87_mul(present_value, factor)),
+        None => present_value,
+    };
     let payment_component = excel_underflow_to_zero(excel_x87_mul(payment_value, term));
     let balance = excel_x87_add(present_component, payment_component);
     // Excel 16.0.20625.20142 (dc-j9k.97) keeps a subnormal left by the
@@ -214,23 +222,8 @@ fn due_coefficient(rate: f64) -> f64 {
     }
 }
 
-/// PMT on the correctly-rounded numeric core (W108 Bead C).
-///
-/// PV-side stable discount form (the live-Excel search winner). Instead of the
-/// FV `powi` factor + `(F-1)/r` term (catastrophically wrong on the PMT lane —
-/// up to ~5.5e8 ULP), this reproduces Excel's own `exp`/`log1p`/`expm1` chain:
-///
-/// ```text
-/// negL  = -(n * log1p(r))        // -n·ln(1+r)
-/// invF  = exp(negL)              // (1+r)^-n   (no cancellation)
-/// denom = -expm1(negL)           // 1 - (1+r)^-n  (stable; avoids 1 - tiny)
-/// tf    = 1 + r·type
-/// pmt   = -(pv + fv·invF) · r / (tf · denom)
-/// ```
-///
-/// The transcendentals are the faithful (~0.5-ULP) deterministic core, matching
-/// Excel's bespoke routine on ~99% of inputs. The residual is the tracked W108
-/// floor (≤2-3 ULP open discrepancy), NOT an acceptance.
+/// PMT: the stored balance quotient `(pv + fv) / expm1(-n ln(1 + r))` plus fv, times `r` (or the
+/// beginning-payment coefficient). At an exactly zero rate the payment is `-(fv + pv) / n`.
 pub fn pmt(
     periodic_rate: f64,
     periods: f64,
@@ -239,7 +232,9 @@ pub fn pmt(
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, periods, present_value, future_value])?;
-    if periods == 0.0 {
+    // A subnormal number of periods is a zero divisor, as every divisor below the normal range is
+    // (Excel 16.0.20625, sweep280 neon: PMT(0,2^-1074,2^-1074,0) is #NUM!, not -1).
+    if financial_daz(periods) == 0.0 {
         return Err(FinancialError::Num);
     }
     // W108 Bead C: the zero-rate special case is EXACT `r == 0.0`, matching Excel
@@ -249,43 +244,18 @@ pub fn pmt(
     if periodic_rate == 0.0 {
         return Ok(excel_x87_div(-excel_x87_add(future_value, present_value), periods));
     }
-    // Growth-domain guard: (1+r) <= 0 has no real (1+r)^-n — #NUM!, matching the
-    // prior `growth` guard and live Excel.
-    if 1.0 + periodic_rate <= 0.0 {
+    // Growth-domain guard: (1+r) <= 0 has no real (1+r)^-n — #NUM!.
+    if periodic_rate <= -1.0 {
         return Err(FinancialError::Num);
     }
-    // R31 adjacent-rate calls: beginning payments reject the pole in the
-    // stored-PC64 reciprocal coefficient, even when balances cancel. End
-    // payments at the same rate retain their ordinary discount domain.
-    if matches!(timing, PaymentTiming::BeginningOfPeriod)
-        && excel_x87_add(1.0, excel_x87_recip(periodic_rate)) == 0.0
-    {
-        return Err(FinancialError::Num);
-    }
-    // dc-j9k.12 / dc-j9k.90 (cb19): unified PC=64 annuity formula across every nonzero rate and
-    // period sign. `alnrel(r)` forms the Excel logarithm, the exponent product
-    // `-excel_x87_mul(periods, log_growth)` is stored from PC=64, the balance fold is
-    // `(pv + fv)/em + fv` with stored PC=64 operations (naturally handling `fv == -pv` and
-    // `nper < 0` without overflow), and timing multiplies by `due_coefficient(r)` or `r`.
-    let exponent = excel_x87_mul(periods, alnrel(periodic_rate));
-    // Excel 16.0.20625 (dc-j9k.223): an exponent product that overflows binary64 is #NUM!.
-    if !exponent.is_finite() {
-        return Err(FinancialError::Num);
-    }
-    let neg_log = -exponent;
-    let em = crate::ported::excel_numeric::excel_expm1_spilled(neg_log);
-    // The stored denominator must be normal. Excel reports #NUM! for a
-    // subnormal even when the balances cancel or the quotient could be finite.
-    // First-period beginning IPMT returns zero before this shared check.
-    if em.abs() < f64::MIN_POSITIVE || !em.is_finite() {
-        return Err(FinancialError::Num);
-    }
-    // Excel 16.0.20625 (dc-j9k.701): a subnormal stored quotient is flushed to zero
-    // before fv is added (PMT(99.5,-0.5,2.2250738585072014e-308) is 0).
-    let quotient = excel_x87_add(
-        excel_underflow_to_zero(discounted_balance(present_value, future_value, em)),
-        future_value,
-    );
+    // dc-j9k.12 / dc-j9k.90 (cb19): one PC=64 annuity formula across every nonzero rate and period
+    // sign: the stored balance quotient (pv + fv)/em of `end_payment_quotient`, then fv added, then
+    // the timing factor (`due_coefficient(r)` or `r`). Every failure there is #NUM!: an overflowing
+    // exponent (dc-j9k.223), a denominator outside the normal range even when the balances cancel,
+    // and, for beginning payments, the pole 1 + 1/r = 0, where the coefficient is infinite.
+    let (_, quotient) = end_payment_quotient(periodic_rate, periods, present_value, future_value)
+        .ok_or(FinancialError::Num)?;
+    let quotient = excel_x87_add(quotient, future_value);
     let result = match timing {
         PaymentTiming::BeginningOfPeriod => excel_x87_mul(quotient, due_coefficient(periodic_rate)),
         PaymentTiming::EndOfPeriod => excel_x87_mul(quotient, periodic_rate),
@@ -329,14 +299,14 @@ pub fn nper(
     future_value: f64,
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
-    use crate::ported::excel_numeric::{
-        excel_log, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
-    };
+    use crate::ported::excel_numeric::excel_log;
 
     validate_finite(&[periodic_rate, payment_value, present_value, future_value])?;
     if zero_annuity_rate(periodic_rate)? {
-        if payment_value == 0.0 {
-            return Err(FinancialError::Div0); // live-probed: #DIV/0!
+        // A subnormal payment is a zero divisor (Excel 16.0.20625, sweep280 neon:
+        // NPER(0,2^-1074,1,0) and NPER(0,2^-1074,2^-1074,0) are #DIV/0!).
+        if financial_daz(payment_value) == 0.0 {
+            return Err(FinancialError::Div0);
         }
         let sum = excel_x87_add(future_value, present_value);
         let result = excel_underflow_to_zero(excel_x87_div(-sum, payment_value));
@@ -367,11 +337,7 @@ pub fn nper(
     if base <= 0.0 {
         return Err(FinancialError::Num);
     }
-    let ln_den = excel_log(base);
-    if ln_den == 0.0 {
-        return Err(FinancialError::Div0); // 1+rate rounded to 1 (live-probed)
-    }
-    let result = excel_x87_div(excel_log(ratio), ln_den);
+    let result = excel_x87_div(excel_log(ratio), excel_log(base));
     if result.is_finite() {
         Ok(result)
     } else {
@@ -471,7 +437,7 @@ fn rate_secant(
             if tracing {
                 crate::trace::hit(1);
             }
-            (1.0, periods, false)
+            (None, periods, false)
         } else {
             let base = excel_x87_add(1.0, rate);
             if tracing && base <= 0.0 {
@@ -493,7 +459,7 @@ fn rate_secant(
             if tracing && raw_end_term != 0.0 && end_term == 0.0 {
                 crate::trace::hit(4);
             }
-            (factor, excel_x87_mul(end_term, timing.factor(rate)), pos_overflow)
+            (Some(factor), excel_x87_mul(end_term, timing.factor(rate)), pos_overflow)
         };
         let total = excel_x87_add(
             payment_balance(present_value, payment_value, factor, term),
@@ -505,20 +471,28 @@ fn rate_secant(
             Err(FinancialError::Num)
         }
     };
+    // With negative periods the balance at +infinity has growth factor 0, and its annuity term
+    // `(-1 / rate) * timing` flushes `-1 / current` to zero above `1 / f64::MIN_POSITIVE`
+    // (`2^1022`), turning beginning-of-period's limit from `fv - pmt` into `fv`. When the secant
+    // step cannot be taken (its quotient overflows, or its divisor is zero after the power
+    // overflowed), Excel publishes `current` if that limit passes the balance test of this step:
+    // 1e-7 inside the budget, the final 1e-4 at its last step (dc-iuwct.11, dc-iuwct.64,
+    // dc-resyx; sweep280: fv - pmt of 9.9e-5 publishes the rate, 1.01e-4 and 2e-4 are #NUM!).
     let asymptotic_accept = |current: f64, iter: u32| -> bool {
+        let tolerance = if iter == 199 { RATE_FINAL_TOLERANCE } else { RATE_TOLERANCE };
         if !(current.is_finite() && current > 0.0 && periods < 0.0) {
             return false;
         }
         let end_term_inf = excel_underflow_to_zero(excel_x87_div(-1.0, current));
         let term_inf = excel_x87_mul(end_term_inf, timing.factor(current));
         let limit = excel_x87_add(
-            payment_balance(present_value, payment_value, 0.0, term_inf),
+            payment_balance(present_value, payment_value, Some(0.0), term_inf),
             future_value,
         );
         if tracing {
-            crate::trace::observe_boundary("overflow_limit", limit.abs(), RATE_TOLERANCE);
+            crate::trace::observe_boundary("overflow_limit", limit.abs(), tolerance);
         }
-        if limit.abs() <= RATE_TOLERANCE {
+        if limit.abs() <= tolerance {
             if tracing {
                 crate::trace::hit(14);
                 crate::trace::record_iterations(iter + 1);
@@ -602,13 +576,7 @@ fn rate_secant(
         }
         // dc-gn5ds: the stored division flushes even with a normal numerator.
         let quotient = excel_underflow_to_zero(excel_x87_div(numerator, divisor));
-        // With negative periods the balance at +infinity has growth factor 0, and
-        // its annuity term `(-1 / rate) * timing` flushes `-1 / current` to zero
-        // above `1 / f64::MIN_POSITIVE` (`2^1022`), turning beginning-of-period's
-        // limit from `fv - pmt` into `fv`. Excel 16.0.20527 (dc-iuwct.11, dc-iuwct.64)
-        // publishes `current` when the step quotient itself overflows (`!quotient.is_finite()`,
-        // not when `quotient` is finite and `current - quotient` overflows) and that
-        // asymptotic balance is within `1e-7`.
+        // Only the quotient's own overflow counts, not `current - quotient` overflowing.
         if !quotient.is_finite() && asymptotic_accept(current, iter) {
             return Ok(current);
         }
@@ -622,11 +590,6 @@ fn rate_secant(
             before = excel_x87_add(current, 0.001);
             (value_before, _) = balance(before)?;
             continue;
-        }
-        // Excel 16.0.20625 (dc-resyx, 17 of 17 guesses): an overflowing quotient at the budget's
-        // last step publishes the rate the search reached; one step earlier it is #NUM!.
-        if !quotient.is_finite() && iter == 199 {
-            return Ok(current);
         }
         let next = excel_x87_sub(current, quotient);
         // Cancellation of two normal values can leave a subnormal rate.
@@ -905,8 +868,11 @@ fn period_components(
     let u = crate::ported::excel_numeric::excel_exp(t);
     // Retain h before adding fv. Forming (h+fv)*em-fv*u instead loses
     // the entire interest when the two stored products cancel.
+    // The interest's product is stored the same way (sweep280 neon, Excel 16.0.20625:
+    // IPMT(1E+50,1.999999999999999,1,1E-300,0) is 0 and IPMT(0.1,10.9999999999,10,1E-300,1E-306)
+    // is 1E-307, fv alone times the rate).
     (
-        -excel_x87_sub(excel_x87_mul(quotient, em), future_value),
+        -excel_x87_sub(excel_underflow_to_zero(excel_x87_mul(quotient, em)), future_value),
         // Excel 16.0.20625 (dc-j9k.221): a subnormal discounted quotient flushes to zero.
         excel_underflow_to_zero(excel_x87_mul(quotient, u)),
     )
@@ -943,9 +909,8 @@ fn end_payment_parts(
     )
 }
 
-/// IPMT on the correctly-rounded numeric core (W108 Bead C). Interest portion of
-/// payment `period_index`: the remaining balance entering the period times `r`,
-/// reconstructed from the core PMT and the `fv_exp` balance recurrence.
+/// IPMT: the interest part of payment `period_index`, from PMT's stored balance quotient and the
+/// periods still to run ([`end_payment_parts`]).
 pub fn ipmt(
     periodic_rate: f64,
     period_index: f64,
@@ -979,7 +944,7 @@ pub fn ipmt(
     if periodic_rate == 0.0 {
         return Ok(0.0);
     }
-    if 1.0 + periodic_rate <= 0.0 {
+    if periodic_rate <= -1.0 {
         return Err(FinancialError::Num);
     }
     // Like PPMT, IPMT uses the balance quotient directly. The full payment
@@ -1022,22 +987,16 @@ pub fn ppmt(
         present_value,
         future_value,
     ])?;
-    if periods == 0.0 || period_index < 1.0 || period_index - 1.0 >= periods {
+    if period_index < 1.0 || period_index - 1.0 >= periods {
         return Err(FinancialError::Num);
     }
-    if periodic_rate == 0.0 {
+    // At a zero rate, and for the first payment at the beginning of a period, the principal is the
+    // whole payment.
+    if periodic_rate == 0.0 || period_index == 1.0 && matches!(timing, PaymentTiming::BeginningOfPeriod) {
         return pmt(periodic_rate, periods, present_value, future_value, timing);
     }
-    if 1.0 + periodic_rate <= 0.0 {
+    if periodic_rate <= -1.0 {
         return Err(FinancialError::Num);
-    }
-    if matches!(timing, PaymentTiming::BeginningOfPeriod)
-        && excel_x87_add(1.0, excel_x87_recip(periodic_rate)) == 0.0
-    {
-        return Err(FinancialError::Num);
-    }
-    if period_index <= 1.0 && matches!(timing, PaymentTiming::BeginningOfPeriod) {
-        return pmt(periodic_rate, periods, present_value, future_value, timing);
     }
     // dc-j9k.12 / dc-j9k.607: payments take Excel's own pieces directly from the stored
     // quotient (`RN(RN(quotient * u) * rate)` with `u = exp(-(m * L))`), without requiring
@@ -1850,7 +1809,7 @@ mod tests {
     }
 
     /// Excel 16.0.20625.20108 (sf2 live smart-fuzzer sweeps, dc-ztvv.21): RATE's balance at
-    /// rate == 0.0 uses FV's `(pv + pmt * nper) + fv` order (`payment_balance(pv, pmt, 1, nper)
+    /// rate == 0.0 uses FV's `(pv + pmt * nper) + fv` order (`payment_balance(pv, pmt, None, nper)
     /// + fv`), not `(fv + pv) + pmt * nper`.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
