@@ -36,6 +36,19 @@ fn numeric_arguments_with_space_grouping_reject_commas() {
     }
 }
 
+/// W111 and Excel 20527 (dc-hoh2p). Whether the Application group mark
+/// stands for an ordinary space or NBSP, these groups cannot be read.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn partial_nbsp_group_rejects_invalid_amounts() {
+    for name in ["SIN", "COS", "ATAN", "LN", "EXP"] {
+        error(call_with_group(name, "2,000", "\u{a0}"), Value);
+    }
+    for input in ["1,234.5", "12 34", "1  234"] {
+        error(call_with_group("ABS", input, "\u{a0}"), Value);
+    }
+}
+
 /// Excel 16.0.20430, W111 typed worksheet calls (dc-bnbht). Integer percentages
 /// and parentheses need neither a decimal separator nor a grouping convention.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
