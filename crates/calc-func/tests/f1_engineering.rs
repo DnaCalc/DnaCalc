@@ -3549,6 +3549,26 @@ fn complex_without_separators_reads_marked_times() {
     error(call("IMREAL", vec![t("011:00 a")]), Num);
 }
 
+/// Excel 20625 (dc-jhkto). A blank after the complex sign is
+/// a leading blank in the time passed to numeric coercion.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_standalone_clock_after_a_sign() {
+    error(call("IMREAL", vec![t("- 2 a.1")]), Num);
+    error(complex_with_group("IMTAN", "1+ 2 a.1i", ","), Num);
+}
+
+/// Excel 20625 (dc-jhkto). A comma needs a following space.
+/// A single number after the time cannot supply a date.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_standalone_clock_with_incomplete_suffix() {
+    error(call("IMREAL", vec![t("1 a,")]), Num);
+    error(complex_with_group("IMCOS", "2 a,1", ","), Num);
+    error(call("IMTAN", vec![t("1 a.1/2")]), Num);
+    error(complex_with_group("IMREAL", "2 a.1/12", ","), Num);
+}
+
 /// Excel 20625 (dc-4ca50). A numeric clock alone supplies a fraction of a day.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

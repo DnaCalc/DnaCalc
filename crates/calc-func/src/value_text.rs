@@ -163,24 +163,38 @@ pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &s
 /// with space grouping, but is a numerator with comma grouping.
 /// Leave a possible date ("1 /7", "1/7") for the calendar reader.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
-    // A compact clock needs no calendar (dc-4ca50). As for a marked
-    // time, leave a space after the coefficient's sign in place.
+    // A blank after the complex sign is a leading blank in numeric
+    // coercion. It rules out a standalone clock, but not an amount
+    // (dc-jhkto, Site::coerced_text).
+    let spaced = text.starts_with(' ');
     if matches!(separators, None | Some((".", "," | " " | "\u{a0}")))
-        && let Ok(time) = numeric_time(text.trim_end_matches(' '))
+        && let Ok(time) = numeric_time(text.trim_matches(' '))
     {
-        return Ok(time);
+        return if spaced { Err(Unread::Rejected) } else { Ok(time) };
     }
     // A standalone AM/PM time uses no date order, clock or numeric
     // separators. A point after the marker belongs to the seconds
-    // field (dc-sp0wb). Keep the blank after a sign significant.
+    // field (dc-sp0wb).
     if matches!(separators, None | Some((".", "," | " ")))
         && text.is_ascii()
         && text.contains(' ')
         && text.bytes().any(|b| b.is_ascii_alphabetic())
-        && let Ok(fields) = tokens(text.trim_end_matches(' '))
-        && marked_time_only(&fields)
+        && let Ok(fields) = tokens(text.trim_start_matches(' '))
     {
-        return standalone_time(&fields);
+        let body = fields.strip_suffix(&[Token::Sep(' ')]).unwrap_or(&fields);
+        if marked_time_only(body) {
+            return if spaced { Err(Unread::Rejected) } else { standalone_time(body) };
+        }
+        // Keep a trailing blank for after_time: a comma requires it.
+        // One number after a complete time cannot form a date. In
+        // "5 a5/2" both 5 and 2 remain, so leave it to the calendar.
+        if let Some(time) = time_at(body, 0)
+            && time.date_head.is_none()
+            && marked_time_only(&body[..time.taken])
+            && matches!(after_time(&fields[time.taken..]), None | Some([Token::Number(..)]))
+        {
+            return Err(Unread::Rejected);
+        }
     }
     if !possible_coefficient(text) {
         return Err(Unread::Rejected);
