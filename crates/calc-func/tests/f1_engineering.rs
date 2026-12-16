@@ -3600,6 +3600,25 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
 }
 
+/// Excel 20625 (dc-eh6xz). The denominator must touch the slash.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_slash_coefficient_with_a_spaced_denominator() {
+    error(call("IMREAL", vec![t("1 12/ 2")]), Num);
+    error(complex_with_group("IMREAL", "1 12/ 2", ","), Num);
+}
+
+/// Excel 20625 (dc-eh6xz). The second sign belongs to the text
+/// being coerced, where a date cannot start with a sign.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_slash_coefficient_with_a_second_sign() {
+    for input in ["1+-0/1i", "1--0/1i"] {
+        error(call("IMREAL", vec![t(input)]), Num);
+        error(complex_with_group("IMREAL", input, ","), Num);
+    }
+}
+
 /// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

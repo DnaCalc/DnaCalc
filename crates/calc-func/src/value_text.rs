@@ -206,8 +206,10 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     let amount = percent.map_or(text, |s| s.trim_matches(' '));
     let integer_percent = percent.is_some() && amount.bytes().all(|b| b.is_ascii_digit());
     // Only a mixed fraction can put a space between two runs of
-    // digits before a slash. Spaces beside the slash do not count.
+    // digits before a slash. Ignore spaces beside the slash here,
+    // but let fraction_fields check adjacency on the original text.
     let mixed = amount.split_once('/').is_some_and(|(left, right)| {
+        let right = if slash_is_numeric(separators) { right } else { right.trim_start_matches(' ') };
         left.trim_end_matches(' ').contains(' ')
             && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
             && right.bytes().all(|b| b.is_ascii_digit())
@@ -248,6 +250,11 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     Err(Unread::NotModelled)
 }
 
+/// Only a custom separator can make a slash part of a decimal number.
+fn slash_is_numeric(separators: Option<(&str, &str)>) -> bool {
+    separators.is_some_and(|(point, group)| point.contains('/') || group.contains('/'))
+}
+
 /// Excel 20625 (dc-26qob). With just two fields there is no whole
 /// part for a mixed fraction, and date_of rejects a zero first field
 /// before short-year expansion. Leave possible dates undecided.
@@ -255,7 +262,10 @@ fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
     let Some((left, right)) = text.split_once('/') else {
         return false;
     };
-    let left = left.trim_end_matches(' ');
+    // The complex reader has consumed the separating sign. A second
+    // sign can prefix an amount, but not a date (dc-eh6xz).
+    let unsigned = left.strip_prefix(['+', '-']);
+    let left = unsigned.unwrap_or(left).trim_matches(' ');
     let Some(a) = date_number(left) else {
         return false;
     };
@@ -263,9 +273,8 @@ fn rejected_date_pair(text: &str, separators: Option<(&str, &str)>) -> bool {
         return false;
     };
     // date_number keeps only the first nine digits of a long field.
-    // No built-in numeric separator uses a slash. Respect custom ones.
-    if left.bytes().all(|digit| digit == b'0') {
-        return separators.is_none_or(|(point, group)| !point.contains('/') && !group.contains('/'));
+    if unsigned.is_some() || left.bytes().all(|digit| digit == b'0') {
+        return !slash_is_numeric(separators);
     }
     // Only apply the measured field widths with the original settings (dc-08pjx).
     matches!(separators, Some((".", "," | " ")))
