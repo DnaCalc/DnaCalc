@@ -2449,18 +2449,27 @@ impl Model {
         model
     }
 
-    // Keep the search score separate from the published residual variance.
-    // The stopping rule when partial scores tie and later overflow is still
-    // open (dc-drf14, fb1 ets10l). Applying the publication rule here loses
-    // earlier matches.
-    fn search_score(&self) -> f64 {
+    fn seasonal_score(&self) -> f64 {
         use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
         self.errors.iter().fold(0.0, |sum, &v| add(sum, mul(v, v)))
     }
 
     fn squared_errors(&self, start: usize) -> f64 {
+        self.squared_errors_until(start, f64::INFINITY)
+    }
+
+    fn squared_errors_until(&self, start: usize, limit: f64) -> f64 {
         use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_mul as mul};
-        self.errors[start..].iter().fold(0.0, |sum, &v| stored(add(sum, stored(mul(v, v)))))
+        let mut sum = 0.0;
+        for &error in &self.errors[start..] {
+            sum = stored(add(sum, stored(mul(error, error))));
+            // A later overflow can reset the running sum, but cannot
+            // rescue a candidate already discarded by the search.
+            if sum > limit {
+                return f64::INFINITY;
+            }
+        }
+        sum
     }
 
     /// Excel's trend-stability test over the final half of the fitted trends;
@@ -2747,7 +2756,14 @@ fn nonseasonal_fit(
     let mut best = f64::INFINITY;
     let mut chosen = PARAMETERS[0];
     for &(alpha, beta) in PARAMETERS {
-        let score = Model::run(search_history, alpha, beta, validation).search_score();
+        // The stopping bound is the best score stored at one tenth
+        // scale and converted back to squared-error units. A tied
+        // prefix survives unless the round trip lowered the bound.
+        // Excel 16.0.20625, fb1 ets10l: the same rounding selects
+        // alpha across all 441 scale perturbations of nine histories,
+        // including lengths 7 through 10. Dividing by length does not.
+        let limit = (best * 0.1) / 0.1;
+        let score = Model::run(search_history, alpha, beta, validation).squared_errors_until(0, limit);
         if score < best {
             best = score;
             chosen = (alpha, beta);
@@ -4002,7 +4018,7 @@ fn seasonal_general(
     let mut best = f64::INFINITY;
     let mut chosen = candidates[0];
     for &candidate in candidates {
-        let score = run_on(&search_history, candidate, validation).search_score();
+        let score = run_on(&search_history, candidate, validation).seasonal_score();
         if score < best {
             best = score;
             chosen = candidate;
