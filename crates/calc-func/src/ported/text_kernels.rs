@@ -655,13 +655,14 @@ fn proper_letter(ch: char) -> bool {
 }
 
 pub(crate) fn proper(text: &ExcelText) -> ExcelText {
-    let chars = text.to_string_lossy().chars().collect::<Vec<_>>();
-    let mut out = String::new();
-    let mut start_of_word = true;
-    for (index, ch) in chars.iter().copied().enumerate() {
-        // PROPER treats a supplementary pair as a word boundary (fn3-proper-002).
-        let letter = proper_letter(ch);
-        if start_of_word && letter {
+    let items = characters(text);
+    // An unpaired surrogate reads as no letter and no separator.
+    let chars: Vec<char> = items.iter().map(|item| item.unwrap_or('\u{FFFD}')).collect();
+    mapped(&items, |out, ch, index| {
+        // A word starts after anything but a letter. PROPER treats a supplementary pair as a word
+        // boundary (fn3-proper-002).
+        let start_of_word = index == 0 || !proper_letter(chars[index - 1]);
+        if start_of_word && proper_letter(ch) {
             // PROPER lowercases before capitalizing (dc-m118n). Its initial
             // Greek vowels retain tonos, unlike the UPPER mapping.
             match ch {
@@ -670,15 +671,13 @@ pub(crate) fn proper(text: &ExcelText) -> ExcelText {
                 'ϒ' => out.push('Υ'),
                 'ϓ' => out.push('Ύ'),
                 'ϔ' => out.push('Ϋ'),
-                'Ⴀ'..='Ⴥ' => push_lower(&mut out, ch, false),
-                _ => push_upper(&mut out, ch),
+                'Ⴀ'..='Ⴥ' => push_lower(out, ch, false),
+                _ => push_upper(out, ch),
             }
         } else {
-            push_lower(&mut out, ch, final_sigma(&chars, index));
+            push_lower(out, ch, final_sigma(&chars, index));
         }
-        start_of_word = !letter;
-    }
-    text_from_str(&out)
+    })
 }
 
 #[cfg(test)]

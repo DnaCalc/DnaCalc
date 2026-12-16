@@ -13,7 +13,7 @@
 //!
 //! A text result longer than a cell holds is #VALUE! for REPT, and #CALC! for CONCAT,
 //! CONCATENATE and TEXTJOIN (OxFunc's rule). The casing functions (UPPER, LOWER, PROPER) read
-//! characters, and text that is not well-formed UTF-16 is refused there as not modelled.
+//! characters, an unpaired surrogate passed through as it is.
 
 use super::kit::{Grid, fail, grid, num, num_without_logical, out, out_text, text_arg};
 use crate::coerce;
@@ -41,12 +41,12 @@ fn count_surrogate_pairs(site: &Site<'_>) -> Step<bool> {
         _ => Err(site.not_modelled(None)),
     }
 }
-/// A text result of a casing kernel, refused when the text is not well-formed UTF-16.
+/// A text result of a casing kernel. An unpaired surrogate passes through unchanged and is no
+/// letter (Excel 16.0, 2026-12-16, sweep280 text/casing.txt: UPPER, LOWER and PROPER of a lone
+/// high or low surrogate give it back; PROPER of a, a high surrogate, b capitalizes the b; LOWER
+/// of Σ and a high surrogate is σ).
 fn cased(site: &Site<'_>, a: &[CalcValue], kernel: fn(&ExcelText) -> ExcelText) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    if !k::is_well_formed(&text) {
-        return Err(site.not_modelled(Some(0)));
-    }
     Ok(CalcValue::text(kernel(&text)))
 }
 
