@@ -9,7 +9,7 @@ use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, St
 use crate::{Live, Session, ViewCommand};
 use calc_skin::{
     FindLookIn, FindMatches, FindOptions, FindOrder, FindScope, FindWithin, ModelChange,
-    Refusal, ViewId, WorkbookId, query,
+    Refusal, Stamp, ViewId, WorkbookId, query,
 };
 use leptos::prelude::*;
 
@@ -36,7 +36,7 @@ pub static FIND_FAMILY: Family = Family {
     spec: |_| spec("find", "Find and Replace"),
     begin: |session, _| session.local::<Found>().matches.set(None),
     poll: |_, _, state| ready(state, false),
-    end: Family::no_end,
+    end: end_search,
     enabled,
     shown,
     changed: Family::unlinked,
@@ -58,7 +58,7 @@ pub static REPLACE_FAMILY: Family = Family {
     spec: |_| spec("replace", "Find and Replace"),
     begin: |session, _| session.local::<Found>().matches.set(None),
     poll: |_, _, state| ready(state, true),
-    end: Family::no_end,
+    end: end_search,
     enabled,
     shown,
     changed: Family::unlinked,
@@ -69,6 +69,13 @@ pub static REPLACE_FAMILY: Family = Family {
     done: Family::no_done,
     modal: false,
 };
+
+fn end_search(session: Session) {
+    // A reply may arrive after closing and reopening over the very same cell.
+    let found = session.local::<Found>();
+    found.request.update(|id| *id = id.wrapping_add(1));
+    found.matches.set(None);
+}
 
 fn spec(id: &'static str, title: &'static str) -> Spec {
     Spec {
@@ -154,9 +161,18 @@ pub fn options(state: &State) -> Result<FindOptions, String> {
 #[derive(Clone, Copy, Default)]
 struct Found {
     /// What Find All last listed.
-    matches: RwSignal<Option<FindMatches>>,
+    matches: RwSignal<Option<ResultPage>>,
+    request: RwSignal<u64>,
     /// Options of the last search made in this workbook.
     options: RwSignal<Option<(WorkbookId, FindOptions)>>,
+}
+
+#[derive(Clone)]
+struct ResultPage {
+    query: query::FindIn,
+    stamp: Stamp,
+    size: usize,
+    matches: FindMatches,
 }
 
 pub(super) fn repeat_command(view: &ViewId, session: Session) -> ViewCommand {
@@ -211,31 +227,58 @@ fn say_failure(session: Session, reason: Refusal) {
     }
 }
 
+fn list(session: Session, target: Target, query: query::FindIn, size: Option<usize>) {
+    let found = session.local::<Found>();
+    let request = found.request.get_untracked().wrapping_add(1);
+    found.request.set(request);
+    session.ask_once(query.clone(), move |answer| {
+        if found.request.get_untracked() != request || Target::selection(session).as_ref() != Ok(&target) {
+            return;
+        }
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(reason) => return say_failure(session, reason),
+        };
+        let matches = answer.body;
+        if matches.cells.is_empty() {
+            found.matches.set(None);
+            let reason = if matches.partial {
+                Refusal::NotModelled { owner: "dc-971p.74".into(), what: "Find All reached the search limit. Narrow the search.".into() }
+            } else {
+                Refusal::Excel { reason: NOT_FOUND.into() }
+            };
+            return say_failure(session, reason);
+        }
+        let size = size.unwrap_or(matches.cells.len());
+        let limit = if matches.partial { " (search limit reached)" } else { "" };
+        dialog::say(session, format!("{} cell(s) found{limit}", matches.total));
+        found.matches.set(Some(ResultPage { query, stamp: answer.stamp, size, matches }));
+    });
+}
+
+// A result click changes the selection. Paging still belongs to the original
+// search, including its selected areas, workbook order and Look in setting.
+fn turn_page(session: Session, forward: bool) {
+    let found = session.local::<Found>();
+    let Some((mut query, stamp, size)) = found.matches.with_untracked(|current| {
+        current.as_ref().map(|page| (page.query.clone(), page.stamp, page.size))
+    }) else { return };
+    let Ok(target) = Target::selection(session) else { return };
+    if target.workbook != stamp.workbook || target.revision != stamp.model
+        || (query.options.look_in == FindLookIn::Values && session.stamp().is_none_or(|now| now.calc != stamp.calc))
+    {
+        found.matches.set(None);
+        return dialog::say(session, "The workbook changed. Run Find All again.".into());
+    }
+    query.offset = if forward { query.offset + size } else { query.offset.saturating_sub(size) };
+    list(session, target, query, Some(size));
+}
+
 fn search(session: Session, target: Target, options: FindOptions, id: FieldId, replacement: Option<String>) {
     let found = session.local::<Found>();
     if id == ALL {
-        session.ask_once(query::FindIn { scope: scope(&target), options }, move |answer| {
-            if Target::selection(session).as_ref() != Ok(&target) {
-                return;
-            }
-            let matches = match answer {
-                Ok(answer) => answer.body,
-                Err(reason) => return say_failure(session, reason),
-            };
-            let count = matches.cells.len();
-            if count == 0 {
-                found.matches.set(None);
-                let reason = if matches.partial {
-                    Refusal::NotModelled { owner: "dc-971p.74".into(), what: "Find All reached the search limit. Narrow the search.".into() }
-                } else {
-                    Refusal::Excel { reason: NOT_FOUND.into() }
-                };
-                return say_failure(session, reason);
-            }
-            dialog::say(session, format!("{count} cell(s) found{}", if matches.partial { " (more than the search limit)" } else { "" }));
-            found.matches.set(Some(matches));
-        });
-        return;
+        let query = query::FindIn { offset: 0, scope: scope(&target), options };
+        return list(session, target, query, None);
     }
     let step = query::FindNext { scope: scope(&target), options: options.clone(), active: target.active };
     session.ask_once(step, move |answer| {
@@ -279,7 +322,19 @@ fn custom(session: Session, id: FieldId) -> AnyView {
     }
     let found = session.local::<Found>();
     let rows = move || {
-        found.matches.get().map(|matches| {
+        found.matches.get().map(|page| {
+            let matches = page.matches;
+            let start = page.query.offset;
+            let end = start + matches.cells.len();
+            let navigation = (start != 0 || end < matches.total).then(|| view! {
+                <div role="group" aria-label="Find results">
+                    <button type="button" data-dnacalc="find-previous-page" disabled={start == 0}
+                        on:click=move |_| turn_page(session, false)>"Previous page"</button>
+                    <span>{format!(" {}–{} of {} ", start + 1, end, matches.total)}</span>
+                    <button type="button" data-dnacalc="find-next-page" disabled={end >= matches.total}
+                        on:click=move |_| turn_page(session, true)>"Next page"</button>
+                </div>
+            });
             let rows = matches.cells.into_iter().map(|cell| {
                 let at = cell.at;
                 // The cell is a button: a row is reached and chosen with the keyboard as well.
@@ -297,6 +352,7 @@ fn custom(session: Session, id: FieldId) -> AnyView {
                 }
             }).collect_view();
             view! {
+                {navigation}
                 <table class="dna-find-results" data-dnacalc="find-results">
                     <thead><tr><th scope="col">"Sheet"</th><th scope="col">"Cell"</th><th scope="col">"Value"</th><th scope="col">"Formula"</th></tr></thead>
                     <tbody>{rows}</tbody>

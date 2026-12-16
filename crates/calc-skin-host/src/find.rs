@@ -1,7 +1,7 @@
 //! Find and Replace over CalcHost's bounded search.
 
 use crate::{State, cell, grid_area, invalid, unavailable};
-use calc_host::search::{self, SearchMatches, SearchOptions, SearchScope, SearchWalk, entry_text};
+use calc_host::search::{self, SearchMatches, SearchMode, SearchOptions, SearchScope, SearchWalk, entry_text};
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{CellEdit, WorkbookCommand};
 use calc_skin::grid::Key;
@@ -63,12 +63,12 @@ fn matches(
     state: &State,
     scope: &FindScope,
     options: &FindOptions,
-    from: Option<CellKey>,
+    mode: SearchMode,
 ) -> Result<SearchMatches, Refusal> {
     let held = state.session();
     let host = held.host();
     let search = search(state, scope, options)?;
-    let walk = SearchWalk { by_columns: options.order == FindOrder::ByColumns, from };
+    let walk = SearchWalk { by_columns: options.order == FindOrder::ByColumns, mode };
     match options.look_in {
         FindLookIn::Notes => search::find_notes_ordered(host, &search, walk),
         FindLookIn::Values => search::find_ordered(host, &search, walk, |projected| {
@@ -82,7 +82,7 @@ fn matches(
 }
 
 pub(crate) fn next(state: &State, scope: &FindScope, options: &FindOptions, active: Key) -> Result<FindStep, Refusal> {
-    let found = matches(state, scope, options, Some(cell(active)?))?;
+    let found = matches(state, scope, options, SearchMode::Next(cell(active)?))?;
     if found.partial {
         return Err(unavailable("dc-971p.74", "Find Next reached the search limit. Narrow the search."));
     }
@@ -92,8 +92,8 @@ pub(crate) fn next(state: &State, scope: &FindScope, options: &FindOptions, acti
     })
 }
 
-pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> Result<FindMatches, Refusal> {
-    let found = matches(state, scope, options, None)?;
+pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions, offset: usize) -> Result<FindMatches, Refusal> {
+    let found = matches(state, scope, options, SearchMode::Page(offset))?;
     let held = state.session();
     let host = held.host();
     let cells: Vec<FindMatch> = found
@@ -116,7 +116,7 @@ pub(crate) fn find(state: &State, scope: &FindScope, options: &FindOptions) -> R
             }
         })
         .collect();
-    Ok(FindMatches { cells, partial: found.partial })
+    Ok(FindMatches { cells, total: found.total, partial: found.partial })
 }
 
 /// The edits of Replace (one cell) or Replace All, and the cells they rewrite.
@@ -147,7 +147,10 @@ pub(crate) fn replace(
             revision: revision.0,
             only,
         })
-        .map_err(crate::batch::refusal)?;
+        .map_err(|error| match error {
+            calc_host::IntentError::Workbook(reason) if reason == search::REPLACE_LIMIT => unavailable("dc-971p.74", &reason),
+            other => crate::batch::refusal(other),
+        })?;
     let touched = edits
         .iter()
         .filter_map(|edit| match edit {

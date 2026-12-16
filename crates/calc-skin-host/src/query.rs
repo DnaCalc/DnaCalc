@@ -1385,9 +1385,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ConditionalRules { sheet } => {
             query::ConditionalRulesOf::encode(&crate::conditional::facts(state, *sheet)?)?
         }
-        WorkbookQuery::Find { scope, options } => {
+        WorkbookQuery::Find { scope, options, offset } => {
             meter.work(1, 0, 0)?;
-            query::FindIn::encode(&crate::find::find(state, scope, options)?)?
+            query::FindIn::encode(&crate::find::find(state, scope, options, *offset)?)?
         }
         WorkbookQuery::FindNext { scope, options, active } => {
             meter.work(1, 0, 0)?;

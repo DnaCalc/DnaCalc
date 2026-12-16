@@ -305,6 +305,8 @@ pub enum WorkbookQuery {
     },
     /// Find: the cells that match, in the order the Search box asks for.
     Find {
+        #[serde(default)]
+        offset: usize,
         scope: crate::FindScope,
         options: crate::FindOptions,
     },

@@ -4047,7 +4047,7 @@ fn find_next_walks_the_matches_in_order_and_wraps() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn find_and_replace_one_walk_past_the_list_limit_without_applying_a_partial_replace_all() {
+fn find_and_replace_cross_the_first_page_and_review_every_change_together() {
     let (host, sheet) = workbook();
     let operator = port(&host);
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
@@ -4061,9 +4061,14 @@ fn find_and_replace_one_walk_past_the_list_limit_without_applying_a_partial_repl
         text: "hit".into(), order: FindOrder::ByColumns, within: FindWithin::Sheet,
         look_in: FindLookIn::Formulas, match_case: false, entire_cell: true,
     };
-    let list = ask(&operator, query::FindIn { scope: scope.clone(), options: options.clone() });
-    assert!(list.partial);
+    let list = ask(&operator, query::FindIn { offset: 0, scope: scope.clone(), options: options.clone() });
+    assert!(!list.partial);
+    assert_eq!(list.total, 1003);
     assert_eq!(list.cells.len(), 1000);
+    let tail = ask(&operator, query::FindIn { offset: 1000, scope: scope.clone(), options: options.clone() });
+    assert_eq!(tail.total, 1003);
+    assert!(!tail.partial);
+    assert_eq!(tail.cells.iter().map(|cell| cell.at).collect::<Vec<_>>(), [active, at(1002, 1), at(1, 2)]);
     assert_eq!(list.cells.last().unwrap().at, at(1000, 1), "order before limiting the list");
     let step = |active, look_in| ask(&operator, query::FindNext {
         scope: FindScope { sheet, areas: vec![Area(active, active)] },
@@ -4077,7 +4082,19 @@ fn find_and_replace_one_walk_past_the_list_limit_without_applying_a_partial_repl
         scope, options: options.clone(), replacement: "changed".into(), only,
     });
     let before = stamp().model;
-    assert!(operator.commit(replace(2, scope.clone(), None)).is_err());
+    let every = replace(2, scope.clone(), None);
+    let preview = operator.preview(&every, PreviewDepth::WritesOnly).unwrap();
+    assert_eq!(preview.writes.len(), 1003);
+    assert!(preview.writes.iter().all(|edit|
+        edit.before.as_deref() == Some("hit") && edit.after.as_deref() == Some("changed")));
+    assert_eq!(stamp().model, before);
+    operator.commit(every).unwrap();
+    assert_eq!(step(active, FindLookIn::Formulas), FindStep { next: None, active_matches: false });
+    operator.run(Operation::Undo).unwrap();
+    for cell in [at(1, 1), active, at(1002, 1), at(1, 2)] {
+        assert!(step(cell, FindLookIn::Formulas).active_matches);
+    }
+    let before = stamp().model;
     let limited = FindScope { sheet, areas: vec![Area(at(1, 1), at(2, 1))] };
     assert!(operator.commit(replace(3, limited, Some(active))).is_err());
     assert_eq!(stamp().model, before);
@@ -4086,6 +4103,35 @@ fn find_and_replace_one_walk_past_the_list_limit_without_applying_a_partial_repl
     assert_eq!(changed, FindStep { next: Some(at(1002, 1)), active_matches: false });
     operator.run(Operation::Undo).unwrap();
     assert!(step(active, FindLookIn::Formulas).active_matches);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn find_all_refuses_an_oversized_replacement_without_publishing_a_prefix() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let source = "x".repeat(20);
+    operator.commit(batch(1, (1..=1001).map(|row| enter(at(row), &source)).collect())).unwrap();
+    while host.advance() {}
+    let scope = FindScope { sheet, areas: vec![Area(at(1), at(1))] };
+    let options = FindOptions {
+        text: "x".into(), order: FindOrder::ByRows, within: FindWithin::Sheet,
+        look_in: FindLookIn::Formulas, match_case: false, entire_cell: false,
+    };
+    let tail = ask(&operator, query::FindIn { offset: 1000, scope: scope.clone(), options: options.clone() });
+    assert_eq!((tail.total, tail.partial, tail.cells[0].at), (1001, false, at(1001)));
+    // Each new entry is legal on its own. Together they exceed the text budget.
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let before = stamp();
+    let every = revised(2, before, ModelChange::Replace {
+        scope, options, replacement: "y".repeat(255), only: None,
+    });
+    let refused = operator.preview(&every, PreviewDepth::WritesOnly).unwrap();
+    assert!(matches!(refused.refusal, Some(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+    assert!(refused.writes.is_empty());
+    assert!(matches!(operator.commit(every), Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+    assert_eq!(stamp().model, before.model);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -4101,6 +4147,24 @@ fn find_next_refuses_an_incomplete_walk_instead_of_wrapping_or_claiming_no_match
         enter(Key(sheet.0, sheet.1, 3, 1), &pattern),
     ])).unwrap();
     while host.advance() {}
+    let scope = FindScope { sheet, areas: vec![Area(active, active)] };
+    let options = FindOptions {
+        text: pattern.clone(), order: FindOrder::ByRows, within: FindWithin::Sheet, look_in: FindLookIn::Formulas,
+        match_case: true, entire_cell: true,
+    };
+    let list = ask(&operator, query::FindIn { offset: 0, scope: scope.clone(), options: options.clone() });
+    assert!(list.partial);
+    assert_eq!(list.cells.iter().map(|cell| cell.at).collect::<Vec<_>>(), [active]);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let before = stamp();
+    let every = revised(2, before, ModelChange::Replace {
+        scope, options, replacement: "changed".into(), only: None,
+    });
+    let refused = operator.preview(&every, PreviewDepth::WritesOnly).unwrap();
+    assert!(matches!(refused.refusal, Some(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+    assert!(refused.writes.is_empty());
+    assert!(matches!(operator.commit(every), Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+    assert_eq!(stamp().model, before.model);
     for text in [pattern, "z".repeat(250)] {
         let request = query::FindNext {
             scope: FindScope { sheet, areas: vec![Area(active, active)] },
@@ -4137,7 +4201,7 @@ fn find_follows_tab_order_across_inserted_sheets_and_an_empty_active_sheet() {
             match_case: false, entire_cell: true,
         };
         let scope = |sheet| FindScope { sheet, areas: vec![Area(at(sheet), at(sheet))] };
-        let list = ask(&operator, query::FindIn { scope: scope(empty), options: options.clone() });
+        let list = ask(&operator, query::FindIn { offset: 0, scope: scope(empty), options: options.clone() });
         assert_eq!(list.cells.iter().map(|cell| cell.at).collect::<Vec<_>>(), [at(first), at(last)]);
         for (start, end) in [(first, last), (empty, last), (last, first)] {
             let step = ask(&operator, query::FindNext { scope: scope(start), options: options.clone(), active: at(start) });
@@ -4169,7 +4233,7 @@ fn find_lists_matches_in_search_order_and_replace_rewrites_entries_in_one_edit()
     let cell = FindScope { sheet, areas: vec![Area(key(9, 9), key(9, 9))] };
     let find = |scope: &FindScope, options: FindOptions| {
         operator
-            .ask(query::FindIn { scope: scope.clone(), options }.request(), BUDGET)
+            .ask(query::FindIn { offset: 0, scope: scope.clone(), options }.request(), BUDGET)
             .map(|answer| query::FindIn::decode(answer).unwrap().body)
     };
     let cells = |found: FindMatches| found.cells.into_iter().map(|cell| cell.cell).collect::<Vec<_>>();
@@ -4380,6 +4444,7 @@ fn classic_find_notes_searches_sparse_legacy_annotations_in_scope() {
     operator.commit(batch(1, vec![enter(key(1, 1), "North budget")])).unwrap();
     let search = |areas, order, match_case, text: &str| {
         ask(&operator, query::FindIn {
+            offset: 0,
             scope: FindScope { sheet, areas },
             options: FindOptions {
                 text: text.into(),
@@ -5652,7 +5717,7 @@ fn a_page_find_leaves_its_settings_with_the_runtime() {
         entire_cell: true,
     };
     let scope = FindScope { sheet, areas: vec![Area(a1, a1)] };
-    page.ask(WorkbookQuery::Find { scope, options }, BUDGET).unwrap();
+    page.ask(WorkbookQuery::Find { offset: 0, scope, options }, BUDGET).unwrap();
     let settings = runtime.find_settings();
     assert_eq!(settings.what.as_deref(), Some("app"));
     assert!(settings.whole && settings.by_columns && settings.match_case && !settings.formulas);

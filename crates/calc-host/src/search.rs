@@ -34,20 +34,35 @@ pub struct SearchOptions {
     /// Worksheets or selection to search.
     pub scope: SearchScope,
 }
-/// Visit sheets in workbook order. For a single step, test the active cell for
-/// Replace, then stop at the next match, wrapping at most once.
+/// How much of an ordered search the caller needs.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum SearchMode {
+    /// Stop at the first page and report any additional hit as partial.
+    #[default]
+    List,
+    /// Count all matches but retain only one page, starting at this match offset.
+    Page(usize),
+    /// Test the active cell for Replace, then stop at the next match, wrapping once.
+    Next(CellKey),
+    /// Collect every match for an atomic replacement, subject to the scan budgets.
+    ReplaceAll,
+}
+
+/// Visit sheets in workbook order.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SearchWalk {
     /// Visit each column from top to bottom before moving right.
     pub by_columns: bool,
-    /// Start at this cell for a single step, or list matches from the beginning.
-    pub from: Option<CellKey>,
+    /// Which matches to retain.
+    pub mode: SearchMode,
 }
 
 /// Matching cells and the extent of the search.
 pub struct SearchMatches {
     /// Projected cells that match the pattern, in search order.
     pub rows: Vec<ProjectedCell>,
+    /// Number of matches seen, including those outside the requested page.
+    pub total: usize,
     /// Number of projected cells examined.
     pub scanned: u64,
     /// Whether a search limit may have left some matches out.
@@ -75,6 +90,8 @@ fn cell_label(host: &HostState, at: CellKey) -> String {
 const SEARCH_CELLS: usize = 100_000;
 const SEARCH_CHARACTERS: usize = 5_000_000;
 const SEARCH_HITS: usize = 1000;
+/// A replacement cannot proceed if the search or the expanded text exceeds its budget.
+pub const REPLACE_LIMIT: &str = "Narrow the search before replacing; the result set exceeds the search limit";
 
 fn same(a: char, b: char, case: bool) -> bool {
     if case {
@@ -327,7 +344,7 @@ pub fn find_ordered(
             host.occupied_areas(sheet)
         }
     })?;
-    match_cells(host, options, candidates, partial, walk.from, text_for)
+    match_cells(host, options, candidates, partial, walk.mode, text_for)
 }
 
 /// Search legacy note text, including notes attached to otherwise empty cells.
@@ -356,7 +373,7 @@ pub fn find_notes_ordered(
             })
             .collect()
     })?;
-    match_cells(host, options, candidates, partial, walk.from, |cell| {
+    match_cells(host, options, candidates, partial, walk.mode, |cell| {
         texts
             .get(&cell.at())
             .copied()
@@ -381,7 +398,11 @@ fn candidate_cells(
     if host.model().sheet_by_id(sheet).is_none() {
         return Err("The worksheet is unavailable".into());
     }
-    if walk.from.is_some_and(|at| at.sheet() != sheet) {
+    let from = match walk.mode {
+        SearchMode::Next(active) => Some(active),
+        _ => None,
+    };
+    if from.is_some_and(|at| at.sheet() != sheet) {
         return Err("Start the search on the active worksheet".into());
     }
     let mut candidates = Vec::new();
@@ -458,7 +479,7 @@ fn candidate_cells(
         }
         // The active cell can be blank. Its insertion point still separates
         // earlier matches from later ones, even on a sheet with no candidates.
-        if let Some(active) = walk.from.filter(|at| at.sheet() == entry.id()) {
+        if let Some(active) = from.filter(|at| at.sheet() == entry.id()) {
             start = first + on_sheet.partition_point(|at| position(at) < position(&active));
         }
         if partial {
@@ -474,12 +495,13 @@ fn match_cells(
     options: &SearchOptions,
     candidates: Vec<CellKey>,
     mut partial: bool,
-    from: Option<CellKey>,
+    mode: SearchMode,
     mut text_for: impl FnMut(&ProjectedCell) -> String,
 ) -> Result<SearchMatches, String> {
     let page = crate::project(host, &ProjectionRequest { cells: candidates })
         .map_err(|e| e.to_string())?;
     let (mut rows, mut scanned, mut characters) = (Vec::new(), 0usize, 0usize);
+    let mut total = 0;
     let pattern_work = options.text.chars().count().max(1);
     for cell in page.cells() {
         let text = text_for(cell);
@@ -496,18 +518,25 @@ fn match_cells(
             options.whole,
             options.wildcards,
         ) {
-            if rows.len() == SEARCH_HITS {
-                partial = true;
-                break;
+            let index = total;
+            total += 1;
+            match mode {
+                SearchMode::List if rows.len() == SEARCH_HITS => {
+                    partial = true;
+                    break;
+                }
+                SearchMode::Page(offset) if index < offset || rows.len() == SEARCH_HITS => continue,
+                _ => {}
             }
             rows.push(cell.clone());
-            if from.is_some_and(|active| cell.at() != active) {
+            if matches!(mode, SearchMode::Next(active) if cell.at() != active) {
                 break;
             }
         }
     }
     Ok(SearchMatches {
         rows,
+        total,
         scanned: scanned as u64,
         partial,
     })
@@ -553,13 +582,15 @@ pub fn replace_edits(
     } else {
         options
     };
-    let found = find(host, options, |cell| entry_text(cell.input()))?;
+    // A display page is not the scope of a replacement. Finish the same bounded
+    // search before preparing any edits, even when only the first page is visible.
+    let walk = SearchWalk { by_columns: false, mode: SearchMode::ReplaceAll };
+    let found = find_ordered(host, options, walk, |cell| entry_text(cell.input()))?;
     if found.partial {
-        return Err(
-            "Narrow the search before replacing; the result set exceeds the search limit".into(),
-        );
+        return Err(REPLACE_LIMIT.into());
     }
     let mut edits = Vec::new();
+    let mut output_characters = 0usize;
     for row in found.rows {
         let at = row.at();
         let source = entry_text(row.input());
@@ -582,6 +613,11 @@ pub fn replace_edits(
         };
         if text == source {
             continue;
+        }
+        // A short pattern can expand to a much larger replacement in every cell.
+        output_characters = output_characters.saturating_add(text.chars().count());
+        if output_characters > SEARCH_CHARACTERS {
+            return Err(REPLACE_LIMIT.into());
         }
         let input = crate::interpret_entry_in(&text, Some(&host.entry_environment()))
             .map_err(|e| e.to_string())?;

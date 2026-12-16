@@ -178,8 +178,8 @@ query!(
     |q: &ConditionalRulesOf| WorkbookQuery::ConditionalRules { sheet: q.sheet });
 query!(
     /// What Find finds.
-    FindIn { scope: crate::FindScope, options: crate::FindOptions } => crate::FindMatches,
-    |q: &FindIn| WorkbookQuery::Find { scope: q.scope.clone(), options: q.options.clone() });
+    FindIn { offset: usize, scope: crate::FindScope, options: crate::FindOptions } => crate::FindMatches,
+    |q: &FindIn| WorkbookQuery::Find { offset: q.offset, scope: q.scope.clone(), options: q.options.clone() });
 query!(
     /// One Find Next or Replace step.
     FindNext { scope: crate::FindScope, options: crate::FindOptions, active: Key } => crate::FindStep,

@@ -721,6 +721,26 @@ fn find_and_replace_ignore_a_late_answer_after_the_user_moves() {
     assert_eq!(session.active(), Some(page.at(1, 2)));
 }
 
+/// Native-only: reopen the bar while the previous Find All packet is still in flight.
+#[test]
+fn find_all_does_not_publish_an_old_page_in_a_new_dialog() {
+    use dna_kit::dialogs::find_replace;
+    let page = Page::open();
+    let session = page.session;
+    enter(&page, 1, 1, "hit");
+    select(&page, (1, 1), (1, 1));
+    open(&page, find_replace::FIND);
+    set(&page, "find.what", Value::Text("hit".into()));
+    dialog::press(session, "find.all");
+    assert!(dialog::close(session));
+    let bar = open(&page, find_replace::REPLACE);
+    assert_eq!(bar.message, None);
+    set(&page, "find.what", Value::Text("hit".into()));
+    dialog::press(session, "find.all");
+    page.settle();
+    assert_eq!(dialog::state(session).unwrap().message.as_deref(), Some("1 cell(s) found"));
+}
+
 /// Native-only: repeats Find through the Classic shell after the docked bar has closed.
 #[test]
 fn shift_f4_repeats_the_last_find_with_its_options() {
