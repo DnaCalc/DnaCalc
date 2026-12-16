@@ -439,15 +439,18 @@ ported_shared_family! {
         out(s, k::gestep_fn::gestep_kernel(x, step))
     }
     72 convert |s, a, sv| {
-        // Arguments are read in order: an error or a logical stops at its own position (Excel 20625,
-        // dc-j9k.556: `CONVERT(1,TRUE,#N/A)` #VALUE!, `CONVERT(1,#N/A,TRUE)` #N/A).
-        for value in &a[..3] {
+        // Arguments are read in order: the number first, then an error or a logical stops at its own
+        // unit's position, before either unit is looked up (Excel 20625, dc-j9k.556: `CONVERT(1,TRUE,#N/A)`
+        // #VALUE!, `CONVERT(1,#N/A,TRUE)` #N/A, `CONVERT(1,"abc",#N/A)` #N/A; sweep280:
+        // `CONVERT("abc",#N/A,"m")` #VALUE!).
+        super::kit::reject_logical(&a[0])?;
+        let x = num(s, a, 0)?;
+        for value in &a[1..3] {
             if let Some(code) = value.as_error() {
                 return fail(code);
             }
             super::kit::reject_logical(value)?;
         }
-        let x = num(s, a, 0)?;
         let from = text(s, a, 1)?;
         let to = text(s, a, 2)?;
         out(s, k::misc_conversion_family::convert_kernel(x, &from, &to))
