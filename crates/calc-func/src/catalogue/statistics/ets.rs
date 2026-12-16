@@ -3293,6 +3293,34 @@ fn flank_turns(
         }
     }
 
+    // Measure both fits from the first lag of the side. Subtracting
+    // that common height leaves the slopes unchanged in exact arithmetic.
+    // Pair equidistant lags in the side's centered moment so its mean
+    // cancels. In fb1 det12a0 row 7 the falling side (lags 9..13)
+    // instead rises relative to the flank after this translation.
+    // Excel 20625 rejects eight and keeps four.
+    let relative_slope = |start: usize, len: usize, side: LagSlope| {
+        let origin = paired_lag(start);
+        let height = |i| paired_lag(i) - origin;
+        let (mut sum, mut cross) = (0.0, 0.0);
+        for &i in indices {
+            let v = height(i);
+            sum += v;
+            cross += i as f64 * v;
+        }
+        let mid = (len - 1) as f64 * 0.5;
+        let moment = (0..len / 2)
+            .map(|i| (mid - i as f64) * (height(start + len - 1 - i) - height(start + i)))
+            .sum::<f64>();
+        (moment * (mf * xx - sx * sx)).partial_cmp(&(side.sxx * (mf * cross - sx * sum)))
+    };
+    let rising = if peak { Greater } else { Less };
+    if relative_slope(split + 1 - left_lags.len(), left_lags.len(), left) != Some(rising)
+        || relative_slope(split, right_lags.len(), right) != Some(rising.reverse())
+    {
+        return (false, false);
+    }
+
     // Removing a common linear trend preserves the difference of the
     // slopes. Fit that trend with a separate intercept for each group,
     // adding the side's centered sums to the flank's normal equation.
@@ -3658,7 +3686,7 @@ fn detect_period(y: &[f64]) -> usize {
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
             && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
-    let paired_lag = |lag: usize| {
+    let paired_product = |lag: usize| {
         let count = n - lag;
         let product = |i: usize| d[i] * d[i + lag];
         let mut sum = 0.0;
@@ -3670,6 +3698,9 @@ fn detect_period(y: &[f64]) -> usize {
         }
         (sum / denominator) * n as f64 / count as f64
     };
+    // Overlapping sides and flanks share the same paired correlations.
+    let paired = vec![std::cell::OnceCell::new(); n];
+    let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
     let doubled_tail_declines = |peak: usize| {
         let (a, b) = (peak + 1, peak + 2);
         // A one-step fall can disappear when measured from the crest.
