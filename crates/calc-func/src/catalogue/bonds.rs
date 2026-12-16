@@ -30,7 +30,7 @@ fn bill_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> St
     let settlement = super::kit::checked_date_serial(date_1900(site, a, 0, sv)?)?;
     required_number(&a[1])?;
     let maturity = super::kit::checked_date_serial(date_1900(site, a, 1, sv)?)?;
-    let rate = super::kit::num_without_logical(site, a, 2)?;
+    let rate = required_num(site, a, 2)?;
     Ok([settlement, maturity, rate])
 }
 
