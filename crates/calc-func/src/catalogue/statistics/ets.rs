@@ -3176,20 +3176,23 @@ impl LagSlope {
 
 /// Ordinary least-squares MSE and slope for evenly spaced samples `vals`.
 fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
+    lag_fit(vals, false)
+}
+
+fn lag_fit(vals: &[f64], from_right: bool) -> (f64, LagSlope) {
     let m = vals.len();
     if m < 2 {
         return (0.0, LagSlope::FLAT);
     }
     let mf = m as f64;
     let xm = 0.5 * (mf - 1.0);
-    let ym = vals.iter().sum::<f64>() / mf;
+    let sum = if from_right { vals.iter().rev().sum::<f64>() } else { vals.iter().sum::<f64>() };
+    let ym = sum / mf;
     let sxx = mf * (mf * mf - 1.0) / 12.0;
-    let mut sxy = 0.0;
-    for (i, &v) in vals.iter().enumerate() {
-        sxy += (i as f64 - xm) * (v - ym);
-    }
+    let products = vals.iter().enumerate().map(|(i, &v)| (i as f64 - xm) * (v - ym));
+    let sxy = if from_right { products.rev().sum() } else { products.sum() };
     let fit = LagSlope { sxy, sxx };
-    (lag_mse(vals, ym, fit, false), fit)
+    (lag_mse(vals, ym, fit, from_right), fit)
 }
 
 fn lag_mse(vals: &[f64], mean: f64, fit: LagSlope, from_right: bool) -> f64 {
@@ -3713,7 +3716,13 @@ fn detect_period(y: &[f64]) -> usize {
                     if best_t == left + 2 {
                         let before = three_lag_mse(u[left], u[left + 1], u[best_t]);
                         let after = three_lag_mse(u[t], u[t + 1], u[right]);
-                        if increase > before - after {
+                        // Reflect the entire long fit for this projection.
+                        // In det12a0 row 75 summing the centered products
+                        // from the right changes the moment by one ULP.
+                        // The increase then exceeds the three-lag saving
+                        // and Excel keeps the earlier split (period eight).
+                        let reflected = lag_fit(&u[best_t..=right], true).0;
+                        if mse_l - reflected > before - after {
                             continue;
                         }
                     }
