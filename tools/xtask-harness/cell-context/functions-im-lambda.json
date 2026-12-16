@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"im-lambda":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IMPRODUCT(\"2+i\",LAMBDA(x,x))","function":"IMPRODUCT","id":"im-lambda 0000","layout":"im-lambda","layout_sha":"10ffeaa6e6e376f8a2744e00aaf807b2a43bfa4e2359994828d7dfcb2341446d"},
+{"at":"D!AC1","formula":"=IMPRODUCT(LAMBDA(x,x),\"2-i\")","function":"IMPRODUCT","id":"im-lambda 0001","layout":"im-lambda","layout_sha":"6c13df870cc11d65f54ac7615153d83c39a1cff4285fbe3506bdaac16b01f1e7"},
+{"at":"D!AC1","formula":"=IMSUM(\"2+3i\",LAMBDA(x,x))","function":"IMSUM","id":"im-lambda 0002","layout":"im-lambda","layout_sha":"62a012a90832fc406bfc09473cc372d6433a96e6a166bc414beae585880eabf6"},
+{"at":"D!AC1","formula":"=IMSUM(LAMBDA(x,x),\"4-i\")","function":"IMSUM","id":"im-lambda 0003","layout":"im-lambda","layout_sha":"38bc36f03f5d3d23522ada5ecc85ca7a6295f6fc86f83f45fa0c9255d7347e1b"},
+{"at":"D!AC1","formula":"=IMSUM(HSTACK(LAMBDA(x,x),\"4-i\"))","function":"IMSUM","id":"im-lambda 0004","layout":"im-lambda","layout_sha":"e6d481922eae72ff0f3e9fa1e0439329e0f08f9075e3e62fb88e5d7cb0f96442"},
+{"at":"D!AC1","formula":"=IMSUM(\"x\",LAMBDA(x,x))","function":"IMSUM","id":"im-lambda 0005","layout":"im-lambda","layout_sha":"34bf8ac7b37eba847fc6b68a86c659e2b1e8a9ce5c5d38b4ac095960041cc704"},
+{"at":"D!AC1","formula":"=IMSUM(LAMBDA(x,x),#N/A)","function":"IMSUM","id":"im-lambda 0006","layout":"im-lambda","layout_sha":"a247a2d6831c8dc94616835558cc53d56ef6b13cc72428c234c4962b7cbba72a"},
+{"at":"D!AC1","formula":"=IMSUM(#N/A,LAMBDA(x,x))","function":"IMSUM","id":"im-lambda 0007","layout":"im-lambda","layout_sha":"6fe9e7dc8d5f90f2a77e46e36bcef3a87104902174c82ed60364bfc10c1f849a"},
+{"at":"D!AC1","formula":"=IMPRODUCT(HSTACK(1,SUM))","function":"IMPRODUCT","id":"im-lambda 0008","layout":"im-lambda","layout_sha":"c40264800a26b540b5570563ccf0afae78f3fb0811ac7f9b43f2bc56c5e9358b"},
+{"at":"D!AC1","formula":"=IMSUM(SUM)","function":"IMSUM","id":"im-lambda 0009","layout":"im-lambda","layout_sha":"8490300f8a623c5affe4b2e879b364875bda2846c36e611a7c0cad2be7c62c00"}
+]}

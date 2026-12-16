@@ -1,0 +1,19 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"PERCENTOF2": {"sheets": [{"name": "D", "cells": {"A1": "=2^-1022*(1+2^-52)-2^-1022", "A2": "=-(2^-1022*(1+2^-51)-2^-1022)", "A3": "=2^-1022", "A4": "=1/0", "B1": "0x4014000000000000", "B2": "=2^-1022*(1+2^-40)-2^-1022"}}], "names": {}}}, "cases": [
+{"id": "PERCENTOF2 0000", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1,A1)", "layout_sha": "3ff2f71528c351d20d81742792fe4a41077cc94173487392ac68d72842538bb3"},
+{"id": "PERCENTOF2 0001", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1,A2)", "layout_sha": "92c364181ab5c75038719f637857bf9c20d883c580b9d5780242a6578dfa5912"},
+{"id": "PERCENTOF2 0002", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1,A3)", "layout_sha": "7c6446d6747683375c606f0bf843a0fac2085327045a7b8eed8615b459a4143b"},
+{"id": "PERCENTOF2 0003", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(A1,A3)", "layout_sha": "2c6fe3ffaf4c0c48b6743b80b3be7793a1e4eb68fe15dc8af6d8f3f28de54ca7"},
+{"id": "PERCENTOF2 0004", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1,B2)", "layout_sha": "2c81b2b231d36c5d717b63b8d1c568eae65dc2fb9b186ef2f36dd1e7003327c8"},
+{"id": "PERCENTOF2 0005", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B2,B2)", "layout_sha": "cf3cfa38abe4e4714c84b6b59d5475b5fd8a9f58e464333f488e0e78de2bc5dd"},
+{"id": "PERCENTOF2 0006", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(0,A1)", "layout_sha": "8ca5432085b530637cb8e859d0498ee83e0a3a9b447b81c74b3e6797a3ab3b2b"},
+{"id": "PERCENTOF2 0007", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1:B2,B1:B2)", "layout_sha": "c1593d55749e2e6446329d5d4ea81a8f31d970456ef77b279f24f5fea8a78be7"},
+{"id": "PERCENTOF2 0008", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(B1,A1:A2)", "layout_sha": "4b971a1de099befc1b5491d155cdab47a129188d5b9416e7a48e73deedecf502"},
+{"id": "PERCENTOF2 0009", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF({1,#N/A},\"x\")", "layout_sha": "b694d574f2d42405f638cac12c1607a4c1dd0ee9fa7e7619671679ae1b7d3522"},
+{"id": "PERCENTOF2 0010", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF({1,#N/A},#DIV/0!)", "layout_sha": "75b7f58f262135e17ba0f41be7b0554df407c1baa0bf1e2bbe38665a52e25d76"},
+{"id": "PERCENTOF2 0011", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(A4,#N/A)", "layout_sha": "d0b6dc8152c1df24cd96d0e7d4459a8170025d4c0aee5a665deb0bba1045f8b4"},
+{"id": "PERCENTOF2 0012", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(#N/A,A4)", "layout_sha": "0ced7516a1f9c8d1f20941e59dc78ac56e6b5836ea15ffeeaf52e540609527c4"},
+{"id": "PERCENTOF2 0013", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(\"x\",{1,#N/A})", "layout_sha": "b4ccd38541d78f3dbc8656896e039dba49ed009170f712ff70eccc52c84137ca"},
+{"id": "PERCENTOF2 0014", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF({1,#N/A},TRUE)", "layout_sha": "643a330c436f9aa1a8bdf6b734e38885bbc8c725d27115591a36dac9d8d5c729"},
+{"id": "PERCENTOF2 0015", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(A4:B1,\"x\")", "layout_sha": "de6915e83bc5503e7a483f1be152ed47e0e4cc5dcc4c7662b82f538e05cb7d5a"},
+{"id": "PERCENTOF2 0016", "function": "PERCENTOF", "layout": "PERCENTOF2", "at": "D!AC1", "formula": "=PERCENTOF(1,A1+A3-A3)", "layout_sha": "504259e98e04c6b1a5ac569d32707381dc954045a13e4f6b6f1d8f83b4e3f10a"}
+]}

@@ -78,11 +78,7 @@ fn fallback_selected(
         }
         _ => value,
     };
-    Ok(if chosen.is_missing() {
-        CalcValue::empty()
-    } else {
-        chosen
-    })
+    Ok(chosen)
 }
 
 /// Arrays need the evaluator's lifting route. A callable is one value and keeps
@@ -206,20 +202,21 @@ mod tests {
         }
     }
 
-    /// An empty or omitted argument that becomes the result is the empty value, never Missing.
+    /// An empty or omitted argument that becomes the result is the result as it is (Excel
+    /// 16.0.20625, sweep280 omit3: `=ISOMITTED(IFERROR(,1))` is TRUE).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn empty_and_omitted_arguments_give_the_empty_value() {
+    fn empty_and_omitted_arguments_are_the_result_as_they_are() {
         let na = CalcValue::error(WorksheetErrorCode::NA);
         for spelling in ["IFERROR", "IFNA"] {
             for empty in [CalcValue::empty(), CalcValue::missing()] {
                 assert_eq!(
                     call(spelling, empty.clone(), na.clone()),
-                    (Ok(CalcValue::empty()), vec![0])
+                    (Ok(empty.clone()), vec![0])
                 );
                 assert_eq!(
-                    call(spelling, na.clone(), empty),
-                    (Ok(CalcValue::empty()), vec![0, 1])
+                    call(spelling, na.clone(), empty.clone()),
+                    (Ok(empty), vec![0, 1])
                 );
             }
         }

@@ -13,11 +13,10 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    PairScalars, fail, given, grid, num, numbers, opt, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    PairScalars, fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
-use crate::ported::excel_numeric::{crt_exp, crt_log};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
 use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
@@ -212,25 +211,22 @@ fn quartile(
     )
 }
 
+/// PERCENTRANK and its siblings read the arguments given directly first, in order, through
+/// number coercion (the array, x, the significance), then the values a range or an array holds,
+/// as TRIMMEAN does; a significance left out is 3 (Excel 16.0.20625, lane cf-stats: `=PERCENTRANK(#N/A,#DIV/0!)` is #N/A,
+/// `=PERCENTRANK(#REF!,"bad")` #REF!, `=PERCENTRANK("bad",#N/A)` #VALUE!,
+/// `=PERCENTRANK(B1:B2,"x")` with errors in B1:B2 #VALUE!, `=PERCENTRANK(A1:A5,3,)` over 1..5 0.5
+/// and `=PERCENTRANK(A1:A5,3.3,Z1)` with Z1 blank #NUM!).
 fn percent_rank(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     mode: PercentRankMode,
 ) -> Step<CalcValue> {
-    // Literal text is coerced during argument binding; reference contents are
-    // read after the scalar argument errors have been resolved.
-    let literal_values = if matches!(a[0].core_ref(), CoreRef::Text(_)) {
-        Some(list(site, a, 0, sv)?)
-    } else {
-        None
-    };
+    direct_first(site, a)?;
     let x = num(site, a, 1)?;
-    let significance = opt(site, a, 2, 3.0)?.trunc() as i64;
-    let mut values = match literal_values {
-        Some(values) => values,
-        None => list(site, a, 0, sv)?,
-    };
+    let significance = if given(a, 2) { num(site, a, 2)? } else { 3.0 }.trunc() as i64;
+    let mut values = list(site, a, 0, sv)?;
     out(site, percentrank(&mut values, x, significance, mode))
 }
 
@@ -274,13 +270,33 @@ fn modes(values: &[f64]) -> Vec<f64> {
     found.into_iter().map(|(_, v)| v).collect()
 }
 
-/// The paired statistics validate singleton arguments in their original formula order.
-fn statistical_pairs(
-    site: &Site<'_>, a: &[CalcValue], x: usize, y: usize,
-    scalars: PairScalars, sv: &mut EvalServices<'_>,
-) -> Step<Vec<(f64, f64)>> {
+/// MODE and MODE.SNGL (`all` false: the first) and MODE.MULT (`all`: a column of them): the most
+/// frequent numbers, in order of first appearance; #N/A when no number repeats. A mode is one of
+/// the values, published as it is, a subnormal one included (Excel 16.0.20625, lane cf-stats:
+/// MODE of two cells holding 1.5*2^-1022-2^-1022 is 0x0008000000000000, MODE.MULT of
+/// {s,s,t,t,0} and 0 spills s, t and 0).
+fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, all_of_them: bool) -> Step<CalcValue> {
+    super::aggregate::mode_direct_first(site, a, sv)?;
+    let found = modes(&all(site, a, sv, Held::ModeNumbers)?);
+    let Some(&first) = found.first() else {
+        return fail(WorksheetErrorCode::NA);
+    };
+    if !all_of_them {
+        return out_with_subnormal(site, Ok(first));
+    }
+    let mut rows = Vec::with_capacity(found.len());
+    for m in found {
+        rows.push(vec![out_with_subnormal(site, Ok(m))?]);
+    }
+    CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| site.not_modelled(None))
+}
+
+/// The pairs of the paired statistics: their array arguments read first in formula order
+/// ([`arrays_first`]), then the positions where both hold a number, a direct value that is not
+/// one skipped as a held one is.
+fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &mut EvalServices<'_>) -> Step<Vec<(f64, f64)>> {
     arrays_first(site, a, &[x.min(y), x.max(y)], sv)?;
-    pairs(site, a, x, y, scalars, sv).map_err(super::kit::paired_cell_error)
+    pairs(site, a, x, y, PairScalars::SkipNonnumeric, sv).map_err(super::kit::paired_cell_error)
 }
 
 /// FORECAST's line through the pairs (x, y), evaluated at `x`.
@@ -311,7 +327,7 @@ fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
     }
     let b = div(num, den);
     let a = sub(mean_y, mul(b, mean_x));
-    site.number(add(a, mul(b, x)))
+    out_with_subnormal(site, Ok(add(a, mul(b, x))))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -428,29 +444,9 @@ ported_shared_family! {
         // results. Their input coercion and middle-value arithmetic stay the same.
         out_with_subnormal(s, Ok(result))
     }
-    6 mode |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
-            Some(m) => s.number(*m),
-            None => fail(WorksheetErrorCode::NA),
-        }
-    }
-    7 mode_sngl |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
-            Some(m) => s.number(*m),
-            None => fail(WorksheetErrorCode::NA),
-        }
-    }
-    8 mode_mult |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        let found = modes(&all(s, a, sv, Held::ModeNumbers)?);
-        if found.is_empty() {
-            return fail(WorksheetErrorCode::NA);
-        }
-        let rows: Vec<Vec<f64>> = found.into_iter().map(|m| vec![m]).collect();
-        out_matrix(s, &rows)
-    }
+    6 mode |s, a, sv| { most_frequent(s, a, sv, false) }
+    7 mode_sngl |s, a, sv| { most_frequent(s, a, sv, false) }
+    8 mode_mult |s, a, sv| { most_frequent(s, a, sv, true) }
     9 large |s, a, sv| { nth(s, a, sv, true) }
     10 small |s, a, sv| { nth(s, a, sv, false) }
     // The ref of RANK, RANK.EQ and RANK.AVG takes only an operand that may give a reference
@@ -512,39 +508,43 @@ ported_shared_family! {
         variance(s, a, sv, Held::Values, VarianceDivisor::Population, false)
     }
     35 covar |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Population))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Population))
     }
     36 covariance_p |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Population))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Population))
     }
     37 covariance_s |s, a, sv| {
-        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?, CovarianceDivisor::Sample))
+        out(s, paired::covariance_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?, CovarianceDivisor::Sample))
     }
     38 correl |s, a, sv| {
-        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     39 pearson |s, a, sv| {
-        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::correlation_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     40 rsq |s, a, sv| {
-        out(s, paired::rsq_from_pairs(&statistical_pairs(s, a, 0, 1, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::rsq_from_pairs(&statistical_pairs(s, a, 0, 1, sv)?))
     }
     41 slope |s, a, sv| {
-        out(s, paired::slope_from_pairs(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out(s, paired::slope_from_pairs(&statistical_pairs(s, a, 1, 0, sv)?))
     }
+    // INTERCEPT and FORECAST end in an addition, which keeps a subnormal result (Excel 16.0.20625,
+    // lane cf-stats: INTERCEPT({1.5,4.5}*2^-1022,{1,4}) and FORECAST(0,..) are 0x0008000000000000).
     42 intercept |s, a, sv| {
-        out(s, paired::intercept_from_pairs(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out_with_subnormal(s, paired::intercept_from_pairs(&statistical_pairs(s, a, 1, 0, sv)?))
     }
     43 steyx |s, a, sv| {
-        out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, PairScalars::SkipNonnumeric, sv)?))
+        out(s, k::moment_stats_family::steyx_kernel(&statistical_pairs(s, a, 1, 0, sv)?))
     }
+    // FORECAST skips text given directly as the other paired statistics do (Excel 16.0.20625,
+    // lane cf-stats: FORECAST(1,"hello",2) and FORECAST(1,"",2) are #DIV/0!).
     44 forecast_legacy |s, a, sv| {
         let x = num(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, PairScalars::Coerce, sv)?)
+        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     45 forecast_linear |s, a, sv| {
         let x = num(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, PairScalars::Coerce, sv)?)
+        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
     }
     46 kurt |s, a, sv| {
         direct_first(s, a)?;
@@ -558,9 +558,15 @@ ported_shared_family! {
         direct_first(s, a)?;
         out(s, k::moment_stats_family::skew_p_kernel(&all(s, a, sv, Held::Numbers)?))
     }
+    // The arguments given directly are read first, in order, the values a range or an array holds
+    // after them, and the percent's range is checked last, as PERCENTRANK reads (Excel
+    // 16.0.20625, lane cf-stats: `=TRIMMEAN(#N/A,#DIV/0!)` is #N/A, `=TRIMMEAN({1,#N/A},"x")` and
+    // `=TRIMMEAN(D1:D3,LAMBDA(x,x))` with #DIV/0! in D2 #VALUE!, `=TRIMMEAN(E1:E2,2)` with #N/A in
+    // E1 #N/A).
     49 trimmean |s, a, sv| {
-        let mut values = list(s, a, 0, sv)?;
+        direct_first(s, a)?;
         let percent = num(s, a, 1)?;
+        let mut values = list(s, a, 0, sv)?;
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
     }
     50 standardize |s, a, sv| {
@@ -644,12 +650,17 @@ enum RegressionNumbers {
 
 /// LINEST, LOGEST, TREND and GROWTH: OxFunc's evaluation over the arguments with each reference
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
-/// number results published by the number rule. A LAMBDA is the array holding it, whose element
-/// is #VALUE! ([`grid`]). A reference of several areas has no shape: #REF!, after any error given
-/// directly (Excel 16.0.20625, lane cf-stats: `=LINEST((A1,A2))`, `=TREND({1;2;3},(A1:A2,C1))` and
-/// `=GROWTH({1;2;3},{1;2;3},(A1,C1))` are #REF!, `=LINEST((A1:A2,B1:B3),#N/A)` and
-/// `=LINEST(#N/A,(A1:A2,B1:B3))` #N/A; `=LINEST({1;2;4},LAMBDA(x,x))` is #REF! and
-/// `=LINEST(LAMBDA(x,x),{1;2})` #VALUE!).
+/// number results published by the number rule. They read in three steps (Excel 16.0.20625,
+/// lane cf-stats): an error given directly, in any argument, is the result, the first in argument
+/// order, where text as const or stats that spells no logical is #VALUE!
+/// (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
+/// `=TREND({1,2;3,4},1/0)` #DIV/0!, `=LINEST((A1:A2,B1:B3),#N/A)` #N/A); then shapes that do not
+/// agree are #REF!, a reference of several areas among them (`=LINEST((A1,A2))`,
+/// `=LINEST(D1,{1,2;3,4})` with #DIV/0! in D1); then a value that a range or an array holds and
+/// that is not a number is #VALUE!, an error included (`=LINEST(D1,{1;2;3})`,
+/// `=LINEST(A1:A4,B1:B4,C3)` with #N/A in C3). A LAMBDA is the array holding it, whose element is
+/// #VALUE! ([`grid`]: `=LINEST({1;2;4},LAMBDA(x,x))` is #REF!, `=LINEST(LAMBDA(x,x),{1;2})`
+/// #VALUE!).
 fn regression(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -657,19 +668,34 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     publication: RegressionNumbers,
 ) -> Step<CalcValue> {
-    if a.iter().any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1)) {
-        if let Some(code) = a.iter().find_map(|argument| match argument.core_ref() {
-            CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
-            _ => None,
-        }) {
-            return fail(code);
+    let forecast = !matches!(publication, RegressionNumbers::Coefficients);
+    if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
+        CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+        // const and stats: text given directly that spells no logical.
+        CoreRef::Text(text) if index == 3 || index == 2 && !forecast => {
+            crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
         }
+        _ => None,
+    }) {
+        return fail(code);
+    }
+    // A reference of several areas as the known values is #REF!, after known_ys left out; as new_xs
+    // it is #REF! once the line is fitted, and as const or stats #VALUE! (sweep280 misc1:
+    // `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
+    // `=TREND({1;2;3},{1;2;3},,(A2,B1))` #VALUE!).
+    let several = |index: usize| a.get(index).and_then(CalcValue::as_reference).is_some_and(|r| r.areas().len() > 1);
+    if a[0].is_missing() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    if several(0) || several(1) {
         return fail(WorksheetErrorCode::Ref);
     }
+    let unplaced_new_x = several(2) && forecast;
     let mut read = Vec::with_capacity(a.len());
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
-            _ if argument.callable_value().is_some() => {
+            _ if index == 2 && unplaced_new_x => CalcValue::missing(),
+            _ if argument.callable_value().is_some() || several(index) => {
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
             }
             CoreRef::Reference(_) => {
@@ -684,6 +710,9 @@ fn regression(
         });
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
+    if unplaced_new_x {
+        return fail(WorksheetErrorCode::Ref);
+    }
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
     // (dc-f41n9, dc-zis2b). GROWTH finishes with a product.

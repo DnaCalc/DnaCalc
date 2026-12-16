@@ -558,23 +558,13 @@ fn convert_linear_unit(unit: &str) -> Option<LinearUnit> {
     convert_linear_readings(unit).into_iter().next()
 }
 
-const CONVERT_DECIMAL_POW10: [f64; 79] = [
-    1.0e-39, 1.0e-38, 1.0e-37, 1.0e-36, 1.0e-35, 1.0e-34, 1.0e-33, 1.0e-32, 1.0e-31, 1.0e-30,
-    1.0e-29, 1.0e-28, 1.0e-27, 1.0e-26, 1.0e-25, 1.0e-24, 1.0e-23, 1.0e-22, 1.0e-21, 1.0e-20,
-    1.0e-19, 1.0e-18, 1.0e-17, 1.0e-16, 1.0e-15, 1.0e-14, 1.0e-13, 1.0e-12, 1.0e-11, 1.0e-10,
-    1.0e-9, 1.0e-8, 1.0e-7, 1.0e-6, 1.0e-5, 1.0e-4, 1.0e-3, 1.0e-2, 1.0e-1, 1.0e0, 1.0e1, 1.0e2,
-    1.0e3, 1.0e4, 1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.0e9, 1.0e10, 1.0e11, 1.0e12, 1.0e13, 1.0e14,
-    1.0e15, 1.0e16, 1.0e17, 1.0e18, 1.0e19, 1.0e20, 1.0e21, 1.0e22, 1.0e23, 1.0e24, 1.0e25, 1.0e26,
-    1.0e27, 1.0e28, 1.0e29, 1.0e30, 1.0e31, 1.0e32, 1.0e33, 1.0e34, 1.0e35, 1.0e36, 1.0e37, 1.0e38,
-    1.0e39,
-];
-
+/// 10^exponent for a prefix, the x87 scaling Excel's number reader applies (one factor per
+/// hexadecimal digit of the exponent): the nearest double for every exponent up to 10^+-144 but
+/// 10^126, which is one unit above it (sweep280, Excel 16.0.20625: CONVERT(1,"Ym3","am3") is
+/// 1.0000000000000001E+126, and the 210 other prefix pairs from 10^+-40 to 10^+-144 are the nearest
+/// doubles, as this gives).
 fn convert_decimal_power10(exponent: i32) -> f64 {
-    if (-39..=39).contains(&exponent) {
-        return CONVERT_DECIMAL_POW10[(exponent + 39) as usize];
-    }
-    // Correctly rounded decimal literal, as the table above.
-    format!("1e{exponent}").parse().unwrap_or(f64::INFINITY)
+    crate::ported::excel_numeric::excel_x87_decimal_scale(1.0, exponent)
 }
 
 /// The temperature scales (C, F, K, Rank, Reau; "cel", "fah" and "kel" spell the first three), each
@@ -633,11 +623,17 @@ pub fn convert_kernel(
     from_unit: &str,
     to_unit: &str,
 ) -> Result<f64, WorksheetErrorCode> {
+    // Excel flushes a subnormal result to 0, a temperature too (CONVERT(1e-300, "ev", "flb") is 0;
+    // sweep280: CONVERT(1e-305, "mK", "K") is 0).
+    convert_value(number, from_unit, to_unit).map(|result| if result.is_subnormal() { 0.0 } else { result })
+}
+
+/// A unit is the text as given: a space or tab before or after it is no unit (sweep280, Excel
+/// 16.0.20625: CONVERT(1, "m ", "m") and CONVERT(1, " C", "F") are #N/A).
+fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErrorCode> {
     if !number.is_finite() {
         return Err(WorksheetErrorCode::Value);
     }
-    let from = from_unit.trim();
-    let to = to_unit.trim();
     if let Some(converted) = convert_temperature(number, from, to) {
         return Ok(converted);
     }
@@ -708,13 +704,11 @@ pub fn convert_kernel(
         convert_decimal_power10(prefix_exponent)
     };
     let scaled = excel_x87_mul(core, prefix_delta);
-    let result = if binary == 0 {
+    Ok(if binary == 0 {
         scaled
     } else {
         scaled * 2.0_f64.powi(binary)
-    };
-    // Excel flushes a subnormal result to 0 (CONVERT(1e-300, "ev", "flb") is 0).
-    Ok(if result != 0.0 && result.abs() < f64::MIN_POSITIVE { 0.0 } else { result })
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

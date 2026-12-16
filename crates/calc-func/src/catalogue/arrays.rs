@@ -35,8 +35,17 @@ use calc_catalogue::ported::arrays::{CODE, ENTRIES as DECLARATIONS};
 
 /// W111 typed array-function controls distinguish a direct scalar source error from an error
 /// held in an actual array or reference.
+/// An array left out is #VALUE! (Excel 16.0.20625, sweep280 omit2: `=TAKE(,1)`, `=TOCOL(,1)`,
+/// `=CHOOSEROWS(,1)`, `=HSTACK(1,)` and `=LAMBDA([x],VSTACK(x,1))()`).
 fn source_error(arguments: &[CalcValue]) -> Step<()> {
-    scalar_error(&arguments[0])
+    source_given(&arguments[0])
+}
+
+fn source_given(argument: &CalcValue) -> Step<()> {
+    if argument.is_missing() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    scalar_error(argument)
 }
 
 /// SORT, SORTBY and UNIQUE give #VALUE! for a reference of several areas in any argument, before
@@ -543,7 +552,8 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     if several_areas(a) {
         return fail(WorksheetErrorCode::Value);
     }
-    source_error(a)?;
+    // An array left out is one blank here and in EXPAND (sweep280 omit2: `=SORT(,1)` is 0).
+    scalar_error(&a[0])?;
     let args = prepared(site, a, sv)?;
     let array = as_array(&args[0]);
     one_value_source_error(&a[0], &array)?;
@@ -936,19 +946,12 @@ ported_shared_family! {
     }
     10 vstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
-        for source in a { scalar_error(source)?; }
+        for source in a { source_given(source)?; }
         run(s, a, sv, k::eval_vstack_prepared)
     }
     11 hstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
-        for source in a { scalar_error(source)?; }
-        // dc-h9u: a row of functions, as GROUPBY and PIVOTBY take them
-        // (`GROUPBY(A2:A9,B2:B9,HSTACK(SUM,MAX))`, Excel 16.0.20527).
-        if a.iter().all(|v| v.callable_value().is_some()) {
-            return CalcArray::from_rows(vec![a.to_vec()])
-                .map(CalcValue::array)
-                .ok_or_else(|| s.not_modelled(None));
-        }
+        for source in a { source_given(source)?; }
         run(s, a, sv, k::eval_hstack_prepared)
     }
     12 tocol_fn |s, a, sv| {
@@ -972,7 +975,7 @@ ported_shared_family! {
         run_wrap(s, a, sv, k::eval_wrapcols_prepared)
     }
     16 expand_fn |s, a, sv| {
-        source_error(a)?;
+        scalar_error(&a[0])?;
         let mut args = Vec::with_capacity(a.len());
         args.push(prepared_one(s, a, 0, sv)?);
         // Fn2 EXPAND reads a one-cell reference's scalar error before padding. An actual

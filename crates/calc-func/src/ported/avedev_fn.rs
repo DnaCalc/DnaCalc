@@ -1,9 +1,12 @@
 /// AVEDEV stores the running mean sum after x87 rounding (dc-j9k.740: 6,002 of 6,002
 /// rows match Excel 16.0.20625, versus 5,994 with binary64 additions). It also stores
-/// each subtraction from the mean (dc-j9k.816) and each addition to the deviation sum
-/// (dc-o15wq) after x87 rounding.
+/// each subtraction from the mean (dc-j9k.816), each addition to the deviation sum
+/// (dc-o15wq) and both divisions by the count after x87 rounding (Excel 16.0.20625, lane
+/// cf-stats: over 2049 zeros and +-(2^51+827) AVEDEV is 0x427ff4047e50aeaa, the x87 quotient
+/// (2^52+1654)/2051, where one rounding gives ...aeab; over 2053 zeros and +-(2^51+78) it is
+/// ...b2dc, where one rounding gives ...b2db).
 pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     let (&last, prefix) = values.split_last()?;
     let n = values.len() as f64;
     // AVEDEV centres on AVERAGE's adjusted sum. Appending a numeric zero
@@ -13,7 +16,7 @@ pub fn avedev_kernel(values: &[f64]) -> Option<f64> {
     // Both divisions flush subnormal quotients (dc-jkw0c). In particular
     // [0, MIN_POSITIVE, -2*MIN_POSITIVE] is centred on zero.
     let divide = |total: f64| {
-        let quotient = total / n;
+        let quotient = excel_x87_div(total, n);
         if quotient.is_subnormal() { 0.0 } else { quotient }
     };
     let mean = divide(sum);

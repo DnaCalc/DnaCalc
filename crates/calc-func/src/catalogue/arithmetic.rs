@@ -232,7 +232,9 @@ fn negate(
 }
 
 /// `+x`: Excel's unary plus leaves its operand's value as it is, including a computed subnormal;
-/// a zero is +0 and a blank operand is 0.
+/// a zero is +0, a blank stays blank and a LAMBDA's parameter left out stays left out (Excel
+/// 16.0.20625, sweep280 omit3 and omit4: `=ISBLANK(+A9)` and `=LAMBDA([x],ISOMITTED(+x))()` are
+/// TRUE, `=(+A9)&"a"` is a).
 fn unary_plus(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -246,8 +248,9 @@ fn unary_plus(
         match operand.core_ref() {
             CoreRef::Number(n) if n.is_subnormal() => Ok(CalcValue::number(n)),
             CoreRef::Number(n) => site.number(site.argument(0, coerce::operand(n))?),
-            CoreRef::Empty | CoreRef::Missing => site.number(0.0),
-            CoreRef::Text(_) | CoreRef::Logical(_) => Ok(operand.clone()),
+            CoreRef::Empty | CoreRef::Missing | CoreRef::Text(_) | CoreRef::Logical(_) => {
+                Ok(operand.clone())
+            }
             CoreRef::Error(code) => Err(Exit::Error(code)),
             CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(0))),
         }

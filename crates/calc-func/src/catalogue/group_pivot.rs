@@ -29,13 +29,14 @@ fn percentof(
     let mut sums = [0.0f64; 2];
     // The left operand of each sum's last addition, which SUM's adjustment reads (dc-j9k.777).
     let mut last_left = [0.0f64; 2];
-    let mut read = Ok(());
+    // Both direct arguments are read before either sum, so a direct error in data_all comes before an
+    // error data_subset holds (sweep280, Excel 16.0.20625: PERCENTOF({#N/A},#VALUE!) is #VALUE!).
+    let mut read = direct_first(&site, &arguments[..2]);
     for (index, total) in sums.iter_mut().enumerate() {
         let left = &mut last_left[index];
         let one = std::slice::from_ref(&arguments[index]);
         let held = matches!(one[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_));
         read = read
-            .and_then(|()| direct_first(&site, one).map_err(|exit| reindex(exit, index)))
             .and_then(|()| {
                 each_number(&site, one, services, Held::Numbers, &mut |n| {
                     *left = *total;
@@ -57,8 +58,16 @@ fn percentof(
     }
     // Each sum is adjusted as SUM adjusts its last addition (Excel 16.0.20625, dc-j9k.777).
     let [subset, all] = [0, 1].map(|i| crate::adjust_final_sum(last_left[i], sums[i]));
-    // As in AVERAGE, the stored division flushes a subnormal quotient (dc-jkw0c).
-    Site::finish(read.and_then(|()| super::kit::out_flushing_subnormal(&site, Ok(site.divide(subset, all)?))))
+    // The division is the / operator's: a subnormal whole is a zero divisor (sweep280, Excel 16.0.20625:
+    // PERCENTOF(1, 2^-1074) and PERCENTOF(E2, E2) over a computed 2^-1074 are #DIV/0!), and, as in
+    // AVERAGE, the stored division flushes a subnormal quotient (dc-jkw0c).
+    let quotient = |()| {
+        if all.is_subnormal() {
+            return Err(Exit::Error(WorksheetErrorCode::Div0));
+        }
+        super::kit::out_flushing_subnormal(&site, Ok(site.divide(subset, all)?))
+    };
+    Site::finish(read.and_then(quotient))
 }
 
 /// A refusal or fault naming argument 0 of a one-argument read, renamed to argument `index`.
