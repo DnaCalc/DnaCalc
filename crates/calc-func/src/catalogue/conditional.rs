@@ -111,10 +111,12 @@ pub trait ConditionalObserver {
 type Kernel = fn(&[CalcValue], &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault>;
 
 /// The call once per element when a criterion is an array or a reference of several cells: an
-/// array of the answers, as tall as the tallest such criterion and as wide as the widest, a
-/// position one of them lacks #N/A (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
-/// `=COUNTIFS(A1:A15,{">10","<5"})` spills {4,1}, `=AVERAGEIFS(B1:B15,A1:A15,{">10","<5"},C1:C15,E2)`
-/// {5,#DIV/0!}). A cell of a criteria reference is passed as a one-cell reference.
+/// array of the answers, as tall as the tallest such criterion and as wide as the widest. A
+/// criterion of one row or one column is repeated over the others, so a column of names against
+/// a row of months fills a table; past the end of a longer one the criterion is the value #N/A,
+/// which finds the #N/A cells (Excel 16.0, 2026-12-16, Touchstone sheet cases:
+/// `=SUMIFS(AA1:AA6,Y1:Y6,{"a";"b";"c"},Z1:Z6,{1;2})` adds, in its third row, the rows holding "c"
+/// and #N/A). A cell of a criteria reference is passed as a one-cell reference.
 /// Lifted positions follow the catalogue declaration (`Parameter::kernel_lifts` with `ArgumentGroups`).
 fn lift(
     id: super::FunctionId,
@@ -160,27 +162,24 @@ fn lift(
     let mut call = arguments.to_vec();
     for r in 0..rows {
         for c in 0..cols {
-            let mut missing = false;
             for (index, m) in &many {
                 let (h, w) = shape_of(m);
-                if r >= h || c >= w {
-                    missing = true;
-                    break;
-                }
-                call[*index] = match m {
-                    Many::Array(array) => array.get(r, c).cloned().unwrap_or_else(CalcValue::empty),
-                    Many::Area(area) => {
-                        let cell = crate::value::CellKey::new(area.sheet(), area.first().row() + r as u32, area.first().column() + c as u32)
-                            .expect("inside the area");
-                        CalcValue::reference(crate::value::ReferenceLike::cell(cell))
+                let (r, c) = (if h == 1 { 0 } else { r }, if w == 1 { 0 } else { c });
+                call[*index] = if r >= h || c >= w {
+                    CalcValue::error(WorksheetErrorCode::NA)
+                } else {
+                    match m {
+                        Many::Array(array) => array.get(r, c).cloned().expect("inside the array"),
+                        Many::Area(area) => {
+                            let first = area.first();
+                            let cell = CellKey::new(area.sheet(), first.row() + r as u32, first.column() + c as u32)
+                                .expect("inside the area");
+                            CalcValue::reference(ReferenceLike::cell(cell))
+                        }
                     }
                 };
             }
-            cells.push(if missing {
-                CalcValue::error(WorksheetErrorCode::NA)
-            } else {
-                kernel(&call, services)?
-            });
+            cells.push(kernel(&call, services)?);
         }
     }
     Ok(CalcValue::array(
