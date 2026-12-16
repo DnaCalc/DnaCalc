@@ -493,18 +493,17 @@ pub fn yieldmat_kernel(
     let dsm = excel_x87_sub(dim, a);
     // No days from settlement to maturity (basis 4, the 30th to the 31st of a month) is 0, whatever
     // the rate and price (Excel 16.0.20625.20206, lane fxo4 2026-12-12: 2024-01-30, 2023-03-30,
-    // 2024-05-30, 2024-12-30 and 9999-12-30 to the next day, dc-w8azt).
-    if dsm == 0.0 {
-        return Ok(0.0);
-    }
-    let dbr = excel_x87_mul(excel_x87_div(dim, b), rate_);
-    let accr = excel_x87_mul(excel_x87_div(a, b), rate_);
-    let p_norm = excel_x87_div(price, 100.0);
-    let term2 = excel_x87_add(p_norm, accr);
-    let term1 = excel_x87_sub(excel_x87_add(1.0, dbr), term2);
-    let quotient = excel_x87_div(term1, term2);
-    let year_ratio = excel_x87_div(b, dsm);
-    Ok(excel_x87_mul(quotient, year_ratio))
+    // 2024-05-30, 2024-12-30 and 9999-12-30 to the next day, dc-w8azt): b / 0 is stored as 0.
+    // Each step is stored, an overflow or a subnormal reading back as 0 (excel_stored_or_zero).
+    let st = crate::ported::real_policy::excel_stored_or_zero;
+    let dbr = st(excel_x87_mul(st(excel_x87_div(dim, b)), rate_));
+    let accr = st(excel_x87_mul(st(excel_x87_div(a, b)), rate_));
+    let p_norm = st(excel_x87_div(price, 100.0));
+    let term2 = st(excel_x87_add(p_norm, accr));
+    let term1 = st(excel_x87_sub(st(excel_x87_add(1.0, dbr)), term2));
+    let quotient = st(excel_x87_div(term1, term2));
+    let year_ratio = st(excel_x87_div(b, dsm));
+    Ok(st(excel_x87_mul(quotient, year_ratio)))
 }
 pub fn yielddisc_kernel(
     settlement: f64,

@@ -254,9 +254,11 @@ fn change_month(
     .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))
 }
 
-/// F# `datesAggregate1`/`findPcdNcd`: walk `start` toward `end` by `num_months`
-/// steps, returning the bounding pair `(front, trailing)` where `front` is the
-/// first position at/past `end` and `trailing` the one before it.
+/// The quasi-coupon dates from `start` toward `end`, each a whole number of `num_months` steps
+/// from `start` (not from the date before it, so a day clamped in February is not carried on):
+/// the bounding pair `(front, trailing)` where `front` is the first date at/past `end` and
+/// `trailing` the one before it (sweep280, Excel 16.0.20625: ODDFPRICE(45571,47724,45564,45898,
+/// 0.0648,0.0188,100,2,0), first coupon 29 Aug 2025, settles in the period from 29 Aug 2024).
 fn find_pcd_ncd(
     start: i64,
     end: i64,
@@ -265,6 +267,7 @@ fn find_pcd_ncd(
 ) -> Result<(i64, i64), OddBondEvalError> {
     let mut front = start;
     let mut trailing = end;
+    let mut steps = 0;
     loop {
         let stop = if num_months > 0 {
             front >= end
@@ -275,7 +278,8 @@ fn find_pcd_ncd(
             return Ok((front, trailing));
         }
         trailing = front;
-        front = change_month(front, num_months, return_last_month)?;
+        steps += 1;
+        front = change_month(start, steps * num_months, return_last_month)?;
     }
 }
 
@@ -570,17 +574,12 @@ pub fn oddfprice_kernel(
     )
 }
 
-/// One stored step of the odd-last price and yield formulas: an x87 result stored to binary64,
-/// where an overflow or a subnormal reads back as 0 and the formula goes on with it (term1 /
-/// term2 = 1 / 6.98e307 adds nothing to the price; a subnormal price is 0) (Excel 16.0.20625 through
-/// Touchstone, lane fxc1 2026-12-11). ODDLPRICE(40000, 41000, 39900, 1e307, 0, 1e300, 1) is 1e300
-/// (100 * rate overflows, so x is 0); with rate 1e306 and redemption 1.7e308 it is
-/// 1.4277777777777777e308, the redemption less term3 (DCnl * x overflows); ODDLYIELD is 0 where
-/// its last quotient overflows or DSCnl is 0. A one-ulp row 82 coupons long (Excel
-/// 9088.962590997111) needs every operation stored.
-fn st(value: f64) -> f64 {
-    if value.is_infinite() || value.is_subnormal() { 0.0 } else { value }
-}
+/// One stored step of the odd-last price and yield formulas ([`excel_stored_or_zero`]):
+/// ODDLPRICE(40000, 41000, 39900, 1e307, 0, 1e300, 1) is 1e300 (100 * rate overflows, so x is 0);
+/// with rate 1e306 and redemption 1.7e308 it is 1.4277777777777777e308, the redemption less term3
+/// (DCnl * x overflows); ODDLYIELD is 0 where its last quotient overflows or DSCnl is 0. A one-ulp
+/// row 82 coupons long (Excel 9088.962590997111) needs every operation stored.
+use crate::ported::real_policy::excel_stored_or_zero as st;
 
 /// The odd last period's quasi-coupon sums `(DCnl, Anl, DSCnl)` that ODDLPRICE and ODDLYIELD
 /// share: days of each quasi-coupon period to maturity, accrued to settlement and from settlement
