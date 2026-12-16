@@ -864,21 +864,39 @@ fn prepare_eager(
     arguments: &mut dyn PreparedArguments,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
+    // Every argument is evaluated; the first one a reference-only parameter cannot take decides.
+    let mut result = None;
     for index in 0..arguments.count() {
         let value = arguments.argument(index);
-        // #REF! given to a parameter that takes only a reference is the call's result (dc-ifc,
-        // Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), SUM(OFFSET(#REF!,0,0,1,1)),
-        // AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1)
-        // and ROWS(#REF!) are #REF!; Excel refuses to enter any other value there).
-        if entry.parameter_class(index) == ParameterClass::Reference
-            && matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Ref))
-        {
-            return Ok(Some(CalcValue::error(WorksheetErrorCode::Ref)));
+        // A parameter that takes only a reference, given a value a formula computed: an error is
+        // the call's result, any other value #VALUE! (dc-ifc, Excel 16.0.20430 on 2026-10-27:
+        // OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!),
+        // CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel 16.0.20625 on
+        // 2026-12-16: SUMIF(IF(TRUE,#N/A),1) is #N/A, and SUMIF(IF(TRUE,5),1),
+        // SUMIF(LAMBDA(x,x),1), SUMIF(A1:A2,2,IF(TRUE,5)), SUMIFS(B1:B2,IF(TRUE,5),1),
+        // COUNTIF(IF(TRUE,5),5), RANK(1,IF(TRUE,5)), SUBTOTAL(9,IF(TRUE,5)), AREAS(IF(TRUE,5)) and
+        // CELL("row",IF(TRUE,5)) #VALUE!). A blank or omitted one, which Excel does not let a
+        // formula write there, and an array, which the evaluator lifts over, stay refused.
+        if result.is_none() && entry.parameter_class(index) == ParameterClass::Reference {
+            result = match value.core_ref() {
+                // An array is lifted over by the evaluator; one reaching the entry is refused.
+                CoreRef::Reference(_) | CoreRef::Empty | CoreRef::Missing | CoreRef::Array(_)
+                    if value.callable_value().is_none() =>
+                {
+                    None
+                }
+                CoreRef::Error(code) if value.callable_value().is_none() => {
+                    Some(CalcValue::error(code))
+                }
+                _ => Some(CalcValue::error(WorksheetErrorCode::Value)),
+            };
         }
-        admit_argument(entry, index, &value)?;
+        if result.is_none() {
+            admit_argument(entry, index, &value)?;
+        }
         evaluated.push(value);
     }
-    Ok(None)
+    Ok(result)
 }
 
 fn admit_argument(
@@ -1036,12 +1054,20 @@ mod tests {
             ),
             Ok(CalcValue::error(crate::value::WorksheetErrorCode::Ref))
         );
-        for refused in [
-            CalcValue::number(1.0),
-            CalcValue::empty(),
-            CalcValue::missing(),
-            CalcValue::error(crate::value::WorksheetErrorCode::NA),
-        ] {
+        // A computed value there is #VALUE!, an error the result (Excel 16.0.20625, 2026-12-16:
+        // SUMIF(IF(TRUE,5),1) is #VALUE!, SUMIF(IF(TRUE,#N/A),1) #N/A).
+        assert_eq!(
+            call(&reference_only, CalcValue::number(1.0)),
+            Ok(CalcValue::error(crate::value::WorksheetErrorCode::Value))
+        );
+        assert_eq!(
+            call(
+                &reference_only,
+                CalcValue::error(crate::value::WorksheetErrorCode::NA)
+            ),
+            Ok(CalcValue::error(crate::value::WorksheetErrorCode::NA))
+        );
+        for refused in [CalcValue::empty(), CalcValue::missing()] {
             assert_eq!(
                 call(&reference_only, refused),
                 Err(FunctionFault::ReferenceRequired {
