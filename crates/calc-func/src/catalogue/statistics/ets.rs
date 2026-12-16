@@ -718,12 +718,22 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
     // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
     let minimum_width = minimum.max(1e-5) / 5.0 / 5.0;
+    let first_width = minimum_width.min((maximum - minimum) / LAST_BIN);
+    let in_first = |gap: f64| gap - minimum < first_width;
+    let first_majority = in_first(sorted[count / 2].1);
     if (!majority || same_interval(intervals[best.1], minimum))
         && maximum.is_finite()
         && ((maximum - minimum) / minimum_width).is_infinite()
     {
-        // Keep the first spelling of a repeated step (70 scaled STAT(8) histories).
-        let step = if majority { intervals[best.1] } else { minimum };
+        // Even when the bin count overflows, a majority in the first
+        // bin can supply a measured step. With the 4e-7 width floor,
+        // 2e-10 followed by 1e-10 gives the first gap at either end
+        // of the timeline (fb1 huge14a). Otherwise use the bin start.
+        let step = if first_majority {
+            bin_interval(intervals.iter().copied().filter(|&gap| in_first(gap))).unwrap_or(minimum)
+        } else {
+            minimum
+        };
         return Ok((step, Slotting::Consecutive));
     }
 
@@ -738,10 +748,7 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // In fb1 gap9b (Excel 16.0.20625), with s=1e-100, -2^55 s, 0,
     // s, 2^90 s gives 2^55 s. In gap9c, 0, s, 2^60 s, 2^62 s
     // splits at the coarse width and gives #NUM!.
-    let first_width = minimum_width.min((maximum - minimum) / LAST_BIN);
-    let in_first = |gap: f64| gap - minimum < first_width;
     let multiple_oversized = count >= 3 && oversized_gap((sorted[count - 2].1 / minimum).round());
-    let first_majority = in_first(sorted[count / 2].1);
     if multiple_oversized && maximum.is_finite() && first_majority {
         let endpoint = in_first(sorted[count - 2].1) && (intervals[0] == maximum || intervals[count - 1] == maximum);
         // A leading majority can also precede several distant dates.
