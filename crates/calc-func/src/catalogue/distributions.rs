@@ -345,6 +345,10 @@ ported_shared_family! {
     90 erf |s, a, sv| {
         reject_logical(&a[0])?;
         let lower = num(s, a, 0)?;
+        // An upper limit written but left out is #N/A (Excel 16.0.20625, sweep280: `=ERF(1,)`).
+        if a.get(1).is_some_and(CalcValue::is_missing) {
+            return fail(WorksheetErrorCode::NA);
+        }
         let upper = if a.len() > 1 { Some(super::kit::num_without_logical(s, a, 1)?) } else { None };
         // The difference between nearby endpoints can be subnormal (dc-jkw0c).
         out_with_subnormal(s, sd::erf_kernel(lower, upper))
@@ -504,7 +508,7 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         1 => {
             // The samples are read as arrays here too: text given directly is passed over
             // (Excel 16.0.20625, sweep280: T.TEST("abc",5,2,1) and T.TEST(3,"abc",2,1) are #DIV/0!).
-            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::SkipNonnumeric, sv)
+            let pairs = super::kit::pairs(site, a, 0, 1, sv)
                 .map_err(paired_cell_error)?;
             st::t_test_paired_kernel(&pairs, tails)
         }
@@ -532,11 +536,8 @@ fn z_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         None
     };
     let x = num(site, a, 1)?;
-    let sigma = if given(a, 2) {
-        Some(num(site, a, 2)?)
-    } else {
-        None
-    };
+    // A sigma written but left out is 0, #NUM! (Excel 16.0.20625: `=Z.TEST({1,2,3},2,)`).
+    let sigma = if a.len() > 2 { Some(num(site, a, 2)?) } else { None };
     let values = match literal_sample {
         Some(values) => values,
         None => sample(site, a, 0, sv)?,

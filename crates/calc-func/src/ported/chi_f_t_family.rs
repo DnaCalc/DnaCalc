@@ -618,8 +618,9 @@ pub fn t_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorC
     let half = 0.5 * t_two_tail(x, v)?;
     let result = if x >= 0.0 { half } else { crate::ported::excel_numeric::excel_x87_sub(1.0, half) };
     // Excel's right tails publish a subnormal as zero (20527 up to 2001 degrees of freedom;
-    // 20625 at 2002 and 2500 as well, dc-7me49).
-    Ok(if v >= 2.0 && result.is_subnormal() { 0.0 } else { result })
+    // 20625 at 2002 and 2500 as well, dc-7me49). At one degree the tail stays above 1E-155: x
+    // whose square overflows is #NUM! (Excel 16.0.20625, sweep280: T.DIST.RT(1E+307,1)).
+    Ok(if result.is_subnormal() { 0.0 } else { result })
 }
 
 pub fn t_dist_2t_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
@@ -629,7 +630,7 @@ pub fn t_dist_2t_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorC
     // A subnormal two-tailed probability is zero from two degrees of freedom, as the right tail's
     // (Excel 16.0.20625, sweep280: T.DIST.2T and TDIST(x, v, 2) are 0 across the subnormal range
     // at 2002, 2500, 4000, 1E4, 1E5 and 1E10 degrees, 60 rows).
-    Ok(if v >= 2.0 && result.is_subnormal() { 0.0 } else { result })
+    Ok(if result.is_subnormal() { 0.0 } else { result })
 }
 
 pub fn tdist_kernel(x: f64, deg_freedom: f64, tails: f64) -> Result<f64, WorksheetErrorCode> {

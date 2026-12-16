@@ -58,8 +58,13 @@ ported_shared_family! {
         if lo == hi && sv.random().is_none() {
             return s.number(lo);
         }
-        let unit = draw(s, sv)?;
+        // A range wider than the largest double is #NUM! (sweep280, Excel 16.0.20625:
+        // RANDBETWEEN(-9e307, 9e307) and RANDBETWEEN(-1e308, 1e308) are #NUM!, RANDBETWEEN(0, DBL_MAX) draws).
         let range = hi - lo + 1.0;
+        if range.is_infinite() {
+            return fail(WorksheetErrorCode::Num);
+        }
+        let unit = draw(s, sv)?;
         s.number((lo + (unit * range).floor()).min(hi))
     }
     3 randarray |s, a, sv| {

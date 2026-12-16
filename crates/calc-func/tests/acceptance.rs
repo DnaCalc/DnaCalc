@@ -1826,6 +1826,10 @@ enum Expect {
     /// surrogate).
     Units(Vec<u16>),
     Error(WorksheetErrorCode),
+    /// A blank operand or an argument left out, given back as it is: & joins it as empty text, and a
+    /// cell shows it as 0 (Excel 16.0.20625, sweep280 omit3 and omit4: `=IF(TRUE,,2)&"x"` is x and
+    /// `=IF(TRUE,)` 0).
+    Blank,
     /// `FunctionFault::NotImplemented` under the entry's own ID, naming this argument.
     Refused(Option<usize>),
     /// `FunctionFault::ReferenceRequired` under the entry's own ID, naming this argument.
@@ -1852,6 +1856,7 @@ impl Expect {
             (E(code), Ok(value)) => {
                 value.as_error() == Some(*code) && value.callable_value().is_none()
             }
+            (Expect::Blank, Ok(value)) => value.is_empty() || value.is_missing(),
             (
                 Refused(argument),
                 Err(FunctionFault::NotImplemented {
@@ -1881,6 +1886,7 @@ impl Expect {
                 units.last().copied().unwrap_or_default()
             ),
             E(code) => spelled(*code).to_owned(),
+            Expect::Blank => "a blank, which a cell shows as 0".to_owned(),
             Refused(argument) => format!("NotImplemented (argument {argument:?})"),
             Expect::Required(argument) => format!("ReferenceRequired (argument {argument})"),
         }
@@ -2137,7 +2143,10 @@ fn check(
     rows.oracle.push(OracleRow {
         row,
         formula,
-        outcome: result,
+        outcome: match expect {
+            Expect::Blank => Ok(CalcValue::number(0.0)),
+            _ => result,
+        },
         choice,
         owner,
         tick,
@@ -3268,7 +3277,7 @@ fn mixed_operands_rows(s: &mut TestSheet, quiet: bool) -> Rows {
     row!(r, s, NEGATE, [num("2")], N(-2.0));
     row!(r, s, UNARY_PLUS, [txt("a")], t("a"));
     row!(r, s, UNARY_PLUS, [logical(true)], L(true));
-    row!(r, s, UNARY_PLUS, [cell(s, "A5")], N(0.0));
+    row!(r, s, UNARY_PLUS, [cell(s, "A5")], Expect::Blank);
     row!(r, s, PERCENT, [num("50")], N(0.5));
     row!(r, s, PERCENT, [txt("50")], N(0.5));
     row!(r, s, PERCENT, [logical(true)], N(0.01));
@@ -3531,8 +3540,8 @@ fn mixed_operands_rows(s: &mut TestSheet, quiet: bool) -> Rows {
         t("a")
     );
     assert_eq!(asked, [0, 1], "IF asked for its unselected branch");
-    row!(r, s, IF, [logical(true), omitted(), num("2")], N(0.0));
-    row!(r, s, IF, [logical(false), num("1"), omitted()], N(0.0));
+    row!(r, s, IF, [logical(true), omitted(), num("2")], Expect::Blank);
+    row!(r, s, IF, [logical(false), num("1"), omitted()], Expect::Blank);
     row!(r, s, IF, [omitted(), num("1"), num("2")], N(2.0));
     // A legacy formula (dc-m3u): Excel loads IF({TRUE,FALSE},1,2) from the file as
     // =@IF({TRUE,FALSE},1,2) and gives 1, the array's first element; calc_func refuses the array.
@@ -10365,14 +10374,10 @@ fn cfunc_m3_5__criteria_semantics() {
         ),
     ] {
         let id = surface(Notation::Call, spelling).id();
-        let expected = if values[fault_index].as_array().is_some() {
-            Err(FunctionFault::ReferenceRequired {
-                id,
-                index: fault_index,
-            })
-        } else {
-            Ok(CalcValue::error(WorksheetErrorCode::Value))
-        };
+        // A value where a reference is taken is #VALUE!; CalcFml has lifted the call over an
+        // array before (Excel 16.0.20625, 2026-12-16: `=COUNTIF(IF(TRUE,{1,2}),1)` and
+        // `=SUMIFS(B2:B3,IF(TRUE,{1,2}),1)` spill #VALUE! twice).
+        let expected = Ok(CalcValue::error(WorksheetErrorCode::Value));
         assert_eq!(
             conditional_call(spelling, values, &fast, s),
             expected,
@@ -12389,6 +12394,8 @@ const CALLER_OWNER: Owner = Owner {
 const INDEX_AREA: &str = "a reference to the cells selected, documented (Microsoft's INDEX page: row_num or column_num 0 returns the reference of the whole column or row); captured: AREAS(INDEX(A1:C3,0,2)) is 1, and AREAS of a value that is not a reference is #VALUE!";
 /// Why an INDEX of an array with a 0 index gives an array.
 const INDEX_ARRAY: &str = "the array of the column selected, documented (Microsoft's INDEX page: column_num of an array with row_num 0 returns the whole column); captured: ROWS and SUM of it are 2 and 6";
+/// Why INDEX of a one-column array with column_num omitted gives an array.
+const INDEX_ROW: &str = "the array of the row selected, as column_num 0 gives it; measured (Excel 16.0.20625, 2026-12-16): TYPE(INDEX({5;6;7},2)) is 64 as TYPE(INDEX({5;6;7},2,0)), while TYPE(INDEX({5;6;7},2,1)) and TYPE(INDEX({5,6,7},2)) are 1";
 /// Why a lookup of a blank cell gives Empty.
 const BLANK_RESULT: &str = "Empty, an unmeasured choice of value consistent with the capture: & joins VLOOKUP of a blank cell and CHOOSE of an omitted value as empty text, where a 0 would join as \"0\"";
 /// Why XLOOKUP with a lookup array of one cell gives the whole return array of one row or column.
@@ -12534,7 +12541,7 @@ impl Gives {
             (Gives::Area(text), Ok(value)) => {
                 value.as_reference() == Some(&ReferenceLike::area(s.area(text)))
             }
-            (Gives::Blank, Ok(value)) => value.is_empty(),
+            (Gives::Blank, Ok(value)) => value.is_empty() || value.is_missing(),
             (Gives::Array(rows), Ok(value)) => {
                 let expected = CalcArray::from_rows(
                     rows.iter()
@@ -13444,7 +13451,15 @@ fn reference_result_rows(s: &mut TestSheet, quiet: bool) -> Rows {
         array_arg(excel, rows)
     };
     lk!(r, s, "INDEX", [line("{1,2,3}", true), num("2")], n(2.0));
-    lk!(r, s, "INDEX", [line("{1;2;3}", false), num("2")], n(2.0));
+    lk_shape!(
+        r,
+        s,
+        "INDEX",
+        [line("{1;2;3}", false), num("2")],
+        Gives::Array(vec![vec![2.0]]),
+        INDEX_ROW,
+        N(2.0)
+    );
     lk!(
         r,
         s,
@@ -17423,7 +17438,7 @@ fn states(expect: &Expect, value: &CalcValue) -> bool {
             value.as_text().map(ExcelText::utf16_code_units) == Some(units.as_slice())
         }
         E(code) => value.as_error() == Some(*code),
-        Refused(_) | Expect::Required(_) => false,
+        Expect::Blank | Refused(_) | Expect::Required(_) => false,
     }
 }
 
@@ -22065,8 +22080,10 @@ fn dc_nzpw__information_functions() {
             "{spelling} of a LAMBDA value"
         );
     }
-    // An omitted argument and a number that is not finite are refused by every entry that reads
-    // a value; ISREF reads no value of a reference, so it needs no cell reader.
+    // A number that is not finite is refused by every entry that reads a value; a LAMBDA's
+    // parameter left out is a blank, and #N/A to ISEVEN and ISODD (Excel 16.0.20625, sweep280
+    // omit1 and misc1: `=LAMBDA([x],ISBLANK(x))()` is TRUE, `=LAMBDA([x],ISEVEN(x))()` #N/A).
+    // ISREF reads no value of a reference, so it needs no cell reader.
     for spelling in [
         "ISBLANK",
         "ISERR",
@@ -22084,8 +22101,15 @@ fn dc_nzpw__information_functions() {
         "ERROR.TYPE",
     ] {
         let id = surface(Notation::Call, spelling).id();
+        assert_eq!(
+            information_call(spelling, vec![CalcValue::missing()], &fast, None),
+            match spelling {
+                "ISEVEN" | "ISODD" => Ok(CalcValue::error(WorksheetErrorCode::NA)),
+                _ => information_call(spelling, vec![CalcValue::empty()], &fast, None),
+            },
+            "{spelling} of an omitted argument"
+        );
         for refused in [
-            CalcValue::missing(),
             CalcValue::number(f64::NAN),
             CalcValue::number(f64::INFINITY),
         ] {

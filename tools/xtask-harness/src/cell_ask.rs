@@ -280,6 +280,16 @@ fn probe_answer(probe: &ProbeAnswer) -> Value {
 struct Excel {
     client: Client,
     environment: Option<Value>,
+    /// How many single questions in a row Excel failed on.
+    failures: usize,
+}
+
+/// Our own refusal of a cell of the sheet. Excel refuses the same cell for every question, the
+/// service takes each refusal for a crash, and after three its workers stay down for an hour.
+fn refused_sheet(cells: &Map<String, Value>) -> Option<String> {
+    let answer = ours(cells, &["=1".to_owned()], &Value::Null).remove(0);
+    let why = answer["value"].as_str()?.strip_prefix("fault:")?.to_owned();
+    why.contains("the entry was refused").then_some(why)
 }
 
 impl Excel {
@@ -346,8 +356,21 @@ impl Excel {
                 out.extend(formulas.iter().cloned().zip(answers.into_iter().map(Ok)));
             };
             match result {
-                Ok(answers) => pair(formulas, answers),
+                Ok(answers) => {
+                    self.failures = 0;
+                    pair(formulas, answers);
+                }
+                Err(why) if why.contains("worker-down") => {
+                    return Err(format!("Excel has no worker now: {why}"));
+                }
                 Err(why) if formulas.len() == 1 && books.len() == 1 => {
+                    self.failures += usize::from(why.contains("excel-crashed"));
+                    if self.failures > 1 {
+                        return Err(format!(
+                            "Excel failed on two questions in a row, the last {}: look at the sheet's cells first: {why}",
+                            formulas[0]
+                        ));
+                    }
                     out.push((formulas[0].clone(), Err(why)));
                 }
                 Err(_) if books.len() > 1 => {
@@ -577,9 +600,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
         if !todo.is_empty() {
+            if let Some(why) = refused_sheet(&cells) {
+                return Err(format!("nothing asked: a cell of the sheet is no entry Excel takes: {why}"));
+            }
             let mut service = Excel {
                 client: connect_client(None)?,
                 environment: None,
+                failures: 0,
             };
             let (alone, shared): (Vec<String>, Vec<String>) = todo
                 .into_iter()
@@ -718,6 +745,9 @@ fn keep(
         case["answer"] = answer.clone();
         answers.push(case);
     }
+    if questions.is_empty() {
+        return Err("nothing kept: Excel answered none of these formulas".to_owned());
+    }
     let layouts = json!({name: {"sheets": [{"name": "D", "cells": cells}], "names": {}}});
     let file = format!("functions-{name}.json");
     let evidence = crate::legacy::legacy_root(root)
@@ -725,6 +755,12 @@ fn keep(
         .join(crate::evidence::CHECKOUT)
         .join(ANSWERS);
     let (question_path, answer_path) = (root.join(CASES).join(&file), evidence.join(&file));
+    if let Ok(text) = std::fs::read_to_string(&question_path) {
+        let kept: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
+        if !holds(&kept, name, cells, formulas) {
+            return Err(format!("{file} holds another batch: choose another name"));
+        }
+    }
     write_set(
         &question_path,
         &json!({"format": FORMAT, "family": "functions", "layouts": layouts, "cases": questions}),
@@ -745,9 +781,29 @@ fn keep(
     Ok(())
 }
 
+/// Whether a kept set is an earlier state of this batch: the same sheet, and no formula that the
+/// batch no longer asks.
+fn holds(kept: &Value, name: &str, cells: &Map<String, Value>, formulas: &[String]) -> bool {
+    kept["layouts"][name]["sheets"][0]["cells"].as_object() == Some(cells)
+        && kept["cases"].as_array().is_some_and(|cases| {
+            cases.iter().all(|case| formulas.iter().any(|formula| case["formula"] == formula.as_str()))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_set_is_replaced_only_by_its_own_batch() {
+        let (cells, formulas) = read_text("A1 = 2\n=A1\n=A1*3\n").unwrap();
+        let kept = json!({"layouts": {"b": {"sheets": [{"name": "D", "cells": cells}]}},
+            "cases": [{"formula": "=A1"}]});
+        assert!(holds(&kept, "b", &cells, &formulas));
+        assert!(!holds(&kept, "b", &cells, &["=A1*3".to_owned()]));
+        let (other, _) = read_text("A1 = 3\n=A1\n").unwrap();
+        assert!(!holds(&kept, "b", &other, &formulas));
+    }
 
     #[test]
     fn a_batch_text_gives_cells_and_formulas() {
@@ -762,6 +818,14 @@ mod tests {
         assert_eq!(formulas, ["=A1 = 3", "=SUM(A1)"]);
         assert!(read_text("A1 : 3").is_err());
         assert!(read_text("A1 = three").is_err());
+    }
+
+    #[test]
+    fn a_sheet_with_a_cell_excel_does_not_take_is_found_before_asking() {
+        let sheet = |text: &str| read_text(text).unwrap().0;
+        let bad = sheet("A1 = 1\nM2 = =ROUND(1.7976931348623157E+308,-308)\n=A1");
+        assert!(refused_sheet(&bad).is_some_and(|why| why.contains("1.7976931348623157E+308")));
+        assert_eq!(refused_sheet(&sheet("A1 = =1/0\nA2 = \"a\"\n=A1")), None);
     }
 
     #[test]

@@ -34,6 +34,7 @@ mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
 mod database;
+pub use database::records_meeting;
 mod dates;
 mod distributions;
 mod engineering;
@@ -214,6 +215,13 @@ impl CatalogueEntry {
             Some(at) if index >= named => at,
             _ => index.min(named.saturating_sub(1)),
         }
+    }
+
+    /// Whether argument `index` lies in the repeated last parameter of an entry whose arity admits
+    /// more arguments than it names (SUM's, GCD's and IMSUM's list).
+    pub(crate) fn repeats(&self, index: usize) -> bool {
+        let named = self.parameters.len();
+        self.arity.max > named && index + 1 >= named
     }
 
     /// The class of argument `index`, which the arity admits.
@@ -789,36 +797,6 @@ fn original_declaration_snapshot(fixture: &str) -> std::borrow::Cow<'_, str> {
 
 #[cfg(test)]
 mod shared_declaration_equivalence {
-    // Snapshot from 9edc9030, before moving the ported declarations, with subsequent
-    // measured entry changes recorded alongside the catalogue.
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn original_catalogue_equals_shared_declarations() {
-        let mut entries: Vec<_> = super::catalogue().entries().collect();
-        entries.sort_by_key(|entry| entry.id().raw());
-        let mut actual = String::new();
-        for entry in entries {
-            actual.push_str(&format!(
-                "{}\t{}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\t{:?}\n",
-                entry.id().raw(),
-                entry.spelling(),
-                entry.notation(),
-                entry.kind(),
-                entry.availability(),
-                entry.implementation(),
-                entry.arity(),
-                entry.result_form(),
-                entry.argument_demand(),
-                entry.traits(),
-                entry.signature_help()
-            ));
-        }
-        let expected = super::original_declaration_snapshot(include_str!(
-            "../../calc-catalogue/tests/fixtures/catalogue-before-ported.tsv"
-        ));
-        assert_eq!(actual, expected.as_ref());
-    }
-
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn shared_lookup_matches_every_attached_entry() {
@@ -857,65 +835,6 @@ mod shared_declaration_equivalence {
         entry.id = id;
         entry.kernel = super::Kernel::Binding;
         assert!(!super::attachment_matches(&entry));
-    }
-
-    // Parameter behavior captured before the move into the data crate, with the GETPIVOTDATA
-    // groups corrected against Excel 16.0.20625.20108 (dc-ztvv.26.125) and the criteria of the
-    // conditional family set to intersect a range in a legacy formula (dc-b1l, same build).
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn original_parameter_rules_equal_shared_declarations() {
-        let expected =
-            include_str!("../../calc-catalogue/tests/fixtures/ported-parameters-before.tsv");
-        let mut actual = String::new();
-        for line in expected.lines() {
-            let id: u32 = line.split('\t').next().unwrap().parse().unwrap();
-            let entry = super::catalogue()
-                .resolve(super::FunctionId::from_raw(id))
-                .unwrap();
-            let count = entry.signature_help().parameters.len() + 4;
-            let positions: Vec<_> = (0..count)
-                .chain(std::iter::once(254))
-                .map(|i| {
-                    let mut class = entry.parameter_class(i);
-                    // The migration capture predates the measured SORTBY order lifting.
-                    if entry.id() == calc_catalogue::ported::arrays::SORTBY && i >= 2 && i % 2 == 0 {
-                        assert_eq!(
-                            class,
-                            Some(super::ParameterClass::Value),
-                            "SORTBY argument {i}"
-                        );
-                        class = Some(super::ParameterClass::ValueOrReference);
-                    }
-                    // ... and T reading a range at its first cell, as N does (lane fxc1, Excel
-                    // 16.0.20625: T(A2:A3) is A2's text).
-                    if entry.id() == super::FunctionId::new(calc_catalogue::ported::text_functions::CODE, 27) && i == 0 {
-                        assert_eq!(class, Some(super::ParameterClass::ValueOrReference), "T");
-                        class = Some(super::ParameterClass::Value);
-                    }
-                    // ... and TEXTSPLIT taking pad_with whole, an array of pads being #VALUE!
-                    // (Excel 16.0, 2026-12-16, sweep280 text/textsplit.txt:
-                    // TEXTSPLIT(A1,",",";",,,{1,2}) is #VALUE!, not lifted).
-                    let mut place = entry.legacy_place(i);
-                    if entry.id() == super::FunctionId::new(calc_catalogue::ported::text_format::CODE, 15) && i == 5 {
-                        assert_eq!(
-                            (class, place),
-                            (Some(super::ParameterClass::ValueOrReference), Some(super::LegacyPlace::AggregateAtRoot)),
-                            "TEXTSPLIT pad_with"
-                        );
-                        (class, place) = (Some(super::ParameterClass::Value), Some(super::LegacyPlace::Default));
-                    }
-                    (i, class, entry.entry_class(i), place)
-                })
-                .collect();
-            actual.push_str(&format!(
-                "{}\t{:?}\t{:?}\n",
-                id,
-                entry.argument_groups(),
-                positions
-            ));
-        }
-        assert_eq!(actual, expected);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

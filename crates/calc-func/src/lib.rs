@@ -89,7 +89,7 @@ pub use catalogue::{
     EntryKind, EntryRule, EntryTraits, FunctionCallTarget, FunctionId, HeldReferences,
     HelpParameter, HostRouteKind, Implementation, LegacyPlace, Notation, OperandForm, PairedResult,
     ParameterClass, RegistrationError, ResultForm, SignatureHelp, ThreeDPlace, WholeResultPolicy,
-    ConditionalObserver, CriterionVerdict, catalogue,
+    ConditionalObserver, CriterionVerdict, catalogue, records_meeting,
 };
 pub use cube::{
     CubeColumn, CubeFailure, CubeLookup, CubeMeasure, CubeMember, CubeModel, CubeRelationship, CubeTable,

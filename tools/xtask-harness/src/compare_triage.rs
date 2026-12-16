@@ -24,9 +24,8 @@
 //!   used as a value, a call-interface fault), keyed by the typed refusal; or the formula's value
 //!   differs from the observation with no function call at all.
 //! - `function-missing`: the catalogue holds no entry of that spelling, or under Exact a catalogued
-//!   function has no arithmetic (`ExactUnavailable`) or its kernel returned an omitted argument
-//!   (`MissingReturned`); the key is the function's spelling, prefixed `ExactUnavailable:` or
-//!   `MissingReturned:` for the two refusals of a function the catalogue holds.
+//!   function has no arithmetic (`ExactUnavailable`); the key is the function's spelling, prefixed
+//!   `ExactUnavailable:` for the refusal of a function the catalogue holds.
 //! - `not-modelled`: the catalogue holds the function and its kernel refuses the call
 //!   (`NotImplemented`); the key is the function's spelling. The function is there; this call's
 //!   Excel result is not modelled yet.
@@ -370,13 +369,6 @@ pub(crate) fn refusal_of(
                     Class::FunctionMissing,
                     format!("ExactUnavailable:{}", spelling(*id)),
                     "Evaluation:Function:ExactUnavailable",
-                )
-                .owned_by_function(&spelling(*id))
-                .about(spelling(*id)),
-                FunctionFault::MissingReturned { id } => Refusal::new(
-                    Class::FunctionMissing,
-                    format!("MissingReturned:{}", spelling(*id)),
-                    "Evaluation:Function:MissingReturned",
                 )
                 .owned_by_function(&spelling(*id))
                 .about(spelling(*id)),

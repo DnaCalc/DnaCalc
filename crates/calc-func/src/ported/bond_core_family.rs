@@ -977,7 +977,9 @@ pub fn mduration_kernel(
 ) -> Result<f64, BondCoreEvalError> {
     let f = freq(frequency)? as f64;
     let duration = duration_kernel(settlement, maturity, coupon, yld, frequency, basis_)?;
-    Ok(excel_x87_div(duration, 1.0 + rate(yld)? / f))
+    // The quotient is stored as +0 below the normal range (sweep280, Excel 16.0.20625:
+    // MDURATION(45000,45001,0.05,9E+307,1,0) is 0).
+    Ok(excel_underflow_to_zero(excel_x87_div(duration, 1.0 + rate(yld)? / f)))
 }
 fn is_month_end(s: i64) -> bool {
     ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)

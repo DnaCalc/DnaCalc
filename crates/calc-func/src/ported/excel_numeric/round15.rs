@@ -32,11 +32,15 @@ fn round_15_with<F: Fpu>(x: f64) -> f64 {
     if x == 0.0 || !x.is_finite() {
         return x;
     }
-    // 2^(b-1) <= |x| < 2^b. The decimal exponent of the upper bound can overshoot
-    // by one. Correcting after scaling preserves the first product's rounding near a half.
+    // 2^(b-1) <= |x| < 2^b. The decimal exponent is estimated as floor(b / 3.3219), as Excel's
+    // number-to-text and ROUND routines estimate it (decimal.rs); it can overshoot by one, and
+    // correcting after scaling preserves the first product's rounding near a half. The estimate
+    // differs from floor(b log10 2) only at b = +-485 and +-970, and there Excel's count is this one's:
+    // sweep280, Excel 16.0.20625, 9 quotients in [2^484, 2^485) and [2^969, 2^970) chosen where the two
+    // give different 15-digit counts, all 8 functions of the family, 72 of 72 (the other estimate, 0).
     const CHOP: u16 = CW | 0x0C00;
     let (_, b) = libm::frexp(x.abs());
-    let mut k = (f64::from(b) * core::f64::consts::LOG10_2).floor() as i32 - 14;
+    let mut k = (b * 10_000).div_euclid(33_219) - 14;
     let mut scaled = scale::<F>(load(x.abs()), -k);
     // Truncating the positive value for the comparison keeps values just below 10^14
     // below that threshold. Use the original extended operand for the product.

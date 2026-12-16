@@ -183,12 +183,12 @@ impl WorkbookAutomation {
             let mut kept: Vec<usize> = Vec::new();
             let environment = host.entry_environment();
             let numeric = host.recalc_context().numeric;
-            // A criteria range of labels only sets no condition; DCOUNTA needs a row below the labels.
+            // A criteria range of labels only sets no condition.
             let criteria_values = criteria
                 .filter(|area| area.row_count() >= 2)
                 .map(|area| CalcValue::reference(ReferenceLike::area(area)));
-            // Reject unknown or blank (computed) criteria headers instead of letting DCOUNTA
-            // collapse them to Condition::Fixed and silently drop all rows (dc-y7tqj).
+            // Reject unknown or blank (computed) criteria headers: the D functions read such a
+            // cell as one fixed truth, which would silently drop all rows (dc-y7tqj).
             if let Some(crit_area) = criteria.filter(|area| area.row_count() >= 2) {
                 let crit_cells = cells(crit_area)?;
                 let crit_cols = crit_area.column_count() as usize;
@@ -216,48 +216,21 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            for record in 1..rows as usize {
-                let row = &all[record * columns as usize..(record + 1) * columns as usize];
-                let matches = match &criteria_values {
-                    None => true,
-                    Some(criteria) => {
-                        let database: Vec<CalcValue> =
-                            header.iter().chain(row.iter()).cloned().collect();
-                        let database = calc_value::CalcArray::new(
-                            calc_value::ArrayShape {
-                                rows: 2,
-                                cols: columns as usize,
-                            },
-                            database,
-                        )
-                        .map(CalcValue::array)
-                        .ok_or_else(error_1004)?;
-                        let mut reader = SessionCells(session, false);
-                        let mut services =
-                            calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                                .with_environment(&environment);
-                        let counted = worksheet_function::catalogue_call(
-                            "DCOUNTA",
-                            &[database, CalcValue::missing(), criteria.clone()],
-                            &mut services,
-                        )?;
-                        match counted.core_ref() {
-                            CoreRef::Number(n) => n >= 1.0,
-                            // A criteria label the list lacks, or an error in the criteria: not guessed.
-                            _ => {
-                                return Err(AutoError::not_modelled(
-                                    format!(
-                                        "Range.AdvancedFilter criteria the list cannot meet: {:?}",
-                                        counted.core_ref()
-                                    ),
-                                    REMAINDER,
-                                ));
-                            }
-                        }
-                    }
-                };
-                if matches {
-                    kept.push(record);
+            match criteria_values {
+                None => kept.extend(1..rows as usize),
+                Some(criteria) => {
+                    let list = CalcValue::reference(ReferenceLike::area(list_area));
+                    let mut reader = SessionCells(session, false);
+                    let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader)
+                        .with_environment(&environment);
+                    let records = calc_func::records_meeting(&list, &criteria, &mut services)
+                        .map_err(|fault| {
+                            AutoError::not_modelled(
+                                format!("Range.AdvancedFilter criteria: {fault:?}"),
+                                REMAINDER,
+                            )
+                        })?;
+                    kept.extend(records.into_iter().map(|record| record + 1));
                 }
             }
             if unique {

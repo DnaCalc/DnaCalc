@@ -118,6 +118,15 @@ impl calc_func::HostFacts for SessionFacts<'_> {
         u32::try_from(self.fixture.sheets.len()).ok()
     }
 
+    /// The last row the fixture gives an input on `sheet`; the caller's own cell counts too.
+    fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
+        if self.fixture.detached {
+            return None;
+        }
+        let cells = self.fixture.inputs.keys().copied().chain([self.caller]);
+        Some(cells.filter(|cell| cell.sheet() == sheet).map(|cell| cell.row()).max().unwrap_or(0))
+    }
+
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_func::WorkbookFacts>> {
         None
     }

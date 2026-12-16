@@ -796,11 +796,9 @@ pub(crate) fn excel_log10(x: f64) -> f64 {
     log_with::<Native>(x, &ext_lg2())
 }
 
-/// `base^exponent` with every intermediate extended: `2^(exponent log2 base)`, one store.
-pub(crate) fn excel_pow_x87_direct(base: f64, exponent: f64) -> f64 {
-    pow_direct::<Native>(base, exponent)
-}
-
+/// `base^exponent` with every intermediate extended: `2^(exponent log2 base)`, one store. No
+/// worksheet function takes this route now; the tests keep it as a probe of the chain's FPU models.
+#[cfg(test)]
 fn pow_direct<F: Fpu>(base: f64, exponent: f64) -> f64 {
     let t = F::fyl2x(&load(exponent), &load(base), CW);
     F::store(&pow2::<F>(&t), CW)

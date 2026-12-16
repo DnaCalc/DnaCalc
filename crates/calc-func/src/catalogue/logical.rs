@@ -61,7 +61,9 @@ fn logical_in(value: &CalcValue, lotus: bool) -> Result<bool, coerce::Stop> {
 
 /// IF: the condition alone is asked for first and read as a logical; its error is the result.
 /// Then only the chosen branch is asked for, and it is the result as it is (a reference stays a
-/// reference); an omitted branch is 0, and a FALSE condition without a third argument is FALSE.
+/// reference, an omitted branch or LAMBDA parameter omitted: Excel 16.0.20625, sweep280 omit3,
+/// `=IF(TRUE,,2)&"x"` is x and `=ISOMITTED(IF(TRUE,))` TRUE), and a FALSE condition without a third
+/// argument is FALSE.
 fn if_selected(
     arguments: &mut LazyArguments<'_>,
     services: &mut EvalServices<'_>,
@@ -74,12 +76,7 @@ fn if_selected(
         Ok(false) => return Ok(CalcValue::logical(false)),
         Err(stop) => return Site::finish(Err(site.stop(stop, Some(0)))),
     };
-    let chosen = arguments.argument(branch)?;
-    Ok(if chosen.is_missing() {
-        CalcValue::number(0.0)
-    } else {
-        chosen
-    })
+    arguments.argument(branch)
 }
 
 /// AND: TRUE when every logical read is TRUE, FALSE when one is FALSE.

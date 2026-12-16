@@ -426,7 +426,13 @@ pub(super) fn grid(
             Ok(Grid {
                 rows: shape.rows,
                 cols: shape.cols,
-                cells: array.iter_row_major().cloned().collect(),
+                // A LAMBDA an array holds is #VALUE! read as a value, as one given directly is
+                // below (Excel 16.0.20625, sweep280 heldlam: SUM, GCD, MMULT, NPV and CONCAT of
+                // HSTACK(LAMBDA(x,x),1) are #VALUE!).
+                cells: array.iter_row_major().map(|cell| match cell.callable_value() {
+                    Some(_) => CalcValue::error(WorksheetErrorCode::Value),
+                    None => cell.clone(),
+                }).collect(),
                 held: true,
             })
         }
@@ -550,23 +556,15 @@ pub(super) fn paired_cell_error(exit: Exit) -> Exit {
     }
 }
 
-/// How a paired collector admits a direct scalar rather than an array/reference cell.
-#[derive(Clone, Copy)]
-pub(super) enum PairScalars {
-    Coerce,
-    SkipNonnumeric,
-}
-
 /// The pairs of numbers two arguments hold at the same positions, for the paired statistics:
 /// arguments of different cell counts are #N/A; a position where either holds no number is
-/// skipped (direct scalars follow `scalars`); the first error in reading order
+/// skipped, a number given directly included when the other is text or a logical; the first error in reading order
 /// (the first argument's before the second's at a position) is the result.
 pub(super) fn pairs(
     site: &Site<'_>,
     arguments: &[CalcValue],
     x: usize,
     y: usize,
-    scalars: PairScalars,
     services: &mut EvalServices<'_>,
 ) -> Step<Vec<(f64, f64)>> {
     // Regression functions take known_y before known_x. Read errors in formula order
@@ -579,10 +577,9 @@ pub(super) fn pairs(
         return fail(WorksheetErrorCode::NA);
     }
     let mut found = Vec::new();
-    let skip_nonnumeric = matches!(scalars, PairScalars::SkipNonnumeric);
     for (a, b) in left.cells.iter().zip(&right.cells) {
-        let a = grid_number(site, first, left.held || skip_nonnumeric, a)?;
-        let b = grid_number(site, second, right.held || skip_nonnumeric, b)?;
+        let a = grid_number(site, first, true, a)?;
+        let b = grid_number(site, second, true, b)?;
         if let (Some(a), Some(b)) = (a, b) {
             found.push(if first == x { (a, b) } else { (b, a) });
         }

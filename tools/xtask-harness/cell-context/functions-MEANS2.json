@@ -1,0 +1,21 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"MEANS2": {"sheets": [{"name": "D", "cells": {"A1": "=1/0", "A2": "0x4010000000000000", "B1": "0x3ff0000000000000", "B2": "=NA()", "B3": "0x4008000000000000"}}], "names": {}}}, "cases": [
+{"id": "MEANS2 0000", "function": "AVEDEV", "layout": "MEANS2", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2071)<2070,0,IF(SEQUENCE(2071)=2070,1,-1)*(2^51+897)))", "layout_sha": "15b612f4c967c7f3463fafb3c76e57cbfbbd38f3e90c6ff0ab5400de6947be41"},
+{"id": "MEANS2 0001", "function": "AVEDEV", "layout": "MEANS2", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2099)<2098,0,IF(SEQUENCE(2099)=2098,-1,1)*(2^51+493)))", "layout_sha": "406201f976d8ab04860136edf0e2b9a6db141d3bd62126137b5e8102b76d61af"},
+{"id": "MEANS2 0002", "function": "AVEDEV", "layout": "MEANS2", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2071)<2071,0,2^52+1794))", "layout_sha": "e6766d62121a08e929b0ad7f5ef5ff3f37218bb48a18d6389065cdb2a7c51c01"},
+{"id": "MEANS2 0003", "function": "AVEDEV", "layout": "MEANS2", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2099)<2097,0,IF(SEQUENCE(2099)=2097,1,-1)*(2^51+493)),5,-5)", "layout_sha": "eeb856d9f4386f92ca6a7edbf2ba72ac0ef9ae41733e39eec9674a5bd809527a"},
+{"id": "MEANS2 0004", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN({1,#DIV/0!},\"\")", "layout_sha": "5df4e4374397fa9f0a6e6761969e2221808d8568f4ae8d7287b804d87cfa8c1c"},
+{"id": "MEANS2 0005", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,\"x\")", "layout_sha": "3fea3e2fe875582e7ba13c85c890ade9ae210243c2bd693530c4dcf626f28bc4"},
+{"id": "MEANS2 0006", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,TRUE)", "layout_sha": "831253178483ccaec39958a444846016ec3e9d0b4f8377b7435bd701a5144acd"},
+{"id": "MEANS2 0007", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,-1)", "layout_sha": "77408a6e0315982198a50ad96be068256ca681bd3cfd1e4ce1de4b7217111338"},
+{"id": "MEANS2 0008", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,1)", "layout_sha": "806902eb5d724ae1581a673256d166ca3130afcdceda5635ca5cd8f8de7ec324"},
+{"id": "MEANS2 0009", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(A1:A2,0.5)", "layout_sha": "2490fbb630fa73b029a897b122c9dc3e7c488ccbbd35a0ea8ea85205f98afff6"},
+{"id": "MEANS2 0010", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(B1:B3,\"x\")", "layout_sha": "c1dd8aba9bcb4c2a10c71fbee0ab697f893a6636ca207b7d9efeff584083bc04"},
+{"id": "MEANS2 0011", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(B1:B3,2)", "layout_sha": "a2eb9945c9b41f24549da1369e6ac5f8d96b9504574ab905b5d785e9df5ee23c"},
+{"id": "MEANS2 0012", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(B1:B3,#REF!)", "layout_sha": "5d28f64c1e4de9965afba3e2adf7bba9299851ef94e336a204ce11c778feaecc"},
+{"id": "MEANS2 0013", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN({#REF!,1},-1)", "layout_sha": "e26f131f06cbf77836af6b19e6d08b29025db21972c0c32682b98a166702b790"},
+{"id": "MEANS2 0014", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN({#REF!,1},#NUM!)", "layout_sha": "10460bbb30c720d4efb73e3f71aefca355ceaa8895e8562d1d38db5c25eca31a"},
+{"id": "MEANS2 0015", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN({2,#NUM!},LAMBDA(x,x))", "layout_sha": "c057f79b243a1cb5c9522d495c1e2eca99d35baa985c51831d4de091d5e19008"},
+{"id": "MEANS2 0016", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(Z1:Z3,2)", "layout_sha": "e7630e3403292e074f3af34c45391b5b07aafd2e28592c971767b3f2a4ae487a"},
+{"id": "MEANS2 0017", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN(Z1:Z3,\"x\")", "layout_sha": "32b68c961be346ee746c3a5bf009fb6483da5d1cec47093546a5df3216cc1217"},
+{"id": "MEANS2 0018", "function": "TRIMMEAN", "layout": "MEANS2", "at": "D!AC1", "formula": "=TRIMMEAN({1,2,3},\"50%\")", "layout_sha": "f5d24ecce00f9319ab3721e56a6300d8ab09f9d7ca41fcb4ef9a850b48a49ada"}
+]}

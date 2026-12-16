@@ -1640,7 +1640,7 @@ mod tests {
         let sumifs = build_merged_spec("SUMIFS", &bank).unwrap();
         assert!(sumifs.groups.is_some());
         assert_eq!(sumifs.args[0].kind, HintArgKind::Reference);
-        assert!(sumifs.args[0].lifting.takes_whole_array());
+        assert!(sumifs.args[0].is_reference_only());
         assert_eq!(sumifs.args[1].kind, HintArgKind::Reference);
         assert_eq!(sumifs.args[2].kind, HintArgKind::Criteria);
         assert!(sumifs.args[2].lifting.kernel_lifts);

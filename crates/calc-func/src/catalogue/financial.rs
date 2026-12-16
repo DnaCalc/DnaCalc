@@ -62,12 +62,6 @@ fn tv_error(error: FinancialError) -> W {
     }
 }
 
-/// A payment component Excel 16.0.20625 flushes to positive zero when it is subnormal (PMT, IPMT,
-/// PPMT and CUMPRINC, dc-j9k.221); any other result is unchanged.
-fn flush_subnormal<E>(result: Result<f64, E>) -> Result<f64, E> {
-    result.map(|n| if n.is_subnormal() { 0.0 } else { n })
-}
-
 fn timing(beginning: bool) -> PaymentTiming {
     if beginning {
         PaymentTiming::BeginningOfPeriod
@@ -83,14 +77,26 @@ fn annuity_arguments(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; 4]> {
     Ok([num(site, a, 0)?, num(site, a, 1)?, num(site, a, 2)?, opt(site, a, 3, 0.0)?])
 }
 
-/// FV, PV, NPER and RATE read type as a number and then test its logical value.
-fn balance_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
-    Ok(timing(crate::coerce::number_is_true(opt(site, a, index, 0.0)?)))
+/// FV, PV, NPER and RATE read type (argument 5) as a number and then test its logical value.
+fn balance_timing(site: &Site<'_>, a: &[CalcValue]) -> Step<PaymentTiming> {
+    Ok(timing(crate::coerce::number_is_true(opt(site, a, 4, 0.0)?)))
 }
 
 /// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9).
 fn payment_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
     Ok(timing(opt(site, a, index, 0.0)? != 0.0))
+}
+
+/// IPMT and PPMT: rate, per, nper and pv, then fv (0 when left out) and type, read in turn; a
+/// subnormal part is +0 (dc-j9k.221).
+fn period_part(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    part: fn(f64, f64, f64, f64, f64, PaymentTiming) -> Result<f64, FinancialError>,
+) -> Step<CalcValue> {
+    let (rate, per, nper, pv) = (num(site, a, 0)?, num(site, a, 1)?, num(site, a, 2)?, num(site, a, 3)?);
+    let fv = opt(site, a, 4, 0.0)?;
+    out_flushing_subnormal(site, part(rate, per, nper, pv, fv, payment_timing(site, a, 5)?).map_err(tv_error))
 }
 
 /// Argument `index` as OxFunc's resolver gave it to the cash-flow collectors: a reference to one
@@ -312,12 +318,15 @@ fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, V
     Ok(pairs)
 }
 
-/// XNPV compares the counts, then reads the first cell of the values and of the dates, which must
-/// be numbers (#VALUE!), then looks for an error among the values and then the dates; a later cell
-/// that is no number is #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{-100,#N/A,5},{45000,45100}) is
-/// #NUM!, XNPV(0.1,{"-100",#N/A},{45000,45365}) #VALUE!, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
-/// XNPV(0.1,{-100,"x"},{45000,45365}) #NUM!). A single value is read as a worksheet number.
-fn xnpv_vectors(values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<f64>)> {
+/// XNPV compares the counts, then reads the pairs in turn for [`cash::xnpv_walk`]: the first, its
+/// date (the anchor) before its value, each a number (#VALUE!); every later one an error in the
+/// value, then in the date, as the answer, and a value or date that is no number, or no serial,
+/// #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{#N/A,5},{#DIV/0!,45365}) is #DIV/0!,
+/// XNPV(0.1,{-100,#N/A},{45000,#DIV/0!}) #N/A, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
+/// XNPV(0.1,{-100,"x",#DIV/0!},{45000,45100,45365}) #NUM!, XNPV(0.1,{-100,110,#N/A},{45000,#DIV/0!,
+/// 45365}) #DIV/0!, XNPV(0.1,{-100,5,6},{45000,44000,#N/A}) #NUM!). A single value is read as a
+/// worksheet number before.
+fn xnpv_pairs(values: Flows, dates: Flows) -> Step<Vec<Result<(f64, f64), W>>> {
     if values.len() != dates.len() {
         return fail(W::Num);
     }
@@ -326,28 +335,37 @@ fn xnpv_vectors(values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<f64>)> {
         Flows::Cells(cells) => cells,
     };
     let (values, dates) = (cells(values), cells(dates));
-    for first in [&values[0], &dates[0]] {
-        match first.core_ref() {
-            CoreRef::Number(_) => {}
-            CoreRef::Error(code) => return fail(code),
-            _ => return fail(W::Value),
-        }
-    }
-    for cell in values.iter().chain(&dates) {
-        if let CoreRef::Error(code) = cell.core_ref() {
-            return fail(code);
-        }
-    }
-    let numbers = |cells: &[CalcValue]| -> Step<Vec<f64>> {
-        cells
-            .iter()
-            .map(|cell| match cell.core_ref() {
+    let serial = |n: f64| cash::xnpv_serial_from_number(n).map_err(|error| cash::map_cashflow_rate_error_to_ws(&error));
+    let pair = |index: usize, value: &CalcValue, date: &CalcValue| -> Result<(f64, f64), W> {
+        if index == 0 {
+            let first = |cell: &CalcValue| match cell.core_ref() {
                 CoreRef::Number(n) => Ok(n),
-                _ => fail(W::Num),
-            })
-            .collect()
+                CoreRef::Error(code) => Err(code),
+                _ => Err(W::Value),
+            };
+            let anchor = first(date)?;
+            return Ok((first(value)?, serial(anchor)?));
+        }
+        for cell in [value, date] {
+            if let CoreRef::Error(code) = cell.core_ref() {
+                return Err(code);
+            }
+        }
+        match (value.core_ref(), date.core_ref()) {
+            (CoreRef::Number(value), CoreRef::Number(date)) => Ok((value, serial(date)?)),
+            _ => Err(W::Num),
+        }
     };
-    Ok((numbers(&values)?, numbers(&dates)?))
+    let mut pairs = Vec::with_capacity(values.len());
+    for (index, (value, date)) in values.iter().zip(&dates).enumerate() {
+        let read = pair(index, value, date);
+        let stop = read.is_err();
+        pairs.push(read);
+        if stop {
+            break;
+        }
+    }
+    Ok(pairs)
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -356,25 +374,26 @@ ported_shared_family! {
     declarations: DECLARATIONS;
     1 pv_fn |s, a, sv| {
         let [rate, nper, pmt, fv] = annuity_arguments(s, a)?;
-        let value = tv::pv(rate, nper, pmt, fv, balance_timing(s, a, 4)?);
+        let value = tv::pv(rate, nper, pmt, fv, balance_timing(s, a)?);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     2 fv_fn |s, a, sv| {
         let [rate, nper, pmt, pv] = annuity_arguments(s, a)?;
-        let value = tv::fv(rate, nper, pmt, pv, balance_timing(s, a, 4)?);
+        let value = tv::fv(rate, nper, pmt, pv, balance_timing(s, a)?);
         out_with_subnormal(s, value.map_err(tv_error))
     }
     3 pmt_fn |s, a, sv| {
         let [rate, nper, pv, fv] = annuity_arguments(s, a)?;
-        tv_out(s, flush_subnormal(tv::pmt(rate, nper, pv, fv, payment_timing(s, a, 4)?)))
+        // A subnormal payment is +0 (dc-j9k.221), as are IPMT's, PPMT's and CUMPRINC's.
+        out_flushing_subnormal(s, tv::pmt(rate, nper, pv, fv, payment_timing(s, a, 4)?).map_err(tv_error))
     }
     4 nper_fn |s, a, sv| {
         let [rate, pmt, pv, fv] = annuity_arguments(s, a)?;
-        tv_out(s, tv::nper(rate, pmt, pv, fv, balance_timing(s, a, 4)?))
+        tv_out(s, tv::nper(rate, pmt, pv, fv, balance_timing(s, a)?))
     }
     5 rate_fn |s, a, sv| {
         let [nper, pmt, pv, fv] = annuity_arguments(s, a)?;
-        let t = balance_timing(s, a, 4)?;
+        let t = balance_timing(s, a)?;
         let g = if a.len() > 5 { Some(num(s, a, 5)?) } else { None };
         let value = tv::rate(nper, pmt, pv, fv, t, g);
         out_with_subnormal(s, value.map_err(tv_error))
@@ -385,12 +404,10 @@ ported_shared_family! {
         tv_out(s, tv::npv(rate, &values))
     }
     7 ipmt_fn |s, a, sv| {
-        let (rate, per, nper, pv, fv) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?);
-        tv_out(s, flush_subnormal(tv::ipmt(rate, per, nper, pv, fv, payment_timing(s, a, 5)?)))
+        period_part(s, a, tv::ipmt)
     }
     8 ppmt_fn |s, a, sv| {
-        let (rate, per, nper, pv, fv) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, opt(s, a, 4, 0.0)?);
-        tv_out(s, flush_subnormal(tv::ppmt(rate, per, nper, pv, fv, payment_timing(s, a, 5)?)))
+        period_part(s, a, tv::ppmt)
     }
     9 ispmt_fn |s, a, sv| {
         tv_out(s, tv::ispmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
@@ -398,12 +415,24 @@ ported_shared_family! {
     10 mirr_fn |s, a, sv| {
         // Direct text is skipped as in an array, leaving no flow; an omitted argument is #VALUE!
         // (sweep280, Excel 16.0.20625: MIRR("abc",0.1,0.1) and MIRR("",0.1,0.1) are #DIV/0!).
-        let values = match a[0].core_ref() {
+        // A direct error is the answer at once; the cells of an array or reference are read after
+        // the two rates (sweep280, Excel 16.0.20625: MIRR(#DIV/0!,#N/A,0.1) is #DIV/0!,
+        // MIRR({-100,#DIV/0!},0.1,#N/A) and MIRR(A3,0.1,#N/A) with A3 =1/0 are #N/A).
+        // A LAMBDA (whose own value reads as #CALC!) is read with the cells, as #VALUE!
+        // (MIRR(LAMBDA(x,x),#N/A,0.1) is #N/A).
+        let direct = match a[0].core_ref() {
+            _ if a[0].callable_value().is_some() => None,
             CoreRef::Missing => return fail(W::Value),
-            CoreRef::Text(_) => Vec::new(),
-            _ => numbers(s, a, 0, 1, sv, Held::Numbers)?,
+            CoreRef::Error(code) => return fail(code),
+            CoreRef::Text(_) => Some(Vec::new()),
+            _ => None,
         };
-        tv_out(s, tv::mirr(&values, num(s, a, 1)?, num(s, a, 2)?))
+        let (finance_rate, reinvest_rate) = (num(s, a, 1)?, num(s, a, 2)?);
+        let values = match direct {
+            Some(values) => values,
+            None => numbers(s, a, 0, 1, sv, Held::Numbers)?,
+        };
+        tv_out(s, tv::mirr(&values, finance_rate, reinvest_rate))
     }
     11 fvschedule_fn |s, a, sv| {
         let principal = required_num(s, a, 0)?;
@@ -426,7 +455,8 @@ ported_shared_family! {
         cumulative_out(s, cumulative::cumipmt_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?))
     }
     17 cumprinc_fn |s, a, sv| {
-        cumulative_out(s, flush_subnormal(cumulative::cumprinc_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?)))
+        let value = cumulative::cumprinc_kernel(required_num(s, a, 0)?, required_num(s, a, 1)?, required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?);
+        out_flushing_subnormal(s, value.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
     }
     18 irr_fn |s, a, sv| {
         let mut values = resolved(s, a, 0, sv)?;
@@ -453,20 +483,18 @@ ported_shared_family! {
         out(s, cash::irr_kernel(&cashflows, g))
     }
     19 xnpv_fn |s, a, sv| {
-        // The rate's domain is checked as it is read, before the flows (sweep280 grid, Excel
-        // 16.0.20625: XNPV(0,B2:B3,C2:C3) is #NUM! where B2 is blank and the rate 0.25 gives
-        // #VALUE!); then each single value or date is read as a number, then the counts compared.
+        // The rate, then each single value or date as a number, then the rate's domain, before the
+        // flows are walked (sweep280, Excel 16.0.20625: XNPV(0,#DIV/0!,45000) is #DIV/0!,
+        // XNPV(0,100,"x") #VALUE!, XNPV(0,{"a",2},{45000,45001}) and XNPV(0,B2:B3,C2:C3) #NUM!).
         required_number(&a[0])?;
         let rate = num_with_subnormal(s, a, 0)?;
-        if rate <= 0.0 { return fail(W::Num); }
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
-        let (values, dates) = xnpv_vectors(values, dates)?;
-        let dates = match dates.into_iter().map(cash::xnpv_serial_from_number).collect::<Result<Vec<_>, _>>() {
-            Ok(dates) => dates,
-            Err(error) => return cash_err(error),
-        };
-        out(s, cash::xnpv_kernel_f64(rate, &values, &dates))
+        if rate <= 0.0 { return fail(W::Num); }
+        let pairs = xnpv_pairs(values, dates)?;
+        // The discounted flows are stored as +0 below the normal range, but their sum keeps a
+        // subnormal (XNPV(0.1,{3E-308,-2.5E-308},{45000,45000}) is 5.000000000000004e-309).
+        out_with_subnormal(s, cash::xnpv_walk(rate, pairs))
     }
     20 xirr_fn |s, a, sv| {
         // XIRR reads its optional scalar guess, then converts a single value or date as it reads
@@ -483,7 +511,10 @@ ported_shared_family! {
         if values.len() == 1 && dates.len() == 1 { return fail(W::NA); }
         if values.len() != dates.len() { return fail(W::Num); }
         let (values, dates) = xirr_pairs(s, values, dates)?;
-        out(s, cash::xirr_kernel(&values, &dates, g))
+        // A rate below the normal range is +0 (sweep280, Excel 16.0.20625: from the guess 3E-308
+        // the first midpoint, 1.5E-308, answers XIRR({-100,100},{45000,45365},3E-308) with 0; from
+        // 4.5E-308 it is 2.25E-308).
+        out_flushing_subnormal(s, cash::xirr_kernel(&values, &dates, g))
     }
     21 sln_fn |s, a, sv| {
         out(s, dep::sln_kernel(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
@@ -528,7 +559,7 @@ ported_shared_family! {
     }
     27 amordegrc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
-        if rate >= amor::AMORDEGRC_RATE_LIMIT || basis < 0.0 || !matches!(basis.trunc() as i64, 0 | 1 | 3 | 4) {
+        if amor::amordegrc_life_too_short(rate) || basis < 0.0 || !matches!(basis.trunc() as i64, 0 | 1 | 3 | 4) {
             return fail(W::Num);
         }
         if period > 0.0 && period < 1.0 {

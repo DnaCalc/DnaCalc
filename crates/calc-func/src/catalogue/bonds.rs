@@ -12,7 +12,7 @@
 //! modelled.
 
 use super::financial::{OFFSET_1904, date_1900, required_num, required_number};
-use super::kit::{checked_date_serial, fail, given, num, num_without_logical, reject_logical};
+use super::kit::{checked_date_serial, fail, given, num, num_without_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
 use crate::locale::DateSystem;
@@ -26,20 +26,7 @@ use calc_catalogue::ported::bonds::{CODE, ENTRIES as DECLARATIONS};
 
 /// The bill functions admit and validate each date before reading the next scalar.
 fn bill_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 3]> {
-    required_number(&a[0])?;
-    let settlement = super::kit::checked_date_serial(date_1900(site, a, 0, sv)?)?;
-    required_number(&a[1])?;
-    let maturity = super::kit::checked_date_serial(date_1900(site, a, 1, sv)?)?;
-    let rate = required_num(site, a, 2)?;
-    Ok([settlement, maturity, rate])
-}
-
-/// The yield entries admit each calendar serial before the next argument.
-/// Fn8 conflicts retain negative/beyond-calendar NUM ahead of later errors;
-/// zero and the fictitious1900 day still reach the existing bond kernel.
-fn yield_date(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &EvalServices<'_>) -> Step<f64> {
-    required_number(&a[index])?;
-    super::kit::checked_date_serial(date_1900(site, a, index, sv)?)
+    Ok([bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?, required_num(site, a, 2)?])
 }
 
 /// PRICE, YIELD and YIELDDISC validate their optional basis before required arguments.
@@ -60,11 +47,14 @@ fn security_arguments(
     sv: &EvalServices<'_>,
 ) -> Step<(f64, f64, f64, f64, Option<f64>)> {
     let basis = if given(a, 4) { Some(validated_bond_basis(site, a, 4)?) } else { None };
-    let (settlement, maturity) = (yield_date(site, a, 0, sv)?, yield_date(site, a, 1, sv)?);
+    let (settlement, maturity) = (bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?);
     let (third, fourth) = (required_num(site, a, 2)?, required_num(site, a, 3)?);
     Ok((settlement, maturity, third, fourth, basis))
 }
 
+/// Each date is read and admitted before the next argument: a left-out one is #N/A, a logical
+/// #VALUE!, and a negative or beyond-calendar serial #NUM! ahead of later errors (fn8); zero and the
+/// fictitious 1900 day still reach the kernels.
 /// A required argument left out is #N/A in every bond function, as it is read (sweep280, Excel
 /// 16.0.20625: `=PRICE(,46000,0.05,0.06,100,2,0)`, `=DURATION(45000,46000,,0.06,2,0)`,
 /// `=PRICEMAT(45000,46000,44000,,0.06,0)` and `=COUPDAYS(45000,46000,,1)` are #N/A).
@@ -179,9 +169,9 @@ fn coupon_args(
     // dc-j9k.370/.373: `=COUPDAYSNC(29000,FALSE,4,2)` is #VALUE!, not #NUM!); a frequency that is
     // no 1, 2 or 4 is #NUM! before the basis is read (`=COUPNUM(40000,41000,3,"x")` is #NUM!),
     // and so is a negative basis, before it truncates (dc-j9k.372/.374).
-    required_number(&a[0])?;
-    required_number(&a[1])?;
-    let (settlement, maturity) = (date_1900(site, a, 0, sv)?, date_1900(site, a, 1, sv)?);
+    // Each date is read and checked in turn (sweep280, Excel 16.0.20625: COUPDAYS(#DIV/0!,,2,1) and
+    // COUPNUM(#DIV/0!,TRUE,2,1) are #DIV/0!, COUPDAYS(-1,#DIV/0!,2,1) #NUM!).
+    let (settlement, maturity) = (bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?);
     if let Err(code) = coupon::check_coupon_dates(settlement, maturity) {
         return fail(code);
     }
@@ -213,12 +203,15 @@ ported_shared_family! {
         if settlement < 1.0 || maturity < 1.0 {
             return fail(WorksheetErrorCode::Num);
         }
-        bond_out(s, bond::price_kernel(settlement, maturity, rate, yield_rate, redemption, frequency, Some(basis)))
+        // The price is a sum of stored terms, which keeps a subnormal (sweep280, Excel 16.0.20625:
+        // PRICE(DATE(2024,7,1),DATE(2025,1,1),5E-308,2,3E-308,1,0) is 1.5000000000000023e-308).
+        let price = bond::price_kernel(settlement, maturity, rate, yield_rate, redemption, frequency, Some(basis));
+        super::kit::out_with_subnormal(s, price.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
     }
     2 yield_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 6)?;
-        let settlement = yield_date(s, a, 0, sv)?;
-        let maturity = yield_date(s, a, 1, sv)?;
+        let settlement = bond_date(s, a, 0, sv)?;
+        let maturity = bond_date(s, a, 1, sv)?;
         let (rate, price, redemption) = (required_num(s, a, 2)?, required_num(s, a, 3)?, required_num(s, a, 4)?);
         let frequency = required_num(s, a, 5)?;
         bond_out(s, bond::yield_kernel(settlement, maturity, rate, price, redemption, frequency, Some(basis)))
@@ -234,7 +227,7 @@ ported_shared_family! {
     5 pricemat_fn |s, a, sv| {
         // The optional basis is validated before the required arguments, as YIELD does.
         let basis = validated_bond_basis(s, a, 5)?;
-        let (settlement, maturity, issue) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?);
+        let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         let (rate, yield_rate) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
         // The final subtraction can publish a subnormal price (dc-2bxg7).
         let price = bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis));
@@ -242,14 +235,14 @@ ported_shared_family! {
     }
     6 yieldmat_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 5)?;
-        let (settlement, maturity, issue) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?);
+        let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
         let (rate, price) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
         bond_out(s, bond::yieldmat_kernel(settlement, maturity, issue, rate, price, Some(basis)))
     }
     7 yielddisc_fn |s, a, sv| {
         // Excel reads and validates the optional basis before its required slots.
         let basis = validated_bond_basis(s, a, 4)?;
-        let (settlement, maturity) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?);
+        let (settlement, maturity) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
         let (price, redemption) = (required_num(s, a, 2)?, required_num(s, a, 3)?);
         bond_out(s, bond::yielddisc_kernel(settlement, maturity, price, redemption, Some(basis)))
     }
@@ -270,7 +263,9 @@ ported_shared_family! {
             }
         }
         let (issue, first, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
-        let rate = num_without_logical(s, a, 3)?;
+        // A left-out rate is #N/A before par is read, as in the other bond functions (sweep280,
+        // Excel 16.0.20625: ACCRINT(45000,45180,45100,,#DIV/0!,2,0) is #N/A).
+        let rate = required_num(s, a, 3)?;
         let par = if given(a, 4) { num_without_logical(s, a, 4)? } else { 1000.0 };
         let frequency = bond_frequency(s, a, 5)?;
         let basis = if given(a, 6) { num_without_logical(s, a, 6)? } else { 0.0 };
@@ -282,8 +277,8 @@ ported_shared_family! {
     // ACCRINTM takes 4 or 5 arguments (dc-mx3x, Excel 16.0.20527, 2026-11-07, Formula2 and Formula
     // alike): `=ACCRINTM(B1,B1,B1)` is refused and `=ACCRINTM(B1,B1,B1,B1)` enters.
     9 accrintm_fn |s, a, sv| {
-        let (issue, settlement) = (yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?);
-        let rate = num_without_logical(s, a, 2)?;
+        let (issue, settlement) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?);
+        let rate = required_num(s, a, 2)?;
         let par = if given(a, 3) { num_without_logical(s, a, 3)? } else { 1000.0 };
         let basis = if given(a, 4) { num_without_logical(s, a, 4)? } else { 0.0 };
         bond_out(s, bond::accrintm_kernel(issue, settlement, rate, Some(par), Some(basis)).map(flushed))
@@ -345,22 +340,24 @@ ported_shared_family! {
         bill_out(s, bill::tbillyield_kernel(settlement, maturity, rate))
     }
     23 oddfprice_fn |s, a, sv| {
-        let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?, yield_date(s, a, 3, sv)?];
-        odd_out(s, odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None }))
+        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
+        // A sum of stored terms, as PRICE.
+        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None });
+        super::kit::out_with_subnormal(s, price.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
     }
     24 oddfyield_fn |s, a, sv| {
-        let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?, yield_date(s, a, 3, sv)?];
+        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
         let (rate, price, redemption, frequency) = (required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?);
         // ODDFYIELD keeps frequency before basis, unlike YIELD.
         let basis = if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None };
         odd_out(s, odd::oddfyield_kernel(dates[0], dates[1], dates[2], dates[3], rate, price, redemption, frequency, basis))
     }
     25 oddlprice_fn |s, a, sv| {
-        let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?];
+        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
         odd_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if a.len() > 7 { Some(num_without_logical(s, a, 7)?) } else { None }))
     }
     26 oddlyield_fn |s, a, sv| {
-        let dates = [yield_date(s, a, 0, sv)?, yield_date(s, a, 1, sv)?, yield_date(s, a, 2, sv)?];
+        let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
         odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if a.len() > 7 { Some(num_without_logical(s, a, 7)?) } else { None }))
     }
 }
