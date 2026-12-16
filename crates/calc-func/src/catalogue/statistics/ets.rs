@@ -3338,8 +3338,13 @@ fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
         (sum + normalized, squares + normalized * normalized)
     });
     let mean = total / count;
-    let variance = squares / (count - 1.0) - mean * mean;
-    exceeds_cutoff(1.0 - mean, variance)
+    let normalized_variance = squares / (count - 1.0) - mean * mean;
+    // Variance scales with the square of the peak. Normalizing before
+    // or after taking moments can round the score to opposite sides of
+    // the strict test. Excel keeps five when either score ties at 2.5
+    // (fb1 confirm54224 row 4 and confirm54032 row 18, dc-9ikqp).
+    let rescaled_variance = variance / square;
+    exceeds_cutoff(1.0 - mean, normalized_variance.max(rescaled_variance))
 }
 
 /// Compare peak / second >= (2n - 3) / n without rounding the cutoff
