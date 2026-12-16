@@ -524,3 +524,113 @@ fn aligned_areas_publish_one_rectangle_and_a_diagonal_refusal_retains_it() {
     enter(&page, 1, 7, "8");
     assert_eq!(page.shown(page.at(3, 7)), "30");
 }
+
+/// Native-only: uses the workbook service to inspect each sheet after the same clipboard event.
+#[test]
+fn grouped_paste_writes_the_table_once_and_undo_restores_each_sheets_cells() {
+    use calc_skin::clipboard::CellStyle;
+    use calc_skin::grid::{Key, Sheet};
+    use calc_skin::FormatColor;
+
+    let page = Page::open();
+    let session = page.session;
+    clipboard(&page);
+    enter(&page, 1, 1, "10");
+    enter(&page, 3, 3, "old");
+    select(&page, (2, 2), (2, 2));
+    assert!(page.press("Ctrl+i", Focus::Stage));
+    assert!(page.press("Shift+F11", Focus::Stage));
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let sheets = session.summary().unwrap().sheets;
+    let (active, other, original) = (sheets[0].sheet, sheets[1].sheet, page.sheet);
+    let at = |sheet: Sheet, row, col| Key(sheet.0, sheet.1, row, col);
+    let format = |key| format_of(&page, Area(key, key)).common;
+    let members = [active, original];
+    let start = at(active, 2, 2);
+    session.select_cell(start);
+    page.settle();
+    session.group_worksheets(members.to_vec());
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, members);
+    let before = session.stamp().unwrap().model.0;
+    paste(&page, "7\t=B2+A1\r\nhello\t\r\n");
+    assert_eq!(session.stamp().unwrap().model.0, before + 1);
+    assert_eq!(selected(&page), [Area(start, at(active, 3, 3))]);
+    assert_eq!(session.selection().unwrap().grouped, members);
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 2, 2)), "7");
+        assert_eq!(page.shown(at(sheet, 2, 3)), if sheet == original { "17" } else { "7" });
+        assert_eq!(page.shown(at(sheet, 3, 2)), "hello");
+        assert_eq!(page.shown(at(sheet, 3, 3)), "");
+        assert_eq!(format(at(sheet, 2, 2)).italic, Some(sheet == original));
+    }
+    assert_eq!(page.shown(at(other, 2, 2)), "");
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(3, 3)), "old");
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 2, 2)), "");
+        assert_eq!(page.shown(at(sheet, 2, 3)), "");
+        assert_eq!(page.shown(at(sheet, 3, 2)), "");
+    }
+
+    session.select_cell(start);
+    session.group_worksheets(members.to_vec());
+    page.settle();
+    let before = session.stamp().unwrap().model.0;
+    let reply = hold_menu_paste(&page);
+    reply(Some(Input::Table {
+        rows: vec![vec!["5".into(), "=B2+A1".into()], vec!["hello".into(), String::new()]],
+        styles: [
+            (0, CellStyle { bold: Some(true), ..Default::default() }),
+            (3, CellStyle { background: Some([255, 204, 102]), ..Default::default() }),
+        ].into(),
+        local_copy: None,
+    }));
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before + 1);
+    assert_eq!(session.selection().unwrap().grouped, members);
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 2, 3)), if sheet == original { "15" } else { "5" });
+        assert_eq!(page.shown(at(sheet, 3, 3)), "");
+        assert_eq!(format(at(sheet, 2, 2)).bold, Some(true));
+        assert_eq!(format(at(sheet, 2, 2)).italic, Some(sheet == original));
+        assert_eq!(format(at(sheet, 3, 3)).fill_color, Some(FormatColor::Rgb([255, 204, 102])));
+    }
+    assert_eq!(page.shown(at(other, 2, 2)), "");
+    assert_eq!(format(at(other, 2, 2)).bold, Some(false));
+    assert_eq!(format(at(other, 3, 3)).fill_color, Some(FormatColor::Automatic));
+    assert!(page.press("Ctrl+z", Focus::Stage));
+    assert_eq!(page.shown(page.at(3, 3)), "old");
+    for sheet in members {
+        assert_eq!(page.shown(at(sheet, 2, 2)), "");
+        assert_eq!(format(at(sheet, 2, 2)).bold, Some(false));
+        assert_eq!(format(at(sheet, 2, 2)).italic, Some(sheet == original));
+        assert_eq!(format(at(sheet, 3, 3)).fill_color, Some(FormatColor::Automatic));
+    }
+}
+
+/// Native-only: change just the tab group while a menu Paste waits for the browser.
+#[test]
+fn grouped_paste_cannot_change_members_while_the_clipboard_is_pending() {
+    let page = Page::open();
+    let session = page.session;
+    assert!(page.press("Shift+F11", Focus::Stage));
+    let new = session.summary().unwrap().sheets[0].sheet;
+    let start = calc_skin::grid::Key(new.0, new.1, 1, 1);
+    session.select_cell(start);
+    session.group_worksheets(vec![new, page.sheet]);
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, [new, page.sheet]);
+    let before = session.stamp().unwrap().model;
+    let reply = hold_menu_paste(&page);
+    session.group_worksheets(Vec::new());
+    page.settle();
+    assert_eq!(session.active(), Some(start));
+    assert!(session.selection().unwrap().grouped.is_empty());
+    reply(Some(Input::Text("42".into())));
+    page.settle();
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::StaleSelection));
+    assert_eq!(session.stamp().unwrap().model, before);
+    assert_eq!(page.shown(start), "");
+    assert_eq!(page.shown(page.at(1, 1)), "");
+}

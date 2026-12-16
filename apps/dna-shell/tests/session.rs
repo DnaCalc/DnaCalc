@@ -5761,4 +5761,17 @@ fn classic_grouped_format_checks_the_other_sheet_before_changing_either() {
         assert_eq!(page::format_of(&page, Area(at(sheet), at(sheet))).common.borders.top, Some(calc_skin::EdgeStroke::NONE));
         assert_eq!(page::format_of(&page, Area(above, above)).common.borders.bottom, Some(calc_skin::EdgeStroke::NONE));
     }
+    let paste = dna_kit::Invocation {
+        command: dna_kit::commands::CommandId::new(dna_kit::paste_special::PASTE),
+        args: serde_json::json!({ "system_text": "42\t=B2*2" }),
+    };
+    session.run(&paste).unwrap();
+    page.settle();
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::Protected(calc_skin::SourceRef::Cells { sheet, .. })) if sheet == protected));
+    assert_eq!(session.stamp().unwrap().model, before);
+    for sheet in [new, protected] {
+        assert_eq!(page.shown(at(sheet)), "");
+        assert_eq!(page.shown(Key(sheet.0, sheet.1, 2, 3)), "");
+    }
 }

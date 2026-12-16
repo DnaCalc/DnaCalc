@@ -150,6 +150,7 @@ impl Changes {
 enum Submission {
     Draft,
     Direct,
+    ExternalPaste(Area),
     Review,
     ReviewWithEffects(Budget),
 }
@@ -1110,6 +1111,12 @@ impl Client {
         self.submit_batch(batch, Submission::Direct)
     }
 
+    /// Only external clipboard entries follow the selected tabs. A tool can also
+    /// submit Enter changes, but those name their own destinations.
+    pub fn paste_external(&mut self, batch: Batch, selected: Area) -> Changes {
+        self.submit_batch(batch, Submission::ExternalPaste(selected))
+    }
+
     /// Previews the change through the same seam and waits for an explicit Apply.
     pub fn submit_for_review(&mut self, batch: Batch) -> Changes {
         self.submit_batch(batch, Submission::Review)
@@ -1151,9 +1158,12 @@ impl Client {
             changes.seam = true;
             return changes;
         }
-        if !selection.grouped.is_empty()
-            && let Err(reason) = expand_grouped_change(&mut batch, &selection, submission)
-        {
+        let prepared = match submission {
+            Submission::ExternalPaste(area) => prepare_external_paste(&mut batch, &selection, area),
+            _ if !selection.grouped.is_empty() => expand_grouped_change(&mut batch, &selection, submission),
+            _ => Ok(()),
+        };
+        if let Err(reason) = prepared {
             self.seam = None;
             let mut changes = self.refuse(reason);
             changes.seam = true;
@@ -1490,7 +1500,7 @@ impl Client {
                 }
                 match preview.refusal.take() {
                     Some(reason) => reason,
-                    None if matches!(submission, Submission::Draft | Submission::Direct)
+                    None if matches!(submission, Submission::Draft | Submission::Direct | Submission::ExternalPaste(_))
                         && preview.warnings.is_empty() =>
                     {
                         return self.commit(batch, submission);
@@ -1555,6 +1565,51 @@ fn grouped_border_format(change: &ModelChange) -> Option<ModelChange> {
         areas: vec![*selected],
         format: Box::new(CellFormatting { borders, ..Default::default() }),
     })
+}
+
+/// Check the selection again after a queued paste. The pasted rectangle can
+/// exceed the selection, but its first field always lands at the top left.
+fn prepare_external_paste(batch: &mut Batch, selection: &Selection, selected: Area) -> Result<(), Refusal> {
+    use calc_skin::clipboard::{COPY_CELL_LIMIT, grouped};
+
+    let SourceRef::Cells { sheet, areas } = &selection.target else { return Err(Refusal::StaleSelection) };
+    let Area(a, b) = selected;
+    let first = Key(sheet.0, sheet.1, a.2.min(b.2), a.3.min(b.3));
+    let members = &selection.grouped;
+    if areas.as_slice() != [selected] || (!members.is_empty() && !members.contains(sheet)) {
+        return Err(Refusal::StaleSelection);
+    }
+    let count = batch.changes.len().saturating_mul(members.len().max(1));
+    if count > COPY_CELL_LIMIT {
+        return Err(Refusal::Invalid {
+            reason: format!("This paste would change {} cells. Paste at most {} at a time.", grouped(count), grouped(COPY_CELL_LIMIT)),
+        });
+    }
+    for (index, change) in batch.changes.iter().enumerate() {
+        let Change::Model(ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. }) = change else {
+            return Err(Refusal::Invalid { reason: "Paste only clipboard entries together.".into() });
+        };
+        if Sheet(at.0, at.1) != *sheet || (index == 0 && *at != first) {
+            return Err(Refusal::StaleSelection);
+        }
+    }
+    // Record explicit cells in one batch. The journal can replay it without
+    // the original tab selection, and the host prepares one shared style table.
+    let fields = batch.changes.len();
+    for &member in members {
+        if member == *sheet {
+            continue;
+        }
+        for i in 0..fields {
+            let mut field = batch.changes[i].clone();
+            let Change::Model(ModelChange::Enter { at, .. } | ModelChange::EnterStyled { at, .. }) = &mut field else {
+                unreachable!("checked clipboard entries")
+            };
+            *at = Key(member.0, member.1, at.2, at.3);
+            batch.changes.push(field);
+        }
+    }
+    Ok(())
 }
 
 /// Expand the confirmed selection before preview so conflict checks, recovery and Undo see
@@ -1919,6 +1974,72 @@ mod tests {
             done();
         }
         assert_eq!(got.get(), Some((40, 3, 125)));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn external_paste_checks_the_echoed_range_and_group_and_keeps_tool_writes_separate() {
+        let group = vec![Sheet(0, 0), Sheet(1, 0)];
+        let batch = Batch {
+            id: String::new(),
+            workbook: Some(WorkbookId(1)),
+            base: Some(Revision(0)),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: Some("Paste".into()),
+            changes: vec![Change::Model(ModelChange::Enter { at: A1, text: "7".into() })],
+        };
+        for changed_group in [false, true] {
+            let mut client = opened();
+            client.group_worksheets(group.clone());
+            let (select, _) = sent(&mut client).pop().unwrap();
+            client.paste_external(batch.clone(), Area(A1, A1));
+            assert_eq!(client.seam(), &Seam::Queued);
+            client.deliver(reply(select, WorkbookReply::Accepted));
+            let mut echoed = selection(2, A1);
+            if !changed_group {
+                echoed.grouped.clone_from(&group);
+                echoed.target = SourceRef::Cells { sheet: group[0], areas: vec![Area(A1, B2)] };
+            }
+            client.deliver(frame(stamp(1, 0), vec![Event::Selection {
+                selection: echoed, cause: SelectionCause::ClientEcho { client_seq: 1 },
+            }], Vec::new()));
+            assert_eq!(client.seam(), &Seam::Idle);
+            assert_eq!(client.last_refusal, Some(Refusal::StaleSelection));
+            assert!(sent(&mut client).is_empty());
+            if !changed_group {
+                // Even with the same label and cell, a direct edit is not a clipboard event.
+                client.submit(batch.clone());
+                assert!(matches!(client.last_refusal, Some(Refusal::NotModelled { .. })));
+                assert!(sent(&mut client).is_empty());
+            }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn external_paste_limits_the_combined_destination_before_copying_fields() {
+        let mut client = opened();
+        let mut selected = selection(2, A1);
+        selected.grouped = (0..501).map(|i| Sheet(i, 0)).collect();
+        client.deliver(frame(stamp(1, 0), vec![Event::Selection {
+            selection: selected, cause: SelectionCause::Open,
+        }], Vec::new()));
+        let batch = Batch {
+            id: String::new(),
+            workbook: Some(WorkbookId(1)),
+            base: Some(Revision(0)),
+            expects: Vec::new(),
+            selection_seq: None,
+            label: None,
+            changes: (1..=500).map(|row| Change::Model(ModelChange::Enter {
+                at: Key(0, 0, row, 1), text: "7".into(),
+            })).collect(),
+        };
+        client.paste_external(batch, Area(A1, A1));
+        assert!(matches!(&client.last_refusal,
+            Some(Refusal::Invalid { reason }) if reason.contains("250,500") && reason.contains("250,000")));
+        assert!(sent(&mut client).is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

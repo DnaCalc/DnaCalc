@@ -130,8 +130,12 @@ pub(crate) const TEXT_ARG: &str = "system_text";
 pub(crate) fn read_then_paste(session: Session) -> bool {
     let Some(read) = bridge(session).and_then(|bridge| bridge.read) else { return false };
     let target = Target::selection(session);
+    let members = session.selection().map(|selection| selection.grouped);
     read(Box::new(session.before_next_input(move |input: Option<Input>| {
-        if target != Target::selection(session) || crate::dialog::open(session).is_some() {
+        if target != Target::selection(session)
+            || members != session.selection().map(|selection| selection.grouped)
+            || crate::dialog::open(session).is_some()
+        {
             session.refuse(Refusal::StaleSelection);
             return;
         }
@@ -288,7 +292,7 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>], styles: &TableS
         changes,
     };
     let pasted = Area(Key(slot, generation, top, left), last);
-    session.submit_then(batch, move || {
+    session.paste_external_then(batch, *area, move || {
         if pasted.0 != pasted.1 {
             session.select(Selection {
                 seq: 0,

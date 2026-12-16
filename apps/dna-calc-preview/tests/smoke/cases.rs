@@ -19395,10 +19395,60 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomWidth === '1px'"),
         ],
     },
+    Case {
+        name: "Classic pastes an external table and undoes it once across grouped sheets",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active",
+                "__dnaProbe().stamp.model === 1 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::ExternalClipboard(
+                "<table><tr><td>7</td><td data-copy-style='font-weight:bold'>=B2*3</td></tr></table>",
+                true,
+            ),
+            Action::Keys("grid", "\u{e009}v\u{e000}"),
+            Action::Wait(Check::Js("one grouped paste", "__dnaProbe().stamp.model === 2")),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Wait(Check::Text("[data-cell=C2]", "21")),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Wait(Check::Js("Sheet2 formula is bold",
+                "getComputedStyle(document.querySelector('[data-cell=C2]')).fontWeight === '700'")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Wait(Check::Text("[data-cell=C2]", "21")),
+            Action::Click("[data-cell=C2]"),
+            Action::Wait(Check::Value("formula-bar", "=B2*3")),
+            Action::Wait(Check::Js("Sheet1 formula is bold",
+                "getComputedStyle(document.querySelector('[data-cell=C2]')).fontWeight === '700'")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 3")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Wait(Check::Text("[data-cell=C2]", "")),
+            Action::Wait(Check::Js("Sheet1 lost its bold",
+                "getComputedStyle(document.querySelector('[data-cell=C2]')).fontWeight === '400'")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", ""),
+            Check::Text("[data-cell=C2]", ""),
+            Check::Js("Sheet2 lost its bold",
+                "getComputedStyle(document.querySelector('[data-cell=C2]')).fontWeight === '400'"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 522;
+const DIALOG_CASES: usize = 523;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23803,4 +23853,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-grouped-tabs", 519),
     dialog_single_case("classic-grouped-format", 520),
     dialog_single_case("classic-grouped-borders", 521),
+    dialog_single_case("classic-grouped-paste", 522),
 ];

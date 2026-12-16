@@ -1216,11 +1216,19 @@ impl Session {
 
     /// Supplies the accepted revision, even if the frame for it is still in transit.
     pub fn submit_then_with_stamp(self, batch: Batch, after: impl FnOnce(Stamp) + 'static) {
+        self.submit_with(move |client| client.submit(batch), after);
+    }
+
+    pub(crate) fn paste_external_then(self, batch: Batch, selected: Area, after: impl FnOnce() + 'static) {
+        self.submit_with(move |client| client.paste_external(batch, selected), move |_| after());
+    }
+
+    fn submit_with(self, send: impl FnOnce(&mut Client) -> Changes, after: impl FnOnce(Stamp) + 'static) {
         if !matches!(self.seam(), Seam::Idle) {
             return;
         }
         self.inner().after_commit.replace(Some(Box::new(after)));
-        self.submit(batch);
+        self.update(send);
     }
 
     pub fn submit_for_review(self, batch: Batch) {
