@@ -1947,8 +1947,9 @@ fn select(array: &CalcArray, row: u64, column: u64) -> CalcValue {
 /// CHOOSE(index_num, value1, [value2], ...): index_num alone is asked for first and read as a
 /// number, truncated; below 1 or beyond the values it is #VALUE!, and its error is the result.
 /// Then only the chosen value is asked for, and it is the result as it is (a reference stays a
-/// reference); an omitted value is Empty. An array index_num, for which Excel evaluates every
-/// value, is not modelled.
+/// reference); an omitted value is Empty. CalcFml lifts the call over an array index_num, one
+/// call per element (Excel 16.0.20625, 2026-12-16: `=CHOOSE({1,3},"a","b")` spills a|#VALUE!,
+/// `=CHOOSE({2,2},1/0,5)` 5|5), so an array reaching the entry directly is refused.
 fn choose(
     arguments: &mut LazyArguments<'_>,
     services: &mut EvalServices<'_>,
