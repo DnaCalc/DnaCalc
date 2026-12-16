@@ -864,10 +864,22 @@ fn prepare_eager(
     arguments: &mut dyn PreparedArguments,
     evaluated: &mut Vec<CalcValue>,
 ) -> Result<Option<CalcValue>, FunctionFault> {
-    // Every argument is evaluated; the first one a reference-only parameter cannot take decides.
+    // Every argument is evaluated; the first one a reference-only parameter cannot take decides,
+    // unless a value parameter before it holds an error, which is then the result (Excel
+    // 16.0.20625, 2026-12-16: CELL(#DIV/0!,#REF!) and CELL(#DIV/0!,IF(TRUE,#N/A)) are #DIV/0!,
+    // RANK(#N/A,IF(TRUE,5)) and SUBTOTAL(#N/A,IF(TRUE,5)) #N/A, while SUMIF(IF(TRUE,5),#N/A) is
+    // #VALUE! and OFFSET(IF(TRUE,5),#N/A,0) #VALUE!).
     let mut result = None;
+    let mut value_error = None;
     for index in 0..arguments.count() {
         let value = arguments.argument(index);
+        if value_error.is_none()
+            && entry.parameter_class(index) == ParameterClass::Value
+            && value.callable_value().is_none()
+            && let CoreRef::Error(code) = value.core_ref()
+        {
+            value_error = Some(code);
+        }
         // A parameter that takes only a reference, given a value a formula computed: an error is
         // the call's result, any other value #VALUE! (dc-ifc, Excel 16.0.20430 on 2026-10-27:
         // OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!),
@@ -886,9 +898,11 @@ fn prepare_eager(
                     None
                 }
                 CoreRef::Error(code) if value.callable_value().is_none() => {
-                    Some(CalcValue::error(code))
+                    Some(CalcValue::error(value_error.unwrap_or(code)))
                 }
-                _ => Some(CalcValue::error(WorksheetErrorCode::Value)),
+                _ => Some(CalcValue::error(
+                    value_error.unwrap_or(WorksheetErrorCode::Value),
+                )),
             };
         }
         if result.is_none() {
