@@ -7,8 +7,10 @@
 //! Two kernels depart from OxFunc where Excel on this machine (16.0.20430, Windows locale en-ZA,
 //! ANSI code page 1252) gave another result in a spot check: CHAR and CODE read and write the
 //! code page 1252 (CHAR(128) is U+20AC, CODE of a character outside the code page is 63), and
-//! SEARCH folds case beyond ASCII (SEARCH("é","XÉ") is 2).
+//! SEARCH matches as Excel's wildcard patterns do ([`wildcard`]), case ignored beyond ASCII
+//! (SEARCH("é","XÉ") is 2).
 
+use crate::catalogue::wildcard;
 use crate::value::{EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, WorksheetErrorCode};
 
 pub(crate) fn text(units: Vec<u16>) -> ExcelText {
@@ -190,30 +192,6 @@ pub(crate) fn nonnegative(n: f64) -> Result<usize, WorksheetErrorCode> {
     Ok(t as usize)
 }
 
-/// A UTF-16 unit with its case folded for SEARCH: the simple lower-case mapping of a unit that is
-/// a whole character and maps to one character of one unit; any other unit as it is.
-pub(crate) fn fold_unit(unit: u16) -> u16 {
-    if unit < 0x80 {
-        return if (b'A' as u16..=b'Z' as u16).contains(&unit) {
-            unit + 32
-        } else {
-            unit
-        };
-    }
-    let Some(ch) = char::from_u32(u32::from(unit)) else {
-        return unit;
-    };
-    let mut lower = ch.to_lowercase();
-    match (lower.next(), lower.next()) {
-        (Some(single), None) if (single as u32) <= 0xFFFF => single as u32 as u16,
-        _ => unit,
-    }
-}
-
-fn search_units_equal(lhs: u16, rhs: u16) -> bool {
-    lhs == rhs || fold_unit(lhs) == fold_unit(rhs)
-}
-
 pub(crate) fn substitute(
     text: &ExcelText,
     old_text: &ExcelText,
@@ -309,99 +287,29 @@ pub(crate) fn find(
     Err(WorksheetErrorCode::Value)
 }
 
-/// Whether the SEARCH pattern (`*` any run, `?` one UTF-16 unit, `~` escaping the next)
-/// matches a prefix of `text`. Fn8's Version2 readings retain unit-wide wildcard
-/// consumption even though candidate starts and returned positions count characters.
-fn search_pattern_matches_prefix(pattern: &[u16], text: &[u16]) -> bool {
-    // memo[p * (t_len + 1) + t]: 0 unknown, 1 false, 2 true.
-    let width = text.len() + 1;
-    let mut memo = vec![0u8; (pattern.len() + 1) * width];
-    fn rec(
-        pattern: &[u16],
-        text: &[u16],
-        p: usize,
-        t: usize,
-        memo: &mut [u8],
-        width: usize,
-    ) -> bool {
-        let slot = p * width + t;
-        if memo[slot] != 0 {
-            return memo[slot] == 2;
-        }
-        let result = if p == pattern.len() {
-            true
-        } else {
-            match pattern[p] {
-                42 => {
-                    if p + 1 == pattern.len() {
-                        true
-                    } else {
-                        let mut next = t;
-                        loop {
-                            if rec(pattern, text, p + 1, next, memo, width) {
-                                break true;
-                            }
-                            if next == text.len() {
-                                break false;
-                            }
-                            next += 1;
-                        }
-                    }
-                }
-                63 => t < text.len() && rec(pattern, text, p + 1, t + 1, memo, width),
-                126 if p + 1 < pattern.len() => {
-                    t < text.len()
-                        && search_units_equal(pattern[p + 1], text[t])
-                        && rec(pattern, text, p + 2, t + 1, memo, width)
-                }
-                ch => {
-                    t < text.len()
-                        && search_units_equal(ch, text[t])
-                        && rec(pattern, text, p + 1, t + 1, memo, width)
-                }
-            }
-        };
-        memo[slot] = if result { 2 } else { 1 };
-        result
-    }
-    rec(pattern, text, 0, 0, &mut memo, width)
-}
-
+/// SEARCH's scan: the one-based position of the first start, from `start_num`, at which
+/// `find_text` read as a wildcard pattern ([`wildcard`]) matches a prefix of what follows; `None`
+/// when it matches nowhere. Starts and positions count characters when `pairs` (Version 2), code
+/// units otherwise; the pattern reads code units in both. A start at the end of the text is never
+/// a candidate, so an empty pattern needs a start inside the text (Excel 20527 fuzz sweep,
+/// dc-j9k.166: SEARCH("","") is #VALUE!).
 pub(crate) fn search(
     find_text: &ExcelText,
     within_text: &ExcelText,
     start_num: usize,
     pairs: bool,
-) -> Result<f64, WorksheetErrorCode> {
-    let pattern = find_text.utf16_code_units();
+) -> Result<Option<f64>, wildcard::Undecided> {
     let hay = within_text.utf16_code_units();
-    if pattern.is_empty() {
-        // Excel 20527 fuzz sweep (dc-j9k.166): SEARCH("","") is #VALUE!; an empty needle needs a
-        // start inside the text.
-        let length = if pairs {
-            slice_character_count(within_text)
-        } else {
-            hay.len()
-        };
-        if start_num <= length {
-            return Ok(start_num as f64);
-        }
-        return Err(WorksheetErrorCode::Value);
-    }
-    let mut index = if pairs {
+    let pattern = wildcard::pattern(find_text.utf16_code_units());
+    let first = if pairs {
         character_boundary(within_text, start_num - 1)
     } else {
         start_num - 1
     };
-    let mut position = start_num;
-    while index < hay.len() {
-        if search_pattern_matches_prefix(pattern, &hay[index..]) {
-            return Ok(position as f64);
-        }
-        index += if pairs { unit_width(hay, index) } else { 1 };
-        position += 1;
-    }
-    Err(WorksheetErrorCode::Value)
+    let starts = std::iter::successors(Some(first).filter(|&at| at < hay.len()), |&at| {
+        Some(at + if pairs { unit_width(hay, at) } else { 1 }).filter(|&next| next < hay.len())
+    });
+    Ok(wildcard::first_start(&pattern, hay, starts)?.map(|place| (start_num + place) as f64))
 }
 
 // --- single texts (text_scalar_misc.rs, text_unicode_fn.rs, clean_fn.rs, exact_fn.rs) ----------
@@ -625,21 +533,40 @@ pub(crate) fn is_well_formed(text: &ExcelText) -> bool {
     std::char::decode_utf16(text.utf16_code_units().iter().copied()).all(|c| c.is_ok())
 }
 
-pub(crate) fn upper(text: &ExcelText) -> ExcelText {
-    let mut out = String::new();
-    for ch in text.to_string_lossy().chars() {
-        push_upper(&mut out, ch);
+/// The characters of `text`, an unpaired surrogate as its code unit.
+fn characters(text: &ExcelText) -> Vec<Result<char, u16>> {
+    std::char::decode_utf16(text.utf16_code_units().iter().copied())
+        .map(|item| item.map_err(|unpaired| unpaired.unpaired_surrogate()))
+        .collect()
+}
+
+/// `text` with each character mapped by `push`, an unpaired surrogate kept as it is. Every
+/// mapping keeps a character's length, so the result is as long as `text`.
+fn mapped(items: &[Result<char, u16>], mut push: impl FnMut(&mut String, char, usize)) -> ExcelText {
+    let mut out: Vec<u16> = Vec::with_capacity(items.len());
+    let mut buffer = String::new();
+    for (index, item) in items.iter().enumerate() {
+        match item {
+            Ok(ch) => {
+                buffer.clear();
+                push(&mut buffer, *ch, index);
+                out.extend(buffer.encode_utf16());
+            }
+            Err(unit) => out.push(*unit),
+        }
     }
-    text_from_str(&out)
+    text(out)
+}
+
+pub(crate) fn upper(text: &ExcelText) -> ExcelText {
+    mapped(&characters(text), |out, ch, _| push_upper(out, ch))
 }
 
 pub(crate) fn lower(text: &ExcelText) -> ExcelText {
-    let chars = text.to_string_lossy().chars().collect::<Vec<_>>();
-    let mut out = String::new();
-    for (index, ch) in chars.iter().copied().enumerate() {
-        push_lower(&mut out, ch, final_sigma(&chars, index));
-    }
-    text_from_str(&out)
+    let items = characters(text);
+    // An unpaired surrogate after Σ reads as no separator.
+    let chars: Vec<char> = items.iter().map(|item| item.unwrap_or('\u{FFFD}')).collect();
+    mapped(&items, |out, ch, index| push_lower(out, ch, final_sigma(&chars, index)))
 }
 
 // PROPER's word continuation class is independent of case conversion.
@@ -783,10 +710,12 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn search_folds_case_beyond_ascii_and_reads_wildcards() {
-        assert_eq!(search(&t("é"), &t("XÉ"), 1, false), Ok(2.0));
-        assert_eq!(search(&t("σ"), &t("ΑΣ"), 1, false), Ok(2.0));
-        assert_eq!(search(&t("b*d"), &t("abcde"), 1, false), Ok(2.0));
-        assert_eq!(search(&t("~*"), &t("a*b"), 1, false), Ok(2.0));
+        assert_eq!(search(&t("é"), &t("XÉ"), 1, false), Ok(Some(2.0)));
+        assert_eq!(search(&t("σ"), &t("ΑΣ"), 1, false), Ok(Some(2.0)));
+        // Excel 16.0, 2026-12-16 (sweep280 text/search.txt): ς and Σ are equal as = holds them.
+        assert_eq!(search(&t("ς"), &t("ΑΣ"), 1, false), Ok(Some(2.0)));
+        assert_eq!(search(&t("b*d"), &t("abcde"), 1, false), Ok(Some(2.0)));
+        assert_eq!(search(&t("~*"), &t("a*b"), 1, false), Ok(Some(2.0)));
         assert_eq!(
             find(&t("B"), &t("abc"), 1, false),
             Err(WorksheetErrorCode::Value)

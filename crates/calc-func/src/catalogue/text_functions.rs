@@ -126,14 +126,22 @@ fn find(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     )
 }
 
+/// SEARCH and SEARCHB: find_text is a wildcard pattern ([`super::wildcard`]) of at most 255
+/// UTF-16 code units, a longer one #VALUE! whatever it holds (Excel 16.0, 2026-12-16, sweep280
+/// text/limit.txt: 255 a's match, 256 a's, 256 ?'s, 128 ~*'s and 128 emoji are #VALUE!, 254 a's
+/// and a final ~ match).
 fn search(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     let needle = text_arg(site, a, 0)?;
     let hay = text_arg(site, a, 1)?;
     let start = start(site, a)?;
-    out(
-        site,
-        k::search(&needle, &hay, start, !bytes && count_surrogate_pairs(site)?),
-    )
+    if needle.len_utf16_code_units() > 255 {
+        return fail(WorksheetErrorCode::Value);
+    }
+    match k::search(&needle, &hay, start, !bytes && count_surrogate_pairs(site)?) {
+        Ok(Some(position)) => site.number(position),
+        Ok(None) => fail(WorksheetErrorCode::Value),
+        Err(_) => Err(site.not_modelled(None)),
+    }
 }
 
 fn replace(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {

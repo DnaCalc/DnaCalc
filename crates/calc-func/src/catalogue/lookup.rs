@@ -17,12 +17,13 @@
 //! MATCH, VLOOKUP, HLOOKUP and LOOKUP.
 //!
 //! MATCH with match_type 0, VLOOKUP and HLOOKUP in exact mode and XMATCH and XLOOKUP with
-//! match_mode 2 read a text lookup value that holds `*`, `?` or `~` as a pattern: `*` matches any
-//! run of characters, `?` one character, and `~` takes the next character literally (a `~` at the
-//! end is dropped); a pattern matches text cells only. These searches match a text lookup value
-//! that holds none only to an equal text cell of the same length in UTF-16 code units: there ss
-//! does not match U+00DF, nor does a text match itself with a soft hyphen added, while XMATCH and
-//! XLOOKUP in exact mode, and the approximate searches, take such texts as equal. The MATCH family
+//! match_mode 2 read a text lookup value that holds `*`, `?` or `~` as a wildcard pattern
+//! ([`wildcard`]); a pattern matches text cells only. A text lookup value that holds none is
+//! there a pattern of one literal run, which matches a text cell of its own length in UTF-16 code
+//! units that the comparison holds equal: ss does not match U+00DF, nor does a text match itself
+//! with a soft hyphen added, while XMATCH and XLOOKUP in exact mode, and the approximate searches,
+//! take such texts as equal. MATCH, VLOOKUP and HLOOKUP match no text cell longer than 255 code
+//! units there. The MATCH family
 //! (MATCH, VLOOKUP, HLOOKUP, LOOKUP) reads a blank or omitted lookup value as the number 0; XMATCH
 //! and XLOOKUP read it as blank, which matches blank cells.
 //! In regex mode (match_mode 3), XMATCH and XLOOKUP use case-sensitive text matching against
@@ -59,6 +60,7 @@
 //! dereferences it. VLOOKUP, HLOOKUP and LOOKUP return the cell's value: a blank cell is Empty.
 
 use super::comparison::{self, Want};
+use super::wildcard;
 use crate::call::{CellReader, EvalServices, FunctionFault, LazyArguments, Unreadable};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
@@ -224,95 +226,13 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
     }
 }
 
-/// A text lookup value read as a pattern.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Token {
-    /// This code unit, under the simple Unicode case fold.
-    Unit(u16),
-    /// `?`: one code unit.
-    One,
-    /// `*`: any run of code units.
-    Run,
-}
-
-/// The pattern a text lookup value holds, or `None` when it holds no `*`, `?` or `~` and is
-/// matched as plain text.
-fn pattern(units: &[u16]) -> Option<Vec<Token>> {
-    const STAR: u16 = b'*' as u16;
-    const QUESTION: u16 = b'?' as u16;
-    const TILDE: u16 = b'~' as u16;
-    if !units
-        .iter()
-        .any(|&u| u == STAR || u == QUESTION || u == TILDE)
-    {
-        return None;
-    }
-    let mut tokens = Vec::with_capacity(units.len());
-    let mut at = 0;
-    while at < units.len() {
-        match units[at] {
-            TILDE => {
-                // A tilde takes the next unit literally; one at the end is dropped.
-                if let Some(&next) = units.get(at + 1) {
-                    tokens.push(Token::Unit(next));
-                }
-                at += 2;
-                continue;
-            }
-            STAR => tokens.push(Token::Run),
-            QUESTION => tokens.push(Token::One),
-            unit => tokens.push(Token::Unit(unit)),
-        }
-        at += 1;
-    }
-    Some(tokens)
-}
-
-/// Whether `text` matches `pattern`. Excel's fn1 Value2 controls use simple Unicode case
-/// equality for literals, retain accents and count one UTF-16 unit for each `?`.
-fn matches(_site: &Site<'_>, pattern: &[Token], text: &[u16]) -> Step<bool> {
-    let fold = |unit: u16| {
-        char::from_u32(u32::from(unit))
-            .map(calc_value::unicode_simple_case_fold)
-            .map_or(u32::from(unit), |ch| ch as u32)
-    };
-    let same = |p: u16, t: u16| p == t || fold(p) == fold(t);
-    let (mut p, mut t) = (0, 0);
-    let mut resume: Option<(usize, usize)> = None;
-    while t < text.len() {
-        match pattern.get(p) {
-            Some(Token::Run) => {
-                resume = Some((p, t));
-                p += 1;
-            }
-            Some(Token::One) => {
-                p += 1;
-                t += 1;
-            }
-            Some(Token::Unit(unit)) if same(*unit, text[t]) => {
-                p += 1;
-                t += 1;
-            }
-            _ => match resume {
-                Some((star, from)) => {
-                    p = star + 1;
-                    t = from + 1;
-                    resume = Some((star, from + 1));
-                }
-                None => return Ok(false),
-            },
-        }
-    }
-    Ok(pattern[p..].iter().all(|token| *token == Token::Run))
-}
-
 /// What an exact search compares each cell with: the lookup value, or the pattern it holds.
 enum Target<'k> {
     Value(Item<'k>),
-    /// A text lookup value without wildcards in a search that reads them: equal text of the same
-    /// length.
-    SameLength(&'k [u16]),
-    Pattern(Vec<Token>),
+    /// A text lookup value in a search that reads wildcards ([`wildcard`]); one holding none is
+    /// a pattern of one literal run, so it matches equal text of its own length. The MATCH
+    /// family's pattern matches no text cell longer than the bound.
+    Pattern(Vec<wildcard::Token>, Option<usize>),
     Regex(RegexPattern),
 }
 
@@ -343,11 +263,26 @@ impl<'k> Target<'k> {
     /// asks for text of its length when it holds none.
     fn new(key: Item<'k>, wildcards: bool) -> Self {
         match key {
-            Item::Text(units) if wildcards => match pattern(units) {
-                Some(tokens) => Target::Pattern(tokens),
-                None => Target::SameLength(units),
-            },
+            Item::Text(units) if wildcards => Target::Pattern(
+                if wildcard::has_special(units) {
+                    wildcard::pattern(units)
+                } else {
+                    wildcard::literal(units)
+                },
+                None,
+            ),
             _ => Target::Value(key),
+        }
+    }
+
+    /// The target of MATCH's, VLOOKUP's and HLOOKUP's exact search, which reads wildcards and
+    /// matches no text cell longer than 255 UTF-16 code units (Excel 16.0, 2026-12-16, sweep280
+    /// text/matchlong.txt: MATCH of a* and of * against 256 a's, VLOOKUP and HLOOKUP of a* are
+    /// #N/A, while 255 a's match, and XMATCH, XLOOKUP, COUNTIF and SEARCH match the longer text).
+    fn match_family(key: Item<'k>) -> Self {
+        match Self::new(key, true) {
+            Target::Pattern(tokens, _) => Target::Pattern(tokens, Some(255)),
+            other => other,
         }
     }
 
@@ -360,13 +295,11 @@ impl<'k> Target<'k> {
     fn hits(&self, site: &Site<'_>, cell: Item<'_>) -> Step<bool> {
         match (self, cell) {
             (Target::Value(key), cell) => equal(site, *key, cell),
-            // Equality first: text the comparison cannot decide is refused whatever its length.
-            (Target::SameLength(key), Item::Text(text)) => {
-                Ok(equal(site, Item::Text(key), cell)? && key.len() == text.len())
+            (Target::Pattern(_, Some(longest)), Item::Text(text)) if text.len() > *longest => Ok(false),
+            (Target::Pattern(tokens, _), Item::Text(text)) => {
+                wildcard::matches(tokens, text).map_err(|_| site.not_modelled(None))
             }
-            (Target::SameLength(_), _) => Ok(false),
-            (Target::Pattern(tokens), Item::Text(text)) => matches(site, tokens, text),
-            (Target::Pattern(_), _) => Ok(false),
+            (Target::Pattern(..), _) => Ok(false),
             (Target::Regex(_), Item::Error(_)) => Ok(false),
             (Target::Regex(pattern), cell) => pattern
                 .matches(&regex_text(site, 1, cell)?, true, Some(1))
@@ -1131,7 +1064,7 @@ fn matched(
         Some(grid) => grid.line().ok_or(not_found)?,
     };
     let found = if sign == 0.0 {
-        first_hit(site, services, line, &Target::new(key, true))?
+        first_hit(site, services, line, &Target::match_family(key))?
     } else if sign > 0.0 {
         bisect(site, &line.held(site, services)?, key)?
     } else {
@@ -1452,7 +1385,7 @@ fn table_lookup(
     let found = if approximate {
         bisect(site, &line.held(site, services)?, key)?
     } else {
-        first_hit(site, services, line, &Target::new(key, true))?
+        first_hit(site, services, line, &Target::match_family(key))?
     };
     let Some(at) = found else {
         return Err(Exit::Error(WorksheetErrorCode::NA));

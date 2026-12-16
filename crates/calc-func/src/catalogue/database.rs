@@ -60,9 +60,30 @@ fn label(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<Vec<u1
     }
 }
 
-fn same_label(a: &[u16], b: &[u16]) -> bool {
-    use crate::ported::text_kernels::fold_unit;
-    a.len() == b.len() && a.iter().zip(b).all(|(&x, &y)| fold_unit(x) == fold_unit(y))
+/// Whether two labels name one field: equal as the comparison operators hold texts, so ß names
+/// the field ss and a soft hyphen is passed over (Excel 16.0, 2026-12-16, sweep280 text/crit.txt:
+/// DSUM over the labels ss, ß, a soft-hyphen b and Σa finds ss for ß, a soft-hyphen b for ab and
+/// Σa for ςa; a criteria label finds its field the same way). `None` where the comparison cannot
+/// decide.
+fn same_label(a: &[u16], b: &[u16]) -> Option<bool> {
+    super::comparison::texts(a, b, super::comparison::Want::Equality)
+        .ok()
+        .map(std::cmp::Ordering::is_eq)
+}
+
+/// The first of `headers` that names the field `name`, refused where the comparison cannot
+/// decide a label before it.
+fn find_label(site: &Site<'_>, headers: &[Option<Vec<u16>>], name: &[u16]) -> Step<Option<usize>> {
+    for (at, header) in headers.iter().enumerate() {
+        if let Some(header) = header {
+            match same_label(header, name) {
+                Some(true) => return Ok(Some(at)),
+                Some(false) => {}
+                None => return Err(site.not_modelled(None)),
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// The database's column for a field argument.
@@ -78,9 +99,7 @@ fn field(
         CoreRef::Missing if optional => Ok(None),
         CoreRef::Text(text) => {
             let units = text.utf16_code_units();
-            headers
-                .iter()
-                .position(|h| h.as_deref().is_some_and(|h| same_label(h, units)))
+            find_label(site, headers, units)?
                 .map(Some)
                 .ok_or(Exit::Error(W::Value))
         }
@@ -130,9 +149,7 @@ fn matching(
             let column = match &criteria.cells[c].core_ref() {
                 CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) => {
                     let name = label(site, 2, &criteria.cells[c])?.expect("a header with a value has a label");
-                    headers
-                        .iter()
-                        .position(|h| h.as_deref().is_some_and(|h| same_label(h, &name)))
+                    find_label(site, headers, &name)?
                 }
                 _ => None,
             };
