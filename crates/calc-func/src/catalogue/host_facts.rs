@@ -360,6 +360,9 @@ fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Ca
             .map(|cell| cell.sheet())
     } else {
         match a[0].core_ref() {
+            // A LAMBDA is a value that names no sheet (Excel 16.0.20625, 2026-12-16:
+            // `=SHEET(LAMBDA(x,x))` and `=SHEETS(LAMBDA(x,x))` are #N/A).
+            _ if a[0].callable_value().is_some() => return fail(WorksheetErrorCode::NA),
             CoreRef::Reference(reference) => Some(reference.sheet()),
             CoreRef::Error(code) => return fail(code),
             CoreRef::Text(text) => {
@@ -399,7 +402,7 @@ fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
         // 2026-10-25, dc-6au: `=SHEETS(1)`, `=SHEETS("a")`, `=SHEETS({1,2})` and
         // `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)` #REF!).
         return match a[0].core_ref() {
-            CoreRef::Error(code) => fail(code),
+            CoreRef::Error(code) if a[0].callable_value().is_none() => fail(code),
             _ => fail(WorksheetErrorCode::NA),
         };
     }
@@ -552,7 +555,12 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     // Excel 16.0.20625 (dc-mlhgn): direct errors in either leading argument
     // and errors in field names propagate before either pivot lookup. Keep
     // references intact here. Items are inspected only during the lookup.
+    // A LAMBDA there is #VALUE! (Excel 16.0.20625, 2026-12-16: `=GETPIVOTDATA(LAMBDA(x,x),A1)` and
+    // `=GETPIVOTDATA("Sales",LAMBDA(x,x))`).
     for arg in &a[..2] {
+        if arg.callable_value().is_some() {
+            return fail(WorksheetErrorCode::Value);
+        }
         if let CoreRef::Error(e) = arg.core_ref() {
             return Err(Exit::Error(e));
         }
