@@ -254,7 +254,12 @@ impl WorkbookAutomation {
         member: &str,
     ) -> Result<(), AutoError> {
         let before = session.selection().clone();
-        let workbook = self.workbook_identity().unwrap_or_default();
+        let workbook = self.workbook_identity()?;
+        let number = self.runtime().active_window(workbook);
+        if number != 1 {
+            let id = crate::runtime::window_table::WindowId { workbook, number };
+            return self.runtime().activate_other_window(self.actor(), id, sheet, session);
+        }
         HostRuntime::apply_view(self.actor(), session, &ViewCommand::Activate { workbook, window: 1, sheet })
             .map_err(|_| Self::failed(class, member))?;
         if session.selection() != before {
@@ -264,23 +269,59 @@ impl WorkbookAutomation {
         Ok(())
     }
 
-    /// Worksheet.Select(Replace): Replace False adds the sheet to a group, which is not modelled.
+    /// Excel ww24/c case 6. Adding a worksheet leaves the active tab and range in place.
+    /// Select replaces the group by default, even when the target is already active.
     fn worksheet_select(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         if call.args.len() > 1 {
             return Err(geometry::bad_count());
         }
-        match call.arg(0) {
-            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(true) => {}
-            AutoValue::Bool(false) => {
-                return Err(AutoError::not_modelled(
-                    "Worksheet.Select Replace:=False (sheet groups)",
-                    OWNER,
-                ));
-            }
+        let replace = match call.arg(0) {
+            AutoValue::Missing | AutoValue::Empty | AutoValue::Bool(true) => true,
+            AutoValue::Bool(false) => false,
             _ => return Err(geometry::type_mismatch()),
-        }
-        self.activate_sheet(target, "Worksheet", "Select")?;
-        Ok(AutoValue::Bool(true))
+        };
+        let sheet = Self::worksheet_sheet(target)?;
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            if !Self::visible_sheet(session, sheet) {
+                return Err(Self::failed("Worksheet", "Select"));
+            }
+            let runtime = self.runtime();
+            let workbook = meta.workbook;
+            let number = runtime.active_window(workbook);
+            let id = crate::runtime::window_table::WindowId { workbook, number };
+            let cell = runtime.windows.selection_cell(id);
+            let changed = if replace {
+                let already_active = cell.borrow().sheet().or_else(|| Self::session_active_sheet(session)) == Some(sheet);
+                let previous = std::mem::take(&mut cell.borrow_mut().grouped);
+                if let Err(error) = self.activate_in_session(session, sheet, "Worksheet", "Select") {
+                    cell.borrow_mut().grouped = previous;
+                    return Err(error);
+                }
+                // Activation already publishes a tab change.
+                !previous.is_empty() && already_active
+            } else {
+                let active = cell.borrow().sheet().or_else(|| Self::session_active_sheet(session))
+                    .ok_or_else(|| Self::failed("Worksheet", "Select"))?;
+                if ![active, sheet].iter().all(|&id| meta.model.sheet_by_id(id)
+                    .is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Worksheet))
+                {
+                    return Err(AutoError::not_modelled("Grouping non-worksheet tabs", "dc-xf7g3"));
+                }
+                if active == sheet {
+                    false
+                } else {
+                    let mut state = cell.borrow_mut();
+                    state.grouped.insert(active);
+                    state.grouped.insert(sheet)
+                }
+            };
+            if changed {
+                runtime.publish(self.actor(), RuntimeEvent::Selection { workbook, window: number });
+            }
+            Ok(AutoValue::Bool(true))
+        })
     }
 
     fn worksheet_activate(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

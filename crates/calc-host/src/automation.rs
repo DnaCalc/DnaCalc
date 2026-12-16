@@ -818,6 +818,7 @@ impl WorkbookAutomation {
         };
         // The session's selection is its window's: the table's cell for the workbook's first window.
         session.share_selection(self.runtime().windows.selection_cell(crate::runtime::window_table::WindowId::first(workbook)));
+        self.runtime().windows.retain_visible_tabs(workbook, session.host().model());
         session.host().share_view_overrides(self.runtime().windows.view_cell(crate::runtime::window_table::WindowId::first(workbook)));
         let session_name = session.file_full_name();
         let active = session.selection().active.or_else(|| {
@@ -958,7 +959,7 @@ impl WorkbookAutomation {
             if axis == RangeAxis::Cells {
                 ObjectKey::Range(reference)
             } else {
-                ObjectKey::RangeView { reference, axis }
+                ObjectKey::RangeView { reference, axis, selection_window: None }
             },
         )))
     }
@@ -1303,6 +1304,12 @@ impl WorkbookAutomation {
     fn get_active_sheet(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |access, meta| {
             no_args(call)?;
+            if let Access::Session(..) = access {
+                let window = self.selection_window(target, meta);
+                if let Some(sheet) = self.runtime().windows.selection_cell(window).borrow().sheet() {
+                    return Self::project_sheet(meta, sheet);
+                }
+            }
             self.active_sheet(access, meta)
         })
     }
@@ -1388,6 +1395,33 @@ impl WorkbookAutomation {
         }
         self.own_selection(target, call)
     }
+    /// Only a live selection carries the window. An equal Worksheet.Range keeps its own
+    /// acquisition, even when the reference tracker reuses the very same slot.
+    fn acquire_selection(&self, access: &mut Access<'_>, target: &ObjectRef, meta: &BookView, range: &ReferenceLike) -> Reply {
+        if let Access::Session(..) = access {
+            let window = self.selection_window(target, meta);
+            let cell = self.runtime().windows.selection_cell(window);
+            if cell.borrow().grouped.contains(&range.sheet()) {
+                let reference = self.retain_range(access, range)?;
+                return Ok(AutoValue::Object(object("Range", ObjectKey::RangeView {
+                    reference,
+                    axis: RangeAxis::Cells,
+                    selection_window: Some(window.number),
+                })));
+            }
+        }
+        self.acquire(access, range, RangeAxis::Cells)
+    }
+
+    fn selection_window(&self, target: &ObjectRef, meta: &BookView) -> crate::runtime::window_table::WindowId {
+        let workbook = meta.workbook;
+        let number = match target.key {
+            ObjectKey::BookWindow { number, .. } => number,
+            _ => self.runtime().active_window(workbook),
+        };
+        crate::runtime::window_table::WindowId { workbook, number }
+    }
+
     fn own_selection(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |access, meta| {
             no_args(call)?;
@@ -1408,12 +1442,14 @@ impl WorkbookAutomation {
                     calc_object_model::ReportItem::ChartObject(part),
                 ));
             }
-            if let Access::Session(session, _) = access
-                && !session.selection().areas.is_empty()
-            {
-                let selection = ReferenceLike::from_areas(session.selection().areas.clone())
-                    .map_err(|error| AutoError::excel(1004, error.to_string()))?;
-                return self.acquire(access, &selection, RangeAxis::Cells);
+            if let Access::Session(..) = access {
+                let window = self.selection_window(target, meta);
+                let areas = self.runtime().windows.selection_cell(window).borrow().current.areas.clone();
+                if !areas.is_empty() {
+                    let selection = ReferenceLike::from_areas(areas)
+                        .map_err(|error| AutoError::excel(1004, error.to_string()))?;
+                    return self.acquire_selection(access, target, meta, &selection);
+                }
             }
             if let Access::Invocation(context) = access
                 && let Some(view) = context.user_view()
@@ -1425,7 +1461,7 @@ impl WorkbookAutomation {
                     .map_err(|error| AutoError::excel(1004, error.to_string()))?;
                 return self.acquire(access, &selection, RangeAxis::Cells);
             }
-            self.active_cell_range(access, meta, "_Application.Selection without a user view")
+            self.active_cell_range(access, target, meta, "_Application.Selection without a user view")
         })
     }
     fn app_active_cell(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -1447,17 +1483,20 @@ impl WorkbookAutomation {
                     "Object variable or With block variable not set",
                 ));
             }
-            self.active_cell_range(access, meta, "_Application.ActiveCell without a user view")
+            self.active_cell_range(access, target, meta, "_Application.ActiveCell without a user view")
         })
     }
-    fn active_cell_range(&self, access: &mut Access<'_>, meta: &BookView, refusal: &str) -> Reply {
+    fn active_cell_range(&self, access: &mut Access<'_>, target: &ObjectRef, meta: &BookView, refusal: &str) -> Reply {
         let at = match access {
             Access::Invocation(context) => context.user_view().map(|v| v.selection),
-            Access::Session(..) => self.book_active(&meta),
+            Access::Session(..) => {
+                let window = self.selection_window(target, meta);
+                self.runtime().windows.selection_cell(window).borrow().current.active.or_else(|| self.book_active(meta))
+            }
         }
         .ok_or_else(|| AutoError::not_modelled(refusal, OWNER))?;
         sheet_name(meta, at.sheet())?;
-        self.acquire(access, &ReferenceLike::cell(at), RangeAxis::Cells)
+        self.acquire_selection(access, target, meta, &ReferenceLike::cell(at))
     }
     fn app_volatile(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.with_target(target, |access, _| {
@@ -1622,7 +1661,7 @@ impl WorkbookAutomation {
                     reference: held, ..
                 }
                 | ObjectKey::Areas(held) => (held, RangeAxis::Cells),
-                ObjectKey::RangeView { reference, axis } => (reference, *axis),
+                ObjectKey::RangeView { reference, axis, .. } => (reference, *axis),
                 _ => return Err(geometry::type_mismatch()),
             };
             let range = self.resolve(access, held)?;
