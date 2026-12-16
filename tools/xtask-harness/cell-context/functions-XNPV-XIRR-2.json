@@ -1,0 +1,11 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"XNPV-XIRR-2": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}, "cases": [
+{"id": "XNPV-XIRR-2 0000", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{#N/A,110},{45000,45365})", "layout_sha": "de3868ddd8ce7912af0fba9e3a333c2f51157599f7cdd62d6cebd63ec16aa30e"},
+{"id": "XNPV-XIRR-2 0001", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,#DIV/0!},{#N/A,45365})", "layout_sha": "f1efbedccf37ac3a5fd6cd30b3d4644850e95bccd25ffba16fa1221541f4fee1"},
+{"id": "XNPV-XIRR-2 0002", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{\"x\",#N/A},{45000,45365})", "layout_sha": "b7d586e75544fa485408d17821a88d86b19a1537c149cd41315489ac0a081476"},
+{"id": "XNPV-XIRR-2 0003", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{#N/A,\"x\"},{45000,45365})", "layout_sha": "0fc5622af664cba067bff8b66a265d7340025bd27ff8be7167839487ad7bf86e"},
+{"id": "XNPV-XIRR-2 0004", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,110},{45000,45365,1})", "layout_sha": "fb4e9c920be3315e818c3ea2fbfac75cb0ab1cdfe7a0fc65b70a5d287d9eb4ea"},
+{"id": "XNPV-XIRR-2 0005", "function": "XNPV", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XNPV(0.1,{-100,110},{TRUE,#N/A})", "layout_sha": "666a399df789f01e618112016d8efa7999fbc8fa6b31cc807de65a534d0fdc29"},
+{"id": "XNPV-XIRR-2 0006", "function": "XIRR", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XIRR({-100,#N/A},{45000,45100})", "layout_sha": "c57ae690876d5239b260fbfd44f5f74494a705b1c7b565a3ff0f4356f56ad2ed"},
+{"id": "XNPV-XIRR-2 0007", "function": "XIRR", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XIRR({#DIV/0!,110},{45000,#N/A})", "layout_sha": "e64678b2ecb071d8ea2d45b4c1cbf092990adb953e878e0a65c2ff4e992a9794"},
+{"id": "XNPV-XIRR-2 0008", "function": "XIRR", "layout": "XNPV-XIRR-2", "at": "D!AC1", "formula": "=XIRR({\"x\",110},{-5,45100})", "layout_sha": "15e48469c056595d6ecee8e3ac9f0c8828e3ef8fb0a46cb095b3a4733e9cc4a1"}
+]}

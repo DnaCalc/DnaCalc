@@ -208,16 +208,22 @@ fn dollar_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     }
 }
 
-/// FVSCHEDULE coerces direct numeric text or a single referenced text cell; a multi-cell range
-/// or array accepts numbers and blanks only.
+/// FVSCHEDULE coerces direct numeric text or a single referenced text cell; a logical is #VALUE!
+/// however it is given (Excel 16.0.20625, sweep280: `=FVSCHEDULE(100,TRUE)`, `=FVSCHEDULE(100,{TRUE})`
+/// and `=FVSCHEDULE(100,E4)` with E4 TRUE); a multi-cell range or array accepts numbers and blanks only.
 fn schedule(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<f64>> {
+    // An omitted schedule is #N/A, a reference of several areas #VALUE! (sweep280).
+    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
+        return fail(W::Value);
+    }
     let g = grid(site, a, index, sv)?;
     if !g.held {
+        required_number(&a[index])?;
         return Ok(vec![num(site, a, index)?]);
     }
     if matches!(a[index].core_ref(), CoreRef::Reference(reference)
@@ -237,6 +243,110 @@ fn schedule(
         }
     }
     Ok(rates)
+}
+
+/// A cash-flow argument of XNPV or XIRR: one value (direct, or a reference to one cell) or the
+/// cells of an array or larger reference in row-major order.
+enum Flows {
+    One(CalcValue),
+    Cells(Vec<CalcValue>),
+}
+
+impl Flows {
+    fn len(&self) -> usize {
+        match self {
+            Flows::One(_) => 1,
+            Flows::Cells(cells) => cells.len(),
+        }
+    }
+}
+
+fn flows(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Flows> {
+    let value = resolved(site, a, index, sv)?;
+    Ok(match value.as_array() {
+        Some(array) => Flows::Cells(array.iter_row_major().cloned().collect()),
+        None => Flows::One(value),
+    })
+}
+
+/// One value read as a worksheet number: blank is 0, numeric and date text its number, a logical
+/// #VALUE! and an omitted argument #N/A (sweep280, Excel 16.0.20625: XNPV(0.1,"100",45000) and
+/// XNPV(0.1,E3,F1) with E3 "3" answer; XNPV(0.1,TRUE,45000) is #VALUE!).
+fn flow_number(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
+    required_number(value)?;
+    site.number_argument(index, value)
+}
+
+/// XIRR converts a single value as it reads the argument.
+fn xirr_one(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
+    Ok(match flows {
+        Flows::One(value) => Flows::One(CalcValue::number(flow_number(site, index, &value)?)),
+        cells => cells,
+    })
+}
+
+/// XIRR reads every cell as a number the same way, a blank cell as 0 (sweep280: {"-100",110},
+/// {45000,"2024-03-01"} and a range holding "45000" answer; "x", "" and TRUE are #VALUE!).
+fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<i64>)> {
+    let cells = |flows: Flows| match flows {
+        Flows::One(value) => vec![value],
+        Flows::Cells(cells) => cells,
+    };
+    let read = |index: usize, cell: &CalcValue| match cell.core_ref() {
+        CoreRef::Empty => Ok(0.0),
+        CoreRef::Logical(_) => fail(W::Value),
+        _ => site.number_argument(index, cell),
+    };
+    let (values, dates) = (cells(values), cells(dates));
+    let mut pairs = (Vec::with_capacity(values.len()), Vec::with_capacity(dates.len()));
+    for (value, date) in values.iter().zip(&dates) {
+        match cash::serial_from_number(read(1, date)?) {
+            Ok(serial) => pairs.1.push(serial),
+            Err(error) => return cash_err(error),
+        }
+        pairs.0.push(read(0, value)?);
+    }
+    Ok(pairs)
+}
+
+/// XNPV compares the counts, then reads the first cell of the values and of the dates, which must
+/// be numbers (#VALUE!), then looks for an error among the values and then the dates; a later cell
+/// that is no number is #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{-100,#N/A,5},{45000,45100}) is
+/// #NUM!, XNPV(0.1,{"-100",#N/A},{45000,45365}) #VALUE!, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
+/// XNPV(0.1,{-100,"x"},{45000,45365}) #NUM!). A single value is read as a worksheet number.
+fn xnpv_vectors(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<f64>)> {
+    if values.len() != dates.len() {
+        return fail(W::Num);
+    }
+    let cells = |index: usize, flows: Flows| -> Step<Vec<CalcValue>> {
+        Ok(match flows {
+            Flows::One(value) => vec![CalcValue::number(flow_number(site, index, &value)?)],
+            Flows::Cells(cells) => cells,
+        })
+    };
+    let (values, dates) = (cells(1, values)?, cells(2, dates)?);
+    for first in [&values[0], &dates[0]] {
+        match first.core_ref() {
+            CoreRef::Number(_) => {}
+            CoreRef::Error(code) => return fail(code),
+            _ => return fail(W::Value),
+        }
+    }
+    for cell in values.iter().chain(&dates) {
+        if let CoreRef::Error(code) = cell.core_ref() {
+            return fail(code);
+        }
+    }
+    let numbers = |cells: &[CalcValue]| -> Step<Vec<f64>> {
+        cells
+            .iter()
+            .map(|cell| match cell.core_ref() {
+                CoreRef::Number(n) => Ok(n),
+                _ => fail(W::Num),
+            })
+            .collect()
+    };
+    Ok((numbers(&values)?, numbers(&dates)?))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -285,12 +395,17 @@ ported_shared_family! {
         tv_out(s, tv::ispmt(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?))
     }
     10 mirr_fn |s, a, sv| {
-        let values = numbers(s, a, 0, 1, sv, Held::Numbers)?;
+        // Direct text is skipped as in an array, leaving no flow; an omitted argument is #VALUE!
+        // (sweep280, Excel 16.0.20625: MIRR("abc",0.1,0.1) and MIRR("",0.1,0.1) are #DIV/0!).
+        let values = match a[0].core_ref() {
+            CoreRef::Missing => return fail(W::Value),
+            CoreRef::Text(_) => Vec::new(),
+            _ => numbers(s, a, 0, 1, sv, Held::Numbers)?,
+        };
         tv_out(s, tv::mirr(&values, num(s, a, 1)?, num(s, a, 2)?))
     }
     11 fvschedule_fn |s, a, sv| {
-        reject_logical(&a[0])?;
-        let principal = num(s, a, 0)?;
+        let principal = required_num(s, a, 0)?;
         let rates = schedule(s, a, 1, sv)?;
         tv_out(s, tv::fvschedule(principal, &rates))
     }
@@ -339,45 +454,29 @@ ported_shared_family! {
     19 xnpv_fn |s, a, sv| {
         reject_logical(&a[0])?;
         let rate = num_with_subnormal(s, a, 0)?;
-        let values = resolved(s, a, 1, sv)?;
-        let dates = resolved(s, a, 2, sv)?;
-        let values = match cash::collect_xnpv_numeric_vector_from_eval(&values) {
-            Ok(v) => v,
-            Err(error) => return cash_err(error),
-        };
-        let dates = match cash::collect_xnpv_serial_vector_from_eval(&dates) {
-            Ok(d) => d,
+        let (values, dates) = (flows(s, a, 1, sv)?, flows(s, a, 2, sv)?);
+        let (values, dates) = xnpv_vectors(s, values, dates)?;
+        let dates = match dates.into_iter().map(cash::xnpv_serial_from_number).collect::<Result<Vec<_>, _>>() {
+            Ok(dates) => dates,
             Err(error) => return cash_err(error),
         };
         out(s, cash::xnpv_kernel_f64(rate, &values, &dates))
     }
     20 xirr_fn |s, a, sv| {
-        // XIRR reads its optional scalar guess before the two paired vectors.
+        // XIRR reads its optional scalar guess, then converts a single value or date as it reads
+        // it (an error or text in either is the answer before any range check). Only after the
+        // guess's domain, the single pair (#N/A even at a negative date) and the counts does it
+        // walk the pairs, each date (read and checked as a serial) before its value (sweep280, Excel
+        // 16.0.20625: XIRR({-100,#N/A},{45000,-5}) is #NUM!, XIRR({-100,"x"},{45000,#DIV/0!})
+        // #DIV/0!, XIRR({-100,#N/A,50},{45000,45100,-5}) #N/A).
         // Logical guesses are VALUE; IRR's separate call admits them.
         let g = guess(s, a, 2, sv, true)?;
-        let values = resolved(s, a, 0, sv)?;
-        let dates = resolved(s, a, 1, sv)?;
-        let collect = |index, value: &CalcValue| -> Step<Vec<f64>> {
-            if matches!(value.core_ref(), CoreRef::Array(_)) {
-                match cash::collect_xirr_numeric_vector_from_eval(value) {
-                    Ok(v) => Ok(v),
-                    Err(error) => cash_err(error),
-                }
-            } else {
-                required_number(value)?;
-                s.number_argument(index, value).map(|n| vec![n])
-            }
-        };
-        let values = collect(0, &values)?;
-        // Read numeric dates before their serial domains. A singleton pair is
-        // NA even at a negative date; scalar guess errors precede that check.
-        let dates = collect(1, &dates)?;
+        let values = xirr_one(s, 0, flows(s, a, 0, sv)?)?;
+        let dates = xirr_one(s, 1, flows(s, a, 1, sv)?)?;
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
         if values.len() == 1 && dates.len() == 1 { return fail(W::NA); }
-        let dates = match dates.into_iter().map(cash::serial_from_number).collect::<Result<Vec<_>, _>>() {
-            Ok(dates) => dates,
-            Err(error) => return cash_err(error),
-        };
+        if values.len() != dates.len() { return fail(W::Num); }
+        let (values, dates) = xirr_pairs(s, values, dates)?;
         out(s, cash::xirr_kernel(&values, &dates, g))
     }
     21 sln_fn |s, a, sv| {
