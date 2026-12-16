@@ -3198,14 +3198,13 @@ fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
     (sse / mf, fit)
 }
 
-/// Fit the flanks against the original lag indices. A strict turn must
-/// survive both centered and raw moments. On fb1 det12b640 row 110 the
-/// raw slope 3.839635905885416 / 116 ties the rising side, while centering
-/// puts it below. On det12a0 row 61 only the centered products tie.
-/// Excel 20625 rejects both peaks (dc-9ikqp).
-fn flank_slopes(u: &[f64], indices: &[usize]) -> [LagSlope; 2] {
+/// Check for a hill or valley against the flanking lags at their original
+/// indices. Excel 20625 rejects ties in either the centered moments
+/// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
+fn flank_turns(u: &[f64], indices: &[usize], left: LagSlope, right: LagSlope) -> (bool, bool) {
+    let turns = |up: LagSlope, down: LagSlope, flank: LagSlope| up.above(flank) && flank.above(down);
     if indices.len() < 2 {
-        return [LagSlope::FLAT; 2];
+        return (turns(left, right, LagSlope::FLAT), turns(right, left, LagSlope::FLAT));
     }
     let mf = indices.len() as f64;
     let (mut sx, mut sy, mut xx, mut xy) = (0.0, 0.0, 0.0, 0.0);
@@ -3216,7 +3215,6 @@ fn flank_slopes(u: &[f64], indices: &[usize]) -> [LagSlope; 2] {
         xx += x * x;
         xy += x * u[i];
     }
-    let raw = LagSlope { sxy: mf * xy - sx * sy, sxx: mf * xx - sx * sx };
     let (mx, my) = (sx / mf, sy / mf);
     let (mut sxx, mut sxy) = (0.0, 0.0);
     for &i in indices {
@@ -3224,7 +3222,22 @@ fn flank_slopes(u: &[f64], indices: &[usize]) -> [LagSlope; 2] {
         sxx += dx * dx;
         sxy += dx * (u[i] - my);
     }
-    [LagSlope { sxy, sxx }, raw]
+    let centered = LagSlope { sxy, sxx };
+    // At side slope p/q the raw normal equation is
+    // q (m Σxy) - p (m Σxx - (Σx)²) = q (Σx Σy).
+    // Keep the offset on the right. On det12c640 row 114 both sides
+    // round to -47.25343049854547. Subtracting the offset from m Σxy
+    // first gives a spurious rise and period six instead of zero.
+    let raw = |side: LagSlope| {
+        let lhs = side.sxx * (mf * xy) - side.sxy * (mf * xx - sx * sx);
+        lhs.partial_cmp(&(side.sxx * (sx * sy)))
+    };
+    let hill = |up, down| {
+        turns(up, down, centered)
+            && raw(up) == Some(std::cmp::Ordering::Less)
+            && raw(down) == Some(std::cmp::Ordering::Greater)
+    };
+    (hill(left, right), hill(right, left))
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
@@ -3582,17 +3595,13 @@ fn detect_period(y: &[f64]) -> usize {
             }
         }
         let lfs = a.saturating_sub(3).max(2);
-        let slopes = if lfs >= a {
-            [LagSlope::FLAT; 2]
+        let flank = if lfs >= a {
+            Vec::new()
         } else {
-            let flank: Vec<usize> = (lfs..a).chain((b + 1)..(b + 4).min(n)).collect();
-            flank_slopes(&u, &flank)
+            (lfs..a).chain((b + 1)..(b + 4).min(n)).collect()
         };
-        (
-            slopes.iter().all(|&s| best_sl.above(s) && s.above(best_sr)),
-            best_t,
-            slopes.iter().all(|&s| best_sr.above(s) && s.above(best_sl)),
-        )
+        let (hill, valley) = flank_turns(&u, &flank, best_sl, best_sr);
+        (hill, best_t, valley)
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
