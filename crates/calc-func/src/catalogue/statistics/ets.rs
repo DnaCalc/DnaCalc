@@ -1270,7 +1270,15 @@ fn prepare(
         let gaps: Vec<f64> = times.windows(2).map(|p| ((p[1] - p[0]) / step).round()).collect();
         let largest = gaps.iter().copied().fold(0.0, f64::max);
         let moderate = gaps.iter().any(|&gap| gap > 1_000_000.0 && !oversized_gap(gap));
-        if largest >= 9_007_199_254_740_992.0 && !moderate {
+        if largest < 9_007_199_254_740_992.0 {
+            // While counts still have unit spacing, consecutive
+            // oversized gaps after a regular majority each advance
+            // one slot, just like a single trailing gap. In fb1 gap9c
+            // (Excel 16.0.20625), appending 2^32 and 2^36 to 0,1,2
+            // gives #NUM! but appending them to 0,1,2,3 gives step 1.
+            let prefix = intervals.len() - huge_gaps;
+            every_huge_one = prefix > huge_gaps && intervals[..prefix].iter().all(|&d| regular_interval(d, step));
+        } else if !moderate {
             match anchor_run(&times, step) {
                 None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
                 Some((anchor, _)) if anchor > 0 => every_huge_one = true,
