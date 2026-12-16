@@ -2,8 +2,8 @@
 // Paired worksheet calls constrain each stage independently of its producers.
 use crate::ported::excel_numeric::crt_pow;
 use crate::ported::excel_numeric::{
-    excel_expm1, excel_expm1_internal, excel_log1p, excel_log1p_times, excel_pow_chain,
-    excel_pow_x87_direct, excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul,
+    excel_expm1, excel_expm1_internal, excel_log1p, excel_log1p_times,
+    excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul,
     excel_x87_recip, excel_x87_sub, exp_portable,
 };
 use crate::ported::power_fn::{power_kernel, power_kernel_with_pos_overflow};
@@ -1341,13 +1341,14 @@ fn rri_from_balances(periods: f64, present_value: f64, future_value: f64) -> Res
     // happens to equal one. Adjacent binary64 period values take the raw chain.
     // An exponent times ln(base) that overflows binary64 is #NUM!, where the power would
     // underflow to 0 and answer -1 (Excel 20430, dc-j9k.395).
-    if periods != 1.0 && !(reciprocal * base.ln()).is_finite() {
-        return Err(FinancialError::Num);
-    }
     let powered = if periods == 1.0 {
         base
     } else {
-        excel_pow_chain(base, reciprocal)
+        let exponent = excel_x87_mul(reciprocal, crate::ported::excel_numeric::excel_log(base));
+        if !exponent.is_finite() {
+            return Err(FinancialError::Num);
+        }
+        crate::ported::excel_numeric::excel_exp(exponent)
     };
     let result = excel_x87_sub(powered, 1.0);
     if result.is_finite() {
@@ -1357,31 +1358,24 @@ fn rri_from_balances(periods: f64, present_value: f64, future_value: f64) -> Res
     }
 }
 
+/// POWER's kernel ([`power_kernel`]) as NOMINAL and EFFECT use it: an overflow or other domain
+/// failure of the power is #NUM!.
+fn power(base: f64, exponent: f64) -> Result<f64, FinancialError> {
+    power_kernel(base, exponent).map_err(|_| FinancialError::Num)
+}
+
+/// NOMINAL is `n * (POWER(1 + effect, 1/n) - 1)` over the truncated count n, with POWER's own
+/// routes: the identity at n = 1, the stored x87 square root at n = 2 (Excel 16.0.20625 through
+/// Touchstone, dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD
+/// model, and NOMINAL(DBL_MAX, 2)) and the stored log/product/exp chain above. The `1 + effect`
+/// base is an x87 add (targeted live discriminators 4/4); an omitted argument is #N/A.
 pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, FinancialError> {
     validate_finite(&[effect_rate, periods_per_year])?;
     let periods = periods_per_year.trunc();
     if effect_rate <= 0.0 || periods < 1.0 {
         return Err(FinancialError::Num);
     }
-    // W109 G6-14 / BUG-FUNC-045: NOMINAL has two legacy x87 power routes after
-    // truncating npery. For n<=2 (equivalently reciprocal exponent >=0.5), the
-    // base and exponent stay register-continuous through FYL2X/F2XM1/FSCALE;
-    // for n>=3, Excel uses the stored-ln/product `excel_pow_chain` substrate.
-    // Both routes store the completed power to binary64 before subtracting one,
-    // then multiply by the truncated period count. The `1+effect` base itself
-    // is an x87 double-rounded add (targeted live discriminators 4/4).
-    let base = excel_x87_add(1.0, effect_rate);
-    let reciprocal = 1.0 / periods;
-    // Two periods take the x87 square root stored to binary64 (Excel 16.0.20625 through Touchstone,
-    // dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD model, and
-    // NOMINAL(DBL_MAX, 2)).
-    let powered = if periods == 2.0 {
-        crate::ported::excel_numeric::excel_sqrt_staged(base)
-    } else if periods <= 2.0 {
-        excel_pow_x87_direct(base, reciprocal)
-    } else {
-        excel_pow_chain(base, reciprocal)
-    };
+    let powered = power(excel_x87_add(1.0, effect_rate), 1.0 / periods)?;
     let result = periods * (powered - 1.0);
     if result.is_finite() {
         Ok(result)
@@ -1390,40 +1384,20 @@ pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, Financial
     }
 }
 
+/// EFFECT is `POWER(1 + nominal/n, n) - 1` over the truncated count n, with every step an x87
+/// operation stored. POWER's integer route is its staged binary exponentiation below u32::MAX
+/// and its decimal scale for a base of exactly ten, which wraps through signed 32 bits (sweep280,
+/// Excel 16.0.20625: EFFECT(1134,126) is 10^126 as POWER gives it, 1 unit above the loop's,
+/// EFFECT(900,100) is 1e100 exactly and EFFECT(19327352832,2147483648), ten to 2^31, is -1);
+/// from u32::MAX it is the log/exp chain (EFFECT(0.1,4294967295) differs from ...296).
 pub fn effect(nominal_rate: f64, periods_per_year: f64) -> Result<f64, FinancialError> {
     validate_finite(&[nominal_rate, periods_per_year])?;
     let periods = periods_per_year.trunc();
     if nominal_rate <= 0.0 || periods < 1.0 {
         return Err(FinancialError::Num);
     }
-    // W109 G6-12 / BUG-FUNC-043: EFFECT's integer power is LSB-first binary
-    // exponentiation, but it belongs to the legacy x87 spill-loop body class:
-    // EVERY accumulator multiply and squaring is RN53(RN64(a*b)). POWER's
-    // ordinary-f64 integer helper is therefore not interchangeable. The base
-    // wrapper is also x87-spilled (`1 + nominal/n`; four targeted add-rounding
-    // probes distinguish it 4/4). The loop is selected only while the truncated
-    // count is below `u32::MAX`; at and above that exact boundary Excel switches
-    // to the stored-base raw x87 LN/product/EXP chain. Banked grid 315/315;
-    // fresh blind grid 870/870; fresh boundary/extreme-domain battery 160/160.
     let base = excel_x87_add(1.0, excel_x87_div(nominal_rate, periods));
-    let compounded = if periods < u32::MAX as f64 {
-        let mut exponent = periods as u32;
-        let mut accumulator = 1.0;
-        let mut factor = base;
-        while exponent > 0 {
-            if exponent & 1 == 1 {
-                accumulator = excel_x87_mul(accumulator, factor);
-            }
-            exponent >>= 1;
-            if exponent > 0 {
-                factor = excel_x87_mul(factor, factor);
-            }
-        }
-        accumulator
-    } else {
-        excel_pow_chain(base, periods)
-    };
-    let result = excel_x87_sub(compounded, 1.0);
+    let result = excel_x87_sub(power(base, periods)?, 1.0);
     if result.is_finite() {
         Ok(result)
     } else {
