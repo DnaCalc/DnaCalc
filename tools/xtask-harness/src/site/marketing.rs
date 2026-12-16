@@ -1296,7 +1296,7 @@ fn fuzz_section(root: &Path) -> Result<String, String> {
         );
     }
     html.push_str(
-        r#"</tbody></table></div><p class="site-note">Generated from live Excel sweep records into <code>crates/calc-func/fuzz-status.tsv</code>; open clusters exclude clusters whose tracker bead is closed. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+        r#"</tbody></table></div><p class="site-note">Generated from live Excel sweep records into <code>crates/calc-func/fuzz-status.tsv</code>; the counts add up every run since November, so a failure that has since been fixed stays under Failed; open clusters are the differences still open. Harness faults are cases Excel gave no answer to. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
     );
     Ok(html)
 }
