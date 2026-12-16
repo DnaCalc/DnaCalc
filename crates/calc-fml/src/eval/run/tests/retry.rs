@@ -647,13 +647,12 @@ fn an_omitted_argument_never_reaches_a_result() {
             Err(_) => {}
         }
     }
-    // A LAMBDA's own result may be an omitted optional parameter: the evaluator hands it on, and
-    // the engine refuses it at publication (a cell holds no omitted-argument marker, calc-engine
-    // `result.rs`); it never passes through a kernel.
+    // A LAMBDA's own result may be an omitted optional parameter: as the formula's result it is 0
+    // (Excel 16.0.20625, sweep280 omit1: `=LAMBDA([x],x)()` is 0).
     for formula in ["=LAMBDA(x,[y],y)(1)", "=LET(f,LAMBDA([y],y),f())"] {
         assert_eq!(
             evaluated(formula, CalcValue::number(5.0)),
-            Ok(CalcValue::missing()),
+            Ok(CalcValue::number(0.0)),
             "{formula}"
         );
     }

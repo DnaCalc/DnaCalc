@@ -203,6 +203,18 @@ pub fn parameter_lifting(
         });
     }
 
+    // Only a reference is taken here, so the function runs once for each element of a computed array
+    // and refuses it as it refuses a value (Excel 16.0.20625, sweep280 reflift:
+    // `=SUBTOTAL(9,IF(TRUE,{1,2}))` spills two #VALUE!).
+    if mode == LiftingMode::Dynamic
+        && origin == LiftingOrigin::Array
+        && entry
+            .parameter(index)
+            .is_some_and(|parameter| parameter.entry == crate::EntryClass::Reference)
+    {
+        return Some(Elementwise);
+    }
+
     if origin == LiftingOrigin::Range {
         return Some(if takes_value || lifts_in_kernel {
             Elementwise
