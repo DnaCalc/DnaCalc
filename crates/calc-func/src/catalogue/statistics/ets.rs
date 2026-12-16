@@ -3174,15 +3174,20 @@ impl LagSlope {
     }
 }
 
-/// Ordinary least-squares MSE and slope for evenly spaced samples `vals`.
-fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
-    lag_fit(vals, false)
+#[derive(Clone, Copy)]
+struct LagFit {
+    mean: f64,
+    slope: LagSlope,
 }
 
-fn lag_fit(vals: &[f64], from_right: bool) -> (f64, LagSlope) {
+/// Ordinary least-squares line through evenly spaced lags.
+fn lag_fit(vals: &[f64], from_right: bool) -> LagFit {
     let m = vals.len();
     if m < 2 {
-        return (0.0, LagSlope::FLAT);
+        return LagFit {
+            mean: vals.first().copied().unwrap_or_default(),
+            slope: LagSlope::FLAT,
+        };
     }
     let mf = m as f64;
     let xm = 0.5 * (mf - 1.0);
@@ -3191,16 +3196,27 @@ fn lag_fit(vals: &[f64], from_right: bool) -> (f64, LagSlope) {
     let sxx = mf * (mf * mf - 1.0) / 12.0;
     let products = vals.iter().enumerate().map(|(i, &v)| (i as f64 - xm) * (v - ym));
     let sxy = if from_right { products.rev().sum() } else { products.sum() };
-    let fit = LagSlope { sxy, sxx };
-    (lag_mse(vals, ym, fit, from_right), fit)
+    LagFit {
+        mean: ym,
+        slope: LagSlope { sxy, sxx },
+    }
 }
 
-fn lag_mse(vals: &[f64], mean: f64, fit: LagSlope, from_right: bool) -> f64 {
+enum LagResidual {
+    Centered,
+    Predicted,
+}
+
+fn lag_mse(vals: &[f64], fit: LagFit, from_right: bool, residual: LagResidual) -> f64 {
     let m = vals.len() as f64;
     let mid = 0.5 * (m - 1.0);
-    let slope = fit.value();
+    let slope = fit.slope.value();
     let squares = vals.iter().enumerate().map(|(i, &v)| {
-        let res = (v - mean) - slope * (i as f64 - mid);
+        let offset = slope * (i as f64 - mid);
+        let res = match residual {
+            LagResidual::Centered => (v - fit.mean) - offset,
+            LagResidual::Predicted => v - (fit.mean + offset),
+        };
         res * res
     });
     let sse = if from_right { squares.rev().sum::<f64>() } else { squares.sum::<f64>() };
@@ -3269,20 +3285,39 @@ fn flank_turns(
         return (false, false);
     }
 
+    let mut sum = 0.0;
+    let mut cross = 0.0;
+    for &i in indices {
+        let v = paired_lag(i);
+        sum += v;
+        cross += i as f64 * v;
+    }
+
     // On three consecutive lags the fitted slope is exactly half the
     // endpoint difference. Check that chord with lag products paired
     // from opposite ends, so reversing the samples preserves each sum.
     // In fb1 det12a160 row 10 both sides of the normal equation then
     // round to -47.25343308420743. Excel 20625 rejects period six.
     if left_lags.len() == 3 || right_lags.len() == 3 {
-        let (mut sum, mut cross) = (0.0, 0.0);
-        for &i in indices {
-            let v = paired_lag(i);
-            sum += v;
-            cross += i as f64 * v;
-        }
         let chord = |i| {
-            let side = LagSlope { sxy: paired_lag(i + 2) - paired_lag(i), sxx: 2.0 };
+            let (a, b, c) = (paired_lag(i), paired_lag(i + 1), paired_lag(i + 2));
+            let side = LagSlope { sxy: c - a, sxx: 2.0 };
+            // Subtract the fitted line from the flank. Its remaining slope
+            // is the difference of the two slopes. In fb1 det12a160 row 14
+            // the raw comparison differs by one ULP but both residual
+            // products round to -26.35545853063446. Excel 20625 keeps zero.
+            let mean = (a + b + c) / 3.0;
+            let mut residual_sum = 0.0;
+            let mut residual_cross = 0.0;
+            for &j in indices {
+                let dx = j as f64 - (i + 1) as f64;
+                let residual = paired_lag(j) - (mean + dx * side.value());
+                residual_sum += residual;
+                residual_cross += j as f64 * residual;
+            }
+            if mf * residual_cross == sx * residual_sum {
+                return Some(std::cmp::Ordering::Equal);
+            }
             raw(side, sum, cross)
         };
         let rising = if peak { Less } else { Greater };
@@ -3321,22 +3356,29 @@ fn flank_turns(
         return (false, false);
     }
 
-    // Removing a common linear trend preserves the difference of the
-    // slopes. Fit that trend with a separate intercept for each group,
-    // adding the side's centered sums to the flank's normal equation.
-    // Near parallel lines can reverse order after removing the trend.
-    // In det12a0 row 62 the residual cross products are 3.0753e-14
-    // and 3.1086e-14. Excel rejects the apparent rise and returns zero.
-    let residual_turn = |side: LagSlope, vals: &[f64]| {
-        let trend = (mf * xy - sx * sy + mf * side.sxy) / (mf * xx - sx * sx + mf * side.sxx);
-        let mid = (vals.len() - 1) as f64 * 0.5;
-        let mean = vals.iter().sum::<f64>() / vals.len() as f64;
-        let moment = |dx: f64, dy: f64| dx * (dy - dx * trend);
-        let side_xy = vals.iter().enumerate().map(|(i, v)| moment(i as f64 - mid, v - mean)).sum::<f64>();
-        let flank_xy = indices.iter().map(|&i| moment(i as f64 - mx, u[i] - my)).sum::<f64>();
-        (side_xy * sxx).partial_cmp(&(flank_xy * side.sxx))
+    // Compare the fitted lines over the same unit interval, centered
+    // on the flanking lags. In exact arithmetic each change is its slope.
+    // Form the intercept first. In fb1 det12a0 row 3 both changes round
+    // to 0.008213937974920926 and Excel 20625 keeps four. On det12c480
+    // row 97 the paired products preserve a strict rise and period eight.
+    let change = |mid: f64, mean: f64, slope: f64| {
+        let intercept = mean - mid * slope;
+        let at = |x: f64| intercept + x * slope;
+        at(mx + 0.5) - at(mx - 0.5)
     };
-    match (residual_turn(left, left_lags), residual_turn(right, right_lags)) {
+    let flank_mean = sum / mf;
+    let flank_xy = indices.iter().map(|&i| (i as f64 - mx) * (paired_lag(i) - flank_mean)).sum::<f64>();
+    let flank_change = change(mx, flank_mean, flank_xy / sxx);
+    let side_turn = |start: usize, len: usize, side: LagSlope| {
+        let lags = start..start + len;
+        let mid = start as f64 + (len - 1) as f64 * 0.5;
+        let mean = lags.clone().map(&paired_lag).sum::<f64>() / len as f64;
+        let xy = lags.map(|i| (i as f64 - mid) * (paired_lag(i) - mean)).sum::<f64>();
+        change(mid, mean, xy / side.sxx).partial_cmp(&flank_change)
+    };
+    let left_turn = side_turn(split + 1 - left_lags.len(), left_lags.len(), left);
+    let right_turn = side_turn(split, right_lags.len(), right);
+    match (left_turn, right_turn) {
         (Some(Greater), Some(Less)) => (peak, false),
         (Some(Less), Some(Greater)) => (false, valley),
         _ => (false, false),
@@ -3716,15 +3758,23 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
+        use LagResidual::{Centered, Predicted};
+
         if right < left + 4 {
             return (false, left, false);
         }
+        let flat = LagFit {
+            mean: 0.0,
+            slope: LagSlope::FLAT,
+        };
         let (mut best_err, mut best_sl, mut best_sr, mut best_t) =
-            (f64::INFINITY, LagSlope::FLAT, LagSlope::FLAT, left + 2);
+            (f64::INFINITY, flat, flat, left + 2);
         let mut best_left = 0.0;
         for t in (left + 2)..=(right - 2) {
-            let (mse_l, sl) = ols_mse_and_slope(&u[left..=t]);
-            let (mse_r, sr) = ols_mse_and_slope(&u[t..=right]);
+            let sl = lag_fit(&u[left..=t], false);
+            let sr = lag_fit(&u[t..=right], false);
+            let mse_l = lag_mse(&u[left..=t], sl, false, Centered);
+            let mse_r = lag_mse(&u[t..=right], sr, false, Centered);
             let total = mse_l + mse_r;
             let reflected_split = t > best_t && best_t - left == right - t;
             let adjacent_tie = total == best_err && reflected_split && t == best_t + 1;
@@ -3735,10 +3785,7 @@ fn detect_period(y: &[f64]) -> usize {
                 // changes are both 0.017509152389340837. The totals alone
                 // favor 11 by one ULP and lose period eight (Excel 20625).
                 if reflected_split {
-                    let from_right = |split, fit| {
-                        let vals = &u[split..=right];
-                        lag_mse(vals, vals.iter().sum::<f64>() / vals.len() as f64, fit, true)
-                    };
+                    let from_right = |split, fit| lag_mse(&u[split..=right], fit, true, Centered);
                     let old_right = from_right(best_t, best_sr);
                     let new_right = from_right(t, sr);
                     // Adjacent splits move the boundary by one lag. When
@@ -3764,8 +3811,20 @@ fn detect_period(y: &[f64]) -> usize {
                         // from the right changes the moment by one ULP.
                         // The increase then exceeds the three-lag saving
                         // and Excel keeps the earlier split (period eight).
-                        let reflected = lag_fit(&u[best_t..=right], true).0;
-                        if mse_l - reflected > before - after {
+                        let long_right = &u[best_t..=right];
+                        let reflected = lag_fit(long_right, true);
+                        let saving = before - after;
+                        if mse_l - lag_mse(long_right, reflected, true, Centered) > saving {
+                            continue;
+                        }
+                        // Rounding the predicted heights before subtraction
+                        // can also reverse the comparison. In det12a0 row 78
+                        // the increase moves from 0.016164506279221447 to
+                        // 0.016164506279221502, above the saving of
+                        // 0.01616450627922148. Excel 20625 keeps period eight.
+                        let predicted = lag_mse(&u[left..=t], sl, false, Predicted)
+                            - lag_mse(long_right, reflected, true, Predicted);
+                        if predicted > saving {
                             continue;
                         }
                     }
@@ -3785,8 +3844,8 @@ fn detect_period(y: &[f64]) -> usize {
             &flank,
             best_t,
             paired_lag,
-            (best_sl, &u[left..=best_t]),
-            (best_sr, &u[best_t..=right]),
+            (best_sl.slope, &u[left..=best_t]),
+            (best_sr.slope, &u[best_t..=right]),
         );
         (hill, best_t, valley)
     };
@@ -3816,7 +3875,32 @@ fn detect_period(y: &[f64]) -> usize {
                 || (standardized_power[k] > 0.0 && standardized_power[k] >= standardized_mean))
     };
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
-    let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1.value() < 0.0;
+    let tail_declines = |lag: usize| {
+        // Compare the fitted heights at the two middle lags. If they
+        // tie, pairing the lag products can resolve the direction. In
+        // fb1 det12a0 row 92 both heights round to -0.2549783578108175
+        // but the paired fit falls by two ULP. Excel 20625 keeps five.
+        let middle_change = |fit: LagFit| {
+            let half = fit.slope.value() * 0.5;
+            (fit.mean + half) - (fit.mean - half)
+        };
+        let fit = lag_fit(&u[lag + 1..=lag + 4], false);
+        let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
+        let mut declines = fit.slope.value() < 0.0;
+        if middle_change(fit) == 0.0 {
+            let change = middle_change(lag_fit(&tail, false));
+            if change != 0.0 {
+                declines = change < 0.0;
+            }
+        }
+        // A fall means increasing drops from the crest. The centered
+        // lag weights doubled are [-3, -1, 1, 3]. Reject a reversal,
+        // keeping the fitted decision on a tie. In det12a0 row 121 the
+        // later weighted drop is one ULP smaller and Excel keeps zero.
+        let peak = paired_lag(lag);
+        let [a, b, c, d] = tail.map(|v| peak - v);
+        declines && 3.0 * a + b <= 3.0 * d + c
+    };
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
     let eleven_bin = fundamental_bin(11);

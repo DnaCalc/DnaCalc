@@ -215,6 +215,7 @@ fn impower_drops_squares_below_the_normal_range() {
 }
 
 use calc_func::value::WorksheetErrorCode::{Div0, NA, Num, Value};
+use f1_support::call_with_group as complex_with_group;
 use f1_support::*;
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3497,18 +3498,6 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
     }
 }
 
-fn complex_with_group(
-    name: &str,
-    input: &str,
-    group: &str,
-) -> Result<calc_func::value::CalcValue, calc_func::FunctionFault> {
-    use calc_func::value::NumericMode;
-    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
-    let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
-    let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
-    invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
-}
-
 /// Excel 20625 (dc-cmdlz). A time marker needs a space after the hour.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3635,6 +3624,16 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(call("IMDIV", vec![t("00 /5"), t("134217727.5")]), Num);
     error(call("IMPOWER", vec![t("0/1"), t("1")]), Num);
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
+}
+
+/// Excel 20625 (dc-lx645). A zero last field also rules out
+/// a two-field date, even when the first field could be a month.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_zero_last_field_in_date_pair() {
+    error(call("IMREAL", vec![t("1/0")]), Num);
+    error(complex_with_group("IMCOS", "3/00", ","), Num);
+    error(call("IMTAN", vec![t("5/00")]), Num);
 }
 
 /// Excel 20625 (dc-b14sk). Neither field can be a month.
