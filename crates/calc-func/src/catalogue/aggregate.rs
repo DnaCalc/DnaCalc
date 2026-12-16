@@ -1032,7 +1032,8 @@ pub(super) fn mode_direct_first(
 ) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
-            _ if !direct(argument) && argument.as_reference().is_none() => {}
+            _ if argument.callable_value().is_some() => {}
+            CoreRef::Array(_) => {}
             CoreRef::Reference(reference) if reference.areas().len() > 1 => {
                 return Err(Exit::Error(WorksheetErrorCode::Value));
             }

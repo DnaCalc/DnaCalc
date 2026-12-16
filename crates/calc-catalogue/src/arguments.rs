@@ -22,8 +22,9 @@
 /// #VALUE!. ROUND, MOD, POWER, DATE, NPV, PMT, CEILING, FLOOR, ATAN2, COMBIN, LOG, BASE,
 /// DECIMAL, BITAND, DAYS, DB, NORM.DIST, BINOM.DIST, DAYS360, LEFT, TEXT, DOLLAR and STANDARDIZE
 /// read it as 0. An optional argument left out takes its default (`=PRICE(...,2,)` is 100,
-/// `=DEC2HEX(10,)` is A), and one left out in a list after the first is passed over
-/// ([`omitted_list_argument_is_skipped`]).
+/// `=DEC2HEX(10,)` is A), and one left out in the repeated list of IMSUM, IMPRODUCT, GCD, LCM and
+/// MULTINOMIAL is passed over (`=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4,
+/// `=MULTINOMIAL(2,)` 1).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
@@ -40,15 +41,6 @@ pub fn toolpak(spelling: &str) -> bool {
 /// and `=IMSUM(A1&"")` are 1.
 pub fn bounds_computed_text(spelling: &str) -> bool {
     toolpak(spelling) || TOOLPAK_UNARY.binary_search(&spelling).is_ok()
-}
-
-/// Whether an argument left out at position `index`, past the required ones, of a ToolPak function
-/// ([`toolpak`]) is passed over: a position in
-/// the repeated list of IMSUM, IMPRODUCT, GCD, LCM and MULTINOMIAL (Excel 16.0.20625, lane
-/// cf-stats: `=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4, `=MULTINOMIAL(2,)`
-/// 1).
-pub fn omitted_list_argument_is_skipped(spelling: &str, index: usize, min: usize, parameters: usize, max: usize) -> bool {
-    toolpak(spelling) && index >= min && max > parameters && index + 1 >= parameters
 }
 
 /// Whether `spelling` takes a value as it is, asking what kind of value it is, comparing it or

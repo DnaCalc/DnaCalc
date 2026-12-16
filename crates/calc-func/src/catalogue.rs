@@ -216,6 +216,13 @@ impl CatalogueEntry {
         }
     }
 
+    /// Whether argument `index` lies in the repeated last parameter of an entry whose arity admits
+    /// more arguments than it names (SUM's, GCD's and IMSUM's list).
+    pub(crate) fn repeats(&self, index: usize) -> bool {
+        let named = self.parameters.len();
+        self.arity.max > named && index + 1 >= named
+    }
+
     /// The class of argument `index`, which the arity admits.
     pub(crate) fn parameter_class(&self, index: usize) -> ParameterClass {
         self.parameters[self.parameter_index(index)].class
