@@ -55,6 +55,8 @@ pub struct FindMatch {
 pub struct FindMatches {
     /// The matches in the order the Search box asks for.
     pub cells: Vec<FindMatch>,
+    /// All matches seen, including those outside this page.
+    pub total: usize,
     /// The search stopped at a limit: there may be more.
     pub partial: bool,
 }
