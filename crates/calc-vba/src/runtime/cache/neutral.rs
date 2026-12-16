@@ -175,7 +175,7 @@ impl api::Session for OwnedSession {
                 "external library replacement requires a prepared DNA project".into(),
             ));
         }
-        let module = Module::load_spreadsheet(&module.name, &module.source)
+        let module = Module::load_spreadsheet(&self.context, &module.name, &module.source)
             .map_err(|e| api::Error::Compile(e.to_string()))?;
         let (image, functions, spreadsheet, event_project, debug_modules) =
             split_module(module, None, false);

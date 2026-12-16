@@ -220,6 +220,8 @@ pub struct ApplicationOptions {
     pub saver: Option<FileSaver>,
     /// Lets an opened file's own VBA project run; without it a file opens with no macros.
     pub grant: Option<ProjectGrant>,
+    /// The files and policy the workbooks load with, as the application's own.
+    pub context: calc_vba::LoadContext,
 }
 
 struct Factory {
@@ -247,7 +249,7 @@ impl Factory {
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
         let session = Rc::new(RefCell::new(session));
         let id = self.runtime.adopt(session.clone());
-        let placement = crate::Placement::in_runtime(&self.runtime, id);
+        let placement = crate::Placement::in_runtime(&self.runtime, id).with_context(self.options.context.clone());
         let project = match grant {
             Some(grant) => crate::prepare_file_project_with_events(
                 &placement,

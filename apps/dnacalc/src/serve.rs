@@ -175,7 +175,7 @@ impl Runner {
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
-                        vba.load(path, None, level, &runtime, addins.functions(), false, crate::session::MAX_VBA_STEPS)?;
+                        vba.load(path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), false, crate::session::MAX_VBA_STEPS)?;
                     }
                     let office = OfficePage::new(&addins.office.loaded)?;
                     Ok::<_, String>((runtime, addins, vba, office))
@@ -1098,7 +1098,7 @@ impl Owner {
         }
         self.focus_addin_workbook(id, channel)?;
         self.vba.load(
-            path, None, level, &self.runtime, self.addins.functions(), true, crate::session::MAX_VBA_STEPS,
+            path, &calc_host_vba::Placement::new_book_in(&self.runtime), level, self.addins.functions(), true, crate::session::MAX_VBA_STEPS,
         )?;
         self.publish_addin_functions()
     }

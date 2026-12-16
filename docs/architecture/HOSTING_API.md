@@ -82,8 +82,8 @@ open workbooks in place of the `BOOKS` thread-locals (`4a176abd2`). Left, in the
 section 8: the construction inversion (runtime first; one object model per runtime; application
 state and windows in the runtime; the skin host over the runtime; COM published with no page), then
 the log typed as runtime commands and `SkinIntent` deleted (dc-jq042), one book registry
-(dc-9cbv9), and the frame and depth thread-locals replaced by the runtime's call stack (dc-87f1t;
-the list is in HOST_LAYERS 3.4). Still true from the original plan: `AddinHost::new` needs a desktop
+(dc-9cbv9), and the remaining frame and depth thread-locals replaced by the runtime's call stack
+(the list is in HOST_LAYERS 3.4; dc-87f1t moved `EVENT_SESSION`, `FILES` and the VBA policy). Still true from the original plan: `AddinHost::new` needs a desktop
 `Shell` (`crates/calc-addin-host/src/host.rs:80-94`), `FileSession::new` picks the OS persona from
 the build target (`crates/calc-vba/src/files.rs:24-33`), the thread's default runtime is leaked at
 thread exit by design (`crates/calc-host/src/automation/books.rs:178-179`), and the drivers assemble

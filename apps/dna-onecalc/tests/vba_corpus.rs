@@ -394,11 +394,6 @@ fn file_reference_prediction_sees_ole_metadata_without_running_the_project() {
             "{name}: its references are standard libraries, {:?}",
             prediction.details
         );
-        assert_eq!(
-            policy::drain_audit().total,
-            0,
-            "prediction must not resolve the references"
-        );
         println!(
             "{name}: references {:?}; predicts no native metadata access",
             project
@@ -474,7 +469,7 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
         // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
         PolicyMode::Safe
     };
-    policy::set_thread_policy(Some(mode));
+    let context = calc_vba::LoadContext::default().with_policy(mode);
     let sources: Vec<String> = inputs
         .modules
         .iter()
@@ -519,13 +514,15 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
             let source = sources[index].clone();
             match backend {
                 None => session
-                    .load_vba_module(name, &source, calc_vba::DEFAULT_STEP_BUDGET)
+                    .load_vba_module_in(&context, name, &source, calc_vba::DEFAULT_STEP_BUDGET)
                     .map(|_| ()),
-                Some(backend) => calc_vba::load_module_with_backend(
+                Some(backend) => calc_vba::load_module_in(
+                    &context,
                     name,
                     &source,
                     calc_vba::DEFAULT_STEP_BUDGET,
-                    backend,
+                    Some(backend),
+                    calc_vba::Profile::Full,
                 )
                 .map(|functions| session.set_user_functions(functions)),
             }
@@ -555,7 +552,7 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
                 })
                 .unwrap_or_default();
             let references = calc_vba::events::ProjectReferences::of_source_libraries(&libraries);
-            calc_vba::events::load_project_with_references(&modules, &references, calc_vba::DEFAULT_STEP_BUDGET, Some(backend))
+            calc_vba::events::load_project_with_references(&context, &modules, &references, calc_vba::DEFAULT_STEP_BUDGET, Some(backend))
                 .map(|project| session.set_user_functions(project.functions()))
                 .map_err(|e| first_line(&e))
         }
@@ -581,7 +578,15 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
                             }
                             session
                                 .open_project(vba, &name, None)
-                                .and_then(|_| session.enable_macros())
+                                .and_then(|_| session.enable_macros_as(dna_onecalc::MacroEnable::Trusted {
+                                    by: "the corpus policy",
+                                    // Full only for an approved project; everything else is Guarded.
+                                    policy: if mode == PolicyMode::Full {
+                                        calc_macro_security::VbaPolicy::Full
+                                    } else {
+                                        calc_macro_security::VbaPolicy::Guarded
+                                    },
+                                }))
                                 .map(|_| ())
                                 .map_err(|e| first_line(&e))
                         }
@@ -606,7 +611,9 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
         after_first_denial: 0,
     };
     // Whatever the load itself asked the host for (module-level initialisers).
-    let load_audit = policy::drain_audit();
+    // An opened file's project writes its own session's audit, the other routes their context's.
+    let audit_log = session.vba_audit().or_else(|| context.audit().cloned()).expect("a policy is always set");
+    let load_audit = audit_log.drain();
     out.observed = out.observed.union(load_audit.requested());
     let initialization_denied = load_audit.denied_set();
     let cases: Vec<Value> = match &manifest["cases"] {
@@ -637,7 +644,7 @@ fn run_project(dir: &Path, route: Route) -> Option<Outcome> {
         }
         session.set_formula(formula);
         let calculation = session.calculate();
-        let audit = policy::drain_audit();
+        let audit = audit_log.drain();
         out.observed = out.observed.union(audit.requested());
         if out.after_first_denial > 0 || audit.denied_any() {
             out.after_first_denial += 1;

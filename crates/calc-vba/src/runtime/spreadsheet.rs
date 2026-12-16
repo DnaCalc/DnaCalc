@@ -374,13 +374,14 @@ impl SpreadsheetHost {
         detached_workbooks: Vec<String>,
         model: Rc<dyn ObjectModel>,
         external_model: bool,
+        context: &crate::LoadContext,
     ) -> Self {
         let model_id = projection::register_model(model);
-        let mounted_host = crate::files::current_host();
+        let mounted_host = context.files().map(crate::files::FileSession::host);
         // A Linux file session supplies both the path map and the Declare service.
         // Its Windows shims use the same mounted namespace and current directory as VBA.
         let native_dynlink = if (cfg!(windows) || mounted_host.is_none())
-            && crate::policy::thread_policy().is_some()
+            && context.policy().is_some()
         {
             platform_services(false, true)
         } else {
@@ -1230,6 +1231,7 @@ mod tests {
             Vec::new(),
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,
+            &Default::default(),
         )
     }
 

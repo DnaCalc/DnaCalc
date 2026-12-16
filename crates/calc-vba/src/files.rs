@@ -13,8 +13,6 @@ pub use crate::virtual_fs::{
 };
 pub use calcvba_hal::model::{HostPolicy, WindowsMountAccess};
 
-scoped_tls_hkt::scoped_thread_local!(static FILES: for<'a> &'a FileSession);
-
 /// Build the native services used by workbook facets without a mounted session.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn native_local_host() -> Arc<dyn HostServices> {
@@ -41,7 +39,8 @@ pub fn native_vba_clock() -> impl Fn() -> Option<f64> {
     }
 }
 
-/// One mounted file namespace and its per-drive current directories.
+/// One mounted file namespace and its per-drive current directories. A clone is the same session.
+#[derive(Clone)]
 pub struct FileSession {
     host: Arc<dyn HostServices>,
     default_directory: Option<String>,
@@ -103,22 +102,7 @@ impl FileSession {
         self.default_directory.clone()
     }
 
-    /// Provide the file facet while the workbook project is prepared.
-    pub fn with<T>(&self, prepare: impl FnOnce() -> T) -> T {
-        FILES.set(self, prepare)
-    }
-}
-
-pub(crate) fn current_host() -> Option<Arc<dyn HostServices>> {
-    FILES
-        .is_set()
-        .then(|| FILES.with(|files| files.host.clone()))
-}
-
-pub fn default_directory() -> Option<String> {
-    if FILES.is_set() {
-        FILES.with(|files| files.default_directory.clone())
-    } else {
-        None
+    pub(crate) fn host(&self) -> Arc<dyn HostServices> {
+        self.host.clone()
     }
 }

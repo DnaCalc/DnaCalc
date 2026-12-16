@@ -127,6 +127,8 @@ pub struct HostRuntime {
     pub(super) scheduled_macros: super::scheduled::ScheduledMacros,
     /// Application-scoped state (HOST_LAYERS 5.4): shared by every caller of this runtime.
     pub(crate) app: crate::runtime::app_state::AppState,
+    /// The sessions lent to the running events and macros (HOST_LAYERS 5.8).
+    pub(crate) call_stack: crate::runtime::call_stack::CallStack,
     /// The window table (HOST_LAYERS 5.3).
     pub(crate) windows: crate::runtime::window_table::WindowTable,
     /// Shared handles to the workbooks' sessions the runtime commands reach (HOST_LAYERS 5.8).
@@ -165,6 +167,7 @@ impl HostRuntime {
             app: Default::default(),
             scheduled_macros: Default::default(),
             command_bars: Default::default(),
+            call_stack: Default::default(),
             windows: Default::default(),
             domain: Default::default(),
             open_providers: Default::default(),

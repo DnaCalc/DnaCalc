@@ -105,17 +105,25 @@ pub struct Module {
     detached_workbooks: Vec<String>,
     /// The modules as compiled, when the project was compiled for the debugger.
     debug_modules: Option<Vec<crate::debug::DebugModule>>,
+    /// The files and policy the load was given.
+    context: crate::LoadContext,
 }
 impl Module {
-    pub fn load_spreadsheet(module_name: &str, source: &str) -> Result<Self, Error> {
-        Self::load_inner(module_name, source, true)
+    pub fn load_spreadsheet(
+        context: &crate::LoadContext,
+        module_name: &str,
+        source: &str,
+    ) -> Result<Self, Error> {
+        Self::load_inner(context, module_name, source, true)
     }
     fn load_inner(
+        context: &crate::LoadContext,
         module_name: &str,
         source: &str,
         spreadsheet_objects: bool,
     ) -> Result<Self, Error> {
         Self::load_modules(
+            context,
             vec![sym::ModuleUnit {
                 module_name: module_name.into(),
                 module_kind: sym::ModuleKind::Procedural,
@@ -132,6 +140,7 @@ impl Module {
         )
     }
     pub(crate) fn load_event_project(
+        context: &crate::LoadContext,
         modules: &[crate::events::ProjectModule],
         references: &crate::events::ProjectReferences,
         private_worksheet_lookup: bool,
@@ -178,6 +187,7 @@ impl Module {
             })
             .collect();
         let mut loaded = Self::load_modules(
+            context,
             modules,
             &references,
             true,
@@ -191,6 +201,7 @@ impl Module {
     }
     #[allow(clippy::too_many_arguments)]
     fn load_modules(
+        context: &crate::LoadContext,
         mut modules: Vec<sym::ModuleUnit>,
         references: &crate::events::ProjectReferences,
         spreadsheet_objects: bool,
@@ -200,7 +211,7 @@ impl Module {
         debug: bool,
     ) -> Result<Self, Error> {
         let automatic_events = document_events == crate::events::DocumentEvents::All;
-        let _policy = crate::policy::compilation_scope(&references.compiler);
+        let _policy = crate::policy::compilation_scope(context, &references.compiler);
         let mut member_metadata = BTreeMap::new();
         if events {
             for module in &mut modules {
@@ -300,10 +311,13 @@ impl Module {
         } else {
             &calcvba_symbol::CatalogTypeLibResolver
         };
+        // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
+        let guarded = context.policy() == Some(crate::policy::PolicyMode::Safe);
         let chained = crate::descriptor::WithReferences {
             own,
             types_only: &references.types_only,
             libraries: &references.libraries,
+            guarded,
         };
         let resolver: &dyn calcvba_symbol::TypeLibResolver = &chained;
         if events {
@@ -321,6 +335,7 @@ impl Module {
                     }),
                     types_only: references.types_only.clone(),
                     libraries: references.libraries.clone(),
+                    guarded,
                 };
                 calcvba_host::Module::load_project_for_debugging(
                     manifest,
@@ -444,6 +459,7 @@ impl Module {
             late,
             detached_workbooks: Vec::new(),
             debug_modules,
+            context: context.clone(),
         })
     }
     pub fn predicted_capabilities(&self) -> calcvba_lib::Prediction {

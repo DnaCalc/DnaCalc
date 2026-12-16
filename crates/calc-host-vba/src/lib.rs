@@ -74,10 +74,10 @@ struct VbaAutomationHost {
 }
 
 impl VbaAutomationHost {
-    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>) -> Self {
+    fn new(worksheet_controls: BTreeMap<SheetId, Vec<String>>, default_file_path: Option<String>) -> Self {
         Self {
             events_enabled: Cell::new(true),
-            default_file_path: files::default_directory(),
+            default_file_path,
             owner: Default::default(),
             files: Default::default(),
             view_requests: Default::default(),
@@ -351,23 +351,38 @@ pub fn portability_review(
     analysis.map_or("no_vba", calc_vba::office::PortabilityAnalysis::review)
 }
 
-/// Where a project's object model lives: the runtime it joins and, when a page or other face already holds the
+/// Where a project loads: the files and policy it is given ([`calc_vba::LoadContext`]), the runtime it joins and, when a page or other face already holds the
 /// workbook, the identity [`calc_host::automation::HostRuntime::adopt`] issued for it (dc-uhw52). Every production
 /// caller names its runtime; [`Placement::thread_default`] is for tests and tools that own none.
 #[derive(Clone)]
 pub struct Placement {
     runtime: Rc<calc_host::automation::HostRuntime>,
     workbook: Option<u64>,
+    context: calc_vba::LoadContext,
 }
 
 impl Placement {
     /// The scope joins `workbook` of `runtime`.
     pub fn in_runtime(runtime: &Rc<calc_host::automation::HostRuntime>, workbook: u64) -> Self {
-        Self { runtime: runtime.clone(), workbook: Some(workbook) }
+        Self { runtime: runtime.clone(), workbook: Some(workbook), context: Default::default() }
     }
     /// The scope joins `runtime` and takes a new workbook identity (a workbook no face holds yet).
     pub fn new_book_in(runtime: &Rc<calc_host::automation::HostRuntime>) -> Self {
-        Self { runtime: runtime.clone(), workbook: None }
+        Self { runtime: runtime.clone(), workbook: None, context: Default::default() }
+    }
+    /// Load with the files and policy of `context`. A file project's grant can only make its policy stricter.
+    pub fn with_context(mut self, context: calc_vba::LoadContext) -> Self {
+        self.context = context;
+        self
+    }
+    /// Load with `files` mounted.
+    pub fn with_files(self, files: files::FileSession) -> Self {
+        let context = self.context.clone().with_files(files);
+        self.with_context(context)
+    }
+    /// The files and policy the scope loads with.
+    pub fn context(&self) -> &calc_vba::LoadContext {
+        &self.context
     }
     /// The runtime the scope joins.
     pub fn runtime(&self) -> &Rc<calc_host::automation::HostRuntime> {
@@ -894,7 +909,18 @@ fn prepare_project(
         })
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
-    let application = Rc::new(VbaAutomationHost::new(worksheet_controls));
+    // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
+    // Guarded.
+    let context = match &grant {
+        Some(grant) => placement.context.clone().with_policy(match grant.policy() {
+            // CalcVBA keeps `PolicyMode::Safe` until the post-vx1 rename (dc-8ovd).
+            calc_macro_security::VbaPolicy::Guarded => calc_vba::policy::PolicyMode::Safe,
+            calc_macro_security::VbaPolicy::Full => calc_vba::policy::PolicyMode::Full,
+        }),
+        None => placement.context.clone(),
+    };
+    let default_directory = context.files().and_then(files::FileSession::default_directory);
+    let application = Rc::new(VbaAutomationHost::new(worksheet_controls, default_directory));
     use calc_host::automation::{Actor, CallerContext, FileOrigin as ModelOrigin, Grant};
     let automation = if let Some(grant) = &grant
         && host.loaded().spreadsheet_format() == calc_host::SpreadsheetFormat::Xlam
@@ -912,16 +938,6 @@ fn prepare_project(
     automation.set_actor(Actor::Macro);
     automation.context_changed_from_host_in(host, name, placement.workbook);
     automation.register();
-    // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a stricter
-    // policy the thread already holds (Guarded) stays, and the thread's earlier policy is put back
-    // after the load.
-    let _policy = grant.as_ref().map(|grant| {
-        calc_vba::policy::PolicyScope::enter(match grant.policy() {
-            // CalcVBA keeps `PolicyMode::Safe` until the post-vx1 rename (dc-8ovd).
-            calc_macro_security::VbaPolicy::Guarded => calc_vba::policy::PolicyMode::Safe,
-            calc_macro_security::VbaPolicy::Full => calc_vba::policy::PolicyMode::Full,
-        })
-    });
     let events = if automatic_events || !file_project {
         calc_vba::events::DocumentEvents::All
     } else {
@@ -929,6 +945,7 @@ fn prepare_project(
     };
     let loaded = match compile {
         Compile::Debug => calc_vba::events::load_project_for_debugging(
+            &context,
             &modules,
             references,
             max_steps,
@@ -937,6 +954,7 @@ fn prepare_project(
             automation.clone(),
         ),
         Compile::Run(backend) if file_project => calc_vba::events::load_file_project_with_model(
+            &context,
             &modules,
             references,
             max_steps,
@@ -945,6 +963,7 @@ fn prepare_project(
             automation.clone(),
         ),
         Compile::Run(backend) => calc_vba::events::load_project_with_model(
+            &context,
             &modules,
             references,
             max_steps,
@@ -954,7 +973,7 @@ fn prepare_project(
     };
     let project = loaded?;
     let application_events = automatic_events.then(|| project.application_events()).transpose()?;
-    let audit = _policy.as_ref().and_then(|_| calc_vba::policy::current_audit());
+    let audit = grant.as_ref().and_then(|_| context.audit().cloned());
     let mut owner = WorkbookEvents {
         project,
         automation: automation.clone(),

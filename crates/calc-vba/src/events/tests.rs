@@ -42,8 +42,7 @@ fn guarded_compile_audit(
     backend: Backend,
 ) -> (bool, crate::policy::AuditSnapshot) {
     // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
-    let _scope = crate::policy::PolicyScope::enter(crate::policy::PolicyMode::Safe);
-    let _ = crate::policy::drain_audit();
+    let context = LoadContext::default().with_policy(crate::policy::PolicyMode::Safe);
     let libraries = vec!["stdole".into()];
     let references = ProjectReferences {
         compiler,
@@ -55,6 +54,7 @@ fn guarded_compile_audit(
         types_only: Default::default(),
     };
     let loaded = load_file_project_with(
+        &context,
         &[module(
             "Api",
             ModuleKind::Standard,
@@ -65,7 +65,7 @@ fn guarded_compile_audit(
         Some(backend),
         DocumentEvents::Workbook,
     );
-    (loaded.is_ok(), crate::policy::drain_audit())
+    (loaded.is_ok(), context.audit().unwrap().drain())
 }
 
 // A Windows file lists OLE Automation, Office and Scripting even when its procedures use no COM.
@@ -728,6 +728,7 @@ fn a_project_that_lists_msforms_compiles_against_its_types_and_constants() {
     )]);
     for backend in backends() {
         let loaded = load_file_project_with(
+            &LoadContext::default(),
             &[module(
                 "Api",
                 ModuleKind::Standard,
@@ -765,6 +766,7 @@ fn a_workbook_can_compile_a_vbide_event_variable() {
     )]);
     for backend in backends() {
         let workbook = load_file_project_with(
+            &LoadContext::default(),
             &[
                 module(
                     "EditorListener",
@@ -804,6 +806,7 @@ fn a_userform_module_compiles_with_its_default_instance_and_form_members() {
     )]);
     for backend in backends() {
         let loaded = load_file_project_with(
+            &LoadContext::default(),
             &[
                 module(
                     "UserForm1",
@@ -930,7 +933,7 @@ End Sub
 "#,
     )];
     for backend in backends() {
-        let loaded = load_project_with_references(&modules, &references, 10_000, Some(backend))
+        let loaded = load_project_with_references(&LoadContext::default(), &modules, &references, 10_000, Some(backend))
             .unwrap_or_else(|e| panic!("{backend:?}: project with unknown reference should load: {e}"));
         let ok = loaded
             .run_procedure_recorded("Api", "Unrelated", &[], 10_000)
@@ -1029,7 +1032,7 @@ End Sub
 "#,
     )];
     for backend in backends() {
-        let loaded = load_project_with_references(&modules, &references, 10_000, Some(backend))
+        let loaded = load_project_with_references(&LoadContext::default(), &modules, &references, 10_000, Some(backend))
             .unwrap_or_else(|e| panic!("{backend:?}: types-only project should compile: {e}"));
         assert_eq!(
             loaded

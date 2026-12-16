@@ -17,6 +17,8 @@ pub struct OwnedSession {
     dynamic: Vec<Option<String>>,
     /// The modules as compiled for the debugger; empty for an ordinary project.
     debug_modules: Vec<crate::debug::DebugModule>,
+    /// The files and policy the project was loaded with, for a reload.
+    context: crate::LoadContext,
 }
 impl OwnedSession {
     pub(crate) fn application_events(&self) -> Result<crate::events::EventSource, String> {
@@ -38,6 +40,7 @@ impl OwnedSession {
         spreadsheet: Option<Arc<spreadsheet::SpreadsheetHost>>,
         event_project: bool,
         debug_modules: Vec<crate::debug::DebugModule>,
+        context: crate::LoadContext,
     ) -> Result<Self, Error> {
         let bound = bind_functions(&functions, |p| inner.bind(&p.module, &p.name, p.kind))?;
         let bound: Vec<_> = bound
@@ -92,6 +95,7 @@ impl OwnedSession {
             bound,
             event_project,
             debug_modules,
+            context,
         })
     }
     pub fn backend(&self) -> Backend {
@@ -249,10 +253,11 @@ fn split_module(
             module.detached_workbooks,
             resolved,
             external,
+            &module.context,
         ))
     });
     let engine = if let Some(host) = &spreadsheet {
-        module.engine.with_host(crate::policy::wrap(host.clone()))
+        module.engine.with_host(crate::policy::wrap(&module.context, host.clone()))
     } else {
         module.engine
     };
@@ -300,6 +305,7 @@ impl CodeCache {
                 "dynamic native WithEvents binding requires the interpreter (dc-snz)".into(),
             ));
         }
+        let context = module.context.clone();
         let (module, functions, spreadsheet, event_project, debug_modules) =
             split_module(module, model, values_only);
         OwnedSession::wrap(
@@ -308,6 +314,7 @@ impl CodeCache {
             spreadsheet,
             event_project,
             debug_modules,
+            context,
         )
     }
 }

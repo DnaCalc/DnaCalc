@@ -6,6 +6,7 @@ use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, Wor
 use calc_func::value::{CellKey, ReferenceLike, fold_workbook_name};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::Backend;
+mod context;
 pub mod debug;
 mod descriptor;
 pub mod dialog;
@@ -26,6 +27,7 @@ pub use office::{
     OfficeModule, OfficeModuleKind, OfficeProject, OfficeReadLimits, OfficeReference,
     read_office_project, read_office_project_for_execution, read_office_project_with,
 };
+pub use context::LoadContext;
 use runtime::{CodeCache, Module, OwnedSession, Range, SpreadsheetContext, Value};
 use std::{cell::RefCell, collections::BTreeSet, fmt, rc::Rc};
 
@@ -90,7 +92,7 @@ pub const NEEDS_A_WORKBOOK: &str = "needs a workbook: open in DNA Calc";
 pub fn predict_module(name: &str, source: &str) -> Result<policy::Prediction, String> {
     let _scope =
         calcvba_com::ComPolicyScope::enter(|_, _| Err("native COM disabled for triage".into()));
-    let module = Module::load_spreadsheet(name, source).map_err(|e| e.to_string())?;
+    let module = Module::load_spreadsheet(&LoadContext::default(), name, source).map_err(|e| e.to_string())?;
     Ok(module.predicted_capabilities())
 }
 
@@ -102,7 +104,7 @@ pub const EXAMPLE_MODULE: &str =
 /// Both bare and module-qualified public Function names are registered; Subs remain private
 /// to VBA. Single rectangular references remain live Range objects during each host call.
 pub fn load_module(name: &str, source: &str, max_steps: u64) -> Result<UserFunctions, String> {
-    load_module_selected(name, source, max_steps, None, Profile::Full)
+    load_module_in(&LoadContext::default(), name, source, max_steps, None, Profile::Full)
 }
 
 /// [`load_module`] for a host with a [`Profile`]: under `ValuesOnly`, functions with `As Range`
@@ -113,7 +115,7 @@ pub fn load_module_with_profile(
     max_steps: u64,
     profile: Profile,
 ) -> Result<UserFunctions, String> {
-    load_module_selected(name, source, max_steps, None, profile)
+    load_module_in(&LoadContext::default(), name, source, max_steps, None, profile)
 }
 
 /// Select an exact backend for parity tests and hosts that require one. An explicit JIT
@@ -124,17 +126,19 @@ pub fn load_module_with_backend(
     max_steps: u64,
     backend: Backend,
 ) -> Result<UserFunctions, String> {
-    load_module_selected(name, source, max_steps, Some(backend), Profile::Full)
+    load_module_in(&LoadContext::default(), name, source, max_steps, Some(backend), Profile::Full)
 }
 
-fn load_module_selected(
+/// [`load_module`] with the files and policy of `context`, the backend (`None` selects one) and the profile.
+pub fn load_module_in(
+    context: &LoadContext,
     name: &str,
     source: &str,
     max_steps: u64,
     backend: Option<Backend>,
     profile: Profile,
 ) -> Result<UserFunctions, String> {
-    let module = Module::load_spreadsheet(name, source).map_err(|e| e.to_string())?;
+    let module = Module::load_spreadsheet(context, name, source).map_err(|e| e.to_string())?;
     Ok(prepare_project(module, max_steps, backend, profile, None)?.functions)
 }
 

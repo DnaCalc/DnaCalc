@@ -140,6 +140,54 @@ fn two_runtimes_on_one_thread_do_not_cross_talk_and_drop_cleanly() {
     assert_eq!(b_drops.get(), 2);
 }
 
+fn opened() -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/dc_09v/formats.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap()
+}
+
+/// dc-87f1t (HOST_LAYERS 5.8): the sessions lent to running events and macros are frames of their runtime's call
+/// stack. Loans of two runtimes interleave without hiding each other, a nested loan leaves the outer one reachable,
+/// the innermost loan of a workbook serves it, and a frame is gone when its call returns or unwinds.
+/// Native-only: opens a workbook from a fixture file and catches a panic.
+#[test]
+fn lent_sessions_are_frames_of_their_runtimes_call_stack() {
+    let drops = Rc::new(Cell::new(0));
+    let (a, b) = (HostRuntime::new(), HostRuntime::new());
+    let (a1, a2, b1) = (book(&a, &drops), book(&a, &drops), book(&b, &drops));
+    let (mut a1_session, mut a2_session, mut b1_session, mut inner) = (opened(), opened(), opened(), opened());
+    let address = |session: &HostSession| std::ptr::from_ref(session) as usize;
+    let lent = |model: &WorkbookAutomation| model.with_lent_session(|session| address(session));
+    let (a1_at, a2_at, b1_at, inner_at) = (address(&a1_session), address(&a2_session), address(&b1_session), address(&inner));
+    let all = || [lent(&a1), lent(&b1), lent(&a2)];
+
+    a1.with_event_session(&mut a1_session, false, || {
+        assert_eq!(all(), [Some(a1_at), None, None]);
+        b1.with_event_session(&mut b1_session, false, || {
+            a2.with_event_session(&mut a2_session, false, || {
+                assert_eq!(all(), [Some(a1_at), Some(b1_at), Some(a2_at)]);
+                a1.with_event_session(&mut inner, false, || assert_eq!(lent(&a1), Some(inner_at)));
+                assert_eq!(lent(&a1), Some(a1_at), "the outer loan serves again");
+            });
+            assert_eq!(all(), [Some(a1_at), Some(b1_at), None]);
+            // A session in use is not handed out twice, and a loan made while another is in use works.
+            a1.with_lent_session(|_| {
+                assert_eq!(lent(&a1), None);
+                a2.with_event_session(&mut a2_session, false, || assert_eq!(lent(&a2), Some(a2_at)));
+            })
+            .unwrap();
+        });
+        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            a2.with_event_session(&mut a2_session, false, || panic!("a handler unwinds"));
+        }));
+        assert!(unwound.is_err());
+        assert_eq!(all(), [Some(a1_at), None, None]);
+    });
+    assert_eq!(all(), [None; 3]);
+}
 fn put(model: &WorkbookAutomation, member: &str, value: AutoValue) {
     let app = model.application();
     let call = Call {
