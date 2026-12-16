@@ -68,6 +68,19 @@ fn number_arguments_without_locale_read_integer_amounts() {
     );
 }
 
+/// Excel 16.0.20625.20206 (dc-dwoly). With comma grouping the space
+/// starts the fraction. A short numerator needs no separator settings.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn mixed_fraction_arguments_without_locale() {
+    exact(call_with_group("ATAN", "1 100/2", ","), f64::from_bits(0x3ff8_d1ad_a656_6ed2));
+    exact(call("SIN", vec![t("0 7/13")]), f64::from_bits(0x3fe0_68fc_bf5d_c3ea));
+    exact(call_with_group("COS", "-2,017 3/11 %", ","), f64::from_bits(0x3fcf_5f81_35e1_93c1));
+    error(call_with_group("LN", "(5 3/11)", ","), Num);
+    error(call_with_group("TAN", "21 32768/29", ","), Value);
+    error(call_with_group("IMREAL", "6,777 7/0", ","), Num);
+}
+
 /// W111 standalone hours and minutes have no calendar fields.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
