@@ -3529,6 +3529,26 @@ fn complex_unambiguous_spaces_after_only_zeros() {
     }
 }
 
+/// Excel 20625 (dc-sp0wb). A decimal point later in the coefficient
+/// cannot make a space after leading zeros into a valid group.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_without_separators_rejects_invalid_spaced_decimals() {
+    error(call("IMREAL", vec![t("0 035.4")]), Num);
+    error(call("IMLOG2", vec![t("00 302.2255")]), Num);
+}
+
+/// Excel 20625 (dc-sp0wb). The point after a time marker starts
+/// fractional seconds. A final slash can terminate the time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_without_separators_reads_marked_times() {
+    exact(call("IMREAL", vec![t("11 a")]), f64::from_bits(0x3fdd_5555_5555_5555));
+    exact(call("IMREAL", vec![t("2 a.1")]), f64::from_bits(0x40e8_45c8_aa1b_7558));
+    exact(call("IMREAL", vec![t("01 a.0/")]), f64::from_bits(0x40e8_45c8_a468_acf1));
+    error(call("IMREAL", vec![t("011:00 a")]), Num);
+}
+
 /// Excel 16.0.20625 (deep). A group separator cannot follow only zeros.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
