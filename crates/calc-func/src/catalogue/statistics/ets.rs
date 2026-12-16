@@ -3694,19 +3694,31 @@ fn detect_period(y: &[f64]) -> usize {
         for t in (left + 2)..=(right - 2) {
             let (mse_l, sl) = ols_mse_and_slope(&u[left..=t]);
             let (mse_r, sr) = ols_mse_and_slope(&u[t..=right]);
-            if mse_l + mse_r < best_err {
+            let total = mse_l + mse_r;
+            let reflected_split = t > best_t && best_t - left == right - t;
+            let adjacent_tie = total == best_err && reflected_split && t == best_t + 1;
+            if total < best_err || adjacent_tie {
                 // Reflected splits exchange the two segment lengths. Compare
                 // like lengths from the outside in, keeping the earlier split
                 // on a tie. At lags 7 and 11 in fb1 det12a0 row 85 the two
                 // changes are both 0.017509152389340837. The totals alone
                 // favor 11 by one ULP and lose period eight (Excel 20625).
-                if t > best_t && best_t - left == right - t {
+                if reflected_split {
                     let from_right = |split, fit| {
                         let vals = &u[split..=right];
                         lag_mse(vals, vals.iter().sum::<f64>() / vals.len() as f64, fit, true)
                     };
-                    let increase = mse_l - from_right(best_t, best_sr);
-                    if increase >= best_left - from_right(t, sr) {
+                    let old_right = from_right(best_t, best_sr);
+                    let new_right = from_right(t, sr);
+                    // Adjacent splits move the boundary by one lag. When
+                    // the totals tie, compare the cost of extending each
+                    // side by that lag. In fb1 det12a160 row 5 the left
+                    // extension costs one ULP less. Excel 20625 takes six.
+                    if adjacent_tie && mse_l - best_left >= old_right - new_right {
+                        continue;
+                    }
+                    let increase = mse_l - old_right;
+                    if increase >= best_left - new_right {
                         continue;
                     }
                     // At the two extreme splits, reject a reversal in the
@@ -3728,7 +3740,7 @@ fn detect_period(y: &[f64]) -> usize {
                     }
                 }
                 best_left = mse_l;
-                (best_err, best_sl, best_sr, best_t) = (mse_l + mse_r, sl, sr, t);
+                (best_err, best_sl, best_sr, best_t) = (total, sl, sr, t);
             }
         }
         let lfs = a.saturating_sub(3).max(2);
