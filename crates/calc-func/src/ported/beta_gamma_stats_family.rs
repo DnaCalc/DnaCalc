@@ -972,18 +972,24 @@ pub fn gamma_inv_kernel(
     if probability == 0.0 {
         return Ok(0.0);
     }
-    // Excel 16.0.20625 (dc-j9k.529): p = 1 is #NUM! except in the huge-alpha band below, where it
-    // takes the same #DIV/0! (the stored scale `beta * alpha` still finite) as p < 1.
+    // In the huge-alpha band below (from DBL_MAX / 2 pi, where the density's 2 pi alpha overflows)
+    // the answer is #NUM! when the scaled start, beta times the solver's saturated start
+    // alpha A0^3, overflows, and #DIV/0! otherwise, whatever the probability (Excel 16.0.20625,
+    // sweep280: alpha 3e307, 4.5e307, 6e307 and 8e307 with beta across DBL_MAX / (alpha A0^3) ..
+    // DBL_MAX / alpha, p 0.01, 0.5, 0.99 and 1, 100 of 100; beta alpha alone read 40).
+    let huge_shape_error = || {
+        let start = large_shape_inverse_unit(alpha);
+        if crate::ported::excel_numeric::excel_x87_mul(beta, start).is_finite() {
+            WorksheetErrorCode::Div0
+        } else {
+            WorksheetErrorCode::Num
+        }
+    };
+    let in_band = alpha >= f64::from_bits(0x7fc4_5f30_6dc9_c883)
+        && alpha < f64::from_bits(0x7fdd_154b_28e7_6973);
+    // Excel 16.0.20625 (dc-j9k.529): p = 1 is #NUM! except in that band, where it is as p < 1.
     if probability == 1.0 {
-        let in_band = alpha >= f64::from_bits(0x7fc4_5f30_6dc9_c883)
-            && alpha < f64::from_bits(0x7fdd_154b_28e7_6973);
-        return Err(
-            if in_band && crate::ported::excel_numeric::excel_x87_mul(beta, alpha).is_finite() {
-                WorksheetErrorCode::Div0
-            } else {
-                WorksheetErrorCode::Num
-            },
-        );
+        return Err(if in_band { huge_shape_error() } else { WorksheetErrorCode::Num });
     }
     // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at DBL_MIN -> DBL_MIN - 1ulp,
     // verified down to 2^-1074): subnormal `alpha` hits `#DIV/0!` on `/ alpha` in the
@@ -997,14 +1003,8 @@ pub fn gamma_inv_kernel(
     if alpha >= f64::from_bits(0x7fdd_154b_28e7_6973) {
         return Err(WorksheetErrorCode::Num);
     }
-    // Between the two steps a scale that overflows the stored result is #NUM!, otherwise #DIV/0!
-    // (alpha 3e307, 4e307, 6e307, 8e307 against beta 1 to 60, 52 answers).
-    if alpha >= f64::from_bits(0x7fc4_5f30_6dc9_c883) {
-        return Err(if crate::ported::excel_numeric::excel_x87_mul(beta, alpha).is_finite() {
-            WorksheetErrorCode::Div0
-        } else {
-            WorksheetErrorCode::Num
-        });
+    if in_band {
+        return Err(huge_shape_error());
     }
     use crate::ported::excel_numeric::excel_x87_mul;
     // Scale only after the independently measured unit result has been stored.
