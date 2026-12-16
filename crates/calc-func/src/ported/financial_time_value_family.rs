@@ -232,16 +232,18 @@ pub fn pmt(
     timing: PaymentTiming,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate, periods, present_value, future_value])?;
-    // A subnormal number of periods is a zero divisor, as every divisor below the normal range is
-    // (Excel 16.0.20625, sweep280 neon: PMT(0,2^-1074,2^-1074,0) is #NUM!, not -1).
-    if financial_daz(periods) == 0.0 {
-        return Err(FinancialError::Num);
-    }
     // W108 Bead C: the zero-rate special case is EXACT `r == 0.0`, matching Excel
     // and the live-search model — a merely-tiny rate (e.g. 1e-13) is NOT collapsed
     // to the linear branch (that was a ~3813-ULP miss); it flows through the
     // stable discount form (1-ULP on PMT-0025).
     if periodic_rate == 0.0 {
+        // Only here are the periods a divisor, and a subnormal divisor is zero, as every divisor
+        // below the normal range is. At any other rate they multiply the log growth (sweep280,
+        // Excel 16.0.20625: PMT(0,2^-1074,2^-1074,0) and PMT(0,2^-1023,1,0) are #NUM!, but
+        // PMT(10,2^-1023,1E-300,0,0) is -374848133.5392909).
+        if financial_daz(periods) == 0.0 {
+            return Err(FinancialError::Num);
+        }
         return Ok(excel_x87_div(-excel_x87_add(future_value, present_value), periods));
     }
     // Growth-domain guard: (1+r) <= 0 has no real (1+r)^-n — #NUM!.
