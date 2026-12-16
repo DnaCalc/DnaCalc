@@ -39,6 +39,30 @@ fn source_error(arguments: &[CalcValue]) -> Step<()> {
     scalar_error(&arguments[0])
 }
 
+/// SORT, SORTBY and UNIQUE give #VALUE! for a reference of several areas in any argument, before
+/// any argument's error (Excel 16.0.20625, 2026-12-16: `=SORT((A1:A2,B1:B2),#N/A)`,
+/// `=SORT(A1:A4,1,(E1,E2))`, `=SORTBY(A1:A4,E1:E4,(E1,E2))` and `=UNIQUE((A1:A2,B1:B2))` are
+/// #VALUE!; FILTER gives #REF!).
+fn several_areas(arguments: &[CalcValue]) -> bool {
+    arguments
+        .iter()
+        .any(|argument| argument.as_reference().is_some_and(|r| r.areas().len() > 1))
+}
+
+/// The source's error when it is one value, or a reference to one cell holding an error: an error
+/// held in an array or a larger reference stays held (Excel 16.0.20625, 2026-12-16:
+/// `=UNIQUE(#DIV/0!,"bad")` is #DIV/0!, `=UNIQUE(A7,"bad")` over #N/A is #N/A).
+fn one_value_source_error(original: &CalcValue, array: &CalcArray) -> Step<()> {
+    scalar_error(original)?;
+    if original.as_reference().is_some()
+        && array.shape() == (ArrayShape { rows: 1, cols: 1 })
+        && let Some(value) = array.get(0, 0)
+    {
+        scalar_error(value)?;
+    }
+    Ok(())
+}
+
 fn scalar_argument_error(original: &CalcValue, prepared: &CalcValue) -> Step<()> {
     let value = if original.as_reference().is_some()
         && let Some(array) = prepared.as_array()
@@ -161,8 +185,24 @@ fn run(
     result(site, kernel(&args))
 }
 
+/// FILTER(array, include, [if_empty]). An omitted array is #VALUE!, then an error given directly
+/// as array or as include is the result, and a reference of several areas to either is #REF!
+/// (Excel 16.0.20625, 2026-12-16: `=FILTER(,#DIV/0!)` is #VALUE!, `=FILTER(A1:B4,#N/A)` #N/A,
+/// while `=FILTER(A1:B4,A4)` over an error cell is #VALUE! as a mask of the wrong shape, and
+/// `=FILTER((A1:A2,B1:B2),{1;1})` is #REF!). The mask and the fallback are read as
+/// [`k::eval_filter_prepared`] describes.
 fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if args[0].is_missing() {
+        return fail(WorksheetErrorCode::Value);
+    }
     source_error(args)?;
+    scalar_error(&args[1])?;
+    if args[..2]
+        .iter()
+        .any(|arg| arg.as_reference().is_some_and(|r| r.areas().len() > 1))
+    {
+        return fail(WorksheetErrorCode::Ref);
+    }
     let prepared = prepared(site, args, services)?;
     let mut stopped = false;
     let output = k::eval_filter_prepared(&prepared, |columns, mask| {
@@ -307,32 +347,31 @@ fn as_array(value: &CalcValue) -> CalcArray {
     }
 }
 
-/// A numeric argument of SORT and SORTBY: a blank or omitted one is `None`.
-fn optional_number(site: &Site<'_>, value: Option<&CalcValue>) -> Step<Option<f64>> {
+/// A numeric argument `index` of SORT and SORTBY, read as worksheet numbers are, text by the
+/// locale (Excel 16.0.20625, 2026-12-16, en-ZA: `=SORT({3;1;2},"100%","100%")` ascends and
+/// `=SORT({3;1;2},1,"R-1")` descends): a blank or omitted one is `None`.
+fn optional_number(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<Option<f64>> {
     let Some(value) = value else {
         return Ok(None);
     };
     if matches!(value.core_ref(), CoreRef::Missing | CoreRef::Empty) {
         return Ok(None);
     }
-    match k::coerce_prepared_to_number(value) {
-        Ok(n) if n.is_finite() => Ok(Some(n)),
-        Ok(_) => fail(WorksheetErrorCode::Value),
-        Err(CoercionError::WorksheetError(code)) => fail(code),
-        Err(CoercionError::NotModelled) => Err(site.not_modelled(None)),
-        Err(CoercionError::UnsupportedValueKind(_)) => fail(WorksheetErrorCode::Value),
+    if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+        return fail(WorksheetErrorCode::Value);
     }
+    site.number_argument(index, value).map(Some)
 }
 
 /// Excel 16.0.20625 floors sort indices and orders with the same integer tolerance as date
 /// arguments. For example, an order of -0.9 descends and -1.5 gives #VALUE!.
-fn sort_integer(site: &Site<'_>, value: Option<&CalcValue>) -> Step<Option<isize>> {
-    Ok(optional_number(site, value)?.map(|n| date_integer_floor(n) as isize))
+fn sort_integer(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<Option<isize>> {
+    Ok(optional_number(site, index, value)?.map(|n| date_integer_floor(n) as isize))
 }
 
-/// A sort order: 1 (or omitted) ascending, -1 descending, anything else #VALUE!.
-fn descending(site: &Site<'_>, value: Option<&CalcValue>) -> Step<bool> {
-    match sort_integer(site, value)? {
+/// A sort order, argument `index`: 1 (or omitted) ascending, -1 descending, anything else #VALUE!.
+fn descending(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<bool> {
+    match sort_integer(site, index, value)? {
         None | Some(1) => Ok(false),
         Some(-1) => Ok(true),
         Some(_) => fail(WorksheetErrorCode::Value),
@@ -451,14 +490,9 @@ fn sorted_indices(
     Ok(indices)
 }
 
-/// `array`'s rows (or, `by_col`, its columns) in the order of `indices`, with the function's
-/// displayed value for an empty source cell.
-fn reordered(
-    array: &CalcArray,
-    indices: &[usize],
-    by_col: bool,
-    empty_value: CalcValue,
-) -> Step<CalcValue> {
+/// `array`'s rows (or, `by_col`, its columns) in the order of `indices`; a blank source cell
+/// stays blank.
+fn reordered(array: &CalcArray, indices: &[usize], by_col: bool) -> Step<CalcValue> {
     let ArrayShape { rows, cols } = array.shape();
     let mut cells = Vec::with_capacity(rows * cols);
     for row in 0..rows {
@@ -468,13 +502,10 @@ fn reordered(
             } else {
                 (indices[row], col)
             };
-            cells.push(
-                array
-                    .get(r, c)
-                    .filter(|value| !value.is_empty() || value.callable_value().is_some())
-                    .cloned()
-                    .unwrap_or_else(|| empty_value.clone()),
-            );
+            cells.push(match array.get(r, c) {
+                Some(value) if !value.is_missing() => value.clone(),
+                _ => CalcValue::empty(),
+            });
         }
     }
     Ok(CalcValue::array(
@@ -509,17 +540,13 @@ fn line(array: &CalcArray, index: usize, by_col: bool) -> Vec<CalcValue> {
 /// SORT: by the sort_index columns (rows, `by_col`), each with its order; an array of indices
 /// with an array of orders, or one order for all.
 fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if several_areas(a) {
+        return fail(WorksheetErrorCode::Value);
+    }
     source_error(a)?;
     let args = prepared(site, a, sv)?;
     let array = as_array(&args[0]);
-    // A one-cell source reference holding an error behaves like a scalar
-    // source error; an error in an array or a larger reference stays held.
-    if a[0].as_reference().is_some()
-        && array.shape() == (ArrayShape { rows: 1, cols: 1 })
-        && let Some(value) = array.get(0, 0)
-    {
-        scalar_error(value)?;
-    }
+    one_value_source_error(&a[0], &array)?;
     // Excel 16.0.20625 (dc-j9k.524/.525): a scalar error in sort_index, sort_order or by_col
     // propagates left to right before any invalid-value check.
     for (original, argument) in a.iter().zip(&args).skip(1).take(2) {
@@ -531,20 +558,21 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     let by_col = opt_flag(site, &args, 3, false)?;
     let ArrayShape { rows, cols } = array.shape();
     let (len, width) = if by_col { (cols, rows) } else { (rows, cols) };
-    let mut indices: Vec<CalcValue> = match args.get(1) {
-        Some(value) => match value.as_array() {
-            Some(list) => list.iter_row_major().cloned().collect(),
-            None => vec![value.clone()],
-        },
-        None => vec![CalcValue::missing()],
+    // sort_index and sort_order are each one value, one row or one column (Excel 16.0.20625,
+    // 2026-12-16: `=SORT(A1:D4,{1,2;3,4})` and `=SORT(A1:D4,1,{1,-1;1,1})` are #VALUE!, while
+    // `=SORT(A1:D4,{1,2},{1;-1})` sorts).
+    let list = |value: Option<&CalcValue>| -> Step<Vec<CalcValue>> {
+        match value.map(|value| (value, value.as_array())) {
+            Some((_, Some(list))) if list.shape().rows > 1 && list.shape().cols > 1 => {
+                fail(WorksheetErrorCode::Value)
+            }
+            Some((_, Some(list))) => Ok(list.iter_row_major().cloned().collect()),
+            Some((value, None)) => Ok(vec![value.clone()]),
+            None => Ok(vec![CalcValue::missing()]),
+        }
     };
-    let mut orders: Vec<CalcValue> = match args.get(2) {
-        Some(value) => match value.as_array() {
-            Some(list) => list.iter_row_major().cloned().collect(),
-            None => vec![value.clone()],
-        },
-        None => vec![CalcValue::missing()],
-    };
+    let mut indices = list(args.get(1))?;
+    let mut orders = list(args.get(2))?;
     // Excel 16.0.20625 (dc-j9k.232) limits the number of indices to the
     // axis width, even when repeated indices use the same order.
     if indices.len() > width || (orders.len() > 1 && orders.len() != indices.len()) {
@@ -561,12 +589,12 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     }
     let mut keys = Vec::with_capacity(indices.len());
     for (n, index) in indices.iter().enumerate() {
-        let at = match sort_integer(site, Some(index))? {
+        let at = match sort_integer(site, 1, Some(index))? {
             None => 0,
             Some(i) if i >= 1 && (i as usize) <= width => i as usize - 1,
             Some(_) => return fail(WorksheetErrorCode::Value),
         };
-        let down = descending(site, orders.get(if orders.len() == 1 { 0 } else { n }))?;
+        let down = descending(site, 2, orders.get(if orders.len() == 1 { 0 } else { n }))?;
         let key: Vec<CalcValue> = (0..len)
             .map(|i| {
                 let (r, c) = if by_col { (at, i) } else { (i, at) };
@@ -576,12 +604,15 @@ fn sort(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         keys.push((key, down));
     }
     let order = sorted_indices(site, len, &keys)?;
-    reordered(&array, &order, by_col, CalcValue::empty())
+    reordered(&array, &order, by_col)
 }
 
 /// SORTBY: by each by_array, a row or column the length of the array's rows (or of its columns,
 /// when the array is one row and a key is a row), with its order.
 fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if several_areas(a) {
+        return fail(WorksheetErrorCode::Value);
+    }
     let args = prepared(site, a, sv)?;
     // An argument that is one error value is the result (Excel 16.0.20430, 2026-10-25, dc-6au:
     // `=SORTBY(1,#REF!)` #REF!, `=SORTBY(1,#DIV/0!)` #DIV/0!, `=SORTBY({3;1;2},{3;1;2},#REF!)`
@@ -593,14 +624,14 @@ fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     let ArrayShape { rows, cols } = array.shape();
     let mut keys: Vec<(Vec<CalcValue>, bool)> = Vec::new();
     let mut by_col = None;
-    for pair in args[1..].chunks(2) {
+    for (pair, at) in args[1..].chunks(2).zip((2..).step_by(2)) {
         let key = as_array(&pair[0]);
         let order = pair.get(1);
         // A blank order cell supplies zero. Only a missing argument defaults to ascending.
         if order.is_some_and(CalcValue::is_empty) {
             return fail(WorksheetErrorCode::Value);
         }
-        let down = descending(site, order)?;
+        let down = descending(site, at, order)?;
         let shape = key.shape();
         let (values, columns) = if shape.cols == 1 && shape.rows == rows {
             (
@@ -627,7 +658,9 @@ fn sortby(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     let by_col = by_col.unwrap_or(false);
     let len = if by_col { cols } else { rows };
     let order = sorted_indices(site, len, &keys)?;
-    reordered(&array, &order, by_col, CalcValue::number(0.0))
+    // A blank source cell stays blank, as in SORT (Excel 16.0.20625, 2026-12-16:
+    // `=COUNT(SORTBY(A1:A4,E1:E4))` over 3, 1, blank, 2 is 3 and `&""` gives empty text).
+    reordered(&array, &order, by_col)
 }
 
 /// Whether two cells are the same for UNIQUE: numbers when equal as binary64 (OxFunc's rule;
@@ -750,8 +783,12 @@ fn held_reference_keys(
 }
 
 fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if several_areas(a) {
+        return fail(WorksheetErrorCode::Value);
+    }
     let args = prepared(site, a, sv)?;
     let array = as_array(&args[0]);
+    one_value_source_error(&a[0], &array)?;
     let by_col = opt_flag(site, &args, 1, false)?;
     let exactly_once = opt_flag(site, &args, 2, false)?;
     let ArrayShape { rows, cols } = array.shape();
