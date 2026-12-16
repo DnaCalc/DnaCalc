@@ -3879,6 +3879,7 @@ fn detect_period(y: &[f64]) -> usize {
     // Overlapping sides and flanks share the same paired correlations.
     let paired = vec![std::cell::OnceCell::new(); n];
     let paired_lag = |lag: usize| *paired[lag].get_or_init(|| paired_product(lag));
+    let adjusted_lag = |k: usize| lag_products[k] * (n as f64 / (n - k) as f64) / denominator;
     let doubled_tail_declines = |peak: usize| {
         let (a, b) = (peak + 1, peak + 2);
         // A one-step fall can disappear when measured from the crest.
@@ -3893,7 +3894,14 @@ fn detect_period(y: &[f64]) -> usize {
         let da = paired_lag(peak) - paired_lag(a);
         let db = paired_lag(peak) - paired_lag(b);
         if !tied && da != db {
-            return true;
+            // With distinct drops, reject a fall if the raw slope at
+            // the two lag indices is positive in both normalizations.
+            // In fb1 det12a0 row 133, Σxy rounds to -4.854438657221677
+            // and mean(x) Σy to -4.854438657221678 either way. A tie
+            // in either comparison leaves the direct order intact.
+            let rises =
+                |x: f64, y: f64| a as f64 * x + b as f64 * y > (a + b) as f64 * 0.5 * (x + y);
+            return !(rises(u[a], u[b]) && rises(adjusted_lag(a), adjusted_lag(b)));
         }
         if tied {
             // In laggen25160 row 11 both lag comparisons tie. Taking the
@@ -4095,10 +4103,7 @@ fn detect_period(y: &[f64]) -> usize {
         // by the lag-zero energy. In fb1 det12a0 row 95 this raises
         // lags six and seven by one ULP and lowers nine by one. The
         // fitted slope changes sign and Excel 20625 keeps five.
-        let adjusted = [1, 2, 3, 4].map(|i| {
-            let k = lag + i;
-            lag_products[k] * (n as f64 / (n - k) as f64) / denominator
-        });
+        let adjusted = [1, 2, 3, 4].map(|i| adjusted_lag(lag + i));
         let slope = lag_fit(&adjusted, false).slope.value();
         // A fall means increasing drops from the crest. The centered
         // lag weights doubled are [-3, -1, 1, 3].
