@@ -3141,11 +3141,34 @@ fn detrended(y: &[f64]) -> Vec<f64> {
         .collect()
 }
 
+#[derive(Clone, Copy)]
+struct LagSlope {
+    sxy: f64,
+    sxx: f64,
+}
+
+impl LagSlope {
+    const FLAT: Self = Self { sxy: 0.0, sxx: 1.0 };
+
+    fn value(self) -> f64 {
+        self.sxy / self.sxx
+    }
+
+    // A hill needs a strict slope change. Keep ties in either the
+    // stored slopes or their cross products. At 21 points the slopes
+    // differ by one ULP but both products round to 38.11645230512051
+    // (fb1 det12a, Excel 20625). At 18 points the products can differ
+    // by one ULP while the stored slopes agree (dc-9ikqp).
+    fn above(self, other: Self) -> bool {
+        self.value() > other.value() && self.sxy * other.sxx > other.sxy * self.sxx
+    }
+}
+
 /// Ordinary least-squares MSE and slope for evenly spaced samples `vals`.
-fn ols_mse_and_slope(vals: &[f64]) -> (f64, f64) {
+fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
     let m = vals.len();
     if m < 2 {
-        return (0.0, 0.0);
+        return (0.0, LagSlope::FLAT);
     }
     let mf = m as f64;
     let xm = 0.5 * (mf - 1.0);
@@ -3155,19 +3178,20 @@ fn ols_mse_and_slope(vals: &[f64]) -> (f64, f64) {
     for (i, &v) in vals.iter().enumerate() {
         sxy += (i as f64 - xm) * (v - ym);
     }
-    let slope = sxy / sxx;
+    let fit = LagSlope { sxy, sxx };
+    let slope = fit.value();
     let mut sse = 0.0;
     for (i, &v) in vals.iter().enumerate() {
         let res = (v - ym) - slope * (i as f64 - xm);
         sse += res * res;
     }
-    (sse / mf, slope)
+    (sse / mf, fit)
 }
 
 /// Ordinary least-squares slope of `u[idx]` against integer positions `idx`.
-fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
+fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> LagSlope {
     if indices.len() < 2 {
-        return 0.0;
+        return LagSlope::FLAT;
     }
     let mf = indices.len() as f64;
     let mx = indices.iter().map(|&i| i as f64).sum::<f64>() / mf;
@@ -3178,7 +3202,7 @@ fn ols_slope_indexed(u: &[f64], indices: &[usize]) -> f64 {
         sxx += dx * dx;
         sxy += dx * (u[i] - my);
     }
-    if sxx == 0.0 { 0.0 } else { sxy / sxx }
+    if sxx == 0.0 { LagSlope::FLAT } else { LagSlope { sxy, sxx } }
 }
 
 /// Fundamental harmonic amplitude on the trailing whole cycles of the raw series `y`.
@@ -3498,7 +3522,7 @@ fn detect_period(y: &[f64]) -> usize {
             return (false, left, false);
         }
         let (mut best_err, mut best_sl, mut best_sr, mut best_t) =
-            (f64::INFINITY, 0.0, 0.0, left + 2);
+            (f64::INFINITY, LagSlope::FLAT, LagSlope::FLAT, left + 2);
         for t in (left + 2)..=(right - 2) {
             let (mse_l, sl) = ols_mse_and_slope(&u[left..=t]);
             let (mse_r, sr) = ols_mse_and_slope(&u[t..=right]);
@@ -3508,15 +3532,15 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let lfs = a.saturating_sub(3).max(2);
         let bf = if lfs >= a {
-            0.0
+            LagSlope::FLAT
         } else {
             let flank: Vec<usize> = (lfs..a).chain((b + 1)..(b + 4).min(n)).collect();
             ols_slope_indexed(&u, &flank)
         };
         (
-            best_sl > bf && best_sr < bf,
+            best_sl.above(bf) && bf.above(best_sr),
             best_t,
-            best_sl < bf && best_sr > bf,
+            bf.above(best_sl) && best_sr.above(bf),
         )
     };
 
@@ -3526,7 +3550,7 @@ fn detect_period(y: &[f64]) -> usize {
     // equality, displacing the dominant period four (dc-9ikqp).
     let eligible_power = |score: f64| score > 0.0 && score >= mean_power;
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
-    let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1 < 0.0;
+    let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1.value() < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
     let fundamental_bin = |lag: usize| (n as f64 / lag as f64).round() as usize;
     let eleven_bin = fundamental_bin(11);
