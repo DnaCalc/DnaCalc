@@ -499,12 +499,11 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else {
         1
     };
+    // a1 is read as IF reads its condition (Excel 16.0.20625, 2026-12-16: 2^-1024 is A1 style,
+    // 2^-1027 and 2^-1028, reached by subtraction, are R1C1, as IF reads them FALSE, and "x" is
+    // #VALUE!).
     let a1 = if given(3) {
-        match a[3].core_ref() {
-            CoreRef::Logical(b) => b,
-            CoreRef::Text(_) => site.argument(3, coerce::logical(&a[3]))?,
-            _ => num(site, a, 3)? != 0.0,
-        }
+        site.argument(3, coerce::logical(&a[3]))?
     } else {
         true
     };
@@ -540,7 +539,10 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         }
         rows.push(row);
     }
-    if rows.len() == 1 && rows[0].len() == 1 {
+    // A one-cell reference gives its value; a one-cell array stays an array (Excel 16.0.20625,
+    // 2026-12-16: `=TYPE(TRANSPOSE(A1))` and `=TYPE(TRANSPOSE(A1:A1))` are 1, `=TRANSPOSE(B5)`
+    // over a blank cell 0, `=TYPE(TRANSPOSE({5}))` and `=TYPE(TRANSPOSE(LAMBDA(x,x)))` 64).
+    if rows.len() == 1 && rows[0].len() == 1 && a[0].as_reference().is_some() {
         return Ok(rows.remove(0).remove(0));
     }
     CalcArray::from_rows(rows)
