@@ -144,7 +144,10 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     if !known.contains(&info.as_str()) {
         return fail(WorksheetErrorCode::Value);
     }
-    let at = if a.len() < 2 || a[1].is_missing() {
+    // Without a reference, the active cell. A value given for it, an omitted one a formula gives
+    // included, never reaches here (`crate::call`'s not_a_reference; `=CELL("row",)` cannot be
+    // entered, Excel 16.0.20625, lookup r3b/DEAD).
+    let at = if a.len() < 2 {
         facts(site, sv, None)?
             .active_cell()
             .ok_or_else(|| site.not_modelled(None))?

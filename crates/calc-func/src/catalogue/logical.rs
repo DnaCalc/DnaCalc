@@ -206,8 +206,6 @@ fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<O
     }
 }
 
-/// Refuses a callable at `index` as not modelled: its worksheet-visible core is #CALC!, but it is
-/// no worksheet error until it reaches a cell.
 /// A function or LAMBDA value read as a logical is #VALUE! (dc-effu3, Excel 16.0.20625.20174:
 /// AND(RATE) and NOT(RATE) are #VALUE!).
 fn not_callable(_site: &Site<'_>, _index: usize, value: &CalcValue) -> Step<()> {
@@ -218,29 +216,19 @@ fn not_callable(_site: &Site<'_>, _index: usize, value: &CalcValue) -> Step<()> 
     }
 }
 
-/// NOT: its argument read as a logical (as IF reads its condition), reversed; the argument's
-/// error is the result. An array argument, over which NOT lifts, and a callable are refused as not
-/// modelled.
+/// NOT: its argument read as a logical (as IF reads its condition, [`coerce::number_is_true`]:
+/// a negative subnormal is TRUE), reversed; the argument's error is the result. A LAMBDA reaches
+/// it as #VALUE! (`crate::call`), and an array, over which NOT lifts, is refused here.
 fn not(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let lotus = services.lotus_evaluation();
     let site = Site::new(NOT, services);
-    Site::finish(
-        site.scalar_operands(arguments)
-            .and_then(|()| not_callable(&site, 0, &arguments[0]))
-            .and_then(|()| {
-                if let Some(n) = arguments[0].as_number()
-                    && n.is_subnormal()
-                    && n.is_sign_negative()
-                {
-                    return Ok(CalcValue::logical(false));
-                }
-                let logical = site.argument(0, logical_in(&arguments[0], lotus))?;
-                Ok(CalcValue::logical(!logical))
-            }),
-    )
+    Site::finish(site.scalar_operands(arguments).and_then(|()| {
+        let logical = site.argument(0, logical_in(&arguments[0], lotus))?;
+        Ok(CalcValue::logical(!logical))
+    }))
 }
 
 /// TRUE: the logical TRUE.

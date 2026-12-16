@@ -243,18 +243,13 @@ fn workday(
         return serial_out(site, Ok(start.trunc()));
     }
     if intl {
-        // Excel 16.0.20625 (fc5, dc-j9k.679): an error value in the holidays answers first, then a weekend
-        // given as text is decoded (an invalid mask is #VALUE! beside out-of-range holidays), then the holidays
-        // are checked as dates; a numeric weekend is decoded after them.
-        let text_weekend = a.get(2).is_some_and(|value| matches!(value.core_ref(), CoreRef::Text(_)));
+        // Excel 16.0.20625 (fc5, dc-j9k.679): an error value in the holidays answers first, then the
+        // weekend is decoded (text that is no mask is #VALUE! beside out-of-range holidays), then the
+        // holidays are checked as dates. A weekend that is no text fails only as #NUM!, as those
+        // dates do, so the one order serves every weekend.
         let numbers = holiday_numbers(site, a, 3, sv, true)?;
-        if text_weekend {
-            let mask = weekend(site, a, 2, true)?;
-            let holidays = holiday_serials(site, &numbers)?;
-            return serial_out(site, k::workday(start, days, mask, &holidays));
-        }
-        let holidays = holiday_serials(site, &numbers)?;
         let mask = weekend(site, a, 2, true)?;
+        let holidays = holiday_serials(site, &numbers)?;
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }
     let mask = WeekendMask::saturday_sunday();
