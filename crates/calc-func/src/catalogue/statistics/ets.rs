@@ -3232,6 +3232,23 @@ fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
     (end * end + middle * middle + end * end) / 3.0
 }
 
+// Increase in squared error when extending a line by one equally
+// spaced lag. The prediction is (m+1)/2 steps from the center. For
+// leverage h = 1/m + ((m+1)/2)^2 / Sxx the refit retains 1/(1+h)
+// of the squared prediction error, or m(m-1)/((m+1)(m+2)).
+fn lag_extension_sse(values: &[f64], next: f64, prepend: bool) -> f64 {
+    let m = values.len() as f64;
+    let fit = lag_fit(values, prepend);
+    let rise = fit.slope.value() * ((m + 1.0) * 0.5);
+    let predicted = if prepend {
+        fit.mean - rise
+    } else {
+        fit.mean + rise
+    };
+    let residual = next - predicted;
+    residual * residual * ((m * (m - 1.0)) / ((m + 1.0) * (m + 2.0)))
+}
+
 /// Check for a hill or valley against the flanking lags at their original
 /// indices. Excel 20625 rejects ties in either the centered moments
 /// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
@@ -3826,6 +3843,22 @@ fn detect_period(y: &[f64]) -> usize {
                             - lag_mse(long_right, reflected, true, Predicted);
                         if predicted > saving {
                             continue;
+                        }
+                        // Both long fits contain best_t..=t. With more
+                        // than two points this shared fit can have its
+                        // own error. Cancel it before adding the two
+                        // outer lags on each side. In fb1 det12a0 row
+                        // 73 the resulting increase exceeds the saving
+                        // by one ULP. Excel 20625 keeps period eight.
+                        if t - best_t > 1 {
+                            let shared = &u[best_t..=t];
+                            let extra_left = lag_extension_sse(shared, u[best_t - 1], true)
+                                + lag_extension_sse(&u[best_t - 1..=t], u[left], true);
+                            let extra_right = lag_extension_sse(shared, u[t + 1], false)
+                                + lag_extension_sse(&u[best_t..=t + 1], u[right], false);
+                            if (extra_left - extra_right) / (t - left + 1) as f64 > saving {
+                                continue;
+                            }
                         }
                     }
                 }
