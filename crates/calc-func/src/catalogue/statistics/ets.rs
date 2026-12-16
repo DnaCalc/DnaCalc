@@ -3876,23 +3876,22 @@ fn detect_period(y: &[f64]) -> usize {
     };
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| {
-        // Compare the fitted heights at the two middle lags. If they
-        // tie, pairing the lag products can resolve the direction. In
-        // fb1 det12a0 row 92 both heights round to -0.2549783578108175
-        // but the paired fit falls by two ULP. Excel 20625 keeps five.
-        let middle_change = |fit: LagFit| {
-            let half = fit.slope.value() * 0.5;
-            (fit.mean + half) - (fit.mean - half)
+        // Correct each product sum for its overlap before normalizing
+        // by the lag-zero energy. In fb1 det12a0 row 95 this raises
+        // lags six and seven by one ULP and lowers nine by one. The
+        // fitted slope changes sign and Excel 20625 keeps five.
+        let adjusted = [1, 2, 3, 4].map(|i| {
+            let k = lag + i;
+            lag_products[k] * (n as f64 / (n - k) as f64) / denominator
+        });
+        let slope = lag_fit(&adjusted, false).slope.value();
+        // On a tie or overflow, use the energy-first correlations.
+        let declines = if slope == 0.0 || !slope.is_finite() {
+            lag_fit(&u[lag + 1..=lag + 4], false).slope.value() < 0.0
+        } else {
+            slope < 0.0
         };
-        let fit = lag_fit(&u[lag + 1..=lag + 4], false);
         let tail = [1, 2, 3, 4].map(|i| paired_lag(lag + i));
-        let mut declines = fit.slope.value() < 0.0;
-        if middle_change(fit) == 0.0 {
-            let change = middle_change(lag_fit(&tail, false));
-            if change != 0.0 {
-                declines = change < 0.0;
-            }
-        }
         // A fall means increasing drops from the crest. The centered
         // lag weights doubled are [-3, -1, 1, 3]. Reject a reversal,
         // keeping the fitted decision on a tie. In det12a0 row 121 the
