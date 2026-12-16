@@ -1785,6 +1785,13 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
     }
     if months.is_some() {
         split_calendar_slots(times, step, slots, grid, last);
+    } else if slots[0] == slots[1] && grid[1] - times[0] > 0.5 * step {
+        // After realignment on the return walk the first mark can
+        // be more than half a step beyond the run (fb1 det12q).
+        // The run then ends one slot before that mark.
+        for slot in &mut slots[1..] {
+            *slot += 1.0;
+        }
     } else if slots[0] == slots[1] {
         // The run's endpoint can share a slot whose mark has moved
         // out of reach. Three 12s and 170 project to 206, then back
