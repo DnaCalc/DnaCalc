@@ -2149,7 +2149,10 @@ impl Run<'_, '_> {
                 CalcArray::from_rows(vec![vec![fallback.clone()]]).expect("one fallback"),
             );
         }
-        let sortby = target.0.id() == calc_catalogue::ported::arrays::SORTBY;
+        let sorts = {
+            use calc_catalogue::ported::arrays::{SORT, SORTBY, UNIQUE};
+            [SORT, SORTBY, UNIQUE].contains(&target.0.id())
+        };
         for row in 0..shape.rows {
             for col in 0..shape.cols {
                 let mut short = None;
@@ -2240,11 +2243,15 @@ impl Run<'_, '_> {
                     continue;
                 }
                 let value = self.eager(target, &element, synthetic)?;
-                // Excel 16.0.20625 uses the source and first key only until the first
-                // array result. Later positions sort a scalar zero with a scalar first key;
-                // additional keys and each position's orders still participate.
-                if sortby && value.as_array().is_some() {
-                    element[..2].fill(CalcValue::number(0.0));
+                // SORT, SORTBY and UNIQUE use up their first two arguments with the first array
+                // they give, an empty one (#CALC!) included; a refused call leaves them. Later
+                // positions run on two blanks with their own options (Excel 20625:
+                // `=UNIQUE({7;7},FALSE,{TRUE,FALSE})` is #CALC!|blank, and SORT's blank column
+                // number is 0, so `=SORT({3;1;2},1,1,{FALSE,TRUE})` is 1|#VALUE!).
+                let empty_array = matches!(value.core_ref(), CoreRef::Error(WorksheetErrorCode::Calc))
+                    && !matches!(element[0].core_ref(), CoreRef::Error(_));
+                if sorts && (value.as_array().is_some() || empty_array) {
+                    element[..2].fill(CalcValue::empty());
                 }
                 let value = match value.core_ref() {
                     CoreRef::Reference(reference) if over_references => match reference.areas() {

@@ -590,8 +590,12 @@ pub mod arrays {
     pub const SEQUENCE: FunctionId = FunctionId::new(CODE, 1);
     /// Stable ID for `FILTER`.
     pub const FILTER: FunctionId = FunctionId::new(CODE, 2);
+    /// Stable ID for `SORT`.
+    pub const SORT: FunctionId = FunctionId::new(CODE, 3);
     /// Stable ID for `SORTBY`.
     pub const SORTBY: FunctionId = FunctionId::new(CODE, 4);
+    /// Stable ID for `UNIQUE`.
+    pub const UNIQUE: FunctionId = FunctionId::new(CODE, 5);
     data_family! {
         code: CODE;
     1 "SEQUENCE" (1, 4) [V "rows", V "columns", V "start", V "step"] three_d (None, None, Some(&[]));  ;

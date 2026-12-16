@@ -116,23 +116,26 @@ fn sortby_lifts_each_order_argument() {
     for (formula, expected) in [
         (
             "=SORTBY({30;10;20},{3;1;2},{-1;1})",
-            numbers(&[&[30.0], &[0.0]]),
+            rows(&[&[n(30.0)], &[CalcValue::empty()]]),
         ),
         (
             "=SORTBY({30;10;20},{3;1;2},{0;-1;1})",
-            rows(&[&[e(W::Value)], &[n(30.0)], &[n(0.0)]]),
+            rows(&[&[e(W::Value)], &[n(30.0)], &[CalcValue::empty()]]),
         ),
         (
             "=SORTBY({#REF!;10;20},{3;1;2},{-1;1})",
-            rows(&[&[e(W::Ref)], &[n(0.0)]]),
+            rows(&[&[e(W::Ref)], &[CalcValue::empty()]]),
         ),
         (
             "=SORTBY({30;10;20},{3;1;2},{-1,1;1,-1})",
-            numbers(&[&[30.0, 0.0], &[0.0, 0.0]]),
+            rows(&[
+                &[n(30.0), CalcValue::empty()],
+                &[CalcValue::empty(), CalcValue::empty()],
+            ]),
         ),
         (
             "=SORTBY({30;10;20},{3;1;2},E1:E2)",
-            numbers(&[&[30.0], &[0.0]]),
+            rows(&[&[n(30.0)], &[CalcValue::empty()]]),
         ),
         (
             "=SORTBY({30;10;20},{3;1;2},E1)",
@@ -144,14 +147,14 @@ fn sortby_lifts_each_order_argument() {
         ),
         (
             "=SORTBY({10,20,30},1,{-1;1},7,1)",
-            numbers(&[&[10.0], &[0.0]]),
+            rows(&[&[n(10.0)], &[CalcValue::empty()]]),
         ),
         // The blank F1 sorted first stays blank; the sheet shows it as 0 (Excel 16.0.20625,
         // 2026-12-16, over blank, 2: `=COUNT(SORTBY(A3:A4,{2;1},-1))` is 1,
         // `=ISBLANK(INDEX(SORTBY(A3:A4,{2;1},{-1;1}),1))` TRUE).
         (
             "=SORTBY(F1:F3,{3;1;2},{-1;1})",
-            rows(&[&[CalcValue::empty()], &[n(0.0)]]),
+            rows(&[&[CalcValue::empty()], &[CalcValue::empty()]]),
         ),
         (
             "=SORTBY(F1:F3,{3;1;2},-1)",
