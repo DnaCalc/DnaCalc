@@ -1021,7 +1021,9 @@ pub(super) fn database_criterion(
             false,
         ))),
         CoreRef::Logical(b) => Ok(Some(Criterion::Logical(Op::Equal, b))),
-        CoreRef::Error(code) => Err(Exit::Error(code)),
+        // An error cell asks for that error, as an *IFS criterion does (Excel 16.0.20625,
+        // 2026-12-16: #N/A under Qty over 1, 2, blank and 5 makes DSUM 0 and DGET #VALUE!).
+        CoreRef::Error(code) => Ok(Some(Criterion::Error(Op::Equal, code))),
         CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
     }
 }
