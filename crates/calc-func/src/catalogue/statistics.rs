@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    PairScalars, fail, given, grid, num, numbers, opt, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    PairScalars, fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -211,25 +211,22 @@ fn quartile(
     )
 }
 
+/// PERCENTRANK and its siblings read the array given directly first, through number coercion,
+/// then x and the significance, then the values a range or an array holds; a significance left
+/// out is 3 (Excel 16.0.20625, lane cf-stats: `=PERCENTRANK(#N/A,#DIV/0!)` is #N/A,
+/// `=PERCENTRANK(#REF!,"bad")` #REF!, `=PERCENTRANK("bad",#N/A)` #VALUE!,
+/// `=PERCENTRANK(B1:B2,"x")` with errors in B1:B2 #VALUE!, `=PERCENTRANK(A1:A5,3,)` over 1..5 0.5
+/// and `=PERCENTRANK(A1:A5,3.3,Z1)` with Z1 blank #NUM!).
 fn percent_rank(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     mode: PercentRankMode,
 ) -> Step<CalcValue> {
-    // Literal text is coerced during argument binding; reference contents are
-    // read after the scalar argument errors have been resolved.
-    let literal_values = if matches!(a[0].core_ref(), CoreRef::Text(_)) {
-        Some(list(site, a, 0, sv)?)
-    } else {
-        None
-    };
+    direct_first(site, &a[..1])?;
     let x = num(site, a, 1)?;
-    let significance = opt(site, a, 2, 3.0)?.trunc() as i64;
-    let mut values = match literal_values {
-        Some(values) => values,
-        None => list(site, a, 0, sv)?,
-    };
+    let significance = if given(a, 2) { num(site, a, 2)? } else { 3.0 }.trunc() as i64;
+    let mut values = list(site, a, 0, sv)?;
     out(site, percentrank(&mut values, x, significance, mode))
 }
 

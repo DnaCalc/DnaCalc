@@ -145,7 +145,13 @@ fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode>
     } else {
         digits
     };
-    Ok(crate::ported::excel_numeric::excel_x87_div(numerator, power(places)?))
+    // The quotient is stored as an x87 division stores it: +0 below the normal range (Excel
+    // 16.0.20625, lane cf-stats: PERCENTRANK.INC({0,1E+300},2.3E-8,308) is 0, where 2 / 10^308
+    // is subnormal).
+    Ok(crate::ported::real_policy::excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_div(
+        numerator,
+        power(places)?,
+    )))
 }
 
 #[cfg(test)]
