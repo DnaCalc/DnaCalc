@@ -723,25 +723,38 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     if let Some(error) = cancelled_prefix(times, intervals, &sorted, minimum_width) {
         return fail(error);
     }
-    // Two gaps can exceed the signed slot count yet be small on the
-    // timeline's absolute scale. If all but the largest are together
-    // in both the initial and finest histograms, the smaller gap votes
-    // with the interior. In fb1 gap9b (Excel 16.0.20625), with s=1e-100,
-    // -2^55 s, 0, s, 2^90 s gives 2^55 s. Moving the last date to
-    // 2^40 s excludes the first gap instead. The step s then needs
-    // two consecutive interior intervals to anchor the walk.
-    if count >= 3
-        && maximum.is_finite()
-        && (intervals[0] == maximum || intervals[count - 1] == maximum)
-        && oversized_gap((sorted[count - 2].1 / minimum).round())
-        && sorted[count - 2].1 - minimum < minimum_width.min((maximum - minimum) / LAST_BIN)
-    {
-        let step = match bin_interval(intervals.iter().copied().filter(|&gap| gap != maximum)) {
-            Some(first) => first,
-            None if resolves_spacing(minimum, maximum, minimum_width) => minimum,
-            None => return fail(WorksheetErrorCode::Num),
-        };
-        return Ok((step, Slotting::EndpointBin));
+    // Two gaps can exceed the signed slot count but still be small
+    // on the timeline's absolute scale. Count a strict majority in
+    // bin zero only if it survives both the initial and finest widths.
+    // In fb1 gap9b (Excel 16.0.20625), with s=1e-100, -2^55 s, 0,
+    // s, 2^90 s gives 2^55 s. In gap9c, 0, s, 2^60 s, 2^62 s
+    // splits at the coarse width and gives #NUM!.
+    let first_width = minimum_width.min((maximum - minimum) / LAST_BIN);
+    let in_first = |gap: f64| gap - minimum < first_width;
+    let multiple_oversized = count >= 3 && oversized_gap((sorted[count - 2].1 / minimum).round());
+    let first_majority = in_first(sorted[count / 2].1);
+    if multiple_oversized && maximum.is_finite() && first_majority {
+        let endpoint = in_first(sorted[count - 2].1) && (intervals[0] == maximum || intervals[count - 1] == maximum);
+        // A leading majority can also precede several distant dates.
+        // For s=1e-6 in gap9d, gaps s,s,1.2s vote together before
+        // 2^35 and 2^73. Replacing 1.2s with 1.5s loses that vote.
+        if endpoint || intervals[..=count / 2].iter().copied().all(in_first) {
+            let step = match bin_interval(intervals.iter().copied().filter(|&gap| in_first(gap))) {
+                Some(first) => first,
+                None if resolves_spacing(minimum, maximum, minimum_width) => minimum,
+                None => return fail(WorksheetErrorCode::Num),
+            };
+            if endpoint {
+                return Ok((step, Slotting::EndpointBin));
+            }
+            // Even when subsequent readings share the second slot,
+            // subtracting its date can exhaust the duration of the
+            // initial run (fb1 gap9hold, STAT 167 and CONFINT 189).
+            if step == intervals[0] && times[count] - times[1] == times[count] - times[0] {
+                return fail(WorksheetErrorCode::Div0);
+            }
+            return Ok((step, Slotting::Anchored));
+        }
     }
     // Before a distant endpoint, a regular prefix fits in the first
     // histogram bin even when the dates are so large that one ULP
@@ -824,7 +837,18 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
             None => fail(WorksheetErrorCode::Num),
         };
     }
-    if majority {
+    // With three gaps, two close spellings at the top can straddle
+    // the last bin boundary even inside the absolute width floor.
+    // Leave them to the forward window below. In fb1 slot at s=2^-100,
+    // -X,0,s,X gives X-s for X=2^31 s through 2^53 s. From 2^54 s
+    // the two gaps round to the same value and share the upper bin.
+    let split_upper_pair = count == 3
+        && windows == 1.0
+        && oversized_gap((maximum / minimum).round())
+        && (sorted[1].1 - minimum) / first_width < LAST_BIN
+        && (maximum - minimum) / first_width >= LAST_BIN
+        && same_interval(sorted[1].1, maximum);
+    if majority && !split_upper_pair {
         // A repeated interval can share its bin with a different
         // gap. Use all the readings in the bin to decide whether to
         // report its start (fb1 mode18), even with a strict majority.
@@ -965,10 +989,8 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // including the absolute width floor. Earlier passes can still select another step.
     // Excel 16.0.20625 (dc-d53zp): -X,0,s,2s,Z is #NUM! for distant endpoints, while
     // inserting 3s makes s a majority and allows the walk. For steps below 1e-5
-    // the boundary follows max(s, 1e-5) / 5 / 5, even when the relative bin is tiny.
-    if oversized_gap((sorted[count - 2].1 / minimum).round())
-        && sorted[count / 2].1 - minimum >= minimum_width
-    {
+    // the absolute width floor still requires support in the initial bin (fb1 slot).
+    if multiple_oversized && !first_majority {
         return fail(WorksheetErrorCode::Num);
     }
     if intervals.iter().all(|&d| {
@@ -1277,7 +1299,12 @@ fn prepare(
             // (Excel 16.0.20625), appending 2^32 and 2^36 to 0,1,2
             // gives #NUM! but appending them to 0,1,2,3 gives step 1.
             let prefix = intervals.len() - huge_gaps;
-            every_huge_one = prefix > huge_gaps && intervals[..prefix].iter().all(|&d| regular_interval(d, step));
+            // The first step can also be followed by readings that
+            // all round to its slot (fb1 gap9hold, SEASONALITY 167).
+            every_huge_one = prefix > huge_gaps
+                && regular_interval(intervals[0], step)
+                && (intervals[1..prefix].iter().all(|&d| regular_interval(d, step))
+                    || (times[prefix] - times[1]) / step < 0.5);
         } else if !moderate {
             match anchor_run(&times, step) {
                 None if slotting != Slotting::Walk => return fail(WorksheetErrorCode::Num),
