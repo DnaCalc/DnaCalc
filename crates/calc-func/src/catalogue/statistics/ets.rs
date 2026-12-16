@@ -539,6 +539,8 @@ enum Slotting {
     Walk,
     /// Count outwards from a run of observations spaced about one step apart.
     Anchored,
+    /// Anchored with every gap except the distant endpoint in the first bin.
+    EndpointBin,
     /// Anchored on a histogram bin start. Keep its final width so
     /// calendar recognition can test the whole bin (fb1 edge14m).
     BinStart(f64),
@@ -720,6 +722,26 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // needs no division by the remaining duration.
     if let Some(error) = cancelled_prefix(times, intervals, &sorted, minimum_width) {
         return fail(error);
+    }
+    // Two gaps can exceed the signed slot count yet be small on the
+    // timeline's absolute scale. If all but the largest are together
+    // in both the initial and finest histograms, the smaller gap votes
+    // with the interior. In fb1 gap9b (Excel 16.0.20625), with s=1e-100,
+    // -2^55 s, 0, s, 2^90 s gives 2^55 s. Moving the last date to
+    // 2^40 s excludes the first gap instead. The step s then needs
+    // two consecutive interior intervals to anchor the walk.
+    if count >= 3
+        && maximum.is_finite()
+        && (intervals[0] == maximum || intervals[count - 1] == maximum)
+        && oversized_gap((sorted[count - 2].1 / minimum).round())
+        && sorted[count - 2].1 - minimum < minimum_width.min((maximum - minimum) / LAST_BIN)
+    {
+        let step = match bin_interval(intervals.iter().copied().filter(|&gap| gap != maximum)) {
+            Some(first) => first,
+            None if resolves_spacing(minimum, maximum, minimum_width) => minimum,
+            None => return fail(WorksheetErrorCode::Num),
+        };
+        return Ok((step, Slotting::EndpointBin));
     }
     // Before a distant endpoint, a regular prefix fits in the first
     // histogram bin even when the dates are so large that one ULP
@@ -1259,11 +1281,15 @@ fn prepare(
     let distant_ends = every_huge_one && last_huge && (regular_run || (huge_gaps == 2 && first_huge));
     if (regular_run || distant_ends) && slotting != Slotting::Consecutive {
         let other = if first_huge { final_gap } else { intervals[0] };
-        // With two distinct end gaps the interior must supply a
-        // strict majority, then the shorter gap must resolve.
-        let interior = intervals.len() - 2;
-        if !regular_interval(other, step)
-            && ((regular_run && interior <= intervals.len() / 2) || !separate_end_gaps(&intervals))
+        // A shared bin has already won the majority vote, but its
+        // representative still needs a placement anchor. Otherwise
+        // the interior must win alone and the shorter gap must resolve.
+        if slotting == Slotting::EndpointBin {
+            if anchor_run(&times, step).is_none() {
+                return fail(WorksheetErrorCode::Num);
+            }
+        } else if !regular_interval(other, step)
+            && ((regular_run && intervals.len() - 2 <= intervals.len() / 2) || !separate_end_gaps(&intervals))
         {
             return fail(WorksheetErrorCode::Num);
         }
@@ -1381,7 +1407,7 @@ fn prepare(
     // one (times -528.06, 269.44, 987.51, intervals 797.51 and 718.07).
     let grid = if regular_run {
         Some(distant_grid(&times, &positions, step, mark))
-    } else if matches!(slotting, Slotting::Anchored | Slotting::BinStart(_)) {
+    } else if matches!(slotting, Slotting::Anchored | Slotting::EndpointBin | Slotting::BinStart(_)) {
         let Some(run) = anchor_run(&times, step) else {
             return fail(WorksheetErrorCode::Num);
         };
