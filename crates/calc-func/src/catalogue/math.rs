@@ -256,11 +256,26 @@ ported_shared_family! {
         let x = super::kit::num_without_logical(s, a, 0)?;
         let mut exponent = super::kit::num_without_logical(s, a, 1)?;
         let m = super::kit::num_without_logical(s, a, 2)?;
+        // The coefficients are one value read as a number (a cell of its own too: "5" there is 5, TRUE
+        // and "" are #VALUE!), or the numbers of an array or a larger reference in row-major order: a
+        // blank cell is skipped, so the next coefficient takes its power, and any other value, numeric
+        // text included, is #VALUE! (Excel 16.0.20625, sweep280: with B2 blank, SERIESSUM(2,0,1,B1:B3)
+        // is B1 + 2 B3; SERIESSUM(2,0,1,{1,"5",3}) and {"5"} are #VALUE!; an error is its own).
+        let one_cell = matches!(a[3].core_ref(), CoreRef::Reference(r) if matches!(r.areas(), [area] if area.cell_count() == 1));
         let coefficients = grid(s, a, 3, sv)?;
+        let held = coefficients.held && !one_cell;
         let mut sum = 0.0;
         for cell in &coefficients.cells {
-            reject_logical(cell)?;
-            let c = s.number_argument(3, cell)?;
+            let c = match cell.core_ref() {
+                _ if !held => {
+                    reject_logical(cell)?;
+                    s.number_argument(3, cell)?
+                }
+                CoreRef::Number(c) => c,
+                CoreRef::Empty => continue,
+                CoreRef::Error(code) => return fail(code),
+                _ => return fail(WorksheetErrorCode::Value),
+            };
             if !exponent.is_finite() {
                 return fail(WorksheetErrorCode::Num);
             }

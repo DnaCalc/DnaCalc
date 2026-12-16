@@ -9,7 +9,7 @@
 //! number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, out, out_text, out_with_subnormal, text, text_value, values};
+use super::kit::{fail, given, num, out, out_text, out_with_subnormal, text, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -125,6 +125,10 @@ fn complex_text(
 ) -> Step<CalcValue> {
     let suffix = suffix_from_operands(operands).map_err(Exit::Error)?;
     let value = value.map_err(Exit::Error)?;
+    // A part below the normal range is 0 in the result (sweep280, Excel 16.0.20625: IMCOSH("1e-200+1e-120i")
+    // is "1", IMSINH("1e-300+1.5707963267948966i") "i" and IMSQRT("1+3e-308i") "1", not "1+0i").
+    let flush = |x: f64| if x.is_subnormal() { 0.0 } else { x };
+    let value = ParsedComplex::new(flush(value.re), flush(value.im), None);
     let text = format_complex_text(value, suffix).map_err(Exit::Error)?;
     Ok(text_value(&text))
 }
@@ -153,14 +157,14 @@ fn unary_complex(
 fn complex_sine_cosine(
     site: &Site<'_>,
     a: &[CalcValue],
-    kernel: fn(ParsedComplex) -> ParsedComplex,
+    kernel: fn(ParsedComplex) -> Result<ParsedComplex, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     use crate::ported::real_policy::EXCEL_TRIG_MAX_ABS_ARG;
     let z = complex_of(site, 0, &a[0])?;
     if z.re.abs() > EXCEL_TRIG_MAX_ABS_ARG - 1.0 {
         return fail(WorksheetErrorCode::Num);
     }
-    complex_text(Ok(kernel(z)), &[z])
+    complex_text(kernel(z), &[z])
 }
 
 fn complex_number(
@@ -183,41 +187,91 @@ fn coefficient(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     }
 }
 
-/// Every value of IMSUM's and IMPRODUCT's arguments as a complex number.
-fn complexes(
+/// Every operand of IMSUM and IMPRODUCT in reading order, with its argument index: a direct value,
+/// each element of an array, and each cell of a reference in row-major order, a blank cell included.
+/// A blank is an operand as a blank single argument is, the complex number 0 (Excel 16.0.20625, sweep280
+/// grid: IMPRODUCT(B1:B3,"2-i") with B2 blank and IMPRODUCT(Z1:Z3,"2-i") are "0", as IMPRODUCT(Z1,"2-i")).
+/// The cell reader need not visit a blank cell, so a gap in the visited positions stands for one.
+fn each_operand(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
-) -> Step<Vec<ParsedComplex>> {
-    let mut found = Vec::new();
-    values(site, a, 0, a.len(), sv, &mut |_, value| {
-        found.push(complex_of(site, 0, value)?);
-        Ok(())
-    })?;
-    Ok(found)
+    visit: &mut dyn FnMut(usize, &CalcValue) -> Step<()>,
+) -> Step<()> {
+    let blank = CalcValue::empty();
+    for (index, argument) in a.iter().enumerate() {
+        match argument.core_ref() {
+            CoreRef::Reference(reference) => {
+                let cells = super::aggregate::reader(site, sv, index)?;
+                let mut at: Option<(crate::value::GridArea, u64)> = None;
+                let position = |area: crate::value::GridArea, key: crate::value::CellKey| {
+                    let first = area.first();
+                    u64::from(key.row() - first.row()) * u64::from(area.column_count())
+                        + u64::from(key.column() - first.column())
+                };
+                super::aggregate::read_reference(site, cells, reference, index, &mut |area, key, value| {
+                    let next = match at {
+                        Some((current, next)) if current == area => next,
+                        Some((current, next)) if next < current.cell_count() => {
+                            // The area read before this one ended in blank cells.
+                            visit(index, &blank)?;
+                            0
+                        }
+                        _ => 0,
+                    };
+                    let here = position(area, key);
+                    if here > next {
+                        visit(index, &blank)?;
+                    }
+                    at = Some((area, here.max(next) + 1));
+                    visit(index, value)
+                })?;
+                let trailing = match at {
+                    Some((area, next)) => next < area.cell_count(),
+                    None => reference.areas().iter().any(|area| area.cell_count() > 0),
+                };
+                if trailing {
+                    visit(index, &blank)?;
+                }
+            }
+            CoreRef::Array(array) => {
+                for element in array.iter_row_major() {
+                    visit(index, element)?;
+                }
+            }
+            _ => visit(index, argument)?,
+        }
+    }
+    Ok(())
 }
 
-/// IMSUM and IMPRODUCT read one argument at a time: unreadable text is #NUM!, a suffix that differs from an
-/// earlier one is #VALUE!, then the step (`step` returns the new accumulator or the step's own error).
-/// The first problem in argument order wins (dc-j9k.334, .335).
+/// IMSUM and IMPRODUCT read one operand at a time: unreadable text is #NUM!, a suffix that differs from an
+/// earlier one is #VALUE!, then the step; a step that overflows stops the call with `overflow.0` when the
+/// operand is a number and `overflow.1` when it is text. The first problem in argument order wins
+/// (dc-j9k.334, .335).
 fn fold_complexes(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
     start: ParsedComplex,
-    step: fn(ParsedComplex, ParsedComplex) -> Result<ParsedComplex, WorksheetErrorCode>,
+    overflow: (WorksheetErrorCode, WorksheetErrorCode),
+    step: fn(ParsedComplex, ParsedComplex) -> ParsedComplex,
 ) -> Step<CalcValue> {
     let mut acc = start;
     let mut suffix = None;
-    values(site, a, 0, a.len(), sv, &mut |_, value| {
-        let z = complex_of(site, 0, value)?;
+    each_operand(site, a, sv, &mut |index, value| {
+        let z = complex_of(site, index, value)?;
         if let Some(ch) = z.suffix {
             match suffix {
                 Some(current) if current != ch => return fail(WorksheetErrorCode::Value),
                 _ => suffix = Some(ch),
             }
         }
-        acc = step(acc, z).map_err(Exit::Error)?;
+        acc = step(acc, z);
+        if !acc.re.is_finite() || !acc.im.is_finite() {
+            let text = matches!(value.core_ref(), CoreRef::Text(_));
+            return fail(if text { overflow.1 } else { overflow.0 });
+        }
         Ok(())
     })?;
     complex_text(Ok(acc), &[ParsedComplex::new(0.0, 0.0, suffix)])
@@ -299,63 +353,20 @@ ported_shared_family! {
     39 imcsc |s, a, sv| { unary_complex(s, a, |z| z.csc()) }
     40 imcsch |s, a, sv| { unary_complex(s, a, |z| z.csch()) }
     41 imexp |s, a, sv| {
-        // Excel's measured numeric real-input route uses the worksheet
-        // exponential before formatting the complex result.
-        if let CoreRef::Number(x) = a[0].core_ref()
-            && (-300.0..=300.0).contains(&x)
-        {
-            let z = ParsedComplex::new(x, 0.0, None);
-            let result = ParsedComplex::new(crate::ported::excel_numeric::excel_exp(x), 0.0, None);
-            complex_text(Ok(result), &[z])
-        } else {
-            unary_complex(s, a, |z| {
-                // Past |im| 2^27 both circular factors are the largest double: the result is exp(re) times
-                // that, so IMEXP("1-1e9i") overflows to #NUM! (dc-j9k.175) while a small exp(re) does not.
-                let result = z.exp();
-                if result.re.is_finite() && result.im.is_finite() { Ok(result) } else { Err(WorksheetErrorCode::Num) }
-            })
-        }
+        unary_complex(s, a, |z| {
+            // Past |im| 2^27 both circular factors are the largest double: the result is exp(re) times
+            // that, so IMEXP("1-1e9i") overflows to #NUM! (dc-j9k.175) while a small exp(re) does not.
+            let result = z.exp();
+            if result.re.is_finite() && result.im.is_finite() { Ok(result) } else { Err(WorksheetErrorCode::Num) }
+        })
     }
     42 imln |s, a, sv| { unary_complex(s, a, |z| z.ln()) }
-    43 imlog10 |s, a, sv| {
-        unary_complex(s, a, |z| {
-            let ln = z.ln()?;
-            let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
-            // Pure real or pure imaginary arguments use the real x87 LOG10_E route (Excel
-            // 16.0.20625.20108, 8/8 probes 0+8i..0+356i, dc-shqi1); subnormal parts after
-            // dividing by ln(10) flush to 0 (IMLOG10("1e9-3e-299i") = "9").
-            let re = if z.im == 0.0 || z.re == 0.0 {
-                crate::ported::excel_numeric::excel_x87_mul(
-                    crate::ported::excel_numeric::excel_log(if z.im == 0.0 { z.re.abs() } else { z.im.abs() }),
-                    std::f64::consts::LOG10_E,
-                )
-            } else {
-                crate::ported::excel_numeric::excel_x87_mul(ln.re, std::f64::consts::LOG10_E)
-            };
-            let im = crate::ported::excel_numeric::excel_x87_mul(ln.im, std::f64::consts::LOG10_E);
-            Ok(ParsedComplex::new(flush(re), flush(im), None))
-        })
-    }
-    44 imlog2 |s, a, sv| {
-        unary_complex(s, a, |z| {
-            let ln = z.ln()?;
-            let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
-            let re = if z.im == 0.0 || z.re == 0.0 {
-                // Fn11's exact coefficient-bin bounds uniquely determine this binary64
-                // LN multiplier; independent normal and signed controls retain it. A pure
-                // imaginary argument takes the same route (Excel 16.0.20625.20108,
-                // IMLOG2("0+355i") real part 8.47167521439205, dc-j9k.176).
-                crate::ported::excel_numeric::excel_x87_mul(
-                    crate::ported::excel_numeric::excel_log(if z.im == 0.0 { z.re.abs() } else { z.im.abs() }),
-                    f64::from_bits(0x3ff7_1547_652b_82ff),
-                )
-            } else {
-                crate::ported::excel_numeric::excel_x87_mul(ln.re, f64::from_bits(0x3ff7_1547_652b_82ff))
-            };
-            let im = crate::ported::excel_numeric::excel_x87_mul(ln.im, f64::from_bits(0x3ff7_1547_652b_82ff));
-            Ok(ParsedComplex::new(flush(re), flush(im), None))
-        })
-    }
+    // The real part is LN's times the constant, an x87 product stored to binary64, on and off the axes
+    // (Excel 16.0.20625.20108, dc-shqi1: 0+8i .. 0+356i; dc-j9k.176: IMLOG2("0+355i") is
+    // 8.47167521439205); a part below the normal range after it is 0 (IMLOG10("1e9-3e-299i") = "9").
+    43 imlog10 |s, a, sv| { unary_complex(s, a, |z| z.ln().map(|ln| ln.scaled(std::f64::consts::LOG10_E))) }
+    // LOG2_E one unit below its nearest double (Fn11's exact coefficient-bin bounds).
+    44 imlog2 |s, a, sv| { unary_complex(s, a, |z| z.ln().map(|ln| ln.scaled(f64::from_bits(0x3ff7_1547_652b_82ff)))) }
     45 imsec |s, a, sv| { unary_complex(s, a, |z| z.sec()) }
     46 imsech |s, a, sv| { unary_complex(s, a, |z| z.sech()) }
     47 imsin |s, a, sv| { complex_sine_cosine(s, a, ParsedComplex::sin) }
@@ -378,35 +389,36 @@ ported_shared_family! {
     53 imsub |s, a, sv| {
         let x = complex_of(s, 0, &a[0])?;
         let y = complex_of(s, 1, &a[1])?;
-        // Excel 16.0.20625 (dc-j9k.739): each component is the x87 difference stored to binary64, as IMSUM's.
+        // Each part is the x87 difference stored to binary64, as IMSUM's (Excel 16.0.20625, dc-j9k.739),
+        // and a part whose difference overflows is 0, whatever the operands (dc-j9k.600; sweep280:
+        // IMSUB("9e307+5i","-9e307+2i") is "3i", IMSUB("9e307+1i",-9e307) "i", IMSUB(9e307,-9e307) "0").
         use crate::ported::excel_numeric::excel_x87_add;
-        let difference = ParsedComplex::new(excel_x87_add(x.re, -y.re), excel_x87_add(x.im, -y.im), None);
-        // Excel 16.0.20625 (dc-j9k.600): two number arguments whose real difference overflows give "0".
-        let numbers = matches!((a[0].core_ref(), a[1].core_ref()), (CoreRef::Number(_), CoreRef::Number(_)));
-        if numbers && difference.re.is_infinite() && difference.im == 0.0 {
-            return Ok(text_value("0"));
-        }
+        let part = |a: f64, b: f64| match excel_x87_add(a, -b) {
+            d if d.is_infinite() => 0.0,
+            d => d,
+        };
+        let difference = ParsedComplex::new(part(x.re, y.re), part(x.im, y.im), None);
         complex_text_num_on_mixed_suffix(Ok(difference), &[x, y])
     }
+    // Every part is the x87 sum stored to binary64, RN53(RN64(running + argument)) (Live Excel
+    // 16.0.20625.20108, dc-j9k.336/.642: 2,036 of 2,036 recorded sums). A sum that overflows is #NUM!
+    // when a number is added and #VALUE! when text is (sweep280: IMSUM(9e307,"9e307") #VALUE!,
+    // IMSUM("9e307",9e307) and IMSUM(9e307,9e307,#N/A) #NUM!).
     54 imsum |s, a, sv| {
-        fold_complexes(s, a, sv, ParsedComplex::new(0.0, 0.0, None), |acc, z| {
-            // Live Excel 16.0.20625.20108 (dc-j9k.336/.642): every component is the x87 sum stored to
-            // binary64, RN53(RN64(running + argument)); 2,036 of 2,036 recorded sums agree.
-            use crate::ported::excel_numeric::excel_x87_add;
-            let sum = ParsedComplex::new(excel_x87_add(acc.re, z.re), excel_x87_add(acc.im, z.im), None);
-            if sum.re.is_finite() && sum.im.is_finite() { Ok(sum) } else { Err(WorksheetErrorCode::Num) }
+        use crate::ported::excel_numeric::excel_x87_add;
+        let overflow = (WorksheetErrorCode::Num, WorksheetErrorCode::Value);
+        fold_complexes(s, a, sv, ParsedComplex::new(0.0, 0.0, None), overflow, |acc, z| {
+            ParsedComplex::new(excel_x87_add(acc.re, z.re), excel_x87_add(acc.im, z.im), None)
         })
     }
+    // An overflowing step is #VALUE! whatever the operand, and a part below the normal range is 0 before
+    // the next factor (dc-j9k.339-.347; sweep280: IMPRODUCT(9e307,2) and IMPRODUCT("9e307",2) #VALUE!).
     55 improduct |s, a, sv| {
-        // An overflowing step is #VALUE! and a component below the normal range is flushed to 0
-        // (dc-j9k.339-.347).
-        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), |acc, z| {
+        let overflow = (WorksheetErrorCode::Value, WorksheetErrorCode::Value);
+        fold_complexes(s, a, sv, ParsedComplex::new(1.0, 0.0, None), overflow, |acc, z| {
             let next = acc.mul(z);
-            if !next.re.is_finite() || !next.im.is_finite() {
-                return Err(WorksheetErrorCode::Value);
-            }
-            let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
-            Ok(ParsedComplex::new(flush(next.re), flush(next.im), None))
+            let flush = |x: f64| if x.is_subnormal() { 0.0 } else { x };
+            ParsedComplex::new(flush(next.re), flush(next.im), None)
         })
     }
     60 besseli |s, a, sv| { bessel(s, a, k::bessel::besseli_kernel) }
@@ -427,15 +439,18 @@ ported_shared_family! {
         out(s, k::gestep_fn::gestep_kernel(x, step))
     }
     72 convert |s, a, sv| {
-        // Arguments are read in order: an error or a logical stops at its own position (Excel 20625,
-        // dc-j9k.556: `CONVERT(1,TRUE,#N/A)` #VALUE!, `CONVERT(1,#N/A,TRUE)` #N/A).
-        for value in &a[..3] {
+        // Arguments are read in order: the number first, then an error or a logical stops at its own
+        // unit's position, before either unit is looked up (Excel 20625, dc-j9k.556: `CONVERT(1,TRUE,#N/A)`
+        // #VALUE!, `CONVERT(1,#N/A,TRUE)` #N/A, `CONVERT(1,"abc",#N/A)` #N/A; sweep280:
+        // `CONVERT("abc",#N/A,"m")` #VALUE!).
+        super::kit::reject_logical(&a[0])?;
+        let x = num(s, a, 0)?;
+        for value in &a[1..3] {
             if let Some(code) = value.as_error() {
                 return fail(code);
             }
             super::kit::reject_logical(value)?;
         }
-        let x = num(s, a, 0)?;
         let from = text(s, a, 1)?;
         let to = text(s, a, 2)?;
         out(s, k::misc_conversion_family::convert_kernel(x, &from, &to))
