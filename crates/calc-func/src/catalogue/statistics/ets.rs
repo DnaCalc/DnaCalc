@@ -1829,35 +1829,29 @@ fn place_tail(times: &[f64], step: f64, months: Option<i64>, slots: &mut [f64], 
     slots.windows(2).all(|p| p[0] <= p[1]).then_some(horizon)
 }
 
-/// A later reading can realign the grid after a skip even though the
-/// first reading across the gap missed it. Count back from the final
-/// mark and keep the result only if it reaches the run's anchor.
-/// In fb1 near11b480 row 17 the gap is 2.29037 steps. The last reading
-/// is 4.07964 steps from the anchor. Two steps back gives the right
-/// endpoint for interpolation at 2.07964, inside the alignment band.
-fn realign_across_gap(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f64]) -> bool {
+/// Count back from the final mark across a skip. Keep the interpolation
+/// marks and the horizon together if the walk returns to the anchor.
+/// Even an aligned first reading can lose to a nearer one in the same
+/// slot. In fb1 ref13g1120 row 99 the last reading is 4.096526 steps
+/// from the anchor. One step back picks 3.096526 over 3.091517.
+fn realign_across_gap(times: &[f64], step: f64, slots: &mut [f64], grid: &mut [f64]) -> Option<usize> {
     // The last slot of the run may contain several readings (fb1 ref13g).
     let first = slots.partition_point(|&slot| slot == slots[0]);
-    if first == slots.len() {
-        return false;
-    }
-    let gap = slots[first] - slots[0];
-    if gap <= 1.0 || (times[first] - times[0] - gap * step).abs() <= 0.1 * step {
-        return false;
+    let gap = slots.get(first)? - slots[0];
+    if gap <= 1.0 {
+        return None;
     }
 
     let mut projected = slots.to_vec();
     let mut marks = grid.to_vec();
-    if place_tail(times, step, None, &mut projected, &mut marks).is_none() {
-        return false;
-    }
+    let horizon = place_tail(times, step, None, &mut projected, &mut marks)?;
     let back = marks[first] - (projected[first] - projected[0]) * step;
     if (back - times[0]).abs() > 0.1 * step {
-        return false;
+        return None;
     }
     slots.copy_from_slice(&projected);
     grid.copy_from_slice(&marks);
-    true
+    Some(horizon)
 }
 
 // A quarter can be wider than the histogram step. Two readings
@@ -1942,7 +1936,19 @@ fn anchored_positions(
     let back = if earlier {
         origin - 1
     } else if months.is_none() {
-        end
+        // A contiguous tail can realign at its end even if one
+        // interval missed the run. In fb1 rep11a1120 row 42, 159 is
+        // within a tenth of a step of -44 + 2 steps. Counting back
+        // aligns at 67 and misses -44, moving the earlier gap.
+        let last = times.len() - 1;
+        let projected = times[end] + (last - end) as f64 * step;
+        if (times[last] - projected).abs() <= 0.1 * step
+            && times[end..].windows(2).all(|p| ((p[1] - p[0]) / step).round() == 1.0)
+        {
+            last
+        } else {
+            end
+        }
     } else {
         origin
     };
@@ -2098,8 +2104,11 @@ fn anchored_positions(
         if off_grid {
             last = start + horizon;
         }
-    } else if months.is_none() && skips {
-        projected_tail = realign_across_gap(&times[end..], step, &mut slots[end..], &mut grid[end..]);
+    } else if months.is_none() && skips
+        && let Some(horizon) = realign_across_gap(&times[end..], step, &mut slots[end..], &mut grid[end..])
+    {
+        projected_tail = true;
+        last = end + horizon;
     }
     // Keep one time per occupied slot. A forward gap can use both
     // observed endpoints when the later observation aligns to the
