@@ -31,12 +31,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use touchstone_client::{Answer, Arg, Client, Priority, ProbeAnswer, Request};
+use touchstone_client::{Answer, Arg, Client, Error, ProbeAnswer, Request};
 
 pub const USAGE: &str =
     "cargo xtask cells ask <batch.txt|set.json> [--excel | --ours] [--all] [--keep NAME]";
 const SLOW: &str = "slow-formulas.txt";
 const ANCHOR: &str = "AC1";
+/// How long one request may wait. The shared Excel can be busy with other people's questions for
+/// many minutes, and waiting for a turn says nothing about a formula.
+const QUEUE: Duration = Duration::from_secs(3600);
 /// Formulas in one workbook, each on its own copy of the sheet, and workbooks in one request.
 const SHEETS: usize = 16;
 const BOOKS: usize = 10;
@@ -285,21 +288,20 @@ impl Excel {
         &mut self,
         cells: &Map<String, Value>,
         books: &[Vec<String>],
-    ) -> Vec<Result<Vec<Value>, String>> {
+    ) -> Result<Vec<Result<Vec<Value>, String>>, String> {
         loop {
             let rows = books
                 .iter()
                 .map(|formulas| vec![Arg::SheetCase(book(cells, formulas))]);
-            let mut request = Request::new("_CASE", rows.collect());
-            request.priority = Some(Priority::Bulk);
+            let request = Request::new("_CASE", rows.collect());
             let reply = self
                 .client
                 .submit(request)
-                .and_then(|handle| handle.wait_timeout(Duration::from_secs(600)));
+                .and_then(|handle| handle.wait_timeout(QUEUE));
             let why = match reply {
                 Ok(reply) => {
                     self.environment = self.environment.take().or(reply.env);
-                    return reply
+                    let answers = reply
                         .rows
                         .iter()
                         .zip(books)
@@ -315,11 +317,14 @@ impl Excel {
                             other => Err(format!("{other:?}")),
                         })
                         .collect();
+                    return Ok(answers);
                 }
-                Err(error) => error.to_string(),
+                Err(error @ Error::Service { .. }) => error.to_string(),
+                // A lost connection or a long queue says nothing about the formulas.
+                Err(error) => return Err(format!("the Excel service: {error}")),
             };
             if !why.contains("excel-deadline-budget") {
-                return vec![Err(why); books.len()];
+                return Ok(vec![Err(why); books.len()]);
             }
             println!(
                 "Excel takes no questions now: six slow formulas within the hour. Trying again every 3 minutes."
@@ -334,9 +339,9 @@ impl Excel {
         &mut self,
         cells: &Map<String, Value>,
         books: &[Vec<String>],
-    ) -> Vec<(String, Result<Value, String>)> {
+    ) -> Result<Vec<(String, Result<Value, String>)>, String> {
         let mut out = Vec::new();
-        for (formulas, result) in books.iter().zip(self.ask(cells, books)) {
+        for (formulas, result) in books.iter().zip(self.ask(cells, books)?) {
             let mut pair = |formulas: &[String], answers: Vec<Value>| {
                 out.extend(formulas.iter().cloned().zip(answers.into_iter().map(Ok)));
             };
@@ -346,16 +351,16 @@ impl Excel {
                     out.push((formulas[0].clone(), Err(why)));
                 }
                 Err(_) if books.len() > 1 => {
-                    out.extend(self.answers(cells, std::slice::from_ref(formulas)));
+                    out.extend(self.answers(cells, std::slice::from_ref(formulas))?);
                 }
                 Err(_) => {
                     for formula in formulas {
-                        out.extend(self.answers(cells, &[vec![formula.clone()]]));
+                        out.extend(self.answers(cells, &[vec![formula.clone()]])?);
                     }
                 }
             }
         }
-        out
+        Ok(out)
     }
 }
 
@@ -584,7 +589,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
             books.extend(alone.into_iter().map(|formula| vec![formula]));
             let (total, mut asked) = (books.iter().map(Vec::len).sum::<usize>(), 0);
             for request in books.chunks(BOOKS) {
-                for (formula, answer) in service.answers(&cells, request) {
+                for (formula, answer) in service.answers(&cells, request).map_err(|why| {
+                    format!(
+                        "{why}; the answers so far are in {}, run it again to go on",
+                        saved.display()
+                    )
+                })? {
                     asked += 1;
                     match answer {
                         Ok(answer) => {
@@ -601,7 +611,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     }
                 }
                 if set["capture_provenance"].is_null() {
-                    let now = service.answers(&Map::new(), &[vec!["=NOW()".to_owned()]]);
+                    let now = service.answers(&Map::new(), &[vec!["=NOW()".to_owned()]])?;
                     let now = now.first().and_then(|(_, answer)| answer.as_ref().ok());
                     let clock = now.and_then(|answer| answer["value"].as_str()?.strip_prefix("0x"));
                     if let (Some(clock), Some(environment)) = (clock, &service.environment) {
