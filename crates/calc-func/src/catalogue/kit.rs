@@ -426,7 +426,13 @@ pub(super) fn grid(
             Ok(Grid {
                 rows: shape.rows,
                 cols: shape.cols,
-                cells: array.iter_row_major().cloned().collect(),
+                // A LAMBDA an array holds is #VALUE! read as a value, as one given directly is
+                // below (Excel 16.0.20625, sweep280 heldlam: SUM, GCD, MMULT, NPV and CONCAT of
+                // HSTACK(LAMBDA(x,x),1) are #VALUE!).
+                cells: array.iter_row_major().map(|cell| match cell.callable_value() {
+                    Some(_) => CalcValue::error(WorksheetErrorCode::Value),
+                    None => cell.clone(),
+                }).collect(),
                 held: true,
             })
         }

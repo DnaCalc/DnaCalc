@@ -103,6 +103,17 @@ fn depreciation_integer_power(mut base: f64, mut exponent: u32) -> f64 {
     product
 }
 
+/// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places, with Excel's answers at
+/// each step's overflow and underflow (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls):
+/// - a subnormal `1 / life` (life above 4.4945E+307) is 0: the power is 1 and the rate 0 for every
+///   finite ratio, 0 included, but #NUM! when `salvage / cost` overflowed (DB(1E-300,1E+10,4.5E+307,
+///   0.5,6));
+/// - otherwise a ratio that overflowed, is subnormal or is 0 has power 0 and rate 1;
+/// - a whole `1 / life` below 2^32 is repeated multiplication, an overflow reading back as 0;
+/// - else `exp(ln(ratio) / life)` on the x87, a product that overflows reading back as 0 (power 1,
+///   rate 0), and an exp that overflows #NUM!.
+/// No single stored-step rule gives all of these: the zero ratio needs its own power of 0, and an
+/// overflowed ratio is 0 everywhere but at a zero exponent.
 fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
     let ratio = crate::ported::excel_numeric::excel_x87_div(salvage, cost);
     let exponent = crate::ported::excel_numeric::excel_x87_div(1.0, life);
@@ -145,12 +156,6 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
             crate::ported::excel_numeric::excel_pow_positive(ratio, exponent)
         }
     };
-    // An overflowing exp/log product reaches NaN in the internal power chain.
-    // DB publishes a zero rate on that route, distinct from an ordinary power
-    // overflow/error or an underflowed finite power (W111 extreme-life probes).
-    if power.is_nan() {
-        return Ok(0.0);
-    }
     if power.is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }

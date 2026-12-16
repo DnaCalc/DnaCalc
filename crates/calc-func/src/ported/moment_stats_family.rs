@@ -155,11 +155,14 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
     if pairs.len() < 3 || sum_x2 == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    let sse = sub(sum_y2, div(mul(sum_xy, sum_xy), sum_x2));
-    if sse < 0.0 || sse.is_nan() {
+    // The residual is divided by n - 2 before it is checked, so one whose quotient is below the
+    // normal range is +0 rather than negative (Excel 16.0.20625, lane cf-stats: STEYX of
+    // y = {-0.75,-0.75,0.25,0.5}*2^-511 over x = {1,1,4,4}, whose residual is -2.8e-308, is 0).
+    let variance = div(sub(sum_y2, div(mul(sum_xy, sum_xy), sum_x2)), n - 2.0);
+    if variance < 0.0 || variance.is_nan() {
         return Err(WorksheetErrorCode::Num);
     }
-    let result = excel_sqrt_staged(div(sse, n - 2.0));
+    let result = excel_sqrt_staged(variance);
     if result.is_finite() {
         Ok(result)
     } else {

@@ -1,0 +1,21 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"MODE2": {"sheets": [{"name": "D", "cells": {"A1": "=1.5*2^-1022-2^-1022", "A2": "=1.5*2^-1022-2^-1022", "A3": "=(1+2^-40)*2^-1022-2^-1022", "A4": "=(1+2^-40)*2^-1022-2^-1022", "A5": "0x0000000000000000", "B1": "0x4010000000000000", "B2": "0x4022000000000000", "B3": "0x4010000000000000", "B4": "0x4022000000000000", "B5": "0x4000000000000000", "C1": "0x4020000000000000", "C2": "0x4020000000000000", "C3": "0x4022000000000000"}}], "names": {}}}, "cases": [
+{"id": "MODE2 0000", "function": "?", "layout": "MODE2", "at": "D!AC1", "formula": "=A1", "layout_sha": "e9088f34427d864e4e72897530499d0553c4bf0535a099371737bf4efb1c3544"},
+{"id": "MODE2 0001", "function": "?", "layout": "MODE2", "at": "D!AC1", "formula": "=A3", "layout_sha": "3a7483148e0470bce26197cf109a4973cded4ec5fe6bfce7868ba6fa2a0c10cf"},
+{"id": "MODE2 0002", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A1:A2)", "layout_sha": "30f01f854568ffb6c0a63f4bb3f3d84a4ab37cd2de81cffd2b22267234b9b914"},
+{"id": "MODE2 0003", "function": "MODE.SNGL", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.SNGL(A1:A2)", "layout_sha": "3cbb82adf6c02e57c04c9a85091f4f13cc85eb09d837932f81937b6751068e15"},
+{"id": "MODE2 0004", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(A1:A2)", "layout_sha": "b49cfe5a5241d4fbf75b9b3c714f9b392d3c3fad88aaf52746c2729be6963b06"},
+{"id": "MODE2 0005", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A3:A4)", "layout_sha": "6f6e953a2f9215332affd18fa8a6d916eb431fa115a1bda62acfc338479f1f68"},
+{"id": "MODE2 0006", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A3:A5,A5)", "layout_sha": "ac6e8c6701042479267515ce4e1f511400dfc52a0011a86389ebd33292a2b91c"},
+{"id": "MODE2 0007", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A1:A5)", "layout_sha": "a39636239b83a73e028a28ab73fa31ff011a2a6fdfbda2cf994b5f38b7b9af93"},
+{"id": "MODE2 0008", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(A1:A5,A5)", "layout_sha": "ef8c0f182f3b4b62eac3b4ea8cc28d412a35bc419cb535cd188a33bbe2e2cec5"},
+{"id": "MODE2 0009", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A1,A2)", "layout_sha": "380f0da32a9b3ce397f8f4db137ea69d43709b79b57ce7152579c15ba79a5c7c"},
+{"id": "MODE2 0010", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(A3,A4,1)", "layout_sha": "97935e2207fbfd820331b0065c62da7a8f207d7b10ae7349387905162d97bce2"},
+{"id": "MODE2 0011", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(B1:B5)", "layout_sha": "ef71586e3895982e9f71c156134b0fd8a9522812118c84294d653f5df7ed2bb6"},
+{"id": "MODE2 0012", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(B5,B4,B3,B2,B1)", "layout_sha": "b02638afdac6a63d2bf5cd546d5a5875803f9a2b274070cc13799d9918ababf7"},
+{"id": "MODE2 0013", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(B1:B5,C1:C3)", "layout_sha": "e67cce0f75e58d0648241e8d3eaaf53f73054da31295af6a1455b6243e09b86c"},
+{"id": "MODE2 0014", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(C1:C3,B1:B5)", "layout_sha": "de5ba966bf78ff7e2cca40f776696e1940d42ee9a36a68bd277cbd8607f82c7f"},
+{"id": "MODE2 0015", "function": "MODE.SNGL", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.SNGL(C1:C3,B1:B5)", "layout_sha": "eac07c5e009f45f85efcf98d7566073cdec1f51086e2dbf47e1cf472268964bd"},
+{"id": "MODE2 0016", "function": "MODE", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE(B1:C3)", "layout_sha": "7994016c275713dc8faecd501ccfde31ea33edf29004ca03c8060f3de2746411"},
+{"id": "MODE2 0017", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(B1:C3)", "layout_sha": "0f4fd3bc253d7d23d8431384c52fb7ebb13b3b1026e57b6a3ed584b32f625134"},
+{"id": "MODE2 0018", "function": "MODE.MULT", "layout": "MODE2", "at": "D!AC1", "formula": "=MODE.MULT(TRANSPOSE(B1:C3))", "layout_sha": "639689db4b5834be78e8eace003108eee72a0fd9d8a336983151b1964115348d"}
+]}

@@ -4,7 +4,6 @@ use crate::locale::{
 };
 use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
-pub(crate) const AMORDEGRC_RATE_LIMIT: f64 = 0.5_f64.next_down();
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AmorDepreciationEvalError {
@@ -184,22 +183,39 @@ fn normalize_amordegrc_period(value: f64) -> Result<i64, AmorDepreciationEvalErr
     Ok(value.floor() as i64)
 }
 
+/// The asset life of AMORLINC and AMORDEGRC: the stored x87 reciprocal of the rate, rounded up
+/// (dc-4pc7y). In AMORDEGRC it sets the coefficient, the high-rate schedule and the number of
+/// periods alike (sweep280, Excel
+/// 16.0.20625: at rate 0.25-2^-55 the reciprocal double-rounds to 4, so the coefficient is 1.5 and
+/// the schedule four periods long, 1849 for period 0, where the binary64 reciprocal, just above 4,
+/// gave 2.0 and five; at 0.125-2^-56 eight periods, not nine; at 0.5-2^-54 the life is 2, too short).
+///
+/// A reciprocal below the normal range is stored as 0, a life of 0: AMORLINC charges nothing for a
+/// period under one at a rate one unit above 2^1022, and the annual amount at 2^1022 (Touchstone
+/// 16.0.20625, fb1 amor14b and amor14c).
+pub(crate) fn asset_life(rate: f64) -> f64 {
+    crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(1.0, rate)).ceil()
+}
+
+/// A positive rate whose life is under three years is #NUM! as the rate is read.
+pub(crate) fn amordegrc_life_too_short(rate: f64) -> bool {
+    rate > 0.0 && asset_life(rate) < 3.0
+}
+
+/// The coefficient of the life: 1.5 below five years, 2.0 to six, 2.5 above (fc7, dc-n29iq: rates
+/// 0.2067, 0.2081 and 0.23, lives 4.8 to 4.3, take the 2.0 of a five-year life).
 fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
-    if !rate.is_finite() || rate <= 0.0 || rate >= AMORDEGRC_RATE_LIMIT {
+    if !rate.is_finite() || rate <= 0.0 || amordegrc_life_too_short(rate) {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    // Excel 16.0.20625 (fc7, dc-n29iq): the life is read rounded up (rates 0.2067, 0.2081 and 0.23, lives 4.8 to 4.3,
-    // take the 2.0 coefficient of a 5-year life).
-    let life = (1.0 / rate).ceil();
-    if life < 3.0 {
-        Ok(1.0)
-    } else if life < 5.0 {
-        Ok(1.5)
+    let life = asset_life(rate);
+    Ok(if life < 5.0 {
+        1.5
     } else if life <= 6.0 {
-        Ok(2.0)
+        2.0
     } else {
-        Ok(2.5)
-    }
+        2.5
+    })
 }
 
 /// The first charge uses ROUND's 15-digit input reading and a nearest binary64 store.
@@ -217,33 +233,19 @@ fn periodic_charge(value: f64) -> f64 {
     crate::catalogue::rounding::round_in_kernel(value, 0.0).expect("a finite depreciation charge")
 }
 
-/// The overflow fallback uses an annual schedule. The duration's coefficient
-/// changes one binary64 step below 1/4 and at 1/6.
-fn annual_depreciation_rate(rate: f64) -> f64 {
-    let coefficient = if rate < 1.0 / 6.0 {
-        2.5
-    } else if rate < 0.25_f64.next_down() {
-        2.0
-    } else {
-        1.5
-    };
-    rate * coefficient
-}
-
-/// Excel ceilings the reciprocal after the x87 quotient is stored (dc-4pc7y).
-fn annual_depreciation_duration(rate: f64) -> f64 {
-    excel_x87_div(1.0, rate).ceil()
-}
-
+/// A three-year life: with a stub the charges run to period 2, the last two each half of the book
+/// value after the first; without one (purchase on the first period's end, or an overflowing first
+/// charge) to period 3, every one at the adjusted rate.
 fn amordegrc_high_rate(
     cost: f64,
     salvage: f64,
     period: i64,
     adjusted_rate: f64,
     first_charge: f64,
-    equal_dates: bool,
+    no_stub: bool,
 ) -> f64 {
-    if cost == salvage || period > if equal_dates { 3 } else { 2 } {
+    const LIFE: i64 = 3;
+    if cost == salvage || period > LIFE - i64::from(!no_stub) {
         return 0.0;
     }
     let first = decimal_charge(first_charge.min(cost - salvage));
@@ -254,7 +256,7 @@ fn amordegrc_high_rate(
     if balance < salvage || balance <= 0.0 {
         return 0.0;
     }
-    if !equal_dates {
+    if !no_stub {
         // The schedule subtracts the unrounded half. Only publication rounds.
         let half = balance * 0.5;
         return if period == 2 && half < salvage { 0.0 } else { periodic_charge(half) };
@@ -310,12 +312,9 @@ pub fn amorlinc_kernel(
     }
 
     // A positive fractional period takes the annual charge before
-    // exhaustion, provided the reciprocal rate gives a nonzero life.
-    // Excel flushes a subnormal duration to zero. At rate 2^1022 the
-    // reciprocal is still normal. One rate ULP higher it is subnormal
-    // (Touchstone 16.0.20625, fb1 amor14b and amor14c).
+    // exhaustion, provided the asset has a life.
     if period < 1.0 {
-        return Ok(if rate.recip().is_subnormal() { 0.0 } else { annual_depreciation });
+        return Ok(if asset_life(rate) == 0.0 { 0.0 } else { annual_depreciation });
     }
 
     // Compare the requested period before truncation, even if a
@@ -324,7 +323,7 @@ pub fn amorlinc_kernel(
     // i64::MAX. At the predecessor of 0.5 the stored x87 reciprocal
     // is exactly 2, so the next float above period 2 pays nothing
     // (Excel 16.0.20625, fb1 ceil22, halflife22 and life22).
-    if period > annual_depreciation_duration(rate) {
+    if period > asset_life(rate) {
         return Ok(0.0);
     }
 
@@ -395,20 +394,17 @@ pub fn amordegrc_kernel(
     if cost == salvage {
         return Ok(0.0);
     }
-    let high_rate = rate >= 1.0 / 3.0;
-    let adjusted_rate = rate * if high_rate { 1.5 } else { coefficient };
+    let life = asset_life(rate);
+    let high_rate = life == 3.0;
+    let adjusted_rate = rate * coefficient;
     let prorated_charge = cost * (adjusted_rate * initial_fraction);
+    // A first charge that overflows is replaced by the annual one, and the stub goes (dc-4pc7y), as
+    // when the purchase falls on the first period's end (fc5, dc-j9k.681).
     let overflow = !prorated_charge.is_finite();
-    let (schedule_rate, first_charge) = if overflow {
-        let annual_rate = annual_depreciation_rate(rate);
-        (annual_rate, cost * annual_rate)
-    } else {
-        (adjusted_rate, prorated_charge)
-    };
+    let first_charge = if overflow { cost * adjusted_rate } else { prorated_charge };
+    let no_stub = equal_dates || overflow;
     if high_rate {
-        return Ok(amordegrc_high_rate(
-            cost, salvage, normalized_period, schedule_rate, first_charge, equal_dates || overflow,
-        ));
+        return Ok(amordegrc_high_rate(cost, salvage, normalized_period, adjusted_rate, first_charge, no_stub));
     }
     // The rounded first charge is also the amount deducted from the opening book value.
     let first_depreciation = decimal_charge(first_charge.min(cost - salvage));
@@ -416,16 +412,11 @@ pub fn amordegrc_kernel(
         return Ok(first_depreciation);
     }
 
-    // Excel 16.0.20625 (fc5, dc-j9k.681): a purchase on the first period's end date has no stub, so the
-    // schedule is one period shorter. Excel also removes the stub when its charge overflows (dc-4pc7y).
-    let total_periods = if overflow {
-        annual_depreciation_duration(rate) as i64 - 1
-    } else {
-        (1.0 / rate).ceil() as i64 - i64::from(equal_dates)
-    };
+    // Without a stub the schedule is one period shorter.
+    let total_periods = life as i64 - i64::from(no_stub);
     // The book value is reduced by the unrounded charge each period (dc-n29iq).
     // Excel stores the product with the adjusted rate from x87 before publication (dc-4pc7y).
-    Ok(later_charge(cost - first_depreciation, salvage, total_periods, schedule_rate, normalized_period))
+    Ok(later_charge(cost - first_depreciation, salvage, total_periods, adjusted_rate, normalized_period))
 }
 
 /// The charge of `period` (from 1) of a schedule of `total_periods` that opens at `book_value`.

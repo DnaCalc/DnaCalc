@@ -321,6 +321,21 @@ fn database(
     {
         return fail(code);
     }
+    // A field read from one cell names the column its value does, an error the column labelled
+    // with that error; a larger reference is no field (Excel 16.0.20625, sweep280 dbf).
+    let held_field = match a[1].core_ref() {
+        CoreRef::Reference(_) => {
+            let read = grid(site, a, 1, sv)?;
+            let [cell] = &read.cells[..] else { return fail(W::Value) };
+            Some(match label(site, 1, cell)? {
+                Some(text) if matches!(cell.core_ref(), CoreRef::Error(_)) => {
+                    CalcValue::text(crate::value::ExcelText::from_utf16_code_units(text))
+                }
+                _ => cell.clone(),
+            })
+        }
+        _ => None,
+    };
     if a[2].callable_value().is_some() || several_areas(&a[2]) {
         return fail(W::Value);
     }
@@ -336,7 +351,7 @@ fn database(
         headers.push(label(site, 0, &database.cells[c])?);
     }
     let optional = matches!(kind, Kind::Count | Kind::CountA);
-    let column = field(site, &a[1], &headers, optional)?;
+    let column = field(site, held_field.as_ref().unwrap_or(&a[1]), &headers, optional)?;
     if !matches!(a[2].core_ref(), CoreRef::Reference(_)) {
         return match a[2].core_ref() {
             CoreRef::Error(code) => fail(code),

@@ -347,9 +347,5 @@ fn function_fault(fault: &FunctionFault) -> String {
             "function fault in {}: no Exact implementation",
             function_label(*id)
         ),
-        FunctionFault::MissingReturned { id } => format!(
-            "function fault in {}: it returned an omitted argument",
-            function_label(*id)
-        ),
     }
 }

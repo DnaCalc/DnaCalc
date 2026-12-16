@@ -8,7 +8,7 @@ use crate::{
 macro_rules! data_family {
     (code: $code:expr; $(
         $member:literal $spelling:literal ($min:literal, $max:literal)
-        [$($class:ident $pname:literal $(@ $entry:ident)? $(~ $legacy:ident)?),*]
+        [$($class:ident $pname:literal $(@ $entry:ident)? $(~ $legacy:ident)? $(+ $lifts:ident)?),*]
         $(groups ($gfrom:literal, $gsize:literal, $gtail:literal);)?
         $(result $result:ident;)? $(availability $availability:ident;)?
         $(traits $($traits:ident),+;)? $(volatile $volatility:literal;)?
@@ -25,7 +25,7 @@ macro_rules! data_family {
                 context_facilities: None,
                 id: FunctionId::new($code, $member), kind: crate::EntryKind::Worksheet, spelling: $spelling, notation: Notation::Call,
                 availability: Availability::Unspecified, arity: calc_value::CallableArityShape::range($min, $max),
-                groups: None, parameters: &[$(Parameter::of($pname, data_family!(@class $class))$(.entry(EntryClass::$entry))?$(.legacy(LegacyPlace::$legacy))?),*],
+                groups: None, parameters: &[$(Parameter::of($pname, data_family!(@class $class))$(.entry(EntryClass::$entry))?$(.legacy(LegacyPlace::$legacy))?$(.$lifts())?),*],
                 result: ResultForm::Value, demand: ArgumentDemand::Eager, traits: EntryTraits::NONE,
             };
             $(item.groups = Some(ArgumentGroups::new($gfrom, $gsize, $gtail));)?
@@ -328,10 +328,13 @@ pub mod statistics {
     52 "FISHERINV" (1, 1) [V "y"] three_d (None, None, Some(&[])); ;
     53 "PROB" (3, 4) [R "x_range" ~ ArrayAtRoot, R "prob_range" ~ ArrayAtRoot, V "lower_limit", V "upper_limit"] three_d (None, None, Some(&[])); ;
     54 "FREQUENCY" (2, 2) [R "data_array" ~ ArrayAtRoot, R "bins_array" ~ ArrayAtRoot] traits first_cell_references; three_d (Some(&[0, 1]), None, None); ;
-    55 "TREND" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", V "const"] three_d (None, Some(&[]), None); ;
-    56 "GROWTH" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", V "const"] three_d (None, Some(&[]), None); ;
-    57 "LINEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, V "const", V "stats"] three_d (None, Some(&[]), None); ;
-    58 "LOGEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, V "const", V "stats"] three_d (None, Some(&[]), None); ;
+    // const and stats take a reference whole, read at its first cell, and lift over an array
+    // constant (Excel 16.0.20625, lane cf-stats: LINEST(A1:A4,B1:B4,C1:C2) over FALSE, TRUE gives
+    // one fit, the one without a constant; LINEST(A1:A4,B1:B4,{TRUE,FALSE}) spills two).
+    55 "TREND" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] three_d (None, Some(&[]), None); ;
+    56 "GROWTH" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] three_d (None, Some(&[]), None); ;
+    57 "LINEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] three_d (None, Some(&[]), None); ;
+    58 "LOGEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] three_d (None, Some(&[]), None); ;
     59 "FORECAST.ETS" (3, 6) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "seasonality", V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
     60 "FORECAST.ETS.CONFINT" (3, 7) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "confidence_level", V "seasonality", V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
     61 "FORECAST.ETS.SEASONALITY" (2, 4) [R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
@@ -566,18 +569,21 @@ pub mod database {
     pub const CODE: u16 = 205;
     data_family! {
         code: CODE;
-    1 "DAVERAGE" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    2 "DCOUNT" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    3 "DCOUNTA" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    4 "DGET" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    5 "DMAX" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    6 "DMIN" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    7 "DPRODUCT" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    8 "DSTDEV" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    9 "DSTDEVP" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    10 "DSUM" (3, 3) [R "database" @Reference, V "field", R "criteria"] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
-    11 "DVAR" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
-    12 "DVARP" (3, 3) [R "database" @Reference, V "field", R "criteria"] three_d (None, Some(&[]), None); ;
+    // The field takes a reference whole: an error held in its cell names the column whose label
+    // is that error, where an error given directly is the result (Excel 16.0.20625, sweep280
+    // dbf: DSUM(A1:D4,B1,F1:F2) with =1/0 in B1 sums column B, DSUM(A1:D4,1/0,F1:F2) is #DIV/0!).
+    1 "DAVERAGE" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    2 "DCOUNT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    3 "DCOUNTA" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    4 "DGET" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    5 "DMAX" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    6 "DMIN" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    7 "DPRODUCT" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    8 "DSTDEV" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    9 "DSTDEVP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    10 "DSUM" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    11 "DVAR" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
+    12 "DVARP" (3, 3) [R "database" @Reference, R "field" + lifts_arrays, R "criteria" + lifts_arrays] traits lift_dynamic_references; three_d (None, Some(&[]), None); ;
     }
 }
 

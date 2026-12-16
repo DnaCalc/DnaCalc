@@ -73,16 +73,6 @@ fn resolve_arg_eval(arg: &CalcValue) -> Result<CalcValue, WorksheetErrorCode> {
     }
 }
 
-fn optional_arg_value(arg: Option<&CalcValue>) -> Result<Option<CalcValue>, WorksheetErrorCode> {
-    match arg {
-        None => Ok(None),
-        Some(value) if matches!(value.core_ref(), CoreRef::Missing) => Ok(None),
-        // Excel 20527 reads a blank cell in regression flag positions as FALSE.
-        Some(value) if matches!(value.core_ref(), CoreRef::Empty) => Ok(Some(CalcValue::logical(false))),
-        Some(other) => Ok(Some(resolve_arg_eval(other)?)),
-    }
-}
-
 fn numeric_from_cell(cell: &CalcValue) -> Result<f64, WorksheetErrorCode> {
     match cell.core_ref() {
         CoreRef::Number(n) => Ok(n),
@@ -114,42 +104,29 @@ fn numeric_scalar_from_eval(value: &CalcValue) -> Result<f64, WorksheetErrorCode
     }
 }
 
-fn bool_flag_from_eval_or_default(
-    value: Option<CalcValue>,
-    default: bool,
-) -> Result<bool, WorksheetErrorCode> {
-    let Some(value) = value else { return Ok(default) };
-    // Excel 16.0.20625 (dc-pzqok): a 1x1 array of text is coerced like the scalar.
-    let flag = match value.core_ref() {
-        CoreRef::Array(array) if array.shape().rows == 1 && array.shape().cols == 1 => {
-            array.get(0, 0).expect("single-cell array")
-        }
-        _ => &value,
+/// A const or stats argument as the regression functions read it: left out, the default; a
+/// range (which the caller has read into an array) at its first cell, where an error is #VALUE!
+/// and a blank FALSE; a number TRUE unless it is 0 (NUM.SUBNORMAL.LOGICAL, na4 LOGEST,
+/// dc-0nrwp), a logical as it is, the text TRUE or FALSE in any case as that logical (dc-pzqok),
+/// other text #VALUE!. An error given directly is the call's result before any argument is read
+/// (the caller's rule). Excel 16.0.20625 (lane cf-stats): LINEST(A1:A4,B1:B4,C1:C2) over FALSE,
+/// TRUE is the fit without a constant, LINEST(...,C3) with #N/A in C3 #VALUE!, a blank C4 FALSE,
+/// the text "TRUE" TRUE.
+fn flag(value: Option<&CalcValue>, default: bool) -> Result<bool, WorksheetErrorCode> {
+    let Some(value) = value.filter(|value| !value.is_missing()) else {
+        return Ok(default);
     };
-    if let CoreRef::Text(text) = flag.core_ref() {
-        return crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value);
+    let cell = match value.core_ref() {
+        CoreRef::Array(array) => array.get(0, 0).expect("an array has a first cell"),
+        _ => value,
+    };
+    match cell.core_ref() {
+        CoreRef::Number(n) => Ok(crate::coerce::number_is_true(n)),
+        CoreRef::Logical(b) => Ok(b),
+        CoreRef::Text(text) => crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value),
+        CoreRef::Empty | CoreRef::Missing => Ok(false),
+        CoreRef::Error(_) | CoreRef::Array(_) | CoreRef::Reference(_) => Err(WorksheetErrorCode::Value),
     }
-    // Both const and stats follow NUM.SUBNORMAL.LOGICAL (na4 LOGEST, dc-0nrwp).
-    numeric_scalar_from_eval(&value).map(crate::coerce::number_is_true)
-}
-
-fn linest_flag_from_eval_or_default(
-    value: Option<CalcValue>,
-    default: bool,
-) -> Result<bool, WorksheetErrorCode> {
-    if let Some(value) = value.as_ref() {
-        if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Err(WorksheetErrorCode::Value);
-        }
-        if let CoreRef::Array(array) = value.core_ref() {
-            if array.shape().rows == 1 && array.shape().cols == 1
-                && matches!(array.get(0, 0).expect("single-cell array").core_ref(), CoreRef::Error(_))
-            {
-                return Err(WorksheetErrorCode::Value);
-            }
-        }
-    }
-    bool_flag_from_eval_or_default(value, default)
 }
 
 fn collect_numeric_vector_from_eval(
@@ -265,15 +242,6 @@ fn shape_first_inputs(
     args: &[CalcValue],
     input: RegressionInput,
 ) -> Result<(NumericVector, PreparedPredictorInput), WorksheetErrorCode> {
-    if input == RegressionInput::Coefficients {
-        if let CoreRef::Array(array) = args[0].core_ref() {
-            if array.shape().rows == 1 && array.shape().cols == 1
-                && matches!(array.get(0, 0).expect("single-cell array").core_ref(), CoreRef::Error(_))
-            {
-                return Err(WorksheetErrorCode::Value);
-            }
-        }
-    }
     let x_argument = args
         .get(1)
         .filter(|arg| !matches!(arg.core_ref(), CoreRef::Missing));
@@ -1286,22 +1254,6 @@ pub(crate) fn eval_growth_surface(args: &[CalcValue]) -> Result<CalcValue, Works
     evaluate_forecast_series(args, exponential_model_from_data, exponential_prediction)
 }
 
-fn shape_first_matrix_forecast_new_x(
-    arg: &CalcValue,
-) -> Result<ShapeFirst<NumericMatrix>, WorksheetErrorCode> {
-    if matches!(arg.core_ref(), CoreRef::Error(_)) {
-        return Ok(ShapeFirst {
-            value: NumericMatrix {
-                rows: 1,
-                cols: 1,
-                values: vec![f64::NAN],
-            },
-            non_numeric: true,
-        });
-    }
-    shape_first_matrix(arg)
-}
-
 fn evaluate_forecast_series(
     args: &[CalcValue],
     fit: fn(&NumericVector, &PreparedPredictorInput, bool)
@@ -1309,15 +1261,15 @@ fn evaluate_forecast_series(
     predict: fn(&LinearRegressionModel, &[f64]) -> f64,
 ) -> Result<CalcValue, WorksheetErrorCode> {
     let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Forecast)?;
-    // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (turning error flags
-    // into `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for GROWTH)
-    // before reading and shape-checking `new_x`.
-    let use_const = linest_flag_from_eval_or_default(optional_arg_value(args.get(3))?, true)?;
+    // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (an error held in
+    // its cell is `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for
+    // GROWTH) before reading and shape-checking `new_x`.
+    let use_const = flag(args.get(3), true)?;
     let model = fit(&known_y, &known_x, use_const)?;
     let new_x_shape_first = args
         .get(2)
         .filter(|arg| !matches!(arg.core_ref(), CoreRef::Missing))
-        .map(shape_first_matrix_forecast_new_x)
+        .map(shape_first_matrix)
         .transpose()?;
     let new_x_non_numeric = new_x_shape_first.as_ref().is_some_and(|x| x.non_numeric);
     let new_x_raw = new_x_shape_first.map(|x| x.value);
@@ -1359,15 +1311,15 @@ pub(crate) fn eval_forecast_linear_surface(
 
 pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
     let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
-    let use_const = linest_flag_from_eval_or_default(optional_arg_value(args.get(2))?, true)?;
-    let stats = linest_flag_from_eval_or_default(optional_arg_value(args.get(3))?, false)?;
+    let use_const = flag(args.get(2), true)?;
+    let stats = flag(args.get(3), false)?;
     linest_kernel(&known_y, &known_x, use_const, stats)
 }
 
 pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
     let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
-    let use_const = linest_flag_from_eval_or_default(optional_arg_value(args.get(2))?, true)?;
-    let stats = linest_flag_from_eval_or_default(optional_arg_value(args.get(3))?, false)?;
+    let use_const = flag(args.get(2), true)?;
+    let stats = flag(args.get(3), false)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
 }
 #[cfg(test)]
@@ -2593,6 +2545,9 @@ mod tests {
             &[3.0f64.to_bits(), 4.0f64.to_bits()],
             &[5.0f64.to_bits(), 6.0f64.to_bits()],
         ]);
+        // An error held in a cell reaches the surface as a one-cell array: the caller reads a
+        // reference into an array, and returns an error given directly before any of this.
+        let held = |code| CalcValue::array(crate::value::CalcArray::from_rows(vec![vec![CalcValue::error(code)]]).unwrap());
         let bad_nx_3col = bits_matrix(&[&[1.0f64.to_bits(), 2.0f64.to_bits(), 3.0f64.to_bits()]]);
 
         // dc-j9k.582: non-positive known_y returns #NUM! before new_x shape mismatch (#REF!).
@@ -2634,7 +2589,7 @@ mod tests {
                 neg_y.clone(),
                 kx_1.clone(),
                 CalcValue::empty(),
-                CalcValue::error(WorksheetErrorCode::Name),
+                held(WorksheetErrorCode::Name),
             ]),
             Err(WorksheetErrorCode::Value),
             "GROWTH error const -> #VALUE! before neg known_y and blank new_x"
@@ -2654,8 +2609,8 @@ mod tests {
             eval_trend_surface(&[
                 pos_y.clone(),
                 kx_1.clone(),
-                CalcValue::error(WorksheetErrorCode::Div0),
-                CalcValue::error(WorksheetErrorCode::Name),
+                held(WorksheetErrorCode::Div0),
+                held(WorksheetErrorCode::Name),
             ]),
             Err(WorksheetErrorCode::Value),
             "TREND error const -> #VALUE! before error new_x"
@@ -2664,7 +2619,7 @@ mod tests {
             eval_trend_surface(&[
                 pos_y,
                 kx_2,
-                CalcValue::error(WorksheetErrorCode::Div0),
+                held(WorksheetErrorCode::Div0),
             ]),
             Err(WorksheetErrorCode::Ref),
             "TREND 2-col with scalar error new_x -> #REF!"

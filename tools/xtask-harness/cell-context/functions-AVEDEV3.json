@@ -1,0 +1,10 @@
+{"format": "dnacalc-cell-context/1", "family": "functions", "layouts": {"AVEDEV3": {"sheets": [{"name": "D", "cells": {}}], "names": {}}}, "cases": [
+{"id": "AVEDEV3 0000", "function": "AVEDEV", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,1,-1)*2251799813686075))", "layout_sha": "091ef6335a900c6db14942c36ee8f7deb42d2edb7a3412a413a52a36a0c0ab55"},
+{"id": "AVEDEV3 0001", "function": "AVEDEV", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2055)<2054,0,IF(SEQUENCE(2055)=2054,1,-1)*2251799813685326))", "layout_sha": "6e1278c12b33e7e3aa81a9d08b5da216f266827daf0317e17e1b4f5c23eaf63c"},
+{"id": "AVEDEV3 0002", "function": "AVEDEV", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=AVEDEV(IF(SEQUENCE(2051)<2051,0,4503599627372150))", "layout_sha": "c0e7a070bbbb32914ae4e95e12e69d836498eadea8d0b9463027256023e773fd"},
+{"id": "AVEDEV3 0003", "function": "SUM", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=SUM(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,1,-1)*2251799813686075))", "layout_sha": "e391f804ff78caa47f243cca20939251c8e07b54cc2ca188ee8aa70aba257b7c"},
+{"id": "AVEDEV3 0004", "function": "?", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=4503599627372150/2051", "layout_sha": "a74cff3322c802e7efeeee9230d9c9f3301d4e525b3b20e36f02d3575b5b7f4a"},
+{"id": "AVEDEV3 0005", "function": "AVERAGE", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=AVERAGE(IF(SEQUENCE(2051)<2051,0,4503599627372150))", "layout_sha": "b89bb46ea279f59878ba9040765c32da5a1c34c7dec2de4f063152fbb8dd49f4"},
+{"id": "AVEDEV3 0006", "function": "DEVSQ", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=DEVSQ(IF(SEQUENCE(2051)<2050,0,IF(SEQUENCE(2051)=2050,1,-1)*2251799813686075))", "layout_sha": "bbc8d4337f7d8d1d3e753d016d29b3103de7ca5af31e05588eee8a8e5a470e61"},
+{"id": "AVEDEV3 0007", "function": "TRIMMEAN", "layout": "AVEDEV3", "at": "D!AC1", "formula": "=TRIMMEAN(IF(SEQUENCE(2051)<2051,0,4503599627372150),0)", "layout_sha": "88b84c7e304c2435f6b9b1aaecc4aa85cfc6eac7a24eeb86455489085603ddcb"}
+]}
