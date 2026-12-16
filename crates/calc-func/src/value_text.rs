@@ -164,6 +164,21 @@ fn grouped_digits(text: &str) -> bool {
         && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b' ' | b',' | b'.'))
 }
 
+/// Excel 20625 (dc-dwoly). A space between digit runs before a
+/// slash distinguishes a mixed fraction from a possible date ("1 /7").
+/// Leave spacing at the slash and field widths to fraction_fields.
+fn mixed_fraction_text(amount: &str, separators: Option<(&str, &str)>) -> bool {
+    let Some((left, right)) = amount.split_once('/') else {
+        return false;
+    };
+    // A comma after only zeros depends on the locale (dc-h1ssj).
+    let comma = separators == Some((".", ",")) && !left.trim_start_matches('0').starts_with(',');
+    let right = if slash_is_numeric(separators) { right } else { right.trim_start_matches(' ') };
+    left.trim_end_matches(' ').contains(' ')
+        && left.bytes().all(|b| b.is_ascii_digit() || b == b' ' || (comma && b == b','))
+        && right.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Application can report NBSP when International gives ASCII space
 /// (dc-hoh2p). Without a locale, only decide an ASCII amount if using
 /// the space as a group mark and leaving it ungrouped agree.
@@ -198,6 +213,18 @@ pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str
     if let Ok(time) = numeric_time(text) {
         return Ok(Reading::DateTime(time));
     }
+    // Inspect the digits, then let number handle signs and scaling on
+    // the original text. In "1 120/7" the 120 joins the integer with
+    // space grouping but is a numerator with comma grouping (dc-08pjx).
+    if text.contains('/') {
+        let amount = text.trim_start_matches([' ', '+', '-', '(', '%']).trim_end_matches([' ', ')', '%']);
+        if mixed_fraction_text(amount, separators) {
+            if let Some((".", group @ ("," | " "))) = separators {
+                return number(text, ".", group, None)?.map(Reading::Number).ok_or(Unread::Rejected);
+            }
+            return unambiguous_space_number(text).map(Reading::Number);
+        }
+    }
     // W111 (dc-h1ssj). A space or comma between digits cannot be a
     // numeric date separator. Use the supplied grouping rule. With a
     // comma group after only zeros, rejection depends on the locale.
@@ -223,9 +250,8 @@ pub(crate) fn read_without_profile(units: &[u16], separators: Option<(&str, &str
     Err(Unread::NotModelled)
 }
 
-/// Excel 20625 (dc-08pjx). In "1 120/7" the 120 joins the integer
-/// with space grouping, but is a numerator with comma grouping.
-/// Leave a possible date ("1 /7", "1/7") for the calendar reader.
+/// Additional decisions specific to complex coefficients when the
+/// shared numeric argument reader leaves text undecided.
 pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, &str)>) -> Result<f64, Unread> {
     let spaced = text.starts_with(' ');
     // A standalone AM/PM time uses no date order, clock or numeric
@@ -265,33 +291,11 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
         return Err(Unread::Rejected);
     }
     let text = text.trim_matches(' ');
-    // Inspect the digits inside a percent form, but pass the complete
-    // text to number so it scales both parts of a mixed fraction.
-    let percent = text.strip_suffix('%').or_else(|| text.strip_prefix('%'));
-    let amount = percent.map_or(text, |s| s.trim_matches(' '));
-    // Only a mixed fraction can put a space between two runs of
-    // digits before a slash. Ignore spaces beside the slash here,
-    // but let fraction_fields check adjacency on the original text.
-    let mixed = amount.split_once('/').is_some_and(|(left, right)| {
-        let right = if slash_is_numeric(separators) { right } else { right.trim_start_matches(' ') };
-        left.trim_end_matches(' ').contains(' ')
-            && left.bytes().all(|b| b.is_ascii_digit() || b == b' ')
-            && right.bytes().all(|b| b.is_ascii_digit())
-    });
     let grouped = grouped_digits(text);
-    if let Some((".", group @ ("," | " "))) = separators && mixed {
-        return number(text, ".", group, None)?.ok_or(Unread::Rejected);
-    }
     // The shared reader left a zero leading group undecided. The
     // measured IM* grammar rejects it (dc-08pjx).
     if grouped && separators == Some((".", ",")) {
         return Err(Unread::Rejected);
-    }
-    // The whole part of a mixed fraction can itself be grouped (dc-x4asm).
-    // Accept "1,234 5/7" only when the number reader confirms it. A failed
-    // group after leading zeros can depend on the locale.
-    if separators == Some((".", ",")) && amount.contains(',') && amount.contains('/') {
-        return number(text, ".", ",", None)?.ok_or(Unread::NotModelled);
     }
     if text.is_ascii() && rejected_slash_date(text, separators) {
         return Err(Unread::Rejected);
@@ -310,18 +314,17 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             return Err(Unread::Rejected);
         }
     }
-    // Both readings of a space must agree (dc-yxf6e). For example,
-    // "1 3/2" is always 2.5, but "1 100/2" depends on grouping.
     // When a space precedes a point, the space would have to group
     // digits ("0 035.4" fails). The reverse order can be valid:
     // "1.234 5" can have a group point and a decimal space (dc-sp0wb).
     let spaced = grouped && !text.contains(',') && text.split_once(' ').is_some_and(|(first, _)| !first.contains('.'));
-    if (separators.is_none() && (mixed || spaced)) || (separators == Some((".", "\u{a0}")) && mixed) {
+    if separators.is_none() && spaced {
         return unambiguous_space_number(text);
     }
-    // Even without a measured separator pair, reject a fraction
-    // whose fields are invalid with grouping disabled.
-    if mixed && fraction_fields(amount, false).is_none() {
+    // With unmeasured separators we can still reject invalid fields.
+    let percent = text.strip_suffix('%').or_else(|| text.strip_prefix('%'));
+    let amount = percent.map_or(text, |s| s.trim_matches(' '));
+    if mixed_fraction_text(amount, separators) && fraction_fields(amount, false).is_none() {
         return Err(Unread::Rejected);
     }
     Err(Unread::NotModelled)
