@@ -3219,9 +3219,13 @@ fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
 fn flank_turns(
     u: &[f64],
     indices: &[usize],
+    split: usize,
+    paired_lag: impl Fn(usize) -> f64,
     (left, left_lags): (LagSlope, &[f64]),
     (right, right_lags): (LagSlope, &[f64]),
 ) -> (bool, bool) {
+    use std::cmp::Ordering::{Greater, Less};
+
     let turns = |up: LagSlope, down: LagSlope, flank: LagSlope| up.above(flank) && flank.above(down);
     if indices.len() < 2 {
         return (turns(left, right, LagSlope::FLAT), turns(right, left, LagSlope::FLAT));
@@ -3248,18 +3252,42 @@ fn flank_turns(
     // Keep the offset on the right. On det12c640 row 114 both sides
     // round to -47.25343049854547. Subtracting the offset from m Σxy
     // first gives a spurious rise and period six instead of zero.
-    let raw = |side: LagSlope| {
+    let raw = |side: LagSlope, sy: f64, xy: f64| {
         let lhs = side.sxx * (mf * xy) - side.sxy * (mf * xx - sx * sx);
         lhs.partial_cmp(&(side.sxx * (sx * sy)))
     };
     let hill = |up, down| {
         turns(up, down, centered)
-            && raw(up) == Some(std::cmp::Ordering::Less)
-            && raw(down) == Some(std::cmp::Ordering::Greater)
+            && raw(up, sy, xy) == Some(Less)
+            && raw(down, sy, xy) == Some(Greater)
     };
     let (peak, valley) = (hill(left, right), hill(right, left));
     if !peak && !valley {
         return (false, false);
+    }
+
+    // On three consecutive lags the fitted slope is exactly half the
+    // endpoint difference. Check that chord with lag products paired
+    // from opposite ends, so reversing the samples preserves each sum.
+    // In fb1 det12a160 row 10 both sides of the normal equation then
+    // round to -47.25343308420743. Excel 20625 rejects period six.
+    if left_lags.len() == 3 || right_lags.len() == 3 {
+        let (mut sum, mut cross) = (0.0, 0.0);
+        for &i in indices {
+            let v = paired_lag(i);
+            sum += v;
+            cross += i as f64 * v;
+        }
+        let chord = |i| {
+            let side = LagSlope { sxy: paired_lag(i + 2) - paired_lag(i), sxx: 2.0 };
+            raw(side, sum, cross)
+        };
+        let rising = if peak { Less } else { Greater };
+        if (left_lags.len() == 3 && chord(split - 2) != Some(rising))
+            || (right_lags.len() == 3 && chord(split) != Some(rising.reverse()))
+        {
+            return (false, false);
+        }
     }
 
     // Removing a common linear trend preserves the difference of the
@@ -3277,7 +3305,6 @@ fn flank_turns(
         let flank_xy = indices.iter().map(|&i| moment(i as f64 - mx, u[i] - my)).sum::<f64>();
         (side_xy * sxx).partial_cmp(&(flank_xy * side.sxx))
     };
-    use std::cmp::Ordering::{Greater, Less};
     match (residual_turn(left, left_lags), residual_turn(right, right_lags)) {
         (Some(Greater), Some(Less)) => (peak, false),
         (Some(Less), Some(Greater)) => (false, valley),
@@ -3628,15 +3655,30 @@ fn detect_period(y: &[f64]) -> usize {
             && standardized_correlation(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
             && normalized_lag(lag).is_none_or(|value| value > MIN_PEAK_CORRELATION)
     };
+    let paired_lag = |lag: usize| {
+        let count = n - lag;
+        let product = |i: usize| d[i] * d[i + lag];
+        let mut sum = 0.0;
+        for i in 0..count / 2 {
+            sum += product(i) + product(count - 1 - i);
+        }
+        if count % 2 == 1 {
+            sum += product(count / 2);
+        }
+        (sum / denominator) * n as f64 / count as f64
+    };
     let doubled_tail_declines = |peak: usize| {
         let (a, b) = (peak + 1, peak + 2);
         // A one-step fall can disappear when measured from the crest.
         // In fb1 laggen250 row 122 both drops round to 0.8129080577430594
         // and the standardized lags reverse order. Excel 20625 rejects
-        // four. A tie on the second scale keeps four (mirror250 row 14).
+        // four. In laggen250 row 146 the standardized lags tie but
+        // pairing the products reverses them. Require a reversal on
+        // either check to reject the fall (mirror250 row 14).
         b < n && u[a] > u[b]
             && (u[peak] - u[a] != u[peak] - u[b]
-                || normalized_lag(a).zip(normalized_lag(b)).is_none_or(|(x, y)| x >= y))
+                || (paired_lag(a) >= paired_lag(b)
+                    && normalized_lag(a).zip(normalized_lag(b)).is_none_or(|(x, y)| x >= y)))
     };
 
     let check_hill = |a: usize, b: usize, left: usize, right: usize| -> (bool, usize, bool) {
@@ -3689,6 +3731,8 @@ fn detect_period(y: &[f64]) -> usize {
         let (hill, valley) = flank_turns(
             &u,
             &flank,
+            best_t,
+            paired_lag,
             (best_sl, &u[left..=best_t]),
             (best_sr, &u[best_t..=right]),
         );
