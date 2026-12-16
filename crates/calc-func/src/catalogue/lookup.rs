@@ -736,6 +736,21 @@ fn shape(value: &CalcValue, index: usize) -> Shape<'_> {
     }
 }
 
+/// MATCH, VLOOKUP and HLOOKUP read a lookup array or table given as a single value, which they
+/// do not search, as a number when it is text of at most 255 UTF-16 code units: #VALUE! when it
+/// does not read as one (Excel 16.0.20625, 2026-12-16: `=MATCH(5,"5",0)`, `"5%"` and `"R5"` in
+/// en-ZA are #N/A, `"a"`, `""`, `"TRUE"` and `"1/1/2000"` #VALUE! whatever the lookup value,
+/// before the other arguments' errors; `=MATCH(5,REPT("a",256),0)` is #N/A; `=VLOOKUP(3,"a",1)`
+/// and `=HLOOKUP(3,"",1)` are #VALUE!, `=VLOOKUP(3,"5",1)` #N/A).
+fn read_single_text(site: &Site<'_>, value: &CalcValue) -> Step<()> {
+    if let CoreRef::Text(text) = value.core_ref()
+        && text.utf16_code_units().len() <= 255
+    {
+        site.number_argument(1, value)?;
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------
 // Searches.
 
@@ -1143,15 +1158,8 @@ fn matched(
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
-        // Excel 16.0.20625 (2026-12-16): `=MATCH(5,"5",0)`, `"5%"` and `"R5"` (en-ZA) are #N/A,
-        // `"a"`, `""`, `"TRUE"` and `"1/1/2000"` #VALUE! whatever the lookup value, before
-        // match_type's error; `=MATCH(5,REPT("a",256),0)` is #N/A.
         Shape::Grid(Grid::One(value)) => {
-            if let CoreRef::Text(text) = value.core_ref()
-                && text.utf16_code_units().len() <= 255
-            {
-                site.number_argument(1, value)?;
-            }
+            read_single_text(site, value)?;
             None
         }
         Shape::Grid(grid) => Some(grid),
@@ -1496,13 +1504,20 @@ fn table_lookup(
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
-        Shape::Grid(Grid::One(_)) | Shape::Areas | Shape::Blank => None,
+        Shape::Grid(Grid::One(value)) => {
+            read_single_text(site, value)?;
+            None
+        }
+        Shape::Areas | Shape::Blank => None,
         Shape::Grid(grid) => Some(grid),
     };
-    // A single value given directly is read now; an array or a reference after a match.
-    let eager_index = match arguments[2].core_ref() {
+    // A single value given directly is read now; an array, a reference or a LAMBDA after a
+    // match (`=VLOOKUP(9,A1:C5,LAMBDA(x,x),FALSE)` is #N/A, a hit #REF!).
+    let index = &arguments[2];
+    let eager_index = match index.core_ref() {
+        _ if index.callable_value().is_some() => None,
         CoreRef::Reference(_) | CoreRef::Array(_) => None,
-        _ => Some(index_number(site, 2, &arguments[2])?),
+        _ => Some(index_number(site, 2, index)?),
     };
     let approximate = match arguments.get(3) {
         None => true,
@@ -1542,63 +1557,64 @@ fn table_lookup(
         return pick(site, services, other);
     }
     // An array or a reference of indexes: each is read in turn, row by row, and the first that
-    // is not an index decides the result: an error or text that is no number #REF!, then the
-    // bounds as for one index. Otherwise the answer holds the cell each picks, in the indexes'
-    // shape; one cell of a reference gives its value alone (Excel 16.0.20625, Touchstone
-    // 2026-12-12, dc-sm6hg: over 1 2 | 10 20 | <blank> c, `=VLOOKUP(2,A1:C3,{1,3})` spills 2 and
-    // a blank, `{4,0}` is #REF!, `{0,4}` #VALUE!, `{1,#NUM!}` and `{1,"abc"}` #REF!, `{1,"2"}`
-    // spills 2|20, `=VLOOKUP(2,A1:C3,E1:E2)` over 1 and 2 spills 2 over 20, and a miss is #N/A
-    // whatever the indexes hold).
-    let (rows, columns, indexes) = match arguments[2].core_ref() {
+    // is not an index decides the result: an error, text that is no number or a LAMBDA #REF!,
+    // then the bounds as for one index (a blank cell is 0, #VALUE!). Otherwise the answer holds
+    // the cell each picks, in the indexes' shape; one cell of a reference gives its value alone
+    // (Excel 16.0.20625, Touchstone 2026-12-12, dc-sm6hg: over 1 2 | 10 20 | <blank> c,
+    // `=VLOOKUP(2,A1:C3,{1,3})` spills 2 and a blank, `{4,0}` is #REF!, `{0,4}` #VALUE!,
+    // `{1,#NUM!}` and `{1,"abc"}` #REF!, `{1,"2"}` spills 2|20, `=VLOOKUP(2,A1:C3,E1:E2)` over 1
+    // and 2 spills 2 over 20, and a miss is #N/A whatever the indexes hold). A reference is read
+    // row by row up to its first blank cell, so a large one costs the cells it holds.
+    let offset = |value: &CalcValue| -> Step<u64> {
+        if value.callable_value().is_some() || matches!(value.core_ref(), CoreRef::Error(_)) {
+            return Err(Exit::Error(WorksheetErrorCode::Ref));
+        }
+        let number = index_number(site, 2, value).map_err(|exit| match exit {
+            Exit::Error(_) => Exit::Error(WorksheetErrorCode::Ref),
+            fault => fault,
+        })?;
+        table_offset(number, width)
+    };
+    let (rows, columns, offsets) = match index.core_ref() {
         CoreRef::Reference(reference) => {
             let [area] = reference.areas() else {
                 return Err(Exit::Error(WorksheetErrorCode::Ref));
             };
             let grid = Grid::Area { area: *area, index: 2 };
-            let (rows, columns) = (grid.rows() as usize, grid.columns() as usize);
-            let mut cells = vec![CalcValue::empty(); rows * columns];
-            // The lines run along the longer side, so a whole column is one scan.
-            let by_rows = columns >= rows;
-            for fixed in 0..if by_rows { rows } else { columns } {
-                let line = if by_rows {
-                    grid.row_line(fixed as u64)
-                } else {
-                    grid.column_line(fixed as u64)
-                };
-                line.scan(site, services, &mut |at, value| {
-                    let at = at as usize;
-                    let (row, column) = if by_rows { (fixed, at) } else { (at, fixed) };
-                    cells[row * columns + column] = value.clone();
+            let (rows, columns) = (grid.rows(), grid.columns());
+            let mut offsets = Vec::new();
+            for row in 0..rows {
+                let mut next = 0;
+                grid.row_line(row).scan(site, services, &mut |at, value| {
+                    if at > next {
+                        offset(&CalcValue::empty())?;
+                    }
+                    offsets.push(offset(value)?);
+                    next = at + 1;
                     Ok(ControlFlow::Continue(()))
                 })?;
+                if next < columns {
+                    offset(&CalcValue::empty())?;
+                }
             }
-            (rows, columns, cells)
+            if offsets.len() == 1 {
+                return pick(site, services, offsets[0]);
+            }
+            (rows as usize, columns as usize, offsets)
         }
         CoreRef::Array(array) => {
             let shape = array.shape();
-            let cells = array
+            let offsets = array
                 .iter_row_major()
                 .map(|value| match value.core_ref() {
-                    CoreRef::Missing => CalcValue::empty(),
-                    _ => value.clone(),
+                    CoreRef::Missing => offset(&CalcValue::empty()),
+                    _ => offset(value),
                 })
-                .collect();
-            (shape.rows, shape.cols, cells)
+                .collect::<Step<Vec<u64>>>()?;
+            (shape.rows, shape.cols, offsets)
         }
-        _ => unreachable!("a single index is read eagerly"),
+        _ => return Err(Exit::Error(WorksheetErrorCode::Ref)),
     };
-    let mut offsets = Vec::with_capacity(indexes.len());
-    for value in &indexes {
-        if matches!(value.core_ref(), CoreRef::Error(_)) {
-            return Err(Exit::Error(WorksheetErrorCode::Ref));
-        }
-        let number =
-            index_number(site, 2, value).map_err(|_| Exit::Error(WorksheetErrorCode::Ref))?;
-        offsets.push(table_offset(number, width)?);
-    }
-    if matches!(arguments[2].core_ref(), CoreRef::Reference(_)) && offsets.len() == 1 {
-        return pick(site, services, offsets[0]);
-    }
     let mut cells = Vec::with_capacity(offsets.len());
     for other in offsets {
         cells.push(pick(site, services, other)?);
