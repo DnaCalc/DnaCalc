@@ -3273,30 +3273,41 @@ fn periodogram_divisor(n: usize) -> f64 {
     n as f64 * 0.875
 }
 
-fn periodogram(samples: &[f64]) -> (Vec<f64>, bool) {
+fn periodograms(samples: &[f64], deviation: f64) -> (Vec<f64>, Vec<f64>, bool) {
     let n = samples.len();
     let divisor = periodogram_divisor(n);
     let mut power = vec![0.0; n / 2 + 1];
+    let mut standardized = vec![0.0; power.len()];
+    let scaled: Vec<_> = samples.iter().map(|&v| if deviation > 0.0 { v / deviation } else { 0.0 }).collect();
     let mut lost_power = false;
     for (k, slot) in power.iter_mut().enumerate().skip(1) {
         let (mut re, mut im) = (0.0, 0.0);
+        let (mut scaled_re, mut scaled_im) = (0.0, 0.0);
         for (t, &v) in samples.iter().enumerate() {
             let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
-            re += v * angle.cos();
-            im += v * angle.sin();
+            let (cos, sin) = (angle.cos(), angle.sin());
+            re += v * cos;
+            im += v * sin;
+            scaled_re += scaled[t] * cos;
+            scaled_im += scaled[t] * sin;
         }
         // On radix-two lengths the Nyquist bin is exactly real. A rounded
         // sin(pi) can otherwise supply a spurious runner-up after overflow.
         if n.is_power_of_two() && 2 * k == n {
             im = 0.0;
+            scaled_im = 0.0;
         }
-        let energy = spectral_power(re, im);
         // Keep the common scale for ratios and ranks, but a density that
         // vanished on division cannot compete.
-        *slot = if (energy / divisor).is_normal() { energy } else { 0.0 };
+        let bin = |re, im| {
+            let energy = spectral_power(re, im);
+            if (energy / divisor).is_normal() { energy } else { 0.0 }
+        };
+        *slot = bin(re, im);
+        standardized[k] = bin(scaled_re, scaled_im);
         lost_power |= *slot != re * re + im * im;
     }
-    (power, lost_power)
+    (power, standardized, lost_power)
 }
 
 fn spectral_outlier(power: &[f64], top: usize, n: usize) -> bool {
@@ -3453,7 +3464,10 @@ fn detect_period(y: &[f64]) -> usize {
     }
 
     let half = n / 2;
-    let (mut power, lost_power) = periodogram(&te);
+    let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
+    let variance = spectral_store(sum / (n - 1) as f64);
+    let deviation = variance.sqrt();
+    let (mut power, standardized_power, lost_power) = periodograms(&te, deviation);
     if n == 5 && !lost_power && denominator.is_normal() {
         // Measured five-point boundary (eng21 five_quadric: 22 switch points
         // on 12 residual planes fit one quadric to 7e-7): period two exactly
@@ -3489,8 +3503,6 @@ fn detect_period(y: &[f64]) -> usize {
 
     // The raw spectrum can still nominate a period when no sample
     // variance remains to standardize the autocorrelation search.
-    let sum = d.iter().fold(0.0, |sum, &v| stored(sum + spectral_store(v * v)));
-    let variance = spectral_store(sum / (n - 1) as f64);
     if variance == 0.0 {
         return dominant_period.max(outlier_period);
     }
@@ -3502,17 +3514,13 @@ fn detect_period(y: &[f64]) -> usize {
     if rescale {
         // The standardized spectrum can retain bins lost in the raw
         // series. Its runner-up is the one the hill search compares.
-        let deviation = variance.sqrt();
-        for v in &mut te {
-            *v /= deviation;
-        }
         if !denominator.is_finite() {
             for v in &mut d {
                 *v /= deviation;
             }
             denominator = lag_product(&d, 0);
         }
-        power = periodogram(&te).0;
+        power.clone_from(&standardized_power);
         let strongest = argmax_slice(&power, 1, half);
         peak_power = power[strongest];
         second = runner_up(&power, strongest);
@@ -3586,8 +3594,18 @@ fn detect_period(y: &[f64]) -> usize {
             mean + (bin / peak_power - mean) / (i + 1) as f64
         })
     });
-    let eligible_power = |score: f64| {
-        score > 0.0 && (score >= mean_power || relative_mean.is_some_and(|mean| score / peak_power >= mean))
+    // Dividing the samples by their deviation before the transform
+    // can preserve a tie lost when the raw components are squared.
+    // Bin four falls one ULP short in both det12a0 row 54 and det12d160
+    // row 53. Only the former reaches the standardized mean, and Excel
+    // gives nine and four respectively (dc-9ikqp, Excel 20625).
+    let standardized_mean = standardized_power[1..].iter().sum::<f64>() / half as f64;
+    let eligible_power = |k: usize| {
+        let score = power[k];
+        score > 0.0
+            && (score >= mean_power
+                || relative_mean.is_some_and(|mean| score / peak_power >= mean)
+                || (standardized_power[k] > 0.0 && standardized_power[k] >= standardized_mean))
     };
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1.value() < 0.0;
@@ -3623,7 +3641,7 @@ fn detect_period(y: &[f64]) -> usize {
         }
     };
     for (k, &score) in power.iter().enumerate().skip(2) {
-        if (4..=last_lag).contains(&bin_period(k)) && eligible_power(score) {
+        if (4..=last_lag).contains(&bin_period(k)) && eligible_power(k) {
             consider(score);
         }
     }
@@ -3651,7 +3669,7 @@ fn detect_period(y: &[f64]) -> usize {
     let mut wide_window_confirms_adjacent = false;
     let mut three_support_right = None;
     for k in 2..=half {
-        if !eligible_power(power[k]) {
+        if !eligible_power(k) {
             continue;
         }
         let p_bin = bin_period(k);
