@@ -726,10 +726,12 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     // straddle 1e-5 and the adjacent widths. All eight statistics on 0,s,3s,99s,X then
     // match 0,s,2s,3s,4s, even though the middle gaps would normally fail completion.
     let minimum_width = minimum.max(MINIMUM_BIN_SCALE) / 5.0 / 5.0;
-    // Keep relative spacing when the entire range is below 1e-5.
+    // Keep relative spacing through a maximum gap of 1e-5. Six
+    // fb1 confirm55 timelines give #NUM! at that gap and its predecessor.
+    // Its successor places all three smaller gaps in the first bin.
     // Across that boundary, 9e-6 and 1.017e-5 span 2.925 widths
     // at the floor, giving three bins (fb1 micro500, STAT 8).
-    let short_width = if maximum < MINIMUM_BIN_SCALE { minimum / 5.0 / 5.0 } else { minimum_width };
+    let short_width = if maximum <= MINIMUM_BIN_SCALE { minimum / 5.0 / 5.0 } else { minimum_width };
     let widths = if short_width > 0.0 { (maximum - minimum) / short_width } else { f64::INFINITY };
     // Use the ordinary histogram's actual bin count before the cap.
     // In gap9hold SEASONALITY 22 the third gap fits bin zero of
