@@ -843,6 +843,11 @@ impl Session {
         self.update(|client| client.select_cell(at));
     }
 
+    /// Keep the cell selection while selecting multiple worksheets, or just the active one.
+    pub fn group_worksheets(self, sheets: Vec<Sheet>) {
+        self.update(|client| client.group_worksheets(sheets));
+    }
+
     /// Selects the worksheet cells returned by Go To Special or a selection command.
     pub fn select_special(self, request: query::SpecialCellsOf) {
         // The cell query returns areas. Objects use the same worksheet object

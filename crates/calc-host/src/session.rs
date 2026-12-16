@@ -1045,6 +1045,17 @@ impl HostSession {
         self.view.borrow().borrow().current.clone()
     }
 
+    /// The selected worksheets in tab order. An empty list means only the active sheet.
+    pub fn grouped_worksheets(&self) -> Vec<SheetId> {
+        let view = self.view.borrow();
+        let state = view.borrow();
+        let Some(active) = state.sheet().filter(|sheet| state.grouped.contains(sheet)) else {
+            return Vec::new();
+        };
+        let tabs = state.selected_tabs(active, self.host().model());
+        if tabs.len() < 2 { Vec::new() } else { tabs }
+    }
+
     /// The chart sheet shown in this window. A chart sheet has no cell selection.
     pub fn active_chart(&self) -> Option<SheetId> {
         self.view.borrow().borrow().chart

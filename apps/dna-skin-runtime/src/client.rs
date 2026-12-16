@@ -82,6 +82,7 @@ pub struct EditSession {
     workbook: WorkbookId,
     base: Revision,
     original: String,
+    grouped: Vec<Sheet>,
     copied_value: Option<RawValue>,
     evaluated: Option<DraftEvaluation>,
     wrap_on_commit: bool,
@@ -208,6 +209,7 @@ pub struct Client {
     navigation: NavigationFlags,
     held: BTreeMap<Key, EditSession>,
     seam: Option<(Seam, Batch, Submission)>,
+    queued_group: Vec<Sheet>,
     notice: String,
     last_refusal: Option<Refusal>,
     look_offer: Option<LookOffer>,
@@ -431,6 +433,7 @@ impl Client {
                 workbook: stamp.workbook,
                 base: stamp.model,
                 original: String::new(),
+                grouped: Vec::new(),
                 copied_value,
                 evaluated: None,
                 wrap_on_commit,
@@ -681,9 +684,28 @@ impl Client {
 
     // Selection and navigation
 
-    pub fn select(&mut self, selection: Selection) -> Changes {
+    pub fn select(&mut self, mut selection: Selection) -> Changes {
+        // A grid gesture, including a second click on the active cell, keeps the group.
+        if let Some(shown) = self.selection()
+            && matches!((&shown.target, &selection.target),
+                (SourceRef::Cells { sheet: a, .. }, SourceRef::Cells { sheet: b, .. }) if a == b)
+            && selection.grouped.is_empty()
+        {
+            selection.grouped.clone_from(&shown.grouped);
+        }
+        self.send_selection(selection)
+    }
+
+    /// Change the worksheet group around the current cell selection.
+    pub fn group_worksheets(&mut self, sheets: Vec<Sheet>) -> Changes {
+        let Some(mut selection) = self.selection().cloned() else { return Changes::default() };
+        selection.grouped = sheets;
+        self.send_selection(selection)
+    }
+
+    fn send_selection(&mut self, selection: Selection) -> Changes {
         if self.selection().is_some_and(|shown| {
-            shown.target == selection.target && shown.active == selection.active
+            shown.target == selection.target && shown.active == selection.active && shown.grouped == selection.grouped
         }) {
             return Changes::default();
         }
@@ -824,6 +846,7 @@ impl Client {
             workbook: stamp.workbook,
             base: stamp.model,
             original: current.to_owned(),
+            grouped: self.selection().map(|selection| selection.grouped.clone()).unwrap_or_default(),
             copied_value: None,
             evaluated: None,
             wrap_on_commit: false,
@@ -1107,6 +1130,7 @@ impl Client {
     fn start(&mut self, mut batch: Batch, submission: Submission) -> Changes {
         let Some(selection) = self.store.confirmed_selection().cloned() else {
             // A keystroke can outrun the host's echo of the selection it was typed at.
+            self.queued_group = self.selection().map(|s| s.grouped.clone()).unwrap_or_default();
             self.seam = Some((Seam::Queued, batch, submission));
             return Changes {
                 seam: true,
@@ -1119,10 +1143,19 @@ impl Client {
                 if !matches!(&selection.target, SourceRef::Cells { areas: confirmed, .. } if confirmed == areas)
         );
         if submission == Submission::Draft
-            && (selection.active != self.edit.as_ref().map(|e| e.at) || changed_fill_target)
+            && (selection.active != self.edit.as_ref().map(|e| e.at) || changed_fill_target
+                || self.edit.as_ref().is_some_and(|draft| draft.grouped != selection.grouped))
         {
             self.seam = None;
             let mut changes = self.refuse(Refusal::StaleSelection);
+            changes.seam = true;
+            return changes;
+        }
+        if !selection.grouped.is_empty()
+            && let Err(reason) = expand_grouped_entry(&mut batch, &selection, submission)
+        {
+            self.seam = None;
+            let mut changes = self.refuse(reason);
             changes.seam = true;
             return changes;
         }
@@ -1327,9 +1360,16 @@ impl Client {
             );
         }
         self.macro_views.extend(macro_views);
-        if matches!(self.seam(), Seam::Queued) && self.store.confirmed_selection().is_some() {
+        if matches!(self.seam(), Seam::Queued)
+            && let Some(confirmed) = self.store.confirmed_selection()
+        {
             let (_, batch, submission) = self.seam.take().expect("a queued change");
-            changes.merge(self.start(batch, submission));
+            if confirmed.grouped == std::mem::take(&mut self.queued_group) {
+                changes.merge(self.start(batch, submission));
+            } else {
+                changes.merge(self.refuse(Refusal::StaleSelection));
+                changes.seam = true;
+            }
         }
         changes
     }
@@ -1365,6 +1405,11 @@ impl Client {
             (Pending::Select { client_seq }, Err(reason)) => {
                 self.store.refuse_selection(client_seq);
                 let mut changes = self.refuse(reason);
+                if matches!(self.seam(), Seam::Queued) && self.store.confirmed_selection().is_some() {
+                    self.seam = None;
+                    self.queued_group.clear();
+                    changes.seam = true;
+                }
                 changes.selection = true;
                 changes
             }
@@ -1466,6 +1511,55 @@ impl Client {
         changes.seam = true;
         changes
     }
+}
+
+/// Expand the confirmed draft before preview so conflict checks, recovery and Undo see
+/// exactly the same destinations. Explicit references from other tools stay explicit.
+fn expand_grouped_entry(batch: &mut Batch, selection: &Selection, submission: Submission) -> Result<(), Refusal> {
+    let unsupported = || Refusal::NotModelled {
+        owner: "dc-971p.74".into(),
+        what: "This operation on grouped worksheets".into(),
+    };
+    let Some(active) = selection.active else { return Err(Refusal::StaleSelection) };
+    let source = Sheet(active.0, active.1);
+    if !selection.grouped.contains(&source) {
+        return Err(Refusal::StaleSelection);
+    }
+    let [Change::Model(change)] = batch.changes.as_slice() else {
+        return if batch.changes.iter().any(|change| matches!(change, Change::Model(_))) {
+            Err(unsupported())
+        } else {
+            Ok(())
+        };
+    };
+    let mut changes = Vec::new();
+    for &sheet in &selection.grouped {
+        let key = |at: Key| Key(sheet.0, sheet.1, at.2, at.3);
+        let areas_on_sheet = |areas: &[Area]| -> Result<Vec<Area>, Refusal> {
+            if areas.iter().any(|Area(a, b)| Sheet(a.0, a.1) != source || Sheet(b.0, b.1) != source) {
+                return Err(Refusal::StaleSelection);
+            }
+            Ok(areas.iter().map(|Area(a, b)| Area(key(*a), key(*b))).collect())
+        };
+        let edit = match change {
+            ModelChange::Enter { at, text } if submission == Submission::Draft && *at == active => {
+                ModelChange::Enter { at: key(*at), text: text.clone() }
+            }
+            ModelChange::EnterSelection { at, areas, text } if submission == Submission::Draft && *at == active => {
+                ModelChange::EnterSelection { at: key(*at), areas: areas_on_sheet(areas)?, text: text.clone() }
+            }
+            ModelChange::EnterLiteral { at, areas, value } if submission == Submission::Draft && *at == active => {
+                ModelChange::EnterLiteral { at: key(*at), areas: areas_on_sheet(areas)?, value: value.clone() }
+            }
+            ModelChange::ClearContents { areas } if submission == Submission::Direct => {
+                ModelChange::ClearContents { areas: areas_on_sheet(areas)? }
+            }
+            _ => return Err(unsupported()),
+        };
+        changes.push(Change::Model(edit));
+    }
+    batch.changes = changes;
+    Ok(())
 }
 
 pub fn cell_source(at: Key) -> SourceRef {
@@ -1763,6 +1857,44 @@ mod tests {
             done();
         }
         assert_eq!(got.get(), Some((40, 3, 125)));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_group_change_before_the_echo_cannot_retarget_an_entry_or_delete() {
+        for draft in [false, true] {
+            let mut client = opened();
+            client.group_worksheets(vec![Sheet(0, 0), Sheet(1, 0)]);
+            let (select, _) = sent(&mut client).pop().unwrap();
+            if draft {
+                client.begin_edit(A1, Some("7".into()), "");
+                client.commit_edit();
+            } else {
+                client.submit(Batch {
+                    id: String::new(),
+                    workbook: Some(WorkbookId(1)),
+                    base: Some(Revision(0)),
+                    expects: vec![cell_source(A1)],
+                    selection_seq: None,
+                    label: None,
+                    changes: vec![Change::Model(ModelChange::ClearContents { areas: vec![Area(A1, A1)] })],
+                });
+            }
+            assert_eq!(client.seam(), &Seam::Queued);
+            client.deliver(reply(select, WorkbookReply::Accepted));
+            client.deliver(frame(
+                stamp(1, 0),
+                vec![Event::Selection {
+                    selection: selection(2, A1),
+                    cause: SelectionCause::ClientEcho { client_seq: 1 },
+                }],
+                Vec::new(),
+            ));
+            assert!(sent(&mut client).is_empty(), "a stale group must never reach preview");
+            assert_eq!(client.seam(), &Seam::Idle);
+            assert_eq!(client.last_refusal, Some(Refusal::StaleSelection));
+            assert_eq!(client.edit.is_some(), draft);
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

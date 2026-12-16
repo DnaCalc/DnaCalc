@@ -116,6 +116,7 @@ struct State {
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
+    grouped: Vec<Sheet>,
     chart_sheet: Option<Sheet>,
     // The selected chart and the underlying worksheet cursor remain distinct.
     object_selection: Option<SourceRef>,
@@ -196,14 +197,15 @@ pub struct NumberShortcuts {
 }
 
 impl State {
-    fn window_selection(&self) -> (HostSelection, Option<Sheet>) {
+    fn window_selection(&self) -> (HostSelection, Option<Sheet>, Vec<Sheet>) {
         let session = self.session();
-        (session.selection(), session.active_chart().map(Sheet::of))
+        (session.selection(), session.active_chart().map(Sheet::of),
+            session.grouped_worksheets().into_iter().map(Sheet::of).collect())
     }
 
     fn selection_moved(&self) -> bool {
-        let (selection, chart_sheet) = self.window_selection();
-        self.selection != selection || self.chart_sheet != chart_sheet
+        let (selection, chart_sheet, grouped) = self.window_selection();
+        self.selection != selection || self.chart_sheet != chart_sheet || self.grouped != grouped
     }
 
     /// The number of the window this connection's view commands act on now.
@@ -242,7 +244,7 @@ impl State {
     }
 
     fn update_selection(&mut self, cause: SelectionCause) {
-        (self.selection, self.chart_sheet) = self.window_selection();
+        (self.selection, self.chart_sheet, self.grouped) = self.window_selection();
         self.object_selection = None;
         self.selection_seq += 1;
         self.selection_cause = cause;
@@ -294,7 +296,7 @@ impl State {
                 }
             }),
             active: active.map(Key::of),
-            grouped: Vec::new(),
+            grouped: self.grouped.clone(),
             item: None,
         }
     }
@@ -619,19 +621,21 @@ impl SkinHost {
             held.set_observation_clock(snapshot::captured_unix_ms);
             held.select_default();
         }
-        let (opened_at, selection, chart_sheet) = {
+        let (opened_at, selection, chart_sheet, grouped) = {
             let number = match window {
                 WindowAttachment::Window(number) => number,
                 WindowAttachment::FollowActive => runtime.active_window(workbook),
             };
             let held = WindowSession::for_window(session.borrow(), &runtime, workbook, number);
-            (held.host().skin_stamp(), held.selection(), held.active_chart().map(Sheet::of))
+            (held.host().skin_stamp(), held.selection(), held.active_chart().map(Sheet::of),
+                held.grouped_worksheets().into_iter().map(Sheet::of).collect())
         };
         let feed = runtime.subscribe();
         Some(Self {
             next_connection: Cell::new(1),
             state: Rc::new(RefCell::new(State {
                 selection,
+                grouped,
                 chart_sheet,
                 object_selection: None,
                 session,
@@ -1003,11 +1007,8 @@ impl WorkbookPort for Connection {
     }
 
     fn select(&self, selection: Selection, client_seq: u64) -> Result<(), Refusal> {
-        if !selection.grouped.is_empty() || selection.item.is_some() {
-            return Err(unavailable(
-                "dc-s2xup",
-                "Group or presentation-item selection",
-            ));
+        if selection.item.is_some() {
+            return Err(unavailable("dc-s2xup", "Presentation-item selection"));
         }
         let mut local = self.local.borrow_mut();
         if client_seq <= local.last_client_seq {
@@ -1016,7 +1017,21 @@ impl WorkbookPort for Connection {
         local.last_client_seq = client_seq;
         let mut state = self.host.borrow_mut();
         let cause = SelectionCause::ClientEcho { client_seq };
-        if let (SourceRef::Sheet(sheet), None) = (&selection.target, selection.active) {
+        if selection.grouped != state.grouped {
+            // A tab gesture changes the group around the same cell selection. A delayed
+            // request cannot put a different range or another sheet into that group.
+            let shown = state.selection();
+            if !matches!(selection.target, SourceRef::Cells { .. })
+                || selection.target != shown.target || selection.active != shown.active
+            {
+                return Err(Refusal::StaleSelection);
+            }
+            let sheets = selection.grouped.iter().map(|sheet| sheet.id()).collect::<Vec<_>>();
+            state.runtime.select_worksheets(
+                calc_host::automation::Actor::User, state.workbook, state.window_number(), &sheets,
+            ).map_err(|error| Refusal::Excel { reason: error.description() })?;
+            state.update_selection(cause);
+        } else if let (SourceRef::Sheet(sheet), None) = (&selection.target, selection.active) {
             state.runtime.execute_view(
                 calc_host::automation::Actor::User,
                 calc_host::automation::ViewCommand::Activate {

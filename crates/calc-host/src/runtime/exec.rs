@@ -384,6 +384,41 @@ impl HostRuntime {
         Some((view.display_zoom(), view.top_left.unwrap_or((1, 1))))
     }
 
+    /// Change the group around the current worksheet without moving its cell selection.
+    /// The empty group returns the window to the active worksheet alone.
+    pub fn select_worksheets(
+        &self,
+        actor: Actor,
+        workbook: u64,
+        window: u32,
+        sheets: &[calc_value::SheetId],
+    ) -> Result<(), AutoError> {
+        let failed = || AutoError::excel(1004, "Select visible worksheets including the active sheet.");
+        let id = super::window_table::WindowId { workbook, number: window };
+        if !self.windows.exists(id) {
+            return Err(failed());
+        }
+        let session = self.session_of(workbook).ok_or_else(failed)?;
+        let held = session.try_borrow().map_err(|_| busy())?;
+        let cell = self.windows.selection_cell(id);
+        let mut state = cell.borrow_mut();
+        let next: std::collections::BTreeSet<_> = sheets.iter().copied().collect();
+        if !sheets.is_empty() && (next.len() != sheets.len() || next.len() < 2
+            || !state.sheet().is_some_and(|active| next.contains(&active))
+            || sheets.iter().any(|&sheet| !held.host().model().sheet_by_id(sheet).is_some_and(|tab| {
+                tab.kind() == calc_doc_model::SheetKind::Worksheet && tab.visibility() == calc_doc_model::SheetVisibility::Visible
+            })))
+        {
+            return Err(failed());
+        }
+        if state.grouped != next {
+            state.grouped = next;
+            drop(state);
+            self.publish(actor, super::feed::RuntimeEvent::Selection { workbook, window });
+        }
+        Ok(())
+    }
+
     /// The number of the window of `workbook` that `ActiveWindow` answers.
     pub fn active_window(&self, workbook: u64) -> u32 {
         self.windows.active(workbook)

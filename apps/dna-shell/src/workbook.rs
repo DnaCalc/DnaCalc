@@ -190,6 +190,40 @@ fn select_sheet_start(session: Session, sheet: Sheet) {
     }
 }
 
+fn click_tab(session: Session, entry: &SheetSummary, ctrl: bool, shift: bool) {
+    if session.view().0 == "classic" && !session.mode().editing()
+        && let Some(selection) = session.selection()
+        && let SourceRef::Cells { sheet: active, .. } = selection.target
+    {
+        if entry.worksheet && (ctrl || shift) {
+            let Some(book) = session.summary() else { return };
+            let tabs: Vec<_> = book.sheets.iter().filter(|tab| tab.visible && tab.worksheet)
+                .map(|tab| tab.sheet).collect();
+            let Some(anchor) = tabs.iter().position(|tab| *tab == active) else { return };
+            let Some(to) = tabs.iter().position(|tab| *tab == entry.sheet) else { return };
+            let mut group = if shift {
+                tabs[anchor.min(to)..=anchor.max(to)].to_vec()
+            } else {
+                tabs.into_iter().filter(|&sheet| {
+                    sheet == active || (selection.grouped.contains(&sheet) != (sheet == entry.sheet))
+                }).collect()
+            };
+            if group.len() < 2 {
+                group.clear();
+            }
+            session.group_worksheets(group);
+            return;
+        }
+        if !selection.grouped.is_empty() {
+            session.group_worksheets(Vec::new());
+            if active == entry.sheet {
+                return;
+            }
+        }
+    }
+    select_tab(session, entry, shift);
+}
+
 fn select_tab(session: Session, entry: &SheetSummary, extend_reference: bool) {
     let sheet = entry.sheet;
     let bar = session.local::<dna_kit::formula_bar::FormulaBar>();
@@ -1284,6 +1318,7 @@ pub fn workbook(
                                 data-dnacalc=chart.then_some("chart-tab")
                                 disabled=move || chart && session.mode().editing()
                                 data-point-span=move || reference_tabs.with(|tabs| tabs.contains(&id)).then_some("true")
+                                data-grouped=move || session.selection().is_some_and(|s| s.grouped.contains(&id)).then_some("true")
                                 aria-description=move || badges.with(|badges| (!badges.is_empty()).then(|| {
                                     let numbers = badges.iter().map(|badge| (badge.slot + 1).to_string()).collect::<Vec<_>>();
                                     format!("Formula references {}", numbers.join(", "))
@@ -1293,7 +1328,7 @@ pub fn workbook(
                                         event.prevent_default();
                                     }
                                 }
-                                on:click=move |event: leptos::ev::MouseEvent| select_tab(session, &entry, event.shift_key())
+                                on:click=move |event: leptos::ev::MouseEvent| click_tab(session, &entry, event.ctrl_key(), event.shift_key())
                                 on:contextmenu=move |event: leptos::ev::MouseEvent| {
                                     if worksheet && sheet_tab_menu.mouse(session, id, &event) {
                                         select_context_tab();
@@ -1325,6 +1360,9 @@ pub fn workbook(
             {sheet_tab_menu.view(session)}
             <footer class="dna-book-strip" role="status" data-dnacalc="strip">
                 <span data-dnacalc="mode">{move || session.mode().label()}</span>
+                {move || session.selection().filter(|s| !s.grouped.is_empty()).map(|s| view! {
+                    <span data-dnacalc="grouped-sheets">{format!("Grouped: {} sheets", s.grouped.len())}</span>
+                })}
                 {move || session.overtype().then(|| view! {
                     <span data-dnacalc="overtype" title="Overtype">"OVR"</span>
                 })}

@@ -5636,3 +5636,89 @@ fn classic_ctrl_shift_asterisk_selects_the_current_region() {
     assert_eq!(session.active(), Some(page.at(3, 2)));
     assert_eq!(session.stamp().unwrap().model, before);
 }
+
+/// Native-only: runs the complete Classic shell with its in-process workbook worker.
+#[test]
+fn classic_grouped_tabs_enter_clear_and_undo_both_sheets() {
+    let page = Page::open();
+    let session = page.session;
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    assert!(page.press("Shift+F11", Focus::Stage));
+    page.settle();
+    let tabs = session.summary().unwrap().sheets;
+    let new = tabs[0].sheet;
+    let original = page.sheet;
+    let at = |sheet: Sheet| Key(sheet.0, sheet.1, 2, 2);
+    session.select_cell(at(new));
+    page.settle();
+    session.group_worksheets(vec![new, original]);
+    session.select_cell(at(new));
+    page.settle();
+    assert_eq!(session.selection().unwrap().grouped, [new, original]);
+    let before = session.stamp().unwrap().model;
+    session.begin_edit(at(new), Some("=6*7".into()));
+    session.commit_edit();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    assert_eq!(session.selection().unwrap().grouped, [new, original]);
+    let read = |sheet| page.shown(at(sheet));
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "42");
+    }
+    assert!(page.press("Delete", Focus::Stage));
+    page.settle();
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "");
+    }
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    page.settle();
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "42");
+    }
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    page.settle();
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "");
+    }
+
+    use calc_skin::{Selection, SourceRef, grid::Area};
+    let end = |sheet: Sheet| Key(sheet.0, sheet.1, 3, 2);
+    session.select(Selection {
+        seq: 0,
+        target: SourceRef::Cells { sheet: new, areas: vec![Area(at(new), end(new))] },
+        active: Some(at(new)),
+        grouped: Vec::new(),
+        item: None,
+    });
+    page.settle();
+    let before = session.stamp().unwrap().model;
+    session.edit_text("=ROW(A2)".into());
+    assert!(page.press("Ctrl+Enter", Focus::Editor));
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "2");
+        assert_eq!(page.shown(end(sheet)), "3");
+    }
+    assert!(page.press("Ctrl+Z", Focus::Stage));
+    for sheet in [new, original] {
+        assert_eq!(read(sheet), "");
+        assert_eq!(page.shown(end(sheet)), "");
+    }
+
+    // Never apply an unsupported grouped format only to the active sheet.
+    let before = session.stamp().unwrap().model;
+    assert!(page.press("Ctrl+b", Focus::Stage));
+    assert!(matches!(session.last_refusal(),
+        Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
+    assert_eq!(session.stamp().unwrap().model, before);
+    session.group_worksheets(vec![new, new]);
+    page.settle();
+    assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::Excel { .. })));
+    assert_eq!(session.selection().unwrap().grouped, [new, original]);
+    session.group_worksheets(Vec::new());
+    page.settle();
+    assert!(session.selection().unwrap().grouped.is_empty());
+    assert_eq!(session.active(), Some(at(new)));
+    assert_eq!(session.stamp().unwrap().model, before);
+}

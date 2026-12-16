@@ -19264,10 +19264,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("selecting controls leaves the workbook unchanged", "__dnaProbe().stamp.model === 0"),
         ],
     },
+    Case {
+        name: "Classic groups worksheet tabs for one formula entry and one Undo",
+        actions: &[
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active",
+                "__dnaProbe().stamp.model === 1 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet3 is active",
+                "__dnaProbe().stamp.model === 2 && document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet3'")),
+            Action::ShiftClick("[aria-label='Worksheets'] button:nth-child(3)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 3)),
+            Action::CtrlClick("[aria-label='Worksheets'] button:nth-child(3)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Wait(Check::Text("[data-dnacalc=grouped-sheets]", "Grouped: 2 sheets")),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Into("formula-bar", "=6*7"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Wait(Check::Js("one grouped entry", "__dnaProbe().stamp.model === 3")),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(3)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(3)", "aria-current", "true")),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 0)),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
+            Action::Wait(Check::Text("[data-cell=B2]", "42")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("formula-bar", "=6*7")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 4")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
+            Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B2]", ""),
+            Check::Count("[aria-label='Worksheets'] button", 3),
+            Check::Count("[data-dnacalc=grouped-sheets]", 0),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 519;
+const DIALOG_CASES: usize = 520;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -23669,4 +23714,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-special-object-empty", 516),
     dialog_single_case("classic-special-object-shapes", 517),
     dialog_single_case("classic-special-object-controls", 518),
+    dialog_single_case("classic-grouped-tabs", 519),
 ];

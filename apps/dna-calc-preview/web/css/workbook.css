@@ -721,6 +721,12 @@
     background: color-mix(in srgb, var(--dna-accent-ink) 12%, var(--dna-paper));
 }
 .dna-book-sheets [aria-current="true"] { border-block-end: 2px solid var(--dna-accent-ink); }
+.dna-book-sheets [data-grouped="true"], .dna-book-strip [data-dnacalc="grouped-sheets"] {
+    background: color-mix(in srgb, var(--dna-amber-ink, #8a5a00) 14%, var(--dna-paper));
+    color: var(--dna-amber-ink, #8a5a00);
+    font-weight: 700;
+}
+.dna-book-strip [data-dnacalc="grouped-sheets"] { padding-inline: .5em; }
 .dna-book-strip {
     min-height: 1.625rem;
     background: var(--dna-chrome);
