@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"ttest-range3":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=T.TEST({-2,2},{-1,1},2,1)","function":"T.TEST","id":"ttest-range3 0000","layout":"ttest-range3","layout_sha":"06d1798703682e819cf99f5e28b69ea98d671d7f62a887ec4baf20a229f7f10e"},
+{"at":"D!AC1","formula":"=T.TEST({-2,3},{-1,1},2,1)","function":"T.TEST","id":"ttest-range3 0001","layout":"ttest-range3","layout_sha":"6c7a759a5ba34e7eb9bd53ba7a22dc565879995fff792d0cffa9ad3edfee4076"},
+{"at":"D!AC1","formula":"=T.TEST({9E+307,9E+307},{-9E+307,-9E+307},2,1)","function":"T.TEST","id":"ttest-range3 0002","layout":"ttest-range3","layout_sha":"bada0213977271ab1a3c56755061882667a58f8e181f7aa7f6ed8e268d1cabe5"},
+{"at":"D!AC1","formula":"=T.TEST({9E+307,9E+307},{-9E+307,-9E+307},2,2)","function":"T.TEST","id":"ttest-range3 0003","layout":"ttest-range3","layout_sha":"f0ac99aefcf14c624918ea1e6b0d7f92e30778e3ee194f39dd5ae88619dd8d6a"},
+{"at":"D!AC1","formula":"=T.TEST({9E+307,9E+307},{-9E+307,-9E+307},2,3)","function":"T.TEST","id":"ttest-range3 0004","layout":"ttest-range3","layout_sha":"384a2678fb1f7ec6e0d9f0003cac1a323017a5881113a36fb77a0d462748f0bc"},
+{"at":"D!AC1","formula":"=T.TEST({1E+300,1E+300},{0,1E-10},2,1)","function":"T.TEST","id":"ttest-range3 0005","layout":"ttest-range3","layout_sha":"18a62996e17a0e6d9e13e823d88da5110cf2ad2fa6c3212dfd2ebf82c24f6131"},
+{"at":"D!AC1","formula":"=T.TEST({1E+300,1E+300},{0,1E-10},2,2)","function":"T.TEST","id":"ttest-range3 0006","layout":"ttest-range3","layout_sha":"522cfc759f466fdb6ffa3d776766160059c9d8857b969596e1bed0a7499231f5"},
+{"at":"D!AC1","formula":"=T.TEST({1E+300,1E+300},{0,1E-10},2,3)","function":"T.TEST","id":"ttest-range3 0007","layout":"ttest-range3","layout_sha":"536c2b0339828bcf2fd9a1828bed5c133c5936d224ab1022310e52ef79ac60b3"},
+{"at":"D!AC1","formula":"=T.TEST({1E+300,1E+300},{0,1E-10},1,1)","function":"T.TEST","id":"ttest-range3 0008","layout":"ttest-range3","layout_sha":"1aa705ffc984b6ed427022813b0b70fc954ff18289908eb030263ca5e1169fd6"},
+{"at":"D!AC1","formula":"=T.TEST({1E+290,1E+290},{0,1E-10},2,1)","function":"T.TEST","id":"ttest-range3 0009","layout":"ttest-range3","layout_sha":"3a0e9fe81751833ba4352a44e56e1be99ad31dc3716904a5ff51e9d6dcef022c"},
+{"at":"D!AC1","formula":"=T.TEST({1E+290,1E+290},{0,1E-10},2,2)","function":"T.TEST","id":"ttest-range3 0010","layout":"ttest-range3","layout_sha":"3ff2567a7aa44496ad2553c855610adc22b8d6ed6622fad352789eb336ca86ec"},
+{"at":"D!AC1","formula":"=T.TEST({1E+150,1E+150},{0,1E-10},2,1)","function":"T.TEST","id":"ttest-range3 0011","layout":"ttest-range3","layout_sha":"98be6f385dcf8b8905a3164745e62bf4c10041824ec58c4b4180fd95d1f19503"},
+{"at":"D!AC1","formula":"=T.TEST({1E+140,1E+140},{0,1E-10},2,1)","function":"T.TEST","id":"ttest-range3 0012","layout":"ttest-range3","layout_sha":"13c49ab4ad91e650cef814881f0379b44f0e1468c627039efba8863a49112651"},
+{"at":"D!AC1","formula":"=T.TEST({1E+140,1E+140},{0,1E-10},2,2)","function":"T.TEST","id":"ttest-range3 0013","layout":"ttest-range3","layout_sha":"e6b175e98b10cb334074db343bace8a55240794e30a040bbde06099fc9102f7a"},
+{"at":"D!AC1","formula":"=T.TEST({1E+140,1E+140},{0,1E-10},2,3)","function":"T.TEST","id":"ttest-range3 0014","layout":"ttest-range3","layout_sha":"ad50b9aba3742330674703980b45bcfe32ec03e735e398fec2f01e821b7a51b7"},
+{"at":"D!AC1","formula":"=T.TEST({1E+300,1E+300},{0,1E-300},2,1)","function":"T.TEST","id":"ttest-range3 0015","layout":"ttest-range3","layout_sha":"9838489b03f94ed563e5a93be3bc5dbc7000d31aa5443ef5c3f3795460f78b9f"},
+{"at":"D!AC1","formula":"=T.TEST({1,1},{0,1E-300},2,1)","function":"T.TEST","id":"ttest-range3 0016","layout":"ttest-range3","layout_sha":"3e9b36e9a2458c743c47e23442e3fad21387621d79ba37c0d6502b421c2aa297"},
+{"at":"D!AC1","formula":"=T.TEST({1,1},{0,1E-160},2,1)","function":"T.TEST","id":"ttest-range3 0017","layout":"ttest-range3","layout_sha":"e5976d8d645ed2692db8537adeba97b2636e82fb5c4c3ac0d8d5003c6eb94b28"},
+{"at":"D!AC1","formula":"=T.TEST({1,1},{0,1E-160},2,2)","function":"T.TEST","id":"ttest-range3 0018","layout":"ttest-range3","layout_sha":"af9079083aa736b007aab07534d6c434022645986da309c70803b7bd621f3141"},
+{"at":"D!AC1","formula":"=T.TEST({1,1},{0,1E-160},2,3)","function":"T.TEST","id":"ttest-range3 0019","layout":"ttest-range3","layout_sha":"dfaa845ea2121999a797295bdf2a726b4fb9a35a940e3055b2b129248bd27420"},
+{"at":"D!AC1","formula":"=T.TEST({1E-300,1E-300},{0,1E-160},2,1)","function":"T.TEST","id":"ttest-range3 0020","layout":"ttest-range3","layout_sha":"d2b410bce55261b18a42ffda499caf7a2d8e3f081d4dc70910310e0d6b1bc7ae"}
+]}
