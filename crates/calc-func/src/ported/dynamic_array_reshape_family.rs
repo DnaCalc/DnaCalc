@@ -229,17 +229,25 @@ fn build_calc_array(
         .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult)
 }
 
-fn value_from_if_empty_arg(arg: &CalcValue) -> CalcValue {
-    match arg.core_ref() {
-        CoreRef::Missing | CoreRef::Empty => {
-            CalcValue::text(crate::value::ExcelText::from_utf16_code_units(Vec::new()))
-        }
+/// FILTER's if_empty when nothing is kept: its value, a blank cell read as 0 (Excel 16.0.20625,
+/// 2026-12-16: `=FILTER(A1:B4,{0;0;0;0},E1)` over a blank E1 is 0, `E1:E2` spills 0 and its
+/// text). An argument written but omitted is no fallback: the result is #CALC!, as with none
+/// (`=FILTER(A1:B4,{0;0;0;0},)`).
+fn value_from_if_empty_arg(arg: &CalcValue) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
+    let zero_for_blank = |value: &CalcValue| match value.core_ref() {
+        CoreRef::Empty | CoreRef::Missing => CalcValue::number(0.0),
+        _ => value.clone(),
+    };
+    Ok(match arg.core_ref() {
+        CoreRef::Missing => return Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
         // An array produced by FILTER's fallback spills when INDEX extracts it from a group cell.
         CoreRef::Array(array) if arg.callable_value().is_none() => {
-            CalcValue::array(array.clone().computed_for_group_index())
+            let cells = array.iter_row_major().map(zero_for_blank).collect();
+            let array = CalcArray::new(array.shape(), cells).expect("the fallback's shape");
+            CalcValue::array(array.computed_for_group_index())
         }
-        _ => arg.clone(),
-    }
+        _ => zero_for_blank(arg),
+    })
 }
 
 fn row_signature(array: &CalcArray, row: usize) -> Vec<CalcValue> {
@@ -683,47 +691,34 @@ pub fn eval_wrapcols_prepared(
     build_array(rows, cols, grid)
 }
 
+/// FILTER's include mask: one column as tall as the array keeps rows, one row as wide keeps
+/// columns, any other shape is #VALUE!. Each cell is read as a logical, as IF reads its condition:
+/// a number by its sign, text TRUE or FALSE as spelled (other text #VALUE!), a blank FALSE, an
+/// error the result (Excel 16.0.20625, 2026-12-16: `{1;"TRUE";0;0}` keeps the first two rows,
+/// `{1;"1";0;0}` and `{1;"";0;0}` are #VALUE!, `{1,#N/A}` over two columns #N/A).
 fn build_filter_mask(
     include: &CalcArray,
     target_shape: ArrayShape,
 ) -> Result<(bool, Vec<bool>), DynamicArrayReshapeEvalError> {
-    if include.shape().cols == 1 && include.shape().rows == target_shape.rows {
-        let mask = (0..include.shape().rows)
-            .map(|row| {
-                include
-                    .get(row, 0)
-                    .map_or(Ok(false), |cell| match cell.core_ref() {
-                        CoreRef::Logical(b) => Ok(b),
-                        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
-                        CoreRef::Empty | CoreRef::Missing => Ok(false),
-                        CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
-                            CoercionError::WorksheetError(code),
-                        )),
-                        _ => Err(DynamicArrayReshapeEvalError::InvalidIncludeShape),
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok((false, mask));
-    }
-    if include.shape().rows == 1 && include.shape().cols == target_shape.cols {
-        let mask = (0..include.shape().cols)
-            .map(|col| {
-                include
-                    .get(0, col)
-                    .map_or(Ok(false), |cell| match cell.core_ref() {
-                        CoreRef::Logical(b) => Ok(b),
-                        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
-                        CoreRef::Empty | CoreRef::Missing => Ok(false),
-                        CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
-                            CoercionError::WorksheetError(code),
-                        )),
-                        _ => Err(DynamicArrayReshapeEvalError::InvalidIncludeShape),
-                    })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        return Ok((true, mask));
-    }
-    Err(DynamicArrayReshapeEvalError::InvalidIncludeShape)
+    let shape = include.shape();
+    let by_columns = if shape.cols == 1 && shape.rows == target_shape.rows {
+        false
+    } else if shape.rows == 1 && shape.cols == target_shape.cols {
+        true
+    } else {
+        return Err(DynamicArrayReshapeEvalError::InvalidIncludeShape);
+    };
+    let mask = include
+        .iter_row_major()
+        .map(|cell| match coerce::logical(cell) {
+            Ok(keep) => Ok(keep),
+            Err(Stop::Error(code)) => Err(DynamicArrayReshapeEvalError::Preparation(
+                CoercionError::WorksheetError(code),
+            )),
+            Err(_) => Err(DynamicArrayReshapeEvalError::InvalidIncludeShape),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((by_columns, mask))
 }
 
 pub fn eval_filter_prepared(
@@ -742,8 +737,10 @@ pub fn eval_filter_prepared(
             .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
             .collect();
         if selected_rows.is_empty() {
-            return args.get(2).map(value_from_if_empty_arg)
-                .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult);
+            return args.get(2).map_or(
+                Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
+                value_from_if_empty_arg,
+            );
         }
         let mut cells = Vec::with_capacity(selected_rows.len() * array.shape().cols);
         for row in selected_rows {
@@ -758,8 +755,10 @@ pub fn eval_filter_prepared(
         .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
         .collect();
     if selected_cols.is_empty() {
-        return args.get(2).map(value_from_if_empty_arg)
-            .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult);
+        return args.get(2).map_or(
+            Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
+            value_from_if_empty_arg,
+        );
     }
     let mut cells = Vec::with_capacity(array.shape().rows * selected_cols.len());
     for row in 0..array.shape().rows {
