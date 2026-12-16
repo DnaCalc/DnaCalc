@@ -17,7 +17,6 @@ use super::kit::{
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
-use crate::ported::excel_numeric::{crt_exp, crt_log};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
 use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
@@ -274,6 +273,27 @@ fn modes(values: &[f64]) -> Vec<f64> {
     found.into_iter().map(|(_, v)| v).collect()
 }
 
+/// MODE and MODE.SNGL (`all` false: the first) and MODE.MULT (`all`: a column of them): the most
+/// frequent numbers, in order of first appearance; #N/A when no number repeats. A mode is one of
+/// the values, published as it is, a subnormal one included (Excel 16.0.20625, lane cf-stats:
+/// MODE of two cells holding 1.5*2^-1022-2^-1022 is 0x0008000000000000, MODE.MULT of
+/// {s,s,t,t,0} and 0 spills s, t and 0).
+fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, all_of_them: bool) -> Step<CalcValue> {
+    super::aggregate::mode_direct_first(site, a, sv)?;
+    let found = modes(&all(site, a, sv, Held::ModeNumbers)?);
+    let Some(&first) = found.first() else {
+        return fail(WorksheetErrorCode::NA);
+    };
+    if !all_of_them {
+        return out_with_subnormal(site, Ok(first));
+    }
+    let mut rows = Vec::with_capacity(found.len());
+    for m in found {
+        rows.push(vec![out_with_subnormal(site, Ok(m))?]);
+    }
+    CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| site.not_modelled(None))
+}
+
 /// The paired statistics validate singleton arguments in their original formula order.
 fn statistical_pairs(
     site: &Site<'_>, a: &[CalcValue], x: usize, y: usize,
@@ -428,29 +448,9 @@ ported_shared_family! {
         // results. Their input coercion and middle-value arithmetic stay the same.
         out_with_subnormal(s, Ok(result))
     }
-    6 mode |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
-            Some(m) => s.number(*m),
-            None => fail(WorksheetErrorCode::NA),
-        }
-    }
-    7 mode_sngl |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        match modes(&all(s, a, sv, Held::ModeNumbers)?).first() {
-            Some(m) => s.number(*m),
-            None => fail(WorksheetErrorCode::NA),
-        }
-    }
-    8 mode_mult |s, a, sv| {
-        super::aggregate::mode_direct_first(s, a, sv)?;
-        let found = modes(&all(s, a, sv, Held::ModeNumbers)?);
-        if found.is_empty() {
-            return fail(WorksheetErrorCode::NA);
-        }
-        let rows: Vec<Vec<f64>> = found.into_iter().map(|m| vec![m]).collect();
-        out_matrix(s, &rows)
-    }
+    6 mode |s, a, sv| { most_frequent(s, a, sv, false) }
+    7 mode_sngl |s, a, sv| { most_frequent(s, a, sv, false) }
+    8 mode_mult |s, a, sv| { most_frequent(s, a, sv, true) }
     9 large |s, a, sv| { nth(s, a, sv, true) }
     10 small |s, a, sv| { nth(s, a, sv, false) }
     // The ref of RANK, RANK.EQ and RANK.AVG takes only an operand that may give a reference
