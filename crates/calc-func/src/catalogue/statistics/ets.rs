@@ -3189,13 +3189,19 @@ fn ols_mse_and_slope(vals: &[f64]) -> (f64, LagSlope) {
         sxy += (i as f64 - xm) * (v - ym);
     }
     let fit = LagSlope { sxy, sxx };
+    (lag_mse(vals, ym, fit, false), fit)
+}
+
+fn lag_mse(vals: &[f64], mean: f64, fit: LagSlope, from_right: bool) -> f64 {
+    let m = vals.len() as f64;
+    let mid = 0.5 * (m - 1.0);
     let slope = fit.value();
-    let mut sse = 0.0;
-    for (i, &v) in vals.iter().enumerate() {
-        let res = (v - ym) - slope * (i as f64 - xm);
-        sse += res * res;
-    }
-    (sse / mf, fit)
+    let squares = vals.iter().enumerate().map(|(i, &v)| {
+        let res = (v - mean) - slope * (i as f64 - mid);
+        res * res
+    });
+    let sse = if from_right { squares.rev().sum::<f64>() } else { squares.sum::<f64>() };
+    sse / m
 }
 
 /// Check for a hill or valley against the flanking lags at their original
@@ -3587,10 +3593,26 @@ fn detect_period(y: &[f64]) -> usize {
         }
         let (mut best_err, mut best_sl, mut best_sr, mut best_t) =
             (f64::INFINITY, LagSlope::FLAT, LagSlope::FLAT, left + 2);
+        let mut best_left = 0.0;
         for t in (left + 2)..=(right - 2) {
             let (mse_l, sl) = ols_mse_and_slope(&u[left..=t]);
             let (mse_r, sr) = ols_mse_and_slope(&u[t..=right]);
             if mse_l + mse_r < best_err {
+                // Reflected splits exchange the two segment lengths. Compare
+                // like lengths from the outside in, keeping the earlier split
+                // on a tie. At lags 7 and 11 in fb1 det12a0 row 85 the two
+                // changes are both 0.017509152389340837. The totals alone
+                // favor 11 by one ULP and lose period eight (Excel 20625).
+                if t > best_t && best_t - left == right - t {
+                    let from_right = |split, fit| {
+                        let vals = &u[split..=right];
+                        lag_mse(vals, vals.iter().sum::<f64>() / vals.len() as f64, fit, true)
+                    };
+                    if mse_l - from_right(best_t, best_sr) >= best_left - from_right(t, sr) {
+                        continue;
+                    }
+                }
+                best_left = mse_l;
                 (best_err, best_sl, best_sr, best_t) = (mse_l + mse_r, sl, sr, t);
             }
         }
