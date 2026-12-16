@@ -3706,7 +3706,6 @@ mod tests {
             )
         };
         let n = CalcValue::number;
-        let na = || CalcValue::error(WorksheetErrorCode::NA);
         let div0 = || CalcValue::error(WorksheetErrorCode::Div0);
 
         // Single-criterion functions: array and multi-cell range criteria lift elementwise.
@@ -3773,11 +3772,11 @@ mod tests {
             ),
             row_array(&[n(20.0), n(40.0)]),
         );
-        // Multi-cell range criteria across two dimensions pad missing positions with #N/A.
+        // A column of criteria against a row of criteria fills a table (Excel 16.0.20625, 2026-12-16).
         assert_eq!(
             eval("=SUMIFS(A1:A4,B1:B4,E1:E2,C1:C4,F1:G1)", FormulaForm::Dynamic),
             CalcValue::array(
-                CalcArray::from_rows(vec![vec![n(10.0), na()], vec![na(), na()]]).unwrap()
+                CalcArray::from_rows(vec![vec![n(10.0), n(30.0)], vec![n(20.0), n(40.0)]]).unwrap()
             ),
         );
         // Legacy aggregate-array and array-context calls receive the kernel-lifted array intact.
