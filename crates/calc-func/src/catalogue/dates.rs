@@ -134,8 +134,10 @@ fn weekend(site: &Site<'_>, a: &[CalcValue], index: usize, workday: bool) -> Ste
 
 /// The holidays a list gives, as 1900 serials: each number it holds (blank cells in a reference or an
 /// array are skipped; text there is read as a number or date, so "45001" and "2023-03-16" are holidays and
-/// "bad" and "" are #VALUE!; a logical is #VALUE!; Excel 16.0.20625, dc-2ay90; a direct value is read as a
-/// number).
+/// "bad" and "" are #VALUE!; a logical is #VALUE!, given directly too; Excel 16.0.20625, dc-2ay90 and
+/// 2026-12-16: `=WORKDAY(45000,5,TRUE)` and `=NETWORKDAYS(45000,45010,TRUE)` are #VALUE!; another
+/// direct value is read as a number). A reference of several areas is #VALUE!
+/// (`=NETWORKDAYS(45000,45010,(E1,E2))`).
 fn holidays(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -147,7 +149,10 @@ fn holidays(
 }
 
 /// The numbers a holiday list holds, before any is checked as a date: an error value in the list is
-/// its own error here.
+/// its own error here. With `blank_is_zero` (WORKDAY.INTL) a blank cell of a reference is the serial 0,
+/// whether or not the cell reader visits it (Excel 16.0.20625, 2026-12-16: `=WORKDAY.INTL(1,-1,11,D1)`
+/// over a blank D1 is #NUM!, as over {0}, while NETWORKDAYS.INTL skips the blank:
+/// `=NETWORKDAYS.INTL(0,2,11,D1:D2)` is 2).
 fn holiday_numbers(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -159,11 +164,17 @@ fn holiday_numbers(
     if index >= a.len() || a[index].is_missing() {
         return Ok(numbers);
     }
+    let list = &a[index];
+    if matches!(list.core_ref(), CoreRef::Logical(_))
+        || list.as_reference().is_some_and(|reference| reference.areas().len() > 1)
+    {
+        return fail(W::Value);
+    }
+    let mut visited = 0u64;
     values(site, a, index, index + 1, sv, &mut |held, value| {
+        visited += 1;
         let n = if held {
             match value.core_ref() {
-                // WORKDAY.INTL counts a blank holiday cell as serial zero. This
-                // matters when a custom weekend makes the origin a working day.
                 CoreRef::Empty if blank_is_zero => 0.0,
                 CoreRef::Number(n) => n,
                 CoreRef::Error(code) => return fail(code),
@@ -182,6 +193,12 @@ fn holiday_numbers(
         numbers.push(n);
         Ok(())
     })?;
+    if blank_is_zero
+        && let Some(reference) = list.as_reference()
+        && visited < reference.areas()[0].cell_count()
+    {
+        numbers.push(0.0);
+    }
     Ok(numbers)
 }
 
@@ -209,21 +226,23 @@ fn workday(
     let start = super::kit::checked_date_serial(to_1900(sys, present_num(site, a, 0)?))?;
     reject_logical(&a[1])?;
     let days = present_num(site, a, 1)?;
+    // Live Excel (dc-j9k.236-.239, dc-shqi1, and 2026-12-16 for WORKDAY: `=WORKDAY(61,-100,#N/A)`
+    // and `=WORKDAY(2958465,1,#N/A)` are #NUM!, `=WORKDAY(45000,-0.5,#N/A)` #N/A): the target's
+    // range is checked first (against the 1904 origin in 1904 mode), zero days (0 <= days < 1)
+    // return the start without reading the weekend or the holidays, and negative fractional days
+    // read them.
+    if !days.is_finite() {
+        return fail(W::Num);
+    }
+    let min_serial = if sys == DateSystem::System1904 { OFFSET_1904 } else { 0.0 };
+    let target = start.trunc() + days.floor();
+    if !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
+        return fail(W::Num);
+    }
+    if days.floor() == 0.0 {
+        return serial_out(site, Ok(start.trunc()));
+    }
     if intl {
-        // Live Excel (dc-j9k.236-.239, dc-shqi1): the target's range is checked first (against the
-        // 1904 origin in 1904 mode), zero days return the start without reading the weekend or the
-        // holidays, and the holidays are read before the weekend is decoded.
-        if !days.is_finite() {
-            return fail(W::Num);
-        }
-        let min_serial = if sys == DateSystem::System1904 { OFFSET_1904 } else { 0.0 };
-        let target = start.trunc() + days.floor();
-        if !(min_serial..=k::MAX_SERIAL_1900 as f64).contains(&target) {
-            return fail(W::Num);
-        }
-        if days.floor() == 0.0 {
-            return serial_out(site, Ok(start.trunc()));
-        }
         // Excel 16.0.20625 (fc5, dc-j9k.679): an error value in the holidays answers first, then a weekend
         // given as text is decoded (an invalid mask is #VALUE! beside out-of-range holidays), then the holidays
         // are checked as dates; a numeric weekend is decoded after them.
@@ -237,15 +256,6 @@ fn workday(
         let holidays = holiday_serials(site, &numbers)?;
         let mask = weekend(site, a, 2, true)?;
         return serial_out(site, k::workday(start, days, mask, &holidays));
-    }
-    if !days.is_finite() {
-        return fail(W::Num);
-    }
-    // Live Excel (16.0.20625, dc-j9k.130, dc-j9k.131): nonnegative zero-day offsets (0 <= days < 1)
-    // return the truncated start without reading holidays; negative fractional offsets still visit
-    // holidays.
-    if days.floor() == 0.0 {
-        return serial_out(site, Ok(start.trunc()));
     }
     let mask = WeekendMask::saturday_sunday();
     let holidays = holidays(site, a, 2, sv)?;
