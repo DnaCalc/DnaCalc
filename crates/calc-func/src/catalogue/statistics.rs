@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    PairScalars, fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -296,7 +296,7 @@ fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, al
 /// one skipped as a held one is.
 fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &mut EvalServices<'_>) -> Step<Vec<(f64, f64)>> {
     arrays_first(site, a, &[x.min(y), x.max(y)], sv)?;
-    pairs(site, a, x, y, PairScalars::SkipNonnumeric, sv).map_err(super::kit::paired_cell_error)
+    pairs(site, a, x, y, sv).map_err(super::kit::paired_cell_error)
 }
 
 /// FORECAST's line through the pairs (x, y), evaluated at `x`.

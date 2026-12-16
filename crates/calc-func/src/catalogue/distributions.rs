@@ -508,7 +508,7 @@ fn t_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         1 => {
             // The samples are read as arrays here too: text given directly is passed over
             // (Excel 16.0.20625, sweep280: T.TEST("abc",5,2,1) and T.TEST(3,"abc",2,1) are #DIV/0!).
-            let pairs = super::kit::pairs(site, a, 0, 1, super::kit::PairScalars::SkipNonnumeric, sv)
+            let pairs = super::kit::pairs(site, a, 0, 1, sv)
                 .map_err(paired_cell_error)?;
             st::t_test_paired_kernel(&pairs, tails)
         }
