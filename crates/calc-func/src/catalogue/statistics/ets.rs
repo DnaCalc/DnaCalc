@@ -1445,19 +1445,22 @@ fn prepare(
     }
     let copies = if regular_run && first_huge { pairs.partition_point(|p| p.0 == times[0]) } else { 0 };
     let project_first = |from: f64| from - ((from - times[0]) / step + 0.5).floor() * step;
-    let mut trailing = 0;
-    if tail > 0 && copies > 0 {
+    let infinite_return = if tail > 0 && copies > 0 {
         let first = project_first(times[1]);
         if copies == tail || first == times[0] {
             // The final time is the projected start, or the final gap
             // consumes the entire span. Either leaves zero duration.
             return fail(WorksheetErrorCode::Div0);
         }
-        if !first.is_finite() {
-            trailing = tail;
-        }
-    }
-    let mark = if trailing > 0 {
+        !first.is_finite()
+    } else {
+        false
+    };
+    // If the final gap itself is negative infinity, keep the last
+    // reading with the preceding maximum. A finite projection one ULP
+    // short of the minimum still walks back from the maximum (fb1 fall19).
+    let trailing = if infinite_return || (copies > 0 && tail == 1) { tail } else { 0 };
+    let mark = if infinite_return {
         // The infinite return across the last gap leaves both endpoints
         // with the last interior reading. Further copies advance again.
         let end = positions.len() - 1;
@@ -1473,7 +1476,7 @@ fn prepare(
     let mut extra_leading = 0;
     let mut leading_missing = 0;
     let mut leading_mark = None;
-    if copies > 1 {
+    if copies > trailing + 1 {
         // Count back from the returned mark across both end gaps.
         // When the right end absorbs the whole interior, project
         // from that mark itself (fb1 bound19 and both20).
