@@ -994,9 +994,19 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     //    interval stays outside are #NUM!; (55, 100, 110) is 100 and stays unexplained). The window
     //    ends strictly below 110% (lane cbn1: times 1, 2, 3.1, 4, 5 are #NUM!, their 1.1000000000000001
     //    equal to 1.1 times the bin start 1; 49,669 of 49,732 measured steps, 2 more than with <=).
+    // The forward window starts on the initial histogram. Keep
+    // the finer bins for counting members and resolving the step.
+    // In fb1 confirm55384 rows 19 and 28 the two long gaps occupy
+    // bins 2726 and 2999. The 273-bin distance exceeds a tenth
+    // of 2726 even though the gap ratio rounds just below 1.1.
+    let coarse = (widths > LAST_BIN).then(|| crate::ported::excel_numeric::excel_x87_div(maximum - minimum, LAST_BIN));
     let mut forward = (0, None);
     for bin in &filled {
-        let x = start(bin.0);
+        let x = if let Some(coarse) = coarse {
+            minimum + ((earliest(&bin.1) - minimum) / coarse).floor() * coarse
+        } else {
+            start(bin.0)
+        };
         let last_bin = ((1.1 * x - minimum) / width).floor();
         let held = intervals
             .iter()
@@ -1005,7 +1015,7 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
                 // A bin includes its own members. Reconstructing its
                 // start rounds one ULP above the gap at 3.6814e36
                 // in gap9hold SEASONALITY 140 (Excel 16.0.20625).
-                k >= bin.0 && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin))
+                k == bin.0 || (k > bin.0 && (d < 1.1 * x || (d == maximum && k < bins && k <= last_bin)))
             })
             .count();
         if held > forward.0 {
