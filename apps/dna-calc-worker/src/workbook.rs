@@ -687,7 +687,9 @@ impl Workbook {
 
     fn placement(&self) -> calc_host_vba::Placement {
         self.placement.clone().unwrap_or_else(|| {
-            calc_host_vba::Placement::new_book_in(&calc_host::automation::HostRuntime::new())
+            let runtime = calc_host::automation::HostRuntime::new();
+            runtime.set_regional_options(self.session.borrow().host().options());
+            calc_host_vba::Placement::new_book_in(&runtime)
         })
     }
 

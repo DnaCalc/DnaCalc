@@ -3478,10 +3478,10 @@ fn imsqrt_radius_takes_two_stored_extended_square_roots_dc_j9k_709() {
 }
 
 /// Excel 16.0.20625 (dc-8ujx4, fzx1 and deep). None of these coefficients
-/// can be read as an amount, a date or a time, even without a locale.
+/// can be read as an amount, a date or a time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_rejects_malformed_coefficients_without_a_profile() {
+fn complex_rejects_malformed_coefficients() {
     use calc_func::value::CalcValue;
     for (first, second) in [
         (",10a", t("a_42Zc5213c")),
@@ -3489,7 +3489,7 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
         ("Z_,4", CalcValue::empty()),
         ("a3/5X", t("3e150+4e150i")),
     ] {
-        error(call("IMDIV", vec![t(first), second]), Num);
+        error(host_call("IMDIV", vec![t(first), second], ","), Num);
     }
     for (name, input) in [
         ("IMCSC", "b_2Za"),
@@ -3498,7 +3498,7 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
         ("IMREAL", "15  1/3 "),
         ("IMTAN", "2  2/31"),
     ] {
-        error(call(name, vec![t(input)]), Num);
+        error(host_call(name, vec![t(input)], ","), Num);
     }
 }
 
@@ -3506,7 +3506,7 @@ fn complex_rejects_malformed_coefficients_without_a_profile() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_alphanumeric_hour_with_an_attached_marker() {
-    error(call("IMREAL", vec![t("12PM")]), Num);
+    error(host_call("IMREAL", vec![t("12PM")], ","), Num);
     error(complex_with_group("IMREAL", "12PM", ","), Num);
 }
 
@@ -3516,7 +3516,7 @@ fn complex_alphanumeric_hour_with_an_attached_marker() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_alphanumeric_labels_outside_the_number_grammar() {
     for input in ["X3", "AA12", "R1C1"] {
-        error(call("IMREAL", vec![t(input)]), Num);
+        error(host_call("IMREAL", vec![t(input)], ","), Num);
         error(complex_with_group("IMREAL", input, ","), Num);
     }
 }
@@ -3527,7 +3527,7 @@ fn complex_alphanumeric_labels_outside_the_number_grammar() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_unambiguous_spaces_in_mixed_fractions() {
     for (input, expected) in [("1 3/2", 2.5), ("5 12/1", 17.0), ("1 99/2", 50.5)] {
-        exact(call("IMREAL", vec![t(input)]), expected);
+        exact(host_call("IMREAL", vec![t(input)], ","), expected);
     }
 }
 
@@ -3555,7 +3555,7 @@ fn partial_nbsp_group_keeps_marked_times() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_unambiguous_spaces_after_only_zeros() {
     for (name, input) in [("IMREAL", "0 351"), ("IMABS", "0 4354"), ("IMCSC", "-0 0101")] {
-        error(call(name, vec![t(input)]), Num);
+        error(host_call(name, vec![t(input)], ","), Num);
     }
 }
 
@@ -3563,18 +3563,18 @@ fn complex_unambiguous_spaces_after_only_zeros() {
 /// cannot make a space after leading zeros into a valid group.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_without_separators_rejects_invalid_spaced_decimals() {
-    error(call("IMREAL", vec![t("0 035.4")]), Num);
-    error(call("IMLOG2", vec![t("00 302.2255")]), Num);
+fn complex_rejects_invalid_spaced_decimals() {
+    error(host_call("IMREAL", vec![t("0 035.4")], ","), Num);
+    error(host_call("IMLOG2", vec![t("00 302.2255")], ","), Num);
 }
 
 /// Excel 20625 (dc-f77we). A grouping space needs a nonzero
-/// digit before it, even when the decimal mark could be a comma.
+/// digit before it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_malformed_spaced_group_before_a_comma() {
-    error(call("IMREAL", vec![t("0 035,4")]), Num);
-    error(call("IMCOS", vec![t("0 035,4")]), Num);
+    error(host_call("IMREAL", vec![t("0 035,4")], ","), Num);
+    error(host_call("IMCOS", vec![t("0 035,4")], ","), Num);
 }
 
 /// Excel 20625 (dc-f77we). If the space is a decimal mark,
@@ -3582,19 +3582,19 @@ fn complex_malformed_spaced_group_before_a_comma() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_malformed_spaced_group_after_a_point() {
-    error(call("IMREAL", vec![t("1.0 350")]), Num);
-    error(call("IMTAN", vec![t("1.0 350")]), Num);
+    error(host_call("IMREAL", vec![t("1.0 350")], ","), Num);
+    error(host_call("IMTAN", vec![t("1.0 350")], ","), Num);
 }
 
 /// Excel 20625 (dc-sp0wb). The point after a time marker starts
 /// fractional seconds. A final slash can terminate the time.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_without_separators_reads_marked_times() {
-    exact(call("IMREAL", vec![t("11 a")]), f64::from_bits(0x3fdd_5555_5555_5555));
-    exact(call("IMREAL", vec![t("2 a.1")]), f64::from_bits(0x40e8_45c8_aa1b_7558));
-    exact(call("IMREAL", vec![t("01 a.0/")]), f64::from_bits(0x40e8_45c8_a468_acf1));
-    error(call("IMREAL", vec![t("011:00 a")]), Num);
+fn complex_reads_marked_times() {
+    exact(host_call("IMREAL", vec![t("11 a")], ","), f64::from_bits(0x3fdd_5555_5555_5555));
+    exact(host_call("IMREAL", vec![t("2 a.1")], ","), f64::from_bits(0x40e8_45c8_aa1b_7558));
+    exact(host_call("IMREAL", vec![t("01 a.0/")], ","), f64::from_bits(0x40e8_45c8_a468_acf1));
+    error(host_call("IMREAL", vec![t("011:00 a")], ","), Num);
 }
 
 /// Excel 20625 (dc-jhkto). A blank after the complex sign is
@@ -3602,7 +3602,7 @@ fn complex_without_separators_reads_marked_times() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_standalone_clock_after_a_sign() {
-    error(call("IMREAL", vec![t("- 2 a.1")]), Num);
+    error(host_call("IMREAL", vec![t("- 2 a.1")], ","), Num);
     error(complex_with_group("IMTAN", "1+ 2 a.1i", ","), Num);
 }
 
@@ -3611,40 +3611,40 @@ fn complex_standalone_clock_after_a_sign() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_standalone_clock_with_incomplete_suffix() {
-    error(call("IMREAL", vec![t("1 a,")]), Num);
+    error(host_call("IMREAL", vec![t("1 a,")], ","), Num);
     error(complex_with_group("IMCOS", "2 a,1", ","), Num);
-    error(call("IMTAN", vec![t("1 a.1/2")]), Num);
+    error(host_call("IMTAN", vec![t("1 a.1/2")], ","), Num);
     error(complex_with_group("IMREAL", "2 a.1/12", ","), Num);
 }
 
 /// Excel 20625 (dc-4ca50). A numeric clock alone supplies a fraction of a day.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_without_locale_reads_numeric_times() {
-    exact(call("IMREAL", vec![t("5:30")]), f64::from_bits(0x3fcd_5555_5555_5555));
+fn complex_reads_numeric_times() {
+    exact(host_call("IMREAL", vec![t("5:30")], ","), f64::from_bits(0x3fcd_5555_5555_5555));
     exact(complex_with_group("IMREAL", "12:34:56.789", ","), f64::from_bits(0x3fe0_c6ce_8151_7c73));
-    text(call("IMCOS", vec![t("00:05")]), "0.999993971842476");
+    text(host_call("IMCOS", vec![t("00:05")], ","), "0.999993971842476");
     text(complex_with_group("IMTAN", "23:59", ","), "1.55503146176553");
 }
 
 /// Excel 20625 (dc-4ca50). The percent applies to the whole mixed number.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_without_locale_reads_percentages() {
+fn complex_reads_percentages() {
     exact(complex_with_group("IMREAL", "10%", ","), f64::from_bits(0x3fb9_9999_9999_999a));
-    exact(call("IMREAL", vec![t("1 1/2%")]), f64::from_bits(0x3f8e_b851_eb85_1eb8));
+    exact(host_call("IMREAL", vec![t("1 1/2%")], ","), f64::from_bits(0x3f8e_b851_eb85_1eb8));
 }
 
 /// Excel 20625 (dc-26qob). A two-field date cannot begin with zero.
 /// A blank next to the slash supplies no numerator for a mixed number.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn complex_without_separators_rejects_zero_first_date_field() {
+fn complex_rejects_zero_first_date_field() {
     for (name, input) in [("IMREAL", "0/5"), ("IMCOS", "00/1"), ("IMTAN", "-00/2"), ("IMLOG10", "00/ 4")] {
-        error(call(name, vec![t(input)]), Num);
+        error(host_call(name, vec![t(input)], ","), Num);
     }
-    error(call("IMDIV", vec![t("00 /5"), t("134217727.5")]), Num);
-    error(call("IMPOWER", vec![t("0/1"), t("1")]), Num);
+    error(host_call("IMDIV", vec![t("00 /5"), t("134217727.5")], ","), Num);
+    error(host_call("IMPOWER", vec![t("0/1"), t("1")], ","), Num);
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
 }
 
@@ -3653,16 +3653,16 @@ fn complex_without_separators_rejects_zero_first_date_field() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_zero_last_field_in_date_pair() {
-    error(call("IMREAL", vec![t("1/0")]), Num);
+    error(host_call("IMREAL", vec![t("1/0")], ","), Num);
     error(complex_with_group("IMCOS", "3/00", ","), Num);
-    error(call("IMTAN", vec![t("5/00")]), Num);
+    error(host_call("IMTAN", vec![t("5/00")], ","), Num);
 }
 
 /// Excel 20625 (dc-b14sk). Neither field can be a month.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_impossible_date_without_a_month() {
-    error(call("IMREAL", vec![t("32/13")]), Num);
+    error(host_call("IMREAL", vec![t("32/13")], ","), Num);
     error(complex_with_group("IMCOS", "32/13", ","), Num);
 }
 
@@ -3672,7 +3672,7 @@ fn complex_impossible_date_without_a_month() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_slash_field_beyond_the_date_token_limit() {
     for input in ["0000000010/1", "0000000001/1", "0000000002026/1"] {
-        error(call("IMREAL", vec![t(input)]), Num);
+        error(host_call("IMREAL", vec![t(input)], ","), Num);
     }
 }
 
@@ -3688,7 +3688,7 @@ fn complex_slash_field_outside_the_year_range() {
         ("IMREAL", "1899/01"),
         ("IMCOS", "01900/01"),
     ] {
-        error(call(name, vec![t(input)]), Num);
+        error(host_call(name, vec![t(input)], ","), Num);
     }
 }
 
@@ -3697,7 +3697,7 @@ fn complex_slash_field_outside_the_year_range() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_impossible_date_without_a_separate_day() {
-    error(call("IMTAN", vec![t("0/1/2000")]), Num);
+    error(host_call("IMTAN", vec![t("0/1/2000")], ","), Num);
     error(complex_with_group("IMREAL", "0/1/2000", ","), Num);
 }
 
@@ -3706,7 +3706,7 @@ fn complex_impossible_date_without_a_separate_day() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_zero_date_with_time_before_pair() {
-    error(call("IMREAL", vec![t("5 a0/5")]), Num);
+    error(host_call("IMREAL", vec![t("5 a0/5")], ","), Num);
     error(complex_with_group("IMCOS", "5 a0/5", ","), Num);
 }
 
@@ -3714,7 +3714,7 @@ fn complex_zero_date_with_time_before_pair() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_zero_date_with_time_after_pair() {
-    error(call("IMTAN", vec![t("0/5 12:00")]), Num);
+    error(host_call("IMTAN", vec![t("0/5 12:00")], ","), Num);
     error(complex_with_group("IMREAL", "0/5 12:00", ","), Num);
 }
 
@@ -3722,7 +3722,7 @@ fn complex_zero_date_with_time_after_pair() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_slash_coefficient_with_a_spaced_denominator() {
-    error(call("IMREAL", vec![t("1 12/ 2")]), Num);
+    error(host_call("IMREAL", vec![t("1 12/ 2")], ","), Num);
     error(complex_with_group("IMREAL", "1 12/ 2", ","), Num);
 }
 
@@ -3732,7 +3732,7 @@ fn complex_slash_coefficient_with_a_spaced_denominator() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_slash_coefficient_with_a_second_sign() {
     for input in ["1+-0/1i", "1--0/1i"] {
-        error(call("IMREAL", vec![t(input)]), Num);
+        error(host_call("IMREAL", vec![t(input)], ","), Num);
         error(complex_with_group("IMREAL", input, ","), Num);
     }
 }
@@ -3801,7 +3801,7 @@ fn complex_reads_standalone_times_with_recorded_separators() {
 }
 
 /// Excel 20625 (dc-08pjx). Zero in the first field and three digits
-/// in either field rule out a date even without the calendar context.
+/// in either field rule out a date.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn complex_rejects_invalid_date_pairs_with_recorded_separators() {
@@ -3824,6 +3824,10 @@ fn complex_rejects_invalid_date_pairs_with_recorded_separators() {
 fn imlog10_date_like_coefficient_without_profile_is_refused_dc_j9k_726() {
     use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
     f1_support::refused(call("IMLOG10", vec![t("44/2")]));
+    // What settings decide is refused as a whole: an amount, a fraction, a clock, a malformed date.
+    for input in ["10%", "1,234", "1 3/2", "5:30", "11 a", "0/5", "12PM"] {
+        f1_support::refused(call("IMREAL", vec![t(input)]));
+    }
     error(call("IMLOG10", vec![t("abc")]), Num);
     let env = CalcEnvironment {
         profile: Some(format_profile(LocaleId::CurrentExcelHost)),

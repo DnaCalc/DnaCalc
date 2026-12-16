@@ -1,7 +1,7 @@
 //! A file add-in is a workbook project in the application's ordinary VBA runtime.
 
 use crate::{Placement, ProjectGrant, WorkbookEvents, prepare_file_project_with_events, ribbon::AddinRibbon};
-use calc_host::{CallableTable, HostOptions, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
+use calc_host::{CallableTable, HostSession, MemorySource, OpenPolicy, SpreadsheetFormat};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// A workbook project prepared for installation as an Excel add-in.
@@ -24,7 +24,7 @@ impl VbaAddin {
         max_steps: u64,
     ) -> Result<Self, String> {
         let source = Arc::new(MemorySource::new(bytes).named(name));
-        let mut session = HostSession::open(source, &OpenPolicy::default(), HostOptions::default())
+        let mut session = HostSession::open(source, &OpenPolicy::default(), runtime.regional_options())
             .map_err(|why| why.to_string())?;
         if session.host().loaded().spreadsheet_format() != SpreadsheetFormat::Xlam {
             return Err("The file is not an Excel add-in workbook".into());

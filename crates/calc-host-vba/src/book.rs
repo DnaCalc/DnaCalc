@@ -3,7 +3,7 @@
 //! `Workbooks.Open` make such workbooks. The registry is `calc_host::automation`'s.
 use super::{ModuleSource, ProjectGrant, WorkbookEvents};
 use calc_host::{
-    HostOptions, HostSession, MemorySource, OpenPolicy,
+    HostSession, MemorySource, OpenPolicy,
     automation::{AppCalculate, BookFactory, BookRunner, set_book_factory},
 };
 use calc_object_model::{AutoError, AutoValue, Call, ObjectModel, ObjectRef};
@@ -242,7 +242,7 @@ impl Factory {
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(bytes).named(name)),
             &OpenPolicy::default(),
-            HostOptions::default(),
+            self.runtime.regional_options(),
         )
         .map_err(|why| fail(format!("'{name}' could not be opened: {why:?}")))?;
         let session = Rc::new(RefCell::new(session));

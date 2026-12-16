@@ -50,31 +50,31 @@ fn partial_nbsp_group_rejects_invalid_amounts() {
 }
 
 /// Excel 16.0.20430, W111 typed worksheet calls (dc-bnbht). Integer percentages
-/// and parentheses need neither a decimal separator nor a grouping convention.
+/// and parentheses.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn number_arguments_without_locale_read_integer_amounts() {
-    exact(call("SIN", vec![t("2%")]), f64::from_bits(0x3f94_7a87_cda5_5867));
-    exact(call("ATAN", vec![t("(2)")]), f64::from_bits(0xbff1_b6e1_92eb_be44));
-    error(call("LN", vec![t("(2)")]), Num);
-    error(call("EXP", vec![t("2%%")]), Value);
+fn number_arguments_read_integer_amounts() {
+    exact(host_call("SIN", vec![t("2%")], ","), f64::from_bits(0x3f94_7a87_cda5_5867));
+    exact(host_call("ATAN", vec![t("(2)")], ","), f64::from_bits(0xbff1_b6e1_92eb_be44));
+    error(host_call("LN", vec![t("(2)")], ","), Num);
+    error(host_call("EXP", vec![t("2%%")], ","), Value);
     exact(
-        call("BINOM.DIST", vec![n(1.0), n(2.0), t("50%"), b(false)]),
+        host_call("BINOM.DIST", vec![n(1.0), n(2.0), t("50%"), b(false)], ","),
         f64::from_bits(0x3fdf_ffff_ffff_ffff),
     );
     exact(
-        call("POISSON.DIST", vec![n(0.0), t("50%"), b(false)]),
+        host_call("POISSON.DIST", vec![n(0.0), t("50%"), b(false)], ","),
         f64::from_bits(0x3fe3_68b2_fc6f_960a),
     );
 }
 
 /// Excel 16.0.20625.20206 (dc-dwoly). With comma grouping the space
-/// starts the fraction. A short numerator needs no separator settings.
+/// starts the fraction.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn mixed_fraction_arguments_without_locale() {
+fn mixed_fraction_arguments() {
     exact(call_with_group("ATAN", "1 100/2", ","), f64::from_bits(0x3ff8_d1ad_a656_6ed2));
-    exact(call("SIN", vec![t("0 7/13")]), f64::from_bits(0x3fe0_68fc_bf5d_c3ea));
+    exact(host_call("SIN", vec![t("0 7/13")], ","), f64::from_bits(0x3fe0_68fc_bf5d_c3ea));
     exact(call_with_group("COS", "-2,017 3/11 %", ","), f64::from_bits(0x3fcf_5f81_35e1_93c1));
     error(call_with_group("LN", "(5 3/11)", ","), Num);
     error(call_with_group("TAN", "21 32768/29", ","), Value);
@@ -84,18 +84,27 @@ fn mixed_fraction_arguments_without_locale() {
 /// W111 standalone hours and minutes have no calendar fields.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn number_arguments_without_locale_read_standalone_times() {
-    exact(call("COS", vec![t("1:00")]), f64::from_bits(0x3fef_f8e3_d1a4_667c));
-    exact(call("LN", vec![t("24:00")]), 0.0);
+fn number_arguments_read_standalone_times() {
+    exact(host_call("COS", vec![t("1:00")], ","), f64::from_bits(0x3fef_f8e3_d1a4_667c));
+    exact(host_call("LN", vec![t("24:00")], ","), 0.0);
 }
 
 /// W111 rejected whitespace gives the error of the enclosing function.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn number_arguments_without_locale_reject_invalid_spacing() {
-    error(call("ATAN", vec![t("\t1")]), Value);
-    error(call("SIN", vec![t("2\u{a0}")]), Value);
-    error(call("IMREAL", vec![t("1\r+2i")]), Num);
+fn number_arguments_reject_invalid_spacing() {
+    error(host_call("ATAN", vec![t("\t1")], ","), Value);
+    error(host_call("SIN", vec![t("2\u{a0}")], ","), Value);
+    error(host_call("IMREAL", vec![t("1\r+2i")], ","), Num);
+}
+
+/// Without a locale profile the settings that decide such text are unknown, and the call is refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn number_arguments_without_a_profile_are_refused() {
+    for input in ["2%", "(2)", "2,000", "2 000", "0 7/13", "1:00", "1/2"] {
+        refused(call("SIN", vec![t(input)]));
+    }
 }
 
 /// Excel 16.0.20625.20142 (fuzz sweep, seed 7264069796474122654, dc-j9k.834): SERIESSUM keeps a

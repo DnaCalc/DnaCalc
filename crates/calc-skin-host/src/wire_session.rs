@@ -43,12 +43,12 @@ pub struct WireSession {
 }
 
 impl WireSession {
-    /// Opens a fresh blank workbook configured with the interactive calculation budget.
-    pub fn open_blank() -> Result<Self, Refusal> {
+    /// Opens a fresh blank workbook with `options`' regional settings and the interactive calculation budget.
+    pub fn open_blank(options: HostOptions) -> Result<Self, Refusal> {
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(blank_package())),
             &OpenPolicy::default(),
-            HostOptions::default(),
+            options,
         )
         .map_err(|error| Refusal::Excel {
             reason: format!("{error:?}"),
@@ -59,8 +59,10 @@ impl WireSession {
 
     /// Opens a blank workbook in `runtime`, which issues its workbook id (returned), and attaches this connection to
     /// it, so a process with one runtime (`dnacalc serve`) holds every tab's workbook there (HOST_LAYERS 4.9).
+    /// The workbook takes the runtime's regional settings.
     pub fn open_blank_in(runtime: Rc<calc_host::automation::HostRuntime>) -> Result<(Self, u64), Refusal> {
-        Self::open_blank_in_with(runtime, HostOptions::default())
+        let options = runtime.regional_options();
+        Self::open_blank_in_with(runtime, options)
     }
 
     /// As [`Self::open_blank_in`], with the workbook's regional settings and other open options from
@@ -175,7 +177,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn wire_session_emits_schema_stamped_replies_tiles_and_frames() {
-        let wire = WireSession::open_blank().unwrap();
+        let wire = WireSession::open_blank(HostOptions::default()).unwrap();
         let budget = Budget {
             cells: 1024,
             nodes: 1024,
@@ -268,7 +270,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn wire_session_wraps_bad_input_in_schema_stamped_failure() {
-        let wire = WireSession::open_blank().unwrap();
+        let wire = WireSession::open_blank(HostOptions::default()).unwrap();
         let out = wire.handle_text("{\"not\":\"valid\"}", None);
         let packet = decode(out[0].0.as_bytes(), out[0].1.clone()).unwrap();
         assert_eq!(packet.envelope.schema, calc_skin::SCHEMA_VERSION);

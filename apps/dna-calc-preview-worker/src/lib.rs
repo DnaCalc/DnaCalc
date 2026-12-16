@@ -16,7 +16,12 @@ pub struct Hosted {
 }
 
 /// Build the runtime, adopt a blank workbook with the interactive budget, then attach the page's skin host.
-pub fn build(locale: Option<FormatProfile>) -> Result<Hosted, String> {
+/// The workbook takes the regional settings of the browser's `language`, or en-US when it names no known
+/// culture, as DNA Calc's worker does.
+pub fn build(language: Option<&str>) -> Result<Hosted, String> {
+    let locale = language
+        .and_then(FormatProfile::for_culture)
+        .or_else(|| FormatProfile::for_culture("en-US"));
     let runtime = HostRuntime::new();
     let mut session = HostSession::open(
         Arc::new(MemorySource::new(blank_package())),
@@ -34,6 +39,16 @@ pub fn build(locale: Option<FormatProfile>) -> Result<Hosted, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_unknown_browser_language_reads_as_en_us() {
+        for (language, culture) in [(None, "en-US"), (Some("tlh"), "en-US"), (Some("de-DE"), "de-DE")] {
+            let hosted = build(language).unwrap();
+            let session = hosted.runtime.session_of(hosted.workbook).unwrap();
+            assert_eq!(session.borrow().host().options().locale, FormatProfile::for_culture(culture), "{language:?}");
+        }
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
