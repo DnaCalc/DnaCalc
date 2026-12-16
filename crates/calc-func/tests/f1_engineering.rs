@@ -3619,6 +3619,23 @@ fn complex_without_separators_rejects_zero_first_date_field() {
     error(complex_with_group("IMREAL", "0/5", "\u{a0}"), Num);
 }
 
+/// Excel 20625 (dc-f1j36). The marker ends the time even when
+/// the first digit of the date immediately follows it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_zero_date_with_time_before_pair() {
+    error(call("IMREAL", vec![t("5 a0/5")]), Num);
+    error(complex_with_group("IMCOS", "5 a0/5", ","), Num);
+}
+
+/// Excel 20625 (dc-f1j36). The hour does not supply a third date field.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn complex_zero_date_with_time_after_pair() {
+    error(call("IMTAN", vec![t("0/5 12:00")]), Num);
+    error(complex_with_group("IMREAL", "0/5 12:00", ","), Num);
+}
+
 /// Excel 20625 (dc-eh6xz). The denominator must touch the slash.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

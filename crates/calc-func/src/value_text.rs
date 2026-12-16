@@ -178,8 +178,8 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
     if matches!(separators, None | Some((".", "," | " ")))
         && text.is_ascii()
         && text.contains(' ')
-        && text.bytes().any(|b| b.is_ascii_alphabetic())
-        && let Ok(fields) = tokens(text.trim_start_matches(' '))
+        && (text.contains(':') || text.bytes().any(|b| b.is_ascii_alphabetic()))
+        && let Ok(mut fields) = tokens(text.trim_start_matches(' '))
     {
         let body = fields.strip_suffix(&[Token::Sep(' ')]).unwrap_or(&fields);
         if marked_time_only(body) {
@@ -192,6 +192,16 @@ pub(crate) fn coefficient_without_profile(text: &str, separators: Option<(&str, 
             && time.date_head.is_none()
             && marked_time_only(&body[..time.taken])
             && matches!(after_time(&fields[time.taken..]), None | Some([Token::Number(..)]))
+        {
+            return Err(Unread::Rejected);
+        }
+        // Excel 20625 (dc-f1j36). In "5 a0/5" and "0/5 12:00" the
+        // time leaves the same invalid pair as in rejected_date_pair.
+        // A third date field would allow zero as a short year.
+        let end = body.len();
+        if !spaced && text.contains('/')
+            && let Ok(([Token::Number(0, _), Token::Sep('/'), Token::Number(..)], Some(_))) =
+                split_time(&mut fields[..end])
         {
             return Err(Unread::Rejected);
         }
@@ -1950,34 +1960,32 @@ fn date_of(tokens: &[Token], context: &ReadContext<'_>) -> Result<i64, Unread> {
     }
 }
 
+/// Separate a time at the start or after a space from the date fields.
+fn split_time(tokens: &mut [Token]) -> Result<(&[Token], Option<f64>), Unread> {
+    if let Some(parsed) = time_at(tokens, 0) {
+        if let Some(first) = parsed.date_head {
+            tokens[parsed.taken] = first;
+        }
+        let date = after_time(&tokens[parsed.taken..]).ok_or(Unread::Rejected)?;
+        return Ok((date, Some(parsed.days)));
+    }
+    for start in (1..tokens.len()).rev() {
+        if tokens[start - 1] == Token::Sep(' ')
+            && let Some(parsed) = time_at(tokens, start)
+            && start + parsed.taken == tokens.len()
+        {
+            return Ok((&tokens[..start - 1], Some(parsed.days)));
+        }
+    }
+    Ok((tokens, None))
+}
+
 fn date_time(text: &str, context: &ReadContext<'_>, trailing_blank: bool) -> Result<f64, Unread> {
     let mut tokens = tokens(text)?;
     if trailing_blank && tokens.last() == Some(&Token::Sep(',')) {
         tokens.push(Token::Sep(' '));
     }
-    // A time at the start, or after the last space.
-    let mut time = None;
-    let mut date_tokens: &[Token] = &tokens;
-    if let Some(parsed) = time_at(&tokens, 0) {
-        time = Some(parsed.days);
-        if let Some(first) = parsed.date_head {
-            tokens[parsed.taken] = first;
-        }
-        date_tokens = after_time(&tokens[parsed.taken..]).ok_or(Unread::Rejected)?;
-    } else {
-        for start in (1..tokens.len()).rev() {
-            if tokens[start - 1] != Token::Sep(' ') {
-                continue;
-            }
-            if let Some(parsed) = time_at(&tokens, start)
-                && start + parsed.taken == tokens.len()
-            {
-                time = Some(parsed.days);
-                date_tokens = &tokens[..start - 1];
-                break;
-            }
-        }
-    }
+    let (date_tokens, time) = split_time(&mut tokens)?;
     let date = if date_tokens.is_empty() {
         None
     } else {
