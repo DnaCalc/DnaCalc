@@ -3495,6 +3495,7 @@ fn detect_period(y: &[f64]) -> usize {
         return dominant_period.max(outlier_period);
     }
     let raw_peak = power[top];
+    let mut peak_power = raw_peak;
     // In particular, summing the bins for the mean can overflow even
     // when the individual powers fit.
     let rescale = lost_power || !denominator.is_finite() || !power.iter().sum::<f64>().is_finite();
@@ -3513,6 +3514,7 @@ fn detect_period(y: &[f64]) -> usize {
         }
         power = periodogram(&te).0;
         let strongest = argmax_slice(&power, 1, half);
+        peak_power = power[strongest];
         second = runner_up(&power, strongest);
     }
 
@@ -3574,10 +3576,19 @@ fn detect_period(y: &[f64]) -> usize {
     };
 
     let mean_power = power[1..].iter().sum::<f64>() / half as f64;
-    // A nonzero bin at the mean still opens a search window. On
-    // 27-point histories bin four can confirm lag nine exactly at
-    // equality, displacing the dominant period four (dc-9ikqp).
-    let eligible_power = |score: f64| score > 0.0 && score >= mean_power;
+    // Keep ties in either scale. A running mean of the relative
+    // powers avoids rounding a growing sum before dividing. On the
+    // 27-point det12a0 row 56, bin four ties that mean but falls
+    // below the raw mean. On row 53 only the raw mean ties. Excel
+    // lets both bins confirm lag nine over four (dc-9ikqp).
+    let relative_mean = mean_power.is_normal().then(|| {
+        power[1..].iter().enumerate().fold(0.0, |mean, (i, &bin)| {
+            mean + (bin / peak_power - mean) / (i + 1) as f64
+        })
+    });
+    let eligible_power = |score: f64| {
+        score > 0.0 && (score >= mean_power || relative_mean.is_some_and(|mean| score / peak_power >= mean))
+    };
     let is_peak = |lag: usize| lag > 0 && lag + 1 < n && u[lag] > u[lag - 1] && u[lag] > u[lag + 1];
     let tail_declines = |lag: usize| ols_mse_and_slope(&u[lag + 1..=lag + 4]).1.value() < 0.0;
     let second_harmonic_bin = |lag: usize| (2.0 * n as f64 / lag as f64).round() as usize;
