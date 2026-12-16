@@ -3204,6 +3204,15 @@ fn lag_mse(vals: &[f64], mean: f64, fit: LagSlope, from_right: bool) -> f64 {
     sse / m
 }
 
+// On three equally spaced lags the residuals are proportional to
+// [1, -2, 1]. Project onto that vector directly (squared norm six)
+// to check the saving independently of the rounded mean and slope.
+fn three_lag_mse(a: f64, b: f64, c: f64) -> f64 {
+    let end = (a + c - 2.0 * b) / 6.0;
+    let middle = -2.0 * end;
+    (end * end + middle * middle + end * end) / 3.0
+}
+
 /// Check for a hill or valley against the flanking lags at their original
 /// indices. Excel 20625 rejects ties in either the centered moments
 /// (fb1 det12a0 row 61) or the raw regression equation (dc-9ikqp).
@@ -3608,8 +3617,20 @@ fn detect_period(y: &[f64]) -> usize {
                         let vals = &u[split..=right];
                         lag_mse(vals, vals.iter().sum::<f64>() / vals.len() as f64, fit, true)
                     };
-                    if mse_l - from_right(best_t, best_sr) >= best_left - from_right(t, sr) {
+                    let increase = mse_l - from_right(best_t, best_sr);
+                    if increase >= best_left - from_right(t, sr) {
                         continue;
+                    }
+                    // At the two extreme splits, reject a reversal in the
+                    // three-lag projection. A tie there leaves the fitted
+                    // comparison intact (fb1 det12b800 rows 42 and 37
+                    // respectively, Excel 20625).
+                    if best_t == left + 2 {
+                        let before = three_lag_mse(u[left], u[left + 1], u[best_t]);
+                        let after = three_lag_mse(u[t], u[t + 1], u[right]);
+                        if increase > before - after {
+                            continue;
+                        }
                     }
                 }
                 best_left = mse_l;
