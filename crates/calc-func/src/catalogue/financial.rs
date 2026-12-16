@@ -319,7 +319,9 @@ fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, V
 }
 
 /// XNPV compares the counts, then reads the pairs in turn for [`cash::xnpv_walk`]: the first, its
-/// date (the anchor) before its value, each a number (#VALUE!); every later one an error in the
+/// date (the anchor, a number (#VALUE!) and a serial (#NUM!)) before its value (a number, #VALUE!;
+/// sweep280, Excel 16.0.20625: XNPV(0.1,{#N/A,5},{-5,45365}) and XNPV(0.1,{"x",5},{-5,45365}) are
+/// #NUM!, XNPV(0.1,{#N/A,5},{"x",45365}) #VALUE!); every later one an error in the
 /// value, then in the date, as the answer, and a value or date that is no number, or no serial,
 /// #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{#N/A,5},{#DIV/0!,45365}) is #DIV/0!,
 /// XNPV(0.1,{-100,#N/A},{45000,#DIV/0!}) #N/A, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
@@ -343,8 +345,8 @@ fn xnpv_pairs(values: Flows, dates: Flows) -> Step<Vec<Result<(f64, f64), W>>> {
                 CoreRef::Error(code) => Err(code),
                 _ => Err(W::Value),
             };
-            let anchor = first(date)?;
-            return Ok((first(value)?, serial(anchor)?));
+            let anchor = serial(first(date)?)?;
+            return Ok((first(value)?, anchor));
         }
         for cell in [value, date] {
             if let CoreRef::Error(code) = cell.core_ref() {

@@ -1,0 +1,17 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"ACCRINT-PAR-LEFT-OUT":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.05,,2,0)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0000","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"d0f505a7f03e4bafb42d3d5a38cd8f8c9953efb138a508f0b02ffb515f8a6053"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.05,,2)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0001","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"b005f6cb0bc1cf7ed0fc60e40a4222b45126ebdc817774d9d418c5c164f63076"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.05,,,0)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0002","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"12b274e3649368fc542c2e93b1e395789c1c118686b348fae37dbe576bf8c1e5"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,,1000,2,0)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0003","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"494da526557b6f5f4a758947a7ea10c0be62eae6323a1df638244f4d7f8dc8bb"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.05,,2,0,FALSE)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0004","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"44e1f4de671f19511005ae114b5865b3b688f76ded9b67d268f3314d1cb4017f"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.05,,#DIV/0!,0)","function":"ACCRINT","id":"ACCRINT-PAR-LEFT-OUT 0005","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"a6eb61bcb764f26b632eb8aaea353c5807c0d1d8e46cac64452cb7f9e4122a1a"},
+{"at":"D!AC1","formula":"=ACCRINTM(45000,45180,0.05,,0)","function":"ACCRINTM","id":"ACCRINT-PAR-LEFT-OUT 0006","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"db75e4012e8aaf38dc1364225ef9db5b382c291a0e21dd0b27303de105d8700d"},
+{"at":"D!AC1","formula":"=ACCRINTM(45000,45180,0.05,)","function":"ACCRINTM","id":"ACCRINT-PAR-LEFT-OUT 0007","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"5c30aa33805a03c87773d9aa029a7986899db2c3f3e002d469b523a9d183544e"},
+{"at":"D!AC1","formula":"=ACCRINTM(45000,45180,,1000)","function":"ACCRINTM","id":"ACCRINT-PAR-LEFT-OUT 0009","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"e6d0eb0aa5e9fcdc56864c9d162f70cae82ca7e407037b3f04a2effd66758889"},
+{"at":"D!AC1","formula":"=PRICE(45000,46000,0.05,,100,2)","function":"PRICE","id":"ACCRINT-PAR-LEFT-OUT 0010","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"a66a17b640a53c6412da472243fe52a7f36a9ee3f1578ab30dfe565e46b9c991"},
+{"at":"D!AC1","formula":"=YIELD(45000,46000,0.05,98,,2)","function":"YIELD","id":"ACCRINT-PAR-LEFT-OUT 0011","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"86e674773f452ad0bb2bbdaf00379d587ad41212740323e7d715700ba2ab3fb3"},
+{"at":"D!AC1","formula":"=PRICEMAT(45000,46000,44000,0.05,)","function":"PRICEMAT","id":"ACCRINT-PAR-LEFT-OUT 0012","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"1b8a544df50a17a43509c2832d7ee32dcc4cdd2a83249b342cb93666730d8344"},
+{"at":"D!AC1","formula":"=DISC(45000,46000,98,)","function":"DISC","id":"ACCRINT-PAR-LEFT-OUT 0013","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"b94bb175e3621715efa53313021d0e1c6f492f856f6ec261ebf5e41c88471094"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45000,45100,)","function":"TBILLPRICE","id":"ACCRINT-PAR-LEFT-OUT 0014","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"e2e14771165740c60d9d86cd28d3fe86fb02b83370fd2b9e692f3a34ad8ebcd3"},
+{"at":"D!AC1","formula":"=COUPDAYS(45000,46000,,0)","function":"COUPDAYS","id":"ACCRINT-PAR-LEFT-OUT 0015","layout":"ACCRINT-PAR-LEFT-OUT","layout_sha":"27c1f2b6253894a7b1191c3159aa6eae9c16e2b3f7d35cc6bc1611c617f58159"}
+]}

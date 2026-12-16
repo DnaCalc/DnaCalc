@@ -45,6 +45,16 @@ pub fn bounds_computed_text(spelling: &str) -> bool {
     toolpak(spelling)
 }
 
+/// Whether an argument left out at the required position `index` of a ToolPak function reaches it
+/// as left out, to take its default, instead of #N/A ([`toolpak`]): the par of ACCRINT and
+/// ACCRINTM, which Microsoft documents as 1,000 when omitted, though both need it written in its
+/// place (Excel 16.0.20625, sweep280 money/ACCR-PAR: `=ACCRINT(45000,45180,45100,0.05,,2,0)` is
+/// 13.61111111111111, `=ACCRINTM(45000,45180,0.05,)` 24.444444444444443, `=ACCRINTM(45000,45180,
+/// 0.05)` is refused at entry, and `=ACCRINT(45000,45180,45100,0.05,,#DIV/0!,0)` is #DIV/0!).
+pub fn omitted_takes_default(spelling: &str, index: usize) -> bool {
+    matches!((spelling, index), ("ACCRINT", 4) | ("ACCRINTM", 3))
+}
+
 /// Whether `spelling` takes a value as it is, asking what kind of value it is, comparing it or
 /// passing it on, and so is given a LAMBDA as itself; every other function reading a value
 /// parameter is given #VALUE! for it (Excel 16.0.20625, lane cf-stats and the grid of sweep280:
