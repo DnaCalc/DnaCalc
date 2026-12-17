@@ -31,24 +31,6 @@ fn validate_beta_shape(
     Ok(())
 }
 
-/// Excel's cumulative continued fraction fails in this absorbed-shape region.
-pub(crate) fn beta_absorbed_shape_error(alpha: f64, beta: f64, z: f64) -> bool {
-    let large = alpha.max(beta);
-    let small = alpha.min(beta);
-    let coordinate = if alpha > beta { z } else { 1.0 - z };
-    // The shape sum is the x87 one, rounded to 64 bits and then stored: a second shape just above
-    // half an ulp of the first loses its low bits to the first rounding and ties to even back to
-    // the first shape (Excel 16.0.20625.20174, lane fxd1, fuzz seed 1212871: BETA.DIST(z, 5.07e30,
-    // 2^49 + 0.125) is #NUM!, 1.5 * 2^49 answers).
-    let sum = crate::ported::excel_numeric::excel_x87_add(large, small);
-    if !large.is_finite() || sum != large || !(z > 0.0 && z < 1.0) || !(coordinate <= 0.99) {
-        return false;
-    }
-    // Below 40 the failure is the arms' own: the bup shift sum's overflowing coefficients and the
-    // power series' EXP(dropped) (dc-j9k.813), which replaced the integer-recurrence product test here.
-    small >= 40.0
-}
-
 pub(crate) fn beta_dist_kernel(
     x: f64,
     alpha: f64,
@@ -123,12 +105,6 @@ fn beta_dist_at(
         // Excel 16.0.20625 (dc-hq2ec): a stored shape sum that overflows gives
         // #NUM! when scaling sends an interior input to either endpoint.
         if (z == 0.0 || z == 1.0) && !excel_x87_add(alpha, beta).is_finite() {
-            return Err(WorksheetErrorCode::Num);
-        }
-        // Excel's continued-fraction arm returns NUM when the larger shape
-        // absorbs a smaller shape of at least 40, within this coordinate
-        // region. The adjacent shape and coordinate boundaries are measured.
-        if beta_absorbed_shape_error(alpha, beta, z) {
             return Err(WorksheetErrorCode::Num);
         }
         // W109 lane-3 (2026-07-18, b30): Excel has NO integer-shape beta
@@ -570,9 +546,34 @@ pub(super) fn goldstein_initial_unit(z: f64, a: f64) -> Option<f64> {
     Some(excel_x87_mul(a, excel_x87_mul(excel_x87_mul(c, c), c)))
 }
 
-/// Excel 20527's stored unit result in the measured very-large-shape region.
-pub(crate) fn large_shape_inverse_unit(shape: f64) -> f64 {
+/// The solver's start at a shape so large that Goldstein's `u` vanishes: `shape * A0^3`, the
+/// cube stored (Excel 20527; GAMMA.INV(0.5,2^998,1) and CHIINV(0.5,2^999) are this start).
+fn large_shape_start(shape: f64) -> f64 {
     crate::ported::excel_numeric::excel_x87_mul(shape, f64::from_bits(0x3ff0_0116_bc77_4cb6))
+}
+
+/// The gamma inverse at a huge shape fails before it solves, whatever the probability: when
+/// 1.1 times the chi-square start `2 * shape * A0^3` overflows it is #NUM!, and when the
+/// density's `2 pi shape` overflows it is #DIV/0!, or #NUM! if the start at the caller's scale
+/// overflows (Excel 16.0.20625: GAMMA.INV bisected to the ulp at DBL_MAX / (2.2 A0^3) and
+/// DBL_MAX / (2 pi), dc-j9k.155; sweep280: alpha 3e307 to 8e307 with beta across
+/// DBL_MAX / (alpha A0^3) .. DBL_MAX / alpha and p 0.01 to 1, 100 of 100; 2026-12-17: GAMMA.INV(0.5,6E+307,2.99) and
+/// GAMMA.INV(1,6E+307,2.85) are #DIV/0!, at scale 3 #NUM!; CHIINV, scale 2: CHIINV(0.5,5.8E+307)
+/// is #DIV/0!, at 5.7E+307 the start).
+pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
+    use crate::ported::excel_numeric::excel_x87_mul;
+    let start = large_shape_start(shape);
+    if !excel_x87_mul(1.1, 2.0 * start).is_finite() {
+        return Some(WorksheetErrorCode::Num);
+    }
+    if !excel_x87_mul(2.0 * std::f64::consts::PI, shape).is_finite() {
+        return Some(if excel_x87_mul(scale, start).is_finite() {
+            WorksheetErrorCode::Div0
+        } else {
+            WorksheetErrorCode::Num
+        });
+    }
+    None
 }
 
 fn validate_gamma_shape(alpha: f64, beta: f64) -> Result<(), WorksheetErrorCode> {
@@ -855,32 +856,11 @@ pub(super) fn gamma_halley_unit(
         if err_df == 0.0 {
             return Ok(best_x);
         }
-        if trials >= MAX_TRIALS {
-            if best_err <= excel_x87_mul(1e-12, target) {
-                return Ok(best_x);
-            }
-            // Excel 20527 (dc-j9k.307): on exhaustion a pending Halley step no larger than one
-            // relative epsilon of x still publishes the best x (CHIINV at 5e9 shape, p = 0.1). The
-            // step is the loop's own, the stored difference of the stored next iterate and x
-            // (lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: CHIINV(0.0824, 1e10 + 5) publishes
-            // where df / pdf is 1.03 eps x but the stored step is one ulp of x).
-            if let Ok(pdf) = gamma_dist_kernel(x, a, 1.0, false) {
-                if pdf != 0.0 {
-                    let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
-                    let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
-                    let denom = excel_x87_sub(2.0 * pdf, curvature);
-                    let corr = if denom == 0.0 || !denom.is_finite() {
-                        excel_x87_div(df, pdf)
-                    } else {
-                        excel_x87_div(2.0 * df, denom)
-                    };
-                    let next = excel_x87_sub(x, corr);
-                    if corr.is_finite() && excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
-                        return Ok(best_x);
-                    }
-                }
-            }
-            return Err(WorksheetErrorCode::Num);
+        // After the cap the best x is published if its residual is within 1e-12 of the target
+        // (dc-iuwct.58); otherwise the pending step is still taken and tested (below).
+        let exhausted = trials >= MAX_TRIALS;
+        if exhausted && best_err <= excel_x87_mul(1e-12, target) {
+            return Ok(best_x);
         }
 
         let pdf = gamma_dist_kernel(x, a, 1.0, false)?;
@@ -919,8 +899,15 @@ pub(super) fn gamma_halley_unit(
         if !(next > 0.0 && next.is_finite()) {
             return Err(WorksheetErrorCode::Num);
         }
+        // The stop is the stored difference of the stored next iterate and x, within one relative
+        // epsilon of x; after the cap too (Excel 20527, dc-j9k.307: CHIINV at 5e9 shape, p = 0.1;
+        // lane fzb1's dc-jhv2l, Excel 16.0.20625.20174: CHIINV(0.0824, 1e10 + 5) publishes where
+        // df / pdf is 1.03 eps x but the stored step is one ulp of x).
         if excel_x87_sub(next, x).abs() <= f64::EPSILON * x {
             return Ok(best_x);
+        }
+        if exhausted {
+            return Err(WorksheetErrorCode::Num);
         }
         trials += 1;
         if next == x {
@@ -948,39 +935,18 @@ pub fn gamma_inv_kernel(
     if probability == 0.0 {
         return Ok(0.0);
     }
-    // In the huge-alpha band below (from DBL_MAX / 2 pi, where the density's 2 pi alpha overflows)
-    // the answer is #NUM! when the scaled start, beta times the solver's saturated start
-    // alpha A0^3, overflows, and #DIV/0! otherwise, whatever the probability (Excel 16.0.20625,
-    // sweep280: alpha 3e307, 4.5e307, 6e307 and 8e307 with beta across DBL_MAX / (alpha A0^3) ..
-    // DBL_MAX / alpha, p 0.01, 0.5, 0.99 and 1, 100 of 100; beta alpha alone read 40).
-    let huge_shape_error = || {
-        let start = large_shape_inverse_unit(alpha);
-        if crate::ported::excel_numeric::excel_x87_mul(beta, start).is_finite() {
-            WorksheetErrorCode::Div0
-        } else {
-            WorksheetErrorCode::Num
-        }
-    };
-    let in_band = alpha >= f64::from_bits(0x7fc4_5f30_6dc9_c883)
-        && alpha < f64::from_bits(0x7fdd_154b_28e7_6973);
-    // Excel 16.0.20625 (dc-j9k.529): p = 1 is #NUM! except in that band, where it is as p < 1.
+    if let Some(error) = huge_shape_inverse_error(alpha, beta) {
+        return Err(error);
+    }
+    // p = 1 is #NUM! (Excel 16.0.20625, dc-j9k.529).
     if probability == 1.0 {
-        return Err(if in_band { huge_shape_error() } else { WorksheetErrorCode::Num });
+        return Err(WorksheetErrorCode::Num);
     }
     // Excel 16.0.20625.20108 (dc-ymjf.2.156, 1-ULP bisected at DBL_MIN -> DBL_MIN - 1ulp,
     // verified down to 2^-1074): subnormal `alpha` hits `#DIV/0!` on `/ alpha` in the
     // AS 91 power seed before any `2^-1026` domain check.
     if alpha.is_subnormal() {
         return Err(WorksheetErrorCode::Div0);
-    }
-    // Excel 16.0.20625.20108 (dc-j9k.155, bisected to the ulp with p = 0.9375 and 0.5): from
-    // alpha = 0x7fdd154b28e76973 (8.169e307) the answer is #NUM!; below it the #DIV/0! from
-    // 0x7fc45f306dc9c883 (DBL_MAX / 2 pi) holds.
-    if alpha >= f64::from_bits(0x7fdd_154b_28e7_6973) {
-        return Err(WorksheetErrorCode::Num);
-    }
-    if in_band {
-        return Err(huge_shape_error());
     }
     use crate::ported::excel_numeric::excel_x87_mul;
     if alpha == 0.5 {
@@ -1021,6 +987,21 @@ pub fn gamma_inv_kernel(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The huge-shape errors begin where Excel's bisection put them (dc-j9k.155): #DIV/0! from
+    /// DBL_MAX / (2 pi), 0x7fc45f306dc9c883, and #NUM! from DBL_MAX / (2.2 A0^3), 0x7fdd154b28e76973.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn huge_shape_inverse_errors_begin_at_the_bisected_shapes() {
+        let b = f64::from_bits;
+        assert_eq!(huge_shape_inverse_error(b(0x7fc4_5f30_6dc9_c882), 1.0), None);
+        assert_eq!(huge_shape_inverse_error(b(0x7fc4_5f30_6dc9_c883), 1.0), Some(WorksheetErrorCode::Div0));
+        assert_eq!(huge_shape_inverse_error(b(0x7fdd_154b_28e7_6972), 1.0), Some(WorksheetErrorCode::Div0));
+        assert_eq!(huge_shape_inverse_error(b(0x7fdd_154b_28e7_6973), 1.0), Some(WorksheetErrorCode::Num));
+        // Excel 16.0.20625 (sweep280 2026-12-17): GAMMA.INV(0.5,6E+307,2.99) is #DIV/0!, at 3 #NUM!.
+        assert_eq!(huge_shape_inverse_error(6e307, 2.99), Some(WorksheetErrorCode::Div0));
+        assert_eq!(huge_shape_inverse_error(6e307, 3.0), Some(WorksheetErrorCode::Num));
+    }
 
     /// Excel 16.0.20625.20174 (Touchstone, pt9a 2026-12-08, dc-hq2ec): the unit-shape cumulative arms
     /// store `a * LN(x)` (and `b * LN(1 - x)`); when that product overflows, BETA.DIST is #NUM!, not

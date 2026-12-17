@@ -177,37 +177,6 @@ fn gratio_half_integer_sum(ii: usize, x: f64) -> f64 {
     excel_x87_add(e0, excel_x87_mul(t, excel_x87_mul(x, polynomial)))
 }
 
-/// CR-quality normalizer Gamma(a) for the gratio prefactor. Identification
-/// (W109 agent-B normalizer sweep): Excel divides exp(t1) by a value equal to
-/// the correctly-rounded double Gamma(a) to within 1 ULP (= exp of its
-/// internal lgamma), decisively NOT the NSWC gamma routine (+22..+33 ULP).
-/// Integer a: exact factorial. Half-integer a: exact odd double-factorial
-/// times sqrt(pi-double), one rounding. Generic a: exp(ln_gamma) fallback.
-fn gratio_norm_gamma(a: f64) -> f64 {
-    if a >= 1.0 && a <= 22.0 && a == a.floor() {
-        let mut f = 1.0f64;
-        let mut k = 2.0f64;
-        while k < a {
-            f *= k;
-            k += 1.0;
-        }
-        return f;
-    }
-    let n_half = a - 0.5;
-    if a >= 0.5 && a <= 22.0 && n_half == n_half.floor() {
-        let n = n_half as i32;
-        let mut df = 1.0f64; // (2n-1)!! exact below 2^53 for n <= 21
-        let mut m = 1.0f64;
-        for _ in 0..n {
-            df *= m;
-            m += 2.0;
-        }
-        let sqrt_pi = std::f64::consts::PI.sqrt();
-        return df * sqrt_pi / f64::powi(2.0, n);
-    }
-    crate::ported::excel_numeric::gamma_excel(a)
-}
-
 /// exparg(l) of exparg.f (specialized to this x86_64 host's double range).
 fn gratio_exparg(l: i32) -> f64 {
     let lnb = 0.69314718055995;
@@ -311,12 +280,6 @@ fn gratio_gam1(a: f64) -> f64 {
 // b20 (fractional-a normalizer noise caps the held-out margin).
 // Implementation: the x87 exponential with a chopping binary64 store (`excel_exp_rz`) (dc-8dg:
 // one chain on every target; off x86_64 the software x87 runs it).
-
-pub fn exp_rd(x: f64) -> f64 {
-    // W109 F2XM1 identification: the series-site chop is RZ53 of the x87 exponential
-    // chain (the hardware on x86_64, the software x87 elsewhere).
-    crate::ported::excel_numeric::excel_exp_rz(x)
-}
 
 /// gamma_fort.f (Morris's GAMMA): the un-normalized gamma used as the gratio
 /// normalizer via r = exp(a*ln x - x) / gamma(a).
@@ -439,15 +402,14 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     if a == 0.0 || x == 0.0 {
         return Ok(if x <= a { (0.0, 1.0) } else { (1.0, 0.0) });
     }
-    // Excel 16.0.20625 (dc-j9k.703, Touchstone): for a > 1.1 the ratio x / a above 2^1022 is #NUM!
-    // (POISSON.DIST(2, m) at m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1) between 1.34e308 and 1.35e308,
-    // shapes 1.5 and 2); a <= 1 answers (the exponential and a < 1 arms). Up to a = 1.1 the Poisson
-    // prefactor is the compensated exponential, whose dropped part a LN(x) overflows past
-    // LN(DBL_MAX): #NUM! there, 1 below it (lane fxd1, 2026-12-12, fuzz clusters of seed 1212841:
-    // GAMMA.DIST(x, 1 + 2^-10, DBL_MIN) is 1 up to x / beta = 2 * 2^1022 and #NUM! from 2.6 * 2^1022).
-    if a > 1.1 && x / a > f64::from_bits(0x7fd0_0000_0000_0000) {
-        return Err(WorksheetErrorCode::Num);
-    }
+    // For a > 1.1 the Poisson prefactor's stored ratio a / x below DBL_MIN is #NUM!
+    // ([`poisson_mass_checked`]; Excel 16.0.20625, dc-j9k.703, Touchstone: POISSON.DIST(2, m) at
+    // m > 1.5 * 2^1023, GAMMA.DIST(x, 3, 1) between 1.34e308 and 1.35e308, shapes 1.5 and 2;
+    // sweep280 2026-12-17: GAMMA.DIST(3 * 2^1022, 3, 1, TRUE) is 1 and one ulp above #NUM!);
+    // a <= 1 answers (the exponential and a < 1 arms). Up to a = 1.1 the prefactor is the
+    // compensated exponential, whose dropped part a LN(x) overflows past LN(DBL_MAX): #NUM! there,
+    // 1 below it (lane fxd1, 2026-12-12, fuzz clusters of seed 1212841: GAMMA.DIST(x, 1 + 2^-10,
+    // DBL_MIN) is 1 up to x / beta = 2 * 2^1022 and #NUM! from 2.6 * 2^1022).
     use crate::ported::discrete_dist::{poisson_mass, poisson_mass_checked};
     if a == 1.0 {
         // Excel dispatches a == 1 to the exponential CDF (W109: proven by the
@@ -562,7 +524,7 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     // Remaining 1 < a <= 20.0: forward Taylor series for x <= a, continued fraction for x > a
     // (no GRATIO_ALOG10 floor and no x0 = 31.0 switch to asymptotic expansion; cb7 §1.3-1.4).
     if a <= 20.0 {
-        let pm = poisson_mass(a, x);
+        let pm = poisson_mass_checked(a, x)?;
         let r = crate::ported::excel_numeric::excel_x87_mul(pm, a);
         if r == 0.0 {
             return Ok(if x <= a { (0.0, 1.0) } else { (1.0, 0.0) });
@@ -869,45 +831,6 @@ fn bratio_spmpar1() -> f64 {
     2.0f64.powi(1 - 53)
 }
 
-/// exparg(l) (specialized to this x86_64 host's double range).
-fn bratio_exparg(l: i32) -> f64 {
-    let lnb = 0.69314718055995;
-    if l != 0 {
-        let m = -1021 - 1;
-        0.99999 * (m as f64 * lnb)
-    } else {
-        let m = 1024;
-        0.99999 * (m as f64 * lnb)
-    }
-}
-
-/// esum: evaluation of exp(mu + x).
-fn bratio_esum(mu: i32, x: f64) -> f64 {
-    if x > 0.0 {
-        if mu > 0 {
-            return bratio_esum20(mu, x);
-        }
-        let w = mu as f64 + x;
-        if w < 0.0 {
-            return bratio_esum20(mu, x);
-        }
-        return crate::ported::excel_numeric::excel_exp(w);
-    }
-    if mu < 0 {
-        return bratio_esum20(mu, x);
-    }
-    let w = mu as f64 + x;
-    if w > 0.0 {
-        return bratio_esum20(mu, x);
-    }
-    crate::ported::excel_numeric::excel_exp(w)
-}
-
-fn bratio_esum20(mu: i32, x: f64) -> f64 {
-    let w = mu as f64;
-    crate::ported::excel_numeric::excel_exp(w) * crate::ported::excel_numeric::excel_exp(x)
-}
-
 /// alnrel: evaluation of the function ln(1 + a).
 fn bratio_alnrel(a: f64) -> f64 {
     const P1: f64 = -0.129418923021993e+01;
@@ -928,39 +851,6 @@ fn bratio_alnrel(a: f64) -> f64 {
         crate::ported::excel_numeric::excel_x87_add(((Q3 * t2 + Q2) * t2 + Q1) * t2, 1.0);
     let w = (((P3 * t2 + P2) * t2 + P1) * t2 + 1.0) / denominator;
     2.0 * t * w
-}
-
-/// rlog1: evaluation of the function x - ln(1 + x).
-fn bratio_rlog1(x: f64) -> f64 {
-    const A: f64 = 0.566749439387324e-01;
-    const B: f64 = 0.456512608815524e-01;
-    const P0: f64 = 0.333333333333333e+00;
-    const P1: f64 = -0.224696413112536e+00;
-    const P2: f64 = 0.620886815375787e-02;
-    const Q1: f64 = -0.127408923933623e+01;
-    const Q2: f64 = 0.354508718369557e+00;
-    if x < -0.39 || x > 0.57 {
-        let w = (x + 0.5) + 0.5;
-        return x - crt_log(w);
-    }
-    let h;
-    let w1;
-    if x < -0.18 {
-        let mut hh = x + 0.3;
-        hh /= 0.7;
-        h = hh;
-        w1 = A - hh * 0.3;
-    } else if x > 0.18 {
-        h = 0.75 * x - 0.25;
-        w1 = B + h / 3.0;
-    } else {
-        h = x;
-        w1 = 0.0;
-    }
-    let r = h / (h + 2.0);
-    let t = r * r;
-    let w = ((P2 * t + P1) * t + P0) / ((Q2 * t + Q1) * t + 1.0);
-    2.0 * t * (1.0 / (1.0 - r) - r * w) + w1
 }
 
 /// gam1: computation of 1/gamma(a+1) - 1 for -0.5 <= a <= 1.5.
@@ -1334,301 +1224,42 @@ fn bratio_density(x: f64, y: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorC
     }
 }
 
-/// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer.
-fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32, eps: f64) -> f64 {
-    use crate::ported::excel_numeric::excel_x87_mul;
-    let apb = a + b;
-    let ap1 = a + 1.0;
-    let mut mu: i32 = 0;
-    let mut d = 1.0;
-    if !(n == 1 || a < 1.0) {
-        if apb >= 1.1 * ap1 {
-            mu = bratio_ftoi(bratio_exparg(1).abs());
-            let k = bratio_ftoi(bratio_exparg(0));
-            if k < mu {
-                mu = k;
-            }
-            let t = mu as f64;
-            d = crate::ported::excel_numeric::excel_exp(-t);
-        }
-    }
-    let bp = match bratio_density(x, y, a, b)
-        .ok()
-        .filter(|density| density.is_finite())
-    {
-        // Excel's own form has no scaling by exp(mu).
-        Some(density) => {
-            use crate::ported::excel_numeric::{excel_beta_up_sum, excel_x87_div};
-            // Excel flushes a subnormal beta density before multiplying by `scale = x * y / a`
-            // (dc-j9k.45.1: verified to 1 ULP across 9 independent `b0 < 0.25` transitions where
-            // `scale > 1` would otherwise magnify a subnormal density into a normal first term,
-            // including `a = 1015, b = 2.001` where `exp(stored)` is normal and `density` is subnormal).
-            // Each flush below leaves a zero that still multiplies the shift sum: a sum whose
-            // coefficients overflowed then makes the zero NaN, #NUM! (dc-j9k.821: NEGBINOM.DIST(34,
-            // 2^52, p, TRUE) for p from 0.02 to the swap at lambda = 0, density normal, subnormal or 0).
-            let density = crate::ported::beta_gamma_stats_family::flush_subnormal(density);
-            let xy = excel_x87_mul(x, y);
-            d = 1.0;
-            // The division store flushes before the density multiplier.
-            // At the minimum normal coordinate it leaves the bgrat seed zero.
-            let scale = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_div(xy, a));
-            // Excel flushes the stored first term `(x * y / a) * density` before
-            // the recurrence (dc-iuwct.63: measured at b0 = 0.5, 0.1, 0.01 where
-            // `x * y * density` is already subnormal while `first` is normal).
-            let first = crate::ported::beta_gamma_stats_family::flush_subnormal(excel_x87_mul(scale, density));
-            // One finite-recurrence sum for every `n >= 2` (dc-j9k.55, dc-j9k.45; lane lb1): the
-            // twenty-step shift before bgrat (b <= 1) and the b-reduction loop (b > 1) share it.
-            // Coefficients are stored binary64; the terms up to TOMS 708's largest term are a
-            // binary64 Horner evaluation and the later ones are stored products
-            // c_i * exp(i ln x) added forward.
-            if n >= 2 {
-                let sum = excel_beta_up_sum(a, b, x, y, n);
-                // A zero first term times a sum whose coefficients overflowed is 0 * Inf = NaN, which
-                // the callers answer #NUM! (BETA.DIST(x, 4.5e15, 38, TRUE) for any x, Excel 16.0.20625).
-                return excel_x87_mul(first, sum);
-            }
-            first
-        }
-        None => bratio_brcmp1(mu, a, b, x, y) / a,
+/// bup: Ix(a, b) - Ix(a+n, b) evaluated for n a positive integer. A density that fails or
+/// overflows is #NUM! through the callers' NaN (Excel's own form has no scaling by exp(mu)).
+fn bratio_bup(a: f64, b: f64, x: f64, y: f64, n: i32) -> f64 {
+    use crate::ported::beta_gamma_stats_family::flush_subnormal;
+    use crate::ported::excel_numeric::{excel_beta_up_sum, excel_x87_div, excel_x87_mul};
+    let density = match bratio_density(x, y, a, b) {
+        Ok(density) if density.is_finite() => density,
+        _ => return f64::NAN,
     };
-    if n == 1 || bp == 0.0 {
-        return bp;
+    // Excel flushes a subnormal beta density before multiplying by `scale = x * y / a`
+    // (dc-j9k.45.1: verified to 1 ULP across 9 independent `b0 < 0.25` transitions where
+    // `scale > 1` would otherwise magnify a subnormal density into a normal first term,
+    // including `a = 1015, b = 2.001` where `exp(stored)` is normal and `density` is subnormal).
+    // Each flush below leaves a zero that still multiplies the shift sum: a sum whose
+    // coefficients overflowed then makes the zero NaN, #NUM! (dc-j9k.821: NEGBINOM.DIST(34,
+    // 2^52, p, TRUE) for p from 0.02 to the swap at lambda = 0, density normal, subnormal or 0).
+    let density = flush_subnormal(density);
+    let xy = excel_x87_mul(x, y);
+    // The division store flushes before the density multiplier.
+    // At the minimum normal coordinate it leaves the bgrat seed zero.
+    let scale = flush_subnormal(excel_x87_div(xy, a));
+    // Excel flushes the stored first term `(x * y / a) * density` before
+    // the recurrence (dc-iuwct.63: measured at b0 = 0.5, 0.1, 0.01 where
+    // `x * y * density` is already subnormal while `first` is normal).
+    let first = flush_subnormal(excel_x87_mul(scale, density));
+    if n < 2 {
+        return first;
     }
-    let nm1 = n - 1;
-    let mut w = d;
-    let mut k: i32 = 0;
-    if b > 1.0 {
-        if y > 1.0e-4 {
-            let r = (b - 1.0) * x / y - a;
-            if r >= 1.0 {
-                k = nm1;
-                let t = nm1 as f64;
-                if r < t {
-                    k = bratio_ftoi(r);
-                }
-            }
-        } else {
-            k = nm1;
-        }
-    }
-    for i in 1..=k {
-        let l = (i - 1) as f64;
-        d = excel_x87_mul(((apb + l) / (ap1 + l)) * x, d);
-        w += d;
-    }
-    if k != nm1 {
-        for i in (k + 1)..=nm1 {
-            let l = (i - 1) as f64;
-            d = excel_x87_mul(((apb + l) / (ap1 + l)) * x, d);
-            w += d;
-            if d <= eps * w {
-                break;
-            }
-        }
-    }
-    // The recurrence and its final product have measured binary64 stores from PC64.
-    excel_x87_mul(bp, w)
-}
-
-/// brcomp: evaluation of x^a * y^b / beta(a, b).
-fn bratio_brcomp(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    const CONST: f64 = 0.398942280401433e0;
-    if x == 0.0 || y == 0.0 {
-        return 0.0;
-    }
-    let a0 = a.min(b);
-    if a0 >= 8.0 {
-        let (h, x0, y0, lambda_);
-        if a > b {
-            h = b / a;
-            x0 = 1.0 / (1.0 + h);
-            y0 = h / (1.0 + h);
-            lambda_ = (a + b) * y - b;
-        } else {
-            h = a / b;
-            x0 = h / (1.0 + h);
-            y0 = 1.0 / (1.0 + h);
-            lambda_ = a - (a + b) * x;
-        }
-        let mut e = -lambda_ / a;
-        let u = if e.abs() > 0.6 {
-            e - crt_log(x / x0)
-        } else {
-            bratio_rlog1(e)
-        };
-        e = lambda_ / b;
-        let v = if e.abs() > 0.6 {
-            e - crt_log(y / y0)
-        } else {
-            bratio_rlog1(e)
-        };
-        let z = crate::ported::excel_numeric::excel_exp(-(a * u + b * v));
-        return CONST
-            * (b * x0).sqrt()
-            * z
-            * crate::ported::excel_numeric::excel_exp(-bratio_bcorr(a, b));
-    }
-
-    let lnx;
-    let lny;
-    if x > 0.375 {
-        if y > 0.375 {
-            lnx = crt_log(x);
-            lny = crt_log(y);
-        } else {
-            lnx = bratio_alnrel(-y);
-            lny = crt_log(y);
-        }
-    } else {
-        lnx = crt_log(x);
-        lny = bratio_alnrel(-x);
-    }
-    let mut z = a * lnx + b * lny;
-    if a0 >= 1.0 {
-        z -= bratio_betaln(a, b);
-        return crate::ported::excel_numeric::excel_exp(z);
-    }
-    let mut b0 = a.max(b);
-    if b0 >= 8.0 {
-        let u = bratio_gamln1(a0) + bratio_algdiv(a0, b0);
-        return a0 * crate::ported::excel_numeric::excel_exp(z - u);
-    }
-    if b0 > 1.0 {
-        let mut u = bratio_gamln1(a0);
-        let n = bratio_ftoi(b0 - 1.0);
-        if n >= 1 {
-            let mut c = 1.0;
-            for _ in 0..n {
-                b0 -= 1.0;
-                c *= b0 / (a0 + b0);
-            }
-            u = crt_log(c) + u;
-        }
-        z -= u;
-        b0 -= 1.0;
-        let apb = a0 + b0;
-        let t;
-        if apb > 1.0 {
-            let uu = a0 + b0 - 1.0;
-            t = (1.0 + bratio_gam1(uu)) / apb;
-        } else {
-            t = 1.0 + bratio_gam1(apb);
-        }
-        return a0 * crate::ported::excel_numeric::excel_exp(z) * (1.0 + bratio_gam1(b0)) / t;
-    }
-    let br = crate::ported::excel_numeric::excel_exp(z);
-    if br == 0.0 {
-        return br;
-    }
-    let apb = a + b;
-    let zz;
-    if apb > 1.0 {
-        let u = a + b - 1.0;
-        zz = (1.0 + bratio_gam1(u)) / apb;
-    } else {
-        zz = 1.0 + bratio_gam1(apb);
-    }
-    let c = (1.0 + bratio_gam1(a)) * (1.0 + bratio_gam1(b)) / zz;
-    br * (a0 * c) / (1.0 + a0 / b0)
-}
-
-/// brcmp1: evaluation of exp(mu) * x^a * y^b / beta(a, b).
-fn bratio_brcmp1(mu: i32, a: f64, b: f64, x: f64, y: f64) -> f64 {
-    const CONST: f64 = 0.398942280401433e0;
-    let a0 = a.min(b);
-    if a0 >= 8.0 {
-        let (h, x0, y0, lambda_);
-        if a > b {
-            h = b / a;
-            x0 = 1.0 / (1.0 + h);
-            y0 = h / (1.0 + h);
-            lambda_ = (a + b) * y - b;
-        } else {
-            h = a / b;
-            x0 = h / (1.0 + h);
-            y0 = 1.0 / (1.0 + h);
-            lambda_ = a - (a + b) * x;
-        }
-        let mut e = -lambda_ / a;
-        let u = if e.abs() > 0.6 {
-            e - crt_log(x / x0)
-        } else {
-            bratio_rlog1(e)
-        };
-        e = lambda_ / b;
-        let v = if e.abs() > 0.6 {
-            e - crt_log(y / y0)
-        } else {
-            bratio_rlog1(e)
-        };
-        let z = bratio_esum(mu, -(a * u + b * v));
-        return CONST
-            * (b * x0).sqrt()
-            * z
-            * crate::ported::excel_numeric::excel_exp(-bratio_bcorr(a, b));
-    }
-
-    let lnx;
-    let lny;
-    if x > 0.375 {
-        if y > 0.375 {
-            lnx = crt_log(x);
-            lny = crt_log(y);
-        } else {
-            lnx = bratio_alnrel(-y);
-            lny = crt_log(y);
-        }
-    } else {
-        lnx = crt_log(x);
-        lny = bratio_alnrel(-x);
-    }
-    let mut z = a * lnx + b * lny;
-    if a0 >= 1.0 {
-        z -= bratio_betaln(a, b);
-        return bratio_esum(mu, z);
-    }
-    let mut b0 = a.max(b);
-    if b0 >= 8.0 {
-        let u = bratio_gamln1(a0) + bratio_algdiv(a0, b0);
-        return a0 * bratio_esum(mu, z - u);
-    }
-    if b0 > 1.0 {
-        let mut u = bratio_gamln1(a0);
-        let n = bratio_ftoi(b0 - 1.0);
-        if n >= 1 {
-            let mut c = 1.0;
-            for _ in 0..n {
-                b0 -= 1.0;
-                c *= b0 / (a0 + b0);
-            }
-            u = crt_log(c) + u;
-        }
-        z -= u;
-        b0 -= 1.0;
-        let apb = a0 + b0;
-        let t;
-        if apb > 1.0 {
-            let uu = a0 + b0 - 1.0;
-            t = (1.0 + bratio_gam1(uu)) / apb;
-        } else {
-            t = 1.0 + bratio_gam1(apb);
-        }
-        return a0 * bratio_esum(mu, z) * (1.0 + bratio_gam1(b0)) / t;
-    }
-    let br = bratio_esum(mu, z);
-    if br == 0.0 {
-        return br;
-    }
-    let apb = a + b;
-    let zz;
-    if apb > 1.0 {
-        let u = a + b - 1.0;
-        zz = (1.0 + bratio_gam1(u)) / apb;
-    } else {
-        zz = 1.0 + bratio_gam1(apb);
-    }
-    let c = (1.0 + bratio_gam1(a)) * (1.0 + bratio_gam1(b)) / zz;
-    br * (a0 * c) / (1.0 + a0 / b0)
+    // One finite-recurrence sum for every `n >= 2` (dc-j9k.55, dc-j9k.45; lane lb1): the
+    // twenty-step shift before bgrat (b <= 1) and the b-reduction loop (b > 1) share it.
+    // Coefficients are stored binary64; the terms up to TOMS 708's largest term are a
+    // binary64 Horner evaluation and the later ones are stored products
+    // c_i * exp(i ln x) added forward.
+    // A zero first term times a sum whose coefficients overflowed is 0 * Inf = NaN, which
+    // the callers answer #NUM! (BETA.DIST(x, 4.5e15, 38, TRUE) for any x, Excel 16.0.20625).
+    excel_x87_mul(first, excel_beta_up_sum(a, b, x, y, n))
 }
 
 /// bfrac: continued fraction expansion for Ix(a, b) when a, b > 1.
@@ -1648,7 +1279,7 @@ fn bratio_bfrac_checked(a: f64, b: f64, x: f64, y: f64) -> Result<f64, Worksheet
     let bf = if raw_bf.is_finite() {
         raw_bf
     } else {
-        bratio_brcomp(a, b, x, y)
+        return Err(WorksheetErrorCode::Num);
     };
     // Excel 16.0.20625 (Touchstone, dc-j9k.821): `bfrac` does not skip `excel_beta_fraction`
     // when `bf == 0`: Modified Lentz checks `|del - 1| <= 10 * EPS` on `iter = 0`, so huge `|b0|`
@@ -1732,13 +1363,9 @@ fn bratio_bgrat_checked(
             r0 = z * dens;
         }
         // Excel stores a subnormal prefactor as zero (BETA.DIST at b = DBL_MIN, x > 0.95, 20625:
-        // dc-j9k.782); with a subnormal shape `b` itself the unflushed prefactor decides instead
-        // (dc-ymjf.2.156).
-        if b >= f64::MIN_POSITIVE {
-            crate::ported::beta_gamma_stats_family::flush_subnormal(r0)
-        } else {
-            r0
-        }
+        // dc-j9k.782), at a subnormal shape b too (sweep280 2026-12-17: BETA.DIST(0.99,20,b,TRUE)
+        // is 0 for b = 2^-1022, its predecessor and 2^-1023, #DIV/0! at 2^-1026).
+        crate::ported::beta_gamma_stats_family::flush_subnormal(r0)
     };
     if r == 0.0 && (q == 0.0 || !q.is_finite()) {
         // Excel 16.0.20625 (fc8, dc-j9k.676): only a unit shape flushes a normal seed below 2^-970.
@@ -1928,7 +1555,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             }
             "bup_140" => {
                 let n = 20;
-                w1 = bratio_bup(b0, a0, y0, x0, n, eps);
+                w1 = bratio_bup(b0, a0, y0, x0, n);
                 // dc-zhkj7: adding 20 to a small shape can land on a
                 // binary64 midpoint in PC64 before the store for bgrat.
                 b0 = add(b0, n as f64);
@@ -1999,7 +1626,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
                 n -= 1;
                 b0 = 1.0;
             }
-            w = bratio_bup(b0, a0, y0, x0, n, eps);
+            w = bratio_bup(b0, a0, y0, x0, n);
             if x0 <= 0.7 {
                 // The exponent correction can turn a normal product into a subnormal
                 // series term. Flush it before adding to w or deciding to recover it
@@ -2022,7 +1649,7 @@ pub(crate) fn bratio_checked(a: f64, b: f64, x: f64, y: f64) -> Result<(f64, f64
             } else {
                 if a0 <= 15.0 {
                     let nn = 20;
-                    w = add(w, bratio_bup(a0, b0, x0, y0, nn, eps));
+                    w = add(w, bratio_bup(a0, b0, x0, y0, nn));
                     a0 += nn as f64;
                 }
                 let (nw, ie) = bratio_bgrat_checked(a0, b0, x0, y0, w)?;

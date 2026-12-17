@@ -1,0 +1,19 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"R3-DIST-BGRAT":{"names":{},"sheets":[{"cells":{"Q1":"=2^-1022","Q2":"=(2^-1022)*(2-2^-52)-2^-1022","Q3":"=(2^-1022)*(1+2^-1)-2^-1022","Q4":"=(2^-1022)*(1+2^-4)-2^-1022","Q5":"=(2^-1022)*(1+2^-5)-2^-1022","Q6":"=2^-1021"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q1,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0000","layout":"R3-DIST-BGRAT","layout_sha":"de16b4deafbcf5b8baf10001e11199e39989f2738785afc9428890deb291d9e1"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q2,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0001","layout":"R3-DIST-BGRAT","layout_sha":"d160282d9f796a2ddb22d8535b0e8f18ec6704621bf8ebb13ce7a6b254fbe2b4"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q3,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0002","layout":"R3-DIST-BGRAT","layout_sha":"8664c9e8f440665eca5a52da459bd0184750982dca2a48dd259d57559ee548fe"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q4,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0003","layout":"R3-DIST-BGRAT","layout_sha":"3134a49153ff880ac064a32db981e16cd4aeff2a90a2546bd4bc2089e6ac2ad0"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q5,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0004","layout":"R3-DIST-BGRAT","layout_sha":"1739c1a5441c3bd27d4dadeace9c104b7e59aa997129864c10b8c587be3d3650"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.99,20,Q6,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0005","layout":"R3-DIST-BGRAT","layout_sha":"0230f9bbbac103cd8d9f749aef1ba797348613024bc520486fabbc65a28d1429"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.5,20,Q1,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0006","layout":"R3-DIST-BGRAT","layout_sha":"f06fe8c8adc3b820e6ad45c89409a7389579781aabcf7d55a9b8e2d22dec213c"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.5,20,Q2,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0007","layout":"R3-DIST-BGRAT","layout_sha":"2a113d1ff5a06d81d284d229d19264f81277d83b580d8c0ba0ebeb4b08bf3d92"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.5,200,Q2,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0008","layout":"R3-DIST-BGRAT","layout_sha":"a87885ac9ae039905f58ab5fa4579468f1c0ec73e355d0c6945b76b934e0c891"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.5,200,Q1,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0009","layout":"R3-DIST-BGRAT","layout_sha":"69001358b5214883a94dcf517e0a2e5c378110d6ca2390ec1309dbaf644f2404"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.999,50,Q2,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0010","layout":"R3-DIST-BGRAT","layout_sha":"261e2c53310e1bba1e727a4774569d88ffc0955c7dbc72fc45043e61973df7ac"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.999,50,Q1,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0011","layout":"R3-DIST-BGRAT","layout_sha":"0013ed5705d8c3a64bd23d0e8e0d35c8c16fd009ef0764d8e8ed321cd700631d"},
+{"at":"D!AC1","formula":"=BETADIST(0.99,20,Q2)","function":"BETADIST","id":"R3-DIST-BGRAT 0012","layout":"R3-DIST-BGRAT","layout_sha":"fb54e95f2a61c660bf7a40fa308eb7830c9182100601141b65fca3c9c649d480"},
+{"at":"D!AC1","formula":"=BETADIST(0.99,20,Q1)","function":"BETADIST","id":"R3-DIST-BGRAT 0013","layout":"R3-DIST-BGRAT","layout_sha":"8e692b718abf53324a327d2ed0606e6b01a60ef040ed9a7695d12c048890f3f8"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.01,Q2,20,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0014","layout":"R3-DIST-BGRAT","layout_sha":"a922b672aa46401e1ee805a3611d282ff563bc10d3e37cf30e09cf205bb10e1a"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.01,Q1,20,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0015","layout":"R3-DIST-BGRAT","layout_sha":"90c6acad71919a6883f3970f43bf6931a20c9f4e892c5d974b221c58449c58ec"},
+{"at":"D!AC1","formula":"=BETA.DIST(0.5,Q2,Q1,TRUE)","function":"BETA.DIST","id":"R3-DIST-BGRAT 0016","layout":"R3-DIST-BGRAT","layout_sha":"157d9373633cdbc3a37c3324e79d634e235e425f80ff55e843e30e6530ea3603"}
+]}
