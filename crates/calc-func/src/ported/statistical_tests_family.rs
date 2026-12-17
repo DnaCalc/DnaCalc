@@ -78,9 +78,13 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
     }
     let z = div(df, den);
     let two_tail = bratio(df / 2.0, 0.5, z, excel_x87_sub(1.0, z)).0;
+    // The probability is stored too: below the normal range it reads as 0 (Excel 16.0.20625,
+    // sweep280 2026-12-17: T.TEST({0,1},{4E+153,4E+153},2,2), two tails of 1.5625E-308, and
+    // T.TEST({0,1},{4E+153,4E+153},1,2) are 0; at 3E+153 two tails, 2.78E-308, and at 2E+153 one
+    // tail, 3.125E-308, are published).
     match tails {
-        1 => Ok(two_tail / 2.0),
-        2 => Ok(two_tail),
+        1 => Ok(div(two_tail, 2.0)),
+        2 => Ok(excel_stored_or_zero(two_tail)),
         _ => Err(WorksheetErrorCode::Num),
     }
 }
