@@ -1128,7 +1128,8 @@ fn hyperlink(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         Some(value) if !value.is_missing() => match value.core_ref() {
             CoreRef::Empty => Ok(CalcValue::number(0.0)),
             CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(1))),
-            _ if value.callable_value().is_some() => Err(site.not_modelled(Some(1))),
+            // A LAMBDA is given back as it is, a function value that shows #CALC! (Excel 16.0.20625,
+            // sweep280 money r5 HYPL: ISERROR(HYPERLINK("http://x",LAMBDA(x,x))) is FALSE).
             _ => Ok(value.clone()),
         },
         _ => Ok(CalcValue::text(location)),
