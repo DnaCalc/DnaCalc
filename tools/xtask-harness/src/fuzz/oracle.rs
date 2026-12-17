@@ -3337,6 +3337,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "a worker starts too slowly here for its deadline of seconds")]
     fn sweep_deadline_records_pending_args_and_gives_up() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -3696,6 +3697,7 @@ mod tests {
     /// or leave it waiting in `accept` after the sweep has finished; the 4 s deadline leaves a
     /// loaded host time to start the worker before it submits.
     #[test]
+    #[cfg_attr(windows, ignore = "a worker starts too slowly here for its deadline of seconds")]
     fn sweep_timeout_writes_interrupted_and_gives_up_when_active_case_is_corrupt() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};

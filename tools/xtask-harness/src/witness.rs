@@ -4508,7 +4508,7 @@ fn reference_commands(root: &Path, request: &Request) -> Result<Vec<Vec<String>>
         .as_ref()
         .zip(request.out.as_ref())
         .ok_or("reference needs --trace and --out")?;
-    let script = |name: &str| root.join(REFERENCE_DIR).join(name).display().to_string();
+    let script = |name: &str| format!("{}/{REFERENCE_DIR}/{name}", root.display());
     let mut reference = vec![
         "-I".to_owned(),
         script("reference.py"),
