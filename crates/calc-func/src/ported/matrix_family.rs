@@ -92,14 +92,20 @@ pub(crate) fn determinant_kernel(matrix: &[Vec<f64>]) -> Result<f64, WorksheetEr
     }
     let mut work = matrix.to_vec();
     let mut piv: Vec<usize> = (0..n).collect();
-    let mut det = 1.0;
+    // The determinant starts as the first pivot and takes each later one as a stored product, so
+    // a 1 by 1 determinant is its cell as it is (Excel 16.0.20625, sweep280 stats r3 review3/fu3:
+    // `=MDETERM(C1)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000, over
+    // (1+2^-40)*2^-1022-2^-1022 0x0000000000001000, while `=MDETERM(N1:O2)` over {C1,0;0,1} is 0).
+    let mut det = None;
     let stopped = factor(&mut work, &mut piv, |_, pivot| {
         if pivot == 0.0 {
             return Some(Ok(0.0));
         }
-        det = mul(det, pivot);
-        (!det.is_finite()).then_some(Err(WorksheetErrorCode::Num))
+        let product = det.map_or(pivot, |det| mul(det, pivot));
+        det = Some(product);
+        (!product.is_finite()).then_some(Err(WorksheetErrorCode::Num))
     })?;
+    let det = det.unwrap_or(1.0);
     if let Some(zero) = stopped {
         return Ok(zero);
     }
@@ -212,18 +218,6 @@ pub(crate) fn mmult_kernel(
         result.push(row);
     }
     Ok(result)
-}
-
-fn identity_matrix(size: usize) -> Vec<Vec<f64>> {
-    let mut rows = Vec::with_capacity(size);
-    for row_idx in 0..size {
-        let mut row = Vec::with_capacity(size);
-        for col_idx in 0..size {
-            row.push(if row_idx == col_idx { 1.0 } else { 0.0 });
-        }
-        rows.push(row);
-    }
-    rows
 }
 
 #[cfg(test)]

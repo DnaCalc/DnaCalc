@@ -96,8 +96,10 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
     unary(ISTEXT, "ISTEXT", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     unary(ISNONTEXT, "ISNONTEXT", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     unary(ISLOGICAL, "ISLOGICAL", VALUE).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
-    unary(ISEVEN, "ISEVEN", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None)),
-    unary(ISODD, "ISODD", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None)),
+    unary(ISEVEN, "ISEVEN", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None))
+        .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
+    unary(ISODD, "ISODD", NUMBER).with_three_d(super::ThreeD::new(None, Some(&[]), None))
+        .with_traits(super::EntryTraits::NONE.lift_dynamic_references()),
     unary(ISREF, "ISREF", ISREF_VALUE)
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),

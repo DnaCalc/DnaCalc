@@ -15,7 +15,7 @@
 //! CONCATENATE and TEXTJOIN (OxFunc's rule). The casing functions (UPPER, LOWER, PROPER) read
 //! characters, an unpaired surrogate passed through as it is.
 
-use super::kit::{Grid, fail, grid, num, num_without_logical, out, out_text, text_arg};
+use super::kit::{HeldCells, fail, held_cells, num, num_without_logical, out, out_text, text_arg};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
@@ -178,20 +178,21 @@ fn capped(text: ExcelText, code: WorksheetErrorCode) -> Step<CalcValue> {
     Ok(CalcValue::text(text))
 }
 
-/// The cells an argument of CONCAT or TEXTJOIN gives, in row-major order: a reference's cells
-/// (a blank cell as Empty) or an array's elements, or the argument itself. A union of areas is
-/// #VALUE!, as a TEXTJOIN delimiter too (Excel 16.0, sweep280 grid: CONCAT((A1:A2,B1:B3)),
-/// TEXTJOIN(", ",TRUE,(A1:A2,B1:B3)) and TEXTJOIN((A1:A2,B1:B3),TRUE,{"a";"b"})).
+/// The cells an argument of CONCAT or TEXTJOIN gives, in row-major order, as they are held
+/// ([`held_cells`]): a reference's cells, however many, an array's elements, or the argument
+/// itself. A union of areas is #VALUE!, as a TEXTJOIN delimiter too (Excel 16.0, sweep280 grid:
+/// CONCAT((A1:A2,B1:B3)), TEXTJOIN(", ",TRUE,(A1:A2,B1:B3)) and TEXTJOIN((A1:A2,B1:B3),TRUE,
+/// {"a";"b"})).
 fn cells(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut crate::call::EvalServices<'_>,
-) -> Step<Grid> {
+) -> Step<HeldCells> {
     if super::kit::is_union(&a[index]) {
         return fail(WorksheetErrorCode::Value);
     }
-    grid(site, a, index, sv)
+    held_cells(site, a, index, sv)
 }
 
 /// One cell's text for CONCAT and TEXTJOIN.
@@ -203,22 +204,14 @@ fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>>
     Ok(site.argument(index, coerce::text(value))?.into_owned())
 }
 
-/// The first argument of `a[from..]` that is an error value itself. CONCAT and TEXTJOIN prepare
-/// their arguments in order before reading any reference or array: an error given as an argument
-/// is the result, ahead of an error in a cell and of a result too long (Excel 16.0, 2026-12-16,
-/// sweep280 text/textjoin3.txt: CONCAT(A8,1/0) is #DIV/0! with #N/A in A8, CONCAT of 32,767 a's,
-/// "b" and NA() #N/A, while CONCAT of 32,767 a's, "b" and a cell holding #N/A is #CALC!).
-fn argument_error(a: &[CalcValue], from: usize) -> Step<()> {
-    match a.iter().skip(from).find_map(direct_error) {
-        Some(code) => fail(code),
-        None => Ok(()),
-    }
-}
-
-/// The error a value is, a function value (a LAMBDA) apart: that one is #VALUE! where its text
-/// is read (dc-effu3; sweep280 grid: TEXTJOIN(LAMBDA(x,x),TRUE,{"a";"b"}) is #VALUE!).
-fn direct_error(value: &CalcValue) -> Option<WorksheetErrorCode> {
-    value.callable_value().is_none().then(|| value.as_error()).flatten()
+/// CONCAT and TEXTJOIN prepare their arguments in order before reading any reference or array: an
+/// error given as an argument is the result, ahead of an error in a cell and of a result too long
+/// (Excel 16.0, 2026-12-16, sweep280 text/textjoin3.txt: CONCAT(A8,1/0) is #DIV/0! with #N/A in A8,
+/// CONCAT of 32,767 a's, "b" and NA() #N/A, while CONCAT of 32,767 a's, "b" and a cell holding #N/A
+/// is #CALC!). A LAMBDA is no error there; its text is #VALUE! where it is read (dc-effu3; sweep280
+/// grid: TEXTJOIN(LAMBDA(x,x),TRUE,{"a";"b"}) is #VALUE!).
+fn argument_errors(a: &[CalcValue]) -> Step<()> {
+    a.iter().try_for_each(super::kit::scalar_error)
 }
 
 fn concat(
@@ -226,11 +219,11 @@ fn concat(
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
-    argument_error(a, 0)?;
+    argument_errors(a)?;
     let mut joined: Vec<u16> = Vec::new();
     for index in 0..a.len() {
-        let g = cells(site, a, index, sv)?;
-        for value in &g.cells {
+        // A blank cell adds nothing.
+        for (_, value) in &cells(site, a, index, sv)?.cells {
             let units = cell_text(site, index, value)?;
             if joined.len() + units.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
                 return fail(WorksheetErrorCode::Calc);
@@ -285,76 +278,123 @@ fn concatenate(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 /// TEXTJOIN's delimiters: one text, or each cell of a reference or an array in turn, used in
-/// order and again from the first (Microsoft's TEXTJOIN page: a range of delimiters). A reference
-/// of several areas (a 3-D reference) gives the cells of each area in its order (Excel 16.0.20430,
-/// 2026-10-25, dc-6au, sheets Ja, Fe and Ma holding 1, 2, 3 in A1 and 100, 200, 300 in A2:
-/// `=TEXTJOIN(Ja:Ma!A1,1,"a","b")` "a1b", `=TEXTJOIN(Ja:Ma!A1:A2,1,"a","b","c")` "a1b100c",
-/// `=TEXTJOIN(Fe:Ma!A1,1,"a","b","c")` "a2b3c").
+/// order and again from the first (Microsoft's TEXTJOIN page: a range of delimiters); a blank cell
+/// is an empty delimiter. A reference of several areas (a 3-D reference) gives the cells of each
+/// area in its order (Excel 16.0.20430, 2026-10-25, dc-6au, sheets Ja, Fe and Ma holding 1, 2, 3 in
+/// A1 and 100, 200, 300 in A2: `=TEXTJOIN(Ja:Ma!A1,1,"a","b")` "a1b", `=TEXTJOIN(Ja:Ma!A1:A2,1,
+/// "a","b","c")` "a1b100c", `=TEXTJOIN(Fe:Ma!A1,1,"a","b","c")` "a2b3c"). Every held cell is read
+/// first, an error in one the result whether or not it is used.
+struct Delimiters {
+    count: u64,
+    /// The held cells' texts by place, ascending.
+    texts: Vec<(u64, Vec<u16>)>,
+}
+
+impl Delimiters {
+    /// The delimiter before the text joined after `parts` others.
+    fn before(&self, parts: usize) -> &[u16] {
+        if parts == 0 || self.count == 0 {
+            return &[];
+        }
+        let place = (parts as u64 - 1) % self.count;
+        match self.texts.binary_search_by_key(&place, |(at, _)| *at) {
+            Ok(found) => &self.texts[found].1,
+            Err(_) => &[],
+        }
+    }
+
+    fn all_empty(&self) -> bool {
+        self.texts.iter().all(|(_, text)| text.is_empty())
+    }
+}
+
 fn delimiters(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
-) -> Step<Vec<Vec<u16>>> {
-    let mut found = Vec::new();
+) -> Step<Delimiters> {
+    let mut found = Delimiters { count: 0, texts: Vec::new() };
+    let add = |found: &mut Delimiters, held: HeldCells| -> Step<()> {
+        for (at, value) in &held.cells {
+            found.texts.push((found.count + at, cell_text(site, 0, value)?));
+        }
+        found.count += held.count;
+        Ok(())
+    };
     match a[0].core_ref() {
         _ if super::kit::is_union(&a[0]) => return fail(WorksheetErrorCode::Value),
         CoreRef::Reference(reference) => {
             for &area in reference.areas() {
-                let one = [CalcValue::reference(crate::value::ReferenceLike::area(
-                    area,
-                ))];
-                for value in &grid(site, &one, 0, sv)?.cells {
-                    found.push(cell_text(site, 0, value)?);
-                }
+                let one = [CalcValue::reference(crate::value::ReferenceLike::area(area))];
+                add(&mut found, held_cells(site, &one, 0, sv)?)?;
             }
         }
-        CoreRef::Array(_) => {
-            for value in &cells(site, a, 0, sv)?.cells {
-                found.push(cell_text(site, 0, value)?);
-            }
+        CoreRef::Array(_) => add(&mut found, cells(site, a, 0, sv)?)?,
+        _ => {
+            found.texts.push((0, text_arg(site, a, 0)?.utf16_code_units().to_vec()));
+            found.count = 1;
         }
-        _ => found.push(text_arg(site, a, 0)?.utf16_code_units().to_vec()),
     }
     Ok(found)
 }
 
 /// TEXTJOIN. The delimiter is checked for an error given as the argument, then ignore_empty is
-/// read, then the texts are checked for one ([`argument_error`]); only then are the delimiter's
+/// read, then the texts are checked for one ([`argument_errors`]); only then are the delimiter's
 /// and the texts' cells read (Excel 16.0, 2026-12-16, sweep280 text/textjoin*.txt:
 /// TEXTJOIN(1/0,"x","a") is #DIV/0!, TEXTJOIN(",","x",1/0) #VALUE!, TEXTJOIN(#DIV/0! in a cell,
 /// #N/A in a cell,"a") #N/A).
 ///
-/// Before each text after the first joined, the length so far with the next delimiter and that
-/// text is checked against what a cell holds, #CALC! beyond it, even for an empty text that
-/// ignore_empty then leaves out; a left-out text does not move the delimiters on (32,767 a's,
-/// then a blank: #CALC! with "," and the text with ""; with {"",","} and two blanks the text).
+/// Before each text after the first is read, the length so far with the next delimiter is checked
+/// against what a cell holds, and again once the text is added: #CALC! beyond it, even for an empty
+/// text that ignore_empty then leaves out or a cell whose error would follow (TEXTJOIN(",",TRUE,
+/// 32,767 a's, a blank) and TEXTJOIN(",",TRUE, 32,767 a's, #DIV/0! in a cell) are #CALC!, with ""
+/// as the delimiter #DIV/0!; text/neon-6ecb4ee1e.txt). A left-out text does not move the delimiters
+/// on (with {"",","} and two blanks the text).
 fn textjoin(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
-    if let Some(code) = direct_error(&a[0]) {
-        return fail(code);
-    }
+    super::kit::scalar_error(&a[0])?;
     let ignore_empty = super::kit::flag(site, a, 1)?;
-    argument_error(a, 2)?;
+    argument_errors(&a[2..])?;
     let delimiters = delimiters(site, a, sv)?;
     let mut joined: Vec<u16> = Vec::new();
     let mut parts = 0usize;
+    let room = |joined: &Vec<u16>, more: usize| -> Step<()> {
+        if joined.len() + more > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+            return fail(WorksheetErrorCode::Calc);
+        }
+        Ok(())
+    };
     for index in 2..a.len() {
-        let g = cells(site, a, index, sv)?;
-        for value in &g.cells {
+        let held = cells(site, a, index, sv)?;
+        let mut next = 0u64;
+        let ends = held.cells.iter().map(|(at, value)| (*at, Some(value)));
+        for (at, value) in ends.chain(std::iter::once((held.count, None))) {
+            // The blank cells before this one: each is an empty text.
+            let blanks = at - next;
+            if blanks > 0 && ignore_empty {
+                room(&joined, delimiters.before(parts).len())?;
+            } else if blanks > 0 && delimiters.all_empty() {
+                parts += blanks as usize;
+            } else {
+                for _ in 0..blanks {
+                    let delimiter = delimiters.before(parts);
+                    room(&joined, delimiter.len())?;
+                    joined.extend_from_slice(delimiter);
+                    parts += 1;
+                }
+            }
+            let Some(value) = value else { break };
+            next = at + 1;
+            let delimiter = delimiters.before(parts);
+            room(&joined, delimiter.len())?;
             let units = match value.core_ref() {
                 CoreRef::Empty | CoreRef::Missing => Vec::new(),
                 _ => cell_text(site, index, value)?,
             };
-            let delimiter: &[u16] = match (parts, delimiters.len()) {
-                (0, _) | (_, 0) => &[],
-                (_, count) => &delimiters[(parts - 1) % count],
-            };
-            if joined.len() + delimiter.len() + units.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
-                return fail(WorksheetErrorCode::Calc);
-            }
+            room(&joined, delimiter.len() + units.len())?;
             if ignore_empty && units.is_empty() {
                 continue;
             }

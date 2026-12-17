@@ -11,7 +11,7 @@ use super::ParameterClass;
 use crate::call::EvalServices;
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
-use crate::value::{CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
+use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use calc_catalogue::DeclarationRef;
 
 /// Attaches existing kernels to the shared declarations by stable ID.
@@ -451,8 +451,69 @@ pub(super) fn grid(
     }
 }
 
+/// A reference read as a formula's result reads it: one cell gives its value (a blank cell 0),
+/// more cells an array of their values with blanks kept, several areas #VALUE!. Any other value
+/// is returned as it is. TRANSPOSE's argument and FILTER's if_empty are read this way (Excel
+/// 16.0.20625, lookup r3b, 2026-12-17: `=TYPE(FILTER(A1:B3,{0;0;0},D1))` over a blank D1 is 1 and
+/// `=FILTER(A1:B3,{0;0;0},D1)&"|"` "0|", `=FILTER(A1:B3,{0;0;0},D1:D2)&"|"` {"|";"|"},
+/// `=TRANSPOSE(A2:A3)&"|"` over a blank and #DIV/0! {"|",#DIV/0!}).
+pub(super) fn as_result(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<CalcValue> {
+    if arguments[index].as_reference().is_none() {
+        return Ok(arguments[index].clone());
+    }
+    let g = grid(site, arguments, index, services)?;
+    if let [cell] = &g.cells[..] {
+        return Ok(if cell.is_empty() { CalcValue::number(0.0) } else { cell.clone() });
+    }
+    let shape = ArrayShape { rows: g.rows, cols: g.cols };
+    CalcArray::new(shape, g.cells)
+        .map(CalcValue::array)
+        .ok_or_else(|| site.not_modelled(Some(index)))
+}
+
+/// An argument's cells in row-major order as they are held: each held cell with its place among
+/// the `count` cells, every place missing from `cells` a blank cell. A reference of one area is
+/// read through the cells the sheet holds, however large it is (Excel 16.0.20625, 2026-12-16,
+/// sweep280 text/neon-6ecb4ee1e.txt: CONCAT(H:L) and TEXTJOIN(",",TRUE,H:L) are "x" with "x" in
+/// H1); anything else is its [`grid`].
+pub(super) struct HeldCells {
+    pub(super) count: u64,
+    pub(super) cells: Vec<(u64, CalcValue)>,
+}
+
+pub(super) fn held_cells(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<HeldCells> {
+    if let CoreRef::Reference(reference) = arguments[index].core_ref()
+        && let [area] = reference.areas()
+    {
+        let first = area.first();
+        let cols = u64::from(area.column_count());
+        let mut cells = Vec::new();
+        let cells_reader = aggregate::reader(site, services, index)?;
+        aggregate::read_reference(site, cells_reader, reference, index, &mut |_, key, value| {
+            let at = u64::from(key.row() - first.row()) * cols + u64::from(key.column() - first.column());
+            cells.push((at, value.clone()));
+            Ok(())
+        })?;
+        cells.sort_by_key(|(at, _)| *at);
+        return Ok(HeldCells { count: area.cell_count(), cells });
+    }
+    let g = grid(site, arguments, index, services)?;
+    Ok(HeldCells { count: g.cells.len() as u64, cells: (0..).zip(g.cells).collect() })
+}
+
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error
-/// as itself, anything else `None`. A direct (non-held) value goes through number coercion.
+/// as itself, a reference an array of references holds #NUM!, anything else `None`. A direct
+/// (non-held) value goes through number coercion.
 pub(super) fn grid_number(
     site: &Site<'_>,
     index: usize,
@@ -465,7 +526,8 @@ pub(super) fn grid_number(
     match value.core_ref() {
         CoreRef::Number(n) => site.argument(index, coerce::operand(n)).map(Some),
         CoreRef::Error(code) => Err(Exit::Error(code)),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        CoreRef::Reference(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
+        CoreRef::Array(_) => Err(site.not_modelled(Some(index))),
         _ => Ok(None),
     }
 }
@@ -525,6 +587,14 @@ pub(super) fn paired_cell_error(exit: Exit) -> Exit {
 /// arguments of different cell counts are #N/A; a position where either holds no number is
 /// skipped, a number given directly included when the other is text or a logical; the first error in reading order
 /// (the first argument's before the second's at a position) is the result.
+///
+/// A reference an array of references holds is #NUM! in the first argument and no number in the
+/// second (Excel 16.0.20625, sweep280 stats r3 refarr1/refarr3/fu3, 3, 5, 8 in A1:A3:
+/// `=CORREL(OFFSET(A1,{0;1;2},0),{1;2;4})` is #NUM! and `=CORREL({1;2;4},OFFSET(A1,{0;1;2},0))`
+/// #DIV/0!, as are SLOPE, INTERCEPT, RSQ, PEARSON, COVAR, COVARIANCE.P/S, STEYX, FORECAST and the
+/// paired T.TEST, while `=CORREL({1;2;4},{#NUM!;#NUM!;#NUM!})` is #NUM!;
+/// `=FORECAST(2,{1;#N/A;4},OFFSET(A1,{0;1;2},0))` is #N/A and
+/// `=FORECAST(2,OFFSET(A1,{0;1;2},0),{1;#N/A;4})` #NUM!).
 pub(super) fn pairs(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -544,7 +614,10 @@ pub(super) fn pairs(
     let mut found = Vec::new();
     for (a, b) in left.cells.iter().zip(&right.cells) {
         let a = grid_number(site, first, true, a)?;
-        let b = grid_number(site, second, true, b)?;
+        let b = match b.core_ref() {
+            CoreRef::Reference(_) => None,
+            _ => grid_number(site, second, true, b)?,
+        };
         if let (Some(a), Some(b)) = (a, b) {
             found.push(if first == x { (a, b) } else { (b, a) });
         }

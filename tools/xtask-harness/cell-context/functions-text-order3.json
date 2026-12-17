@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-order3":{"names":{},"sheets":[{"cells":{"C1":"text:-","C2":"=NA()"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXTBEFORE(\"a-b\",C2,1/0)","function":"TEXTBEFORE","id":"text-order3 0000","layout":"text-order3","layout_sha":"022ea9f13cea97550df4b4e833bc10d6dec46a3f3114923765306c14e3382dbc"},
+{"at":"D!AC1","formula":"=TEXTBEFORE(\"a-b\",{#N/A},1/0)","function":"TEXTBEFORE","id":"text-order3 0001","layout":"text-order3","layout_sha":"7626f5a7630bc89295d8b5224a64dc75f652b52ae019e5b24e06a9c0c9a846c8"},
+{"at":"D!AC1","formula":"=TEXTBEFORE(\"a-b\",C2:C2,1/0)","function":"TEXTBEFORE","id":"text-order3 0002","layout":"text-order3","layout_sha":"3c11ea5f71570343c207d58c269f50d77a9979ad0661a394c72898b4364e4ced"},
+{"at":"D!AC1","formula":"=TEXTBEFORE(\"a-b\",INDEX(C1:C2,2),1/0)","function":"TEXTBEFORE","id":"text-order3 0003","layout":"text-order3","layout_sha":"9e067042ded71982fa5c7a32ef164ac0f088bafce24303356283bed056d0a00c"},
+{"at":"D!AC1","formula":"=TEXTBEFORE(\"a-b\",C1:C2,1/0)","function":"TEXTBEFORE","id":"text-order3 0004","layout":"text-order3","layout_sha":"08fcf9650f696762cfdafe31e96e2f31c6e0aecec4e15f044e8ecc620e9ddfef"},
+{"at":"D!AC1","formula":"=TEXTAFTER(\"abc\",C2,1,2,#NULL!)","function":"TEXTAFTER","id":"text-order3 0005","layout":"text-order3","layout_sha":"97886d79bdfa5b8c947e95f448c2a498d66af16be35f9dbcc5f75d108d21cf10"},
+{"at":"D!AC1","formula":"=TEXTAFTER(\"abc\",C1:C2,1,2,#NULL!)","function":"TEXTAFTER","id":"text-order3 0006","layout":"text-order3","layout_sha":"6f6367ec7409e59011db78381008ec415b1b0382a62a8a5be62b44aed6655733"},
+{"at":"D!AC1","formula":"=TEXTSPLIT(\"a,b\",C2,,1/0)","function":"TEXTSPLIT","id":"text-order3 0007","layout":"text-order3","layout_sha":"094e9a5794eef31ab5ed996708b9588b666f8331a145b6aee167bff5b4063ca6"},
+{"at":"D!AC1","formula":"=TEXTSPLIT(\"a,b\",{#N/A},,1/0)","function":"TEXTSPLIT","id":"text-order3 0008","layout":"text-order3","layout_sha":"7a365e5aac4762cf53e3fd621440b677711bce0e4ae88a5cf1157aca49f7c864"},
+{"at":"D!AC1","formula":"=TEXTSPLIT(\"a,b\",\",\",C2,1/0)","function":"TEXTSPLIT","id":"text-order3 0009","layout":"text-order3","layout_sha":"bf0699877055d7a768afdb2bc409da52cfad8990a3da81be0741bf2850b2ad4d"}
+]}

@@ -25774,6 +25774,55 @@ fn dc_gev3i_1_formats_heights_and_hidden_rows_make_the_used_range() {
     }
 }
 
+/// The last cell is never in a hidden row or column, and a merged area counts whole (Excel
+/// 16.0.20625, 2026-12-17; dc-65nei).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_65nei_the_last_cell_skips_hidden_rows_and_columns() {
+    let hide = || AutoValue::Bool(true);
+    let cases: [(&str, &[(&str, &str, AutoValue)], &str, &str); 15] = [
+        ("C5", &[("4:5", "Hidden", hide())], "$C$4:$C$5", "$C$3"),
+        ("C5", &[("C:C", "Hidden", hide())], "$C$5", "$B$5"),
+        ("C5", &[("A:C", "Hidden", hide())], "$C$5", "$D$5"),
+        ("C5", &[("1:5", "Hidden", hide())], "$C$1:$C$5", "$C$6"),
+        ("C5", &[("1:5", "Hidden", hide()), ("A:C", "Hidden", hide())], "$C$1:$C$5", "$D$6"),
+        ("C5", &[("3:3", "Hidden", hide())], "$C$3:$C$5", "$C$5"),
+        ("C5", &[("7:9", "Hidden", hide())], "$C$5:$C$9", "$C$6"),
+        ("C5", &[("6:9", "Hidden", hide())], "$C$5:$C$9", "$C$5"),
+        ("C5", &[("E:E", "Hidden", hide())], "$C$5", "$C$5"),
+        ("", &[("E8:F9", "Merge", hide()), ("9:9", "Hidden", hide())], "$E$8:$F$9", "$E$8:$F$9"),
+        ("", &[("E8:F9", "Merge", hide()), ("8:9", "Hidden", hide())], "$E$8:$F$9", "$F$7"),
+        ("A12", &[("E8:F9", "Merge", hide())], "$A$8:$F$12", "$F$12"),
+        ("C5", &[("5:5", "RowHeight", AutoValue::I4(0))], "$C$5", "$C$4"),
+        ("C5", &[("C:C", "ColumnWidth", AutoValue::I4(0))], "$C$5", "$B$5"),
+        ("", &[], "$A$1", "$A$1"),
+    ];
+    for (filled, steps, used, last) in cases {
+        let (host, model, _) = blank_report();
+        if !filled.is_empty() {
+            invoke_kind(&model, &range(&model, filled), "Value2", InvokeKind::Put, vec![AutoValue::I4(1)]).unwrap();
+        }
+        for (address, member, value) in steps {
+            let on = range(&model, address);
+            if *member == "Merge" {
+                invoke_kind(&model, &on, "Merge", InvokeKind::Method, vec![]).unwrap();
+            } else {
+                invoke_kind(&model, &on, member, InvokeKind::Put, vec![value.clone()]).unwrap();
+            }
+        }
+        let check = |model: &WorkbookAutomation, when: &str| {
+            let sheet = obj(invoke(model, &worksheets(model), "Item", vec![AutoValue::I4(1)]).unwrap());
+            let cells = obj(invoke(model, &sheet, "Cells", vec![]).unwrap());
+            let area = obj(invoke(model, &sheet, "UsedRange", vec![]).unwrap());
+            let corner = obj(invoke_kind(model, &cells, "SpecialCells", InvokeKind::Method, vec![AutoValue::I4(11)]).unwrap());
+            let shown = (text(model, &area, "Address"), text(model, &corner, "Address"));
+            assert_eq!((shown.0.as_str(), shown.1.as_str()), (used, last), "{filled} {steps:?}, {when}");
+        };
+        check(&model, "as edited");
+        check(&reopen_formatting(&host), "reopened");
+    }
+}
+
 /// Running a recorded theme-colour macro a second time (mvr1 finding 11): setting ThemeColor again on a tinted font
 /// or fill drops the tint, as Excel does (mac1-answers-2 steps 10 and 25: "The same theme colour assigned again also
 /// drops the tint"), where it was refused.

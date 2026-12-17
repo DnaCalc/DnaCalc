@@ -61,14 +61,14 @@ pub(super) fn selects_whole_result(
             // selector and comparison rules without invoking a kernel or evaluating args.
             // Fn5 selection012: a scalar case error also decides one whole
             // result before an unused array result can enlarge it.
+            // An error case reached before an array one is one result too, a LAMBDA before it
+            // or not (lookup r3b/SWITCH: `=SWITCH(1,LAMBDA(x,x),10,#DIV/0!,20,{1,2},30)` and
+            // `=SWITCH(LAMBDA(x,x),#DIV/0!,10,{1,2},20)` are #DIV/0!).
             scalar
-                || match switch_index(&Site::new(SWITCH, &EvalServices::new(numeric)), arguments) {
-                    Ok(_) => true,
-                    Err(Exit::Error(_)) => std::iter::once(&arguments[0])
-                        .chain(arguments[1..end].iter().step_by(2))
-                        .all(|value| value.callable_value().is_none()),
-                    Err(_) => false,
-                }
+                || matches!(
+                    switch_index(&Site::new(SWITCH, &EvalServices::new(numeric)), arguments),
+                    Ok(_) | Err(Exit::Error(_))
+                )
         }
         _ => false,
     }
@@ -158,12 +158,20 @@ fn switch_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>>
     let cases = arguments.len() - usize::from(has_default);
     let mut at = 1;
     while at + 1 < cases {
-        // A LAMBDA, as the expression or a case, matches nothing, another LAMBDA included (Excel
-        // 16.0.20625, 2026-12-16: `=SWITCH(LAMBDA(x,x),1,1,0)`, `=SWITCH(1,LAMBDA(x,x),1,0)` and
-        // `=SWITCH(LAMBDA(x,x),LAMBDA(x,x),1,0)` are 0).
+        // A case is compared with the expression in turn: an error case reached is the result,
+        // whatever the expression, while a LAMBDA, as the expression or a case, matches nothing,
+        // another LAMBDA included (Excel 16.0.20625, 2026-12-16: `=SWITCH(LAMBDA(x,x),1,1,0)`,
+        // `=SWITCH(1,LAMBDA(x,x),1,0)` and `=SWITCH(LAMBDA(x,x),LAMBDA(x,x),1,0)` are 0;
+        // 2026-12-17, lookup r3b/SWITCH: `=SWITCH(LAMBDA(x,x),1,1,#DIV/0!,2,0)` and
+        // `=SWITCH(SUM,#DIV/0!,1,0)` are #DIV/0!, `=SWITCH(1,1,1,#DIV/0!,2,0)` 1).
         // An array case still lifts the call over its elements (`=SWITCH(LAMBDA(x,x),2,1,{1,2},3)`
         // spills #N/A twice), so it is no case to pass over here.
         let case = &arguments[at];
+        if !callable(case)
+            && let CoreRef::Error(code) = case.core_ref()
+        {
+            return fail(code);
+        }
         if callable(case) {
             at += 2;
             continue;

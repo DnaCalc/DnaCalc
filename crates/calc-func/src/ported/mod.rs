@@ -85,6 +85,7 @@ pub(crate) mod power_fn;
 pub(crate) mod radians;
 pub(crate) mod rank_common;
 pub(crate) mod real_policy;
+pub(crate) mod regex;
 pub(crate) mod regression_forecast_family;
 pub(crate) mod roman_fn;
 pub(crate) mod sec;

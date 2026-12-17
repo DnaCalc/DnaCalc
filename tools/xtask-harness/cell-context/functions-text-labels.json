@@ -1,0 +1,21 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-labels":{"names":{},"sheets":[{"cells":{"A1":"=REPT(\"a\",254)&\"ß\"","A2":"0x4014000000000000","B1":"=REPT(\"a\",254)&\"ss\"","B2":"0x4018000000000000","C1":"=REPT(\"a\",254)&\"ss\"","C2":"0x4020000000000000","D1":"=REPT(\"a\",254)&\"ß\"","D2":"0x4020000000000000","E1":"text:k"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=DSUM(A1:A2,B1,E1:E2)","function":"DSUM","id":"text-labels 0000","layout":"text-labels","layout_sha":"b9c5b6771eb324c3faf2f3e167317e8ad164bf3ff50543c25aa3a7544c67f62b"},
+{"at":"D!AC1","formula":"=DSUM(B1:B2,A1,E1:E2)","function":"DSUM","id":"text-labels 0001","layout":"text-labels","layout_sha":"dffe192bb2cf0ce06a8c94065fd5fc9859990917699add4a244125acc5c39160"},
+{"at":"D!AC1","formula":"=DSUM(A1:A2,1,C1:C2)","function":"DSUM","id":"text-labels 0002","layout":"text-labels","layout_sha":"33987619c78d44f49e9bdb7f6d30302be62dafa8ed7c40d270ff4b36f7b69828"},
+{"at":"D!AC1","formula":"=DSUM(B1:B2,1,D1:D2)","function":"DSUM","id":"text-labels 0003","layout":"text-labels","layout_sha":"77a770942a54f00cceaaf6cef454be215f2b5a1b65db3afd7930365060adf921"},
+{"at":"D!AC1","formula":"=DSUM(A1:A2,A1,E1:E2)","function":"DSUM","id":"text-labels 0004","layout":"text-labels","layout_sha":"c837611055eb33ccce5ed72fc76cd79d57c04e473b3edee22be2ce5fa48c8f07"},
+{"at":"D!AC1","formula":"=DSUM(B1:B2,B1,E1:E2)","function":"DSUM","id":"text-labels 0005","layout":"text-labels","layout_sha":"e45195761ba73e73d2a77e9757add6ac87099f788a3fc0119fded2af670e9d26"},
+{"at":"D!AC1","formula":"=DSUM(B1:B2,1,C1:C2)","function":"DSUM","id":"text-labels 0006","layout":"text-labels","layout_sha":"9591f672db21bc1601dc77a57ab23e39814530043de5c7628346fe97a3fb6364"},
+{"at":"D!AC1","formula":"=MATCH(B1,A1:A2,0)","function":"MATCH","id":"text-labels 0007","layout":"text-labels","layout_sha":"bfa1b418884b703df703eb3f16d16c56c494973fafac1407b2b5717729129cc5"},
+{"at":"D!AC1","formula":"=MATCH(A1,B1:B2,0)","function":"MATCH","id":"text-labels 0008","layout":"text-labels","layout_sha":"7aa5721eb77f3602759a583fc9f01ccbaee91c764dba78c272630e5548a3a0bb"},
+{"at":"D!AC1","formula":"=COUNTIF(A1,B1)","function":"COUNTIF","id":"text-labels 0009","layout":"text-labels","layout_sha":"a9ee349021cd795804f94f18aa78c91f7a798016d24ee4b85b91e3e593c94144"},
+{"at":"D!AC1","formula":"=COUNTIF(B1,A1)","function":"COUNTIF","id":"text-labels 0010","layout":"text-labels","layout_sha":"adacee6fc2f62ce4ec924b7e6172ad6f550326e40535557ea19d092ddc26b43c"},
+{"at":"D!AC1","formula":"=SEARCH(\"aa\",\"a\"&UNICHAR(12445))","function":"SEARCH","id":"text-labels 0011","layout":"text-labels","layout_sha":"5a8bd54dc170174872d76ad7b41cce2c4c180c13b1453918bef2b870ef3a243b"},
+{"at":"D!AC1","formula":"=SEARCH(\"aa\",\"a\"&UNICHAR(12541))","function":"SEARCH","id":"text-labels 0012","layout":"text-labels","layout_sha":"86d66958c56970e476b78144883a662ea9b90e95527f18c9ac6a3741d1d6ee63"},
+{"at":"D!AC1","formula":"=SEARCH(\"aa\",\"a\"&UNICHAR(12293))","function":"SEARCH","id":"text-labels 0013","layout":"text-labels","layout_sha":"a416c701f01f04094aacb640438531371c8046316ecc950c7c96715102c8fe46"},
+{"at":"D!AC1","formula":"=\"a\"&UNICHAR(12445)=\"aa\"","function":"?","id":"text-labels 0014","layout":"text-labels","layout_sha":"8293c7632c7da90383078387aaa7e295eab1a005ed8b10baa0a2615721e95804"},
+{"at":"D!AC1","formula":"=SEARCH(\"a\"&UNICHAR(12540),\"a\"&UNICHAR(12540))","function":"SEARCH","id":"text-labels 0015","layout":"text-labels","layout_sha":"cdbcc9ec79cc8cd2698bb481106f3da65650151f25a79d1bf2b8d16275204e1f"},
+{"at":"D!AC1","formula":"=SEARCH(UNICHAR(12450)&UNICHAR(12450),UNICHAR(12450)&UNICHAR(12540))","function":"SEARCH","id":"text-labels 0016","layout":"text-labels","layout_sha":"c78c8929b678bf8f12913309ebd89491965a62d0e38ca3a0e5541a9284232dd9"},
+{"at":"D!AC1","formula":"=SEARCH(\"ka\",UNICHAR(12459)&UNICHAR(12540))","function":"SEARCH","id":"text-labels 0017","layout":"text-labels","layout_sha":"49129ac9de202300602d747d5a19dfe28854933f4d2965e184ff892e4947095a"},
+{"at":"D!AC1","formula":"=SEARCH(UNICHAR(12459)&UNICHAR(12450),UNICHAR(12459)&UNICHAR(12540))","function":"SEARCH","id":"text-labels 0018","layout":"text-labels","layout_sha":"607e90185713676dc350bebd1f5b1cf6828b54f67cd1f2985862ddb9a720a98c"}
+]}

@@ -64,15 +64,7 @@ struct RegressionFit {
     observations: usize,
 }
 
-/// An argument as the regression functions read it: the caller has read a reference into an
-/// array; an empty or omitted argument is #VALUE!.
-fn resolve_arg_eval(arg: &CalcValue) -> Result<CalcValue, WorksheetErrorCode> {
-    match arg.core_ref() {
-        CoreRef::Missing | CoreRef::Empty => Err(WorksheetErrorCode::Value),
-        _ => Ok(arg.clone()),
-    }
-}
-
+#[cfg(test)]
 fn numeric_from_cell(cell: &CalcValue) -> Result<f64, WorksheetErrorCode> {
     match cell.core_ref() {
         CoreRef::Number(n) => Ok(n),
@@ -83,24 +75,6 @@ fn numeric_from_cell(cell: &CalcValue) -> Result<f64, WorksheetErrorCode> {
         | CoreRef::Missing
         | CoreRef::Array(_)
         | CoreRef::Reference(_) => Err(WorksheetErrorCode::Value),
-    }
-}
-
-fn numeric_scalar_from_eval(value: &CalcValue) -> Result<f64, WorksheetErrorCode> {
-    match value.core_ref() {
-        CoreRef::Number(n) => Ok(n),
-        CoreRef::Logical(flag) => Ok(if flag { 1.0 } else { 0.0 }),
-        CoreRef::Error(code) => Err(code),
-        CoreRef::Array(array) => {
-            let shape = array.shape();
-            if shape.rows == 1 && shape.cols == 1 {
-                numeric_from_cell(array.get(0, 0).expect("single-cell array"))
-            } else {
-                Err(WorksheetErrorCode::Value)
-            }
-        }
-        CoreRef::Text(_) | CoreRef::Reference(_) => Err(WorksheetErrorCode::Value),
-        _ => Err(WorksheetErrorCode::Value),
     }
 }
 
@@ -139,48 +113,6 @@ fn exponential_const(value: Option<&CalcValue>) -> Result<bool, WorksheetErrorCo
         return Err(WorksheetErrorCode::Num);
     }
     flag(value, true)
-}
-
-fn collect_numeric_vector_from_eval(
-    value: &CalcValue,
-) -> Result<NumericVector, WorksheetErrorCode> {
-    match value.core_ref() {
-        CoreRef::Number(n) => Ok(NumericVector {
-            values: vec![n],
-            shape: VectorShape::Scalar,
-        }),
-        CoreRef::Error(code) => Err(code),
-        CoreRef::Array(array) => {
-            let shape = array.shape();
-            if shape.rows > 1 && shape.cols > 1 {
-                return Err(WorksheetErrorCode::Ref);
-            }
-            let mut values = Vec::with_capacity(shape.rows * shape.cols);
-            for cell in array.iter_row_major() {
-                values.push(numeric_from_cell(cell)?);
-            }
-            let vector_shape = if shape.rows == 1 && shape.cols == 1 {
-                VectorShape::Scalar
-            } else if shape.rows == 1 {
-                VectorShape::Row(shape.cols)
-            } else {
-                VectorShape::Column(shape.rows)
-            };
-            Ok(NumericVector {
-                values,
-                shape: vector_shape,
-            })
-        }
-        CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Reference(_) => {
-            Err(WorksheetErrorCode::Value)
-        }
-        _ => Err(WorksheetErrorCode::Value),
-    }
-}
-
-fn collect_numeric_vector_arg(arg: &CalcValue) -> Result<NumericVector, WorksheetErrorCode> {
-    let eval = resolve_arg_eval(arg)?;
-    collect_numeric_vector_from_eval(&eval)
 }
 
 /// A known_y or known_x argument of LINEST, LOGEST, TREND and GROWTH, read for its shape before
@@ -338,40 +270,6 @@ impl NumericMatrix {
         let start = row * self.cols;
         &self.values[start..(start + self.cols)]
     }
-}
-
-fn collect_numeric_matrix_from_eval(
-    value: &CalcValue,
-) -> Result<NumericMatrix, WorksheetErrorCode> {
-    match value.core_ref() {
-        CoreRef::Number(n) => Ok(NumericMatrix {
-            rows: 1,
-            cols: 1,
-            values: vec![n],
-        }),
-        CoreRef::Error(code) => Err(code),
-        CoreRef::Array(array) => {
-            let shape = array.shape();
-            let mut values = Vec::with_capacity(shape.rows * shape.cols);
-            for cell in array.iter_row_major() {
-                values.push(numeric_from_cell(cell)?);
-            }
-            Ok(NumericMatrix {
-                rows: shape.rows,
-                cols: shape.cols,
-                values,
-            })
-        }
-        CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Reference(_) => {
-            Err(WorksheetErrorCode::Value)
-        }
-        _ => Err(WorksheetErrorCode::Value),
-    }
-}
-
-fn collect_numeric_matrix_arg(arg: &CalcValue) -> Result<NumericMatrix, WorksheetErrorCode> {
-    let eval = resolve_arg_eval(arg)?;
-    collect_numeric_matrix_from_eval(&eval)
 }
 
 fn sequence_predictors(len: usize) -> NumericMatrix {
@@ -888,18 +786,19 @@ fn linear_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
 }
 
 /// A GROWTH prediction: the product of `EXP(b_j*x_j)` in predictor order, from 1, then
-/// `EXP(intercept)` times it, using stored PC64 x87 arithmetic (Carbon cb12 / dc-j9k.69).
+/// `EXP(intercept)` times it, using stored PC64 x87 arithmetic (Carbon cb12 / dc-j9k.69). Each
+/// stored product below the normal range is +0, as Excel's operators store one; a term is not
+/// (Excel 16.0.20625, sweep280 stats r3 review3, over a fit with EXP(b_j) = 2: at {100,-1030} the
+/// prediction is 2^-930 while at {-1030,100} it is 0, and with EXP(intercept) = 2^100 at
+/// {-600,-430} it is 0, at {-600,-400} 2^-900; dc-j9k.804's single predictor at -1030 is 0).
 fn exponential_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
-    let mul = excel_numeric::excel_x87_mul;
+    let mul = |a: f64, b: f64| excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b));
     let product = model
         .coefficients
         .iter()
         .zip(x.iter())
         .fold(1.0, |product, (b, x)| {
-            // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.804): a stored power term below the normal
-            // range reads as zero, so the prediction is zero (not a small normal number).
-            let term = excel_numeric::excel_exp(mul(*b, *x));
-            mul(product, if term.is_subnormal() { 0.0 } else { term })
+            mul(product, excel_numeric::excel_exp(excel_numeric::excel_x87_mul(*b, *x)))
         });
     mul(excel_numeric::excel_exp(model.intercept), product)
 }
@@ -1207,57 +1106,6 @@ fn logest_kernel(
     Ok(row_array(&row))
 }
 
-/// Worksheet `FORECAST`/`FORECAST.LINEAR` — bit-exact to 64-bit Excel on
-/// `x86_64` (W109 sweep, 65/65 discovery + adversarial rows incl. 1e12
-/// common offsets, n=2, near-constant x, n=12 irregular sets):
-///
-/// ```text
-/// mx  = (Σx)/n ; my = (Σy)/n            (forward sums, plain double)
-/// num = Σ (x-mx)·(y-my) ; den = Σ (x-mx)²   (single fused loop)
-/// b   = num/den ; a = my - b·mx
-/// FORECAST = a + b·xp                    (intercept form, NOT point-slope)
-/// ```
-///
-/// Excel does NOT route FORECAST through the LINEST least-squares pipeline
-/// (unlike TREND, which does and therefore publishes different bits).
-fn forecast_pair_kernel(
-    x: f64,
-    known_y: &NumericVector,
-    known_x: &NumericVector,
-) -> Result<CalcValue, WorksheetErrorCode> {
-    if known_x.values.len() != known_y.values.len() {
-        return Err(WorksheetErrorCode::NA);
-    }
-    let n = known_x.values.len();
-    if n == 0 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    let mut sum_x = 0.0;
-    for v in &known_x.values {
-        sum_x += *v;
-    }
-    let mut sum_y = 0.0;
-    for v in &known_y.values {
-        sum_y += *v;
-    }
-    let nf = n as f64;
-    let mean_x = sum_x / nf;
-    let mean_y = sum_y / nf;
-    let mut num = 0.0;
-    let mut den = 0.0;
-    for (xv, yv) in known_x.values.iter().zip(known_y.values.iter()) {
-        let dx = *xv - mean_x;
-        num += dx * (*yv - mean_y);
-        den += dx * dx;
-    }
-    if den == 0.0 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    let b = num / den;
-    let a = mean_y - b * mean_x;
-    Ok(CalcValue::number(a + b * x))
-}
-
 pub(crate) fn eval_trend_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
     evaluate_forecast_series(args, |value| flag(value, true), linear_model_from_data, linear_prediction)
 }
@@ -1306,22 +1154,6 @@ fn evaluate_forecast_series(
     eval_value_from_output_shape(&predicted, new_x.output_shape)
 }
 
-pub(crate) fn eval_forecast_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let x = numeric_scalar_from_eval(&resolve_arg_eval(&args[0])?)?;
-    let known_y = collect_numeric_vector_arg(&args[1])?;
-    let known_x = collect_numeric_vector_arg(&args[2])?;
-    forecast_pair_kernel(x, &known_y, &known_x)
-}
-
-pub(crate) fn eval_forecast_linear_surface(
-    args: &[CalcValue],
-) -> Result<CalcValue, WorksheetErrorCode> {
-    let x = numeric_scalar_from_eval(&resolve_arg_eval(&args[0])?)?;
-    let known_y = collect_numeric_vector_arg(&args[1])?;
-    let known_x = collect_numeric_vector_arg(&args[2])?;
-    forecast_pair_kernel(x, &known_y, &known_x)
-}
-
 pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
     let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
     let use_const = flag(args.get(2), true)?;
@@ -1344,45 +1176,6 @@ mod tests {
     fn nv(values: Vec<f64>) -> NumericVector {
         let shape = VectorShape::Column(values.len());
         NumericVector { values, shape }
-    }
-
-    /// W109 sweep pins — live Excel 16.0 build 20131 (65/65 discovery +
-    /// adversarial rows replay bit-exactly through this kernel; corpora at
-    /// smart-fuzzer/work/w109/G3-03-answers-forecast.json / -fc-adv.json).
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn forecast_matches_live_excel_pinned_witnesses() {
-        let cases: [(f64, Vec<f64>, Vec<f64>, u64); 3] = [
-            (
-                1.0,
-                vec![10.5, -3.25, 7.75, 22.0, 0.125],
-                vec![0.5, 1.75, 2.25, 5.0, 3.125],
-                0x4006f2ee1992538a,
-            ),
-            (
-                0.5,
-                vec![1e12 + 1.0, 1e12 + 2.0, 1e12 + 2.5, 1e12 + 4.75],
-                vec![1e9 + 1.0, 1e9 + 2.0, 1e9 + 3.0, 1e9 + 4.0],
-                0x426d11d37f8806cd,
-            ),
-            (
-                0.5,
-                vec![
-                    3.1, -1.4, 15.9, 2.65, 35.8, -9.79, 32.3, 8.46, 26.4, 33.8, 3.27, 9.5,
-                ],
-                vec![
-                    2.71, 8.28, 1.82, 8.45, 9.04, 5.23, 5.36, 2.87, 4.71, 3.52, 6.6, 2.87,
-                ],
-                0x402beba52e78bf17,
-            ),
-        ];
-        for (x, ys, xs, want) in cases {
-            let got = forecast_pair_kernel(x, &nv(ys), &nv(xs)).expect("numeric");
-            let CoreRef::Number(v) = got.core_ref() else {
-                panic!("expected number");
-            };
-            assert_eq!(v.to_bits(), want, "x={x}");
-        }
     }
 
     fn num(n: f64) -> CalcValue {
@@ -1633,17 +1426,6 @@ mod tests {
             }
             other => panic!("expected array, got {other:?}"),
         }
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn forecast_and_forecast_linear_match_seed_lanes() {
-        let forecast =
-            eval_forecast_surface(&[num(3.0), row(&[1.0, 2.0]), row(&[2.0, 4.0])]).unwrap();
-        let forecast_linear =
-            eval_forecast_linear_surface(&[num(3.0), row(&[1.0, 2.0]), row(&[2.0, 4.0])]).unwrap();
-        assert_close(expect_number(forecast), 1.5);
-        assert_close(expect_number(forecast_linear), 1.5);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

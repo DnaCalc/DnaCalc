@@ -382,6 +382,12 @@ pub enum HeldReferences {
     /// Each reference is #N/A (`=AND(OFFSET(A1,{0;1;2},0,2),TRUE)` is #N/A; a text array there
     /// is #VALUE!).
     NaError,
+    /// Each reference of one cell is that cell's value, a larger one #VALUE! (XIRR's values and
+    /// dates; Excel 16.0.20625, sweep280 stats r3 refarr3, -5, 3, 4 in H1:H3 and 45000, 45100,
+    /// 45200 in J1:J3: `=XIRR(OFFSET(H1,{0;1;2},0),J1:J3)` and
+    /// `=XIRR({-5;3;4},OFFSET(J1,{0;1;2},0))` are 1.2147629141807559 as `=XIRR({-5;3;4},J1:J3)`
+    /// is, `=XIRR(OFFSET(H1,{0;1;2},0,1,2),J1:J3)` #VALUE!).
+    OneCell,
 }
 
 /// Measured behavior of a catalogue entry that is independent of its parameter classes.
@@ -520,6 +526,19 @@ impl EntryTraits {
         self.lift_references_from = 3;
         self
     }
+    /// In a dynamic formula, run once for each reference of an array of references given at
+    /// argument `position` or later, and over any other array there ([`Self::lift_references_from`]);
+    /// the references held at earlier arguments are read as [`Self::held_references`] says.
+    /// LINEST's and LOGEST's const and stats, TREND's and GROWTH's const (Excel 16.0.20625,
+    /// sweep280 stats r3 refarr1/refarr3, 3, 5, 8 in A1:A3 and TRUE, FALSE, TRUE in K1:K3:
+    /// `=LINEST({1;2;4},{1;2;4},OFFSET(K1,{0;1;2},0),TRUE)` spills 1.0000000000000002|1|
+    /// 1.0000000000000002 down, `=LINEST({1;2;4},{1;2;4},OFFSET(A1,{0,1},0),OFFSET(A1,{0;1},0))`
+    /// a 2 by 2 array, while `=LINEST(OFFSET(A1,{0;1;2},0),{1;2;4})` is #VALUE!).
+    pub const fn lift_references_from(mut self, position: u8) -> Self {
+        self.lift_dynamic_references = true;
+        self.lift_references_from = position;
+        self
+    }
     /// Pass a reference array as a whole operand.
     pub const fn take_reference_array(mut self) -> Self {
         self.take_reference_array = true;
@@ -548,6 +567,11 @@ impl EntryTraits {
     /// Have each held reference supply `#N/A`.
     pub const fn na_error_references(mut self) -> Self {
         self.held_references = HeldReferences::NaError;
+        self
+    }
+    /// Have each held reference of one cell supply its value, a larger one `#VALUE!`.
+    pub const fn one_cell_references(mut self) -> Self {
+        self.held_references = HeldReferences::OneCell;
         self
     }
     /// Lift computed arrays for an entry that can take a reference whole.
@@ -678,6 +702,30 @@ pub struct Parameter {
     /// 1|2 over 1|2, `=MATCH(2,{1,2,3},{"a",TRUE,#DIV/0!})` spills #VALUE!|2|#DIV/0!, and
     /// `=MATCH(2,A1:A3,D1:D2)` is #REF!).
     pub lifts_arrays: bool,
+    /// How this parameter reads each reference an array of references holds, where it differs
+    /// from the entry's [`EntryTraits::held_references`] (GROUPBY's and PIVOTBY's values read
+    /// each one's first cell, their fields and filter #VALUE!).
+    pub held_references: Option<HeldReferences>,
+    /// How the call reads this parameter before its kernel runs, where that decides it.
+    pub reading: Reading,
+}
+
+/// How a call reads a parameter where that decides it before the kernel runs: a parameter
+/// before one that takes only a reference and was given a value is read, and its failure, not
+/// the refused reference, is the result (Excel 16.0.20625, lookup r3b/REFPARAM, 2026-12-17:
+/// `=RANK("x",IF(TRUE,#N/A))` and `=SUBTOTAL("",IF(TRUE,#N/A))` are #VALUE!, `=RANK("1",..)`,
+/// `=SUBTOTAL(99,..)` and `=CELL("bad",..)` #N/A, `=CELL(#DIV/0!,#REF!)` #DIV/0!,
+/// `=AGGREGATE(9,0,IF(TRUE,#DIV/0!),A1:A3,LAMBDA(x,x))` #DIV/0!, `=SUMIF(A1:A3,#DIV/0!,IF(TRUE,#N/A))`
+/// #N/A). Only the kind of reading counts here: whether a number is in the function's range is
+/// the kernel's question and is not asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reading {
+    /// An error given is the result; any other value is taken.
+    Value,
+    /// Read as a number: text that is no number is #VALUE!, as an error is itself.
+    Number,
+    /// Taken as it is, as a criterion: an error given is a criterion too, never a failure.
+    Criterion,
 }
 
 /// Measured treatment of a reference supplied to a parameter in a legacy formula.
@@ -798,6 +846,8 @@ impl Parameter {
             legacy: LegacyPlace::Default,
             kernel_lifts: false,
             lifts_arrays: false,
+            held_references: None,
+            reading: Reading::Value,
         }
     }
 
@@ -814,6 +864,18 @@ impl Parameter {
     /// Declare a parameter that receives only references.
     pub const fn reference(name: &'static str) -> Self {
         Self::of(name, ParameterClass::Reference)
+    }
+
+    /// This parameter read as a number ([`Reading::Number`]).
+    pub const fn number(mut self) -> Self {
+        self.reading = Reading::Number;
+        self
+    }
+
+    /// This parameter taken as a criterion ([`Reading::Criterion`]).
+    pub const fn criterion(mut self) -> Self {
+        self.reading = Reading::Criterion;
+        self
     }
 
     /// This parameter with the entry class `entry`.
@@ -839,6 +901,13 @@ impl Parameter {
     /// while a reference reaches the entry whole ([`Parameter::lifts_arrays`]).
     pub const fn lifts_arrays(mut self) -> Self {
         self.lifts_arrays = true;
+        self
+    }
+
+    /// Have each reference an array of references holds here supply its first cell, whatever
+    /// the entry reads elsewhere ([`Parameter::held_references`]).
+    pub const fn first_cell_references(mut self) -> Self {
+        self.held_references = Some(HeldReferences::FirstCell);
         self
     }
 }

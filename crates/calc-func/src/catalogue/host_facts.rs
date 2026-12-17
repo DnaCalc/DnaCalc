@@ -26,7 +26,8 @@ use crate::format::cell_info;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::address;
 use crate::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, ExcelText, ReferenceLike, SheetId, WorksheetErrorCode,
+    CalcArray, CalcValue, CellKey, CoreRef, ExcelText, MAX_COLUMNS, MAX_ROWS,
+    ReferenceLike, SheetId, WorksheetErrorCode,
 };
 use std::sync::Arc;
 
@@ -143,7 +144,10 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     if !known.contains(&info.as_str()) {
         return fail(WorksheetErrorCode::Value);
     }
-    let at = if a.len() < 2 || a[1].is_missing() {
+    // Without a reference, the active cell. A value given for it, an omitted one a formula gives
+    // included, never reaches here (`crate::call`'s not_a_reference; `=CELL("row",)` cannot be
+    // entered, Excel 16.0.20625, lookup r3b/DEAD).
+    let at = if a.len() < 2 {
         facts(site, sv, None)?
             .active_cell()
             .ok_or_else(|| site.not_modelled(None))?
@@ -182,21 +186,31 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         "address" => {
             let caller = sv.host().and_then(|host| host.caller());
             let cell = |key: CellKey| format!("${}${}", column_letters(key.column()), key.row());
-            // Of a union, the first area's first cell and then each later area whole (Excel
+            // Of a union, the first area's first cell and then each later area whole: an area
+            // of every row as its columns, else one of every column as its rows (Excel
             // 16.0.20625, 2026-12-16: `=CELL("address",(B3:C4,D9:E10))` is "$B$3,$D$9:$E$10",
-            // `(D9,B3)` "$D$9,$B$3").
+            // `(D9,B3)` "$D$9,$B$3"; 2026-12-17, lookup r3b/CELLSHEET: `(B3,A1:A1048576)`
+            // "$B$3,$A:$A", `(B3,3:5)` "$B$3,$3:$5", `(B3,A:XFD)` "$B$3,$1:$1048576",
+            // `(B3,A2:A1048576)` "$B$3,$A$2:$A$1048576", `(A:A,B3)` "$A$1,$B$3").
             let areas = match a.get(1).map(CalcValue::core_ref) {
                 Some(CoreRef::Reference(reference)) => reference.areas(),
                 _ => &[],
             };
             let mut local = cell(at);
             for area in areas.iter().skip(1) {
+                let (first, last) = (area.first(), area.last());
+                let every_row = first.row() == 1 && last.row() == MAX_ROWS;
+                let every_column = first.column() == 1 && last.column() == MAX_COLUMNS;
                 local.push(',');
-                local.push_str(&cell(area.first()));
-                if area.cell_count() > 1 {
-                    local.push(':');
-                    local.push_str(&cell(area.last()));
-                }
+                local.push_str(&if every_row && !every_column {
+                    format!("${}:${}", column_letters(first.column()), column_letters(last.column()))
+                } else if every_column {
+                    format!("${}:${}", first.row(), last.row())
+                } else if area.cell_count() > 1 {
+                    format!("{}:{}", cell(first), cell(last))
+                } else {
+                    cell(first)
+                });
             }
             match caller {
                 Some(caller) if caller.sheet() == at.sheet() => Ok(text(&local)),
@@ -354,7 +368,10 @@ fn fieldvalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let sheet = if a.is_empty() || a[0].is_missing() {
+    // Only a call without its argument asks for the caller's sheet: an omitted value a formula
+    // gives is a value that names no sheet (Excel 16.0.20625, lookup r3b/CELLSHEET, 2026-12-17:
+    // `=SHEET(IF(TRUE,))`, `=SHEET(CHOOSE(1,))` and `=LAMBDA([x],SHEET(x))()` are #N/A).
+    let sheet = if a.is_empty() {
         sv.host()
             .and_then(|host| host.caller())
             .map(|cell| cell.sheet())
@@ -389,7 +406,7 @@ fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Ca
 }
 
 fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if !a.is_empty() && !a[0].is_missing() {
+    if !a.is_empty() {
         // The sheets the reference spans: one, or each sheet of a 3-D reference (L3, dc-m3u;
         // Excel 16.0, 2026-10-23: `=SHEETS(Ja:Ma!A1)` is 3).
         if let CoreRef::Reference(reference) = a[0].core_ref() {
@@ -398,10 +415,13 @@ fn sheets(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
             sheets.dedup();
             return site.number(sheets.len() as f64);
         }
-        // A value that is no reference is #N/A, an error value the result (Excel 16.0.20430,
-        // 2026-10-25, dc-6au: `=SHEETS(1)`, `=SHEETS("a")`, `=SHEETS({1,2})` and
-        // `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)` #REF!).
+        // A value that is no reference is #N/A, an error value the result, and an omitted value
+        // a formula gives #VALUE! (Excel 16.0.20430, 2026-10-25, dc-6au: `=SHEETS(1)`,
+        // `=SHEETS("a")`, `=SHEETS({1,2})` and `=SHEETS(A1:A3*1)` are #N/A, `=SHEETS(#REF!)`
+        // #REF!; 16.0.20625, lookup r3b/CELLSHEET, 2026-12-17: `=SHEETS(IF(TRUE,))`,
+        // `=SHEETS(CHOOSE(1,))` and `=LAMBDA([x],SHEETS(x))()` #VALUE!).
         return match a[0].core_ref() {
+            CoreRef::Missing => fail(WorksheetErrorCode::Value),
             CoreRef::Error(code) if a[0].callable_value().is_none() => fail(code),
             _ => fail(WorksheetErrorCode::NA),
         };
@@ -520,38 +540,29 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .map_err(Exit::Error)
 }
 
+/// TRANSPOSE turns rows into columns and keeps every element as it is: a blank cell of a range
+/// stays blank, an error stays that error and a function stays a function. What is not an array
+/// is one value: a one-cell reference gives that cell's value (a blank cell 0) and a number,
+/// text, logical or error comes back as it is, while a function becomes a one-element array, the
+/// array a function given where an array is taken is. Excel 16.0.20625 (lookup r3b/TRANSPOSE,
+/// 2026-12-17): `=TRANSPOSE(A1:A3)&"|"` over 5, a blank and #DIV/0! is {"5|","|",#DIV/0!},
+/// `=TRANSPOSE(VSTACK(A2))&"|"` "|", `=TYPE(TRANSPOSE(A2))` 1 and `=TRANSPOSE(A2)&"|"` "0|",
+/// `=TYPE(TRANSPOSE(5))` 1, `=TYPE(TRANSPOSE({5}))` 64, `=TYPE(TRANSPOSE(SUM))` 64 and
+/// `=INDEX(TRANSPOSE(HSTACK(SUM,MAX)),2,1)({1,5})` 5.
 fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    if a[0].callable_value().is_some() {
-        return Ok(a[0].clone());
-    }
-    if a[0].is_missing() {
-        return Ok(CalcValue::number(0.0));
-    }
-    let g = grid(site, a, 0, sv)?;
-    if !g.held {
-        return Ok(a[0].clone());
-    }
-    let mut rows = Vec::with_capacity(g.cols);
-    for c in 0..g.cols {
-        let mut row = Vec::with_capacity(g.rows);
-        for r in 0..g.rows {
-            let value = g.cells[r * g.cols + c].clone();
-            // A blank cell transposes as 0, as an array formula over a blank cell gives.
-            row.push(if matches!(value.core_ref(), CoreRef::Empty) {
-                CalcValue::number(0.0)
-            } else {
-                value
-            });
-        }
-        rows.push(row);
-    }
-    // A one-cell reference gives its value; a one-cell array stays an array (Excel 16.0.20625,
-    // 2026-12-16: `=TYPE(TRANSPOSE(A1))` and `=TYPE(TRANSPOSE(A1:A1))` are 1, `=TRANSPOSE(B5)`
-    // over a blank cell 0, `=TYPE(TRANSPOSE({5}))` and `=TYPE(TRANSPOSE(LAMBDA(x,x)))` 64).
-    if rows.len() == 1 && rows[0].len() == 1 && a[0].as_reference().is_some() {
-        return Ok(rows.remove(0).remove(0));
-    }
-    CalcArray::from_rows(rows)
+    let given = match a[0].core_ref() {
+        CoreRef::Missing => return Ok(CalcValue::number(0.0)),
+        _ if a[0].callable_value().is_some() => CalcValue::array(CalcArray::from_scalar(a[0].clone())),
+        _ => super::kit::as_result(site, a, 0, sv)?,
+    };
+    let CoreRef::Array(array) = given.core_ref() else {
+        return Ok(given);
+    };
+    let shape = array.shape();
+    let transposed = (0..shape.cols)
+        .map(|c| (0..shape.rows).map(|r| array.get(r, c).expect("a cell").clone()).collect())
+        .collect();
+    CalcArray::from_rows(transposed)
         .map(CalcArray::computed_for_group_index)
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))

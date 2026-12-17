@@ -274,19 +274,24 @@ fn modes(values: &[f64]) -> Vec<f64> {
 /// frequent numbers, in order of first appearance; #N/A when no number repeats. A mode is one of
 /// the values, published as it is, a subnormal one included (Excel 16.0.20625, lane cf-stats:
 /// MODE of two cells holding 1.5*2^-1022-2^-1022 is 0x0008000000000000, MODE.MULT of
-/// {s,s,t,t,0} and 0 spills s, t and 0).
+/// {s,s,t,t,0} and 0 spills s, t and 0), a number past the double range too.
 fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, all_of_them: bool) -> Step<CalcValue> {
     super::aggregate::mode_direct_first(site, a, sv)?;
     let found = modes(&all(site, a, sv, Held::ModeNumbers)?);
     let Some(&first) = found.first() else {
         return fail(WorksheetErrorCode::NA);
     };
+    // A mode past the double range is published as the value it was (its NaN payload).
+    let publish = |m: f64| match CalcValue::excel_overflow_number(m) {
+        Some(overflow) => Ok(overflow),
+        None => out_with_subnormal(site, Ok(m)),
+    };
     if !all_of_them {
-        return out_with_subnormal(site, Ok(first));
+        return publish(first);
     }
     let mut rows = Vec::with_capacity(found.len());
     for m in found {
-        rows.push(vec![out_with_subnormal(site, Ok(m))?]);
+        rows.push(vec![publish(m)?]);
     }
     CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| site.not_modelled(None))
 }
@@ -405,22 +410,40 @@ ported_shared_family! {
         let values = all(s, a, sv, Held::Numbers)?;
         // Both divisions can underflow independently. A zero reciprocal
         // still contributes to the sample count (dc-o0ydn).
+        //
+        // Every value is visited, and each one that fails replaces the failure before it, so the
+        // last one decides: a value that is not above zero (compared by its high 16 bits, so a
+        // positive one below 2^-1026 is zero) is #NUM!, a subnormal divisor #DIV/0! (as `=1/x`
+        // is), and a sum of reciprocals that overflows #NUM!, the sum starting again from 0
+        // (Excel 16.0.20625, sweep280 stats r3 review3/fu3/refarr4, s = 2^-1023, t = 2^-1062,
+        // u = 2^-1022: `=HARMEAN(s)`, `=HARMEAN(0,s)`, `=HARMEAN(-1,2,s,3)`,
+        // `=HARMEAN(u,u,u,u,s)` and `=HARMEAN(u,u,u,u,s,u)` are #DIV/0!; `=HARMEAN(s,0)`,
+        // `=HARMEAN(s,2,-1,3)`, `=HARMEAN(t)`, `=HARMEAN(s,u,u,u,u)` and
+        // `=HARMEAN(u,u,u,u,s,u,u,u,u)` #NUM!).
         let flush = k::real_policy::excel_underflow_to_zero;
         let mut reciprocal_sum = 0.0;
-        for v in &values {
-            if *v <= 0.0 {
-                return fail(WorksheetErrorCode::Num);
+        let mut failure = None;
+        for &v in &values {
+            if v <= 0.0 || super::kit::excel_hi16_zero(v) {
+                failure = Some(WorksheetErrorCode::Num);
+            } else if v.is_subnormal() {
+                failure = Some(WorksheetErrorCode::Div0);
+            } else {
+                reciprocal_sum = k::excel_numeric::excel_x87_add(
+                    reciprocal_sum,
+                    flush(k::excel_numeric::excel_x87_recip(v)),
+                );
+                if !reciprocal_sum.is_finite() {
+                    failure = Some(WorksheetErrorCode::Num);
+                    reciprocal_sum = 0.0;
+                }
             }
-            reciprocal_sum = k::excel_numeric::excel_x87_add(
-                reciprocal_sum,
-                flush(k::excel_numeric::excel_x87_recip(*v)),
-            );
+        }
+        if let Some(code) = failure {
+            return fail(code);
         }
         if values.is_empty() {
             return fail(WorksheetErrorCode::NA);
-        }
-        if !reciprocal_sum.is_finite() {
-            return fail(WorksheetErrorCode::Num);
         }
         let average = flush(k::excel_numeric::excel_x87_div(reciprocal_sum, values.len() as f64));
         if average == 0.0 {
@@ -615,17 +638,17 @@ ported_shared_family! {
         out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, RegressionNumbers::LinearForecast)
+        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true)
     }
     56 growth |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, RegressionNumbers::ExponentialForecast)
+        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true)
     }
     // R25 legacy INDEX captures retain both predictor columns below LINEST and LOGEST.
     57 linest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, RegressionNumbers::Coefficients)
+        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false)
     }
     58 logest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, RegressionNumbers::Coefficients)
+        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false)
     }
     59 forecast_ets |s, a, sv| {
         ets::evaluate(s, a, sv, ets::Output::Forecast)
@@ -641,19 +664,15 @@ ported_shared_family! {
     }
 }
 
-#[derive(Clone, Copy)]
-enum RegressionNumbers {
-    LinearForecast,
-    ExponentialForecast,
-    Coefficients,
-}
 
 /// LINEST, LOGEST, TREND and GROWTH: OxFunc's evaluation over the arguments with each reference
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
 /// number results published by the number rule. They read in three steps (Excel 16.0.20625,
 /// lane cf-stats): an error given directly, in any argument, is the result, the first in argument
-/// order, where text as const or stats that spells no logical is #VALUE!
-/// (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
+/// order, where known_ys left out, and text that spells no logical or a LAMBDA as const or stats,
+/// are #VALUE! (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(,#N/A)`,
+/// `=LINEST({1;2;3},{1;2},LAMBDA(x,x),#N/A)` and `=TREND({1;2;3},{1;2},{3},LAMBDA(x,x))`, stats r3
+/// review3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
 /// `=TREND({1,2;3,4},1/0)` #DIV/0!, `=LINEST((A1:A2,B1:B3),#N/A)` #N/A); then shapes that do not
 /// agree are #REF!, a reference of several areas among them (`=LINEST((A1,A2))`,
 /// `=LINEST(D1,{1,2;3,4})` with #DIV/0! in D1); then a value that a range or an array holds and
@@ -666,13 +685,16 @@ fn regression(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
-    publication: RegressionNumbers,
+    // TREND and GROWTH, whose third argument is new_xs, not const.
+    forecast: bool,
 ) -> Step<CalcValue> {
-    let forecast = !matches!(publication, RegressionNumbers::Coefficients);
+    let flag = |index: usize| index == 3 || index == 2 && !forecast;
     if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
-        CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+        _ if argument.callable_value().is_some() => flag(index).then_some(WorksheetErrorCode::Value),
+        CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
+        CoreRef::Error(code) => Some(code),
         // const and stats: text given directly that spells no logical.
-        CoreRef::Text(text) if index == 3 || index == 2 && !forecast => {
+        CoreRef::Text(text) if flag(index) => {
             crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
         }
         _ => None,
@@ -684,9 +706,6 @@ fn regression(
     // `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
     // `=TREND({1;2;3},{1;2;3},,(A2,B1))` #VALUE!).
     let several = |index: usize| a.get(index).and_then(CalcValue::as_reference).is_some_and(|r| r.areas().len() > 1);
-    if a[0].is_missing() {
-        return fail(WorksheetErrorCode::Value);
-    }
     if several(0) || several(1) {
         return fail(WorksheetErrorCode::Ref);
     }
@@ -700,7 +719,7 @@ fn regression(
             }
             // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
             // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17).
-            CoreRef::Reference(reference) if index == 3 || index == 2 && !forecast => {
+            CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
                 grid(site, &first, 0, sv)?.cells.swap_remove(0)
             }
@@ -721,14 +740,8 @@ fn regression(
     }
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
-    // (dc-f41n9, dc-zis2b). GROWTH finishes with a product.
-    let number = |n: f64| match publication {
-        RegressionNumbers::LinearForecast | RegressionNumbers::Coefficients => {
-            out_with_subnormal(site, Ok(n))
-        }
-        RegressionNumbers::ExponentialForecast if n.is_subnormal() => site.number(0.0),
-        _ => site.number(n),
-    };
+    // (dc-f41n9, dc-zis2b). GROWTH finishes with a stored product.
+    let number = |n: f64| out_with_subnormal(site, Ok(n));
     match result.core_ref() {
         CoreRef::Number(n) => number(n),
         CoreRef::Array(array) => {
