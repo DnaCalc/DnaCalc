@@ -17,7 +17,7 @@ use crate::locale::{
 use crate::ported::excel_numeric::{
     excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub,
 };
-use crate::ported::real_policy::excel_underflow_to_zero;
+use crate::ported::real_policy::{excel_stored_div, excel_stored_mul, excel_stored_or_zero, excel_underflow_to_zero};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -340,48 +340,45 @@ fn pcomp_disc(
     if yld <= -f {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let r_per = excel_x87_div(rate, f);
-    // Scale the coupon before a subnormal per-period rate loses bits. The
-    // accrued rate and each discounted payment have their own underflow stores.
-    let coup = excel_x87_mul(rate, 100.0 / f);
-    let accrued_fraction = excel_x87_div(a, e);
+    // Every product and quotient is stored, +0 below the normal range; the sums keep a subnormal
+    // (excel_stored_mul).
+    let (mul, div) = (excel_stored_mul, excel_stored_div);
+    // Scale the coupon before a subnormal per-period rate loses bits.
+    let coup = mul(rate, 100.0 / f);
+    let accrued_fraction = div(a, e);
     if p.n == 1 {
         // The single-coupon path prorates the stored coupon (dc-bz31s).
-        let accr = excel_x87_mul(coup, accrued_fraction);
-        let discount_fraction = excel_x87_div(dsc, e);
-        let den = excel_x87_add(1.0, excel_x87_mul(yld / f, discount_fraction));
+        let accr = mul(coup, accrued_fraction);
+        let den = excel_x87_add(1.0, mul(div(yld, f), div(dsc, e)));
         if den <= 0.0 {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let dirty = excel_underflow_to_zero(excel_x87_div(red + coup, den));
+        let dirty = div(red + coup, den);
         let ans = dirty - accr;
         if !ans.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
         return Ok((ans, dirty, coup, a, e));
     }
-    let accrued_rate = excel_underflow_to_zero(excel_x87_mul(r_per, accrued_fraction));
-    let accr = excel_x87_mul(100.0, accrued_rate);
-    let base = excel_x87_add(1.0, excel_x87_div(yld, f));
+    let accr = mul(100.0, mul(div(rate, f), accrued_fraction));
+    let base = excel_x87_add(1.0, div(yld, f));
     if base <= 0.0 {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let off = excel_x87_div(dsc, e);
+    let off = div(dsc, e);
     let mut pv = 0.0;
     for k in 0..p.n {
         let disc = excel_bond_pow(base, excel_x87_add(off, k as f64));
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
         }
-        let coupon_value = excel_underflow_to_zero(excel_x87_div(coup, disc));
-        pv = excel_x87_add(pv, coupon_value);
+        pv = excel_x87_add(pv, div(coup, disc));
     }
     let redemption_discount = excel_bond_pow(base, excel_x87_add(off, (p.n - 1) as f64));
     if !redemption_discount.is_finite() {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    let redemption_value = excel_underflow_to_zero(excel_x87_div(red, redemption_discount));
-    let dirty = excel_x87_add(pv, redemption_value);
+    let dirty = excel_x87_add(pv, div(red, redemption_discount));
     let ans = excel_x87_sub(dirty, accr);
     if !ans.is_finite() {
         return Err(derr(WorksheetErrorCode::Num));
@@ -644,15 +641,23 @@ pub fn yield_kernel(
         // Each named arithmetic result stores RN53(RN64(operation)). The
         // division ties distinguish this word from strict binary64; the
         // fixed ordinary, month-end and fresh redemption cohorts all agree.
-        let coupon = excel_x87_div(rate_, f);
-        let normalized_price = excel_x87_div(price, 100.0);
-        let normalized_redemption = excel_x87_div(red, 100.0);
-        let accrued = excel_x87_mul(excel_x87_div(a, e), coupon);
+        // Every product and quotient is stored as +0 below the normal range, as in PRICE
+        // (excel_stored_mul; sweep280, Excel 16.0.20625: YIELD(DATE(2024,7,1),DATE(2025,1,1),0,
+        // 3E-306,1E-306,1,0) is -2, the redemption over 100 stored as +0).
+        let (mul, div) = (excel_stored_mul, excel_stored_div);
+        let coupon = div(rate_, f);
+        let normalized_price = div(price, 100.0);
+        let normalized_redemption = div(red, 100.0);
+        let accrued = mul(div(a, e), coupon);
         let dirty = excel_x87_add(normalized_price, accrued);
         let cash = excel_x87_add(normalized_redemption, coupon);
-        let relative_gain = excel_x87_div(excel_x87_sub(cash, dirty), dirty);
-        let annualization = excel_x87_div(excel_x87_mul(f, e), dsc);
-        return Ok(excel_x87_mul(relative_gain, annualization));
+        // A quotient that overflows or has no value reads back as 0, as in YIELDMAT
+        // (excel_stored_or_zero; sweep280, Excel 16.0.20625: YIELD(DATE(2024,7,1),DATE(2025,1,1),0,
+        // 1E-306,0.5,1,0) and YIELD(DATE(2024,7,1),DATE(2025,1,1),0,1E-306,1E-306,1,0), a price over
+        // 100 stored as +0, are 0).
+        let relative_gain = excel_stored_or_zero(div(excel_x87_sub(cash, dirty), dirty));
+        let annualization = div(mul(f, e), dsc);
+        return Ok(mul(relative_gain, annualization));
     }
     // Multi-period solver (dc-j9k.98..101 / cb26, live Excel 16.0.20625.20108):
     // 1. Unified 5-basis par-100 x87 seed `y_0` (`whole_years + stub / year_days`,
@@ -705,19 +710,13 @@ pub fn yield_kernel(
     };
     let yrs = excel_x87_add(k_yr as f64, frac);
     let d = excel_x87_sub(price, 100.0);
-    let mut yr_r = excel_x87_mul(yrs, rate_);
-    if yr_r.abs() < f64::MIN_POSITIVE {
-        yr_r = 0.0;
-    }
-    let tc = excel_x87_mul(yr_r, 100.0);
-    let den = excel_x87_add(
-        excel_x87_add(
-            excel_x87_mul(yrs, 100.0),
-            excel_x87_div(excel_x87_mul(d, yrs), 2.0),
-        ),
-        excel_x87_div(d, 4.0),
-    );
-    let mut y = excel_x87_div(excel_x87_sub(tc, d), den);
+    // Every product and quotient is stored as +0 below the normal range, as in PRICE
+    // (excel_stored_mul; sweep280, Excel 16.0.20625: YIELD(DATE(2024,7,1),DATE(2030,1,1),2^-1023,
+    // 100,100,2,0) is 0, its seed 2^-1023 stored as +0, while 3E-308 is the seed 3E-308).
+    let (mul, div) = (excel_stored_mul, excel_stored_div);
+    let tc = mul(mul(yrs, rate_), 100.0);
+    let den = excel_x87_add(excel_x87_add(mul(yrs, 100.0), div(mul(d, yrs), 2.0)), div(d, 4.0));
+    let mut y = div(excel_x87_sub(tc, d), den);
     if !y.is_finite() {
         if tracing {
             crate::trace::hit(3);
@@ -729,10 +728,10 @@ pub fn yield_kernel(
     let a = days_between_num(p.prev, c.settlement, c.basis)?;
     // The per-period rate is stored before scaling by par. A subnormal
     // quotient contributes no coupon to the price or slope (dc-5uw6y).
-    let r_per = excel_underflow_to_zero(excel_x87_div(rate_, f));
-    let cp = excel_x87_mul(100.0, r_per);
-    let accr = excel_x87_mul(100.0, excel_x87_mul(r_per, excel_x87_div(a, e)));
-    let off = excel_x87_div(e - a, e);
+    let r_per = div(rate_, f);
+    let cp = mul(100.0, r_per);
+    let accr = mul(100.0, mul(r_per, div(a, e)));
+    let off = div(e - a, e);
 
     for iter in 0..100u32 {
         let base = excel_x87_add(1.0, excel_x87_div(y, f));

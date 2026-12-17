@@ -967,7 +967,7 @@ fn given_as(entry: &CatalogueEntry, index: usize, value: CalcValue) -> Given {
         return Given::Value(CalcValue::error(WorksheetErrorCode::Value));
     }
     if value.is_missing() {
-        if index < entry.arity.min {
+        if index < entry.arity.min && !rule::omitted_takes_default(entry.spelling, index) {
             return Given::Value(CalcValue::error(WorksheetErrorCode::NA));
         }
         if entry.repeats(index) {

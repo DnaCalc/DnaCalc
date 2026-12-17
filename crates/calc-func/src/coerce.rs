@@ -150,6 +150,17 @@ pub(crate) fn literal_scale_is_readable(text: &str) -> bool {
     readable_scale(Decimal(text.to_owned()).scale())
 }
 
+/// A number literal of a formula (as [`literal_scale_is_readable`] takes it) as Excel reads it: by
+/// the reading of text as a number, its first 15 significant digits scaled in the registers, not
+/// the nearest binary64; `None` when Excel does not accept it. Sweep280, Excel 16.0.20625: 697 of
+/// 700 literals have the bits VALUE gives the same text and the other three are refused, among them
+/// `=1E+126` (5a17a2ecc414a040), `=4022800.8089836` (414eb108678cc64c) and
+/// `=2.5876317516494E-172` (1c4ffffffffffff0), each one unit from the nearest; a sign, an array
+/// constant and another spelling of the number (`=100000E+121`) change nothing.
+pub(crate) fn number_literal(text: &str) -> Option<f64> {
+    Decimal(text.to_owned()).nearest().ok()
+}
+
 /// The value as a number: a number as it is, TRUE as 1 and FALSE as 0, Empty and Missing as 0,
 /// text through [`text_as_decimal`], an error as itself. An array (whose operator lifts over its
 /// elements) and a reference are not read here.
@@ -377,6 +388,24 @@ mod tests {
             Numeric::Number(n) => Ok(n),
             Numeric::Decimal(decimal) => decimal.nearest(),
         }
+    }
+
+    /// Excel 16.0.20625 (sweep280): a typed number is not always the nearest binary64.
+    #[test]
+    fn a_number_literal_has_the_bits_of_excels_decimal_scaling() {
+        for (text, bits) in [
+            ("1E+126", 0x5a17_a2ec_c414_a040),
+            ("100000E+121", 0x5a17_a2ec_c414_a040),
+            ("4022800.8089836", 0x414e_b108_678c_c64c),
+            ("4022800.808983600000001", 0x414e_b108_678c_c64c),
+            ("2.5876317516494E-172", 0x1c4f_ffff_ffff_fff0),
+            ("0.1", 0.1_f64.to_bits()),
+            ("1E-308", 0),
+        ] {
+            assert_eq!(number_literal(text).map(f64::to_bits), Some(bits), "{text}");
+        }
+        assert_eq!(number_literal("1E+308"), None);
+        assert_eq!(number_literal("5E-324"), None);
     }
 
     /// An exponent of 19 digits or more is beyond i64 (and 2^64 wraps to 0 where overflow is not

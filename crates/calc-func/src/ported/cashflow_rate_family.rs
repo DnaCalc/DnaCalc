@@ -609,8 +609,18 @@ pub(crate) fn xnpv_walk(
         if !value.is_finite() || !date.is_finite() {
             return Err(WorksheetErrorCode::Value);
         }
-        let anchor = *anchor.get_or_insert(date);
-        if !(1.0..=MAX_DATE_SERIAL).contains(&anchor) || date < anchor {
+        // The first value starts the total undivided, so a subnormal one is kept (sweep280, Excel
+        // 16.0.20625: XNPV(0.1,A1,45000) with A1 = 2^-1023 is 2^-1023), while a later value on the
+        // same date is divided by 1 like any other (XNPV(0.1,{0;2^-1023},{45000;45000}) is 0).
+        let Some(anchor) = anchor else {
+            if !(1.0..=MAX_DATE_SERIAL).contains(&date) {
+                return Err(WorksheetErrorCode::Num);
+            }
+            anchor = Some(date);
+            total = value;
+            continue;
+        };
+        if date < anchor {
             return Err(WorksheetErrorCode::Num);
         }
         let years = (date - anchor) / 365.0;
@@ -622,8 +632,10 @@ pub(crate) fn xnpv_walk(
         if !pow.is_finite() || pow <= 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        // A discounted flow below the normal range is +0 (sweep280, Excel 16.0.20625:
-        // XNPV(10,{1E-307,1E-300},{45000,48650}) is 1E-307 exactly).
+        // A discounted flow below the normal range is +0, exact or not, and the sum keeps one
+        // (sweep280, Excel 16.0.20625: XNPV(10,{1E-307,1E-300},{45000,48650}) is 1E-307 exactly,
+        // XNPV(1,{0;2^-1022},{45000;45365}) is 0, XNPV(0.1,{2^-1023;2^-1022},{45000;45000}) is
+        // 3*2^-1023).
         let term = excel_underflow_to_zero(excel_x87_div(value, pow));
         if !term.is_finite() {
             return Err(WorksheetErrorCode::Num);

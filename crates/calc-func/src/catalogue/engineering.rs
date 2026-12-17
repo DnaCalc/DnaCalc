@@ -125,10 +125,8 @@ fn complex_text(
 ) -> Step<CalcValue> {
     let suffix = suffix_from_operands(operands).map_err(Exit::Error)?;
     let value = value.map_err(Exit::Error)?;
-    // A part below the normal range is 0 in the result (sweep280, Excel 16.0.20625: IMCOSH("1e-200+1e-120i")
-    // is "1", IMSINH("1e-300+1.5707963267948966i") "i" and IMSQRT("1+3e-308i") "1", not "1+0i").
-    let flush = |x: f64| if x.is_subnormal() { 0.0 } else { x };
-    let value = ParsedComplex::new(flush(value.re), flush(value.im), None);
+    // A part below the normal range is shown as the formatter shows it, "0" or "-0" by its sign, as
+    // COMPLEX does; the kernels' products drop such parts first (`complex_family::product`).
     let text = format_complex_text(value, suffix).map_err(Exit::Error)?;
     Ok(text_value(&text))
 }
@@ -202,35 +200,30 @@ fn each_operand(
     for (index, argument) in a.iter().enumerate() {
         match argument.core_ref() {
             CoreRef::Reference(reference) => {
+                // A reference of several areas is #VALUE! before the kernel runs, as for every
+                // ToolPak function (`calc_catalogue::arguments::toolpak`).
+                let [area] = reference.areas() else {
+                    return Err(site.not_modelled(Some(index)));
+                };
+                let area = *area;
                 let cells = super::aggregate::reader(site, sv, index)?;
-                let mut at: Option<(crate::value::GridArea, u64)> = None;
-                let position = |area: crate::value::GridArea, key: crate::value::CellKey| {
-                    let first = area.first();
+                let first = area.first();
+                let position = |key: crate::value::CellKey| {
                     u64::from(key.row() - first.row()) * u64::from(area.column_count())
                         + u64::from(key.column() - first.column())
                 };
-                super::aggregate::read_reference(site, cells, reference, index, &mut |area, key, value| {
-                    let next = match at {
-                        Some((current, next)) if current == area => next,
-                        Some((current, next)) if next < current.cell_count() => {
-                            // The area read before this one ended in blank cells.
-                            visit(index, &blank)?;
-                            0
-                        }
-                        _ => 0,
-                    };
-                    let here = position(area, key);
+                // The position after the last cell visited; a gap before a cell, or after the last,
+                // stands for a blank.
+                let mut next = 0u64;
+                super::aggregate::read_reference(site, cells, reference, index, &mut |_, key, value| {
+                    let here = position(key);
                     if here > next {
                         visit(index, &blank)?;
                     }
-                    at = Some((area, here.max(next) + 1));
+                    next = here + 1;
                     visit(index, value)
                 })?;
-                let trailing = match at {
-                    Some((area, next)) => next < area.cell_count(),
-                    None => reference.areas().iter().any(|area| area.cell_count() > 0),
-                };
-                if trailing {
+                if next < area.cell_count() {
                     visit(index, &blank)?;
                 }
             }
@@ -354,7 +347,7 @@ ported_shared_family! {
     40 imcsch |s, a, sv| { unary_complex(s, a, |z| z.csch()) }
     41 imexp |s, a, sv| {
         unary_complex(s, a, |z| {
-            // Past |im| 2^27 both circular factors are the largest double: the result is exp(re) times
+            // Above |im| 2^27 - 1 both circular factors are the largest double: the result is exp(re) times
             // that, so IMEXP("1-1e9i") overflows to #NUM! (dc-j9k.175) while a small exp(re) does not.
             let result = z.exp();
             if result.re.is_finite() && result.im.is_finite() { Ok(result) } else { Err(WorksheetErrorCode::Num) }
@@ -392,8 +385,8 @@ ported_shared_family! {
         // Each part is the x87 difference stored to binary64, as IMSUM's (Excel 16.0.20625, dc-j9k.739),
         // and a part whose difference overflows is 0, whatever the operands (dc-j9k.600; sweep280:
         // IMSUB("9e307+5i","-9e307+2i") is "3i", IMSUB("9e307+1i",-9e307) "i", IMSUB(9e307,-9e307) "0").
-        use crate::ported::excel_numeric::excel_x87_add;
-        let part = |a: f64, b: f64| match excel_x87_add(a, -b) {
+        use crate::ported::excel_numeric::excel_x87_sub;
+        let part = |a: f64, b: f64| match excel_x87_sub(a, b) {
             d if d.is_infinite() => 0.0,
             d => d,
         };
