@@ -631,10 +631,13 @@ fn torow_and_tocol_coerce_optional_arguments_in_order() {
         numbers(&[&[11.0], &[22.0], &[44.0]])
     );
     book.number("H6", 22.0).number("I6", 44.0).set("I5", e(W::NA));
+    // H5 stays blank in the formula, though its cell shows 0 (Excel 16.0.20625: ISBLANK of the first
+    // is TRUE and the average is 33).
     assert_eq!(
         book.dynamic("=TOROW(H5:I6,2,\"TRUE\")"),
-        numbers(&[&[0.0, 22.0, 44.0]])
+        rows(&[&[CalcValue::empty(), n(22.0), n(44.0)]])
     );
+    assert_eq!(book.dynamic("=AVERAGE(TOROW(H5:I6,2,\"TRUE\"))"), n(33.0));
     assert_eq!(
         book.dynamic("=TOROW(H5:I6,3,TRUE)"),
         numbers(&[&[22.0, 44.0]])
