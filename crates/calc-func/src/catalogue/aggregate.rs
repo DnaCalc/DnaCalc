@@ -23,9 +23,10 @@
 //!
 //! An array held inside an array (a GROUPBY result's cell, dc-h9u) is read through by SUM, COUNT
 //! and COUNTA, each of its elements as an element of the outer array, and makes PRODUCT, SUMSQ,
-//! AVERAGE, AVERAGEA, MIN, MAX, MINA and MAXA #N/A (Excel 16.0.20527, 2026-10-30: SUM of
-//! `GROUPBY(k,v,LAMBDA(x,x))` adds every group's values, MAX of it is #N/A); SUMPRODUCT takes it as
-//! no number. The other functions that read arrays here refuse it as not modelled. A reference
+//! AVERAGE, AVERAGEA, MIN, MAX, MINA, MAXA and every other function reading numbers by
+//! [`each_number`] #N/A once every value is read without an error (Excel 16.0.20527, 2026-10-30:
+//! SUM of `GROUPBY(k,v,LAMBDA(x,x))` adds every group's values, MAX of it is #N/A;
+//! [`held_arrays_last`]); SUMPRODUCT takes it as no number. A reference
 //! held inside an array (OFFSET or INDIRECT lifted over an array, dc-b1l) is read at its first
 //! cell by SUM, AVERAGE and MAX, is no number to COUNT and a value to COUNTA, and is refused by
 //! the others ([`HeldReference`]). A product below
@@ -104,7 +105,7 @@ fn sum(
         Err(exit) => return Site::finish(Err(exit)),
     };
     let arguments: &[CalcValue] = held.as_deref().unwrap_or(arguments);
-    let read = direct_first_with_subnormal(&site, arguments).and_then(|()| {
+    let read = direct_first(&site, arguments).and_then(|()| {
         each_number(
             &site,
             arguments,
@@ -122,45 +123,18 @@ fn sum(
     }))
 }
 
-/// Like [`direct_first`], admitting computed subnormals for SUM (dc-zat2n).
-fn direct_first_with_subnormal(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
-    for (index, argument) in arguments.iter().enumerate() {
-        if direct(argument) {
-            super::kit::num_with_subnormal(site, arguments, index)?;
-        }
-    }
-    Ok(())
-}
-
-/// The direct arguments read before any value a cell or an array holds, as SUM reads them: the
-/// first that is an error or that worksheet number coercion stops on is the result. A subnormal or
-/// an overflowed number passes (it is a number); the fold reads every argument again in the
-/// reading order. Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1, dc-yzv1r) gives #VALUE! for
-/// AVERAGE, AVERAGEA, MAX, MIN, MAXA, MINA, PRODUCT and SUMSQ of a cell holding #N/A then the literal
-/// "x" (or ""), and of {1,#REF!} then "a" (13 canary requests each, all with that answer).
-fn direct_errors_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
-    for (index, argument) in arguments.iter().enumerate() {
-        match argument.core_ref() {
-            _ if !direct(argument) => {}
-            CoreRef::Number(n) if n.is_subnormal() || argument.is_excel_overflow() => {}
-            _ => {
-                site.number_argument(index, argument)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Reads the direct arguments through worksheet number coercion, in order, and stops at the first
-/// that is an error or that coercion stops on. Their numbers are not used: the fold reads them
-/// again in the reading order. MEDIAN, DEVSQ, HARMEAN, AVEDEV, GEOMEAN, KURT, SKEW, SKEW.P and
-/// the STDEV and VAR functions read so: Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1, dc-yzv1r)
-/// answers #VALUE! for each given a cell holding #N/A and then the literal "x" or "", and
-/// {1,#REF!} then "a".
+/// Reads the direct arguments through worksheet number coercion ([`number_of`]), in order, before
+/// any value a cell or an array holds, and stops at the first that is an error or that coercion
+/// stops on; a subnormal or an overflowed number passes (it is a number). Their numbers are not
+/// used: the fold reads them again in the reading order. SUM, PRODUCT, SUMSQ, AVERAGE, AVERAGEA,
+/// MIN, MAX, MINA, MAXA, MEDIAN, DEVSQ, HARMEAN, AVEDEV, GEOMEAN, KURT, SKEW, SKEW.P and the STDEV
+/// and VAR functions read so: Excel 16.0.20625 (Touchstone, en-ZA, lane pfc1, dc-yzv1r) answers
+/// #VALUE! for each given a cell holding #N/A and then the literal "x" or "", and {1,#REF!} then
+/// "a" (13 canary requests each, all with that answer).
 pub(super) fn direct_first(site: &Site<'_>, arguments: &[CalcValue]) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
         if direct(argument) {
-            site.number_argument(index, argument)?;
+            number_of(site, Held::Numbers, index, Origin::Direct, argument)?;
         }
     }
     Ok(())
@@ -175,7 +149,10 @@ fn direct(argument: &CalcValue) -> bool {
 }
 
 /// PRODUCT: the numbers multiplied from 1, or 0 when there is none. An omitted argument is passed
-/// over (dc-bd5: PRODUCT(2,) is 2 in Excel 16.0.20430, where SUM and the others read it as 0).
+/// over (dc-bd5: PRODUCT(2,) is 2 in Excel 16.0.20430, where SUM and the others read it as 0). The
+/// first number is not multiplied, so a product of one number is that number as it is, one past
+/// the double range too (Excel 16.0.20625, sweep280 stats: `=PRODUCT(B1)` and
+/// `=PRODUCT(VSTACK(B1))` are B1 = ROUND(8E+307*2,-308), `=PRODUCT(1,B1)` is #NUM!).
 fn product(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -183,9 +160,6 @@ fn product(
     let lotus = lotus_direct(arguments, services);
     let arguments = lotus.as_deref().unwrap_or(arguments);
     let site = Site::new(PRODUCT, services);
-    if holds_held_arrays(arguments) {
-        return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
-    }
     let given: Vec<CalcValue> = arguments
         .iter()
         .filter(|argument| !argument.is_missing())
@@ -193,7 +167,8 @@ fn product(
         .collect();
     let arguments = given.as_slice();
     let mut running: Option<f64> = None;
-    let read = direct_errors_first(&site, arguments).and_then(|()| {
+    let mut factors = 0usize;
+    let read = direct_first(&site, arguments).and_then(|()| {
         each_number(
             &site,
             arguments,
@@ -203,6 +178,7 @@ fn product(
                 // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
                 // flush; flush each subsequent multiplication whose product lands in the subnormal
                 // range (dc-87edr; Excel 16.0.20625.20142, NUM.SUBNORMAL.PRODUCT-ORDER).
+                factors += 1;
                 running = Some(match running {
                     None => {
                         site.binary64()?;
@@ -214,8 +190,9 @@ fn product(
             },
         )
     });
-    Site::finish(read.and_then(|()| {
-        super::kit::out_with_subnormal(&site, Ok(running.unwrap_or(0.0)))
+    Site::finish(read.and_then(|()| match (running, factors) {
+        (Some(only), 1) => super::kit::out_chosen(&site, only),
+        _ => super::kit::out_with_subnormal(&site, Ok(running.unwrap_or(0.0))),
     }))
 }
 
@@ -225,11 +202,8 @@ fn sumsq(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(SUMSQ, services);
-    if holds_held_arrays(arguments) {
-        return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
-    }
     let mut total = 0.0;
-    let read = direct_errors_first(&site, arguments).and_then(|()| {
+    let read = direct_first(&site, arguments).and_then(|()| {
         each_number(&site, arguments, services, Held::Numbers, &mut |n| {
             total = site.add(total, times(&site, n, n)?)?;
             Ok(())
@@ -240,7 +214,7 @@ fn sumsq(
 
 /// AVERAGE: the numbers added from 0, the final addition adjusted as in SUM,
 /// and divided by how many there are; #DIV/0! when there is none. Its direct arguments are read
-/// first, as SUM's are ([`direct_errors_first`]).
+/// first, as SUM's are ([`direct_first`]).
 fn average(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -264,9 +238,6 @@ fn mean(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    if holds_held_arrays(arguments) {
-        return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
-    }
     let held_references = if id == AVERAGE {
         match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
             Ok(held) => held,
@@ -278,7 +249,7 @@ fn mean(
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let (mut total, mut counted) = (0.0, 0u64);
     let mut last_left = 0.0;
-    let read = direct_errors_first(&site, arguments).and_then(|()| {
+    let read = direct_first(&site, arguments).and_then(|()| {
         each_number(&site, arguments, services, held, &mut |n| {
             last_left = total;
             total = site.add(total, n)?;
@@ -336,9 +307,6 @@ fn extreme(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    if holds_held_arrays(arguments) {
-        return Site::finish(Err(Exit::Error(WorksheetErrorCode::NA)));
-    }
     let held_references = if id == MAX {
         match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
             Ok(held) => held,
@@ -349,14 +317,14 @@ fn extreme(
     };
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let mut best: Option<CalcValue> = None;
-    let read = direct_errors_first(&site, arguments).and_then(|()| {
+    let mut held_array = false;
+    let read = direct_first(&site, arguments).and_then(|()| {
         each_value(&site, arguments, services, &mut |index, origin, value| {
-            let n = if value.is_excel_overflow() {
-                value.as_number()
-            } else {
-                number_of(&site, held, index, origin, value)?
-            };
-            let Some(n) = n else {
+            if is_held_array(origin, value) {
+                held_array = true;
+                return Ok(());
+            }
+            let Some(n) = number_of(&site, held, index, origin, value)? else {
                 return Ok(());
             };
             let replace = if let Some(best) = &best
@@ -388,7 +356,7 @@ fn extreme(
             Ok(())
         })
     });
-    Site::finish(read.and_then(|()| match best {
+    Site::finish(read.and_then(|()| held_arrays_last(held_array)).and_then(|()| match best {
         Some(value) if value.is_excel_overflow() => Ok(value),
         Some(value) => super::kit::out_with_subnormal(&site, Ok(value.as_number().expect("selected number"))),
         None => site.number(0.0),
@@ -429,7 +397,7 @@ fn counts_as_number(
     value: &CalcValue,
 ) -> Step<bool> {
     match (origin, value.core_ref()) {
-        (_, CoreRef::Number(n)) => finite(site, index, n).map(|()| true),
+        (_, CoreRef::Number(_)) => finite(site, index, value).map(|()| true),
         (Origin::Direct, CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing) => Ok(true),
         // Whether the text reads as a number decides; its value is not used, so nothing rounds.
         (Origin::Direct, CoreRef::Text(_)) => match coerce::number(value) {
@@ -479,7 +447,7 @@ fn counta(
     let arguments: &[CalcValue] = held.as_deref().unwrap_or(arguments);
     let read = each_value(&site, arguments, services, &mut |index, origin, value| {
         match (origin, value.core_ref()) {
-            (_, CoreRef::Number(n)) => finite(&site, index, n)?,
+            (_, CoreRef::Number(_)) => finite(&site, index, value)?,
             (Origin::Held, CoreRef::Empty | CoreRef::Missing) => return Ok(()),
             (_, CoreRef::Array(_) | CoreRef::Reference(_)) => {
                 return Err(site.not_modelled(Some(index)));
@@ -493,9 +461,12 @@ fn counta(
     Site::finish(read.and_then(|()| site.number(counted as f64)))
 }
 
-/// A number a count reads. A NaN or an infinity is no worksheet value and is refused.
-fn finite(site: &Site<'_>, index: usize, n: f64) -> Step<()> {
-    if n.is_finite() {
+/// A number a count reads: a finite one, or one past the double range, which counts as the
+/// number it is (Excel 16.0.20625, sweep280 stats overflow: `=COUNT(VSTACK(B1,1,2))` and
+/// `=COUNTA(C1:C3)` are 3 with B1 and C1 = ROUND(8E+307*2,-308)). Any other NaN or an infinity is
+/// no worksheet value and is refused.
+fn finite(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<()> {
+    if value.as_number().is_some_and(f64::is_finite) || value.is_excel_overflow() {
         Ok(())
     } else {
         Err(site.not_modelled(Some(index)))
@@ -618,9 +589,13 @@ fn countblank_block_overcount(
 /// A scalar argument is a 1-by-1 array. Arguments of different shapes are #VALUE! after held
 /// errors are checked. A reference of several areas is #VALUE! (dc-bd5: SUMPRODUCT((A1,A7))).
 ///
-/// An entry whose factors are all 0 has the product +0, which adds nothing to the total (a zero
-/// total's sign aside, which the published +0 removes), so only the entries where some argument
-/// holds a number are multiplied, and a whole column costs what the reader visits in it.
+/// An entry where some argument holds no number is 0 and is not multiplied, so a number past the
+/// double range beside text adds nothing (Excel 16.0.20625, sweep280 stats overflow:
+/// `=SUMPRODUCT(VSTACK(B1,1,2),{"a";2;4})` is 10 with B1 = ROUND(8E+307*2,-308), while
+/// `=SUMPRODUCT(VSTACK(B1,1,2),{1;2;4})` is #NUM!); for other numbers that 0 is the product the
+/// multiplication would give (a zero total's sign aside, which the published +0 removes). So only
+/// the entries where every argument holds a number are multiplied, and a whole column costs what
+/// the reader visits in it.
 fn sumproduct(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -662,21 +637,24 @@ fn products(
         .filter_map(|(f, &at)| f.numbers.get(at).map(|&(offset, _)| offset))
         .min()
     {
-        let mut entry: Option<f64> = None;
+        let mut entry: Option<Option<f64>> = None;
         for (f, at) in factors.iter().zip(next.iter_mut()) {
             let value = match f.numbers.get(*at) {
                 Some(&(held, value)) if held == offset => {
                     *at += 1;
-                    value
+                    Some(value)
                 }
-                _ => 0.0,
+                _ => None,
             };
-            entry = Some(match entry {
-                None => value,
-                Some(running) => times(site, running, value)?,
+            entry = Some(match (entry, value) {
+                (None, value) => value,
+                (Some(Some(running)), Some(value)) => Some(times(site, running, value)?),
+                (Some(_), _) => None,
             });
         }
-        total = site.add(total, entry.unwrap_or(0.0))?;
+        if let Some(Some(product)) = entry {
+            total = site.add(total, product)?;
+        }
     }
     site.number(total)
 }
@@ -942,6 +920,15 @@ pub(super) enum Held {
 /// The number that `value`, of argument `index`, gives an aggregate that reads held values by
 /// `held`, or `None` when the value is skipped. A direct argument goes through worksheet number
 /// coercion, which converts text that reads as a number at an arithmetic site.
+///
+/// A number past the double range ([`CalcValue::is_excel_overflow`]) is a number, given directly
+/// or held, and is handed on as the NaN it is stored as: reading it is no error, so a text, an
+/// error or another number after it still decides, and the function that uses it gives Excel's
+/// answer where it does (an arithmetic result that is no number is #NUM! where it is published, an
+/// order places it past every number). Excel 16.0.20625 (sweep280 stats overflow, B1 =
+/// ROUND(8E+307*2,-308)): `=SUM(B1,"x")` and `=AVERAGE("x",B1)` are #VALUE!,
+/// `=SUM(VSTACK(B1,1,NA()))` #N/A, `=SUM(B1,1)` #NUM!, `=COUNT(B1,1)` 2, `=MEDIAN(VSTACK(B1,1,2))`
+/// 2 and `=MODE(B1,B1)` B1.
 pub(super) fn number_of(
     site: &Site<'_>,
     held: Held,
@@ -949,19 +936,13 @@ pub(super) fn number_of(
     origin: Origin,
     value: &CalcValue,
 ) -> Step<Option<f64>> {
+    if value.is_excel_overflow() {
+        return Ok(value.as_number());
+    }
     if matches!(held, Held::ModeNumbers)
         && matches!(value.core_ref(), CoreRef::Text(_) | CoreRef::Logical(_))
     {
         return Ok(None);
-    }
-    // MODE counts a number past the double range as the value it is, given directly or held
-    // (Excel 16.0.20625, sweep280 stats r3 review3/fu3, E3 = ROUND(1.7976931348623157*10^308,-308):
-    // `=MODE(E3,E3)` and `=MODE(E3,1,1,E3)` are E3, `=MODE(1,E3,E3,1)` is 1, `=MODE(E3)` #N/A).
-    if matches!(held, Held::ModeNumbers)
-        && value.is_excel_overflow()
-        && let CoreRef::Number(n) = value.core_ref()
-    {
-        return Ok(Some(n));
     }
     if origin == Origin::Direct {
         if matches!(held, Held::ModeNumbers)
@@ -978,9 +959,6 @@ pub(super) fn number_of(
         return site.number_argument(index, value).map(Some);
     }
     match (held, value.core_ref()) {
-        (_, CoreRef::Number(_)) if value.is_excel_overflow() => {
-            Err(Exit::Error(WorksheetErrorCode::Num))
-        }
         (Held::NumbersWithSubnormal, CoreRef::Number(n)) if n.is_subnormal() => Ok(Some(n)),
         (_, CoreRef::Number(n)) => site.argument(index, coerce::operand(n)).map(Some),
         (_, CoreRef::Error(code)) => Err(Exit::Error(code)),
@@ -995,11 +973,15 @@ pub(super) fn number_of(
             CoreRef::Text(_) | CoreRef::Logical(_),
         )
         | (_, CoreRef::Empty | CoreRef::Missing) => Ok(None),
-        (_, CoreRef::Array(_) | CoreRef::Reference(_)) => Err(site.not_modelled(Some(index))),
+        // An array an array holds: the readers decide it ([`held_arrays_last`]).
+        (_, CoreRef::Array(_)) => Err(Exit::Error(WorksheetErrorCode::NA)),
+        (_, CoreRef::Reference(_)) => Err(site.not_modelled(Some(index))),
     }
 }
 
-/// Calls `take` with every number the arguments give, in the reading order.
+/// Calls `take` with every number the arguments give, in the reading order. An array an array
+/// holds (a GROUPBY result's cell, dc-h9u) gives no number and makes the result #N/A once every
+/// value is read without an error, an error read after it included ([`held_arrays_last`]).
 pub(super) fn each_number(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -1007,16 +989,43 @@ pub(super) fn each_number(
     held: Held,
     take: &mut dyn FnMut(f64) -> Step<()>,
 ) -> Step<()> {
+    let mut held_array = false;
     read_values(
         site,
         arguments,
         services,
         matches!(held, Held::ModeNumbers),
-        &mut |index, origin, value| match number_of(site, held, index, origin, value)? {
-            Some(n) => take(n),
-            None => Ok(()),
+        &mut |index, origin, value| {
+            if is_held_array(origin, value) {
+                held_array = true;
+                return Ok(());
+            }
+            match number_of(site, held, index, origin, value)? {
+                Some(n) => take(n),
+                None => Ok(()),
+            }
         },
-    )
+    )?;
+    held_arrays_last(held_array)
+}
+
+/// Whether `value` is an array that an array argument holds in a cell (dc-h9u).
+fn is_held_array(origin: Origin, value: &CalcValue) -> bool {
+    origin != Origin::Direct && value.as_array().is_some() && value.callable_value().is_none()
+}
+
+/// The #N/A of an array an array holds, decided after every value is read: an error any argument
+/// holds comes first, before it or after it (Excel 16.0.20625, sweep280 stats, G =
+/// GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0): `=MIN(G,VSTACK(1,1/0))`,
+/// `=MIN(VSTACK(1,1/0),G)`, `=PRODUCT(1/0,G)`, `=MAX(G,1/0)`, `=AVERAGE(1/0,G)` and
+/// `=VAR(G,VSTACK(1,1/0))` are #DIV/0!, `=AVERAGEA(G,"x")` #VALUE!; `=KURT(G)`, `=NPV(0.1,G)`,
+/// `=Z.TEST(G,1)`, `=STDEVP(G)` and `=MODE(G)` #N/A).
+fn held_arrays_last(held_array: bool) -> Step<()> {
+    if held_array {
+        Err(Exit::Error(WorksheetErrorCode::NA))
+    } else {
+        Ok(())
+    }
 }
 
 /// Calls `visit` with every value of the arguments in the reading order: a direct argument as

@@ -41,9 +41,6 @@ pub fn z_test_kernel(
     x: f64,
     sigma: Option<f64>,
 ) -> Result<f64, WorksheetErrorCode> {
-    if !x.is_finite() {
-        return Err(WorksheetErrorCode::Value);
-    }
     // Excel checks the sample count even when a population sigma is supplied.
     if values.is_empty() {
         return Err(WorksheetErrorCode::NA);
@@ -103,7 +100,9 @@ pub fn z_test_kernel(
         excel_underflow_to_zero(sigma),
     );
     // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407),
-    // and when it is 0 / 0 (Excel 16.0.20625, sweep280 2026-12-17: Z.TEST({0,0},0,2^-1023) is 0.5).
+    // and when it is 0 / 0 (Excel 16.0.20625, sweep280 2026-12-17: Z.TEST({0,0},0,2^-1023) is 0.5),
+    // or x is past the double range (sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+    // `=Z.TEST({1;2;3},B1)` and `=Z.TEST({1;2;3},B1,1)` are 0.5; a sigma there is #NUM! above).
     if mean.is_finite() && !z.is_finite() {
         return Ok(0.5);
     }

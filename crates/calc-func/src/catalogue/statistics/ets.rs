@@ -43,17 +43,33 @@ fn is_matrix(value: &CalcValue) -> bool {
     }
 }
 
-fn vector(site: &Site<'_>, data: Grid, count_nonempty: bool) -> Step<Vec<f64>> {
+/// The values or times of an argument, each a number or `None` for one that is no number (text, a
+/// logical, a reference an array of references holds), whose pair [`numeric_pairs`] drops.
+fn vector(site: &Site<'_>, data: Grid, count_nonempty: bool) -> Step<Vec<Option<f64>>> {
     data.cells
         .into_iter()
         .map(|v| match v.core_ref() {
-            CoreRef::Number(v) => Ok(v),
+            CoreRef::Number(v) => Ok(Some(v)),
             CoreRef::Error(e) => fail(e),
             // COUNTA uses the number of admitted observations for each time.
-            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(1.0),
+            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(Some(1.0)),
+            CoreRef::Logical(_) | CoreRef::Text(_) | CoreRef::Reference(_) => Ok(None),
             _ => Err(unfinished(site)),
         })
         .collect()
+}
+
+/// The pairs of value and time where both are numbers, the others dropped, once the counts are
+/// compared: a series of fewer than two is #DIV/0! ([`prepare`]). Excel 16.0.20625 (sweep280 stats
+/// review follow-up 2, refarr3): `=FORECAST.ETS(5,{3;5;8;13},{1;2;3;"d"})` is
+/// `=FORECAST.ETS(5,{3;5;8},{1;2;3})`, 12.831151; `=FORECAST.ETS(5,{"a";"b";"c";"d"},{1;2;3;4})`,
+/// `=FORECAST.ETS(5,{3;5;8;13},{"a";"b";"c";"d"})` and `=FORECAST.ETS(5,OFFSET(A1,{0;1;2;3},0),
+/// {1;2;3;4})` are #DIV/0!, as are CONFINT, SEASONALITY and STAT over those references.
+fn numeric_pairs(y: Vec<Option<f64>>, t: Vec<Option<f64>>) -> (Vec<f64>, Vec<f64>) {
+    y.into_iter().zip(t).filter_map(|pair| match pair {
+        (Some(y), Some(t)) => Some((y, t)),
+        _ => None,
+    }).unzip()
 }
 
 struct Series {
@@ -5054,7 +5070,7 @@ pub(super) fn evaluate(
         }
     }
     enum Observations {
-        Vectors(Vec<f64>, Vec<f64>),
+        Vectors(Vec<Option<f64>>, Vec<Option<f64>>),
         MatrixPair(Grid, Grid),
     }
     let history = grid(site, args, offset, sv)?;
@@ -5110,7 +5126,7 @@ pub(super) fn evaluate(
         return fail(WorksheetErrorCode::Num);
     }
     let (y, t) = match observations {
-        Observations::Vectors(y, t) => (y, t),
+        Observations::Vectors(y, t) => numeric_pairs(y, t),
         Observations::MatrixPair(y, t) => {
             // Excel checks the paired row-major cells after the options and
             // lengths. At the same position, the history cell takes priority.
@@ -5119,7 +5135,7 @@ pub(super) fn evaluate(
             if let Some(error) = error {
                 return fail(error);
             }
-            (vector(site, y, aggregation == 3.0)?, vector(site, t, false)?)
+            numeric_pairs(vector(site, y, aggregation == 3.0)?, vector(site, t, false)?)
         }
     };
     let series = prepare(site, y, t, completion, aggregation)?;

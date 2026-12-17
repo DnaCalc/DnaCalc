@@ -1,0 +1,17 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"geomean-subnormal":{"names":{},"sheets":[{"cells":{"C1":"=1.25*2^-1022-2^-1022","C2":"=1.5*2^-1022-2^-1022","C3":"=1.75*2^-1022-2^-1022","C4":"=(1+2^-4)*2^-1022-2^-1022","C5":"=(1+2^-5)*2^-1022-2^-1022","C6":"=(1+2^-3+2^-20)*2^-1022-2^-1022"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=GEOMEAN(C1,1)","function":"GEOMEAN","id":"geomean-subnormal 0000","layout":"geomean-subnormal","layout_sha":"7c99a7d163affa36e65abcbec5f80f3ed2a571607ff349a82adaf7308d65a246"},
+{"at":"D!AC1","formula":"=GEOMEAN(C1,2,3)","function":"GEOMEAN","id":"geomean-subnormal 0001","layout":"geomean-subnormal","layout_sha":"b58dcacf7f835a9d0c2f61f8c32dde8a073447d653f6592d015e2097196d7dca"},
+{"at":"D!AC1","formula":"=GEOMEAN(C3,4)","function":"GEOMEAN","id":"geomean-subnormal 0002","layout":"geomean-subnormal","layout_sha":"1c28dcf571e2fc96b3b57e18880aef7b2bd45c65d71a6886e437b326dc187e91"},
+{"at":"D!AC1","formula":"=GEOMEAN(C3,C3,C1)","function":"GEOMEAN","id":"geomean-subnormal 0003","layout":"geomean-subnormal","layout_sha":"876c8a3fa61764d210a1886ad3e71aa263272607423fdf8bf1e66701bb6f274d"},
+{"at":"D!AC1","formula":"=GEOMEAN(C1,C1)","function":"GEOMEAN","id":"geomean-subnormal 0004","layout":"geomean-subnormal","layout_sha":"6059c756e38e75bdbe46e4b2da1c3c6e588e48d6d89033d7cd23901e7540f031"},
+{"at":"D!AC1","formula":"=GEOMEAN(C4,1)","function":"GEOMEAN","id":"geomean-subnormal 0005","layout":"geomean-subnormal","layout_sha":"a0da10a625390b99a27505bcf4c57a6e4eebdf9514edc7a565420f1cd0d89269"},
+{"at":"D!AC1","formula":"=GEOMEAN(C5,1)","function":"GEOMEAN","id":"geomean-subnormal 0006","layout":"geomean-subnormal","layout_sha":"85ac9f0005d0f9db7528f0e1cabfcbecc1e42886e2110b8009c3250f9b9770a6"},
+{"at":"D!AC1","formula":"=GEOMEAN(C6,1E+100)","function":"GEOMEAN","id":"geomean-subnormal 0007","layout":"geomean-subnormal","layout_sha":"a92ca3cae5b37a417a40bf6503890fca0e4f935566513b79a689969d0f37cc66"},
+{"at":"D!AC1","formula":"=GEOMEAN(C2,2^-1022)","function":"GEOMEAN","id":"geomean-subnormal 0008","layout":"geomean-subnormal","layout_sha":"1c28d1f90b0fe1ca58b8615203d0b3edb3f7e90806834149042ffae18619a94d"},
+{"at":"D!AC1","formula":"=GEOMEAN(C1,C3)","function":"GEOMEAN","id":"geomean-subnormal 0009","layout":"geomean-subnormal","layout_sha":"044c44b71ab181626eb79ee32ea3edc9a16dee09f510b52eb7469511114cc20e"},
+{"at":"D!AC1","formula":"=GEOMEAN(C1,C2,C3)","function":"GEOMEAN","id":"geomean-subnormal 0010","layout":"geomean-subnormal","layout_sha":"cb83f1333bfcab52271173b6dfaea6d6200ebb0f8985ffb262b6e4e7fbd6da05"},
+{"at":"D!AC1","formula":"=GEOMEAN(C6,7)","function":"GEOMEAN","id":"geomean-subnormal 0011","layout":"geomean-subnormal","layout_sha":"33ee1430f1b00771d1d1924d73cefab3add6017b1fc9be149681e65d0ead126b"},
+{"at":"D!AC1","formula":"=GEOMEAN(C2,1E-300)","function":"GEOMEAN","id":"geomean-subnormal 0012","layout":"geomean-subnormal","layout_sha":"172c55475e90e1e041dc32807dbb4fa5b66e0add4904e9e5b8c7bb124d142fe3"},
+{"at":"D!AC1","formula":"=GEOMEAN(VSTACK(C1,5))","function":"GEOMEAN","id":"geomean-subnormal 0013","layout":"geomean-subnormal","layout_sha":"25a22df13ccfda55d0366a65852de473ccbbbad2e59ff720b0c9d9352be96c97"},
+{"at":"D!AC1","formula":"=GEOMEAN(C1:C3)","function":"GEOMEAN","id":"geomean-subnormal 0014","layout":"geomean-subnormal","layout_sha":"2693127e8d097a6255a7372b2dfd7ec214680932847ac342b6fef68d9dbcd3fd"}
+]}

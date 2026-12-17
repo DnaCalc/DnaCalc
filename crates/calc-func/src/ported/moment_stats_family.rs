@@ -178,8 +178,12 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     if values.is_empty() {
         return Err(WorksheetErrorCode::Num);
     }
+    // A number past the double range orders past every other (`value_order`), so it is trimmed
+    // as the largest, and kept it makes the mean no number: #NUM! (Excel 16.0.20625, sweep280
+    // stats overflow: `=TRIMMEAN(VSTACK(B1,1,2),0.5)` with B1 = ROUND(8E+307*2,-308)).
+    let order = crate::ported::real_policy::value_order;
     let mut sorted = values.to_vec();
-    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    sorted.sort_by(|a, b| order(*a, *b));
     let to_trim = (percent * values.len() as f64).floor() as usize;
     let each_side = to_trim / 2;
     if each_side * 2 >= values.len() {
@@ -198,12 +202,12 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     let (low, high) = (sorted[each_side], sorted[sorted.len() - 1 - each_side]);
     let mut total = 0.0;
     for &value in values.iter() {
-        if low <= value && value <= high {
+        if order(low, value).is_le() && order(value, high).is_le() {
             total = excel_x87_add(total, value);
         }
     }
-    let surplus_low = sorted[..each_side].iter().filter(|&&v| v == low).count();
-    let surplus_high = sorted[sorted.len() - each_side..].iter().filter(|&&v| v == high).count();
+    let surplus_low = sorted[..each_side].iter().filter(|&&v| order(v, low).is_eq()).count();
+    let surplus_high = sorted[sorted.len() - each_side..].iter().filter(|&&v| order(v, high).is_eq()).count();
     for _ in 0..surplus_low {
         total = excel_x87_sub(total, low);
     }
