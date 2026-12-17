@@ -388,7 +388,9 @@ ported_shared_family! {
 /// given directly: only numbers count, so text or a logical given directly is passed over rather
 /// than coerced (Excel 16.0.20625, sweep280 grid: `T.TEST("abc",{2;3;5;6},2,2)`,
 /// `T.TEST("",{2;3;5;6},2,2)`, `F.TEST("abc",{2,3,4})` and `F.TEST({1,2,3},"")` are #DIV/0!, a
-/// sample of no numbers, where Z.TEST's coercing read gives #VALUE!).
+/// sample of no numbers, where Z.TEST's coercing read gives #VALUE!). A reference an array of
+/// references holds there is #NUM! (sweep280 stats r3 fu3: `=T.TEST({1;2;4},OFFSET(A1,{0;1;2},0),2,2)`
+/// and `=TTEST({1;2;4},OFFSET(A1,{0;1;2},0),2,3)` are #NUM!, 3, 5, 8 in A1:A3).
 fn array_sample(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -398,6 +400,9 @@ fn array_sample(
     let mut found = Vec::new();
     each_value(site, &a[index..=index], sv, &mut |_, origin, value| {
         let origin = if origin == Origin::Direct { Origin::Element } else { origin };
+        if matches!(value.core_ref(), CoreRef::Reference(_)) {
+            return fail(WorksheetErrorCode::Num);
+        }
         if let Some(n) = number_of(site, Held::Numbers, index, origin, value)? {
             found.push(n);
         }

@@ -1,0 +1,8 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"forecast-pins":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=FORECAST(1,{10.5;-3.25;7.75;22;0.125},{0.5;1.75;2.25;5;3.125})","function":"FORECAST","id":"forecast-pins 0000","layout":"forecast-pins","layout_sha":"9ade16adc3e3eca8ab81e1b5aa6505dec6bde1d6796a3985ae157b46afa04143"},
+{"at":"D!AC1","formula":"=FORECAST.LINEAR(1,{10.5;-3.25;7.75;22;0.125},{0.5;1.75;2.25;5;3.125})","function":"FORECAST.LINEAR","id":"forecast-pins 0001","layout":"forecast-pins","layout_sha":"98bb6c5b8438166f73cd69f80d22d271107f0834ddabf851676bf1d1cdf49d04"},
+{"at":"D!AC1","formula":"=FORECAST(0.5,{1000000000001;1000000000002;1000000000002.5;1000000000004.75},{1000000001;1000000002;1000000003;1000000004})","function":"FORECAST","id":"forecast-pins 0002","layout":"forecast-pins","layout_sha":"e9564134b63d5735d95558ac989f53adba951086ca74e20ea236dbaa63a10020"},
+{"at":"D!AC1","formula":"=FORECAST(0.5,{3.1;-1.4;15.9;2.65;35.8;-9.79;32.3;8.46;26.4;33.8;3.27;9.5},{2.71;8.28;1.82;8.45;9.04;5.23;5.36;2.87;4.71;3.52;6.6;2.87})","function":"FORECAST","id":"forecast-pins 0003","layout":"forecast-pins","layout_sha":"dc666051a66b4426b8f6f7ed049c77f33437d84467311356368ae46610f5f91d"},
+{"at":"D!AC1","formula":"=FORECAST(3,{1,2},{2,4})","function":"FORECAST","id":"forecast-pins 0004","layout":"forecast-pins","layout_sha":"54aa168b67f46a69b5b371cd53f751e750043fbbbe497fb205e595fb9a99288d"},
+{"at":"D!AC1","formula":"=FORECAST.LINEAR(3,{1,2},{2,4})","function":"FORECAST.LINEAR","id":"forecast-pins 0005","layout":"forecast-pins","layout_sha":"5360b8beca3fe6f5a0db563c219d125f83b068e8cf00bcfb6378303d91b409a0"}
+]}

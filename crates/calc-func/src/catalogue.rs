@@ -708,6 +708,15 @@ impl<'c> FunctionCallTarget<'c> {
         self.entry.traits
     }
 
+    /// How argument `index` reads each reference an array of references holds: its parameter's
+    /// own rule, or else the entry's ([`EntryTraits::held_references`]).
+    pub fn held_references(self, index: usize) -> HeldReferences {
+        match self.entry.parameters.get(self.entry.parameter_index(index)) {
+            Some(calc_catalogue::Parameter { held_references: Some(how), .. }) => *how,
+            _ => self.entry.traits.held_references,
+        }
+    }
+
     /// Whether the catalogue declares that this function uses the specified evaluation facility.
     pub fn uses_context(self, facility: calc_catalogue::ContextFacility) -> bool {
         calc_catalogue::declaration(self.id()).is_some_and(|entry| entry.uses_context(facility))
@@ -848,6 +857,7 @@ mod shared_declaration_equivalence {
                 legacy: super::LegacyPlace::Default,
                 kernel_lifts: false,
                 lifts_arrays: false,
+                held_references: None,
             },
             super::Parameter {
                 name: "pair_a",
@@ -856,6 +866,7 @@ mod shared_declaration_equivalence {
                 legacy: super::LegacyPlace::IntersectReference,
                 kernel_lifts: false,
                 lifts_arrays: false,
+                held_references: None,
             },
             super::Parameter {
                 name: "pair_b",
@@ -864,6 +875,7 @@ mod shared_declaration_equivalence {
                 legacy: super::LegacyPlace::ArrayAlways,
                 kernel_lifts: false,
                 lifts_arrays: false,
+                held_references: None,
             },
         ];
         let mut entry = super::FAMILIES[0].entries[0];

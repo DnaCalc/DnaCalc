@@ -452,7 +452,8 @@ pub(super) fn grid(
 }
 
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error
-/// as itself, anything else `None`. A direct (non-held) value goes through number coercion.
+/// as itself, a reference an array of references holds #NUM!, anything else `None`. A direct
+/// (non-held) value goes through number coercion.
 pub(super) fn grid_number(
     site: &Site<'_>,
     index: usize,
@@ -465,7 +466,8 @@ pub(super) fn grid_number(
     match value.core_ref() {
         CoreRef::Number(n) => site.argument(index, coerce::operand(n)).map(Some),
         CoreRef::Error(code) => Err(Exit::Error(code)),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        CoreRef::Reference(_) => Err(Exit::Error(WorksheetErrorCode::Num)),
+        CoreRef::Array(_) => Err(site.not_modelled(Some(index))),
         _ => Ok(None),
     }
 }
@@ -525,6 +527,14 @@ pub(super) fn paired_cell_error(exit: Exit) -> Exit {
 /// arguments of different cell counts are #N/A; a position where either holds no number is
 /// skipped, a number given directly included when the other is text or a logical; the first error in reading order
 /// (the first argument's before the second's at a position) is the result.
+///
+/// A reference an array of references holds is #NUM! in the first argument and no number in the
+/// second (Excel 16.0.20625, sweep280 stats r3 refarr1/refarr3/fu3, 3, 5, 8 in A1:A3:
+/// `=CORREL(OFFSET(A1,{0;1;2},0),{1;2;4})` is #NUM! and `=CORREL({1;2;4},OFFSET(A1,{0;1;2},0))`
+/// #DIV/0!, as are SLOPE, INTERCEPT, RSQ, PEARSON, COVAR, COVARIANCE.P/S, STEYX, FORECAST and the
+/// paired T.TEST, while `=CORREL({1;2;4},{#NUM!;#NUM!;#NUM!})` is #NUM!;
+/// `=FORECAST(2,{1;#N/A;4},OFFSET(A1,{0;1;2},0))` is #N/A and
+/// `=FORECAST(2,OFFSET(A1,{0;1;2},0),{1;#N/A;4})` #NUM!).
 pub(super) fn pairs(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -544,7 +554,10 @@ pub(super) fn pairs(
     let mut found = Vec::new();
     for (a, b) in left.cells.iter().zip(&right.cells) {
         let a = grid_number(site, first, true, a)?;
-        let b = grid_number(site, second, true, b)?;
+        let b = match b.core_ref() {
+            CoreRef::Reference(_) => None,
+            _ => grid_number(site, second, true, b)?,
+        };
         if let (Some(a), Some(b)) = (a, b) {
             found.push(if first == x { (a, b) } else { (b, a) });
         }

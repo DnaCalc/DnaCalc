@@ -228,7 +228,7 @@ pub fn parameter_lifting(
         && !takes_value
         && !position_lifts_references
         && !traits.take_reference_array
-        && traits.held_references == HeldReferences::Refuse
+        && entry.held_references(index) == HeldReferences::Refuse
     {
         return Some(Unmeasured);
     }

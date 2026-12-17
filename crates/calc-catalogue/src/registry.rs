@@ -175,6 +175,14 @@ impl DeclarationRef {
             Self::Other(x) => x.traits,
         }
     }
+    /// How call position `index` reads each reference an array of references holds: its
+    /// parameter's own rule ([`crate::Parameter::held_references`]) or else the entry's.
+    pub const fn held_references(self, index: usize) -> crate::HeldReferences {
+        match self.parameter(index) {
+            Some(crate::Parameter { held_references: Some(how), .. }) => *how,
+            _ => self.traits().held_references,
+        }
+    }
     /// Translations are absent until a source records them for this entry.
     pub const fn localized_names(self) -> Option<&'static [crate::LocalizedDisplayName]> {
         match self {

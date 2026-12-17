@@ -6,12 +6,6 @@ use super::real_policy::excel_underflow_to_zero;
 use crate::value::WorksheetErrorCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VarianceInclusionPolicy {
-    AverageLike,
-    AverageALike,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarianceDivisor {
     Population,
     Sample,

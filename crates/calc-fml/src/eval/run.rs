@@ -1770,8 +1770,8 @@ impl Run<'_, '_> {
                     && index >= usize::from(target.0.traits().lift_references_from))
                 && !target.0.traits().take_reference_array
             {
-                arguments[index] = self
-                    .read_held_references(&arguments[index], target.0.traits().held_references)?;
+                arguments[index] =
+                    self.read_held_references(&arguments[index], target.0.held_references(index))?;
             }
         }
         Ok((lifted, computed_blank_results))
@@ -1811,6 +1811,17 @@ impl Run<'_, '_> {
                 HeldReferences::ValueError => CalcValue::error(WorksheetErrorCode::Value),
                 HeldReferences::NumError => CalcValue::error(WorksheetErrorCode::Num),
                 HeldReferences::NaError => CalcValue::error(WorksheetErrorCode::NA),
+                HeldReferences::OneCell => match reference.areas() {
+                    [area] if area.cell_count() == 1 => {
+                        match self.reader.value_of(&ReferenceLike::cell(area.first()))? {
+                            value if matches!(value.core_ref(), CoreRef::Missing) => {
+                                CalcValue::empty()
+                            }
+                            value => value,
+                        }
+                    }
+                    _ => CalcValue::error(WorksheetErrorCode::Value),
+                },
             });
         }
         Ok(CalcValue::array(

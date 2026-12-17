@@ -19,10 +19,6 @@ pub enum CovarianceDivisor {
     Sample,
 }
 
-fn means(pairs: &[(f64, f64)]) -> Result<(f64, f64), WorksheetErrorCode> {
-    means_using(pairs, |a, b| a + b, |a, b| a / b)
-}
-
 fn means_using(
     pairs: &[(f64, f64)],
     add: fn(f64, f64) -> f64,
