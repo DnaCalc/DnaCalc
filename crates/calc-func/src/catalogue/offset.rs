@@ -161,10 +161,10 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     Ok(CalcValue::reference(ReferenceLike::area(area)))
 }
 
-/// Argument `index` read as a number and truncated toward zero; a value beyond any grid offset
-/// is kept large enough to leave the grid.
+/// Argument `index` read as a whole number ([`Site::whole_number_argument`]) and truncated toward
+/// zero; a value beyond any grid offset is kept large enough to leave the grid.
 fn whole(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<i64> {
-    let n = site.number_argument(index, value)?.trunc();
+    let n = site.whole_number_argument(index, value)?.trunc();
     Ok(n.clamp(-4_000_000.0, 4_000_000.0) as i64)
 }
 
@@ -176,7 +176,7 @@ fn extent(site: &Site<'_>, index: usize, value: Option<&CalcValue>, own: u32) ->
         None => Ok((Some(i64::from(own)), false)),
         Some(value) if value.is_missing() => Ok((Some(i64::from(own)), false)),
         Some(value) => {
-            let n = site.number_argument(index, value)?;
+            let n = site.whole_number_argument(index, value)?;
             if n == 0.0 {
                 return Ok((None, false));
             }
@@ -220,7 +220,7 @@ fn trimrange(
             match arguments.get(index) {
                 None => Ok(None),
                 Some(value) if value.is_missing() => Ok(None),
-                Some(value) => site.number_argument(index, value).map(Some),
+                Some(value) => site.whole_number_argument(index, value).map(Some),
             }
         };
         let (rows, cols) = (read(1)?, read(2)?);

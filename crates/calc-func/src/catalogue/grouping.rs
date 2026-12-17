@@ -117,7 +117,7 @@ fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
         None => Ok(None),
         Some(value) if value.is_missing() || matches!(value.core_ref(), CoreRef::Empty) => Ok(None),
         Some(value) => {
-            let n = site.number_argument(index, value)?;
+            let n = site.whole_number_argument(index, value)?;
             if n.fract() != 0.0 || !n.is_finite() {
                 return fail(W::Value);
             }
@@ -126,8 +126,9 @@ fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
     }
 }
 
-/// The sort entries of argument `index`: whole, non-zero numbers.
-fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Vec<i64>> {
+/// The sort entries of argument `index` (one value, an array, or the cells of a reference): whole,
+/// non-zero numbers.
+fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Vec<i64>> {
     let Some(value) = a.get(index) else {
         return Ok(Vec::new());
     };
@@ -136,14 +137,15 @@ fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Vec<i64>
     }
     let cells: Vec<CalcValue> = match value.core_ref() {
         CoreRef::Array(array) => array.iter_row_major().cloned().collect(),
+        CoreRef::Reference(_) => grid(site, a, index, sv)?.cells,
         _ => vec![value.clone()],
     };
     let mut out = Vec::new();
     for cell in cells {
         let n = match cell.core_ref() {
-            CoreRef::Number(n) => n,
+            CoreRef::Number(n) if !cell.is_excel_overflow() => n,
             CoreRef::Error(code) => return fail(code),
-            _ => site.number_argument(index, &cell)?,
+            _ => site.whole_number_argument(index, &cell)?,
         };
         if n == 0.0 || n.fract() != 0.0 || !n.is_finite() {
             return fail(W::Value);
@@ -597,7 +599,7 @@ fn groupby(
     }
     let (has_header, show) = headers(site, a, 3, &values)?;
     let depth = whole(site, a, 4)?.unwrap_or(1);
-    let entries = sort_entries(site, a, 5)?;
+    let entries = sort_entries(site, a, 5, sv)?;
     let tabular = match whole(site, a, 7)? {
         None | Some(0) => false,
         Some(1) => true,
@@ -849,9 +851,9 @@ fn pivotby(
     }
     let (has_header, show) = headers(site, a, 4, &values)?;
     let row_depth = whole(site, a, 5)?.unwrap_or(1);
-    let row_entries = sort_entries(site, a, 6)?;
+    let row_entries = sort_entries(site, a, 6, sv)?;
     let col_depth = whole(site, a, 7)?.unwrap_or(1);
-    let col_entries = sort_entries(site, a, 8)?;
+    let col_entries = sort_entries(site, a, 8, sv)?;
     let relative_to = whole(site, a, 10)?.unwrap_or(0);
     let (kr, kc) = (row_fields.cols, col_fields.cols);
     for (depth, fields) in [(row_depth, kr), (col_depth, kc)] {

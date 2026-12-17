@@ -18,7 +18,7 @@
 //! (`FIELDVALUE(1/0,NA())` is #N/A); arrays at either argument lift in a dynamic-array formula,
 //! and a legacy formula intersects them first, wherever the call is (CalcFml's legacy places).
 
-use super::kit::{fail, grid, num, text_arg};
+use super::kit::{fail, grid, text_arg};
 use crate::call::EvalServices;
 use crate::call::{CalculationMode, CellFormatFacts, HorizontalAlignment, WorkbookFacts};
 use crate::coerce;
@@ -493,7 +493,7 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let row = if a[0].is_missing() {
         0
     } else {
-        let n = num(site, a, 0)?;
+        let n = site.whole_number_argument(0, &a[0])?;
         if !n.is_finite() {
             return fail(WorksheetErrorCode::Value);
         }
@@ -504,14 +504,14 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let col = if a[1].is_missing() {
         None
     } else {
-        let n = num(site, a, 1)?;
+        let n = site.whole_number_argument(1, &a[1])?;
         if !n.is_finite() {
             return fail(WorksheetErrorCode::Value);
         }
         Some(address::address_integer(n))
     };
     let abs = if given(2) {
-        let n = num(site, a, 2)?;
+        let n = site.whole_number_argument(2, &a[2])?;
         if !n.is_finite() {
             return fail(WorksheetErrorCode::Value);
         }

@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    fail, given, grid, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, flag, given, grid, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -124,7 +124,10 @@ fn rank(
     } else if let CoreRef::Text(text) = a[2].core_ref() {
         crate::coerce::spelled_logical(text).ok_or(Exit::Error(WorksheetErrorCode::Value))?
     } else {
-        num(site, a, 2)? != 0.0
+        // The order is read as a logical: a number past Excel's largest is FALSE, so descending
+        // (Excel 16.0.20625, sweep280 whole/w2-probe: `=RANK(9,{1;5;9},E1)` is 1 and with
+        // -1E+300 3).
+        flag(site, a, 2)?
     };
     let order = if ascending {
         RankOrder::Ascending

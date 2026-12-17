@@ -82,9 +82,14 @@ fn balance_timing(site: &Site<'_>, a: &[CalcValue]) -> Step<PaymentTiming> {
     Ok(timing(crate::coerce::number_is_true(opt(site, a, 4, 0.0)?)))
 }
 
-/// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9).
+/// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9). A number past Excel's
+/// largest is kept as it is stored: no comparison holds for it, so it is not zero, and the
+/// payments fall at the start of each period (Excel 16.0.20625, sweep280 whole/w1-dates and
+/// w2-probe: `=PMT(0.1,1,1,0,E1)` and `=PPMT(0.1,1,1,1,0,E1)` are -1.0000000000000002 and
+/// `=IPMT(0.1,1,1,1,0,E1)` 0, as with type 1, while FV and PV give #NUM!).
 fn payment_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
-    Ok(timing(opt(site, a, index, 0.0)? != 0.0))
+    let given = if index < a.len() { num_as_stored(site, a, index)? } else { 0.0 };
+    Ok(timing(given != 0.0))
 }
 
 /// IPMT and PPMT: rate, per, nper and pv, then fv (0 when left out) and type, read in turn; a
