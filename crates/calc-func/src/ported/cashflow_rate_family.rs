@@ -501,11 +501,14 @@ pub(crate) fn irr_kernel(cashflows: &[f64], guess: Option<f64>) -> Result<f64, W
     // No sign-change pre-check in IRR (dc-j9k.104 / cb25): single-sign arrays enter
     // `irr_u_secant` so power overflow/underflow returns `#DIV/0!` and tiny positive
     // arrays with `|npv| < 1e-7` match Excel.
+    // A cash flow past the double range (the only number a reader hands on that is not finite)
+    // is #NUM! (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+    // `=IRR(VSTACK(B1,1,2))`, `=IRR(VSTACK(-1,2,B1))` and `=IRR(VSTACK(B1,"x",2))`).
     if !cashflows.iter().all(|v| v.is_finite()) {
         if tracing {
             crate::trace::hit(1);
         }
-        return Err(WorksheetErrorCode::Value);
+        return Err(WorksheetErrorCode::Num);
     }
     // Excel strips leading zero cashflows before discounting (factoring out base^-start)
     // while retaining interior and trailing zeros (dc-j9k.102 / cb25).
@@ -606,8 +609,12 @@ pub(crate) fn xnpv_walk(
     let mut total = 0.0;
     for pair in pairs {
         let (value, date) = pair?;
+        // A value past the double range is #NUM! where it is read, as a value that is no number
+        // is (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+        // `=XNPV(0.1,VSTACK(B1,1,2),{1;2;3})` and `=XNPV(0.1,VSTACK(1,2,B1),{1;2;3})`); a date
+        // was admitted as a serial.
         if !value.is_finite() || !date.is_finite() {
-            return Err(WorksheetErrorCode::Value);
+            return Err(WorksheetErrorCode::Num);
         }
         // The first value starts the total undivided, so a subnormal one is kept (sweep280, Excel
         // 16.0.20625: XNPV(0.1,A1,45000) with A1 = 2^-1023 is 2^-1023), while a later value on the

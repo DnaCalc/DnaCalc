@@ -11,7 +11,7 @@
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, grid, num, num_with_subnormal, numbers, out, out_with_subnormal,
+    fail, flag, given, grid, num, num_as_stored, num_with_subnormal, numbers, out, out_with_subnormal,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -400,7 +400,10 @@ fn array_sample(
     let mut found = Vec::new();
     each_value(site, &a[index..=index], sv, &mut |_, origin, value| {
         let origin = if origin == Origin::Direct { Origin::Element } else { origin };
-        if matches!(value.core_ref(), CoreRef::Reference(_)) {
+        // So is an array an array holds (a GROUPBY result's cell; sweep280 stats overflow:
+        // `=F.TEST(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),{1;2;4})` and
+        // `=T.TEST({1;2;4},GROUPBY(..),2,3)` are #NUM!).
+        if matches!(value.core_ref(), CoreRef::Reference(_) | CoreRef::Array(_)) {
             return fail(WorksheetErrorCode::Num);
         }
         if let Some(n) = number_of(site, Held::Numbers, index, origin, value)? {
@@ -544,9 +547,9 @@ fn z_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     } else {
         None
     };
-    let x = num(site, a, 1)?;
+    let x = num_as_stored(site, a, 1)?;
     // A sigma written but left out is 0, #NUM! (Excel 16.0.20625: `=Z.TEST({1,2,3},2,)`).
-    let sigma = if a.len() > 2 { Some(num(site, a, 2)?) } else { None };
+    let sigma = if a.len() > 2 { Some(num_as_stored(site, a, 2)?) } else { None };
     let values = match literal_sample {
         Some(values) => values,
         None => sample(site, a, 0, sv)?,
