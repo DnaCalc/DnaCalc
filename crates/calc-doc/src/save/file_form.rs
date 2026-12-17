@@ -625,7 +625,13 @@ impl Walk<'_, '_> {
                     let from = usize::from(declaration.traits().lift_references_from);
                     from > 0 && position >= from
                 });
-            if lifts_range || lifts_constant || lifts_after_ref1 {
+            // The CUBE functions run once per cell of a range or an array at these arguments and
+            // spill the answers (Excel 16.0.20625, sweep280 cube1: `=CUBESETCOUNT(D2:D3)`), though
+            // the table, measured without a cube, has no such position for them.
+            let lifts_in_kernel = declaration
+                .and_then(|declaration| declaration.parameter(position))
+                .is_some_and(|parameter| parameter.kernel_lifts);
+            if lifts_range || lifts_constant || lifts_after_ref1 || lifts_in_kernel {
                 // A range where the function takes one value: evaluated elementwise, which a
                 // legacy formula would intersect instead.
                 self.dynamic = true;
