@@ -358,8 +358,9 @@ pub(super) fn values(
     )
 }
 
-/// The most cells [`grid`] reads into memory; a larger area is refused as not modelled.
-pub(super) const GRID_LIMIT: u64 = 1 << 22;
+/// The most cells [`grid`] reads into memory, sixteen whole columns; a larger area is refused as
+/// not modelled. A 32-bit program (the web page) has room for four.
+pub(super) const GRID_LIMIT: u64 = if cfg!(target_pointer_width = "64") { 1 << 24 } else { 1 << 22 };
 
 /// One argument as a dense rectangle in row-major order: a reference of one area (a blank cell
 /// is Empty), an array, or a single value as 1 by 1. A LAMBDA given there is the one-element
@@ -449,6 +450,60 @@ pub(super) fn grid(
             held: false,
         }),
     }
+}
+
+/// [`grid`] of an argument whose blank rows below the last held cell count for no more than
+/// `blank` of them (UNIQUE, the database functions): a reference is read down to there only, so
+/// whole columns cost what they hold. Also the number of rows down to the last held cell (1 when
+/// there is none), or every row for a value which is no reference of one area.
+pub(super) fn used_grid(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    blank: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<(Grid, usize)> {
+    let CoreRef::Reference(reference) = arguments[index].core_ref() else {
+        let grid = grid(site, arguments, index, services)?;
+        let rows = grid.rows;
+        return Ok((grid, rows));
+    };
+    let [area] = reference.areas() else {
+        return fail(WorksheetErrorCode::Value);
+    };
+    let first = area.first();
+    let cols = area.column_count() as usize;
+    let mut held = Vec::new();
+    let reader = aggregate::reader(site, services, index)?;
+    aggregate::read_reference(site, reader, reference, index, &mut |_, key, value| {
+        // A reader may show the blank cells too.
+        if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            held.push((
+                (key.row() - first.row()) as usize,
+                (key.column() - first.column()) as usize,
+                value.clone(),
+            ));
+        }
+        Ok(())
+    })?;
+    let held_rows = held.iter().map(|(row, _, _)| row + 1).max().unwrap_or(1);
+    let rows = (held_rows + blank).min(area.row_count() as usize);
+    if (rows * cols) as u64 > GRID_LIMIT {
+        return Err(site.not_modelled(Some(index)));
+    }
+    let mut cells = vec![CalcValue::empty(); rows * cols];
+    for (row, column, value) in held {
+        cells[row * cols + column] = value;
+    }
+    Ok((
+        Grid {
+            rows,
+            cols,
+            cells,
+            held: true,
+        },
+        held_rows,
+    ))
 }
 
 /// A reference read as a formula's result reads it: one cell gives its value (a blank cell 0),

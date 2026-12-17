@@ -21,8 +21,7 @@
 //! record order, each addition an arithmetic site.
 
 use super::conditional::{Criterion, Match, database_criterion};
-use super::aggregate;
-use super::kit::{GRID_LIMIT, Grid, fail, grid};
+use super::kit::{self, Grid, fail, grid};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
@@ -257,36 +256,8 @@ fn database_grid(
         && let [area] = reference.areas()
     {
         let first = area.first();
-        let cols = area.column_count() as usize;
-        let mut held: Vec<(usize, usize, CalcValue)> = Vec::new();
-        let reader = aggregate::reader(site, sv, 0)?;
-        aggregate::read_reference(site, reader, reference, 0, &mut |_, key, value| {
-            if matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
-                return Ok(()); // a reader may show the blank cells too
-            }
-            held.push((
-                (key.row() - first.row()) as usize,
-                (key.column() - first.column()) as usize,
-                value.clone(),
-            ));
-            Ok(())
-        })?;
-        let held_rows = held.iter().map(|(row, _, _)| row + 1).max().unwrap_or(1);
+        let (grid, held_rows) = kit::used_grid(site, a, 0, 1, sv)?;
         let all_rows = area.row_count() as usize;
-        let rows = (held_rows + 1).min(all_rows);
-        if (rows * cols) as u64 > GRID_LIMIT {
-            return Err(site.not_modelled(Some(0)));
-        }
-        let mut cells = vec![CalcValue::empty(); rows * cols];
-        for (row, column, value) in held {
-            cells[row * cols + column] = value;
-        }
-        let grid = Grid {
-            rows,
-            cols,
-            cells,
-            held: true,
-        };
         let blank = (held_rows < all_rows).then(|| BlankRecords {
             sheet: area.sheet(),
             first: first.row() + held_rows as u32,

@@ -17,6 +17,7 @@
 //! and two errors by their code; this fragment keeps that order. A comparison the operators refuse
 //! is refused here too.
 
+use super::aggregate;
 use super::comparison::{self, Want};
 use super::lookup;
 use super::kit::{self, fail, grid, opt_flag, scalar_error};
@@ -214,12 +215,18 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
     if args[..2].iter().any(several_areas) {
         return fail(WorksheetErrorCode::Ref);
     }
-    let array = prepared_one(site, args, 0, services)?;
+    // A range is read after include has chosen its rows: =FILTER(A:E,A:A=3) holds only those.
+    let source = single_area(&args[0]);
+    let held = as_array(&args[0]);
+    let shape = source.map_or(held.shape(), |area| ArrayShape {
+        rows: area.row_count() as usize,
+        cols: area.column_count() as usize,
+    });
     let include = prepared_one(site, args, 1, services)?;
     let mut stopped = false;
-    let kept = k::eval_filter_prepared(&array, &include, |columns, mask| {
+    let kept = k::filter_kept(shape, &include, |columns, mask| {
         let (Some(observer), Some(source)) =
-            (services.conditional_observer(), single_area(&args[0]))
+            (services.conditional_observer(), source)
         else {
             return;
         };
@@ -247,7 +254,17 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
         return Err(site.not_modelled(None));
     }
     match result(site, kept)? {
-        Some(kept) => Ok(kept),
+        Some((rows, cols)) => {
+            let cells = if source.is_some() {
+                chosen_cells(site, args, &rows, &cols, services)?
+            } else {
+                rows.iter()
+                    .flat_map(|&r| cols.iter().map(move |&c| (r, c)))
+                    .map(|(r, c)| held.get(r, c).expect("a kept cell").clone())
+                    .collect()
+            };
+            result(site, k::filtered_array(rows.len(), cols.len(), cells))
+        }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
         // An array here is FILTER's own result, not the typed or held array it was given
         // (dc-h9u.2): =INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,FILTER(x,x<0,{7,8})),0,0),1,2)
@@ -262,6 +279,32 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
             })
         }
     }
+}
+
+/// The cells at `rows` and `cols` of the range `args[0]`, row by row.
+fn chosen_cells(
+    site: &Site<'_>,
+    args: &[CalcValue],
+    rows: &[usize],
+    cols: &[usize],
+    services: &mut EvalServices<'_>,
+) -> Step<Vec<CalcValue>> {
+    let reference = args[0].as_reference().expect("a range");
+    let first = reference.areas()[0].first();
+    if (rows.len() * cols.len()) as u64 > kit::GRID_LIMIT {
+        return Err(site.not_modelled(Some(0)));
+    }
+    let mut cells = vec![CalcValue::empty(); rows.len() * cols.len()];
+    let reader = aggregate::reader(site, services, 0)?;
+    aggregate::read_reference(site, reader, reference, 0, &mut |_, key, value| {
+        let row = rows.binary_search(&((key.row() - first.row()) as usize));
+        let col = cols.binary_search(&((key.column() - first.column()) as usize));
+        if let (Ok(row), Ok(col)) = (row, col) {
+            cells[row * cols.len() + col] = value.clone();
+        }
+        Ok(())
+    })?;
+    Ok(cells)
 }
 
 fn single_area(value: &CalcValue) -> Option<GridArea> {
@@ -816,14 +859,31 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     // `=UNIQUE({1;2},"bad",#REF!)` is #VALUE!, `=SORT({1;2},"bad",#REF!)` #REF!).
     let mut args = Vec::with_capacity(a.len());
     let mut flags = [false; 2];
+    // Cells are read once by_col is known.
+    let cells = single_area(&a[0]).is_some_and(|area| area.cell_count() > 1);
     for index in 0..a.len() {
-        args.push(read_one(site, a, index, sv)?);
+        args.push(match index {
+            0 if cells => a[0].clone(),
+            _ => read_one(site, a, index, sv)?,
+        });
         if index > 0 {
             flags[index - 1] = opt_flag(site, &args, index, false)?;
         }
     }
     let [by_col, exactly_once] = flags;
-    let array = as_array(&args[0]);
+    let array = if cells && !by_col {
+        // Every row below the last held one is the same blank row: two of them stand for all.
+        let (g, _) = kit::used_grid(site, a, 0, 2, sv)?;
+        let shape = ArrayShape {
+            rows: g.rows,
+            cols: g.cols,
+        };
+        CalcArray::new(shape, g.cells).expect("a shape of its cells")
+    } else if cells {
+        as_array(&prepared_one(site, a, 0, sv)?)
+    } else {
+        as_array(&args[0])
+    };
     let ArrayShape { rows, cols } = array.shape();
     let len = if by_col { cols } else { rows };
     let mut lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();

@@ -601,35 +601,23 @@ fn build_filter_mask(
     Ok((by_columns, mask))
 }
 
-/// The rows (or, for a one-row include, the columns) of `array` that `include` keeps, `None` when
-/// it keeps none.
-pub fn eval_filter_prepared(
-    array: &CalcValue,
+/// The rows and the columns that `include` keeps of an array of `shape`, `None` when it keeps none.
+pub fn filter_kept(
+    shape: ArrayShape,
     include: &CalcValue,
     observe_mask: impl FnOnce(bool, &[bool]),
-) -> Result<Option<CalcValue>, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(array);
-    let include = materialize_array_arg(include);
-    let (filter_cols, mask) = build_filter_mask(&include, array.shape())?;
+) -> Result<Option<(Vec<usize>, Vec<usize>)>, DynamicArrayReshapeEvalError> {
+    let (filter_cols, mask) = build_filter_mask(&materialize_array_arg(include), shape)?;
     observe_mask(filter_cols, &mask);
-    let shape = array.shape();
     let (rows, cols): (Vec<usize>, Vec<usize>) = if filter_cols {
         ((0..shape.rows).collect(), (0..shape.cols).filter(|&c| mask[c]).collect())
     } else {
         ((0..shape.rows).filter(|&r| mask[r]).collect(), (0..shape.cols).collect())
     };
-    if rows.is_empty() || cols.is_empty() {
-        return Ok(None);
-    }
-    let cells = rows
-        .iter()
-        .flat_map(|&r| cols.iter().map(move |&c| (r, c)))
-        .map(|(r, c)| array.get(r, c).expect("a kept cell").clone())
-        .collect();
-    filtered_array(rows.len(), cols.len(), cells).map(Some)
+    Ok((!rows.is_empty() && !cols.is_empty()).then_some((rows, cols)))
 }
 
-fn filtered_array(
+pub fn filtered_array(
     rows: usize,
     cols: usize,
     cells: Vec<CalcValue>,
