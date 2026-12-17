@@ -43,6 +43,9 @@ pub struct Calculation {
     /// a formula on a circular reference, or one that reads such a formula, is not evaluated and
     /// keeps what its cell held, as Excel keeps it. The value is the rule's, not an evaluation's.
     circular_rule: bool,
+    /// An evaluation by this engine gave the value the rule holds: an earlier calculation, or the
+    /// one of the formula's entry, its own cell read as 0.
+    evaluated_hold: bool,
     stamp: Option<Arc<crate::contract::ResultStamp>>,
     // Iteration can read an RTD topic without producing a reusable certificate.
     uncertified_rtd_reads: Option<Arc<[calc_fml::RtdRead]>>,
@@ -56,6 +59,7 @@ impl Calculation {
             mode: Arc::new(mode),
             external_links: false,
             circular_rule: false,
+            evaluated_hold: false,
             stamp: None,
             uncertified_rtd_reads: None,
         }
@@ -73,6 +77,22 @@ impl Calculation {
     pub(crate) fn with_circular_rule(mut self) -> Self {
         self.circular_rule = true;
         self
+    }
+
+    /// This calculation, marked as the rule's hold of a value an evaluation gave.
+    pub(crate) fn with_evaluated_hold(mut self) -> Self {
+        self.circular_rule = true;
+        self.evaluated_hold = true;
+        self
+    }
+
+    /// Whether an evaluation by this engine gave the value the circular-reference rule holds, and
+    /// not the 0 of a formula entered since its last result or a value stored in the file. Excel
+    /// holds it too: `=SUM(1:1)` entered into an empty cell of row 1 under manual calculation
+    /// shows the sum of the others, its own cell read as 0, and still does after a full
+    /// calculation.
+    pub fn holds_an_evaluation(&self) -> bool {
+        self.evaluated_hold
     }
 
     /// Whether the value is the one the circular-reference rule holds with iteration off

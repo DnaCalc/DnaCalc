@@ -18,6 +18,8 @@ mod circular;
 
 #[path = "circular_game.rs"]
 mod circular_game;
+#[path = "settles.rs"]
+mod settles;
 
 #[path = "conditional.rs"]
 mod conditional;

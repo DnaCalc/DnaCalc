@@ -1250,6 +1250,24 @@ pub(crate) fn producer_version_at(
         .unwrap_or(0)
 }
 
+/// [`producer_version_at`] for the cells a spill reserves. No other spill can fill cells that all
+/// hold an entry, so a blocked spill over such cells does not depend on the formulas that may
+/// spill towards it, as their recalculation does not reach it ([`crate::recalc::may_hold_blank`],
+/// dc-c7fxk).
+pub(crate) fn reservation_producer_version_at(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    region: GridArea,
+    anchor: NodeId,
+    cut: Option<&RequirementCut>,
+) -> u64 {
+    match producer_version_at(state, region, anchor, cut) {
+        0 => 0,
+        _ if !crate::recalc::may_hold_blank(inputs, region) => 0,
+        version => version,
+    }
+}
+
 pub(crate) fn producer_pending_at(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1490,7 +1508,18 @@ pub(crate) fn certificate_valid_at(
                                 proof.region
                             })
                     }
-                && proof.producers == producer_version_at(state, proof.region, target.node, cut)
+                && proof.producers
+                    == if proof.kind == AbsenceKind::SpillReservation {
+                        reservation_producer_version_at(
+                            state,
+                            inputs,
+                            proof.region,
+                            target.node,
+                            cut,
+                        )
+                    } else {
+                        producer_version_at(state, proof.region, target.node, cut)
+                    }
                 && (proof.kind == AbsenceKind::SpillReservation
                     || producer_pending_at(
                         state,

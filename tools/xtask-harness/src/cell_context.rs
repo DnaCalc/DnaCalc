@@ -164,8 +164,11 @@ pub fn resolved(set: &Value, case: &Value) -> Value {
 fn projected_form(value: &ProjectedValue) -> String {
     match value {
         // A circular hold can display the very zero Excel returned. As in the
-        // workbook judge, it supplies no calculated answer (dc-mlhgn).
-        ProjectedValue::Calculated { calculation, .. } if calculation.held_by_circular_rule() => {
+        // workbook judge, it supplies no calculated answer (dc-mlhgn), unless the formula was
+        // calculated as it was entered.
+        ProjectedValue::Calculated { calculation, .. }
+            if calculation.held_by_circular_rule() && !calculation.holds_an_evaluation() =>
+        {
             "fault:CircularRule".to_owned()
         }
         ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => {
@@ -203,6 +206,13 @@ impl LaidOut {
             column,
         )
         .map_err(|e| format!("{at}: {e:?}"))
+    }
+
+    fn dispatch(&mut self, step: &str, intent: SkinIntent) -> Result<(), String> {
+        match self.session.dispatch(intent).error {
+            Some(error) => Err(format!("{step}: {error}")),
+            None => Ok(()),
+        }
     }
 
     /// Enter one probe formula; `false` when the host refuses the entry (Excel's refused Formula2).
@@ -282,7 +292,9 @@ pub fn lay_out(
         source,
         &OpenPolicy::default(),
         HostOptions {
-            calc_mode: Some(CalcMode::Automatic),
+            // As the Excel worker's: each formula is calculated alone as it is entered, its own
+            // cell read as 0, and the others at the recalculation after the probe's entry.
+            calc_mode: Some(CalcMode::Manual),
             locale,
             ..HostOptions::default()
         },
@@ -432,6 +444,7 @@ pub fn evaluate(
         // message (the Excel job records a refused Formula2 assignment the same way).
         return Ok(json!({"value": "entry:refused", "spill": null}));
     }
+    laid.dispatch("recalculate", SkinIntent::Recalculate)?;
     laid.read(at)
 }
 
@@ -1148,7 +1161,7 @@ mod tests {
     }
 
     #[test]
-    fn a_held_zero_cannot_match_a_calculated_spill_element() {
+    fn a_formula_that_reads_its_own_cell_answers_with_its_entry_value() {
         let answer = |formula: &str| {
             let case = json!({
                 "sheets": [{"name": "S", "cells": {}}],
@@ -1157,8 +1170,13 @@ mod tests {
             evaluate(&case, None, None).unwrap()
         };
         let held = answer("=N(B2:B5)");
-        assert_eq!(held["value"], "fault:CircularRule");
-        assert!(refused_answer(&held));
+        assert_eq!(held["value"], "0x0000000000000000");
+        assert!(!refused_answer(&held));
+        let case = json!({
+            "sheets": [{"name": "S", "cells": {}}],
+            "probes": [{"at": "S!B2", "formula": "=N(B2:B5)"}]
+        });
+        assert_eq!(evaluate_probes(&case, None, None).unwrap(), [held]);
         let spill = answer("=B2:B5");
         assert_eq!(spill["value"], "0x0000000000000000");
         assert_eq!(spill["spill"].as_array().unwrap().len(), 4);

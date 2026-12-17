@@ -3959,6 +3959,17 @@ fn unknown_shape_reach(at: CellKey) -> GridArea {
     GridArea::new(at, end).expect("a southeast area")
 }
 
+/// Whether a cell of `area` may hold neither a constant nor a formula, so that a spill can fill it.
+pub(crate) fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
+    /// Above this many cells an area is taken to hold a blank one without counting.
+    const COUNTED: u64 = 1 << 16;
+    let count = area.cell_count();
+    count > COUNTED
+        || inputs
+            .cells(area)
+            .is_none_or(|cells| (cells.count() as u64) < count)
+}
+
 /// Whether `reader` may read a blank cell of `reach`, one a spill can fill. A cell that holds a
 /// constant or a formula stops a spill (#SPILL!) and keeps its own value, so a reader of such
 /// cells alone is not reached through a spill's unknown shape: Excel's X7 probe (VOLATILITY.md
@@ -3971,20 +3982,11 @@ fn may_read_blank_in(
     reader: NodeId,
     reach: GridArea,
 ) -> bool {
-    /// Above this many cells an area is taken to hold a blank one without counting.
-    const COUNTED: u64 = 1 << 16;
     let Some(node) = state.node(reader) else {
         return true;
     };
     let Some(prerequisites) = node.prerequisites() else {
         return true;
-    };
-    let blank_in = |area: GridArea| {
-        let count = area.cell_count();
-        count > COUNTED
-            || inputs
-                .cells(area)
-                .is_none_or(|cells| (cells.count() as u64) < count)
     };
     prerequisites
         .iter()
@@ -3992,7 +3994,9 @@ fn may_read_blank_in(
         .any(|prerequisite| match *prerequisite {
             Prerequisite::Name(_) => false,
             Prerequisite::Cell(at) => reach.contains(at) && inputs.cell(at).is_none(),
-            Prerequisite::Area(area) => area.intersection(reach).is_some_and(blank_in),
+            Prerequisite::Area(area) => area
+                .intersection(reach)
+                .is_some_and(|area| may_hold_blank(inputs, area)),
             Prerequisite::AxisValue(_) | Prerequisite::SheetSpan(_) => {
                 prerequisite.meets_area(reach)
             }
@@ -5974,6 +5978,13 @@ fn keep(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: No
     } else {
         match state.result(at) {
             Some(FormulaResult::Calculated { value, calculation }) => {
+                let rule = if calculation.holds_an_evaluation()
+                    || !calculation.held_by_circular_rule()
+                {
+                    rule.with_evaluated_hold()
+                } else {
+                    rule
+                };
                 let rule = if calculation.reads_external_links() {
                     rule.with_external_links()
                 } else {
@@ -6502,6 +6513,42 @@ pub(crate) struct Observed<'l, 'o> {
     pub(crate) stopped: Option<GridArea>,
 }
 
+impl Observed<'_, '_> {
+    /// Records the first `count` cells of `area`, row by row, as read. A function that stops at the
+    /// first error of a range has read nothing after it: of two formulas in one row that each
+    /// sum the row, behind an error, neither depends on the other (Excel calculates both,
+    /// dc-xmf4d), and a dependency on the whole row would put each out of date by the other.
+    fn read_values(&self, request: calc_fml::ReadRequest, area: GridArea, count: u64) {
+        let mut reads = self.value_reads.borrow_mut();
+        if count >= area.cell_count() {
+            reads.push((request, area));
+            return;
+        }
+        let width = u64::from(area.column_count());
+        let (rows, rest) = (count / width, count % width);
+        let mut push = |top: u64, bottom: u64, right: u64| {
+            let first = area.first();
+            let cell = |row: u64, column: u64| {
+                CellKey::new(
+                    first.sheet(),
+                    first.row() + u32::try_from(row).expect("a row of the area"),
+                    first.column() + u32::try_from(column).expect("a column of the area"),
+                )
+                .expect("a cell of the area")
+            };
+            let part = GridArea::new(cell(top, 0), cell(bottom, right))
+                .expect("a part of the area");
+            reads.push((request, part));
+        };
+        if rows > 0 {
+            push(0, rows - 1, width - 1);
+        }
+        if rest > 0 {
+            push(rows, rows, rest - 1);
+        }
+    }
+}
+
 impl ReferenceReader for Observed<'_, '_> {
     fn can_reuse_reads(&self) -> bool {
         self.cells.can_reuse_reads() && (self.silent || self.observer.borrow().can_reuse_reads())
@@ -6601,7 +6648,7 @@ impl ReferenceReader for Observed<'_, '_> {
             if missing {
                 self.blanks.borrow_mut().truncate(before_blanks);
             } else {
-                self.value_reads.borrow_mut().push((request, area));
+                self.read_values(request, area, offset);
             }
             return;
         }
@@ -6631,7 +6678,7 @@ impl ReferenceReader for Observed<'_, '_> {
         if missing || stopped {
             self.blanks.borrow_mut().truncate(before_blanks);
         } else {
-            self.value_reads.borrow_mut().push((request, area));
+            self.read_values(request, area, offset);
         }
         if stopped {
             // The withheld run and the rest of the area reach the evaluation as cells the reader
@@ -7196,7 +7243,13 @@ fn evaluate_with(
             authored: state.contract.authored(region),
             occupancy: state.contract.occupancy(region),
             corridor: state.contract.authored(region),
-            producers: producer_version_at(state, region, node, Some(shared.requirements)),
+            producers: reservation_producer_version_at(
+                state,
+                inputs,
+                region,
+                node,
+                Some(shared.requirements),
+            ),
             pending_producers: 0,
             cached: None,
             blanks: Vec::new(),
@@ -7965,7 +8018,7 @@ fn place_value(
         Ok(value) => FormulaResult::Calculated {
             value,
             calculation: if evaluated_hold {
-                calculation.with_circular_rule()
+                calculation.with_evaluated_hold()
             } else {
                 calculation
             },
