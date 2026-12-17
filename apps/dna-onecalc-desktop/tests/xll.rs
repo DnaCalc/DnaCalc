@@ -14,10 +14,10 @@ fn new_fixture() -> Fixture {
 fn real_executable_uses_onecalc_for_the_same_excel_fixture() {
     let fixture = new_fixture();
     let result = checked(fixture.command().arg("--self-test").output().unwrap());
-    assert_eq!(result["results"].as_array().unwrap().len(), 289);
+    assert_eq!(result["results"].as_array().unwrap().len(), 288);
     assert_eq!(result["results"][0]["value"], 3.);
-    assert_eq!(result["results"][16]["value"], 41.);
-    assert_eq!(result["results"][17]["value"], 42.);
+    assert_eq!(result["results"][15]["value"], 41.);
+    assert_eq!(result["results"][16]["value"], 42.);
     assert_eq!(result["duplicate_use_count"], 2);
     assert_eq!(result["live_callback_allocations"], 0);
     assert_eq!(result["closed_registration"], "#NAME?");
@@ -122,10 +122,19 @@ fn closing_enters_only_xl_auto_close() {
 /// three it does not model stay typed refusals.
 #[test]
 fn boundary_probes_give_excel_answers() {
-    const REFUSED: [&str; 3] = [
-        "=MyBoundaryMacro(32909)",
-        "=MyBoundaryMacro(255)",
-        "=MyBoundaryPool(16401)",
+    // xlfCaller (89), and what the fixture asks about its caller (xlSheetNm, the caller's reference
+    // freed): this host of values only refuses them as it refuses ROW().
+    const REFUSED: [(&str, &str); 10] = [
+        ("=MyFreeProbe(2)", "dc-iopjy"),
+        ("=MyBoundary(89)", "dc-iopjy"),
+        ("=MyBoundaryMacro(89)", "dc-iopjy"),
+        ("=MyBoundaryPool(89)", "dc-iopjy"),
+        ("=MyBoundary(16389)", "dc-iopjy"),
+        ("=MyBoundaryMacro(16389)", "dc-iopjy"),
+        ("=MyBoundaryPool(16389)", "dc-iopjy"),
+        ("=MyBoundaryMacro(32909)", "dc-snz.2"),
+        ("=MyBoundaryMacro(255)", "dc-snz.2"),
+        ("=MyBoundaryPool(16401)", "dc-snz.2"),
     ];
     let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
         "../../../crates/calc-xll-reference/fixture/x13-boundary-cases.json"
@@ -133,7 +142,7 @@ fn boundary_probes_give_excel_answers() {
     .unwrap();
     let served = cases
         .iter()
-        .filter(|case| !REFUSED.iter().any(|formula| case["formula"] == *formula))
+        .filter(|case| !REFUSED.iter().any(|(formula, _)| case["formula"] == *formula))
         .cloned()
         .collect::<Vec<_>>();
     assert_eq!(served.len(), cases.len() - REFUSED.len());
@@ -166,7 +175,7 @@ fn boundary_probes_give_excel_answers() {
         assert_eq!(result["results"].as_array().unwrap().len(), cases.len());
         assert_eq!(result["live_callback_allocations"], 0);
     }
-    for formula in REFUSED {
+    for (formula, bead) in REFUSED {
         let fixture = new_fixture();
         let output = fixture
             .command()
@@ -177,7 +186,7 @@ fn boundary_probes_give_excel_answers() {
         assert!(!output.status.success(), "{formula}");
         let error = String::from_utf8_lossy(&output.stderr);
         assert!(
-            error.contains("NotModelled") && error.contains("dc-snz.2"),
+            error.contains("NotModelled") && error.contains(bead),
             "{formula}: {error}"
         );
     }

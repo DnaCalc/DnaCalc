@@ -196,8 +196,12 @@ fn run() -> Result<(), String> {
         } else {
             include_str!("../../../crates/calc-xll-reference/fixture/x1-cases.json").to_owned()
         };
-        let cases: Vec<serde_json::Value> =
+        let mut cases: Vec<serde_json::Value> =
             serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        if self_test {
+            // This host has values only: a function that asks for its calling cell is refused.
+            cases.retain(|case| case["formula"] != "=MyCaller()");
+        }
         cases
     } else {
         vec![serde_json::json!({"formula": formula, "value": null})]

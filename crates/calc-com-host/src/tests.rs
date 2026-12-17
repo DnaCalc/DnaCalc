@@ -898,9 +898,10 @@ fn office_controls_track_edits_and_disconnect_retained_objects() {
     )
     .unwrap();
     assert_eq!(text(&get(&popup, "Caption")), "Private test menu");
+    // Beside the worksheet menu bar's nine built-in menus.
     assert!(matches!(
         values::from_variant(&projection.state, &get(&controls, "Count")).unwrap(),
-        AutoValue::I4(1)
+        AutoValue::I4(10)
     ));
     // Rule 4 explicitly withholds an IID if its inherited descriptor layout is incomplete.
     for name in ["CommandBarPopup", "CommandBarControl"] {
@@ -925,7 +926,7 @@ fn office_controls_track_edits_and_disconnect_retained_objects() {
     );
     assert!(matches!(
         values::from_variant(&projection.state, &get(&controls, "Count")).unwrap(),
-        AutoValue::I4(0)
+        AutoValue::I4(9)
     ));
     drop(projection);
     assert_eq!(
@@ -1377,7 +1378,7 @@ fn unsupported_members_record_uniform_refusals_and_error_info() {
     );
     assert_eq!(
         early,
-        "DNA Calc does not model _Application.Iteration yet (dc-1nbp.5)"
+        "DNA Calc does not model _Application.Iteration yet (dc-oxh8w)"
     );
     assert_eq!(exception.bstrDescription.to_string(), early);
     unsafe { crate::events::clear_exception(&mut exception) };
@@ -1813,10 +1814,12 @@ fn an_external_call_is_rejected_while_calls_are_refused_and_served_after() {
     // The external client, in the multithreaded apartment: one call each time it is asked.
     let client = std::thread::spawn(move || {
         let marshalled = marshalled;
+        // CoGetInterfaceAndReleaseStream releases the stream itself.
+        let stream = std::mem::ManuallyDrop::new(marshalled.0);
         unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
             .ok()
             .unwrap();
-        let app: IDispatch = unsafe { CoGetInterfaceAndReleaseStream(&marshalled.0) }.unwrap();
+        let app: IDispatch = unsafe { CoGetInterfaceAndReleaseStream(&*stream) }.unwrap();
         answer.send(None).unwrap();
         for () in asked {
             let count = unsafe { app.GetTypeInfoCount() }.map_err(|e| e.code());
