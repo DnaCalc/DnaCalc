@@ -253,9 +253,16 @@ ported_shared_family! {
         out_text(k::base_fn::base_kernel(n, radix, min_length))
     }
     44 decimal |s, a, sv| {
-        let t = text(s, a, 0)?;
+        // The text is read before the radix: one longer than 255 UTF-16 units, leading spaces and
+        // zeros included, is #VALUE! whatever the radix (Excel 16.0.20625, cfr2
+        // 02-reading-text-as-numbers: DECIMAL(REPT("1",256),1) and DECIMAL(REPT("1",256),1/0) are
+        // #VALUE!). A lone surrogate is no digit (DECIMAL of either half of U+1F600 alone is #NUM!).
+        let t = super::kit::text_arg(s, a, 0)?;
+        if t.len_utf16_code_units() > 255 {
+            return fail(WorksheetErrorCode::Value);
+        }
         let radix = num(s, a, 1)?;
-        out(s, k::decimal_fn::decimal_kernel(&t, radix))
+        out(s, k::decimal_fn::decimal_kernel(&String::from_utf16_lossy(t.utf16_code_units()), radix))
     }
     45 seriessum |s, a, sv| {
         let x = super::kit::num_without_logical(s, a, 0)?;
