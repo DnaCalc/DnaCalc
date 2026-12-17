@@ -383,7 +383,9 @@ fn delimiter_texts(
     if super::kit::is_union(&a[index]) {
         return fail(WorksheetErrorCode::Value);
     }
-    let at_once = match a[index].core_ref() {
+    // A function value's #VALUE! waits too (Excel 16.0.20625, bands.txt: =TEXTSPLIT("a@b",
+    // LAMBDA(x,x),1/0) is #DIV/0!).
+    let at_once = a[index].callable_value().is_none() && match a[index].core_ref() {
         CoreRef::Reference(reference) => matches!(reference.areas(), [area] if area.cell_count() == 1),
         CoreRef::Array(_) => false,
         _ => true,

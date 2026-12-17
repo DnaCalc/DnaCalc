@@ -19149,13 +19149,6 @@ const BEYOND_REPERTOIRE: Owner = Owner {
     behaviour: "Excel's collation of characters beyond calc_func's collation repertoire (locale services)",
 };
 
-/// Nearly equal numbers in the bands where Excel's rounding departs from the exact one, which the
-/// comparison refuses.
-const NUMBER_BANDS: Owner = Owner {
-    bead: "dc-j9k",
-    behaviour: "Excel's near-equality of numbers in the bands cdoc-jpha refuses",
-};
-
 /// What a cdoc-jpha row states Excel gives, or that calc_func refuses it.
 #[derive(Clone, Debug)]
 enum Captured {
@@ -19613,22 +19606,13 @@ fn collation_rows(s: &mut TestSheet, quiet: bool) -> CollationRows {
     run
 }
 
-/// Asserts that comparing `a` and `b` by = and by < is refused as not modelled, naming no
-/// argument (owned by [`NUMBER_BANDS`]), and returns how many calls that was.
-fn collation_refuses(a: f64, b: f64) -> usize {
-    for target in [EQ, LT] {
+/// Asserts what comparing `a` and `b` by = and by < gives.
+fn collation_gives(a: f64, b: f64, equal: bool, less: bool) {
+    for (target, expected) in [(EQ, equal), (LT, less)] {
         let target = surface(target.0, target.1);
         let mut given = Recorded::new(vec![CalcValue::number(a), CalcValue::number(b)]);
-        assert_eq!(
-            run(target, &mut given, &NumericMode::Fast),
-            Err(FunctionFault::NotImplemented {
-                id: target.id(),
-                argument: None
-            }),
-            "{a:?} and {b:?}"
-        );
+        assert_eq!(run(target, &mut given, &NumericMode::Fast), Ok(CalcValue::logical(expected)), "{a:?} and {b:?}");
     }
-    2
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -19744,12 +19728,14 @@ fn cdoc_jpha__text_and_number_comparison() {
             "{target:?} on {a:?} and {b:?}"
         );
     }
-    let mut refused = 0;
-    refused += collation_refuses(1e-146, after(1e-146, 10));
-    refused += collation_refuses(1.001e-146, after(1.001e-146, 1));
-    refused += collation_refuses(1e-292, after(1e-292, 10));
-    refused += collation_refuses(9.531725029864735e200, 9.53172502986473e200);
-    refused += collation_refuses(9.531725029864735e200, 9.53172502986474e200);
+    // Excel 16.0.20625, sweep280 bands.txt: sixteen digits are read from 1E-146 and 1E-292 up to the
+    // next power of two, and 9.531725029864735E+200, a relative 2^-64.5 below a 16th-digit tie,
+    // equals the upper of its 15-digit neighbours.
+    collation_gives(1e-146, after(1e-146, 10), false, true);
+    collation_gives(1.001e-146, after(1.001e-146, 1), true, false);
+    collation_gives(1e-292, after(1e-292, 10), false, true);
+    collation_gives(9.531725029864735e200, 9.53172502986473e200, false, false);
+    collation_gives(9.531725029864735e200, 9.53172502986474e200, true, false);
     for (a, b, less) in [
         (f64::MAX, 1.0, false),
         (1e-146, 1e-145, true),
@@ -19762,38 +19748,15 @@ fn cdoc_jpha__text_and_number_comparison() {
             "{a:?} < {b:?}"
         );
     }
-    note!(
-        "ACCEPT-NOTE: {CASE}: through the call interface alone (no oracle row, not compared with Excel here): binary64 top-binade near ties follow Excel 16.0.20527's asymmetric rule (dc-j9k.57); {refused} calls comparing nearly equal numbers in other bands where Excel's rounding departs from the exact one are refused as not modelled, naming no argument, owned by {}: from 1E-146 (and 10 ulps above it; 1.001E-146) and from 1E-292, and 9.531725029864735E+200 against either 15-digit neighbour, which lies a relative 2^-64.5 below a 16th-digit tie (the band within a relative 2^-59 of a tie); numbers far apart there order by value. The departures were read in Excel COM sessions while this bead was built, not in the committed capture",
-        NUMBER_BANDS.feature()
-    );
 
-    // Text holding U+0000 (which CHAR(0) and UNICHAR(0) do not give: both are #VALUE! in Excel) is
-    // not decided (Windows' sort key ignores it; Excel's comparison of it is not measured): refused,
-    // naming the operand that holds it. calc_func's comparison before this bead equated ASCII
-    // texts, U+0000 included, ignoring ASCII case.
+    // Text holding U+0000, which REGEXREPLACE gives: the pass over ASCII counts it (Excel
+    // 16.0.20625, sweep280 text12c.txt: "a"&U+0000="A" is FALSE).
     let nul = |text: &str| CalcValue::text(ExcelText::from_interop_assignment(text));
-    let mut narrowed = 0;
-    for (target, a, b, argument) in [
-        (EQ, "a\u{0}", "a", 0),
-        (EQ, "A", "a\u{0}", 1),
-        (LT, "a\u{0}b", "A\u{0}B", 0),
-    ] {
+    for (target, a, b) in [(EQ, "a\u{0}", "a"), (EQ, "A", "a\u{0}"), (LT, "a\u{0}b", "A\u{0}B")] {
         let target = surface(target.0, target.1);
         let mut given = Recorded::new(vec![nul(a), nul(b)]);
-        assert_eq!(
-            run(target, &mut given, &NumericMode::Fast),
-            Err(FunctionFault::NotImplemented {
-                id: target.id(),
-                argument: Some(argument)
-            }),
-            "{a:?} and {b:?}"
-        );
-        narrowed += 1;
+        assert_eq!(run(target, &mut given, &NumericMode::Fast), Ok(CalcValue::logical(false)), "{a:?} and {b:?}");
     }
-    note!(
-        "ACCEPT-NOTE: {CASE}: through the call interface alone (not compared with Excel): {narrowed} comparisons of text holding U+0000 (which neither CHAR(0) nor UNICHAR(0) gives) are refused as not modelled, naming the operand that holds it, owned by {}; before this bead calc_func's comparison computed such ASCII pairs, so this is a narrowing, counted here",
-        BEYOND_REPERTOIRE.feature()
-    );
     note!(
         "ACCEPT-NOTE: {CASE}: {} rows through calc_func::invoke: {} computed, each equal to {COLLATION_CAPTURED}; {} refused as not modelled ({}); under NumericMode::Exact {} rows comparing two different numbers or adding are refused with ExactUnavailable and every other row gives its Fast outcome",
         rows.oracle.len(),

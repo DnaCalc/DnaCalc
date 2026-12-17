@@ -87,7 +87,9 @@ fn textsplit_empty_delimiters_and_error_order() {
         error(call("TEXTSPLIT", vec![t("abc"), delimiter, t(";"), e(NA)]), NA);
     }
     error(call("TEXTSPLIT", vec![t("abc"), arr_values(vec![vec![t(""), t(",")]])]), Value);
-    text(call("TEXTSPLIT", vec![t("abc"), arr_values(vec![vec![CalcValue::empty(), t(",")]])]), "abc");
+    // A blank an array holds is an empty delimiter too (Excel 16.0.20625, text12.txt:
+    // =TEXTSPLIT("a0b",VSTACK(",",Z1)) is #VALUE! with Z1 blank); IF and CHOOSE give 0 for one.
+    error(call("TEXTSPLIT", vec![t("abc"), arr_values(vec![vec![CalcValue::empty(), t(",")]])]), Value);
     let mut sheet = Sheet::new();
     sheet.column(1, 1, vec![CalcValue::empty(), t(",")]);
     let delimiter = sheet.area(1, 1, 2, 1);

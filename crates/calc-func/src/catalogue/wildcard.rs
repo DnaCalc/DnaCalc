@@ -298,13 +298,12 @@ mod tests {
         assert!(whole("*", "") && !whole("?", "") && whole("a*b*c", "aXbYc") && !whole("a*b", "ab c"));
         assert_eq!(search("c*b", "abcb"), Some(2));
         assert_eq!(search("a*b*c*e", "aXbXcXd"), None);
-        // An undecided unit decides nothing where the answer does not depend on it (NUL is never
-        // weighed; Excel answered the same shapes over U+FC5E before its primaries were read,
-        // text/neon-91bac82ff.txt: SEARCH("a*b") is 1, COUNTIF "a*b*d" and "?x?d" are 0).
+        // A U+0000 weighs nothing but is a unit of its own (Excel 16.0.20625, text12b.txt and
+        // bands.txt: SEARCH("a*b") is 1, SEARCH("?b") 2, "a*b*d" and "?x?d" are not found).
         let odd = "a\u{0}bc";
         assert_eq!(search("a*b", odd), Some(0));
         assert!(whole("a*b*c", odd) && !whole("a*b*d", odd) && !whole("?x?d", odd));
-        assert_eq!(Pattern::wildcards(&units("?b")).first_start(&units(odd), 0..4), Err(Undecided));
+        assert_eq!(Pattern::wildcards(&units("?b")).first_start(&units(odd), 0..4), Ok(Some(1)));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
