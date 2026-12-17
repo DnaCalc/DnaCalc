@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"separators-in-codes":{"names":{},"sheets":[{"cells":{"A1":"0x4132d687e4189375","A2":"=UNICHAR(160)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=UNICODE(MID(TEXT(A1,\"# ##0\"),2,1))","function":"UNICODE","id":"separators-in-codes 0000","layout":"separators-in-codes","layout_sha":"c5ac19cb12a5e10f3dc04173ee54f7651a171e7735aaf7801a0797edad476665"},
+{"at":"D!AC1","formula":"=UNICODE(MID(TEXT(A1,\"#\"&A2&\"##0\"),2,1))","function":"UNICODE","id":"separators-in-codes 0001","layout":"separators-in-codes","layout_sha":"bc45b36d570db6a2cee846862475928a735785c882a2fa73c4b14802d83185ae"},
+{"at":"D!AC1","formula":"=TEXT(A1,\"# ##0\")","function":"TEXT","id":"separators-in-codes 0002","layout":"separators-in-codes","layout_sha":"ffe7edbca2a7349db810189a2dfaf39600da6f9859f764b32adf49cd85789b61"},
+{"at":"D!AC1","formula":"=TEXT(A1,\"#\"&A2&\"##0\")","function":"TEXT","id":"separators-in-codes 0003","layout":"separators-in-codes","layout_sha":"e88c08657baf56501964518d26157bfb7c601b54dc26cf6431dfd3128a928c69"},
+{"at":"D!AC1","formula":"=UNICODE(MID(TEXT(A1,\"#,##0\"),2,1))","function":"UNICODE","id":"separators-in-codes 0004","layout":"separators-in-codes","layout_sha":"688fd650df82c584e7436099dfccb191e4029958e1d202808a606bd3c5ac8918"},
+{"at":"D!AC1","formula":"=UNICODE(MID(BAHTTEXT(1),1,1))","function":"UNICODE","id":"separators-in-codes 0005","layout":"separators-in-codes","layout_sha":"faae9a18f0cf8e2468e5d3a798a5409a0183dae74efee3b52270818979f20edd"},
+{"at":"D!AC1","formula":"=UNICODE(MID(TEXT(A1,\"[$-409]#,##0\"),2,1))","function":"UNICODE","id":"separators-in-codes 0006","layout":"separators-in-codes","layout_sha":"16b4d3c806554d0a4655605fcdbbfa4a3aa51de436f7a062043c7cee669208a6"},
+{"at":"D!AC1","formula":"=VALUE(\"1\"&A2&\"234\")","function":"VALUE","id":"separators-in-codes 0007","layout":"separators-in-codes","layout_sha":"9c811ad236524565e621bb43da76061a4a9c37c55cb5dc4e19aa1975453616c5"},
+{"at":"D!AC1","formula":"=VALUE(\"1 234\")","function":"VALUE","id":"separators-in-codes 0008","layout":"separators-in-codes","layout_sha":"1637506b0ef0ecc7f8a84b6ffda81654bf1fe53553a351239e17d45f62460095"},
+{"at":"D!AC1","formula":"=NUMBERVALUE(\"1\"&A2&\"234\")","function":"NUMBERVALUE","id":"separators-in-codes 0009","layout":"separators-in-codes","layout_sha":"b0f37ed1ec3978149ea4d8af56d6833651cf38c8b3884179de46b139d00ad38d"},
+{"at":"D!AC1","formula":"=NUMBERVALUE(\"1 234\")","function":"NUMBERVALUE","id":"separators-in-codes 0010","layout":"separators-in-codes","layout_sha":"1de4f86ea0699404d8e1cfcb15af81ffd4670f68ee3fd650d92d51770d8a2236"},
+{"at":"D!AC1","formula":"=NUMBERVALUE(\"1,234\")","function":"NUMBERVALUE","id":"separators-in-codes 0011","layout":"separators-in-codes","layout_sha":"7c5a7eca156f9d2dafd79ddda607133470b3fe71332d02785c9486640da794e0"},
+{"at":"D!AC1","formula":"=LEN(FIXED(A1,0))","function":"LEN","id":"separators-in-codes 0012","layout":"separators-in-codes","layout_sha":"65597c01501d83296fd42dda69c291fa376e809c5e680eb6652e9e4e2b2286b9"},
+{"at":"D!AC1","formula":"=UNICODE(MID(FIXED(A1,0),6,1))","function":"UNICODE","id":"separators-in-codes 0013","layout":"separators-in-codes","layout_sha":"acebc867fb2c9694e1eb1019d028a1fb2f4743861ef5c917c41ec810bce6f472"}
+]}
