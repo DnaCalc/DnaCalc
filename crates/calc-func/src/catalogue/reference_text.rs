@@ -52,6 +52,7 @@ fn resolved(
     if text.len() > 255 {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
+    let text = crate::value_text::until_nul(&text);
     let a1 = match arguments.get(1) {
         None => true,
         Some(a1) => site.argument(1, coerce::logical(a1))?,
@@ -62,7 +63,7 @@ fn resolved(
     // Text that names a sheet ("Sheet1!A1", "'My data'!A1", the formula's own sheet too) gives a
     // reference UNIQUE keeps apart from every other (dc-7nl19); a sheet name always ends in '!'.
     let names_sheet = text.contains(&u16::from(b'!'));
-    match resolution.resolve(&text, a1) {
+    match resolution.resolve(text, a1) {
         TextReference::Area(area) if names_sheet => {
             Ok(CalcValue::sheet_named_reference(ReferenceLike::area(area)))
         }

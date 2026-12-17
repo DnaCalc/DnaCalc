@@ -729,6 +729,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if text.len_utf16_code_units() > MAX_READER_TEXT {
         return fail(WorksheetErrorCode::Value);
     }
+    let text = ExcelText::from_utf16_code_units(value_text::until_nul(text.utf16_code_units()).to_vec());
     // A separator is its text's first UTF-16 unit. A slot that is present but left empty
     // (NUMBERVALUE(x,,",")) is empty text, #VALUE! as "" is (Excel 16.0.20625.20206, lane fxo4
     // 2026-12-12: =NUMBERVALUE("12.34",,) and =NUMBERVALUE("1,234.5",,",") are #VALUE!).
