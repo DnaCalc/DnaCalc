@@ -79,7 +79,7 @@ pub mod trace;
 mod value_text;
 
 pub use call::{
-    ApplicationFacts, CalculationMode, CallAbandoned, CallableInvoker, CellFormatFacts, CellReader,
+    ApplicationFacts, CalculationMode, CallAbandoned, CallableInvoker, CellFormatFacts, LabelColumn, CellReader,
     ColumnWidth, EvalServices, FunctionCallScratch, FunctionFault, HorizontalAlignment, HostFacts,
     PivotLookup, PreparedArguments, RandomSource, ReferenceText, SubtotalExclusions, TextReference,
     Unreadable, WeekState, WorkbookFacts, WorkbookFile, area_cells, invoke, invoke_slice,

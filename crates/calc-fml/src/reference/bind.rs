@@ -111,6 +111,26 @@ pub trait ReferenceCatalog {
         let _ = (book, sheet, name);
         None
     }
+
+    /// The formula `cell` holds, to be compiled as the cell's own is: a D function works out a
+    /// criterion's formula for each record. `None` when the cell holds none or the catalogue does
+    /// not carry the cells.
+    fn cell_formula(&self, cell: CellKey) -> Option<CellFormula<'_>> {
+        let _ = cell;
+        None
+    }
+}
+
+/// A cell's formula as its workbook holds it ([`ReferenceCatalog::cell_formula`]).
+pub struct CellFormula<'c> {
+    /// The text as a file stores it.
+    pub text: String,
+    /// The cell the text's relative references are written for (a shared formula's first cell).
+    pub anchor: FormulaAnchor,
+    /// The form it calculates in.
+    pub form: crate::FormulaForm,
+    /// The workbook as this formula sees it.
+    pub catalog: Box<dyn ReferenceCatalog + 'c>,
 }
 
 /// How a formula names another workbook (dc-ylr).

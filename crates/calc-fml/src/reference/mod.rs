@@ -34,6 +34,7 @@ mod text;
 mod transform;
 
 pub use bind::{
+    CellFormula,
     BindError, BoundName, ExternalBookRef, ExternalOperand, NameBindingProof, NameDefinition,
     NameEvaluationContext, NameProbe, NameScope, NameUse, ReferenceCatalog, ReferenceSite,
     bind_references, is_cell_callee, qualified_name,
@@ -327,6 +328,57 @@ impl ReferenceOperand {
         let (top, bottom) = (top.min(bottom), top.max(bottom));
         let (left, right) = (left.min(right), left.max(right));
         Ok(area(sheet, top, left, bottom, right))
+    }
+}
+
+impl ReferenceOperand {
+    /// The area this operand of a D function's criterion, a formula in `anchor`, names for the
+    /// record `record` (from 0) of `records`. Each relative row moves down with the record, and a
+    /// reference with one keeps only the rows and columns of `records`: nothing left is #REF!
+    /// ([`PlacementError::RowOffGrid`]). One without stays as written (Excel 16.0.20625,
+    /// 2026-12-17, over a list in A1:C6: `=$A$2=1` and `=SUM(A:A)` read the sheet, `=D2=1` is
+    /// #REF!, `=SUM(2:2)` sums the record, and `=SUM($A$2:A7)` stops at the list's end).
+    /// `None` for a moving reference to another sheet than the list's, which is not measured.
+    pub(crate) fn instantiate_for_record(
+        &self,
+        wrapped: bool,
+        anchor: FormulaAnchor,
+        record: u32,
+        records: GridArea,
+    ) -> Option<Result<GridArea, PlacementError>> {
+        let placed = if wrapped { self.instantiate_wrapped(anchor) } else { self.instantiate(anchor) };
+        let (one, other) = match self.shape {
+            ReferenceShape::Cell(cell) => (cell.row, cell.row),
+            ReferenceShape::Area { first, last } => (first.row, last.row),
+            ReferenceShape::Rows { first, last } => (first, last),
+            ReferenceShape::Columns { .. } | ReferenceShape::Deleted => return Some(placed),
+        };
+        let moves = |axis: AxisRef| matches!(axis, AxisRef::Relative(_));
+        let placed = match placed {
+            Ok(placed) if moves(one) || moves(other) => placed,
+            _ => return Some(placed),
+        };
+        if placed.sheet() != records.sheet() {
+            return None;
+        }
+        let row = |axis: AxisRef| {
+            let at = if wrapped {
+                i64::from(wrap(axis, anchor.cell().row(), MAX_ROWS))
+            } else {
+                axis.at(anchor.cell().row())
+            };
+            if moves(axis) { at + i64::from(record) } else { at }
+        };
+        let (one, other) = (row(one), row(other));
+        let top = one.min(other).max(i64::from(records.first().row()));
+        let bottom = one.max(other).min(i64::from(records.last().row()));
+        let left = placed.first().column().max(records.first().column());
+        let right = placed.last().column().min(records.last().column());
+        if top > bottom || left > right {
+            return Some(Err(PlacementError::RowOffGrid { resolved: one }));
+        }
+        let on_grid = |row: i64| u32::try_from(row).expect("a row of the list");
+        Some(Ok(area(records.sheet(), on_grid(top), left, on_grid(bottom), right)))
     }
 }
 

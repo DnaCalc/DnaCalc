@@ -342,6 +342,7 @@ pub fn compile_loaded_traced_with_bindings(
         Some((functions, false)),
         false,
         true,
+        None,
     )
     .map(|analysis| analysis.plan)
 }
@@ -378,6 +379,7 @@ pub fn analyze_loaded_names(
         Some((functions, false)),
         true,
         false,
+        None,
     )
 }
 
@@ -393,6 +395,7 @@ fn compile_as(
 ) -> Result<Arc<CompiledPlan>, CompileError> {
     compile_analyzed_as(
         tree, loaded, form, notation, anchor, catalog, cache, functions, false, false,
+        None,
     )
     .map(|analysis| analysis.plan)
 }
@@ -423,6 +426,36 @@ pub fn compile_traced(
         bindings.as_ref().map(|bindings| (bindings, true)),
         false,
         true,
+        None,
+    )
+    .map(|analysis| analysis.plan)
+}
+
+/// The cell a name stands for when it spells a label of the list: the column of that label in the
+/// record the criterion is worked out for.
+pub(super) type Labels<'l> =
+    dyn Fn(&[u16]) -> Result<Option<ReferenceOperand>, calc_func::CallAbandoned> + 'l;
+
+/// Compiles the formula of a D function's criterion as its cell compiles it, except that a name
+/// neither the workbook nor a table holds is looked up in `labels`.
+pub(super) fn compile_criterion(
+    formula: &crate::reference::CellFormula<'_>,
+    functions: Option<&crate::CallableTable>,
+    labels: &Labels<'_>,
+) -> Result<Arc<CompiledPlan>, CompileError> {
+    let bindings = functions.map(|functions| functions.bindings());
+    compile_analyzed_as(
+        &parse_formula(&formula.text),
+        true,
+        formula.form,
+        ReferenceNotation::A1,
+        formula.anchor,
+        &*formula.catalog,
+        &mut PlanCache::new(),
+        bindings.as_ref().map(|bindings| (bindings, false)),
+        false,
+        false,
+        Some(labels),
     )
     .map(|analysis| analysis.plan)
 }
@@ -439,6 +472,7 @@ fn compile_analyzed_as(
     functions: Option<(&crate::CallableBindings, bool)>,
     collect_name_uses: bool,
     trace: bool,
+    labels: Option<&Labels<'_>>,
 ) -> Result<NameAnalysis, CompileError> {
     if let Err(rejection) = check_entry(tree, loaded) {
         return Err(CompileError::Rejected {
@@ -453,6 +487,7 @@ fn compile_analyzed_as(
         form,
         anchor,
         catalog,
+        labels,
         functions: functions.map(|(bindings, _)| bindings),
         complete_registry: functions.is_some_and(|(_, complete)| complete),
         sites: HashMap::new(),
@@ -546,6 +581,8 @@ struct Lowering<'c> {
     form: FormulaForm,
     anchor: FormulaAnchor,
     catalog: &'c dyn ReferenceCatalog,
+    /// The labels of the list a D function's criterion is compiled for.
+    labels: Option<&'c Labels<'c>>,
     functions: Option<&'c crate::CallableBindings>,
     complete_registry: bool,
     /// The binder's sites of the tree being lowered, by span; each is taken once, by the node it
@@ -2071,9 +2108,21 @@ impl<'c> Lowering<'c> {
                         self.push_reference(table.data_body(), false, block);
                     }
                     TableLookup::Unknown | TableLookup::NotModelled => {
-                        self.blocks[block].push(Instruction::Literal(Literal::Error(
-                            WorksheetErrorCode::Name,
-                        )));
+                        let label = match (scope, self.labels) {
+                            (NameScope::Formula(_), Some(labels)) => {
+                                let name: Vec<u16> = name.encode_utf16().collect();
+                                labels(&name).map_err(|calc_func::CallAbandoned| {
+                                    unsupported(span, "a name compared with a list's label", "dc-bto1m")
+                                })?
+                            }
+                            _ => None,
+                        };
+                        match label {
+                            Some(cell) => self.push_reference(cell, false, block),
+                            None => self.blocks[block].push(Instruction::Literal(Literal::Error(
+                                WorksheetErrorCode::Name,
+                            ))),
+                        }
                     }
                 }
             }
