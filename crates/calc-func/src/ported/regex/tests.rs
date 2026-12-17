@@ -118,3 +118,45 @@ fn the_heap_allowance_holds_excels_frames() {
     assert_eq!(calls(1_411), Ok(1));
     assert_eq!(calls(1_412), Err(Invalid));
 }
+
+/// Whatever is typed as a pattern or replacement gives matches, `#VALUE!` or a refusal, never a
+/// panic, which would stop the whole calculation. `REGEX_FUZZ` sets how many to try (20,000).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn random_patterns_and_replacements_never_panic() {
+    const PIECES: &[&str] = &[
+        "a", "b", "A", "1", "é", "\u{1F600}", "\r", "\n", " ", "#", "-", ",", "=", "!", ":", "<", ">", "'", "_", "&", "~",
+        ".", "^", "$", "|", "(", ")", "(", ")", "[", "]", "[^", "{", "}", "*", "+", "?", "*?", "++", "{2}", "{1,3}", "{,2}", "{0}",
+        "(?:", "(?=", "(?!", "(?<=", "(?<!", "(?>", "(?|", "(?<n>", "(?'m'", "(?i)", "(?x)", "(?^", "(?-s", "(?s:", "(?R)", "(?1)", "(?+1)",
+        "(?-1)", "(?&n)", "(?P>n)", "(?P=n)", "(?(1)", "(?(<n>)", "(?(?=", "(?(DEFINE)", "(?(R", "(?#", "(?C1)", "(*ACCEPT)", "(*FAIL)",
+        "(*COMMIT)", "(*SKIP)", "(*SKIP:m)", "(*MARK:m)", "(*PRUNE)", "(*THEN)", "(*UTF)", "(*ANY)", "(*LF)", "(*LIMIT_MATCH=9)", "(*atomic:",
+        "(*scs:(1)", "(*sr:", "(*napla:", "\\", "\\d", "\\W", "\\s", "\\h", "\\R", "\\X", "\\N", "\\b", "\\B", "\\A", "\\z", "\\Z", "\\G", "\\K",
+        "\\Q", "\\E", "\\1", "\\2", "\\g{-1}", "\\g<1>", "\\k<n>", "\\x41", "\\x{", "\\x{d800}", "\\x{10ffff}", "\\o{101}", "\\0", "\\377",
+        "\\cA", "\\p{L}", "\\P{^Lu}", "\\p{Greek}", "\\p{bidi_class:", "\\pN", "\\N{U+41}", "[:alpha:]", "[:^digit:]", "[[:<:]]", "a-z", "&&",
+        "$0", "$1", "${1}", "${n:+a:b}", "${2:-x}", "\\U", "\\L", "\\u", "$*MARK", "$",
+    ];
+    let count = std::env::var("REGEX_FUZZ").ok().and_then(|n| n.parse().ok()).unwrap_or(20_000_u64);
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % below as u64) as usize
+    };
+    for _ in 0..count {
+        let mut text = || (0..1 + next(9)).map(|_| PIECES[next(PIECES.len())]).collect::<String>();
+        let (pattern, replacement) = (text(), text());
+        let subject = "aAb1 é\u{1F600}\r\nab-ab";
+        let outcome = std::panic::catch_unwind(|| {
+            let parsed = parse_regex_pattern(&pattern)?;
+            for case_sensitive in [true, false] {
+                let chars: Vec<char> = subject.chars().collect();
+                let program = program(&parsed.pattern, !case_sensitive)?.0;
+                let _ = find_within(&program, &chars, None, 20_000);
+            }
+            let _ = parse_replacement(&replacement);
+            Ok::<(), PatternError>(())
+        });
+        assert!(outcome.is_ok(), "{pattern:?} with {replacement:?} panicked");
+    }
+}
