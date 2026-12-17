@@ -2,7 +2,7 @@
 //! OxFunc functions/complex_family.rs; the argument reading lives in the engineering family.
 
 use crate::ported::excel_numeric::{
-    crt_cosh, crt_hypot, crt_sinh,
+    crt_hypot,
     excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_recip, excel_x87_sub,
 };
 use crate::value::WorksheetErrorCode;
@@ -129,20 +129,24 @@ impl ParsedComplex {
     /// operations an x87 one stored to binary64 (dc-j9k.522; sweep280, Excel 16.0.20625: 215 of 215
     /// integer operands chosen where the orders of rounding disagree, where binary64 arithmetic with an
     /// x87 root matched 116 and the code this replaced, 60). The double rounding of the root is what
-    /// looked like a series `1 + (y - 1) / 2` below (y - 1)^2 = 2^-61 (dc-fwm0u).
+    /// looked like a series `1 + (y - 1) / 2` below (y - 1)^2 = 2^-61 (dc-fwm0u). A zero part leaves
+    /// the other's magnitude, Excel's overflow number included (sweep280, Excel 16.0.20625, G2 =
+    /// ROUND(2^1023*(2-2^-52),-307): IMABS(G2) is G2 itself, as IMREAL(G2) is).
     pub(crate) fn worksheet_abs(self) -> f64 {
         let re = self.re.abs();
         let im = self.im.abs();
-        let large = re.max(im);
-        if large == 0.0 {
-            return 0.0;
+        if im == 0.0 || re == 0.0 {
+            return if im == 0.0 { re } else { im };
         }
+        let large = re.max(im);
         let ratio = excel_x87_div(re.min(im), large);
         let root = excel_sqrt_staged(excel_x87_add(1.0, excel_x87_mul(ratio, ratio)));
         excel_x87_mul(large, root)
     }
     /// IMARGUMENT: the arctangent of the parts' ratio with the quadrant offset; a real part that
-    /// divides as zero puts the angle on the imaginary axis, and with no imaginary part it is #DIV/0!.
+    /// divides as zero puts the angle on the imaginary axis, and with no imaginary part it is #DIV/0!,
+    /// as is a ratio that is no finite number (sweep280, Excel 16.0.20625: IMARGUMENT("1e-300+1e10i") and,
+    /// for Excel's overflow number G2, IMARGUMENT(G2) are #DIV/0!).
     pub(crate) fn argument(self) -> Result<f64, WorksheetErrorCode> {
         let re = normalize_zero(self.re);
         let im = normalize_zero(self.im);
@@ -154,7 +158,7 @@ impl ParsedComplex {
             };
         }
         let ratio = excel_x87_div(im, re);
-        if ratio.is_infinite() {
+        if !ratio.is_finite() {
             return Err(WorksheetErrorCode::Div0);
         }
         let result = if re < 0.0 {
@@ -320,20 +324,19 @@ impl ParsedComplex {
         Ok(())
     }
     /// Excel 20527 complex hyperbolic parts `(sinh(x), cosh(x))` (dc-ymjf.2.139):
-    /// - `|x| >= 20.0`: `EXP(|x|) / 2.0` (falling back to `crt_sinh`/`crt_cosh` if `EXP(|x|)`
-    ///   overflows; real-axis `IMSINH`/`IMCOSH` enforce `EXP`'s domain via
+    /// - `|x| >= 20.0`: `EXP(|x|) / 2.0`, infinite where `EXP(|x|)`
+    ///   overflows (real-axis `IMSINH`/`IMCOSH` enforce `EXP`'s domain via
     ///   `check_real_hyperbolic_domain`).
     /// - `|x| < 20.0`: `em = EXP(-x)`, `inv = 1.0 / em`, `sinh = (inv - em) / 2.0` (or
     ///   `x + x^3/6 + x^5/120` for `|x| <= 0.01`), `cosh = (inv + em) / 2.0` (or
     ///   `1.0 + x^2/2` for `|x| <= 0.0001`).
     fn hyperbolic_parts(x: f64) -> (f64, f64) {
-        if x.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
-            let exp_abs = crate::ported::exp_fn::exp_kernel(x.abs());
-            if exp_abs.is_finite() {
-                let half = exp_abs / 2.0;
-                return (if x < 0.0 { -half } else { half }, half);
-            }
-            return (crt_sinh(x), crt_cosh(x));
+        // Past EXP's range both parts are infinite, and so beyond every limit is Excel's overflow
+        // number (sweep280, Excel 16.0.20625: IMSECH(710), IMCSCH(1E+300) and IMSECH(G2) are "0").
+        if !(x.abs() < HYPERBOLIC_SINGLE_EXP_MIN) {
+            let half = crate::ported::exp_fn::exp_kernel(x.abs()) / 2.0;
+            let half = if half.is_finite() { half } else { f64::INFINITY };
+            return (if x < 0.0 { -half } else { half }, half);
         }
         let em = crate::ported::exp_fn::exp_kernel(-x);
         let inv = excel_x87_recip(em);
@@ -403,12 +406,9 @@ impl ParsedComplex {
         }
         if self.im == 0.0 {
             // The real-axis cotangent uses the scalar tangent and one reciprocal.
-            // At the scalar domain boundary IMCOT publishes zero, while IMTAN is #NUM!.
-            if self.re.is_finite()
-                && crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG
-                    .check_arg(self.re)
-                    .is_err()
-            {
+            // Outside the scalar domain IMCOT publishes zero, while IMTAN is #NUM!; Excel's overflow
+            // number is outside it too (sweep280, Excel 16.0.20625: IMCOT(2^27) and IMCOT(G2) are "0").
+            if crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re).is_err() {
                 return Ok(Self::new(0.0, 0.0, None));
             }
             let tangent = crate::ported::excel_numeric::excel_tan(self.re);
@@ -626,14 +626,17 @@ impl ParsedComplex {
         // A positive real is raised as POWER raises it, at angle 0; every other operand takes
         // IMARGUMENT's angle, and where that is #DIV/0! (a real part dividing as zero) the power is
         // #NUM! (sweep280, Excel 16.0.20625, N3 = 2^-1023: IMPOWER(N3,1) is "0", IMPOWER(-N3,1) #NUM!).
-        let argument = if self.im == 0.0 && self.re > 0.0 {
+        // Excel's overflow number is a positive real (sweep280, Excel 16.0.20625: IMPOWER(G2,0) is
+        // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0).
+        let positive_real = self.im == 0.0 && self.re.is_sign_positive();
+        let argument = if positive_real {
             0.0
         } else {
             self.argument().map_err(|_| WorksheetErrorCode::Num)?
         };
         // Excel forms the squared modulus of every operand but a positive real and a pure
         // imaginary one: beyond the binary64 range it is #NUM! (Excel 20625, dc-j9k.490).
-        let squares_modulus = !(self.re == 0.0 || (self.im == 0.0 && self.re > 0.0));
+        let squares_modulus = !(self.re == 0.0 || positive_real);
         if squares_modulus && (self.re * self.re + self.im * self.im).is_infinite() {
             return Err(WorksheetErrorCode::Num);
         }

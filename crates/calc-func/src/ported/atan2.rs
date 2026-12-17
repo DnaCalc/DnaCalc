@@ -5,14 +5,21 @@ pub fn atan2_kernel(x_num: f64, y_num: f64) -> Result<f64, WorksheetErrorCode> {
     // Excel checks coordinates against zero using the high 16 bits (positive subnormals below
     // 2^-1026 behave as zero on both axes), and rejects any non-hi16-zero subnormal x_num as
     // #DIV/0! when forming y/x (dc-scgtl; Excel 16.0.20625.20142, NUM.SUBNORMAL.ATAN2).
-    let x_zero = x_num == 0.0 || crate::catalogue::excel_hi16_zero(x_num);
-    let y_zero = y_num == 0.0 || crate::catalogue::excel_hi16_zero(y_num);
+    // Excel's overflow number, a NaN, passes the zero test too, as an unordered comparison does where
+    // only equality is asked; it gives no angle otherwise (sweep280, Excel 16.0.20625, G2 =
+    // ROUND(2^1023*(2-2^-52),-307): ATAN2(G2,0), ATAN2(0,G2) and ATAN2(G2,G2) are #DIV/0!,
+    // ATAN2(G2,1) and ATAN2(1,G2) #NUM!).
+    let zero = |n: f64| n == 0.0 || n.is_nan() || crate::catalogue::excel_hi16_zero(n);
+    let x_zero = zero(x_num);
+    let y_zero = zero(y_num);
+    if x_zero && y_zero {
+        return Err(WorksheetErrorCode::Div0);
+    }
+    if x_num.is_nan() || y_num.is_nan() {
+        return Err(WorksheetErrorCode::Num);
+    }
     if x_zero {
-        return if y_zero {
-            Err(WorksheetErrorCode::Div0)
-        } else {
-            Ok(std::f64::consts::FRAC_PI_2.copysign(y_num))
-        };
+        return Ok(std::f64::consts::FRAC_PI_2.copysign(y_num));
     }
     if x_num.is_subnormal() {
         return Err(WorksheetErrorCode::Div0);

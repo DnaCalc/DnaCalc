@@ -94,8 +94,13 @@ ported_shared_family! {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::PASS, k::atan::atan_kernel)
     }
     8 atan2 |s, a, sv| {
-        let x = num_with_subnormal(s, a, 0)?;
-        let y = num_with_subnormal(s, a, 1)?;
+        // Excel's overflow number reaches the kernel as the NaN it is stored as.
+        let coordinate = |index: usize| match a[index].as_number() {
+            Some(n) if a[index].is_excel_overflow() => Ok(n),
+            _ => num_with_subnormal(s, a, index),
+        };
+        let x = coordinate(0)?;
+        let y = coordinate(1)?;
         out(s, k::atan2::atan2_kernel(x, y))
     }
     // A computed subnormal is returned as it is (Excel 16.0.20625, na5 sweep1).
@@ -162,7 +167,7 @@ ported_shared_family! {
         out(s, k::sqrtpi::sqrtpi_kernel(num_with_subnormal(s, a, 0)?))
     }
     31 power |s, a, sv| {
-        let x = num_with_subnormal(s, a, 0)?;
+        let x = super::arithmetic::power_base(s, a)?;
         let y = num_with_subnormal(s, a, 1)?;
         super::arithmetic::power_value(s, x, y)
     }

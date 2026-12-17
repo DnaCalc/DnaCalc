@@ -116,7 +116,23 @@ fn power(
     let zeroed = lotus_zeroed(arguments, services);
     let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(POWER, services);
-    Site::finish(operands(&site, arguments).and_then(|(x, y)| power_value(&site, x, y)))
+    Site::finish(site.scalar_operands(arguments).and_then(|()| {
+        let x = power_base(&site, arguments)?;
+        let y = super::kit::num_with_subnormal(&site, arguments, 1)?;
+        power_value(&site, x, y)
+    }))
+}
+
+/// The base of POWER and `^`. Excel's overflow number is a base past the double range: a negative
+/// power of it is 0, the power 0 is 1 and a positive power overflows (sweep280, Excel 16.0.20625, G2 =
+/// ROUND(2^1023*(2-2^-52),-307): POWER(G2,-1), G2^-3, POWER(G2,-1.5) are 0, POWER(G2,0) is 1,
+/// POWER(G2,2) and POWER(G2,0.5) #NUM!, POWER(G2,-0.5) #NUM! as SQRT(G2) is). It reaches the kernel as
+/// the NaN it is stored as; as an exponent it is #NUM!.
+pub(super) fn power_base(site: &Site<'_>, arguments: &[CalcValue]) -> Step<f64> {
+    match arguments[0].as_number() {
+        Some(n) if arguments[0].is_excel_overflow() => Ok(n),
+        _ => super::kit::num_with_subnormal(site, arguments, 0),
+    }
 }
 
 /// POWER's kernel distinguishes flushed integer/reciprocal results from retained fractional
