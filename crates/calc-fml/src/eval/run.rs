@@ -2171,10 +2171,14 @@ impl Run<'_, '_> {
             })
             .collect();
         // dc-b1l: a call run once per reference of an array of references gives values, not
-        // references (Excel 16.0.20527: `=INDEX(OFFSET(A1,{0;1},0,2),1,1)` spills 1|2).
-        let over_references = lifted
-            .iter()
-            .any(|index| reference_array(&arguments[*index]));
+        // references (Excel 16.0.20527: `=INDEX(OFFSET(A1,{0;1},0,2),1,1)` spills 1|2), but for
+        // OFFSET, which gives an array of references again (Excel 16.0.20625:
+        // `=ROW(OFFSET(OFFSET(F1,{0;1},0),1,0))` spills 2|3, and the call alone three #VALUE!, as
+        // `=OFFSET(A1,{0;1;2},0)` does).
+        let over_references = target.0.id() != calc_catalogue::offset::OFFSET
+            && lifted
+                .iter()
+                .any(|index| reference_array(&arguments[*index]));
         let shape = lift::shape(
             lifted
                 .iter()
@@ -3720,6 +3724,7 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let run = Run {
                 held: None,
+                criterion: false,
                 current_name: None,
                 name_blocks: Vec::new(),
                 instance: &instance,
