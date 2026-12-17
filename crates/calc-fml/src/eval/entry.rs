@@ -67,6 +67,13 @@ pub enum GrammarRule {
     /// below `1E-309` or at/above `1E308`), such as `=1E-310`, `=0E-309`, `=0.0E-308` or
     /// `=1E308` (Excel 16.0.20625.20142, `0x800A03EC`, dc-g6j42).
     NumberLiteral,
+    /// An error a formula cannot write: Excel's formula language spells #NULL!, #DIV/0!,
+    /// #VALUE!, #REF!, #NAME?, #NUM!, #N/A and #GETTING_DATA, and none of the errors that came
+    /// with dynamic arrays and connected data, in a formula or its array constant (Excel 16.0.20625,
+    /// sweep280 heldlam and whole/w6-groupby: `=#CALC!`, `=#SPILL!`, `=#FIELD!`, `=#BUSY!`,
+    /// `=#BLOCKED!`, `=#CONNECT!`, `={#CALC!}`, `=ISERROR(#SPILL!)` and `=HSTACK(#CALC!,1)` are
+    /// refused, `=#GETTING_DATA`, `=#NULL!` and `=#N/A` give their error).
+    ErrorLiteral,
 }
 
 /// Why Excel's entry refuses a formula: a rule of the grammar, or a rule of one function's entry
@@ -105,6 +112,7 @@ impl fmt::Display for Rejection {
                 GrammarRule::SpacedRowRange => "a row range with a space at its colon",
                 GrammarRule::IntersectionOperand => "an intersection of an operand that is no reference",
                 GrammarRule::NumberLiteral => "a number literal outside Excel's range",
+                GrammarRule::ErrorLiteral => "an error a formula cannot write",
             }),
             Rejection::Function { function, rule } => {
                 let spelling = catalogue()
@@ -142,6 +150,14 @@ pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection
             rule: Rejection::Grammar(GrammarRule::Syntax),
         });
     };
+    if let Some(token) = tree.tokens().into_iter().find(|token| {
+        token.error_code().is_some_and(|code| !written_error(code))
+    }) {
+        return Err(EntryRejection {
+            span: token.span(),
+            rule: Rejection::Grammar(GrammarRule::ErrorLiteral),
+        });
+    }
     // A walk on a stack of its own, as the compiler's: a formula nests as deep as its length
     // allows. Children are pushed in reverse so they are visited in source order.
     let mut pending = vec![expression];
@@ -154,6 +170,12 @@ pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection
         pending.extend(children.into_iter().rev());
     }
     Ok(())
+}
+
+/// Whether a formula may write the error as a literal ([`GrammarRule::ErrorLiteral`]).
+fn written_error(code: WorksheetErrorCode) -> bool {
+    use WorksheetErrorCode::*;
+    matches!(code, Null | Div0 | Value | Ref | Name | Num | NA | GettingData)
 }
 
 /// A typed formula with each call written `_xludf.X(...)` stored as `_xludf._xludf.X(...)`, when

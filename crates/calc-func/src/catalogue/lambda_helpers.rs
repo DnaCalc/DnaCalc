@@ -38,7 +38,7 @@ use super::kit::{fail, grid, scalar_error};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
 use crate::kernel::{Site, Step};
-use crate::ported::dynamic_array_reshape_family::coerce_prepared_to_number;
+use crate::ported::dynamic_array_reshape_family::coerce_prepared_to_whole;
 use crate::value::{
     ArrayShape, CalcArray, CalcValue, CellKey, CoreRef, GridArea, ReferenceLike, WorksheetErrorCode,
 };
@@ -365,7 +365,7 @@ fn bycol_start(
 /// A MAKEARRAY dimension: a positive integer, anything else #VALUE!.
 fn dimension(site: &Site<'_>, value: &CalcValue) -> Step<usize> {
     use crate::ported::dynamic_array_reshape_family::CoercionError;
-    let raw = match coerce_prepared_to_number(value) {
+    let raw = match coerce_prepared_to_whole(value) {
         Ok(raw) => raw,
         Err(CoercionError::WorksheetError(code)) => return fail(code),
         Err(CoercionError::NotModelled) => return Err(site.not_modelled(None)),

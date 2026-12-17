@@ -60,6 +60,7 @@
 //! dereferences it. VLOOKUP, HLOOKUP and LOOKUP return the cell's value: a blank cell is Empty.
 
 use super::comparison::{self, Want};
+use super::kit;
 use super::wildcard;
 use crate::call::{CellReader, EvalServices, FunctionFault, LazyArguments, Unreadable};
 use crate::coerce;
@@ -276,9 +277,13 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
             return String::from_utf16(units).map_err(|_| site.not_modelled(Some(index)));
         }
         Item::Number(number) => CalcValue::number(number),
+        // A number past Excel's largest is matched as its text, "2E+308" (Excel 16.0.20625,
+        // sweep280 over-lookup: `=XMATCH("^2E\+308$",E1:E3,3)` is 1, `"-"` #N/A also for its
+        // negative).
+        Item::Overflow(number) => CalcValue::excel_overflow_number(number).expect("a NaN"),
         Item::Logical(value) => CalcValue::logical(value),
         Item::Blank => return Ok(String::new()),
-        Item::Overflow(_) | Item::Callable(_) => return Err(site.not_modelled(Some(index))),
+        Item::Callable(_) => return Err(site.not_modelled(Some(index))),
         Item::Error(code) => return Err(Exit::Error(code)),
     };
     let units = site.argument(index, coerce::text(&value))?;
@@ -949,10 +954,11 @@ fn xmatch_binary(
     Ok(exact.or(candidate))
 }
 
-/// An index argument at `index` read as a number: worksheet number coercion, its error the
-/// result.
+/// An index argument at `index` read as a whole number ([`Site::whole_number_argument`]): worksheet
+/// number coercion, its error the result, a number past Excel's largest the most negative whole
+/// number.
 fn index_number(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
-    site.number_argument(index, value)
+    site.whole_number_argument(index, value)
 }
 
 /// XMATCH's and XLOOKUP's match_mode and search_mode use Excel's tolerant integer floor.
@@ -1151,13 +1157,13 @@ fn matched(
                 match cell.core_ref() {
                     CoreRef::Empty => 0.0,
                     CoreRef::Error(_) => return Err(Exit::Error(WorksheetErrorCode::Ref)),
-                    _ => index_number(site, 2, &cell).map_err(|exit| match exit {
+                    _ => kit::value_as_stored(site, 2, &cell).map_err(|exit| match exit {
                         Exit::Error(_) => Exit::Error(WorksheetErrorCode::Ref),
                         fault => fault,
                     })?,
                 }
             }
-            _ => index_number(site, 2, value)?,
+            _ => kit::value_as_stored(site, 2, value)?,
         },
     };
     let not_found = Exit::Error(WorksheetErrorCode::NA);
@@ -1166,12 +1172,15 @@ fn matched(
         Some(Grid::One(_)) | None => return Err(not_found),
         Some(grid) => grid.line().ok_or(not_found)?,
     };
-    let found = if sign == 0.0 {
-        first_hit(site, services, line, &Target::match_family(key))?
-    } else if sign > 0.0 {
+    // Only the sign counts: a number past Excel's largest has none and is an exact match (Excel
+    // 16.0.20625, sweep280 over-int1: `=MATCH(9,{9;5;1},E1)` is 1 and `=MATCH(0,{1;5;9},E1)`
+    // #N/A, E1 holding it or its negative).
+    let found = if sign > 0.0 {
         bisect(site, &line.held(site, services)?, key)?
-    } else {
+    } else if sign < 0.0 {
         walk_descending(site, services, line, key)?
+    } else {
+        first_hit(site, services, line, &Target::match_family(key))?
     };
     match found {
         Some(at) => position(site, at),

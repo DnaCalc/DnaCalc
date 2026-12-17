@@ -232,12 +232,12 @@ ported_shared_family! {
         out(s, k::arabic_fn::arabic_kernel(&ExcelText::from_interop_assignment(&t)))
     }
     42 roman |s, a, sv| {
-        let n = num(s, a, 0)?;
+        let n = s.whole_number_argument(0, &a[0])?;
         let form = match a.get(1).map(CalcValue::core_ref) {
             None | Some(CoreRef::Missing | CoreRef::Empty | CoreRef::Logical(true)) => 0,
             Some(CoreRef::Logical(false)) => 4,
             Some(_) => {
-                let f = num(s, a, 1)?.trunc();
+                let f = s.whole_number_argument(1, &a[1])?.trunc();
                 if !(0.0..=4.0).contains(&f) {
                     return fail(WorksheetErrorCode::Value);
                 }

@@ -103,9 +103,19 @@ impl<'a> StackArgSource<'a> {
     }
 }
 
+/// A prepared scalar where a whole number is wanted (a count, a size, a selector, a mode): as
+/// [`coerce_prepared_to_number`] reads it, a number past Excel's largest the most negative whole
+/// number ([`coerce::whole_number`]).
+pub(crate) fn coerce_prepared_to_whole(value: &CalcValue) -> Result<f64, CoercionError> {
+    match coerce::whole_number(value)? {
+        Numeric::Number(n) => Ok(n),
+        Numeric::Decimal(decimal) => Ok(decimal.nearest()?),
+    }
+}
+
 pub(crate) fn parse_integer(prepared: &CalcValue) -> Result<isize, DynamicArrayReshapeEvalError> {
     let raw =
-        coerce_prepared_to_number(prepared).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+        coerce_prepared_to_whole(prepared).map_err(DynamicArrayReshapeEvalError::Preparation)?;
     if !raw.is_finite() {
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
@@ -124,7 +134,7 @@ pub(crate) fn truncated_integer(
         return Ok(default);
     };
     let raw =
-        coerce_prepared_to_number(value).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+        coerce_prepared_to_whole(value).map_err(DynamicArrayReshapeEvalError::Preparation)?;
     if !raw.is_finite() {
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
@@ -210,7 +220,7 @@ fn resolve_selectors(
 ) -> Result<Vec<usize>, DynamicArrayReshapeEvalError> {
     let mut indices = Vec::with_capacity(selectors.len());
     for selector in selectors {
-        let raw = coerce_prepared_to_number(selector)
+        let raw = coerce_prepared_to_whole(selector)
             .map_err(DynamicArrayReshapeEvalError::Preparation)?;
         if !raw.is_finite() {
             return Err(DynamicArrayReshapeEvalError::InvalidCount);
@@ -350,8 +360,8 @@ fn expand_dimension(raw: f64) -> Result<usize, DynamicArrayReshapeEvalError> {
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
     // Coercion errors from either dimension precede range validation of the numeric counts.
-    let rows = coerce_prepared_to_number(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    let cols = args.get(2).map(coerce_prepared_to_number).transpose()
+    let rows = coerce_prepared_to_whole(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+    let cols = args.get(2).map(coerce_prepared_to_whole).transpose()
         .map_err(DynamicArrayReshapeEvalError::Preparation)?;
     let target_rows = expand_dimension(rows)?;
     let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(array.shape().cols);
@@ -501,7 +511,7 @@ fn wrap_prepare(
         _ => {}
     }
     let count =
-        coerce_prepared_to_number(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
+        coerce_prepared_to_whole(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
     let scalar = matches!(
         args[0].core_ref(),
         CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_)
@@ -663,20 +673,30 @@ pub(crate) struct SequenceWork {
 
 impl SequenceWork {
     pub(crate) fn new(args: &[CalcValue]) -> Result<Self, DynamicArrayReshapeEvalError> {
-        fn scalar(arg: Option<&CalcValue>) -> Result<f64, DynamicArrayReshapeEvalError> {
+        type Read = fn(&CalcValue) -> Result<f64, CoercionError>;
+        fn scalar(arg: Option<&CalcValue>, read: Read) -> Result<f64, DynamicArrayReshapeEvalError> {
             match arg {
                 None => Ok(1.0),
                 Some(value) if value.is_missing() => Ok(1.0),
-                Some(value) => coerce_prepared_to_number(value)
-                    .map_err(DynamicArrayReshapeEvalError::Preparation),
+                Some(value) => read(value).map_err(DynamicArrayReshapeEvalError::Preparation),
+            }
+        }
+        // The start and the step are numbers, a number past Excel's largest kept as it is
+        // stored: the first cell holds the start as given, a later cell whose sum is no number
+        // #NUM! (Excel 16.0.20625, sweep280 over-int3: `=SEQUENCE(2,1,E2)` gives that number over
+        // #NUM!, `=SEQUENCE(2,1,1,E2)` 1 over #NUM!).
+        fn as_stored(value: &CalcValue) -> Result<f64, CoercionError> {
+            match value.as_number() {
+                Some(n) if value.is_excel_overflow() => Ok(n),
+                _ => coerce_prepared_to_number(value),
             }
         }
 
         // Excel coerces each argument in order, then checks the dimensions.
-        let raw_rows = scalar(args.first())?;
-        let raw_cols = scalar(args.get(1))?;
-        let start = scalar(args.get(2))?;
-        let step = scalar(args.get(3))?;
+        let raw_rows = scalar(args.first(), coerce_prepared_to_whole)?;
+        let raw_cols = scalar(args.get(1), coerce_prepared_to_whole)?;
+        let start = scalar(args.get(2), as_stored)?;
+        let step = scalar(args.get(3), as_stored)?;
         if !raw_rows.is_finite() || !raw_cols.is_finite() {
             return Err(DynamicArrayReshapeEvalError::InvalidCount);
         }
@@ -719,10 +739,10 @@ impl SequenceWork {
         for _ in self.cells.len()..end {
             // Excel stores each binary64 addition, including subnormals. A cell whose
             // result overflows is #NUM!, and the array keeps the earlier finite results.
-            let value = if self.next.is_finite() {
-                CalcValue::number(self.next)
-            } else {
-                CalcValue::error(WorksheetErrorCode::Num)
+            let value = match (self.cells.is_empty(), CalcValue::excel_overflow_number(self.next)) {
+                _ if self.next.is_finite() => CalcValue::number(self.next),
+                (true, Some(start)) => start,
+                _ => CalcValue::error(WorksheetErrorCode::Num),
             };
             self.cells.push(value);
             // Excel adjusts each addition as a final sum (dc-j9k.772): a result 50 binades or more
