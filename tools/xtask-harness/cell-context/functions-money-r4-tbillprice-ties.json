@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r4-tbillprice-ties":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45560,2^-54+2^-65)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0000","layout":"money-r4-tbillprice-ties","layout_sha":"669092851cdcd1f04b9401074eb331b5b8c189b5bac475725e2b7f15e2ba5710"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45380,2^-53+2^-64)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0001","layout":"money-r4-tbillprice-ties","layout_sha":"e07161729c360e1e3522967ce64c33b1652e37baab67bdcd07549c3f83887190"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45290,2^-52+2^-63)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0002","layout":"money-r4-tbillprice-ties","layout_sha":"c82f8b5efe073ba2c94df93bca2b694cb5aafd59d68344aebdbc5b29922d7e18"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45560,2^-54+2^-66)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0003","layout":"money-r4-tbillprice-ties","layout_sha":"3c6daf08c0a74bd18b542385ceffbe0d94a8b8bf122b5661d526af95c2cbd16f"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45560,2^-54-2^-65)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0004","layout":"money-r4-tbillprice-ties","layout_sha":"e43d7b5d8896771422798d160b14f6864b4fe1bd6722ffb66341e9deb769e31e"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45560,3*2^-55+2^-66)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0005","layout":"money-r4-tbillprice-ties","layout_sha":"5c34d7f929f991077b110c93dcfc7f66237641820c40ddc1d662923f665cfb95"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45560,2^-53+2^-54+2^-65)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0006","layout":"money-r4-tbillprice-ties","layout_sha":"398c0eb18c3f5e0ad14a60da7bafdee47658158fb279e763bc4a371bc243f652"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45380,1.2E-16)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0007","layout":"money-r4-tbillprice-ties","layout_sha":"5b6af5b03fb882f0925ac05ac90e19724471e3dd3af7983130a5f11e4bc2460d"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45201,1E-308)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0008","layout":"money-r4-tbillprice-ties","layout_sha":"1e868c46e3de45977165481eaac70abdb1c95d81b36d613692721b62104d8474"},
+{"at":"D!AC1","formula":"=TBILLPRICE(45200,45201,1E+305)","function":"TBILLPRICE","id":"money-r4-tbillprice-ties 0009","layout":"money-r4-tbillprice-ties","layout_sha":"7c9d59f3a472a0cd5ed1173216d5c659f28b894cef787f75e27ee81f7a93e813"}
+]}

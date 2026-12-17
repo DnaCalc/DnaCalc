@@ -11,7 +11,7 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::bond_core_family::excel_bond_pow;
+use crate::ported::bond_core_family::{excel_bond_pow, yield_seed, yield_slope};
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::{excel_stored_div, excel_stored_mul};
 use crate::value::CalcValue;
@@ -335,7 +335,10 @@ fn coup_days(
 /// start, as in [`find_pcd_ncd`], not from the date before it (sweep280 neon, Excel 16.0.20625:
 /// settling on 29 Aug 2024 with the first coupon on 29 Aug 2025, semi-annual, the walk is 28 Feb
 /// 2025 then 29 Aug 2025, one period; chained, 28 Feb then 28 Aug counted two and priced 94.34 for
-/// 97.19).
+/// 97.19). A first coupon on the 29th or 30th of a longer month steps by settlement's month end
+/// (as the F# library has it): without that, ODDFPRICE(45716,46171,45530,45806,0.05,0.06,100,4,4)
+/// is 97.2700155352266 where Excel gives 98.76698243492164, and
+/// ODDFYIELD(45716,46628,45348,45898,0.05,98,100,2,1) 0.0476 for 0.0581 (sweep280 ODDF-MONTHEND).
 fn whole_coupon_count(
     mat: i64,
     settl: i64,
@@ -781,16 +784,9 @@ pub fn oddfyield_kernel(
     //    omitting the first-period `DFC/E` or `DCNL` factor), stopping when `|step| <= 1e-10`
     //    and publishing the un-updated iterate `y` (or `y_100` after 100 iterations).
     let f = freq as f64;
-    let tau = f * oddfyield_years_to_maturity(settlement_serial, maturity_serial, basis_enum)?;
-    let d = excel_x87_sub(pr, 100.0);
-    // Every product and quotient is stored as +0 below the normal range (excel_stored_mul), and the
-    // frequency scales the numerator before the division (sweep280, Excel 16.0.20625:
-    // ODDFYIELD(45850,47724,45800,45898,3E-308,100,100,4,0) is the seed 3E-308, not 4 times a
-    // quarter rate below the normal range; with 2^-1023 at frequency 2 it is 0).
+    // YIELD's seed on the years to maturity (bond_core_family::yield_seed).
+    let mut y = yield_seed(oddfyield_years_to_maturity(settlement_serial, maturity_serial, basis_enum)?, rate, pr);
     let (mul, div) = (excel_stored_mul, excel_stored_div);
-    let tc = div(mul(mul(tau, rate), 100.0), f);
-    let den = excel_x87_add(excel_x87_add(mul(tau, 100.0), div(mul(d, tau), 2.0)), div(mul(d, f), 4.0));
-    let mut y = div(mul(f, excel_x87_sub(tc, d)), den);
     if !y.is_finite() {
         return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -822,42 +818,29 @@ pub fn oddfyield_kernel(
             freq,
             basis_enum,
         )?;
-        let mut slope = 0.0_f64;
-        // As in YIELD, add each integer to the original fraction. For
-        // off = 1/366, (off + 1) + 1 is one ULP below off + 2. That
-        // difference can persist through all 100 Newton updates.
-        for k in 0..n_s {
-            let ex = excel_x87_add(off, k as f64);
-            let disc1 = excel_bond_pow(base, excel_x87_add(off, (k + 1) as f64));
-            if !disc1.is_finite() {
-                return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-            }
-            slope = excel_x87_add(slope, div(mul(ex, cp), disc1));
-        }
-        let rex = excel_x87_add(off, (n_s - 1) as f64);
-        let r_disc1 = excel_bond_pow(base, excel_x87_add(off, n_s as f64));
-        if !r_disc1.is_finite() {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
-        }
-        slope = excel_x87_add(slope, div(mul(rex, redemption), r_disc1));
-        // As in YIELD, a slope below the normal range is stored as 0, and the infinite correction
-        // publishes the iterate reached (sweep280, Excel 16.0.20625:
+        // YIELD's slope over the regular coupons, each term over f times its discount, and its
+        // rule for a redemption term that overflows (bond_core_family::yield_slope). As in
+        // YIELD, each integer is added to the original fraction: for off = 1/366, (off + 1) + 1
+        // is one ULP below off + 2, and that can persist through all 100 Newton updates.
+        let num = || OddBondEvalError::Domain(WorksheetErrorCode::Num);
+        let (slope, t_red_overflow) =
+            yield_slope(base, off, n_s, cp, redemption, f, mul, div).ok_or_else(num)?;
+        // A slope below the normal range is stored as 0, and the infinite correction publishes
+        // the iterate reached (sweep280, Excel 16.0.20625:
         // ODDFYIELD(45850,47724,45800,45898,0,3E-308,3E-308,2,0) is the seed 0.4319136172765447,
         // as YIELD(45850,47724,0,3E-308,3E-308,2,0) is).
-        slope = div(-slope, f);
         let step = div(excel_x87_sub(price, pr), slope);
         if step.is_infinite() {
             return Ok(y);
         }
         if !step.is_finite() {
-            return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
+            return Err(num());
         }
         if step.abs() <= 1e-10 {
-            return if iter == 99 {
-                Err(OddBondEvalError::Domain(WorksheetErrorCode::Num))
-            } else {
-                Ok(y)
-            };
+            return if iter == 99 { Err(num()) } else { Ok(y) };
+        }
+        if t_red_overflow {
+            return Err(num());
         }
         y = excel_x87_sub(y, step);
     }

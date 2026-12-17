@@ -194,7 +194,15 @@ fn amor_out(
 ) -> Step<CalcValue> {
     match result {
         Ok(n) => out_with_subnormal(site, Ok(n)),
-        Err(error) => fail(amor::map_amor_depreciation_error_to_ws(&error)),
+        Err(amor::AmorDepreciationEvalError::Domain(code)) => fail(code),
+        // A period between 0 and 1 reads a leftover of Excel's memory, different from call to
+        // call, once every argument check has passed; only cost = salvage is decided before it,
+        // 0 at every rate, basis and pair of dates (sweep280 money r4 AMOR4: 72 such calls, all 0).
+        // A walk of more than 2^24 changing periods, which Excel takes seconds over.
+        Err(amor::AmorDepreciationEvalError::Endless) => Err(site.not_modelled(Some(4))),
+        Err(amor::AmorDepreciationEvalError::Leftover) => {
+            Err(Exit::Fault(FunctionFault::NotHeld { id: site.id(), owner: "dc-ymjf.2.42" }))
+        }
     }
 }
 
@@ -222,10 +230,8 @@ fn schedule(
     index: usize,
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<f64>> {
-    // An omitted schedule is #N/A, a reference of several areas #VALUE! (sweep280).
-    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
-        return fail(W::Value);
-    }
+    // An omitted schedule is #N/A and a reference of several areas #VALUE!, as for every ToolPak
+    // argument (call::given_as; sweep280).
     let g = grid(site, a, index, sv)?;
     if !g.held {
         required_number(&a[index])?;
@@ -266,11 +272,9 @@ impl Flows {
     }
 }
 
-/// A reference of several areas is #VALUE! (sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
+/// XNPV's and XIRR's values or dates. A reference of several areas is #VALUE! before this, as for
+/// every ToolPak argument (call::given_as; sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
 fn flows(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Flows> {
-    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
-        return fail(W::Value);
-    }
     let value = resolved(site, a, index, sv)?;
     Ok(match value.as_array() {
         Some(array) => Flows::Cells(array.iter_row_major().cloned().collect()),
@@ -563,11 +567,6 @@ ported_shared_family! {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
         if amor::amordegrc_life_too_short(rate) || basis < 0.0 || !matches!(basis.trunc() as i64, 0 | 1 | 3 | 4) {
             return fail(W::Num);
-        }
-        if period > 0.0 && period < 1.0 {
-            // Excel returned different words for identical valid calls; the
-            // invocation state responsible was not captured (dc-ymjf.2.42).
-            return Err(Exit::Fault(FunctionFault::NotHeld { id: s.id(), owner: "dc-ymjf.2.42" }));
         }
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }

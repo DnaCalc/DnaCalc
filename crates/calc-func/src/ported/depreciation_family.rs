@@ -89,20 +89,6 @@ fn publish_depreciation(value: f64) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
-fn depreciation_integer_power(mut base: f64, mut exponent: u32) -> f64 {
-    let mut product = 1.0;
-    while exponent > 0 {
-        if exponent & 1 != 0 {
-            product = crate::ported::excel_numeric::excel_x87_mul(product, base);
-        }
-        exponent >>= 1;
-        if exponent > 0 {
-            base = crate::ported::excel_numeric::excel_x87_mul(base, base);
-        }
-    }
-    product
-}
-
 /// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places, with Excel's answers at
 /// each step's overflow and underflow (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls):
 /// - a subnormal `1 / life` (life above 4.4945E+307) is 0: the power is 1 and the rate 0 for every
@@ -132,8 +118,9 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
     };
     let integer_power = exponent.fract() == 0.0 && exponent < u32::MAX as f64;
     let power = if integer_power {
-        // DB's integer dispatch is narrower than the worksheet POWER wrapper.
-        let value = depreciation_integer_power(ratio, exponent as u32);
+        // POWER's repeated products; DB's integer dispatch is narrower than the worksheet POWER
+        // wrapper (no decimal scale at ten: the 3-place rounding hides it either way).
+        let value = crate::ported::power_fn::binexp_positive(ratio, exponent as u64);
         if value.is_finite() { value } else { 0.0 }
     } else if ratio == 0.0 {
         0.0
@@ -166,7 +153,7 @@ fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode
     };
     // DB uses Excel decimal ROUND, including its 15-significant-digit input
     // staging, not binary (rate*1000+0.5).floor()/1000.
-    Ok(round_to_3_places(1.0 - power))
+    Ok(round_to_3_places(crate::ported::excel_numeric::excel_x87_sub(1.0, power)))
 }
 
 pub fn db_kernel(
@@ -238,10 +225,10 @@ pub fn db_kernel(
         // The final partial year's quotient and rate product are separate
         // published amounts too: later multiplication must not recover a
         // subnormal intermediate (W111 minimum-normal final-year probes).
-        let quotient = publish_depreciation(book / 12.0)?;
+        let quotient = publish_depreciation(crate::ported::excel_numeric::excel_x87_div(book, 12.0))?;
         let product =
             publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(quotient, rate))?;
-        dep = product * (12.0 - month);
+        dep = crate::ported::excel_numeric::excel_x87_mul(product, 12.0 - month);
     }
     publish_depreciation(dep)
 }
@@ -717,7 +704,7 @@ fn ddb_period_depreciation(
         if exponent.fract() == 0.0 && exponent < u32::MAX as f64 {
             // Each accumulator product is rounded through the x87 store. The
             // ordinary POWER binary64 body differs on large integer periods.
-            let value = depreciation_integer_power(base, exponent as u32);
+            let value = crate::ported::power_fn::binexp_positive(base, exponent as u64);
             if value.abs() < f64::MIN_POSITIVE {
                 0.0
             } else {

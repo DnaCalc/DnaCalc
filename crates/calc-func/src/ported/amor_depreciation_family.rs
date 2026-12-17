@@ -1,18 +1,19 @@
-use crate::decimal::{Direction, ExactDecimal};
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
+use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AmorDepreciationEvalError {
-    ArityMismatch {
-        expected_min: usize,
-        expected_max: usize,
-        actual: usize,
-    },
     Domain(WorksheetErrorCode),
+    /// AMORDEGRC with a period between 0 and 1, once every argument check has passed and cost
+    /// differs from salvage: Excel answers with a leftover of its memory, different from call to
+    /// call (sweep280 money r4 AMOR4: AMORDEGRC(10000,40000,40180,500,0.5,0.15,1) was
+    /// 7.973799966814e-312 and with the period written 1/2 7.97380003132e-312; dc-ymjf.2.42).
+    Leftover,
+    /// A schedule walked further than [`LATER_CHARGE_STEPS`] periods with a changing book value.
+    Endless,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,11 +177,13 @@ fn normalize_amorlinc_period(value: f64) -> Result<i64, AmorDepreciationEvalErro
     }
 }
 
-fn normalize_amordegrc_period(value: f64) -> Result<i64, AmorDepreciationEvalError> {
+/// The whole periods of AMORDEGRC's period, kept in binary64 as the life is: both can exceed
+/// i64::MAX, where a saturating count made every such period the last one.
+fn normalize_amordegrc_period(value: f64) -> Result<f64, AmorDepreciationEvalError> {
     if !value.is_finite() || value < 0.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    Ok(value.floor() as i64)
+    Ok(value.floor())
 }
 
 /// The asset life of AMORLINC and AMORDEGRC: the stored x87 reciprocal of the rate, rounded up
@@ -218,18 +221,12 @@ fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
     })
 }
 
-/// The first charge uses ROUND's 15-digit input reading and a nearest binary64 store.
-fn decimal_charge(value: f64) -> f64 {
-    if value == 0.0 {
-        return 0.0;
-    }
-    let reading = ExactDecimal::fifteen_x87(value, false);
-    let whole = reading.round_at(0, Direction::Nearest).unwrap_or(reading);
-    whole.text().parse().expect("a decimal depreciation charge")
-}
-
-/// Later periods publish through the ordinary ROUND path (dc-4pc7y).
-fn periodic_charge(value: f64) -> f64 {
+/// Every published charge, the first as every later one, is ROUND(charge, 0) as the worksheet
+/// ROUND forms it, with its 64-bit decimal publication (dc-4pc7y). Reading the first back to the
+/// nearest binary64 was one unit off wherever that publication double-rounds:
+/// AMORDEGRC(4*1E+126,40000,40000,0,0,0.1,0) is 0x5A17A2ECC414A040 in Excel, and so are 20 of 20
+/// fifteen-digit charges chosen where the two differ (sweep280 money r4 AMOR4, 2026-12-17).
+fn whole_charge(value: f64) -> f64 {
     crate::catalogue::rounding::round_in_kernel(value, 0.0).expect("a finite depreciation charge")
 }
 
@@ -239,17 +236,17 @@ fn periodic_charge(value: f64) -> f64 {
 fn amordegrc_high_rate(
     cost: f64,
     salvage: f64,
-    period: i64,
+    period: f64,
     adjusted_rate: f64,
     first_charge: f64,
     no_stub: bool,
 ) -> f64 {
-    const LIFE: i64 = 3;
-    if cost == salvage || period > LIFE - i64::from(!no_stub) {
+    let last = if no_stub { 3.0 } else { 2.0 };
+    if cost == salvage || period > last {
         return 0.0;
     }
-    let first = decimal_charge(first_charge.min(cost - salvage));
-    if period == 0 {
+    let first = whole_charge(first_charge.min(excel_x87_sub(cost, salvage)));
+    if period == 0.0 {
         return first;
     }
     let mut balance = cost - first;
@@ -259,15 +256,15 @@ fn amordegrc_high_rate(
     if !no_stub {
         // The schedule subtracts the unrounded half. Only publication rounds.
         let half = balance * 0.5;
-        return if period == 2 && half < salvage { 0.0 } else { periodic_charge(half) };
+        return if period == 2.0 && half < salvage { 0.0 } else { whole_charge(half) };
     }
-    for _ in 1..period {
+    for _ in 1..period as u8 {
         balance -= excel_x87_mul(balance, adjusted_rate);
         if balance < salvage || balance <= 0.0 {
             return 0.0;
         }
     }
-    periodic_charge(excel_x87_mul(balance, adjusted_rate))
+    whole_charge(excel_x87_mul(balance, adjusted_rate))
 }
 
 pub fn amorlinc_kernel(
@@ -290,7 +287,13 @@ pub fn amorlinc_kernel(
     let first = parse_date_serial(first_period, 0)?;
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amorlinc_period(period)?;
-    let annual = cost * rate;
+    // Both products are the stored x87 product, +0 below the normal range, as every product of
+    // the security functions (excel_stored_mul): a rate times the first period's fraction below
+    // the normal range is 0, so the first charge is the annual one, and the x87 product rounds
+    // twice (sweep280 money r4 AMOR4: AMORLINC(1E+300,40000,40001,0,0,1E-307,3) is 1E-7, and
+    // AMORLINC(1E+290,40000,40000,0,0,3E-308,0) is 0x3C4BAB8CBABB6582, not ...6583).
+    let mul = crate::ported::real_policy::excel_stored_mul;
+    let annual = mul(cost, rate);
     let annual_depreciation = if annual.is_normal() { annual } else { 0.0 };
     let (initial_fraction, _) = first_period_fraction(purchase, first, basis)?;
     // Excel multiplies the rate by the fraction first (dc-j9k: cost*(rate*fraction) matches 78 of
@@ -298,9 +301,14 @@ pub fn amorlinc_kernel(
     // fraction; (cost*rate)*fraction matched 68).
     // An unrepresentable first charge uses the annual amount, which
     // itself contributes zero on overflow or underflow.
-    let prorated = cost * (rate * initial_fraction);
+    let prorated = mul(cost, mul(rate, initial_fraction));
     let first_depreciation = if prorated.is_normal() { prorated } else { annual_depreciation };
-    let depreciable_basis = cost - salvage;
+    // The depreciable amount is the x87 difference, rounded twice: a salvage just over half a unit
+    // of a large cost leaves it on the even neighbour (sweep280 money r4 AMORLINC-TIE2: 60 of 60
+    // final charges built where the two roundings part agree with it, none with the binary64
+    // difference). The later subtractions are of operands within 2^11 of each other, exact in
+    // 64 bits, and no asked input tells their roundings apart.
+    let depreciable_basis = excel_x87_sub(cost, salvage);
 
     if depreciable_basis == 0.0 {
         return Ok(0.0);
@@ -386,13 +394,13 @@ pub fn amordegrc_kernel(
     let first = parse_date_serial(first_period, 0)?;
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amordegrc_period(period)?;
-    if period > 0.0 && period < 1.0 {
-        return Ok(0.0);
-    }
     let coefficient = amordegrc_coefficient(rate)?;
     let (initial_fraction, equal_dates) = first_period_fraction(purchase, first, basis)?;
     if cost == salvage {
         return Ok(0.0);
+    }
+    if period > 0.0 && period < 1.0 {
+        return Err(AmorDepreciationEvalError::Leftover);
     }
     let life = asset_life(rate);
     let high_rate = life == 3.0;
@@ -407,65 +415,75 @@ pub fn amordegrc_kernel(
         return Ok(amordegrc_high_rate(cost, salvage, normalized_period, adjusted_rate, first_charge, no_stub));
     }
     // The rounded first charge is also the amount deducted from the opening book value.
-    let first_depreciation = decimal_charge(first_charge.min(cost - salvage));
-    if normalized_period == 0 {
+    let first_depreciation = whole_charge(first_charge.min(excel_x87_sub(cost, salvage)));
+    if normalized_period == 0.0 {
         return Ok(first_depreciation);
     }
 
     // Without a stub the schedule is one period shorter.
-    let total_periods = life as i64 - i64::from(no_stub);
+    let total_periods = if no_stub { life - 1.0 } else { life };
     // The book value is reduced by the unrounded charge each period (dc-n29iq).
     // Excel stores the product with the adjusted rate from x87 before publication (dc-4pc7y).
-    Ok(later_charge(cost - first_depreciation, salvage, total_periods, adjusted_rate, normalized_period))
+    later_charge(cost - first_depreciation, salvage, total_periods, adjusted_rate, normalized_period)
 }
 
+/// The steps a walk takes before it is refused: a schedule whose book value still changes after
+/// this many periods (a rate near 1e-9 on a large cost) is one Excel walks period by period too,
+/// for seconds, and AMORDEGRC(10000,40000,40180,500,1E+20,1E-30,0) never ends there.
+const LATER_CHARGE_STEPS: u32 = 1 << 24;
+
 /// The charge of `period` (from 1) of a schedule of `total_periods` that opens at `book_value`.
-fn later_charge(mut book_value: f64, salvage: f64, total_periods: i64, schedule_rate: f64, period: i64) -> f64 {
+fn later_charge(
+    mut book_value: f64,
+    salvage: f64,
+    total_periods: f64,
+    schedule_rate: f64,
+    period: f64,
+) -> Result<f64, AmorDepreciationEvalError> {
     // The last period, which charges the whole remaining book value, leaves nothing after it.
     if period >= total_periods {
-        return 0.0;
+        return Ok(0.0);
     }
-    let mut current = 1;
+    let mut current = 1.0;
+    let mut steps = 0;
     loop {
         if book_value < salvage || book_value <= 0.0 {
-            return 0.0;
+            return Ok(0.0);
         }
         let remaining_periods = total_periods - current;
-        let regular = remaining_periods > 2;
+        let regular = remaining_periods > 2.0;
         let charge = if regular {
             excel_x87_mul(book_value, schedule_rate)
-        } else if remaining_periods == 2 {
+        } else if remaining_periods == 2.0 {
             book_value * 0.5
         } else {
             book_value
         };
         if current == period {
-            return periodic_charge(charge);
+            return Ok(whole_charge(charge));
         }
         let next_book_value = (book_value - charge).max(0.0);
         // The book value never grows, so no later regular charge rounds above a charge that
         // rounds to zero, and a regular charge that leaves the book value unchanged repeats
-        // until the last two periods. Both shortcuts give the answer of the full loop.
-        let requested_regular = period < total_periods - 2;
-        if regular && requested_regular && charge < 0.5 && periodic_charge(charge) == 0.0 {
-            return 0.0;
+        // until the last two periods: from there on the remaining value cannot change. Both
+        // shortcuts give the answer of the full walk.
+        let requested_regular = period < total_periods - 2.0;
+        if regular && requested_regular && charge < 0.5 && whole_charge(charge) == 0.0 {
+            return Ok(0.0);
         }
         if regular && next_book_value == book_value {
             if requested_regular {
-                return periodic_charge(charge);
+                return Ok(whole_charge(charge));
             }
-            current = total_periods - 2;
+            current = total_periods - 2.0;
             continue;
         }
+        steps += 1;
+        if steps > LATER_CHARGE_STEPS {
+            return Err(AmorDepreciationEvalError::Endless);
+        }
         book_value = next_book_value;
-        current += 1;
-    }
-}
-
-pub fn map_amor_depreciation_error_to_ws(error: &AmorDepreciationEvalError) -> WorksheetErrorCode {
-    match error {
-        AmorDepreciationEvalError::ArityMismatch { .. } => WorksheetErrorCode::Value,
-        AmorDepreciationEvalError::Domain(code) => *code,
+        current += 1.0;
     }
 }
 
@@ -538,7 +556,7 @@ mod tests {
                     book
                 };
                 if current == period {
-                    return periodic_charge(charge);
+                    return whole_charge(charge);
                 }
                 book = (book - charge).max(0.0);
             }
@@ -550,7 +568,7 @@ mod tests {
                 for (total, rate) in [(4, 0.625), (40, 0.0625), (2000, 1.25e-3), (3000, 1.0e-20), (5000, 1.0e-300)] {
                     for period in [1, 2, total / 2, total - 3, total - 2, total - 1, total, total + 1] {
                         assert_eq!(
-                            later_charge(book, salvage, total, rate, period).to_bits(),
+                            later_charge(book, salvage, total as f64, rate, period as f64).unwrap().to_bits(),
                             full_loop(book, salvage, total, rate, period).to_bits(),
                             "book {book} salvage {salvage} total {total} rate {rate} period {period}"
                         );
@@ -564,6 +582,14 @@ mod tests {
         for (rate, period) in [(1e-100, 1e20), (1e-10, 5e9), (1e-100, 4e18)] {
             assert_eq!(amordegrc_kernel(1000.0, 40000.0, 40001.0, 0.0, period, rate, Some(3.0)), Ok(0.0));
         }
+        // A book value that still changes after 2^24 periods is refused, not walked for minutes:
+        // the walk to period 1E+7 at rate 1E-9 is 243827478311 in Excel and here
+        // (sweep280 money r4 AMORLINC-TIE), to 1E+9 it is refused.
+        assert_eq!(amordegrc_kernel(1e20, 40000.0, 40180.0, 500.0, 1e7, 1e-9, Some(0.0)), Ok(243827478311.0));
+        assert_eq!(
+            amordegrc_kernel(1e20, 40000.0, 40180.0, 500.0, 1e9, 1e-12, Some(0.0)),
+            Err(AmorDepreciationEvalError::Endless)
+        );
     }
 
     fn assert_close(actual: f64, expected: f64, tolerance: f64) {
@@ -694,10 +720,14 @@ mod tests {
             amorlinc_kernel(2400.0, 39679.0, 39813.0, 300.0, 2.9, 0.15, Some(1.0)).unwrap(),
             360.0
         );
+        // Excel reads a leftover of its memory here (AMORDEGRC(10000,40000,40180,500,0.5,0.15,1)
+        // was 7.973799966814e-312, and 7.97380003132e-312 with the period written 1/2), and 0 only
+        // where cost equals salvage.
         assert_eq!(
-            amordegrc_kernel(2400.0, 39679.0, 39813.0, 300.0, 0.1, 0.15, Some(1.0)).unwrap(),
-            0.0
+            amordegrc_kernel(2400.0, 39679.0, 39813.0, 300.0, 0.1, 0.15, Some(1.0)),
+            Err(AmorDepreciationEvalError::Leftover)
         );
+        assert_eq!(amordegrc_kernel(2400.0, 39679.0, 39813.0, 2400.0, 0.1, 0.15, Some(1.0)), Ok(0.0));
         assert_eq!(
             amordegrc_kernel(2400.0, 39679.0, 39813.0, 300.0, 1.9, 0.15, Some(1.0)).unwrap(),
             776.0

@@ -63,6 +63,26 @@ pub(crate) fn ten_to(scale: i32) -> f64 {
         .unwrap_or(f64::INFINITY)
 }
 
+/// `number` to a whole power below 2^32 as POWER forms it before any reciprocal: positive ten
+/// takes the decimal scale [`ten_to`] (the scale wraps through signed32: 2^32-2 selects -2), every
+/// other base the staged binary exponentiation. Negative ten keeps the repeated products and
+/// differs at many large powers. The bond discounts use the same power: PRICE at a yield of 9,
+/// annual, with redemption 1E+k and no coupon is exactly 1 in Excel for every k from 20 to 300
+/// asked (sweep280 money r4 BOND10, 2026-12-17), binary exponentiation of ten misses by up to 5 ulp.
+pub(crate) fn integer_power(number: f64, magnitude: u32) -> f64 {
+    if number != 10.0 {
+        return binexp_positive(number, u64::from(magnitude));
+    }
+    let scale = magnitude as i32;
+    if scale > 308 {
+        f64::INFINITY
+    } else if scale < -308 {
+        0.0
+    } else {
+        ten_to(scale)
+    }
+}
+
 /// `POWER(x, y)` candidate graph (the `^` operator shares this kernel).
 /// Extends the black-box BUG-FUNC-042 / W108 graph with W111 integer-power
 /// observations: positive base ten has a decimal-scale branch and other integer
@@ -103,22 +123,7 @@ pub(crate) fn power_kernel_with_pos_overflow(
     // `POWER(2, 3+ulp)` takes the fractional
     // path. The positive power is formed by `binexp`, reciprocated for `y<0`.
     if let Some(magnitude) = exact_integer_magnitude(power) {
-        // This branch is specific to positive ten; negative ten retains the
-        // ordinary repeated-product graph and differs at many large powers.
-        let mut p = if number == 10.0 {
-            // The observed decimal scale wraps through signed32 inside the
-            // admitted unsigned32 magnitude. E.g. 2^32-2 selects scale -2.
-            let scale = magnitude as i32;
-            if scale > 308 {
-                f64::INFINITY
-            } else if scale < -308 {
-                0.0
-            } else {
-                ten_to(scale)
-            }
-        } else {
-            binexp_positive(number, u64::from(magnitude))
-        };
+        let mut p = integer_power(number, magnitude);
         // A power that is no finite number has overflowed, as on the fractional path below (a NaN
         // from Excel's overflow number as the base: POWER(G2,-1) is 0).
         if !p.is_finite() {

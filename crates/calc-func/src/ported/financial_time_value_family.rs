@@ -672,41 +672,34 @@ fn rate_secant(
 struct DiscountedCashflows {
     total: f64,
     terminal_power: f64,
-    /// The power at the last flow, before the final compounding to `terminal_power`.
-    last_power: f64,
     overflow_at: Option<usize>,
 }
 
-/// Stored discount terms shared by NPV and MIRR. The discount divisor and
-/// each quotient follow Excel's DAZ/FTZ stores; the running sum retains tiny
-/// cancellation residues. None advances time without discounting a flow.
+/// NPV's stored discount terms. The discount divisor and each quotient follow Excel's DAZ/FTZ
+/// stores; the running sum retains tiny cancellation residues.
 fn discounted_cashflows(
     base: f64,
-    cashflows: impl Iterator<Item = Option<f64>>,
+    cashflows: impl Iterator<Item = f64>,
 ) -> Result<DiscountedCashflows, FinancialError> {
     let mut power = 1.0;
-    let mut last_power = 1.0;
     let mut total = 0.0;
     let mut overflow_at = None;
     let mut sum_overflowed = false;
     for (position, cashflow) in cashflows.enumerate() {
-        last_power = power;
-        if let Some(cashflow) = cashflow {
-            let divisor = financial_daz(power);
-            if !divisor.is_finite() || divisor == 0.0 {
-                return Err(FinancialError::Div0);
-            }
-            let term = financial_daz(excel_x87_div(cashflow, divisor));
-            if !term.is_finite() {
-                // Finish checking divisors before reporting a term overflow.
-                // A later unusable divisor still produces #DIV/0!.
+        let divisor = financial_daz(power);
+        if !divisor.is_finite() || divisor == 0.0 {
+            return Err(FinancialError::Div0);
+        }
+        let term = financial_daz(excel_x87_div(cashflow, divisor));
+        if !term.is_finite() {
+            // Finish checking divisors before reporting a term overflow.
+            // A later unusable divisor still produces #DIV/0!.
+            overflow_at = Some(position);
+        } else {
+            total = excel_x87_add(total, term);
+            if !sum_overflowed && !total.is_finite() {
+                sum_overflowed = true;
                 overflow_at = Some(position);
-            } else {
-                total = excel_x87_add(total, term);
-                if !sum_overflowed && !total.is_finite() {
-                    sum_overflowed = true;
-                    overflow_at = Some(position);
-                }
             }
         }
         power = excel_x87_mul(power, base);
@@ -714,7 +707,6 @@ fn discounted_cashflows(
     Ok(DiscountedCashflows {
         total,
         terminal_power: power,
-        last_power,
         overflow_at,
     })
 }
@@ -733,12 +725,10 @@ fn mirr_pass(
     reinvest_base: f64,
     finance_base: f64,
 ) -> Result<(DiscountedCashflows, DiscountedCashflows), FinancialError> {
-    let mut streams: [(f64, f64, f64, f64); 2] =
-        [(reinvest_base, 1.0, 1.0, 0.0), (finance_base, 1.0, 1.0, 0.0)];
+    let mut streams: [(f64, f64, f64); 2] = [(reinvest_base, 1.0, 0.0), (finance_base, 1.0, 0.0)];
     let mut error = None;
     for &cashflow in cashflows {
-        let (_, power, last, total) = &mut streams[usize::from(cashflow < 0.0)];
-        *last = *power;
+        let (_, power, total) = &mut streams[usize::from(cashflow < 0.0)];
         let divisor = financial_daz(*power);
         if !divisor.is_finite() || divisor == 0.0 {
             error = Some(FinancialError::Div0);
@@ -756,7 +746,7 @@ fn mirr_pass(
                 error = Some(FinancialError::Num);
             }
         }
-        for (base, power, _, _) in &mut streams {
+        for (base, power, _) in &mut streams {
             let advanced = excel_x87_mul(*power, *base);
             if power.is_finite() && !advanced.is_finite() {
                 error = Some(FinancialError::Num);
@@ -767,66 +757,33 @@ fn mirr_pass(
     if let Some(error) = error {
         return Err(error);
     }
-    let [reinvest, finance] = streams.map(|(_, power, last, total)| DiscountedCashflows {
+    let [reinvest, finance] = streams.map(|(_, power, total)| DiscountedCashflows {
         total,
         terminal_power: power,
-        last_power: last,
         overflow_at: None,
     });
     Ok((reinvest, finance))
 }
 
-fn discounted_npv(
-    base: f64,
-    cashflows: impl Iterator<Item = f64>,
-    defer_final_overflow: bool,
-    zero_finance_divisor_at: Option<usize>,
-) -> Result<f64, FinancialError> {
-    discounted_npv_of(base, cashflows.map(Some), defer_final_overflow, zero_finance_divisor_at)
-        .map(|(value, _, _, _)| value)
-}
-
-/// [`discounted_npv`] over flows of which only the `Some` ones are divided (MIRR's positive stream
-/// skips the flows that are not positive, so an unusable divisor at one of them is not read).
-/// Also returns the stored time-zero sum before dividing by `base`, `terminal_power`, and the power
-/// at the last flow.
-fn discounted_npv_of(
-    base: f64,
-    cashflows: impl Iterator<Item = Option<f64>>,
-    defer_final_overflow: bool,
-    zero_finance_divisor_at: Option<usize>,
-) -> Result<(f64, f64, f64, f64), FinancialError> {
+/// NPV: the stored time-zero sum of the discounted flows, divided once by the stored base. A term
+/// or a sum that overflows is #NUM! once every divisor has been checked.
+fn discounted_npv(base: f64, cashflows: impl Iterator<Item = f64>) -> Result<f64, FinancialError> {
     if base == 0.0 {
         return Err(FinancialError::Div0);
     }
     let discounted = discounted_cashflows(base, cashflows)?;
-    // MIRR uses the latest of the last overflowing term, the first sum overflow,
-    // and the last negative cashflow with a zero finance divisor.
-    if let Some(overflow_at) = discounted.overflow_at {
-        return Err(if zero_finance_divisor_at.is_some_and(|position| position > overflow_at) {
-            FinancialError::Div0
-        } else {
-            FinancialError::Num
-        });
+    if discounted.overflow_at.is_some() {
+        return Err(FinancialError::Num);
     }
     let result = financial_daz(excel_x87_div(discounted.total, base));
-    if result.is_finite() || defer_final_overflow {
-        Ok((result, discounted.total, discounted.terminal_power, discounted.last_power))
-    } else {
-        Err(FinancialError::Num)
-    }
+    if result.is_finite() { Ok(result) } else { Err(FinancialError::Num) }
 }
 
 pub fn npv(periodic_rate: f64, cashflows: &[f64]) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate])?;
     validate_finite(cashflows)?;
     // Time-zero stored discounts, followed by one division by the stored base.
-    discounted_npv(
-        excel_x87_add(1.0, periodic_rate),
-        cashflows.iter().copied(),
-        false,
-        None,
-    )
+    discounted_npv(excel_x87_add(1.0, periodic_rate), cashflows.iter().copied())
 }
 
 /// The stored balance quotient before PMT adds the future value. Retaining
@@ -1065,12 +1022,12 @@ pub(crate) fn cumulative_principal(
         )));
         let count = end_period - first + 1.0;
         let span = -crate::ported::excel_numeric::excel_expm1_spilled(-excel_x87_mul(count, log_growth));
-        // Excel 16.0.20625 (dc-j9k.221): the discounted quotient flushes when it is subnormal.
-        total = if excel_x87_mul(quotient, discount).abs() < f64::MIN_POSITIVE {
-            0.0
-        } else {
-            excel_x87_mul(quotient, excel_x87_mul(discount, span))
-        };
+        // Both products are stored, +0 below the normal range (excel_stored_mul), before 1 + rate
+        // can scale a subnormal back up (Excel 16.0.20625, dc-j9k.221; sweep280 money r4 CUM-SUB:
+        // CUMPRINC(2,3,7E-307,1,1,0) is 0, where the discounted quotient is normal and the span
+        // takes it below; 13 such rows).
+        let mul = crate::ported::real_policy::excel_stored_mul;
+        total = mul(quotient, mul(discount, span));
         if !beginning {
             total = excel_x87_mul(total, excel_x87_add(1.0, periodic_rate));
         }
