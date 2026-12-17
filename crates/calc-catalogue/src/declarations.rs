@@ -423,7 +423,7 @@ pub struct EntryTraits {
     pub zero_array_blanks: bool,
     /// Publish blanks in lifted IF results as zero.
     pub zero_lifted_blank: bool,
-    /// Publish blanks in dynamic lifted CHOOSE results as zero.
+    /// Publish blanks in dynamic lifted CHOOSE, IFS and SWITCH results as zero.
     pub zero_dynamic_lifted_blank: bool,
     /// Recalculate the call according to the volatile-function policy.
     pub volatile: bool,
@@ -585,7 +585,7 @@ impl EntryTraits {
         self.zero_lifted_blank = true;
         self
     }
-    /// Enable CHOOSE's zero publication for blanks in dynamic lifted results.
+    /// Give 0 for a blank that a lifted call of CHOOSE, IFS or SWITCH chooses in a Formula2 formula.
     pub const fn choose_blanks(mut self) -> Self {
         self.zero_dynamic_lifted_blank = true;
         self

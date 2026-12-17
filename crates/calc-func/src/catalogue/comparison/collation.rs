@@ -55,11 +55,6 @@ const FIRST_PASS_LAST: u16 = 0x007A;
 /// The order of two texts as the comparison operators give it, or [`Beyond`] naming the first of
 /// them whose weights are not built here.
 pub(super) fn compare(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
-    // NUL is outside the measured comparison domain, including an ASCII
-    // prefix that the first pass would otherwise skip or decide by length.
-    if let Some(operand) = [a, b].iter().position(|text| text.contains(&0)) {
-        return Err(Beyond { operand });
-    }
     let fold = |code: u16| {
         if (0x0061..=FIRST_PASS_LAST).contains(&code) {
             code - 0x20
@@ -78,7 +73,14 @@ pub(super) fn compare(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
 
 /// The second pass: the two texts' primary weights, then their diacritics as `CompareStringEx`
 /// walks them ([`diacritic_order`]), then the rest of their sort keys (case, kana, specials).
+///
+/// A U+0000 weighs nothing here, while the first pass counts it (Excel 16.0.20625, text12b.txt and
+/// text12c.txt, with N for U+0000: N&"a"="a" and "é"&N="é" are TRUE, "a"&N="a" is FALSE).
 pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
+    if a.contains(&0) || b.contains(&0) {
+        let without = |text: &[u16]| text.iter().copied().filter(|&unit| unit != 0).collect::<Vec<_>>();
+        return weighed(&without(a), &without(b));
+    }
     let left = parts(a);
     let right = parts(b);
     if left.is_err() || right.is_err() {

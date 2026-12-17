@@ -21,6 +21,11 @@ pub(super) enum Newline {
 }
 
 impl Newline {
+    /// Whether a CR LF is one newline.
+    pub(super) fn takes_cr_lf(self) -> bool {
+        matches!(self, Newline::AnyCrLf | Newline::CrLf | Newline::Any)
+    }
+
     /// The length of the newline that starts at `at`, if one does.
     pub(super) fn at(self, text: &[char], at: usize) -> Option<usize> {
         let ch = *text.get(at)?;
@@ -212,6 +217,7 @@ pub(super) struct Parsed {
 }
 
 /// PCRE2's default limit on nested parentheses.
+const BEHIND_BRANCHES: usize = 2001;
 const NEST_LIMIT: usize = 250;
 /// The longest group name PCRE2 reads.
 const NAME_LIMIT: usize = 128;
@@ -220,6 +226,9 @@ struct Parser<'a> {
     p: &'a [char],
     i: usize,
     groups: usize,
+    /// Whether the innermost open assertion is a lookbehind, and the branches measured in them all.
+    in_lookbehind: bool,
+    behind_branches: usize,
     /// Group names in the order defined, with their numbers.
     names: Vec<(String, usize)>,
     settings: Settings,
@@ -367,6 +376,9 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The branches `|` separates. PCRE2 measures at most 2,001 branches in the lookbehinds of a
+    /// pattern, those of the groups inside them too (Excel 16.0.20625, text12c.txt: 2,001 copies of
+    /// `(?<!b)`, 1,000 of `(?<!(?:b))` and 667 of `(?<!(?:b|c))` compile, one more is #VALUE!).
     fn alternation(&mut self, outer: Options, branch_reset: bool) -> Parse<Node> {
         let mut opts = outer;
         let start_groups = self.groups;
@@ -384,6 +396,12 @@ impl<'a> Parser<'a> {
         }
         if branch_reset {
             self.groups = most_groups;
+        }
+        if self.in_lookbehind {
+            self.behind_branches += alternatives.len();
+            if self.behind_branches > BEHIND_BRANCHES {
+                return Err(Invalid);
+            }
         }
         Ok(if alternatives.len() == 1 { alternatives.pop().expect("one") } else { Node::Alt(alternatives) })
     }
@@ -1335,7 +1353,9 @@ impl<'a> Parser<'a> {
 
     fn assertion(&mut self, opts: Options, behind: bool, negate: bool, atomic: bool) -> Parse<Node> {
         self.open.push(None);
+        let outer = std::mem::replace(&mut self.in_lookbehind, behind);
         let body = self.closed(opts, false);
+        self.in_lookbehind = outer;
         self.open.pop();
         Ok(Node::Look { behind, negate, atomic, body: Box::new(body?) })
     }
@@ -1452,6 +1472,7 @@ impl<'a> Parser<'a> {
     fn option_setting(&mut self, opts: &mut Options) -> Parse<Atom> {
         let mut new = *opts;
         let mut unset = false;
+        let mut more = false;
         // `(?^)` unsets i, m, n, r, s and x only (Excel: "(?U)(?^)a+" finds "a", "(?aD)(?^)\d"
         // does not match U+0660, "(?J)(?^)" still allows duplicate names).
         if self.eat('^') {
@@ -1475,11 +1496,9 @@ impl<'a> Parser<'a> {
                 'r' => new.restrict = on,
                 's' => new.dotall = on,
                 'x' => {
-                    if on && self.eat('x') {
-                        new.extended_more = true;
-                    } else if !on {
-                        new.extended_more = false;
-                    }
+                    // `x` alone ends an earlier group's `xx` (Excel: "(?xx)(?x)[a b]" matches a space).
+                    more |= on && self.eat('x');
+                    new.extended_more = on && more;
                     new.extended = on;
                 }
                 'U' => new.ungreedy = on,
@@ -1898,6 +1917,8 @@ pub(super) fn parse(pattern: &[char], caseless: bool) -> Parse<Parsed> {
         p: pattern,
         i: 0,
         groups: 0,
+        in_lookbehind: false,
+        behind_branches: 0,
         names: Vec::new(),
         settings: Settings {
             newline: Newline::AnyCrLf,

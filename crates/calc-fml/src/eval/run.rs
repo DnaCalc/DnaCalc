@@ -2306,9 +2306,17 @@ impl Run<'_, '_> {
                     {
                         self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
                     }
+                    // IFS and SWITCH choose a value for each element (Excel 16.0.20625, blankif.txt:
+                    // `=SWITCH({1,2},1,Y1,2,Z1)&"|"` is 5||0| with Z1 blank).
+                    CoreRef::Reference(reference)
+                        if target.0.traits().zero_dynamic_lifted_blank
+                            && matches!(reference.areas(), [area] if area.cell_count() == 1) =>
+                    {
+                        self.reader.value_of(reference)?
+                    }
                     _ => value,
                 };
-                cells.push(lifted_element(value));
+                cells.push(lifted_element(self.lifted_selection(target, value)));
             }
         }
         let array = CalcArray::new(shape, cells).expect("one result per cell of the shape");
@@ -2526,6 +2534,20 @@ impl Run<'_, '_> {
         }
     }
 
+    /// The value a lifted call chose for one element: 0 for a blank where `target` chooses among
+    /// its arguments.
+    fn lifted_selection(&self, target: Target, value: CalcValue) -> CalcValue {
+        let zeroes = target.0.argument_demand() == ArgumentDemand::FallbackOnError
+            || target.0.traits().zero_lifted_blank
+            || (target.0.traits().zero_dynamic_lifted_blank
+                && self.instance.plan.form == FormulaForm::Dynamic);
+        if zeroes && value.is_empty() {
+            CalcValue::number(0.0)
+        } else {
+            value
+        }
+    }
+
     /// A lazy entry lifted over the arrays among `arguments`, every argument evaluated.
     fn lifted_lazy(
         &mut self,
@@ -2589,17 +2611,7 @@ impl Run<'_, '_> {
                 // W111 lifted IF/IFERROR/IFNA and Dynamic fn2 q193 CHOOSE selections
                 // materialize selected blanks into zero.
                 // Scalar calls retain their kernels' blank policy (dc-ibp2 controls).
-                let value = if (target.0.argument_demand() == ArgumentDemand::FallbackOnError
-                    || target.0.traits().zero_lifted_blank
-                    || (target.0.traits().zero_dynamic_lifted_blank
-                        && self.instance.plan.form == FormulaForm::Dynamic))
-                    && value.is_empty()
-                {
-                    CalcValue::number(0.0)
-                } else {
-                    value
-                };
-                cells.push(lifted_element(value));
+                cells.push(lifted_element(self.lifted_selection(target, value)));
             }
         }
         Ok(CalcValue::array(

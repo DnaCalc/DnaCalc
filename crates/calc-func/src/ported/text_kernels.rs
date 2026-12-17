@@ -359,7 +359,8 @@ pub(crate) fn trim_ascii_spaces(text: &ExcelText) -> ExcelText {
     let mut out = Vec::new();
     let mut pending_space = false;
     let mut started = false;
-    for unit in text.utf16_code_units() {
+    // The text ends at its first U+0000 (Excel 16.0.20625, text12c.txt).
+    for unit in crate::value_text::until_nul(text.utf16_code_units()) {
         if *unit == 32 {
             if started {
                 pending_space = true;
@@ -502,7 +503,7 @@ fn final_sigma(units: &[u16], index: usize) -> bool {
     units[index] == 0x03A3
         && units.get(index + 1).is_none_or(|&unit| {
             u8::try_from(unit).is_ok_and(|byte| {
-                matches!(byte, b'\t' | b'\n' | b'\r' | b' '..=b'\'' | b'+'..=b'/' | b':'..=b'@' | b'['..=b']' | b'_' | b'{'..=b'}')
+                matches!(byte, 0 | b'\t' | b'\n' | b'\r' | b' '..=b'\'' | b'+'..=b'/' | b':'..=b'@' | b'['..=b']' | b'_' | b'{'..=b'}')
             })
         })
 }
@@ -528,16 +529,18 @@ pub(crate) fn is_well_formed(text: &ExcelText) -> bool {
 
 /// `text` with each UTF-16 code unit mapped by `map`: Excel's case rules take one BMP character
 /// to one, and keep a surrogate (half of a character outside the BMP, which stays as it is, or
-/// alone) unchanged (fn1 UPPER, U+10428; fn3 LOWER and PROPER; sweep280 text/casing2.txt).
+/// alone) unchanged (fn1 UPPER, U+10428; fn3 LOWER and PROPER; sweep280 text/casing2.txt). What
+/// follows a U+0000 keeps its case (text12b.txt: PROPER of "a", U+0000, "b" is "A", U+0000, "b").
 fn mapped(text: &ExcelText, mut map: impl FnMut(&[u16], usize, char) -> char) -> ExcelText {
     let units = text.utf16_code_units();
+    let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
     let out = (0..units.len())
         .map(|index| match char::from_u32(u32::from(units[index])) {
-            Some(ch) => {
+            Some(ch) if index < end => {
                 let to = map(units, index, ch);
                 u16::try_from(u32::from(to)).expect("a case rule keeps a character in the BMP")
             }
-            None => units[index],
+            _ => units[index],
         })
         .collect();
     self::text(out)

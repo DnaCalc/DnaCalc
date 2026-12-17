@@ -654,8 +654,9 @@ fn disjoint(a: &Single, b: &Single) -> bool {
         Single::Char(c) => *c == ch,
         Single::Caseless { ch: c, caseless } => super::unicode::caseless_equal(ch, *c, *caseless),
         Single::Set(set) => set.matches(ch),
-        Single::Any => true,
-        Single::NotNewline => !matches!(ch, '\r' | '\n'),
+        // PCRE2 never holds a `.*` back against a character: which characters end a line is the
+        // newline convention's (Excel: "(*CR).*\n" matches "a\nb", "(*LF).*\r" "a\rb").
+        Single::Any | Single::NotNewline => true,
     };
     match (forms(a), forms(b)) {
         (Some(chars), _) => chars.iter().all(|&ch| !passes(b, ch)),

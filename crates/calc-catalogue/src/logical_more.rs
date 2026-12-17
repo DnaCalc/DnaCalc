@@ -39,6 +39,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         demand: ArgumentDemand::Eager,
         traits: super::EntryTraits::NONE
             .paired_result(super::PairedResult::Odd)
+            .choose_blanks()
             .whole_result(super::WholeResultPolicy::Conditions),
     }
     // dc-b1l (Touchstone 2026-11-16, three-d): a 3-D reference is a #REF! later condition and a
@@ -71,6 +72,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         demand: ArgumentDemand::Eager,
         traits: super::EntryTraits::NONE
             .paired_result(super::PairedResult::EvenAfterSelector)
+            .choose_blanks()
             .whole_result(super::WholeResultPolicy::Selector),
     }
     .with_three_d(super::ThreeD::selector_pairs()),

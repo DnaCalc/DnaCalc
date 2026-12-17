@@ -463,39 +463,34 @@ fn logical_flag(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<bool> {
 /// 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",H:L) is empty text, a blank of H:L the
 /// empty delimiter). The first error a cell or element of an array or a range of several cells
 /// holds comes back beside them: the callers meet it after the other arguments' own errors. A
-/// reference to one cell is read as its value, its error at once (text/r3/order3.txt:
-/// TEXTBEFORE("a-b",C2,1/0) is #N/A with #N/A in C2, while with {#N/A} or C1:C2 it is #DIV/0!).
+/// reference to one cell is read as its value, its error at once, as an error given directly is
+/// (text/r3/order3.txt: TEXTBEFORE("a-b",C2,1/0) is #N/A with #N/A in C2, while with {#N/A} or C1:C2
+/// it is #DIV/0!; TEXTBEFORE("a-b",NA(),1/0) is #N/A).
 fn delimiter_texts(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
-    split_array_blanks: bool,
 ) -> Step<(Vec<ExcelText>, Option<Exit>)> {
     // A union of areas is #VALUE! (Excel 16.0, sweep280 grid: TEXTBEFORE, TEXTAFTER and TEXTSPLIT
     // with the delimiter (A1:A2,B1:B3)).
     if super::kit::is_union(&a[index]) {
         return fail(WorksheetErrorCode::Value);
     }
-    let one_cell = matches!(a[index].core_ref(), CoreRef::Reference(reference)
-        if matches!(reference.areas(), [area] if area.cell_count() == 1));
+    let at_once = match a[index].core_ref() {
+        CoreRef::Reference(reference) => matches!(reference.areas(), [area] if area.cell_count() == 1),
+        CoreRef::Array(_) => false,
+        _ => true,
+    };
     let held = super::kit::held_cells(site, a, index, sv)?;
     let mut out = Vec::with_capacity(held.cells.len() + 1);
     for (_, value) in &held.cells {
         if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
             return Err(site.not_modelled(Some(index)));
         }
-        // An empty element of an array expression arrives at TEXTSPLIT as zero;
-        // an empty cell of a referenced range remains an empty delimiter.
-        if split_array_blanks && matches!(a[index].core_ref(), CoreRef::Array(_))
-            && matches!(value.core_ref(), CoreRef::Empty)
-        {
-            out.push(ExcelText::from_interop_assignment("0"));
-            continue;
-        }
         match site.argument(index, coerce::text(value)) {
             Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
-            Err(Exit::Error(code)) if !one_cell => return Ok((out, Some(Exit::Error(code)))),
+            Err(Exit::Error(code)) if !at_once => return Ok((out, Some(Exit::Error(code)))),
             Err(other) => return Err(other),
         }
     }
@@ -520,7 +515,7 @@ fn text_delim(
     // An error a delimiter's cell or element holds comes after the other arguments' own errors
     // (Excel 16.0.20625, 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",{"-",#N/A},1/0)
     // is #DIV/0!).
-    let (delimiters, held_error) = delimiter_texts(site, a, 1, sv, false)?;
+    let (delimiters, held_error) = delimiter_texts(site, a, 1, sv)?;
     // The instance is floored with the tolerance of the date arguments, for one delimiter or
     // several: -0.5 is -1 and 0.9999999999999999 is 1 (Excel 16.0, 2026-12-16, sweep280
     // text/textbefore.txt, with "-", a cell, {"-"}, {"-","b"} and a range).
@@ -598,7 +593,7 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // text/r3/order.txt: TEXTSPLIT("a,b",{",",#N/A},,1/0) is #DIV/0!, with match_mode 2 #N/A).
     let mut held_error = None;
     let mut read = |index: usize, held_error: &mut Option<Exit>| -> Step<Vec<ExcelText>> {
-        let (texts, error) = delimiter_texts(site, a, index, sv, true)?;
+        let (texts, error) = delimiter_texts(site, a, index, sv)?;
         if held_error.is_none() {
             *held_error = error;
         }
@@ -987,8 +982,9 @@ fn regex_up_to(
     case_sensitive: bool,
     limit: Option<usize>,
 ) -> Step<k::RegexMatches> {
+    // Half of a surrogate pair is no text to PCRE2 (Excel 16.0.20625: REGEXTEST of one is #VALUE!).
     if !tk::is_well_formed(text) || !tk::is_well_formed(pattern) {
-        return Err(site.not_modelled(None));
+        return fail(WorksheetErrorCode::Value);
     }
     k::regex_matches_up_to(
         &text.to_string_lossy(),

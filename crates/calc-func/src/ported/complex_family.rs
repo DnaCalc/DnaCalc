@@ -849,7 +849,8 @@ pub(crate) fn parse_complex_text(raw: &str) -> Option<ParsedComplex> {
 }
 
 pub(crate) fn parse_complex_text_with(raw: &str, reader: CoefficientReader<'_>) -> Option<ParsedComplex> {
-    let text = raw.trim_matches(' ');
+    let read = raw.split('\0').next().unwrap_or_default();
+    let text = read.trim_matches(' ');
     let suffix = text.chars().last().filter(|c| matches!(c, 'i' | 'j'));
     let body = if suffix.is_some() { &text[..text.len() - 1] } else { text };
     let (first, rest) = body.split_at(first_coefficient_end(body)?);

@@ -499,6 +499,17 @@ impl ExactDecimal {
         directed_fifteen_x87(x < 0.0, mantissa, exponent)
     }
 
+    /// The digits under which the comparison operators and SWITCH take a normal number's magnitude
+    /// for another's: the directed reading's fifteen, left at sixteen from 1E-146 to 2^-485 and from
+    /// 1E-292 to 2^-970 (Excel 16.0.20625, 2026-12-17, sweep280 neartie.txt: all 200 numbers asked
+    /// beside a 16th-digit tie, 49 of them in those two slivers, where the exact rounding has 176).
+    pub(crate) fn compared(x: f64) -> ExactDecimal {
+        let bits = x.abs().to_bits();
+        let biased = i32::try_from(bits >> 52).expect("an 11-bit exponent");
+        let mantissa = (bits & ((1u64 << 52) - 1)) | (1u64 << 52);
+        estimated_digits(mantissa, biased - 1075).0.normalized()
+    }
+
     /// The same value with no trailing zero in its coefficient.
     pub(crate) fn normalized(mut self) -> ExactDecimal {
         while !self.coefficient.is_zero() {
@@ -647,23 +658,8 @@ fn mul_ten_64(kept: u128, power: i32) -> (u128, i32) {
 /// at `k = -485, -970`) round to 16 digits, publish back to binary64 via the nibble chain and
 /// read that binary64 with the shared Q0.64 reader ([`crate::number_text::decimal`]).
 fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> (ExactDecimal, Option<f64>) {
-    const TEN_14: u128 = 100_000_000_000_000;
-    const TEN_15: u128 = 1_000_000_000_000_000;
-
-    let frexp_exp = exponent + i32::try_from(64 - mantissa.leading_zeros()).expect("u64 bit len");
-    let e_est = (frexp_exp * 10_000).div_euclid(33_219);
-    let mut shift = 14 - e_est;
-    let (mut kept, mut power) = nibble_chain(mantissa, exponent, shift);
-    while !ge_int_64(kept, power, TEN_14) {
-        (kept, power) = mul_ten_64(kept, power);
-        shift += 1;
-    }
-    if ge_int_64(kept, power, TEN_15) {
-        let wide = ExactDecimal {
-            negative: false,
-            coefficient: round_64_to_natural(kept, power, true),
-            exponent: -shift,
-        };
+    let (wide, sixteen) = estimated_digits(mantissa, exponent);
+    if sixteen {
         if let Ok(published) = wide.scaled_pc64_at_exponent().text().parse::<f64>()
             && published.is_finite()
             && published != 0.0
@@ -677,12 +673,29 @@ fn directed_fifteen_x87(negative: bool, mantissa: u64, exponent: i32) -> (ExactD
             return (read.normalized(), Some(published));
         }
     }
-    let read = ExactDecimal {
-        negative,
+    (ExactDecimal { negative, ..wide }.normalized(), None)
+}
+
+/// The digits of `mantissa * 2^exponent` by the estimate [`directed_fifteen_x87`] describes, and
+/// whether they reached 10^15: fifteen of them, or sixteen in the two slivers.
+fn estimated_digits(mantissa: u64, exponent: i32) -> (ExactDecimal, bool) {
+    const TEN_14: u128 = 100_000_000_000_000;
+    const TEN_15: u128 = 1_000_000_000_000_000;
+
+    let frexp_exp = exponent + i32::try_from(64 - mantissa.leading_zeros()).expect("u64 bit len");
+    let e_est = (frexp_exp * 10_000).div_euclid(33_219);
+    let mut shift = 14 - e_est;
+    let (mut kept, mut power) = nibble_chain(mantissa, exponent, shift);
+    while !ge_int_64(kept, power, TEN_14) {
+        (kept, power) = mul_ten_64(kept, power);
+        shift += 1;
+    }
+    let digits = ExactDecimal {
+        negative: false,
         coefficient: round_64_to_natural(kept, power, true),
         exponent: -shift,
     };
-    (read.normalized(), None)
+    (digits, ge_int_64(kept, power, TEN_15))
 }
 
 /// numerator * 2^exponent / denominator rounded to 64 significant bits, to the nearest and a

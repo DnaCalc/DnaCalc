@@ -12,7 +12,7 @@
 //! An omitted selected value is 0, as IF's is.
 
 use super::FunctionId;
-use super::comparison::{Want, order};
+use super::comparison::{Want, criteria_numbers, order};
 use super::kit::{fail, flag};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
@@ -202,9 +202,11 @@ fn switch_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>>
             continue;
         }
         let pair = [expression.clone(), operand(&arguments[at])];
-        if reading_overflow_pair(&pair[0], &pair[1])
-            || order(site, &pair, Want::Equality)? == Ordering::Equal
-        {
+        let same = match (pair[0].as_number(), pair[1].as_number()) {
+            (Some(x), Some(y)) => same_numbers(site, x, y)?,
+            _ => order(site, &pair, Want::Equality)? == Ordering::Equal,
+        };
+        if same {
             return Ok(Some(at + 1));
         }
         at += 2;
@@ -217,18 +219,13 @@ fn switch_index(site: &Site<'_>, arguments: &[CalcValue]) -> Step<Option<usize>>
 /// 0x7ff000000000000a from here up, and 0x7fefffffffffffe2 at DBL_MAX less four units).
 const READING_OVERFLOW: f64 = f64::from_bits(0x7fef_ffff_ffff_fffc);
 
-/// Excel 16.0.20527's SWITCH finds a number at or past [`READING_OVERFLOW`] in magnitude equal
-/// to every number and to a blank, either sign and either side: SWITCH(x, y, 1, 0) is 1 for x
-/// DBL_MAX, DBL_MAX less one, two or three units and every y tried (1, -1, 0.5, 2, 1E-300,
-/// 1E+300, -DBL_MAX, a blank), and 0 at DBL_MAX less four units, 1.7E+308 and 1E+308; text and a
-/// logical case do not match. Only SWITCH is measured; the = operator is not changed here.
-fn reading_overflow_pair(expression: &CalcValue, case: &CalcValue) -> bool {
-    let magnitude = |value: &CalcValue| match value.core_ref() {
-        CoreRef::Number(n) if !value.is_excel_overflow() && n.is_finite() => Some(n.abs()),
-        _ => None,
-    };
-    match (magnitude(expression), magnitude(case)) {
-        (Some(a), Some(b)) => a >= READING_OVERFLOW || b >= READING_OVERFLOW,
-        _ => false,
-    }
+/// Whether SWITCH takes two numbers for the same: as a criterion does, reading them to fifteen
+/// digits in binary64's top binade too, where the = operator does not (Excel 16.0.20625, sweep280
+/// neartie.txt: 20 of 20 there, and as = in 200 of 200 below). A reading past binary64's range is no
+/// number to the comparison, which then finds it equal to every other: SWITCH(x, y, 1, 0) is 1 for x
+/// the overflow number, DBL_MAX or up to three units below it and every number and blank y tried,
+/// either sign and either side, and 0 at DBL_MAX less four units (Excel 16.0.20527).
+fn same_numbers(site: &Site<'_>, x: f64, y: f64) -> Step<bool> {
+    let past = |n: f64| !(n.abs() < READING_OVERFLOW);
+    Ok(past(x) || past(y) || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
 }

@@ -14,7 +14,7 @@
 //! SORT and SORTBY compare as the catalogue's comparison operators do ([`super::comparison`]):
 //! numbers by Excel's 15-digit rule, text ignoring case under Excel's collation, FALSE before
 //! TRUE; UNIQUE takes text equal under the same collation and numbers equal as binary64. OxFunc orders kinds as blank, numbers, text, logicals, errors,
-//! and two errors by their code; this fragment keeps that order. A comparison the operators refuse
+//! and two errors as XMATCH orders them; this fragment keeps that order. A comparison the operators refuse
 //! is refused here too.
 
 use super::aggregate;
@@ -496,7 +496,11 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                 .map_err(|_| site.not_modelled(None))
         }
         (CoreRef::Logical(a), CoreRef::Logical(b)) => Ok(a.cmp(&b)),
-        (CoreRef::Error(a), CoreRef::Error(b)) => Ok((a as u8).cmp(&(b as u8))),
+        (CoreRef::Error(a), CoreRef::Error(b)) if a == b => Ok(Ordering::Equal),
+        (CoreRef::Error(a), CoreRef::Error(b)) => match (lookup::error_rank(a), lookup::error_rank(b)) {
+            (Some(a), Some(b)) => Ok(a.cmp(&b)),
+            _ => Err(site.not_modelled(None)),
+        },
         (CoreRef::Array(_) | CoreRef::Reference(_), _)
         | (_, CoreRef::Array(_) | CoreRef::Reference(_)) => Err(site.not_modelled(None)),
         _ => Ok(kind(x).cmp(&kind(y))),
@@ -760,8 +764,7 @@ fn same(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<bool> {
 
 /// A coarse key under which equal cells always fall together (text by its collation sort key,
 /// numbers by their bits), so each line is compared only with the lines that share it; `None`
-/// when a text's sort key is not built (dc-zsn.1) or a cell holds an unqualified nonfinite
-/// number, whose equality to the other cells is then not decided.
+/// when a text's sort key is not built (dc-zsn.1) or a cell holds an unqualified nonfinite number.
 fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
     let mut key = String::new();
     for (cell, reference) in cells.iter().zip(references) {
@@ -891,8 +894,10 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     // Each line's group: the first earlier line equal to it, or itself.
     let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
     let mut group = vec![0usize; len];
+    // Where one line has no key, every line is compared with every other.
+    let keys: Option<Vec<String>> = lines.iter().zip(&references).map(|(line, held)| bucket(line, held)).collect();
     for i in 0..len {
-        let key = bucket(&lines[i], &references[i]).ok_or_else(|| site.not_modelled(None))?;
+        let key = keys.as_ref().map(|keys| keys[i].clone()).unwrap_or_default();
         let members = buckets.entry(key).or_default();
         let mut found = None;
         for &j in members.iter() {
