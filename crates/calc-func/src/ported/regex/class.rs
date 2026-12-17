@@ -183,6 +183,8 @@ pub(super) struct Caseless {
 /// or property standing alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Set {
+    /// Written in brackets: PCRE2 compiles it as a class (`[\d]` too), not as an escape's type.
+    pub(super) bracketed: bool,
     pub(super) negated: bool,
     pub(super) operands: Vec<Vec<Item>>,
     pub(super) op: SetOp,
@@ -191,11 +193,11 @@ pub(super) struct Set {
 
 impl Set {
     pub(super) fn of(class: Class, negated: bool) -> Set {
-        Set { negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: Caseless::default() }
+        Set { bracketed: false, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: Caseless::default() }
     }
 
     pub(super) fn combine(op: SetOp, left: Set, right: Set, caseless: Caseless) -> Set {
-        Set { negated: false, operands: vec![vec![Item::Nested(Box::new(left))], vec![Item::Nested(Box::new(right))]], op, caseless }
+        Set { bracketed: true, negated: false, operands: vec![vec![Item::Nested(Box::new(left))], vec![Item::Nested(Box::new(right))]], op, caseless }
     }
 
     /// Caseless matching adds every character's other cases to the listed characters and ranges;

@@ -17,8 +17,11 @@ pub(super) enum Single {
 #[derive(Clone, Debug)]
 pub(super) enum Inst {
     One(Single),
-    /// A single-character item repeated: matched as a run and given back one at a time.
-    Run { single: Single, min: usize, max: Option<usize>, greedy: bool, possessive: bool },
+    /// A single-character item repeated: matched as a run and given back one at a time. `class`:
+    /// PCRE2 repeats a character class (not a character, a negated character or a type such as
+    /// `\d`) by taking a frame before it gives anything back, so a greedy one holds a frame even
+    /// when it took only its minimum.
+    Run { single: Single, min: usize, max: Option<usize>, greedy: bool, possessive: bool, class: bool },
     Linebreak { anycrlf: bool },
     Grapheme,
     Assert(Assertion),
@@ -41,7 +44,10 @@ pub(super) enum Inst {
     LoopEnd { reg: usize, test: usize, min: u32, unbounded: bool },
     /// `reg` holds the stack height where the atomic group began.
     AtomicStart(usize),
-    AtomicEnd(usize),
+    /// The end of an atomic stretch: its choices go. With `hold` the frames PCRE2 took inside stay
+    /// on its heap until backtracking passes the stretch (an atomic group); without, they go too
+    /// (a possessive repeat's iteration).
+    AtomicEnd { reg: usize, hold: bool },
     LookStart { negate: bool, atomic: bool, cond_else: Option<usize>, end: usize },
     /// A substring scan: like a positive lookahead, from the start of the first set group of
     /// `groups` to its end.
@@ -117,13 +123,19 @@ struct Compiler<'a> {
     has_then: bool,
     /// The pattern holds a subroutine call, so no repeat is known to end the pattern.
     has_call: bool,
+    /// The comparisons auto-possessification has left: PCRE2 allows 999 in a whole pattern, one
+    /// for each repeat it looks at, and leaves every later repeat as it is written.
+    comparisons: u32,
 }
 
 /// What follows an item, for PCRE2's auto-possessification.
 #[derive(Clone, Copy)]
 enum Follow<'n> {
     End,
-    Item(&'n Node),
+    /// The end of an atomic group or a lookahead: a greedy repeat there may give nothing back.
+    GroupEnd,
+    /// These items, then what follows them.
+    Items(&'n [Node], &'n Follow<'n>),
     Unknown,
 }
 
@@ -170,14 +182,19 @@ impl Compiler<'_> {
 
     /// A group's body, its branches taking frames as `branches` says.
     fn group_body(&mut self, body: &Node, branches: Branches) -> Result<(), PatternError> {
+        self.group_body_before(body, branches, Follow::Unknown)
+    }
+
+    /// A group's body whose branches end where `follow` says.
+    fn group_body_before(&mut self, body: &Node, branches: Branches, follow: Follow<'_>) -> Result<(), PatternError> {
         let branches = if self.has_then && branches == Branches::NotLast { Branches::All } else { branches };
         match body {
-            Node::Alt(items) => self.alternation(items, branches, |c, branch| c.node(branch)),
+            Node::Alt(items) => self.alternation(items, branches, |c, branch| c.node_before(branch, follow)),
             body => {
                 if branches == Branches::All {
                     self.emit(Inst::Frame);
                 }
-                self.node(body)
+                self.node_before(body, follow)
             }
         }
     }
@@ -206,8 +223,7 @@ impl Compiler<'_> {
             Node::Seq(items) if items.len() == 1 => self.group_body(&items[0], Branches::NotLast)?,
             Node::Seq(items) => {
                 for (at, item) in items.iter().enumerate() {
-                    let next = items.get(at + 1).map_or(follow, Follow::Item);
-                    self.node_before(item, next)?;
+                    self.node_before(item, Follow::Items(&items[at + 1..], &follow))?;
                 }
             }
             Node::Alt(branches) => self.alternation(branches, Branches::NotLast, |c, branch| c.node_before(branch, follow))?,
@@ -218,14 +234,14 @@ impl Compiler<'_> {
                 self.group_body(body, Branches::All)?;
                 self.emit(Inst::Close(*index));
             }
-            // PCRE2 keeps the frame of an atomic group, and of a positive assertion, once it has
-            // matched, and lets go of those inside.
+            // PCRE2 keeps the frames of an atomic group, its own and those inside, once it has
+            // matched: it only stops backtracking into them.
             Node::Atomic(body) => {
                 self.emit(Inst::Frame);
                 let reg = self.register(1);
                 self.emit(Inst::AtomicStart(reg));
-                self.group_body(body, Branches::None)?;
-                self.emit(Inst::AtomicEnd(reg));
+                self.group_body_before(body, Branches::None, Follow::GroupEnd)?;
+                self.emit(Inst::AtomicEnd { reg, hold: true });
             }
             Node::Repeat { body, min, max, greedy, possessive } => {
                 self.repeat(body, *min, *max, *greedy, *possessive, follow)?;
@@ -271,7 +287,7 @@ impl Compiler<'_> {
                 }
                 self.group_body(body, Branches::None)?;
                 if let Some(reg) = atomic {
-                    self.emit(Inst::AtomicEnd(reg));
+                    self.emit(Inst::AtomicEnd { reg, hold: true });
                 }
                 self.emit(Inst::RunEnd(reg));
             }
@@ -337,11 +353,12 @@ impl Compiler<'_> {
         if let Some(single) = single(body) {
             // PCRE2 makes a repeat possessive when what follows cannot start with a character it
             // takes, or nothing follows (pcre2pattern, "auto-possessification"): it then holds no
-            // frame (Excel: REPT("a?b",n) takes none, REPT("a?",10) needs 11 frames).
-            // A lazy repeat stays lazy at the end: its shortest match is the match.
-            let follow = if greedy { follow } else if matches!(follow, Follow::End) { Follow::Unknown } else { follow };
-            let possessive = possessive || self.auto_possessive(&single, follow);
+            // frame (Excel: REPT("a?b",n) takes none, REPT("a?",10) needs 11 frames). A repeat
+            // of a fixed count is not looked at.
+            let possessive = possessive || (max != Some(min) && self.auto_possessive(&single, greedy, follow));
+            let class = matches!(&single, Single::Set(set) if is_class(set));
             self.emit(Inst::Run {
+                class,
                 single,
                 min: min as usize,
                 max: max.map(|m| m as usize),
@@ -401,26 +418,47 @@ impl Compiler<'_> {
             let exit = self.here();
             self.insts[test] = Inst::Loop { reg, min, max, greedy, body: body_pc, exit, frames: group };
         }
+        // A possessive repeat lets go of each iteration's frames as it ends (PCRE2's KETRPOS).
         if let Some(reg) = atomic {
-            self.emit(Inst::AtomicEnd(reg));
+            self.emit(Inst::AtomicEnd { reg, hold: false });
         }
         Ok(())
     }
 
-    /// A single repeat whose next item can never start where it stops, or that ends the pattern.
-    fn auto_possessive(&self, run: &Single, follow: Follow<'_>) -> bool {
-        if self.parsed.settings.no_auto_possess {
+    /// A single repeat whose next mandatory item can never start where it stops, past optional
+    /// single items that cannot either, or a greedy one that ends the pattern, an atomic group or a
+    /// lookahead. A lazy repeat stays lazy at an end: its shortest match is the match.
+    ///
+    /// PCRE2 makes 999 such comparisons in a pattern and then no more, so a repeat after the 999th
+    /// keeps its frames (Excel 16.0.20625, 2026-12-17: with 400 empty groups after them,
+    /// REPT("(?>a?)",2800) matches 2,800 a's and 2,850 copies do not, REPT("(?>a?+)",4611) matches
+    /// 4,611; with 300 groups 3,500 and not 3,800; REPT("(?=a?)a",2800) and not 2,900;
+    /// REPT("(?>a?b?)",2307) and not 4,611; sweep280 text/r6 budget.txt).
+    fn auto_possessive(&mut self, run: &Single, greedy: bool, follow: Follow<'_>) -> bool {
+        if self.parsed.settings.no_auto_possess || self.comparisons == 0 {
             return false;
         }
-        match follow {
-            Follow::End => !self.has_call,
-            Follow::Unknown => false,
-            Follow::Item(next) => {
-                let next = match next {
-                    Node::Repeat { body, min, .. } if *min > 0 => body.as_ref(),
-                    next => next,
-                };
-                single(next).is_some_and(|other| disjoint(run, &other))
+        self.comparisons -= 1;
+        let mut follow = follow;
+        loop {
+            match follow {
+                Follow::End => return greedy && !self.has_call,
+                Follow::GroupEnd => return greedy,
+                Follow::Unknown => return false,
+                Follow::Items([], then) => follow = *then,
+                Follow::Items([next, rest @ ..], then) => {
+                    let (next, optional) = match next {
+                        Node::Repeat { body, min, .. } => (body.as_ref(), *min == 0),
+                        next => (next, false),
+                    };
+                    if !single(next).is_some_and(|other| disjoint(run, &other)) {
+                        return false;
+                    }
+                    if !optional {
+                        return true;
+                    }
+                    follow = Follow::Items(rest, then);
+                }
             }
         }
     }
@@ -468,7 +506,7 @@ impl Compiler<'_> {
                 Ok(())
             })?;
         } else {
-            self.node(body)?;
+            self.node_before(body, Follow::GroupEnd)?;
         }
         self.enclosing.pop();
         self.emit(Inst::LookEnd);
@@ -644,6 +682,16 @@ fn any_node(node: &Node, test: &dyn Fn(&Node) -> bool) -> bool {
         }
 }
 
+/// Whether a set is one PCRE2 compiles as a character class: one written in brackets (`[\d]` too),
+/// but not a negated character; an escape type such as `\d` or `\p{L}` is not (Excel 16.0.20625,
+/// 2026-12-17, sweep280 text/r6 budget.txt and budget2.txt: after REPT("[bc]?",999) or REPT("[\d]?",999), REPT("(?>a?)",676)
+/// and 899 empty groups no longer match 676 a's; after REPT("b?",999), REPT("\d?",999) or
+/// REPT("[^a]?",999), 677 do and 678 do not).
+fn is_class(set: &super::class::Set) -> bool {
+    use super::class::Item;
+    set.bracketed && !matches!(set.operands.as_slice(), [items] if matches!(items.as_slice(), [Item::Char(_)]))
+}
+
 /// Two single-character tests no character passes both of (for auto-possessification; sets are
 /// compared with characters only).
 fn disjoint(a: &Single, b: &Single) -> bool {
@@ -712,6 +760,7 @@ pub(super) fn compile(parsed: &Parsed) -> Result<Program, PatternError> {
         parsed,
         has_then: any_node(&parsed.root, &|node| matches!(node, Node::Verb { verb: Verb::Then, .. })),
         has_call: has_call(&parsed.root),
+        comparisons: 999,
     };
     // The whole pattern is a group with a frame for each branch tried; a call of it (?R) starts
     // there too.

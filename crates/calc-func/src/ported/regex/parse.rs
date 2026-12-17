@@ -1109,7 +1109,7 @@ impl<'a> Parser<'a> {
             return Err(Invalid);
         }
         operands.push(items);
-        Ok(Set { negated, operands, op: op.unwrap_or(SetOp::Union), caseless: opts.caseless() })
+        Ok(Set { bracketed: true, negated, operands, op: op.unwrap_or(SetOp::Union), caseless: opts.caseless() })
     }
 
     /// A Perl extended class after its `(?[`, through its `])`: bracketed classes, escapes such as
@@ -1168,7 +1168,7 @@ impl<'a> Parser<'a> {
             Some('!') => {
                 self.i += 1;
                 let inner = self.perl_factor(opts)?;
-                Ok(Set { negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless() })
+                Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless() })
             }
             Some('(') => {
                 self.i += 1;
@@ -1182,7 +1182,7 @@ impl<'a> Parser<'a> {
             Some('[') => {
                 if matches!(self.peek_at(1), Some(':')) && self.posix_closes() {
                     let item = self.posix(opts)?;
-                    return Ok(Set { negated: false, operands: vec![vec![item]], op: SetOp::Union, caseless: opts.caseless() });
+                    return Ok(Set { bracketed: true, negated: false, operands: vec![vec![item]], op: SetOp::Union, caseless: opts.caseless() });
                 }
                 self.i += 1;
                 self.class_body(opts)
@@ -1190,7 +1190,7 @@ impl<'a> Parser<'a> {
             Some('\\') => {
                 self.i += 1;
                 match self.escape(opts, true)? {
-                    Escape::Class(class, negated) => Ok(Set { negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: opts.caseless() }),
+                    Escape::Class(class, negated) => Ok(Set { bracketed: true, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: opts.caseless() }),
                     _ => Err(Invalid),
                 }
             }
