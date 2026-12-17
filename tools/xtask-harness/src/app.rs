@@ -5211,6 +5211,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(windows, ignore = "the limit is that of a Linux socket path")]
     fn the_driver_scratch_keeps_chromium_singleton_socket_paths_short() {
         let deep = Path::new("/home/koderbot/projects/DnaCalc/DnaCalc-func/target/app-smoke-downloads");
         let scratch = driver_scratch(deep, 44929).unwrap();
@@ -5223,6 +5224,7 @@ mod tests {
     /// browser now get a run-owned temporary folder that is removed with the driver, and leftovers of
     /// runs that died are swept.
     #[test]
+    #[cfg_attr(windows, ignore = "dead runs are found in /proc")]
     fn the_driver_gets_a_run_owned_temp_folder_removed_with_it_and_dead_runs_are_swept() {
         let root = if cfg!(unix) { PathBuf::from("/tmp") } else { std::env::temp_dir() }.join(format!("dc-bxiyz-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
