@@ -780,11 +780,14 @@ fn discounted_npv(base: f64, cashflows: impl Iterator<Item = f64>) -> Result<f64
 }
 
 pub fn npv(periodic_rate: f64, cashflows: &[f64]) -> Result<f64, FinancialError> {
-    validate_finite(&[periodic_rate])?;
     // A cash flow past the double range (a NaN to the arithmetic) makes the total no number:
     // #NUM! (Excel 16.0.20625, sweep280 stats overflow: `=NPV(0.1,VSTACK(B1,1,2))` with B1 =
     // ROUND(8E+307*2,-308)).
-    // Time-zero stored discounts, followed by one division by the stored base.
+    // Time-zero stored discounts, followed by one division by the stored base. A rate past the
+    // double range (the NaN it is stored as) leaves the base with no value: the second flow's
+    // divisor is unusable (#DIV/0!), and with one flow the final quotient has no value (#NUM!)
+    // (Excel 16.0.20625, sweep280 money r5, E1 = ROUND(8E+307*2,-308): NPV(E1,100,200) is #DIV/0!,
+    // NPV(E1,-100) and NPV(-E1,100) #NUM!).
     discounted_npv(excel_x87_add(1.0, periodic_rate), cashflows.iter().copied())
 }
 
@@ -1072,7 +1075,7 @@ pub fn mirr(
     finance_rate: f64,
     reinvest_rate: f64,
 ) -> Result<f64, FinancialError> {
-    validate_finite(&[finance_rate, reinvest_rate])?;
+    validate_finite(&[finance_rate])?;
     // A cash flow past the double range (the only one not finite a reader hands on) is #NUM!
     // (Excel 16.0.20625, sweep280 stats overflow: `=MIRR(VSTACK(-5,B1,2),0.1,0.1)` with B1 =
     // ROUND(8E+307*2,-308)).
@@ -1094,6 +1097,9 @@ pub fn mirr(
     // computed with the x87 stores here). Neither stream's time-zero sum is divided by its base
     // on its own, so no overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},
     // 1e10,-0.99) is 1.0000000000000048e59).
+    // A reinvestment rate past the double range leaves its base with no value, as NPV's: the
+    // reinvested flows' divisors are unusable, MIRR({-100,50,60},0.05,E1) is #DIV/0! (sweep280 money
+    // r5 OVR-FIN5 and FRESH5, either sign).
     let reinvest_base = excel_x87_add(1.0, reinvest_rate);
     let finance_base = excel_x87_add(1.0, finance_rate);
     let (reinvest, finance_discount) = mirr_pass(cashflows, reinvest_base, finance_base)?;

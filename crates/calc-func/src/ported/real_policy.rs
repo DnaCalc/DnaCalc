@@ -39,6 +39,19 @@ pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
     if value.is_normal() { value } else { 0.0 }
 }
 
+/// The value Excel's number past the largest double ([`crate::value::CalcValue::is_excel_overflow`], a NaN's
+/// bits) stands for where a reader hands it on to the kernel ([`crate::catalogue`]'s `num_as_stored`):
+/// past every finite number, with its sign, here the infinity of that sign. The kernel's own limits and
+/// stored steps then give Excel's answer (Excel 16.0.20625, sweep280 money r5 OVR, E1 =
+/// ROUND(8E+307*2,-308) and E2 its negative): ERF(E1) is 1 and ERF(E2) -1, ERFC(E1) 0, GESTEP(E1,1) 1 and
+/// DELTA(E1,1) 0, IMEXP(E2) "0"; a stored product past the range reads 0, so TBILLPRICE(45000,45100,E1)
+/// is 100 and PRICEMAT(45000,45365,44900,0.05,E1,0) prices without its discount, while
+/// TBILLPRICE(45000,45100,E2) is #NUM! for its sign. NPV's rate, MIRR's reinvestment rate and MOD's
+/// divisor take it as a number with no value instead, and every other reader stops at it with #NUM!.
+pub(crate) fn beyond_every_number(n: f64) -> f64 {
+    if n.is_nan() { f64::INFINITY.copysign(n) } else { n }
+}
+
 /// Argument-domain pre-check applied before a real kernel runs. Named after the Excel
 /// behaviour it encodes rather than carrying a free numeric limit, so the policy stays a
 /// fully comparable (`Eq`) value and the magic threshold lives in one place (`check_arg`).

@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r5-tbig2":{"names":{},"sheets":[{"cells":{"A1":"=1.1E+154*1.1E+154","A2":"=1.25E+154*1.25E+154","A3":"=9.9E+153*9.9E+153","A4":"=7E+153*7E+153","A5":"=1.05E+154*1.05E+154"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=T.DIST(1.1E+154,A1,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0000","layout":"money-r5-tbig2","layout_sha":"0b5692e1ac30f8f25bbf0cd8d3656819acbf5a8b3acd50ac8b42116ea285501d"},
+{"at":"D!AC1","formula":"=T.DIST(1.25E+154,A2,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0001","layout":"money-r5-tbig2","layout_sha":"e295fa0fa7583466d5bd4402ba4ebe11e536f8ff50b7eb9ecdf3289cecb4101f"},
+{"at":"D!AC1","formula":"=T.DIST(9.9E+153,A3,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0002","layout":"money-r5-tbig2","layout_sha":"c85b665383fc94c3bc93118f4f57820e2e032d6b0142215fd9fa5cc2c34b1753"},
+{"at":"D!AC1","formula":"=T.DIST(-1.1E+154,A1,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0003","layout":"money-r5-tbig2","layout_sha":"2bbe1cd3ace053199cdabcc6d36263928f9c0561ce8405ff386e41a5ad3f8eac"},
+{"at":"D!AC1","formula":"=T.DIST(1.05E+154,A5,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0004","layout":"money-r5-tbig2","layout_sha":"805f950e10a359d9c499f52c518d6247f5d2536e943640f7dbf8b39c23994442"},
+{"at":"D!AC1","formula":"=T.DIST(7E+153,A4,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0005","layout":"money-r5-tbig2","layout_sha":"899a317419371d44296295f27e30b8edf5b86ad665f92f4d95af872d5a935105"},
+{"at":"D!AC1","formula":"=T.DIST(1.1E+154*(1-2^-52),A1,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0006","layout":"money-r5-tbig2","layout_sha":"eb1c301e504bd326500d61eacc17ca474efb9b957eb4217156d89fefdaf65ee8"},
+{"at":"D!AC1","formula":"=T.DIST(1.25E+154*(1-2^-52),A2,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0007","layout":"money-r5-tbig2","layout_sha":"93f8a069b51fae110019fa0d135a71396c62b247e9e33e573efbacdd9c2cd16a"},
+{"at":"D!AC1","formula":"=T.DIST(3,9,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0008","layout":"money-r5-tbig2","layout_sha":"c2bf831406887094269c12771653d1a34cf3ba0a02492fc499001d4a00d680f1"},
+{"at":"D!AC1","formula":"=T.DIST(10,100,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0009","layout":"money-r5-tbig2","layout_sha":"9dd1946498c98dad05c209268b310b018ee0f90215bcf3cca55489976caa1667"},
+{"at":"D!AC1","formula":"=T.DIST(30,900,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0010","layout":"money-r5-tbig2","layout_sha":"da26a52bd21b63483bcdf68c405e6b6c440f51f0f28b9e199d6fc8978c80d22a"},
+{"at":"D!AC1","formula":"=T.DIST(31,961,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0011","layout":"money-r5-tbig2","layout_sha":"6682f3417643f17144042bd60d08bb9a0535aade7feffd75caa3ee86b3dca202"},
+{"at":"D!AC1","formula":"=T.DIST(7,49,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0012","layout":"money-r5-tbig2","layout_sha":"c3efb3381315fddd744eb264ab50b058d72abf8d1041f46753bedf4528143986"},
+{"at":"D!AC1","formula":"=T.DIST(100,10000,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0013","layout":"money-r5-tbig2","layout_sha":"8c8e3b0bd3ae3d39709e333814acb68c425e195a423e18fa76d35745f0884c79"},
+{"at":"D!AC1","formula":"=T.DIST(2,4,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0014","layout":"money-r5-tbig2","layout_sha":"5b5befdd033a83b392c380330048af820af02458b3cf7fb56734f7f93b542249"},
+{"at":"D!AC1","formula":"=T.DIST(1.5,2.25,FALSE)","function":"T.DIST","id":"money-r5-tbig2 0015","layout":"money-r5-tbig2","layout_sha":"51c7d3c760443ada2e817453facd7145829d5825d93fad1c980ce56320cdeb51"}
+]}

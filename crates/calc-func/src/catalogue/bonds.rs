@@ -11,7 +11,7 @@
 //! and back for COUPNCD's and COUPPCD's results; a call without an environment is refused as not
 //! modelled.
 
-use super::financial::{OFFSET_1904, date_1900, required_num, required_number};
+use super::financial::{OFFSET_1904, date_1900, handed_on, required_num, required_number};
 use super::kit::{checked_date_serial, fail, given, num, num_without_logical};
 use crate::call::EvalServices;
 use crate::kernel::{Site, Step};
@@ -26,7 +26,13 @@ use calc_catalogue::ported::bonds::{CODE, ENTRIES as DECLARATIONS};
 
 /// The bill functions admit and validate each date before reading the next scalar.
 fn bill_arguments(site: &Site<'_>, a: &[CalcValue], sv: &EvalServices<'_>) -> Step<[f64; 3]> {
-    Ok([bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?, required_num(site, a, 2)?])
+    Ok([bond_date(site, a, 0, sv)?, bond_date(site, a, 1, sv)?, required_handed_on(site, a, 2)?])
+}
+
+/// A required rate or price that hands Excel's number past the largest double on ([`handed_on`]).
+fn required_handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
+    required_number(&a[index])?;
+    handed_on(site, a, index)
 }
 
 /// PRICE, YIELD and YIELDDISC validate their optional basis before required arguments.
@@ -221,7 +227,7 @@ ported_shared_family! {
         // The optional basis is validated before the required arguments, as YIELD does.
         let basis = validated_bond_basis(s, a, 5)?;
         let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
-        let (rate, yield_rate) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
+        let (rate, yield_rate) = (required_handed_on(s, a, 3)?, required_handed_on(s, a, 4)?);
         // The final subtraction can publish a subnormal price (dc-2bxg7).
         let price = bond::pricemat_kernel(settlement, maturity, issue, rate, yield_rate, Some(basis));
         super::kit::out_with_subnormal(s, price.map_err(|error| bond::map_bond_core_error_to_ws(&error)))
@@ -229,7 +235,7 @@ ported_shared_family! {
     6 yieldmat_fn |s, a, sv| {
         let basis = validated_bond_basis(s, a, 5)?;
         let (settlement, maturity, issue) = (bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?);
-        let (rate, price) = (required_num(s, a, 3)?, required_num(s, a, 4)?);
+        let (rate, price) = (required_handed_on(s, a, 3)?, required_handed_on(s, a, 4)?);
         bond_out(s, bond::yieldmat_kernel(settlement, maturity, issue, rate, price, Some(basis)))
     }
     7 yielddisc_fn |s, a, sv| {
