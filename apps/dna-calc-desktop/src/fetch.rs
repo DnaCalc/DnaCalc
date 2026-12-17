@@ -130,6 +130,11 @@ mod tests {
                 .reply
                 .unwrap();
         }
+        // The formulas are held back until the person enables the workbook's content (dc-psyfa).
+        server
+            .execute_current(Request::EnableMacros, None)
+            .reply
+            .unwrap();
         // Run until every cell has settled: nothing calculating, nothing awaiting a reply. WEBSERVICE
         // is volatile, so a reply can start the next round.
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -150,7 +155,8 @@ mod tests {
             quiet = if busy { 0 } else { quiet + 1 };
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(answered >= 4, "every fetch replied");
+        let shown: Vec<_> = cells.iter().map(|cell| text_of(&server, *cell)).collect();
+        assert!(answered >= 4, "{answered} fetches replied: {shown:?}");
         assert_eq!(text_of(&server, cells[0]), "\"caf\u{e9} ok\"");
         assert_eq!(
             text_of(&server, cells[1]),
