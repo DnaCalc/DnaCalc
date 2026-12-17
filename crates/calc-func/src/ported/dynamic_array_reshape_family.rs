@@ -401,6 +401,9 @@ fn should_ignore_cell(cell: &CalcValue, ignore_mode: usize) -> bool {
     }
 }
 
+/// TOCOL and TOROW. A blank cell stays blank, as every array of cells keeps it (Excel 16.0.20625,
+/// 2026-12-17, over 1, a blank, "x", 2: `=TOCOL(A1:A4)&"|"` is 1|, |, x|, 2|, `=AVERAGE(TOCOL(A1:A4))`
+/// 1.5, `=COUNT(TOCOL(A1:A4))` 2 and `=ISBLANK(TOCOL(A2))` TRUE); a cell shows it as 0.
 fn eval_flatten_prepared(
     args: &[CalcValue],
     column: bool,
@@ -420,10 +423,6 @@ fn eval_flatten_prepared(
     let cells: Vec<CalcValue> = flatten_cells(&array, by_col)
         .into_iter()
         .filter(|cell| !should_ignore_cell(cell, ignore_mode as usize))
-        .map(|cell| match cell.core_ref() {
-            CoreRef::Empty | CoreRef::Missing => CalcValue::number(0.0),
-            _ => cell,
-        })
         .collect();
     if column {
         build_array(cells.len(), 1, cells)

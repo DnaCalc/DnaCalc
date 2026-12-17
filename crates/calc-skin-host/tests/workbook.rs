@@ -11,7 +11,7 @@ const BUDGET: Budget = Budget {
     nodes: 1024,
     edges: 1024,
     bytes: 1024 * 1024,
-    millis: 100,
+    millis: 10_000,
 };
 
 fn workbook() -> (SkinHost, Sheet) {

@@ -2832,11 +2832,7 @@ impl Run<'_, '_> {
             }
         }
         let Some(closure) = Closure::of(callee) else {
-            return Ok(ClosureCall::Value(match callee.core_ref() {
-                CoreRef::Reference(_) => CalcValue::error(WorksheetErrorCode::Ref),
-                CoreRef::Error(_) => callee.clone(),
-                _ => CalcValue::error(WorksheetErrorCode::Value),
-            }));
+            return Ok(ClosureCall::Value(call_of_no_function(callee)));
         };
         if !std::sync::Arc::ptr_eq(&closure.plan, self.instance.plan()) {
             return Err(not_modelled("a LAMBDA value made by another formula"));
@@ -3174,6 +3170,34 @@ fn names_another_workbook(text: &[u16]) -> bool {
         None => text.split('!').next().unwrap_or_default(),
     };
     text.contains('!') && qualifier.contains('[')
+}
+
+/// What calling a value gives which is no function: a number or a text is #VALUE!, a reference, a
+/// logical or an omitted argument #REF!, an error itself, and an array is called element by element,
+/// where a function it holds is #REF! too and a logical #VALUE! (Excel 16.0.20625, sweep280 callit, 2026-12-17:
+/// `=LET(f,5,f(3))` is #VALUE!, `=LET(f,TRUE,f(3))`, `=A1(3)` and `=LET(f,,f(3))` #REF!,
+/// `=LET(f,{1,2},f(3))` spills two #VALUE!, `=LET(f,VSTACK(SUM,MAX),f(3))` two #REF! and
+/// `=INDEX(VSTACK(SUM,MAX),2)(3,4)` is #REF!).
+fn call_of_no_function(callee: &CalcValue) -> CalcValue {
+    match callee.core_ref() {
+        _ if callee.callable_value().is_some() => CalcValue::error(WorksheetErrorCode::Ref),
+        CoreRef::Error(_) => callee.clone(),
+        CoreRef::Reference(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing => {
+            CalcValue::error(WorksheetErrorCode::Ref)
+        }
+        CoreRef::Array(array) => CalcArray::new(
+            array.shape(),
+            array
+                .iter_row_major()
+                .map(|element| match element.core_ref() {
+                    CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
+                    _ => call_of_no_function(element),
+                })
+                .collect(),
+        )
+        .map_or_else(|| CalcValue::error(WorksheetErrorCode::Value), CalcValue::array),
+        _ => CalcValue::error(WorksheetErrorCode::Value),
+    }
 }
 
 /// The caller of LAMBDA values for one eager call's kernel ([`calc_func::CallableInvoker`]): each

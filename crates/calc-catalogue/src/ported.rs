@@ -254,13 +254,13 @@ pub mod lambda_helpers {
         code: CODE;
     1 "MAP" (2, 254) [R "array1" ~ ArrayAtRoot, R "lambda_or_array2" ~ AggregateAtRootTwice] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1, usize::MAX]));
         context [Cells, Callables]; ;
-    2 "REDUCE" (3, 3) [R "initial_value" ~ AggregateAtRoot, R "array" ~ ArrayAtRoot, R "lambda" ~ AggregateAtRoot] result MayBeEither; traits take_reference_array; three_d (None, Some(&[1]), Some(&[0, 2]));
+    2 "REDUCE" (3, 3) [R "initial_value" ~ AggregateAtRoot, R "array" ~ ArrayAtRoot, V "lambda"] result MayBeEither; traits take_reference_array; three_d (None, Some(&[1]), Some(&[0, 2]));
         context [Cells, Callables]; ;
-    3 "SCAN" (3, 3) [R "initial_value" ~ AggregateAtRoot, R "array" ~ ArrayAtRoot, R "lambda" ~ AggregateAtRoot] traits take_reference_array; three_d (None, Some(&[1]), Some(&[0, 2]));
+    3 "SCAN" (3, 3) [R "initial_value" ~ AggregateAtRoot, R "array" ~ ArrayAtRoot, V "lambda"] traits take_reference_array; three_d (None, Some(&[1]), Some(&[0, 2]));
         context [Cells, Callables]; ;
-    4 "BYROW" (1, 2) [R "array" ~ ArrayAtRoot, R "lambda" ~ AggregateAtRoot] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
+    4 "BYROW" (1, 2) [R "array" ~ ArrayAtRoot, V "lambda"] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
         context [Cells, Callables]; ;
-    5 "BYCOL" (1, 2) [R "array" ~ ArrayAtRoot, R "lambda" ~ AggregateAtRoot] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
+    5 "BYCOL" (1, 2) [R "array" ~ ArrayAtRoot, V "lambda"] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
         context [Cells, Callables]; ;
     6 "MAKEARRAY" (3, 3) [V "rows", V "cols", R "lambda" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[]));
         context [NumericMode, Callables]; ;
