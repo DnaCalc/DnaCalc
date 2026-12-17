@@ -327,7 +327,7 @@ ported_shared_family! {
     49 mdeterm |s, a, sv| {
         arrays_first(s, a, &[0], sv)?;
         let m = matrix(s, a, 0, sv)?;
-        out(s, k::matrix_family::determinant_kernel(&m))
+        out_with_subnormal(s, k::matrix_family::determinant_kernel(&m))
     }
     // R26 legacy INDEX(MINVERSE(CHOOSE(...))) retains the two-column matrix.
     50 minverse |s, a, sv| {
