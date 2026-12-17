@@ -954,6 +954,15 @@ pub(super) fn number_of(
     {
         return Ok(None);
     }
+    // MODE counts a number past the double range as the value it is, given directly or held
+    // (Excel 16.0.20625, sweep280 stats r3 review3/fu3, E3 = ROUND(1.7976931348623157*10^308,-308):
+    // `=MODE(E3,E3)` and `=MODE(E3,1,1,E3)` are E3, `=MODE(1,E3,E3,1)` is 1, `=MODE(E3)` #N/A).
+    if matches!(held, Held::ModeNumbers)
+        && value.is_excel_overflow()
+        && let CoreRef::Number(n) = value.core_ref()
+    {
+        return Ok(Some(n));
+    }
     if origin == Origin::Direct {
         if matches!(held, Held::ModeNumbers)
             && matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing)

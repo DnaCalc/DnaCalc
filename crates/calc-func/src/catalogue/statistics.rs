@@ -274,19 +274,24 @@ fn modes(values: &[f64]) -> Vec<f64> {
 /// frequent numbers, in order of first appearance; #N/A when no number repeats. A mode is one of
 /// the values, published as it is, a subnormal one included (Excel 16.0.20625, lane cf-stats:
 /// MODE of two cells holding 1.5*2^-1022-2^-1022 is 0x0008000000000000, MODE.MULT of
-/// {s,s,t,t,0} and 0 spills s, t and 0).
+/// {s,s,t,t,0} and 0 spills s, t and 0), a number past the double range too.
 fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, all_of_them: bool) -> Step<CalcValue> {
     super::aggregate::mode_direct_first(site, a, sv)?;
     let found = modes(&all(site, a, sv, Held::ModeNumbers)?);
     let Some(&first) = found.first() else {
         return fail(WorksheetErrorCode::NA);
     };
+    // A mode past the double range is published as the value it was (its NaN payload).
+    let publish = |m: f64| match CalcValue::excel_overflow_number(m) {
+        Some(overflow) => Ok(overflow),
+        None => out_with_subnormal(site, Ok(m)),
+    };
     if !all_of_them {
-        return out_with_subnormal(site, Ok(first));
+        return publish(first);
     }
     let mut rows = Vec::with_capacity(found.len());
     for m in found {
-        rows.push(vec![out_with_subnormal(site, Ok(m))?]);
+        rows.push(vec![publish(m)?]);
     }
     CalcArray::from_rows(rows).map(CalcValue::array).ok_or_else(|| site.not_modelled(None))
 }
