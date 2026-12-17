@@ -2575,76 +2575,15 @@ pub(super) fn only_token(node: &SyntaxNode) -> Option<&Token> {
 /// Significant digits Excel keeps of a number it reads.
 pub(super) const SIGNIFICANT_DIGITS: usize = 15;
 
-/// A number literal's value: the binary64 nearest to its decimal (ties to even), a zero as +0.
+/// A number literal's value, read as Excel reads number text ([`calc_func::number_literal`]).
 fn number(node: &SyntaxNode) -> Result<Literal, CompileError> {
     let value = only_token(node)
-        .and_then(|token| read_number_literal(token.text()))
+        .and_then(|token| calc_func::number_literal(token.text()))
         .ok_or(CompileError::NotModelled {
             span: node.span(),
             gap: Gap::NumberLiteral,
         })?;
     Ok(Literal::Number(value.to_bits()))
-}
-
-/// Read the value of an admitted number token for the compiler and worksheet entry.
-/// Digits after the 15th significant one are read as 0, as Excel keeps 15 (dc-uar: Excel
-/// 16.0.20527 gives `7200547821627.375&""` as `7200547821627.37` and `1234567890123455&""` as
-/// `1234567890123450`, 384 of 384 such literals in the catalogue oracle's dcuar_text rows).
-pub(super) fn read_number_literal(text: &str) -> Option<f64> {
-    let (digits, nonzero) = significant_digits(text);
-    let kept;
-    let text = if digits > SIGNIFICANT_DIGITS {
-        kept = fifteen_digits(text);
-        kept.as_str()
-    } else {
-        text
-    };
-    let parsed: f64 = text.parse().ok()?;
-    let value = if !parsed.is_finite() || (parsed == 0.0 && nonzero) {
-        return None;
-    } else if parsed.is_subnormal() {
-        // Excel holds no subnormal: a literal below the normal range that it accepts is 0
-        // (`=1E-308+1E-308` is 0, and `=1E-308` is stored as `=0`); one it does not accept
-        // (`=1E-310`) is refused.
-        if !calc_func::number_literal_scale_is_readable(text) {
-            return None;
-        }
-        0.0
-    } else {
-        parsed
-    };
-    Some(value)
-}
-
-/// A number literal with the digits of its mantissa after the 15th significant one written as 0.
-fn fifteen_digits(text: &str) -> String {
-    let mut seen = 0;
-    let mut exponent = false;
-    text.chars()
-        .map(|c| {
-            if c == 'e' || c == 'E' {
-                exponent = true;
-            }
-            if exponent || !c.is_ascii_digit() || (seen == 0 && c == '0') {
-                return c;
-            }
-            seen += 1;
-            if seen > SIGNIFICANT_DIGITS { '0' } else { c }
-        })
-        .collect()
-}
-
-/// The significant digits of a number literal's mantissa (from its first to its last non-zero
-/// digit), and whether it has a non-zero digit at all.
-fn significant_digits(text: &str) -> (usize, bool) {
-    let mantissa = text.split(['e', 'E']).next().unwrap_or_default();
-    let digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
-    let first = digits.iter().position(|&d| d != b'0');
-    let last = digits.iter().rposition(|&d| d != b'0');
-    match (first, last) {
-        (Some(first), Some(last)) => (last - first + 1, true),
-        _ => (0, false),
-    }
 }
 
 /// A string literal's text: inside its quotes, each doubled quote one quote.
