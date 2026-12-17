@@ -283,8 +283,9 @@ fn period(c: Ctx) -> Result<Period, BondCoreEvalError> {
 ///
 /// Two staged cases, both live-Excel identified:
 /// * **Non-negative integer exponent** (on-coupon settlement, where `off = dsc/e = 1`,
-///   so every `off+k` is an integer) → the C-runtime `pow` integer special case =
-///   **binary exponentiation** with products stored from PC64. The initial 25
+///   so every `off+k` is an integer) → POWER's whole power
+///   ([`crate::ported::power_fn::integer_power`]): binary exponentiation with products stored
+///   from PC64, and the decimal scale at base ten. The initial 25
 ///   pilot controls did not distinguish the product word. R33 adjacent windows
 ///   separate it from strict multiplication on 961 of 10,752 public POWER controls;
 ///   the paired weighted-redemption and PRICE compositions match all 10,752.
@@ -306,10 +307,8 @@ pub(super) fn excel_bond_pow(base: f64, exp: f64) -> f64 {
         return crate::ported::excel_numeric::excel_sqrt_staged(base);
     }
     if exp.fract() == 0.0 && exp.abs() < u32::MAX as f64 {
-        // R33 on-coupon POWER/PRICE/DURATION controls distinguish the
-        // stored-PC64 products. Reuse the shared integer-power loop directly;
-        // the worksheet POWER wrapper's base-ten policy is a separate rule.
-        let p = crate::ported::power_fn::binexp_positive(base, exp.abs() as u64);
+        // POWER's own whole power: stored PC64 products, and the decimal scale at base ten.
+        let p = crate::ported::power_fn::integer_power(base, exp.abs() as u32);
         return if exp >= 0.0 { p } else { excel_x87_div(1.0, p) };
     }
     if exp < 0.0 {
@@ -318,13 +317,7 @@ pub(super) fn excel_bond_pow(base: f64, exp: f64) -> f64 {
         crate::ported::excel_numeric::excel_pow_chain(base, exp)
     }
 }
-fn pcomp_disc(
-    rate: f64,
-    yld: f64,
-    red: f64,
-    c: Ctx,
-    p: Period,
-) -> Result<(f64, f64, f64, f64, f64), BondCoreEvalError> {
+fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, BondCoreEvalError> {
     let f = c.frequency as f64;
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     let a = days_between_num(p.prev, c.settlement, c.basis)?;
@@ -336,10 +329,9 @@ fn pcomp_disc(
     // PRICE error, G6-03d). Excel's own COUPDAYSNC still PUBLISHES the actual
     // days at bases 2/3 — PRICE's internal DSC deliberately diverges from the
     // published COUP* function. (W109 G6-03d; b37/b38 live-Excel, build 20131.)
+    // At basis 2 a coupon period longer than 360/f leaves dsc negative in its last days, and
+    // Excel prices on with it.
     let dsc = e - a;
-    if yld <= -f {
-        return Err(derr(WorksheetErrorCode::Num));
-    }
     // Every product and quotient is stored, +0 below the normal range; the sums keep a subnormal
     // (excel_stored_mul).
     let (mul, div) = (excel_stored_mul, excel_stored_div);
@@ -347,24 +339,19 @@ fn pcomp_disc(
     let coup = mul(rate, 100.0 / f);
     let accrued_fraction = div(a, e);
     if p.n == 1 {
-        // The single-coupon path prorates the stored coupon (dc-bz31s).
+        // The single-coupon path prorates the stored coupon (dc-bz31s). Its denominator is not
+        // checked: a negative dsc makes it negative or zero, and a quotient with no value (an
+        // overflow, x/0) reads 0, as in YIELD's one-coupon step (sweep280 money r4 PRICE-B2:
+        // PRICE(DATE(2024,12,30),DATE(2025,1,1),0.05,100,100,1,2) is -950.0555555555551, and at a
+        // yield of 180, where the denominator is 0, -110.05555555555556 = -accrued).
         let accr = mul(coup, accrued_fraction);
         let den = excel_x87_add(1.0, mul(div(yld, f), div(dsc, e)));
-        if den <= 0.0 {
-            return Err(derr(WorksheetErrorCode::Num));
-        }
-        let dirty = div(red + coup, den);
-        let ans = dirty - accr;
-        if !ans.is_finite() {
-            return Err(derr(WorksheetErrorCode::Num));
-        }
-        return Ok((ans, dirty, coup, a, e));
+        let dirty = excel_stored_or_zero(excel_x87_div(excel_x87_add(red, coup), den));
+        let ans = excel_x87_sub(dirty, accr);
+        return if ans.is_finite() { Ok(ans) } else { Err(derr(WorksheetErrorCode::Num)) };
     }
     let accr = mul(100.0, mul(div(rate, f), accrued_fraction));
     let base = excel_x87_add(1.0, div(yld, f));
-    if base <= 0.0 {
-        return Err(derr(WorksheetErrorCode::Num));
-    }
     let off = div(dsc, e);
     let mut pv = 0.0;
     for k in 0..p.n {
@@ -383,7 +370,7 @@ fn pcomp_disc(
     if !ans.is_finite() {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    Ok((ans, dirty, coup, a, e))
+    Ok(ans)
 }
 
 pub fn accrintm_kernel(
@@ -544,8 +531,67 @@ pub fn price_kernel(
 ) -> Result<f64, BondCoreEvalError> {
     let c = ctx(settlement, maturity, frequency, basis_)?;
     let p = period(c)?;
-    Ok(pcomp_disc(rate(rate_)?, rate(yld)?, pos(red)?, c, p)?.0)
+    pcomp_disc(rate(rate_)?, rate(yld)?, pos(red)?, c, p)
 }
+/// The first yield of YIELD's and ODDFYIELD's Newton search, from the years to maturity `yrs`:
+/// `(yrs * rate * 100 - d) / (yrs * 100 + d * yrs / 2 + d / 4)` with `d = price - 100`. Every
+/// product and quotient is stored, +0 below the normal range, as in PRICE (excel_stored_mul;
+/// sweep280, Excel 16.0.20625: YIELD(DATE(2024,7,1),DATE(2030,1,1),2^-1023,100,100,2,0) is 0, its
+/// seed 2^-1023 stored as +0, while 3E-308 is the seed 3E-308), and an overflowing `d * yrs`
+/// leaves no seed (#NUM!), not the quotient 0. ODDFYIELD ran the same quotient multiplied through by the frequency, so
+/// `d * f * yrs` overflowed first: with price 1E+307 and redemption 1E+306 over 14 years
+/// Excel answers -0.1561063104300378 at frequency 2 and -0.1592774746724265 at 4, and over 29
+/// years a price of 5E+306 has an answer and 7E+306 is #NUM! (sweep280 money r4 ODDFY-SEED).
+pub(super) fn yield_seed(yrs: f64, rate: f64, price: f64) -> f64 {
+    let (mul, div) = (excel_stored_mul, excel_stored_div);
+    let d = excel_x87_sub(price, 100.0);
+    let tc = mul(mul(yrs, rate), 100.0);
+    let den = excel_x87_add(excel_x87_add(mul(yrs, 100.0), div(mul(d, yrs), 2.0)), div(d, 4.0));
+    if den.is_finite() { div(excel_x87_sub(tc, d), den) } else { f64::NAN }
+}
+
+/// The slope of YIELD's Newton step, shared with ODDFYIELD: minus the sum over the n coupons of
+/// `(off + k) * cp / (f * base^(off + k + 1))`, k from 0, and the redemption's
+/// `(off + n - 1) * red / (f * base^(off + n))`, each term divided by its own `f` times discount
+/// as it is added. A discount or `f` times a discount that overflows, or a coupon sum that does,
+/// has no slope (#NUM!). A redemption term that overflows is left out and reported, and the
+/// caller publishes the iterate only when the step is already within tolerance:
+/// `t_red = (rex_pv * red) / r_denom` overflowing (any frequency) leaves `slope = -t_cp`, and
+/// `|step| <= 1e-10` is checked first (cb26 Y2-B + nl27 live holdout/pz-Y3). When the term is
+/// finite, a sum `t_cp + t_red` that overflows is not rejected (slope -inf, step -0, the iterate).
+/// ODDFYIELD divided the sum by f once at the end, so a term that fits under f times its
+/// discount overflowed: ODDFYIELD(DATE(2024,11,15),DATE(2039,1,15),DATE(2024,10,1),
+/// DATE(2025,1,15),0.05,1E+10,1E+306,2,0) is 57.80476942617709 in Excel, and published its seed
+/// -0.136; with redemption 1E+307 and price 100 it is #NUM! (sweep280 money r4 ODDFY-OVF).
+/// YIELD forms its products and quotients unstored; ODDFYIELD stores them (+0 below the
+/// normal range), so the two operations are the caller's.
+pub(super) fn yield_slope(
+    base: f64,
+    off: f64,
+    n: i64,
+    cp: f64,
+    red: f64,
+    f: f64,
+    mul: fn(f64, f64) -> f64,
+    div: fn(f64, f64) -> f64,
+) -> Option<(f64, bool)> {
+    let mut t_cp = 0.0_f64;
+    for k in 0..n {
+        let disc1 = excel_bond_pow(base, excel_x87_add(off, (k + 1) as f64));
+        let denom = mul(f, disc1);
+        if !disc1.is_finite() || !denom.is_finite() {
+            return None;
+        }
+        t_cp = excel_x87_add(t_cp, div(mul(excel_x87_add(off, k as f64), cp), denom));
+    }
+    let r_denom = mul(f, excel_bond_pow(base, excel_x87_add(off, n as f64)));
+    if !r_denom.is_finite() || !t_cp.is_finite() {
+        return None;
+    }
+    let t_red = div(mul(excel_x87_add(off, (n - 1) as f64), red), r_denom);
+    Some(if t_red.is_finite() { (-excel_x87_add(t_cp, t_red), false) } else { (-t_cp, true) })
+}
+
 pub fn yield_kernel(
     settlement: f64,
     maturity: f64,
@@ -709,14 +755,8 @@ pub fn yield_kernel(
         }
     };
     let yrs = excel_x87_add(k_yr as f64, frac);
-    let d = excel_x87_sub(price, 100.0);
-    // Every product and quotient is stored as +0 below the normal range, as in PRICE
-    // (excel_stored_mul; sweep280, Excel 16.0.20625: YIELD(DATE(2024,7,1),DATE(2030,1,1),2^-1023,
-    // 100,100,2,0) is 0, its seed 2^-1023 stored as +0, while 3E-308 is the seed 3E-308).
     let (mul, div) = (excel_stored_mul, excel_stored_div);
-    let tc = mul(mul(yrs, rate_), 100.0);
-    let den = excel_x87_add(excel_x87_add(mul(yrs, 100.0), div(mul(d, yrs), 2.0)), div(d, 4.0));
-    let mut y = div(excel_x87_sub(tc, d), den);
+    let mut y = yield_seed(yrs, rate_, price);
     if !y.is_finite() {
         if tracing {
             crate::trace::hit(3);
@@ -750,13 +790,10 @@ pub fn yield_kernel(
         if tracing && base < 0.0 {
             crate::trace::hit(7);
         }
-        let (mut pv, mut t_cp) = (0.0_f64, 0.0_f64);
-        for k in 1..=p.n {
-            let ex_pv = excel_x87_add(off, (k - 1) as f64);
-            let ex1 = excel_x87_add(off, k as f64);
-            let disc = excel_bond_pow(base, ex_pv);
-            let disc1 = excel_bond_pow(base, ex1);
-            if !disc.is_finite() || !disc1.is_finite() {
+        let mut pv = 0.0_f64;
+        for k in 0..p.n {
+            let disc = excel_bond_pow(base, excel_x87_add(off, k as f64));
+            if !disc.is_finite() {
                 if tracing {
                     crate::trace::hit(9);
                     crate::trace::record_iterations(iter + 1);
@@ -764,60 +801,20 @@ pub fn yield_kernel(
                 return Err(derr(WorksheetErrorCode::Num));
             }
             pv = excel_x87_add(pv, excel_x87_div(cp, disc));
-            let denom = excel_x87_mul(f, disc1);
-            if !denom.is_finite() {
-                if tracing {
-                    crate::trace::hit(9);
-                    crate::trace::record_iterations(iter + 1);
-                }
-                return Err(derr(WorksheetErrorCode::Num));
-            }
-            t_cp = excel_x87_add(t_cp, excel_x87_div(excel_x87_mul(ex_pv, cp), denom));
         }
-        let rex_pv = excel_x87_add(off, (p.n - 1) as f64);
-        let rex1 = excel_x87_add(off, p.n as f64);
-        let r_disc = excel_bond_pow(base, rex_pv);
-        let r_disc1 = excel_bond_pow(base, rex1);
-        if !r_disc.is_finite() || !r_disc1.is_finite() {
-            if tracing {
-                crate::trace::hit(9);
-                crate::trace::record_iterations(iter + 1);
-            }
-            return Err(derr(WorksheetErrorCode::Num));
-        }
-        pv = excel_x87_add(pv, excel_x87_div(red, r_disc));
-        // Redemption derivative finiteness (cb26 Y2-B + nl27 live holdout/pz-Y3):
-        // `f * r_disc1` overflow is rejected immediately; if `t_red = (rex_pv * red) / r_denom`
-        // overflows (`!t_red.is_finite()`, any frequency), Excel omits `t_red` from `slope`
-        // (`slope = -t_cp`), checks `|step| <= 1e-10` first (publishing `y` when `|pv/t_cp| <= 1e-10`),
-        // and only returns `#NUM!` when `|step| > 1e-10`. When `t_red` is finite, `t_cp + t_red == +inf`
-        // is not rejected (`slope = -inf -> step = -0.0 -> Ok(y)`).
-        let r_denom = if c.frequency == 1 {
-            r_disc1
+        let r_disc = excel_bond_pow(base, excel_x87_add(off, (p.n - 1) as f64));
+        let slope = if r_disc.is_finite() {
+            pv = excel_x87_add(pv, excel_x87_div(red, r_disc));
+            yield_slope(base, off, p.n, cp, red, f, excel_x87_mul, excel_x87_div)
         } else {
-            let d = excel_x87_mul(f, r_disc1);
-            if !d.is_finite() {
-                if tracing {
-                    crate::trace::hit(9);
-                    crate::trace::record_iterations(iter + 1);
-                }
-                return Err(derr(WorksheetErrorCode::Num));
-            }
-            d
+            None
         };
-        if !pv.is_finite() || !t_cp.is_finite() {
+        let Some((mut slope, t_red_overflow)) = slope.filter(|_| pv.is_finite()) else {
             if tracing {
                 crate::trace::hit(9);
                 crate::trace::record_iterations(iter + 1);
             }
             return Err(derr(WorksheetErrorCode::Num));
-        }
-        let t_red = excel_x87_div(excel_x87_mul(rex_pv, red), r_denom);
-        let t_red_overflow = !t_red.is_finite();
-        let mut slope = if t_red_overflow {
-            -t_cp
-        } else {
-            -excel_x87_add(t_cp, t_red)
         };
         // An infinite correction publishes the last finite iterate on either
         // side of -frequency. A normal slope can also overflow the quotient.
@@ -916,7 +913,7 @@ pub fn duration_kernel(
     // controls identify stored-PC64 redemption quotients separately from the
     // unresolved off-coupon producer. In this kernel,
     // numerator and denominator discount the SAME cashflows with the SAME `off`.
-    let coup = 100.0 * coupon / f;
+    let coup = excel_x87_div(excel_x87_mul(100.0, coupon), f);
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     // The accrued span A is `CoupDaysBS` (F# `IDayCount.DaysBetween`, numerator
     // position): for US 30/360 this is `dateDiff360US ... ModifyStartDate`
@@ -927,16 +924,16 @@ pub fn duration_kernel(
     // `end==31` BEFORE adjusting the start (giving 31, matching Excel). This is
     // the W109 G6-03c b45 month-end break (the ~2.5e13-ULP FC-45747-b0 explosion).
     let a = days_between_num(p.prev, c.settlement, c.basis)?;
-    let off = (e - a) / e;
+    let off = excel_x87_div(e - a, e);
     // Excel's redemption time is S(S(off + n) - 1), not S(off + (n - 1)): the
     // two differ whenever the sum crosses a binade (bank: every DURATION and
     // MDURATION miss with n > 1 has them different). The n = 1 bond runs the
     // same weighted ratio, so its answer depends on the yield.
-    let base = 1.0 + yld / f;
+    let base = excel_x87_add(1.0, excel_x87_div(yld, f));
     let mut num = 0.0;
     let mut den = 0.0;
     for k in 0..p.n {
-        let diff = off + k as f64;
+        let diff = excel_x87_add(off, k as f64);
         let disc = excel_bond_pow(base, diff);
         if !disc.is_finite() {
             return Err(derr(WorksheetErrorCode::Num));
@@ -951,7 +948,7 @@ pub fn duration_kernel(
         );
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
-            let redemption_time = (off + p.n as f64) - 1.0;
+            let redemption_time = excel_x87_sub(excel_x87_add(off, p.n as f64), 1.0);
             // The redemption is discounted with its own power of S(S(off + n) - 1), not with the last coupon's
             // `disc` for `off + (n - 1)`: the two exponents differ whenever off + n crosses a binade (n = 2, 4, 8,
             // 16, ...). Excel 16.0.20625 (ww34, 2026-12-04): 2,100 random DURATION rows (bases 0-3, frequency 1/2/4,
@@ -960,11 +957,11 @@ pub fn duration_kernel(
             if !redemption_disc.is_finite() {
                 return Err(derr(WorksheetErrorCode::Num));
             }
-            num = excel_x87_add(num, excel_x87_div(redemption_time * 100.0, redemption_disc));
+            num = excel_x87_add(num, excel_x87_div(excel_x87_mul(redemption_time, 100.0), redemption_disc));
             den = excel_x87_add(den, excel_x87_div(100.0, redemption_disc));
         }
     }
-    Ok(excel_x87_div(num, den) / f)
+    Ok(excel_x87_div(excel_x87_div(num, den), f))
 }
 pub fn mduration_kernel(
     settlement: f64,
@@ -978,7 +975,7 @@ pub fn mduration_kernel(
     let duration = duration_kernel(settlement, maturity, coupon, yld, frequency, basis_)?;
     // The quotient is stored as +0 below the normal range (sweep280, Excel 16.0.20625:
     // MDURATION(45000,45001,0.05,9E+307,1,0) is 0).
-    Ok(excel_underflow_to_zero(excel_x87_div(duration, 1.0 + rate(yld)? / f)))
+    Ok(excel_underflow_to_zero(excel_x87_div(duration, excel_x87_add(1.0, excel_x87_div(rate(yld)?, f)))))
 }
 fn is_month_end(s: i64) -> bool {
     ymd_from_excel_serial(WorkbookDateSystem::System1900, s as f64)
