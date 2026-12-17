@@ -52,6 +52,7 @@ mod information;
 mod lambda_helpers;
 mod logical;
 mod logical_more;
+pub use logical_more::Selection;
 mod lookup;
 mod math;
 mod offset;
@@ -772,6 +773,29 @@ impl<'c> FunctionCallTarget<'c> {
                 )
             })
             .flatten()
+    }
+
+    /// What the single value `selector` at `index`, a condition of IFS or the expression `first` or
+    /// a case of SWITCH, says about the result.
+    pub fn selection(
+        self,
+        first: &CalcValue,
+        index: usize,
+        selector: &CalcValue,
+        numeric: &NumericMode,
+    ) -> Selection {
+        logical_more::selector_says(
+            self.entry.traits.whole_result_policy,
+            first,
+            index,
+            selector,
+            numeric,
+        )
+    }
+
+    /// Whether the function takes `count` arguments.
+    pub fn accepts(self, count: usize) -> bool {
+        self.entry.arity.accepts(count)
     }
 
     /// Signature and parameter descriptions for callers and editors.

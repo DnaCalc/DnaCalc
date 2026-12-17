@@ -1727,6 +1727,7 @@ impl Run<'_, '_> {
         let mut lifted = false;
         let form = self.instance.plan.form;
         let mut computed_blank_results = Vec::new();
+        let (read_from, mut selectors) = self.read_selectors(target, start, argc, admission)?;
         for index in 0..argc {
             let mut value = self.stack[start + index].clone();
             // dc-b1l: a legacy formula gives a function that does not run once per reference of
@@ -1753,7 +1754,13 @@ impl Run<'_, '_> {
             if paired_result && value.callable_value().is_none() && value.is_empty() {
                 computed_blank_results.push(index);
             }
-            let admitted = self.admit(target, index, value, admission)?;
+            let admitted = match selectors.get_mut(index).and_then(Option::take) {
+                Some(read) => read,
+                None if index < read_from && matches!(value.core_ref(), CoreRef::Reference(_)) => {
+                    CalcValue::empty()
+                }
+                None => self.admit(target, index, value, admission)?,
+            };
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -1778,6 +1785,67 @@ impl Run<'_, '_> {
             }
         }
         Ok((lifted, computed_blank_results))
+    }
+
+    /// The conditions of an IFS call or the expression and cases of a SWITCH call, read in turn,
+    /// by position, and the position from which the call reads its references as any other does:
+    /// before it, a reference not read here stays unread.
+    ///
+    /// Excel reads every condition and case that is one cell, after the one that decides as well,
+    /// but a range only while none has decided. It reads no result and no default: the chosen one
+    /// is the result as it stands. Only a condition IFS cannot use, a text, makes it read its own
+    /// result and all that follow, and an array makes the call read everything (16.0.20625,
+    /// 2026-12-17, dc-xmf4d: `=IFS(TRUE,1,E2,2)`, `=IFS(NA(),1,E2,2)` and `=SWITCH(1,1,2,E2,3)` in
+    /// E2 are on a circular reference, `=IFS(TRUE,1,B2:E2,2)`, `=IFS(FALSE,E2,FALSE,1)` and
+    /// `=SWITCH(1,1,2,5,E2,E2)` on none; `=IFS("x",1,TRUE,A1:A3)` spills three #VALUE!,
+    /// `=IFS(FALSE,A1:A3,"x",1)` is one).
+    fn read_selectors(
+        &self,
+        target: Target,
+        start: usize,
+        argc: usize,
+        admission: Admission,
+    ) -> Result<(usize, Vec<Option<CalcValue>>), EvalFault> {
+        use calc_func::{PairedResult, Selection};
+        let paired = target.0.traits().paired_result;
+        let is_selector = |index: usize| match paired {
+            PairedResult::Odd => index % 2 == 0,
+            PairedResult::EvenAfterSelector => index == 0 || index % 2 == 1 && index + 1 < argc,
+            PairedResult::None => false,
+        };
+        let operands = &self.stack[start..start + argc];
+        if paired == PairedResult::None
+            || !target.0.accepts(argc)
+            || !operands
+                .iter()
+                .any(|value| matches!(value.core_ref(), CoreRef::Reference(_)))
+        {
+            return Ok((0, Vec::new()));
+        }
+        let mut read = vec![None; argc];
+        let mut decided = false;
+        for index in (0..argc).filter(|index| is_selector(*index)) {
+            let operand = &operands[index];
+            let is_range = matches!(operand.core_ref(), CoreRef::Reference(reference)
+                if !matches!(reference.areas(), [area] if area.cell_count() == 1));
+            if decided && is_range {
+                continue;
+            }
+            let value = self.admit(target, index, operand.clone(), admission)?;
+            if !decided {
+                if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+                    return Ok((0, read));
+                }
+                let first = read[0].as_ref().unwrap_or(&value);
+                match target.0.selection(first, index, &value, self.numeric) {
+                    Selection::Next => {}
+                    Selection::Decided => decided = true,
+                    Selection::Unusable => return Ok((index, read)),
+                }
+            }
+            read[index] = Some(value);
+        }
+        Ok((argc, read))
     }
 
     /// `array`, an array of references, with each reference it holds read as `how` says
