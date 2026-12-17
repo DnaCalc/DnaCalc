@@ -223,7 +223,7 @@ fn decimal_charge(value: f64) -> f64 {
     if value == 0.0 {
         return 0.0;
     }
-    let reading = ExactDecimal::fifteen_x87(value, false).expect("a finite depreciation charge");
+    let reading = ExactDecimal::fifteen_x87(value, false);
     let whole = reading.round_at(0, Direction::Nearest).unwrap_or(reading);
     whole.text().parse().expect("a decimal depreciation charge")
 }

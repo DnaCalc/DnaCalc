@@ -763,8 +763,7 @@ pub(crate) fn number_to_excel_text(n: f64) -> Result<String, WorksheetErrorCode>
     }
 
     let sign = if n < 0.0 { "-" } else { "" };
-    let exact = crate::decimal::ExactDecimal::fifteen_x87(n, true)
-        .expect("finite non-zero complex coefficient");
+    let exact = crate::decimal::ExactDecimal::fifteen_x87(n, true);
     let digits = exact.coefficient.digits();
     let scale = exact.exponent;
     let decimal = format!("{digits}e{scale}");

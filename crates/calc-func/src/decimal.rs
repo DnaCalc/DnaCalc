@@ -477,11 +477,11 @@ impl ExactDecimal {
     /// 16-digit integer `M`, publishes `M * 10^-s1` via the nibble chain to binary64 `y`, and
     /// reads `y` with the shared Q0.64 reader (150/150 at `k = -485`; lane cbn1: 3,251 of 3,251
     /// fresh sliver answers at both exponents, where re-scaling `y` by `s1 - 1` gave 3,249).
-    pub(crate) fn fifteen_x87(x: f64, ties_up: bool) -> Option<ExactDecimal> {
+    pub(crate) fn fifteen_x87(x: f64, ties_up: bool) -> ExactDecimal {
         if !ties_up {
-            return Some(crate::number_text::decimal(x));
+            return crate::number_text::decimal(x);
         }
-        Some(Self::directed_reading(x).0)
+        Self::directed_reading(x).0
     }
 
     /// The directed reading and, when scaling kept sixteen digits, the magnitude
@@ -880,7 +880,7 @@ mod tests {
             (0x219f_f77a_4c10_c9e6u64, "100000014705588e-160"),
         ] {
             let x = f64::from_bits(bits);
-            let reading = ExactDecimal::fifteen_x87(x, true).expect("directed reading");
+            let reading = ExactDecimal::fifteen_x87(x, true);
             assert_eq!(reading.text(), expected_text, "bits=0x{bits:016x}");
         }
 
