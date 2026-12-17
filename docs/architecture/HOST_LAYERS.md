@@ -395,7 +395,7 @@ their own (section 5.5).
 | dc-oav0c (closed) | automation commits through `execute(SessionCommand)` (`3b47ea41e`) | Stands for writes. `Select` stayed on `dispatch_from(SkinIntent)`: the symptom of the missing view command group. |
 | dc-jq042 (held) | move the remaining UI-ingress `dispatch(SkinIntent)` callers to `SessionCommand`, then move `SkinIntent` to `calc-skin-host` | Changed: `SessionCommand` is a façade that converts into `SkinIntent`, and the log stores `SkinIntent` (`session_command.rs:86-112`, `session.rs:344`), so the dependency points the wrong way. The log's type changes first, `SkinIntent` is then deleted rather than moved (5.5). Scheduled after the construction milestone (8.2). |
 | dc-9cbv9 (held) | one book registry (`CalculationDomain` and the VBA `Factory`/`Books`) | Needed, and wider: the runtime's list of workbooks and windows; ownership rule in 5.8. |
-| dc-87f1t (held) | replace scoped thread-locals (`FILES`, `EVENT_SESSION`, `ACTIVE`) | Wider: the frame and depth thread-locals are the runtime's call stack (5.8): `EVENT_SESSION` (`calc-host/src/automation.rs:154`), `RUN_DEPTH` (`calc-vba/src/events/source.rs:52-53`, `calc-host-vba/src/command.rs:296-297`), `EVENT_SCOPE` (`source.rs:37`), `OBJECT_DENIALS` (`source.rs:46-49`), the XLL `FRAME` (`calc-xll-host/src/callbacks.rs:99`), `OPENING` and `DEFAULT_RUNTIME` (`books.rs:178-182`), `SESSION_MODELS` (`calc-vba/src/projection.rs:45-46`), the dialog `ACTIVE` (`calc-vba/src/dialog.rs:42`), and the worker's `NATIVE_CLOCK` and `SERVER` (`apps/dna-calc-worker/src/workbook.rs:108`, `worker.rs:248-249`). |
+| dc-87f1t | replace scoped thread-locals (`FILES`, `EVENT_SESSION`, `ACTIVE`) | These three are replaced: the lent sessions are frames of `HostRuntime`'s `CallStack` (`calc-host/src/runtime/call_stack.rs`), and the mounted files and the capability policy are a `calc_vba::LoadContext` that `Placement` and `ApplicationOptions` carry and the loaded project keeps. Still thread-locals, for the call stack of 5.8: `RUN_DEPTH` (`calc-vba/src/events/source.rs:52-53`, `calc-host-vba/src/command.rs:296-297`), `EVENT_SCOPE` (`source.rs:37`), `OBJECT_DENIALS` (`source.rs:46-49`), the XLL `FRAME` (`calc-xll-host/src/callbacks.rs:99`), `OPENING` and `DEFAULT_RUNTIME` (`books.rs:178-182`), `SESSION_MODELS` (`calc-vba/src/projection.rs:45-46`), the dialog `ACTIVE` (`calc-vba/src/dialog.rs:42`), and the worker's `NATIVE_CLOCK` and `SERVER` (`apps/dna-calc-worker/src/workbook.rs:108`, `worker.rs:248-249`). |
 
 ---
 
@@ -811,12 +811,12 @@ the frame and depth thread-locals listed in 3.4.
 - **Nested calls.** A command issued from the running frame (an event handler's write, a macro's
   `Workbooks("B").Range("A1").Value = 2`, a handler's `Select` inside `SelectionChange`) is admitted
   as a child frame. A call into a workbook already borrowed further up uses the existing loan, as
-  today's `Frame`/`outer` does (`automation.rs:134-165`).
+  `CallStack::lend` and `with_loan` do (`calc-host/src/runtime/call_stack.rs`).
 - **Borrow discipline.** The runtime's own cells (workbooks map, window table, `AppState`, feed) are
   borrowed only for the duration of one read or write, never across a session call, an event
   handler, a VBA step or a COM call. Events are raised by the runtime after the session returns from
   its commit or calculation step, with no session borrow held; the session reports the events due in
-  its receipt. That is what retires `EVENT_SESSION`. The P22 ordering of 3.1 is unchanged: the runtime
+  its receipt. That is what retires the lent sessions on the call stack. The P22 ordering of 3.1 is unchanged: the runtime
   raises Change before or after calculation according to the ingress.
 - **Top-level requests during a frame.** A request from another face while a frame runs is refused
   or queued: an inbound COM call gets `RPC_E_CALL_REJECTED` through the `IMessageFilter`

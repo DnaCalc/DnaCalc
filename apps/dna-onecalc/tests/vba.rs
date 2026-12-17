@@ -418,13 +418,12 @@ End Function
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn native_dictionary_is_available_in_guarded_without_a_policy_request() {
     // CalcVBA keeps `PolicyMode::Safe` for DNA Calc's Guarded until the post-vx1 rename (dc-8ovd).
-    let _policy = calc_vba::policy::PolicyScope::enter(calc_vba::policy::PolicyMode::Safe);
-    let _ = calc_vba::policy::drain_audit();
+    let context = calc_vba::LoadContext::default().with_policy(calc_vba::policy::PolicyMode::Safe);
     let mut s = session();
-    s.load_vba_module("NativeDictionary", "Public Function DictionaryValue() As Long\n Dim d As Object\n Set d = CreateObject(\"Scripting.Dictionary\")\n d.Add \"x\", 7\n DictionaryValue = d(\"x\")\nEnd Function\n", 100_000).unwrap();
+    s.load_vba_module_in(&context, "NativeDictionary", "Public Function DictionaryValue() As Long\n Dim d As Object\n Set d = CreateObject(\"Scripting.Dictionary\")\n d.Add \"x\", 7\n DictionaryValue = d(\"x\")\nEnd Function\n", 100_000).unwrap();
     s.set_formula("=DictionaryValue()");
     assert_eq!(s.calculate().result, Some(CalcValue::number(7.)));
-    assert_eq!(calc_vba::policy::drain_audit().total, 0);
+    assert_eq!(context.audit().unwrap().drain().total, 0);
 }
 
 /// dc-0f1k.4: Excel's default for macro files. An .xlsm with the Mark of the Web (zone 3 or 4)

@@ -149,6 +149,9 @@ pub struct Server {
     intent_bytes: Option<Vec<u8>>,
     /// The web-wasm Windows path persona: OPFS private `C:` plus File System Access API mounts.
     browser_fs: calc_host_vba::files::VirtualFileSystem,
+    /// The session of `browser_fs` every project of this server loads with (dc-87f1t): one current directory, which a
+    /// macro's `ChDir` moves.
+    files: calc_host_vba::files::FileSession,
     /// Registered file-picker answers from browser File System Access API picks (dc-8mc10).
     dialog_answers: calc_host_vba::DialogAnswers,
     print_output: Option<std::rc::Rc<PrintOutput>>,
@@ -502,6 +505,7 @@ impl Server {
     pub fn new_in_runtime(runtime: std::rc::Rc<calc_host::automation::HostRuntime>) -> Server {
         calc_chart_render::install();
         let browser_fs = crate::browser_fs::memory_browser_fs();
+        let files = browser_fs.file_session();
         let status = browser_fs.status();
         let mut book = Workbook::new_blank();
         book.set_default_file_path(Some(status.default_file_path));
@@ -511,8 +515,8 @@ impl Server {
             dna_calc_model::MacroPolicy::default().level(),
         ));
         let workbook = runtime.adopt(book.shared_session());
-        book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook));
-        Self::for_book(runtime, book, workbook, browser_fs)
+        book.set_placement(calc_host_vba::Placement::in_runtime(&runtime, workbook).with_files(files.clone()));
+        Self::for_book(runtime, book, workbook, browser_fs, files)
     }
 
     fn for_book(
@@ -520,6 +524,7 @@ impl Server {
         book: Workbook,
         workbook: u64,
         browser_fs: calc_host_vba::files::VirtualFileSystem,
+        files: calc_host_vba::files::FileSession,
     ) -> Self {
         Server {
             addin_return_policy: None,
@@ -566,6 +571,7 @@ impl Server {
             macro_policy: dna_calc_model::MacroPolicy::default(),
             intent_bytes: None,
             browser_fs,
+            files,
             dialog_answers: Default::default(),
             print_output: None,
             autofit_measurement: None,
@@ -584,7 +590,7 @@ impl Server {
         level: dna_calc_model::MacroSecurity,
     ) -> Self {
         let book = Workbook::for_addin(session, project);
-        let mut view = Self::for_book(self.runtime.clone(), book, workbook, self.browser_fs.clone());
+        let mut view = Self::for_book(self.runtime.clone(), book, workbook, self.browser_fs.clone(), self.files.clone());
         view.addin_return_policy = Some(self.macro_policy);
         view.set_calculation_budget(self.calculation_budget);
         view.set_macro_policy(dna_calc_model::MacroPolicy::pinned_for_serve(level));
@@ -622,10 +628,17 @@ impl Server {
         Event::WorkbookPresented(Box::new(self.outcome(true, None, 0.0)))
     }
 
+    /// Where this server's workbook loads its VBA: its runtime, its identity and the mounted files.
+    fn placement(&self) -> calc_host_vba::Placement {
+        calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook).with_files(self.files.clone())
+    }
+
     /// Install the worker's OPFS-backed [`VirtualFileSystem`] once async startup finishes.
     pub fn set_browser_fs(&mut self, fs: calc_host_vba::files::VirtualFileSystem) {
+        self.files = fs.file_session();
         let status = fs.status();
         self.browser_fs = fs;
+        self.book.set_placement(self.placement());
         self.reported_mount_writes = 0;
         self.book.set_default_file_path(Some(status.default_file_path));
         self.book.set_current_directory(Some(status.current_directory));
@@ -825,7 +838,7 @@ impl Server {
             let scope = match project {
                 Some(project) => project,
                 None => {
-                    let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+                    let placement = self.placement();
                     calc_host_vba::prepare_plain_workbook(
                         &placement, &self.book.host(), self.book.name(), max_steps, None,
                     )?
@@ -1328,14 +1341,12 @@ impl Server {
                     source,
                     max_steps,
                 } => {
-                    let files = self.browser_fs.file_session();
-                    files.with(|| self.book.load_vba_module(&name, &source, max_steps))?;
+                    self.book.load_vba_module(&name, &source, max_steps)?;
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
                 Request::LoadVbaProject { modules, max_steps } => {
-                    let files = self.browser_fs.file_session();
-                    files.with(|| self.book.load_vba_project(&modules, max_steps))?;
+                    self.book.load_vba_project(&modules, max_steps)?;
                     self.collect();
                     Ok(self.done(true, None, 0.0))
                 }
@@ -1365,16 +1376,13 @@ impl Server {
                         self.content_enabled = true;
                         self.sync_formula_policy();
                     }
-                    let files = self.browser_fs.file_session();
-                    let result = files.with(|| {
-                        if self.has_dialog_answers {
-                            self.dialog_answers
-                                .capture(|| self.book.enable_macros_as(mode))
-                                .0
-                        } else {
-                            self.book.enable_macros_as(mode)
-                        }
-                    });
+                    let result = if self.has_dialog_answers {
+                        self.dialog_answers
+                            .capture(|| self.book.enable_macros_as(mode))
+                            .0
+                    } else {
+                        self.book.enable_macros_as(mode)
+                    };
                     match result {
                         Ok(()) => {}
                         // A workbook without a project whose formulas were denied: Enable
@@ -1389,7 +1397,9 @@ impl Server {
                         }
                     }
                     if denied {
-                        // The cells the policy denied take their outside values now.
+                        // The cells the policy denied take their outside values now, also those a
+                        // calculation that still runs has denied: this one replaces it.
+                        self.book.cancel_calculation();
                         let _ = self.book.dispatch(SkinIntent::Calculate {
                             scope: calc_host::CalcScope::Workbook,
                             selection: calc_host::EvalSelection::ForceAll,
@@ -1704,10 +1714,7 @@ impl Server {
                         Request::PressShortcut { key } => (key, Reply::ShortcutHandled),
                         _ => ("{F12}", Reply::F12Handled),
                     };
-                    let files = self.browser_fs.file_session();
-                    let (result, _) = self.dialog_answers.capture(|| {
-                        files.with(|| self.book.press_shortcut(&self.runtime, key))
-                    });
+                    let (result, _) = self.dialog_answers.capture(|| self.book.press_shortcut(&self.runtime, key));
                     self.collect();
                     result.map(reply)
                 }
@@ -1715,20 +1722,19 @@ impl Server {
                 request @ (Request::RunVbaProcedure { .. } | Request::ClickShape { .. }) => {
                     let started = crate::services::now_ms();
                     let before = self.book.host().revision();
-                    let files = self.browser_fs.file_session();
                     let answers = self.has_dialog_answers.then_some(&self.dialog_answers);
-                    let record = files.with(|| match request {
+                    let record = match request {
                         Request::ClickShape { sheet, id } => self.book.click_shape(sheet.id(), id, answers),
                         Request::RunVbaProcedure { procedure } => self.book.run_vba_procedure(&procedure, answers).map(Some),
                         _ => unreachable!(),
-                    })?;
+                    }?;
                     self.collect();
                     let mut outcome = self.outcome(true, None, crate::services::now_ms() - started);
                     outcome.committed = self.book.host().revision() != before;
                     let Some(record) = record else {
                         return Ok(Reply::Done { outcome, opened: None, saved: None });
                     };
-                    let current_directory = files.current_directory();
+                    let current_directory = self.files.current_directory();
                     let mount_writes = self.browser_fs.pending_mount_write_count() as u64;
                     Ok(Reply::VbaRun(vba_run_outcome(
                         record,
@@ -2034,10 +2040,9 @@ impl Server {
                 Request::DoubleClickCell { at } => {
                     let at = at.cell().ok_or("The double-click target is unavailable")?;
                     let revision = self.book.host().revision();
-                    let files = self.browser_fs.file_session();
-                    let cancelled = files.with(|| self.book.with_automation_session(|session| {
+                    let cancelled = self.book.with_automation_session(|session| {
                         session.notify_before_double_click(at)
-                    }))?;
+                    })?;
                     self.collect();
                     let mut outcome = self.outcome(true, None, 0.0);
                     outcome.committed = self.book.host().revision() != revision;
@@ -2049,10 +2054,9 @@ impl Server {
                     {
                         return Err("The workbook changed; refresh preview".into());
                     }
-                    let files = self.browser_fs.file_session();
-                    let cancelled = files.with(|| self.book.with_automation_session(
+                    let cancelled = self.book.with_automation_session(
                         calc_host::HostSession::notify_before_print,
-                    ));
+                    );
                     self.collect();
                     let current = self.book.host().revision().get();
                     let document = if cancelled {
@@ -2382,20 +2386,17 @@ impl Server {
             return;
         };
         let by = self.macro_policy.trust_source();
-        let files = self.browser_fs.file_session();
-        let result = files.with(|| {
-            if self.has_dialog_answers {
-                self.dialog_answers
-                    .capture(|| {
-                        self.book
-                            .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
-                    })
-                    .0
-            } else {
-                self.book
-                    .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
-            }
-        });
+        let result = if self.has_dialog_answers {
+            self.dialog_answers
+                .capture(|| {
+                    self.book
+                        .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
+                })
+                .0
+        } else {
+            self.book
+                .enable_macros_as(crate::workbook::EnableMode::Trusted { by, policy })
+        };
         match result {
             Ok(()) | Err(crate::workbook::EnableRefused::NoProject) => self.collect(),
             Err(refused) => self
@@ -2516,7 +2517,7 @@ impl Server {
         }
         self.addin_scope = None;
         self.workbook = self.runtime.adopt(book.shared_session());
-        book.set_placement(calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook));
+        book.set_placement(self.placement());
         self.book = book;
         self.subscriptions.clear();
         self.subscription_interests.clear();
@@ -3982,11 +3983,8 @@ impl Server {
             Intent::Undo => {
                 let started = crate::services::now_ms();
                 let before = self.book.host().revision();
-                let files = self.browser_fs.file_session();
                 let answers = self.addin_dialogs();
-                let (result, _) = answers.capture(|| {
-                    files.with(|| self.book.run_custom_undo(&self.runtime))
-                });
+                let (result, _) = answers.capture(|| self.book.run_custom_undo(&self.runtime));
                 if matches!(result, Ok(false)) {
                     SkinIntent::Undo
                 } else {
@@ -8580,6 +8578,69 @@ mod async_contract_tests {
             dna_calc_model::MacroSecurity::Guarded,
         ));
         assert!(server.execute_current(Request::EnableMacros, None).reply.is_err());
+    }
+
+    /// Enable content makes every denied formula fetch, also when it comes while the calculation
+    /// that denied the first of them is still running.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_psyfa__enable_content_during_a_calculation_fetches_every_formula() {
+        for settled in [true, false] {
+            let mut server = Server::new();
+            server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+                dna_calc_model::MacroSecurity::Off,
+            ));
+            let route = Rc::new(MockFetch::default());
+            server.set_fetch_route(route.clone());
+            let s = server.book.host().sheets()[0].id();
+            for row in 1..=4 {
+                server
+                    .execute_current(
+                        Request::Intent(Intent::EnterCell {
+                            at: Key::of(CellKey::new(s, row, 2).unwrap()),
+                            text: format!("=WEBSERVICE(\"https://example.test/{row}\")"),
+                        }),
+                        None,
+                    )
+                    .reply
+                    .unwrap();
+                if settled {
+                    drain(&mut server);
+                }
+            }
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .unwrap();
+            let shown = |server: &Server| -> Vec<String> {
+                let cells = (1..=4).map(|row| CellKey::new(s, row, 2).unwrap()).collect();
+                let page = calc_host::project(&server.book().host(), &calc_host::ProjectionRequest { cells }).unwrap();
+                page.cells()
+                    .iter()
+                    .map(|cell| match cell.value() {
+                        calc_host::ProjectedValue::Calculated { value, .. } => format!("{value:?}"),
+                        other => format!("{other:?}"),
+                    })
+                    .collect()
+            };
+            // Each request is answered with its row, until nothing is asked for any more.
+            // WEBSERVICE is volatile, so a reply may start another round.
+            let mut answered = 0;
+            for _ in 0..40 {
+                drain(&mut server);
+                let asked = route.0.borrow().len();
+                for id in answered..asked {
+                    let row = route.0.borrow()[id].url.rsplit('/').next().unwrap().to_owned();
+                    let reply = calc_func::FetchReply::Body(row.into_bytes());
+                    server.complete_fetch(id as u64 + 1, reply.into_value(calc_func::FetchKind::Text));
+                }
+                answered = asked;
+            }
+            let expected: Vec<_> = (1..=4)
+                .map(|row| format!("{:?}", calc_func::FetchReply::Body(row.to_string().into_bytes()).into_value(calc_func::FetchKind::Text)))
+                .collect();
+            assert_eq!(shown(&server), expected, "settled before Enable: {settled}");
+        }
     }
 
     /// A formula entered in the worker fetches through the server's route, parks, and takes its

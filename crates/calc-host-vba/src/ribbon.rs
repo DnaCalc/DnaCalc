@@ -451,7 +451,7 @@ mod tests {
             br#"<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"/>"#.to_vec(),
         );
         let runtime = HostRuntime::new();
-        let host = Rc::new(crate::VbaAutomationHost::new(Default::default()));
+        let host = Rc::new(crate::VbaAutomationHost::new(Default::default(), None));
         let automation = Rc::new(WorkbookAutomation::with_runtime(host, &runtime));
         let ribbon = AddinRibbon::new(RibbonDocument::parse(&part).unwrap(), 1, automation);
         let model = ribbon.model.clone();

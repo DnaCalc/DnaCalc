@@ -39,6 +39,8 @@ $ws.Range('A1').Value2 = 2
 $ws.Range('A2').Formula = '=A1*21'
 $app.Calculate()
 'A2=' + $ws.Range('A2').Value2
+# Quit asks about a changed workbook unless the alerts are off, as Excel's does (dc-dac89).
+$app.DisplayAlerts = $false
 $app.Quit()
 "#;
 

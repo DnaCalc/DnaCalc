@@ -143,30 +143,6 @@ pub fn busy() -> AutoError {
     AutoError::not_modelled("Automation session is busy", OWNER)
 }
 
-/// One workbook's lent session. A nested loan (a macro in one workbook running another's)
-/// keeps the loans it covers in `outer`, so the workbook that is running stays reachable
-/// (dc-oxh8w.56).
-struct Frame<'a> {
-    model: &'a WorkbookAutomation,
-    loan: &'a (dyn EventSession + 'a),
-    outer: Option<&'a Frame<'a>>,
-}
-
-impl<'a> Frame<'a> {
-    /// The loan of `model`, searching the nested loans from the innermost.
-    fn find(&self, model: &WorkbookAutomation) -> Option<&'a (dyn EventSession + 'a)> {
-        let mut frame = Some(self);
-        while let Some(f) = frame {
-            if std::ptr::eq(f.model, model) {
-                return Some(f.loan);
-            }
-            frame = f.outer;
-        }
-        None
-    }
-}
-
-scoped_tls_hkt::scoped_thread_local!(static EVENT_SESSION: for<'a> &'a Frame<'a>);
 scoped_tls_hkt::scoped_thread_local!(static SHAPE_CALLER: for<'a> &'a str);
 scoped_tls_hkt::scoped_thread_local!(
     static VALUE_OBSERVATION: for<'a> &'a Cell<Option<std::num::NonZeroU32>>
@@ -177,13 +153,11 @@ fn event_loan<T>(
     model: &WorkbookAutomation,
     use_loan: impl FnOnce(&dyn EventSession) -> T,
 ) -> Option<T> {
-    if !EVENT_SESSION.is_set() {
-        return None;
-    }
-    EVENT_SESSION.with(|frame| frame.find(model).map(use_loan))
+    model.runtime().call_stack.with_loan(model, use_loan)
 }
 
-trait EventSession {
+/// A workbook session lent to a running event or macro ([`crate::runtime::call_stack::CallStack`]).
+pub(crate) trait EventSession {
     fn read(&self, call: &mut dyn FnMut(&HostSession, bool) -> Reply) -> Reply;
     fn write(&self, call: &mut dyn FnMut(&mut HostSession) -> Reply) -> Reply;
 }
@@ -649,22 +623,7 @@ impl WorkbookAutomation {
         let _cancel_key_scope = runtime.app.cancel_key_scope();
         self.context_changed(session);
         let loan = EventLoan(RefCell::new(session), strict_file_provenance);
-        if EVENT_SESSION.is_set() {
-            return EVENT_SESSION.with(|outer| {
-                let frame = Frame {
-                    model: &**self,
-                    loan: &loan,
-                    outer: Some(outer),
-                };
-                EVENT_SESSION.set(&frame, call)
-            });
-        }
-        let frame = Frame {
-            model: &**self,
-            loan: &loan,
-            outer: None,
-        };
-        EVENT_SESSION.set(&frame, call)
+        runtime.call_stack.lend(self, &loan, call)
     }
     /// Whether this workbook's session is lent to a running macro or event, so other workbooks'
     /// macros reach it through that loan.

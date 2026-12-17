@@ -23,7 +23,9 @@ fn enter_as(book: &mut HostSession, at: CellKey, text: &str, legacy: bool) -> Re
 }
 /// A cell entry from the person (`UserInterface`) or from an automation client (`Automation`,
 /// as the Excel run's COM writes: in automatic calculation the session calculates before it
-/// raises Change, P22).
+/// raises Change, P22). The person's entry is held: under Manual a typed formula is calculated
+/// as it is entered (dc-hpng4), and here each case says whether it is (`formula_entry`, see
+/// [`evaluate_entry`]), so that a case can also leave two calls to one calculation.
 fn enter_from(
     book: &mut HostSession,
     ingress: CommandIngress,
@@ -48,6 +50,12 @@ fn enter_from(
                     .map_err(|e| format!("{e:?}"))?,
                 ),
             }],
+        }
+    } else if ingress == CommandIngress::UserInterface {
+        SkinIntent::Edit {
+            edits: book
+                .prepare_cell_entry(at, text)
+                .map_err(|e| format!("cell entry refused: {e:?}"))?,
         }
     } else {
         SkinIntent::EnterCell {
@@ -217,6 +225,7 @@ pub struct Opened {
 fn install_workbook_loader(folder: Option<&std::path::Path>) {
     let folder = folder.map(std::path::Path::to_path_buf);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: calc_vba::DEFAULT_STEP_BUDGET,
         backend: None,
         loader: Some(std::rc::Rc::new(move |path: &str| {

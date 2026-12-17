@@ -1227,6 +1227,7 @@ End Function
         let without = run(&mut session, &owner, &[AutoValue::text("Other.xlsm!AddOne")]);
         assert!(matches!(&without, Err(AutoError::NotModelled { owner, .. }) if *owner == "dc-oxh8w.75"), "{without:?}");
         crate::install_application(crate::ApplicationOptions {
+            context: Default::default(),
             max_steps: 1_000_000,
             backend: Some(calc_vba::Backend::Interpreter),
             loader: Some(Rc::new(|path: &str| {
@@ -1583,6 +1584,7 @@ End Function
         let saved: Rc<std::cell::RefCell<Vec<(String, Vec<u8>)>>> = Rc::new(std::cell::RefCell::new(Vec::new()));
         let sink = saved.clone();
         crate::install_application(crate::ApplicationOptions {
+            context: Default::default(),
             max_steps: 1_000_000,
             backend: Some(calc_vba::Backend::Interpreter),
             loader: Some(Rc::new(|path: &str| {
@@ -1668,6 +1670,7 @@ End Function
         let (mut session, owner) = project();
         second_book_from("Other.xlsm", OTHER, include_bytes!("../../calc-doc/tests/fixtures/vba_udf_names/provider.xlsm"));
         crate::install_application(crate::ApplicationOptions {
+            context: Default::default(),
             max_steps: 1_000_000,
             backend: Some(calc_vba::Backend::Interpreter),
             loader: None,

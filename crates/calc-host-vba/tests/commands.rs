@@ -145,6 +145,16 @@ fn try_project_sources(
     policy: calc_macro_security::VbaPolicy,
     backend: calc_vba::Backend,
 ) -> Result<(HostSession, Rc<calc_host_vba::WorkbookEvents>), String> {
+    try_placed_sources(&calc_host_vba::Placement::thread_default(), module, sheet, policy, backend)
+}
+
+fn try_placed_sources(
+    placement: &calc_host_vba::Placement,
+    module: &str,
+    sheet: &str,
+    policy: calc_macro_security::VbaPolicy,
+    backend: calc_vba::Backend,
+) -> Result<(HostSession, Rc<calc_host_vba::WorkbookEvents>), String> {
     let bytes = vba_project::replace_sources(
         LOCAL,
         &[
@@ -156,7 +166,8 @@ fn try_project_sources(
     );
     let mut session = opened(&bytes);
     let grant = calc_host_vba::ProjectGrant::trust_all("test", policy);
-    let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
+    let owner = calc_host_vba::prepare_file_project_with_events(
+        placement,
         &grant,
         session.host(),
         "cmd.xlsm",
@@ -1258,9 +1269,66 @@ fn dc_711ye__shapes_of_a_missing_name_raises_the_item_not_found_error() {
     }
 }
 
+/// dc-87f1t (HOST_LAYERS 5.8): a project keeps the files it was loaded with. Two file sessions on one thread each
+/// answer their own current directory while the other project's has moved, and a workbook a macro opens loads with
+/// the files of the application that opened it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn projects_on_one_thread_keep_the_files_they_loaded_with() {
+    use calc_host_vba::files::{MemoryBackingStore, VirtualFileSystem};
+    const START: &str = r"C:\Users\Browser\Documents";
+    let source = r#"
+Public Function Where() As String
+    Where = CurDir
+End Function
+Public Sub MoveDown()
+    ChDir "C:\Temp"
+End Sub
+Public Function OpenAndAsk() As String
+    Workbooks.Open "Second.xlsm"
+    OpenAndAsk = Application.Run("Second.xlsm!Where")
+End Function
+"#;
+    let second = vba_project::replace_sources(
+        LOCAL,
+        &[("Module1", source), ("PrivateModule", "Option Private Module\n"), ("Sheet1", ""), ("ThisWorkbook", "")],
+    );
+    for backend in backends() {
+        // On Windows Guarded denies ChDir, on mounted files too; these files are in memory.
+        let policy = calc_macro_security::VbaPolicy::Full;
+        let runtime = calc_host::automation::HostRuntime::new();
+        let place = || {
+            let files = VirtualFileSystem::new(Box::new(MemoryBackingStore::new())).file_session();
+            calc_host_vba::Placement::new_book_in(&runtime).with_files(files)
+        };
+        let (a_place, b_place) = (place(), place());
+        let (mut a_session, a) = try_placed_sources(&a_place, source, "", policy, backend).unwrap();
+        let (mut b_session, b) = try_placed_sources(&b_place, source, "", policy, backend).unwrap();
+        let text = |text: &str| Outcome::Success(ProcedureResult::Text(text.into()));
+
+        let moved = a.run_procedure(&mut a_session, "MoveDown", &[]);
+        assert_eq!(moved.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?}");
+        assert_eq!(a.run_procedure(&mut a_session, "Where", &[]).outcome, text(r"C:\Temp"), "{backend:?}");
+        assert_eq!(b.run_procedure(&mut b_session, "Where", &[]).outcome, text(START), "{backend:?}");
+
+        let bytes = second.clone();
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: 1_000_000,
+            backend: Some(backend),
+            loader: Some(Rc::new(move |_: &str| Ok(bytes.clone()))),
+            saver: None,
+            grant: Some(calc_host_vba::ProjectGrant::trust_all("test", policy)),
+            context: a_place.context().clone(),
+        });
+        let opened = a.run_procedure(&mut a_session, "OpenAndAsk", &[]);
+        assert_eq!(opened.outcome, text(r"C:\Temp"), "{backend:?}");
+    }
+}
+
 /// Native-only: mounts a temporary host directory in FileSession to verify VBA ChDir updates INFO("directory").
 /// dc-xy16l (ww27 Excel observation): `INFO("directory")` tracks `ChDir` with a trailing backslash.
-#[cfg(not(target_arch = "wasm32"))]
+/// Windows has no drive mounts (`--mounts` is for macOS and Linux): it uses its real drives.
+#[cfg(not(any(target_arch = "wasm32", windows)))]
 #[test]
 fn info_directory_tracks_vba_chdir_with_trailing_backslash() {
     use calc_host_vba::files::{FileSession, HostPolicy, WindowsMountAccess};
@@ -1293,9 +1361,14 @@ End Sub
     let mut files = FileSession::new(policy);
     files.set_default_directory(r"D:\Models".into()).unwrap();
 
-    let (mut session, owner) = files.with(|| {
-        project_with(source, calc_macro_security::VbaPolicy::Guarded, calc_vba::Backend::Interpreter)
-    });
+    let (mut session, owner) = try_placed_sources(
+        &calc_host_vba::Placement::thread_default().with_files(files.clone()),
+        source,
+        "",
+        calc_macro_security::VbaPolicy::Guarded,
+        calc_vba::Backend::Interpreter,
+    )
+    .unwrap();
     session.set_current_directory(files.current_directory());
 
     let sheet = session.host().sheets()[0].id();

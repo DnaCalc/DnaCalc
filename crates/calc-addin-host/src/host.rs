@@ -340,6 +340,7 @@ impl AddinHost {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let load = calc_vba::events::load_office_project(
+            &Default::default(),
             project,
             &name,
             calc_vba::DEFAULT_STEP_BUDGET,
