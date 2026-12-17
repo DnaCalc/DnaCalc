@@ -625,7 +625,13 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     Ok(crate::catalogue::kit::text_value(&shown))
 }
 
-/// NUMBERVALUE: the separators default to the locale's.
+/// NUMBERVALUE: the text as VALUE reads it once its spaces are taken out, its group separator
+/// removed before the first decimal separator, each decimal separator written as the host's and
+/// its trailing percent signs taken off, each dividing by 100 (Excel 16.0.20625, sweep280
+/// numbers/NUMBERVALUE.txt: 90 calls beside VALUE of the text so made, all equal, from
+/// NUMBERVALUE("1 1/2") 46328, the date "11/2", and NUMBERVALUE("(50%)") -0.5 to
+/// NUMBERVALUE("%2e309") 2E+307 and NUMBERVALUE("0e400") #VALUE!). The separators default to the
+/// locale's.
 fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     if text.len_utf16_code_units() > MAX_READER_TEXT {
@@ -692,20 +698,6 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let scalar = |unit: u16| char::from_u32(u32::from(unit));
     let decimal = decimal.and_then(scalar);
     let group = group.and_then(scalar);
-    // Excel 20527 en-ZA (dc-7ofm locale answers): text the separators cannot read falls back to
-    // the host's VALUE grammar (R12 is 12, (12) is -12).
-    // The host reads the text with the group separator removed before the first decimal
-    // separator and each decimal separator as the host's (dc-iuwct.35, fresh answers: 19 of 21
-    // then 11 of 11 frozen predictions; ("%1e3", ".", "e") is 0.13 as "%13", ("1e-3", ".", "e")
-    // the date "1-3", ("1e-3", "e", ",") #VALUE! as "1.-3", ("1e3,0", "e", ",") #VALUE! as
-    // "1.3,0", ("12.34", 25569) #VALUE! as "1..34"). The separators "." "," " " and U+00A0 are
-    // no exception (dc-rw9wi, Excel 16.0.20625.20142 on the "." "," host: ("1,5/3", ".", ",") is
-    // the date "15/3", ("R1,5", ",", ".") 1.5 as "R1.5", ("1,234.5", ",", ".") #VALUE! as
-    // "1.234.5").
-    let host_reader = site
-        .environment()
-        .and_then(|environment| environment.profile.as_ref())
-        .filter(|profile| value_text::measured_host_reader(profile));
     // Only ASCII spaces, tabs, line feeds and carriage returns are ignored in the text. Any other
     // space, control or format character is #VALUE! unless it is a separator, whatever the
     // separators (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" for U+00A0, U+1680,
@@ -728,75 +720,70 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     }) {
         return fail(WorksheetErrorCode::Value);
     }
-    let result = match k::numbervalue(&text, decimal, group) {
-        // A numeric range error is final, including a zero coefficient. The host
-        // grammar fallback must not admit the same rejected exponent as VALUE.
-        Err(k::NumberValueError::Range) => return fail(WorksheetErrorCode::Value),
-        result => result.map_err(|_| WorksheetErrorCode::Value),
-    };
-    if result.is_ok() || !matches!(a[0].core_ref(), CoreRef::Text(_)) {
-        return out_number(site, result);
-    }
-    // Both measured host profiles and the partial time readings below
-    // use a decimal point. Explicit argument separators do not establish
-    // the host's separators.
-    if host_reader.is_none() {
-        if !coerce::holds_digit(&text) {
-            return out_number(site, result);
-        }
-        if site.environment().is_some_and(|env| env.profile.is_some())
-            || !matches!(site.number_separators(), Some((".", "," | " " | "\u{a0}")))
-        {
-            return Err(site.not_modelled(Some(0)));
-        }
-    }
-    // The measured host admits the same currency, digit and date grammar as
-    // VALUE after ASCII spaces and trailing percents are removed. Keep the
-    // existing numeric parser and its percent arithmetic for its prior forms.
+    // The text VALUE reads: spaces taken out, the group separator removed before the first
+    // decimal separator, each decimal separator written as the host's, and the trailing percent
+    // signs taken off, each dividing by 100.
+    let settings = site.environment().and_then(|environment| environment.profile.as_ref());
+    let host_decimal = settings.map_or(".", |profile| profile.decimal_separator);
     let mut after_decimal = false;
-    let compact: String = text
-        .to_string_lossy()
-        .chars()
-        .filter(|&ch| !k::numbervalue_ignores(ch))
-        .filter_map(|ch| {
-            if Some(ch) == decimal {
-                after_decimal = true;
-                Some('.')
-            } else if Some(ch) == group && !after_decimal {
-                None
-            } else {
-                Some(ch)
-            }
-        })
-        .collect();
-    // Live Excel 16.0.20527 en-ZA (dc-iuwct.44, 17/17 frozen predictions): NUMBERVALUE strips
-    // ASCII spaces and trailing percents before falling back to the VALUE grammar, including
-    // slash dates ("1/3" -> 46025, "1 1/2" -> "11/2" = 46328, "2024/01/05" -> 45296,
-    // "1e/3" with group "e" -> 46025) and colon times ("12:30" -> 0.520833..., "12:30%" ->
-    // 0.00520833...); space-separated date+time or AM/PM ("1-3 12:00", "12:30 pm") become
-    // #VALUE! because spaces were already removed.
-    let base = compact.trim_end_matches('%');
-    let percent_count = (compact.len() - base.len()) as u32;
-    if host_reader.is_none() {
-        // Excel 20625 (dc-3k5n). A standalone numeric time uses no
-        // calendar, clock or currency facts. Keep refusing other forms.
-        return match value_text::numeric_time(base) {
-            Ok(time) => site.number(k::numbervalue_percent(time, percent_count)),
-            Err(Unread::Rejected) => fail(WorksheetErrorCode::Value),
-            Err(Unread::NotModelled) => Err(site.not_modelled(Some(0))),
-        };
+    let mut read = String::new();
+    for ch in text.to_string_lossy().chars().filter(|&ch| !k::numbervalue_ignores(ch)) {
+        if Some(ch) == decimal {
+            after_decimal = true;
+            read.push_str(host_decimal);
+        } else if Some(ch) != group || after_decimal {
+            read.push(ch);
+        }
     }
-    // Percent signs and group separators alone are 0, as percent signs alone are (Excel
-    // 16.0.20625.20206, lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
+    let base = read.trim_end_matches('%');
+    let percents = (read.len() - base.len()) as u32;
+    // Percent signs and group separators alone are 0, as empty text is (Excel 16.0.20625.20206,
+    // lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
     if base.is_empty() {
         return site.number(0.0);
     }
     let value = super::kit::text_value(base);
-    match read_value(site, &[value], 0) {
-        Ok(reading) => site.number(k::numbervalue_percent(reading.value(), percent_count)),
-        Err(Exit::Error(WorksheetErrorCode::Value)) => out_number(site, result),
-        Err(other) => Err(other),
+    let number = if settings.is_some() {
+        read_value(site, &[value], 0)?.value()
+    } else {
+        // Without regional settings only what reads no setting is read: a plain decimal number,
+        // its point written above and one percent sign before or after its sign moving the point
+        // two places (Excel 20625, dc-3k5n: ("%12e3", ".", ",") is 120, ("%2e309") 2E+307,
+        // ("%2e310") #VALUE!), and, once the call's own separators show a decimal point, a time
+        // of digits, colons and points.
+        let plain = prefix_percent(base).map(|shifted| super::kit::text_value(&shifted)).unwrap_or(value);
+        match coerce::number(&plain) {
+            Ok(Numeric::Decimal(decimal)) => site.argument(0, decimal.nearest())?,
+            Ok(Numeric::Number(number)) => number,
+            Err(Stop::Error(code)) => return fail(code),
+            Err(Stop::NotModelled) if site.number_separators().is_some_and(|(point, _)| point == ".") => {
+                match value_text::numeric_time(base) {
+                    Ok(time) => time,
+                    Err(Unread::Rejected) => return fail(WorksheetErrorCode::Value),
+                    Err(Unread::NotModelled) => return Err(site.not_modelled(Some(0))),
+                }
+            }
+            Err(Stop::NotModelled) => return Err(site.not_modelled(Some(0))),
+        }
+    };
+    site.number(k::numbervalue_percent(number, percents))
+}
+
+/// Plain decimal text with one percent sign before or after its sign, written with the point
+/// moved two places instead (`%12e3` is `12e1`, `-%3.5` is `-3.5e-2`); `None` for other text.
+fn prefix_percent(text: &str) -> Option<String> {
+    let lead_end = text.find(|c| !matches!(c, '+' | '-' | '%')).unwrap_or(text.len());
+    let (lead, rest) = text.split_at(lead_end);
+    let signs = lead.chars().filter(|c| matches!(c, '+' | '-')).count();
+    if lead.matches('%').count() != 1 || signs > 1 {
+        return None;
     }
+    let sign = lead.replace('%', "");
+    let (mantissa, exponent) = match rest.find(['e', 'E']) {
+        Some(at) => (&rest[..at], rest[at + 1..].parse::<i64>().ok()?),
+        None => (rest, 0),
+    };
+    Some(format!("{sign}{mantissa}e{}", exponent.checked_sub(2)?))
 }
 
 /// A Unicode format character (general category Cf) of the BMP.
@@ -816,13 +803,6 @@ fn is_format_character(ch: char) -> bool {
             | '\u{feff}'
             | '\u{fff9}'..='\u{fffb}'
     )
-}
-
-fn out_number(site: &Site<'_>, result: Result<f64, WorksheetErrorCode>) -> Step<CalcValue> {
-    match result {
-        Ok(n) => site.number(n),
-        Err(code) => fail(code),
-    }
 }
 
 /// The case sensitivity of the REGEX functions: 0 (the default) case-sensitive, 1 not.

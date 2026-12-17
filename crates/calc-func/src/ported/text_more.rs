@@ -1343,12 +1343,6 @@ impl RegexPattern {
 
 // --- NUMBERVALUE (number_regex_translate_family.rs) ---------------------------------------------
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum NumberValueError {
-    Syntax,
-    Range,
-}
-
 /// The characters NUMBERVALUE skips wherever they stand, separators or not: space, tab, line feed
 /// and carriage return (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" is 1234 for
 /// these four, with c also the decimal separator, and #VALUE! for VT, FF and the other spaces).
@@ -1356,148 +1350,7 @@ pub(crate) fn numbervalue_ignores(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\n' | '\r')
 }
 
-pub(crate) fn numbervalue(
-    text: &ExcelText,
-    decimal_separator: Option<char>,
-    group_separator: Option<char>,
-) -> Result<f64, NumberValueError> {
-    if decimal_separator.is_some() && decimal_separator == group_separator {
-        return Err(NumberValueError::Syntax);
-    }
-    let mut raw: String = text
-        .to_string_lossy()
-        .chars()
-        .filter(|&ch| !numbervalue_ignores(ch))
-        .collect();
-    if raw.is_empty() {
-        // NUMBERVALUE("") is 0 (Microsoft's NUMBERVALUE page).
-        return Ok(0.0);
-    }
-    let mut percent_count = 0u32;
-    while raw.ends_with('%')
-        && decimal_separator != Some('%')
-        && group_separator != Some('%')
-    {
-        raw.pop();
-        percent_count += 1;
-    }
-    // Percent signs alone are 0 too (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "%", "%%",
-    // "%%%", " %" and "% " are 0 with any separators).
-    if raw.is_empty() {
-        return Ok(0.0);
-    }
-    let mut chars = raw.chars().peekable();
-    let mut sign = 1.0;
-    let mut sign_taken = false;
-    let mut group_removed = false;
-    // Excel 20625 (dc-3k5n): a single prefix percent can fall on
-    // either side of the sign. As with the sign, an explicit separator
-    // takes priority. This numeric form needs no host date grammar.
-    let mut prefix_percent = false;
-    while let Some(ch) = chars.peek().copied() {
-        if decimal_separator == Some(ch) {
-            break;
-        }
-        match ch {
-            _ if group_separator == Some(ch) => group_removed = true,
-            '+' | '-' if !sign_taken => {
-                sign = if ch == '-' { -1.0 } else { 1.0 };
-                sign_taken = true;
-            }
-            '%' if !prefix_percent => prefix_percent = true,
-            _ => break,
-        }
-        chars.next();
-    }
-    let mut normalized = String::new();
-    let mut seen_digit = false;
-    let mut seen_decimal = false;
-    let mut seen_explicit_decimal = false;
-    let mut seen_exponent = false;
-    for ch in chars {
-        if decimal_separator == Some(ch) {
-            if seen_decimal || seen_exponent {
-                return Err(NumberValueError::Syntax);
-            }
-            normalized.push('.');
-            seen_decimal = true;
-            seen_explicit_decimal = true;
-            continue;
-        }
-        if group_separator == Some(ch) && !seen_explicit_decimal {
-            group_removed = true;
-            continue;
-        }
-        // The explicit decimal character is translated to the parser's dot;
-        // a dot already present remains valid unless selected as the group.
-        if ch == '.' {
-            if seen_decimal || seen_exponent || group_separator == Some(ch) {
-                return Err(NumberValueError::Syntax);
-            }
-            normalized.push('.');
-            seen_decimal = true;
-            continue;
-        }
-        if ch.is_ascii_digit() {
-            normalized.push(ch);
-            seen_digit = true;
-            continue;
-        }
-        if matches!(ch, 'e' | 'E') && seen_digit && !seen_exponent {
-            normalized.push('e');
-            seen_exponent = true;
-            continue;
-        }
-        if matches!(ch, '+' | '-') && normalized.ends_with('e') {
-            normalized.push(ch);
-            continue;
-        }
-        return Err(NumberValueError::Syntax);
-    }
-    // Text made only of group separators empties to 0 like "" (Excel fuzz row
-    // fuzz-NUMBERVALUE-r01-000138, a digit group separator on the text "0", dc-j9k.730).
-    if normalized.is_empty() && group_removed && !sign_taken {
-        return Ok(0.0);
-    }
-    if !seen_digit {
-        return Err(NumberValueError::Syntax);
-    }
-    let (mantissa, exponent) = if let Some((mantissa, exponent)) = normalized.split_once('e') {
-        if matches!(exponent, "" | "+" | "-") {
-            return Err(NumberValueError::Syntax);
-        }
-        (
-            mantissa,
-            exponent
-                .parse::<i64>()
-                .map_err(|_| NumberValueError::Range)?,
-        )
-    } else {
-        (normalized.as_str(), 0)
-    };
-    let fraction_digits = mantissa
-        .split_once('.')
-        .map_or(0, |(_, fraction)| fraction.len());
-    let digits = mantissa.replace('.', "");
-    // The leading percent moves the decimal point before the range
-    // check ("%2e309" is 2e307). Trailing percents scale after storage.
-    let scale = exponent
-        .checked_sub(fraction_digits as i64 + if prefix_percent { 2 } else { 0 })
-        .ok_or(NumberValueError::Range)?;
-    let position = scale
-        .checked_add(digits.trim_start_matches('0').len() as i64)
-        .ok_or(NumberValueError::Range)?;
-    // NUMBERVALUE checks this range even for an all-zero coefficient and before
-    // applying trailing percents (fn12's explicit-separator Excel controls).
-    if !(-308..=308).contains(&position) {
-        return Err(NumberValueError::Range);
-    }
-    let mut value = crate::value_text::decimal(&digits, scale).ok_or(NumberValueError::Range)?;
-    value *= sign;
-    Ok(numbervalue_percent(value, percent_count))
-}
-
-/// The existing NUMBERVALUE percent arithmetic, shared with its host reader.
+/// NUMBERVALUE's trailing percent signs, each dividing by 100.
 pub(crate) fn numbervalue_percent(mut value: f64, percent_count: u32) -> f64 {
     for _ in 0..percent_count {
         value /= 100.0;
@@ -1820,11 +1673,6 @@ mod tests {
             vec![vec![t("a"), t("b"), t("c")]]
         );
         assert_eq!(split_grid(&t("a,b,,c"), Some(&[t(",")]), None, false, false)[0].len(), 4);
-        assert_eq!(
-            numbervalue(&t("2.500,27"), Some(','), Some('.')),
-            Ok(2500.27)
-        );
-        assert_eq!(numbervalue(&t("3.5%"), Some('.'), Some(',')), Ok(0.035));
     }
     /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11, dc-mnvil): every match as
     /// PCRE2's global loop finds them, Excel's CR LF steps and the UTF-16 step into a pair.
