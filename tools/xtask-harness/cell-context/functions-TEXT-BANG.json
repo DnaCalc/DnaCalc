@@ -1,0 +1,14 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"TEXT-BANG":{"names":{},"sheets":[{"cells":{"A1":"logical:true"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXT(A1,\"@!\")","function":"TEXT","id":"TEXT-BANG 0000","layout":"TEXT-BANG","layout_sha":"bb6f036b8fb86ba4cb0934bcced3f6f0613ee6142756427c86cd77e25cb33487"},
+{"at":"D!AC1","formula":"=TEXT(\"a\",\"@!\")","function":"TEXT","id":"TEXT-BANG 0001","layout":"TEXT-BANG","layout_sha":"792451280b45ee313e1bf071406dc1f0ef71e1d08323e718930a8faf4e803006"},
+{"at":"D!AC1","formula":"=TEXT(\"a\",\"!@\")","function":"TEXT","id":"TEXT-BANG 0002","layout":"TEXT-BANG","layout_sha":"33a82278a2ac5bd6047e5687e8d2bd0b08d8c4d2317275d04b26fbe84f6a6eb2"},
+{"at":"D!AC1","formula":"=TEXT(\"a\",\"@!x\")","function":"TEXT","id":"TEXT-BANG 0003","layout":"TEXT-BANG","layout_sha":"6024971e8c4331605d9b5dc983e9712c5bfb1e2027f0aec31c95e4af38914066"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!\")","function":"TEXT","id":"TEXT-BANG 0004","layout":"TEXT-BANG","layout_sha":"ff6d02dcc8137e972c145b9a1d801678891c30f1f4fe579a9b901e8ac67137ca"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!x\")","function":"TEXT","id":"TEXT-BANG 0005","layout":"TEXT-BANG","layout_sha":"7ee6ddae9ad7c9998cb858d0634f8c0a98b349dd93b0cd421c1897bf1f29db61"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!0\")","function":"TEXT","id":"TEXT-BANG 0006","layout":"TEXT-BANG","layout_sha":"e1f68aded47a032cc4248c6e5c147d9b3f3b225915f7e39ed54ebc7e0c7eaad8"},
+{"at":"D!AC1","formula":"=TEXT(5,\"!0\")","function":"TEXT","id":"TEXT-BANG 0007","layout":"TEXT-BANG","layout_sha":"40b50a5e066572a5c0aedc8934be4f62c24abab83a13f3002b37b45590153d91"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!r\")","function":"TEXT","id":"TEXT-BANG 0008","layout":"TEXT-BANG","layout_sha":"0592348fcf472d03d85d31b383ffc060f6e379b369caf974aa2ce1a8786b3101"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!!\")","function":"TEXT","id":"TEXT-BANG 0009","layout":"TEXT-BANG","layout_sha":"e579d08f63c6fde0dd2a5e270930f67d8a091abf2a96d93cf73665a23afdfc57"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0!;0\")","function":"TEXT","id":"TEXT-BANG 0010","layout":"TEXT-BANG","layout_sha":"f06748212bfe9a42499b0f0e84a63ac1218517f6b6b94f816dbf729ea4d61645"},
+{"at":"D!AC1","formula":"=TEXT(-5,\"0!;0\")","function":"TEXT","id":"TEXT-BANG 0011","layout":"TEXT-BANG","layout_sha":"2aec6ed67615f20b17587db151b615f57a16176321834bc1b55b6444deabe672"}
+]}

@@ -183,6 +183,37 @@ pub(crate) struct Section {
     pub(crate) numbering: Option<NumberingStyle>,
 }
 
+impl Section {
+    /// Whether a literal of this number or text section holds an ASCII letter, quoted or alone: a
+    /// literal that names the locale's currency symbol in another case is written as the symbol,
+    /// so its letters' case reads the regional settings (an escaped letter does not). `General`, an exponent and a
+    /// calendar prefix are no literals.
+    pub(crate) fn literal_letters(&self) -> bool {
+        let chars: Vec<char> = self.body.chars().collect();
+        let mut at = 0;
+        while let Some(&c) = chars.get(at) {
+            let rest = || chars[at..].iter().take(7).collect::<String>();
+            match c {
+                '"' => {
+                    let close = chars[at + 1..].iter().position(|&q| q == '"').map_or(chars.len(), |p| at + 1 + p);
+                    if chars[at + 1..close].iter().any(char::is_ascii_alphabetic) {
+                        return true;
+                    }
+                    at = close + 1;
+                }
+                // An escaped letter is written as it is.
+                '\\' | '_' | '*' => at += 2,
+                'E' | 'e' if matches!(chars.get(at + 1), Some('+' | '-')) => at += 2,
+                'b' | 'B' if at == 0 && matches!(chars.get(1), Some('1' | '2')) => at += 2,
+                _ if rest().eq_ignore_ascii_case("general") => at += 7,
+                _ if c.is_ascii_alphabetic() => return true,
+                _ => at += 1,
+            }
+        }
+        false
+    }
+}
+
 /// A compiled format code: its checked sections.
 pub(crate) struct Code {
     pub(crate) sections: Vec<Section>,
@@ -490,10 +521,12 @@ fn locale_tag(out: &mut Section, body: &str) -> Result<(), Failure> {
             .and_then(LocaleId::from_excel_lcid)
             .or_else(|| LocaleId::from_bcp47_language_tag(locale));
     }
-    if !symbol.is_empty() {
-        out.body.push('"');
-        out.body.push_str(symbol);
-        out.body.push('"');
+    // The tag's symbol is written as it is, escaped: a literal naming the locale's currency
+    // symbol in another case would become the symbol (Excel 16.0.20625, sweep280
+    // numbers/TEXT-currency.txt: TEXT(5,"[$r]0") is r5, TEXT(5,"0\r") 5r, TEXT(5,"0r") 5R).
+    for c in symbol.chars() {
+        out.body.push('\\');
+        out.body.push(c);
     }
     Ok(())
 }

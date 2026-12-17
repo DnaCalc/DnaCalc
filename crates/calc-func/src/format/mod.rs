@@ -1,29 +1,26 @@
-//! The number-format engine that TEXT, FIXED and DOLLAR render with, ported from OxFml
-//! (crates/oxfml_core/src/format/ at 15daac5: engine.rs, number.rs, general.rs, datetime.rs and
-//! locale_tables.rs) and adapted to what Excel 16.0.20430 gave on this machine (Windows locale
-//! en-ZA with `.` as the decimal separator and a space as the group separator), read ad hoc
-//! through COM for about 70 TEXT, FIXED and DOLLAR calls:
+//! The number-format engine that TEXT, FIXED, DOLLAR and cell display write with, ported from
+//! OxFml (crates/oxfml_core/src/format/ at 15daac5: engine.rs, number.rs, general.rs, datetime.rs
+//! and locale_tables.rs) and brought to Excel's answers on this machine.
 //!
-//! - A format code reads the locale's own separators: the decimal separator is the decimal
-//!   point, and the group separator groups digits between digit placeholders and divides by 1000
-//!   when it follows the last one. Any other character, a `,` under en-ZA included, is a literal
-//!   written where it stands (`TEXT(1234567.891,"#,##0")` is `1234,568`).
-//! - Digits use the shared15-significant-digit conversion (whose remaining midpoint
-//!   departures are counted under dc-b1l.25), then round a half away
-//!   from zero, to the places the code shows; a negative number whose rounding is zero shows no
-//!   minus sign; DOLLAR retains the negative sign when its decimal places are non-negative.
-//! - Sections: one for every number; two for the non-negative and the negative numbers (the
-//!   second without a minus sign); three adding zero; a fourth for text; a condition in brackets
-//!   chooses its section. Colors in brackets are dropped; locale tags select date names; `[$R-1C09]` writes `R`.
-//! - `General` writes at most 11 characters besides the sign, switching to `d.ddddE+xx` for a
-//!   number too large or too small for that.
+//! A code is read once, by [`code`]: its sections, bracket tokens, conditions and the section a
+//! value takes, with every rule Excel checks before it writes anything. Only the decimal and group
+//! tokens come from the regional settings (a formula's code reads the locale's own separators; a
+//! cell's code reads `.` and `,`). Each kind of section then has one writer:
+//!
+//! - General ([`general`]): at most 11 characters besides the sign, switching to `d.ddddE+xx` for a
+//!   number too large or too small for that; among literals, a minus before them all.
+//! - Numbers ([`numeric`]): the decimal token is the point; the group token groups digits between
+//!   placeholders and divides by 1000 after the last one; any other character, a `,` under a space
+//!   group included, is a literal written where it stands (`TEXT(1234567.891,"#,##0")` is
+//!   `1234,568` there). Digits use the shared 15-significant-digit conversion, then round a half
+//!   away from zero to the places shown; percent signs multiply by 100 each.
+//! - Scientific ([`scientific`]) and fractions ([`FractionLayout`]).
 //! - Dates and times (y, m, d, h, s, AM/PM, elapsed [h], [m], [s]) through [`datetime`]; a negative
 //!   number under a date code is #VALUE!.
+//! - Text sections: `@` writes the text.
 //!
-//! A fraction (`?/?`, `??/16`, `# ?/?`, `# ??/??`) renders as [`FractionLayout`] says. A literal
-//! inside the decimal places and letters that are format tokens elsewhere (`B`, `e`, `g`, `A/P`)
-//! are not modelled and refuse the call. Under a host whose group separator is a space (en-ZA) a
-//! fraction with an integer part is #VALUE!, as Excel gave it.
+//! Without regional settings ([`text_without_settings`]) only what reads nothing but the known
+//! separators is written.
 
 pub(crate) mod cell_info;
 mod code;
@@ -111,100 +108,6 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
     digit
 }
 
-/// Numeric and literal comma formats that can render with the recorded separators alone.
-pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
-    code.contains(',')
-        && match compiled(code, profile) {
-            Ok(compiled) => compiled.sections.iter().all(|section| {
-                !section.locale_declared
-                    && match items(&section.body, profile) {
-                        Ok(tokens) => !tokens.iter().any(|item| matches!(item, Item::General | Item::TextPlaceholder)),
-                        Err(Failure::Value) => true,
-                        Err(Failure::NotModelled) => matches!(fraction_layout(&section.body, profile), Ok(Some(_)) | Err(Failure::Value)),
-                    }
-            }),
-            Err(failure) => failure == Failure::Value,
-        }
-}
-
-pub(crate) fn active_fraction_code(code: &str, profile: &FormatProfile) -> bool {
-    code.contains('/')
-        && match compiled(code, profile) {
-            Ok(compiled) => compiled.sections.iter().all(|section| {
-                !section.locale_declared
-                    && matches!(fraction_layout(&section.body, profile), Ok(Some(_)) | Err(Failure::Value))
-            }),
-            Err(failure) => failure == Failure::Value,
-        }
-}
-
-/// A quoted atom reads no format punctuation. A lower-case currency symbol may
-/// be written using the host's currency spelling.
-pub(crate) fn quoted_literal_code(code: &str) -> bool {
-    code.strip_prefix('"')
-        .and_then(|code| code.strip_suffix('"'))
-        .is_some_and(|text| !text.contains('"') && text != "r")
-}
-
-/// A decimal code whose only tokens are digits, a literal sign and the known
-/// decimal point. It reads no other locale facts.
-pub(crate) fn plain_decimal_code(code: &str) -> bool {
-    let code = code.strip_prefix('-').unwrap_or(code);
-    let Some((whole, fraction)) = code.split_once('.') else {
-        return false;
-    };
-    whole.bytes().all(|c| c.is_ascii_digit()) && fraction.bytes().all(|c| c.is_ascii_digit())
-}
-
-/// ASCII letter literals whose meaning does not read the recorded separators or
-/// any date, era or AM/PM token.
-pub(crate) fn plain_letter_literal_code(code: &str, decimal: &str, group: &str) -> bool {
-    !code.is_empty()
-        && code.chars().all(|c| {
-            c.is_ascii_alphabetic()
-                && !"ymdhsbegap".contains(c.to_ascii_lowercase())
-                && !decimal.contains(c)
-                && !group.contains(c)
-        })
-}
-
-/// Plain codes with an invalid exponent marker. Excel 20527 controls cover
-/// unquoted uppercase E and lowercase scientific-looking codes under several
-/// explicit date-display locales; quoted and escaped markers are not included.
-pub(crate) fn invalid_plain_exponent_code(code: &str) -> bool {
-    if code.bytes().all(|c| c.is_ascii_alphabetic()) && code.contains('E') {
-        return !code.eq_ignore_ascii_case("general");
-    }
-    let code = code.strip_prefix('-').or_else(|| code.strip_prefix('+')).unwrap_or(code);
-    let Some((position, marker)) = code.char_indices().find(|(_, c)| matches!(c, 'e' | 'E')) else {
-        return false;
-    };
-    let mantissa = &code[..position];
-    let exponent = &code[position + 1..];
-    if marker == 'E' && (exponent.starts_with('+') || exponent.starts_with('-')) {
-        return false;
-    }
-    let exponent = exponent.strip_prefix('+').or_else(|| exponent.strip_prefix('-')).unwrap_or(exponent);
-    !mantissa.is_empty()
-        && !exponent.is_empty()
-        && mantissa.bytes().all(|c| c.is_ascii_digit())
-        && exponent.bytes().all(|c| c.is_ascii_digit())
-}
-
-/// Letter-only date/time codes with a standard date or time token and no
-/// punctuation whose interpretation might require the rest of the locale.
-pub(crate) fn plain_datetime_code(code: &str, decimal: &str, group: &str) -> bool {
-    code.chars().all(|c| {
-        (c.is_ascii_alphabetic() || c == ' ')
-            && !decimal.contains(c)
-            && !group.contains(c)
-    }) && code.chars().any(|c| "ymdhs".contains(c.to_ascii_lowercase()))
-        && matches!(
-            datetime::classify_datetime_format(code, '.'),
-            datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime
-        )
-}
-
 /// A scientific code with literal digits instead of mantissa placeholders.
 fn literal_scientific_parts(code: &str) -> Option<(&str, bool, &str)> {
     let (mantissa, exponent) = code.split_once('E')?;
@@ -236,22 +139,6 @@ pub(crate) fn literal_scientific_code(code: &str) -> bool {
 /// Decimal mantissas are literal when their point is the recorded decimal token.
 pub(crate) fn literal_scientific_decimal_code(code: &str) -> bool {
     literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| mantissa.contains('.'))
-}
-
-/// Scientific codes that need only the recorded numeric punctuation.
-pub(crate) fn plain_scientific_code(code: &str) -> bool {
-    let code = code.strip_prefix('-').unwrap_or(code).trim_end_matches('%');
-    let Some((mantissa, exponent)) = code.split_once('E') else {
-        return false;
-    };
-    let Some(exponent) = exponent.strip_prefix(['+', '-']) else {
-        return false;
-    };
-    let digit = |c: u8| c.is_ascii_digit() || matches!(c, b'#' | b'?');
-    !mantissa.is_empty()
-        && mantissa.bytes().all(|c| digit(c) || c == b'.')
-        && !exponent.is_empty()
-        && exponent.bytes().all(digit)
 }
 
 /// Excel 16.0.20527: zero placeholders in a decimal mantissa hold the
@@ -982,7 +869,8 @@ fn numeric(
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
         .unwrap_or(first);
-    let integer_end = point_at.unwrap_or(if comma.is_some() { mantissa_end } else { mantissa_last + 1 });
+    // The integer part ends at the point, or after its last placeholder, never past the mantissa.
+    let integer_end = point_at.unwrap_or(if comma.is_some() { mantissa_end } else { mantissa_last + 1 }).min(mantissa_end);
     // A group separator beside a literal in the integer part (dc-b1l, Excel 16.0.20430 on
     // 2026-10-25, the catalogue oracle's dcuar_text rows): one that follows a literal and precedes
     // a placeholder is written as the separator's text, a literal (TEXT(5415485.8,"##- 0") is
@@ -2607,6 +2495,80 @@ pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize
 pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatColor> {
     let section = cell_section(code, value)?;
     code::compile(code, '.', Some(',')).ok()?.sections[section].color
+}
+
+/// Profiles that hold the call's separators and nothing else that the writers read: the number
+/// writers read only the separators (and, through [`currency_literal`], the currency symbol,
+/// which the callers below never let decide an answer). Without the separators, three pairs that
+/// give each of `.`, `,` and the space both roles: an answer counts only where they agree.
+fn separators_profiles(separators: Option<(&str, &str)>) -> Vec<FormatProfile> {
+    let pairs = match separators {
+        Some(pair) => vec![pair],
+        None => vec![(".", ","), (",", "."), (",", " ")],
+    };
+    pairs
+        .into_iter()
+        .filter_map(|(decimal, group)| crate::locale::format_profile(LocaleId::EnZa).with_separators(decimal, group))
+        .collect()
+}
+
+/// The one answer every profile gives, or the refusal of a code whose answer depends on them.
+fn agreed(mut shown: impl Iterator<Item = Rendered>) -> Rendered {
+    let first = shown.next().ok_or(Failure::NotModelled)?;
+    if shown.all(|other| other == first) { first } else { Err(Failure::NotModelled) }
+}
+
+/// What a code writes when a literal letter may be the currency symbol in another case: only a
+/// text too long for any symbol (#VALUE! whatever the symbol is, its case keeping the length) or
+/// a code the separators reject is known; the rest is refused.
+fn settled_without_currency(shown: Rendered) -> Rendered {
+    match shown {
+        Ok(text) if text.encode_utf16().count() > TEXT_OUTPUT_LIMIT => Ok(text),
+        Err(Failure::Value) => Err(Failure::Value),
+        _ => Err(Failure::NotModelled),
+    }
+}
+
+/// TEXT of a number without regional settings, the call knowing only its decimal and group
+/// separators, or not even those: written where the code reads nothing else, refused where it
+/// does. A code the separators reject is #VALUE!. A number section, General and a section of
+/// literals read only the separators, unless a literal letter may be the currency symbol; a date
+/// section, and a section under a locale tag, read the locale's names, separators and calendar,
+/// and are written only where the tag names them ([`text_declared_date_locale`]).
+pub(crate) fn text_without_settings(system: DateSystem, value: f64, code: &str, separators: Option<(&str, &str)>) -> Rendered {
+    let write = |profile: FormatProfile| -> Option<Rendered> {
+        let compiled = match compiled(code, &localized_code_profile(&profile)) {
+            Ok(compiled) => compiled,
+            Err(failure) => return Some(Err(failure)),
+        };
+        let choice = match compiled.for_number(value) {
+            Ok(choice) => choice,
+            Err(failure) => return Some(Err(failure)),
+        };
+        match choice.section.map(|index| &compiled.sections[index]) {
+            Some(section) if section.kind == Some(code::Kind::Date) || section.locale_declared => None,
+            Some(section) if section.literal_letters() => Some(settled_without_currency(text(&profile, system, value, code))),
+            _ => Some(text(&profile, system, value, code)),
+        }
+    };
+    let shown: Option<Vec<Rendered>> = separators_profiles(separators).into_iter().map(write).collect();
+    match shown {
+        Some(shown) => agreed(shown.into_iter()),
+        None => text_declared_date_locale(system, value, code, separators),
+    }
+}
+
+/// TEXT of a text without regional settings: the text section writes the text and its literals,
+/// reading only the separators, unless a literal letter may be the currency symbol.
+pub(crate) fn text_of_text_without_settings(text: &str, code: &str, separators: Option<(&str, &str)>) -> Rendered {
+    agreed(separators_profiles(separators).into_iter().map(|profile| {
+        let compiled = compiled(code, &localized_code_profile(&profile))?;
+        let shown = text_of_text(text, code, &profile);
+        match compiled.for_text() {
+            Some(index) if compiled.sections[index].literal_letters() => settled_without_currency(shown),
+            _ => shown,
+        }
+    }))
 }
 
 /// A declared date-name locale supplies all profile fields used by these date-only

@@ -204,126 +204,8 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             ),
         );
     }
-    // Excel 20527 with space grouping and Excel 20625 with comma grouping reject
-    // plain exponent number text such as 1e2, even with no other locale facts.
-    if matches!(
-        a[0].core_ref(),
-        CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing
-    ) || matches!(coerce::number(&a[0]), Ok(Numeric::Decimal(_)))
-    {
-        if let CoreRef::Text(code) = a[1].core_ref() {
-            if site
-                .number_separators()
-                .is_some_and(|(decimal, group)| {
-                    (decimal == "." && group == ",")
-                        || value_text::measured_dot_space_separators(decimal, group)
-                })
-                && format::invalid_plain_exponent_code(&code.to_string_lossy())
-            {
-                num_with_subnormal(site, a, 0)?;
-                return fail(WorksheetErrorCode::Value);
-            }
-        }
-    }
-    // These codes read only their supplied decimal separator, when present;
-    // the same renderer handles numbers and plain decimal text read by coercion.
-    if site
-        .environment()
-        .and_then(|e| e.profile.as_ref())
-        .is_none()
-        && (matches!(
-            a[0].core_ref(),
-            CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing
-        ) || matches!(coerce::number(&a[0]), Ok(Numeric::Decimal(_))))
-        && matches!(
-            a[1].core_ref(),
-            CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Empty
-        )
-    {
-        let code = text_arg(site, a, 1)?.to_string_lossy();
-        let known_decimal = site.number_separators().is_some_and(|(decimal, group)| {
-            decimal == "." && group != "." && format::plain_decimal_code(&code)
-        });
-        let known_scientific_decimal = site.number_separators().is_some_and(|(decimal, group)| {
-            decimal == "." && group != "."
-                && (format::literal_scientific_decimal_code(&code)
-                    || (group == "," && format::plain_scientific_code(&code)))
-        });
-        let known_alpha_literal = site.number_separators().is_some_and(|(decimal, group)| {
-            format::plain_letter_literal_code(&code, decimal, group)
-        });
-        // "General" in any letter case is the General format, never a date code: it shows no
-        // group separator, so the decimal separator is the only locale fact it reads (Excel
-        // 16.0.20625.20174, dc-j9k.824: negative numbers too, with comma or no-break-space
-        // grouping).
-        let known_general = code.eq_ignore_ascii_case("general")
-            && site
-                .number_separators()
-                .is_some_and(|(decimal, group)| decimal == "." && group != ".");
-        if !known_general
-            && matches!(a[0].core_ref(), CoreRef::Number(number) if number < 0.0)
-            && site.number_separators().is_some_and(|(decimal, group)| {
-                format::plain_datetime_code(&code, decimal, group)
-            })
-        {
-            num_with_subnormal(site, a, 0)?;
-            return fail(WorksheetErrorCode::Value);
-        }
-        let known_literal = !format::integer_code(&code)
-            && site.number_separators().is_some_and(|(decimal, group)| {
-                format::literal_integer_code(&code, decimal, group)
-            });
-        let comma_profile = site
-            .number_separators()
-            .filter(|&(decimal, group)| decimal == "." && group == ",")
-            .and_then(|(decimal, group)| crate::locale::format_profile(LocaleId::EnZa).with_separators(decimal, group))
-            .filter(|profile| format::active_comma_code(&code, profile) || format::active_fraction_code(&code, profile));
-        if code.is_empty()
-            || format::integer_code(&code)
-            || known_decimal
-            || known_literal
-            || known_scientific_decimal
-            || known_alpha_literal
-            || known_general
-            || comma_profile.is_some()
-            || format::quoted_literal_code(&code)
-            || format::literal_scientific_code(&code)
-        {
-            let number = num_with_subnormal(site, a, 0)?;
-            let system = site
-                .environment()
-                .map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
-            let mut format_profile =
-                comma_profile.unwrap_or_else(|| crate::locale::format_profile(LocaleId::EnZa));
-            if known_decimal
-                || known_literal
-                || known_scientific_decimal
-                || known_alpha_literal
-                || known_general
-            {
-                let (decimal, group) = site.number_separators().expect("known decimal separators");
-                format_profile = format_profile
-                    .with_separators(decimal, group)
-                    .ok_or_else(|| site.not_modelled(None))?;
-            }
-            return rendered(site, format::text(&format_profile, system, number, &code));
-        }
-    }
-    if let (Some(environment), CoreRef::Number(_), CoreRef::Text(code)) =
-        (site.environment(), a[0].core_ref(), a[1].core_ref())
-    {
-        if environment.profile.is_none() {
-            let number = num_with_subnormal(site, a, 0)?;
-            return rendered(
-                site,
-                format::text_declared_date_locale(
-                    environment.date_system,
-                    number,
-                    &code.to_string_lossy(),
-                    site.number_separators(),
-                ),
-            );
-        }
+    if site.environment().and_then(|e| e.profile.as_ref()).is_none() {
+        return text_without_settings(site, a);
     }
     let (environment, profile) = profile(site)?;
     let code = text_arg(site, a, 1)?.to_string_lossy();
@@ -354,6 +236,30 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         site,
         format::text(profile, environment.date_system, number, &code),
     )
+}
+
+/// TEXT without regional settings: what the code writes reading only the separators the call
+/// knows ([`format::text_without_settings`]). Plain decimal text reads as a number when the
+/// decimal separator is the point; text that cannot be a number in any locale goes through the
+/// text section; other text needs the host's VALUE grammar and is refused.
+fn text_without_settings(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
+    let system = site.environment().map_or(crate::locale::DateSystem::System1900, |e| e.date_system);
+    let code = text_arg(site, a, 1)?.to_string_lossy();
+    let separators = site.number_separators();
+    let number = |site: &Site<'_>, number: f64| rendered(site, format::text_without_settings(system, number, &code, separators));
+    let text = |site: &Site<'_>, text: &str| rendered(site, format::text_of_text_without_settings(text, &code, separators));
+    match a[0].core_ref() {
+        CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing => number(site, num_with_subnormal(site, a, 0)?),
+        CoreRef::Logical(value) => text(site, if value { "TRUE" } else { "FALSE" }),
+        CoreRef::Text(shown) => match coerce::number(&a[0]) {
+            Ok(Numeric::Decimal(decimal)) if separators.is_some_and(|(point, _)| point == ".") => {
+                number(site, site.argument(0, decimal.nearest())?)
+            }
+            Err(Stop::Error(WorksheetErrorCode::Value)) => text(site, &shown.to_string_lossy()),
+            _ => Err(site.not_modelled(Some(0))),
+        },
+        _ => Err(site.not_modelled(Some(0))),
+    }
 }
 
 /// The places of FIXED and DOLLAR: 2 when the call leaves them out.

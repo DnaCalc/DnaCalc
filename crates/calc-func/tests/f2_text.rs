@@ -446,8 +446,15 @@ fn text_literal_digit_formats_use_the_active_group_token() {
         (-42.5, ".", ",", "-43."),
         (0.1, "0.", ",", "0."),
     ] {
+        // Excel answered on its en-ZA host. A literal letter reads the host's currency symbol (TEXT(5,"0r")
+        // is 5R there, sweep280 numbers/TEXT-currency.txt), so rows with one need the host's settings,
+        // not only its separators; without settings they are refused (text_letters_need_the_currency).
+        let host = CalcEnvironment {
+            profile: calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", separator),
+            ..env.clone()
+        };
         let mut services = EvalServices::new(&mode)
-            .with_environment(&env)
+            .with_environment(&host)
             .with_number_separators(".", separator);
         text(
             invoke(target, &mut Given(vec![n(number), t(code)]), &mut services, &mut FunctionCallScratch::new()),
@@ -545,7 +552,13 @@ fn text_scientific_uses_the_grouped_mantissa_width() {
     use calc_func::value::NumericMode;
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
 
-    let env = CalcEnvironment::dates(DateSystem::System1900);
+    // Excel answered on its en-ZA host. A literal letter reads the host's currency symbol (TEXT(5,"0r")
+    // is 5R there, sweep280 numbers/TEXT-currency.txt), so rows with one need the host's settings,
+    // not only its separators; without settings they are refused (text_letters_need_the_currency).
+    let env = CalcEnvironment {
+        profile: calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
     let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
     let mut services = EvalServices::new(&NumericMode::Fast)
         .with_environment(&env)
@@ -589,7 +602,13 @@ fn text_fractions_keep_their_literal_punctuation() {
     use calc_func::value::NumericMode;
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
 
-    let env = CalcEnvironment::dates(DateSystem::System1900);
+    // Excel answered on its en-ZA host. A literal letter reads the host's currency symbol (TEXT(5,"0r")
+    // is 5R there, sweep280 numbers/TEXT-currency.txt), so rows with one need the host's settings,
+    // not only its separators; without settings they are refused (text_letters_need_the_currency).
+    let env = CalcEnvironment {
+        profile: calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
     let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
     let mut services = EvalServices::new(&NumericMode::Fast)
         .with_environment(&env)
@@ -638,7 +657,13 @@ fn text_fraction_trailing_commas_scale_the_fraction() {
     use calc_func::value::NumericMode;
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
 
-    let env = CalcEnvironment::dates(DateSystem::System1900);
+    // Excel answered on its en-ZA host. A literal letter reads the host's currency symbol (TEXT(5,"0r")
+    // is 5R there, sweep280 numbers/TEXT-currency.txt), so rows with one need the host's settings,
+    // not only its separators; without settings they are refused (text_letters_need_the_currency).
+    let env = CalcEnvironment {
+        profile: calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", ","),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
     let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
     let mut services = EvalServices::new(&NumericMode::Fast)
         .with_environment(&env)
@@ -809,10 +834,16 @@ fn text_without_locale_uses_only_known_format_facts() {
         call_in(&with_locale, None, None, "TEXT", vec![n(-0.1), t("")]),
         "-",
     );
+    // Plain numeric text reads as a number once the decimal separator is known to be the point.
+    let mut point = EvalServices::new(&NumericMode::Fast)
+        .with_environment(&env)
+        .with_number_separators(".", " ");
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
     text(
-        call_in(&env, None, None, "TEXT", vec![t("-0.76574825"), n(-1.0)]),
+        invoke(target, &mut Given(vec![t("-0.76574825"), n(-1.0)]), &mut point, &mut FunctionCallScratch::new()),
         "--1",
     );
+    refused(call_in(&env, None, None, "TEXT", vec![t("-0.76574825"), n(-1.0)]));
     text(call_in(&env, None, None, "TEXT", vec![t(""), n(0.5)]), "");
     for (value, code) in [
         ("hello", 1e100),
@@ -919,17 +950,19 @@ fn text_without_locale_uses_only_known_format_facts() {
             expected,
         );
     }
-    let mut services = EvalServices::new(&mode)
-        .with_environment(&env)
-        .with_number_separators(",", ".");
-    assert!(
-        invoke(
-            target,
-            &mut Given(vec![n(12.34), t("1,234")]),
-            &mut services,
-            &mut FunctionCallScratch::new()
-        )
-        .is_err()
+    // With "," as the decimal separator a code reads as it does with ".", the two separators
+    // trading roles (no Excel with comma decimals answers here: sweep280 numbers/DONE.md).
+    let mut swap = |decimal: &str, group: &str, code: &str| {
+        let mut services = EvalServices::new(&mode)
+            .with_environment(&env)
+            .with_number_separators(decimal, group);
+        invoke(target, &mut Given(vec![n(12.34), t(code)]), &mut services, &mut FunctionCallScratch::new())
+    };
+    let dot = swap(".", ",", "1.234").expect("an answer with the decimal point");
+    let comma = swap(",", ".", "1,234").expect("an answer with the decimal comma");
+    assert_eq!(
+        comma.as_text().map(|text| text.to_string_lossy()),
+        dot.as_text().map(|text| text.to_string_lossy().replace('.', ","))
     );
 }
 
@@ -1043,8 +1076,15 @@ fn text_partial_locale_literal_and_negative_date() {
         (0x3f8b33dcdb340840, "i"),
         (0xaff28fbe97f89608, "-i"),
     ] {
+        // Excel answered on its en-ZA host. A literal letter reads the host's currency symbol (TEXT(5,"0r")
+        // is 5R there, sweep280 numbers/TEXT-currency.txt), so rows with one need the host's settings,
+        // not only its separators; without settings they are refused (text_letters_need_the_currency).
+        let host = CalcEnvironment {
+            profile: calc_func::locale::format_profile(calc_func::locale::LocaleId::EnZa).with_separators(".", "\u{00A0}"),
+            ..env.clone()
+        };
         let mut services = EvalServices::new(&mode)
-            .with_environment(&env)
+            .with_environment(&host)
             .with_number_separators(".", "\u{00A0}");
         text(
             invoke(
@@ -3097,4 +3137,35 @@ fn text_writes_large_elapsed_fields_without_saturating() {
         assert_eq!(calc_func::cell_text(env.profile.as_ref().unwrap(), DateSystem::System1900, &value, code).unwrap(), expected);
     }
     error(call_in(&env, None, None, "TEXT", vec![n(1e300), t("[s]")]), Value);
+}
+
+/// Without regional settings a literal letter is refused: it may be the currency symbol in
+/// another case, as "r" is on Excel's en-ZA host (Excel 16.0.20625, sweep280
+/// numbers/TEXT-currency.txt: TEXT(5,"0r") is 5R, TEXT(5,"0\r") 5r, TEXT(5,"[$r]0") r5). An
+/// escaped letter, a currency tag's symbol and a text too long for any symbol are settled.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_letters_need_the_currency() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    use calc_func::value::{CalcValue, NumericMode};
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let host = CalcEnvironment { profile: format_profile(LocaleId::EnZa).with_separators(".", ","), ..env.clone() };
+    let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
+    let mut ask = |environment: &CalcEnvironment, value: CalcValue, code: &str| {
+        let mut services = EvalServices::new(&NumericMode::Fast)
+            .with_environment(environment)
+            .with_number_separators(".", ",");
+        invoke(target, &mut Given(vec![value, t(code)]), &mut services, &mut FunctionCallScratch::new())
+    };
+    for (code, excel) in [("0r", "5R"), ("0\"r\"", "5R"), ("r0", "R5"), ("0x", "5x")] {
+        text(ask(&host, n(5.0), code), excel);
+        refused(ask(&env, n(5.0), code));
+    }
+    for (code, excel) in [("0\\r", "5r"), ("[$r]0", "r5"), ("0", "5")] {
+        text(ask(&host, n(5.0), code), excel);
+        text(ask(&env, n(5.0), code), excel);
+    }
+    error(ask(&env, t(&"a".repeat(250)), "@\"123456\""), Value);
+    error(ask(&env, t(&"a".repeat(250)), "@\"ab\"ab"), Value);
 }

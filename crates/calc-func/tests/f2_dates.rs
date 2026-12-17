@@ -543,7 +543,9 @@ fn text_logical_with_numeric_format_needs_no_locale() {
         text(call("TEXT", vec![b(true), n(code)]), "TRUE");
         text(call("TEXT", vec![b(false), n(code)]), "FALSE");
     }
-    refused(call("TEXT", vec![b(true), t("@!")]));
+    // A text section of `@` and a plain literal reads no regional setting (Excel 16.0.20625,
+    // sweep280 numbers/TEXT-bang.txt: TEXT(TRUE,"@!") is TRUE!, `!` a literal like any other).
+    text(call("TEXT", vec![b(true), t("@!")]), "TRUE!");
 }
 
 /// Excel 16.0.20527, typed range cells: wildcard characters in range text are
