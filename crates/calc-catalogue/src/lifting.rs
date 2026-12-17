@@ -205,9 +205,9 @@ pub fn parameter_lifting(
 
     // Only a reference is taken here, so the function runs once for each element of a computed array
     // and refuses it as it refuses a value (Excel 16.0.20625, sweep280 reflift:
-    // `=SUBTOTAL(9,IF(TRUE,{1,2}))` spills two #VALUE!).
-    if mode == LiftingMode::Dynamic
-        && origin == LiftingOrigin::Array
+    // `=SUBTOTAL(9,IF(TRUE,{1,2}))` spills two #VALUE!), in a formula stored in the older form too
+    // (onecell: `=TYPE(ROW(INDEX({1;2;3},1)))` is 64, the type of an array).
+    if origin == LiftingOrigin::Array
         && entry
             .parameter(index)
             .is_some_and(|parameter| parameter.entry == crate::EntryClass::Reference)
@@ -494,10 +494,11 @@ mod tests {
     };
     use calc_value::CallableArityShape;
 
-    /// A position that takes only a reference: in a dynamic formula the function runs once for each
-    /// element of a computed array (Excel 16.0.20625, sweep280 reflift and reflift2).
-    fn at_a_range_position(mode: LiftingMode, origin: LiftingOrigin) -> Option<Lifting> {
-        Some(if (mode, origin) == (LiftingMode::Dynamic, LiftingOrigin::Array) {
+    /// A position that takes only a reference: the function runs once for each element of a computed
+    /// array, in a formula stored in either form (Excel 16.0.20625, sweep280 reflift, reflift2 and
+    /// onecell).
+    fn at_a_range_position(origin: LiftingOrigin) -> Option<Lifting> {
+        Some(if origin == LiftingOrigin::Array {
             Lifting::Elementwise
         } else {
             Lifting::Whole
@@ -520,7 +521,7 @@ mod tests {
                     for origin in [LiftingOrigin::Array, LiftingOrigin::Range] {
                         assert_eq!(
                             parameter_lifting(entry, index, mode, origin),
-                            at_a_range_position(mode, origin),
+                            at_a_range_position(origin),
                             "{spelling} range position {} at {mode:?} / {origin:?}",
                             index + 1,
                         );
@@ -548,7 +549,7 @@ mod tests {
                     for origin in [LiftingOrigin::Array, LiftingOrigin::Range] {
                         assert_eq!(
                             parameter_lifting(entry, 0, mode, origin),
-                            at_a_range_position(mode, origin),
+                            at_a_range_position(origin),
                             "{spelling} target range at {mode:?} / {origin:?}",
                         );
                     }
@@ -562,7 +563,7 @@ mod tests {
                     for origin in [LiftingOrigin::Array, LiftingOrigin::Range] {
                         assert_eq!(
                             parameter_lifting(entry, range_index, mode, origin),
-                            at_a_range_position(mode, origin),
+                            at_a_range_position(origin),
                             "{spelling} criteria_range at {} at {mode:?} / {origin:?}",
                             range_index + 1,
                         );
