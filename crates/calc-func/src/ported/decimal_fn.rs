@@ -19,7 +19,10 @@ pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode>
         return Err(WorksheetErrorCode::Num);
     }
     let radix = radix as u32;
-    let normalized = text.trim_start().to_ascii_uppercase();
+    // Leading spaces and tabs are skipped, in any mix, and no other white space (Excel 16.0.20625,
+    // sweep280 numbers/DECIMAL.txt: CHAR(9)&"10" and " "&CHAR(9)&"10" are 16 in radix 16; a line
+    // feed, VT, FF, CR, U+00A0, U+2003, U+2009, U+2028, U+3000 or U+0085 before it is #NUM!).
+    let normalized = text.trim_start_matches([' ', '\t']).to_ascii_uppercase();
     if normalized.is_empty() {
         return Ok(0.0);
     }
@@ -89,6 +92,22 @@ mod tests {
         assert_eq!(decimal_kernel("  10", 2.0), Ok(2.0));
         assert_eq!(decimal_kernel("10\t", 2.0), Err(WorksheetErrorCode::Num));
         assert_eq!(decimal_kernel("10", 2.9), Ok(2.0));
+    }
+
+    /// Excel 16.0.20625 (sweep280 numbers/DECIMAL.txt): leading spaces and tabs are skipped, no
+    /// other white space before or after the digits.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn decimal_skips_only_leading_spaces_and_tabs() {
+        for text in ["\t10", " \t10", "\t 10", "   10", "\t0x1F"] {
+            assert!(decimal_kernel(text, 16.0).is_ok(), "{text:?}");
+        }
+        for text in [
+            "\n10", "\u{b}10", "\u{c}10", "\r10", "\u{a0}10", "\u{2003}10", "\u{2009}10", "\u{2028}10", "\u{3000}10",
+            "\u{85}10", "\u{feff}10", "10\t", "10 ", "1 0", "\t0\t1",
+        ] {
+            assert_eq!(decimal_kernel(text, 16.0), Err(WorksheetErrorCode::Num), "{text:?}");
+        }
     }
 
     /// Excel 16.0.20625.20206 (lane fxo4 2026-12-12, dc-yn2n1): an x or 0x prefix and an h suffix in radix 16, a b
