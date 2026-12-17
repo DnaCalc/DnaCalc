@@ -108,57 +108,6 @@ pub(crate) fn measured_space(ch: char, profile: &FormatProfile) -> bool {
         || (matches!(ch, '\u{2000}'..='\u{200a}' | '\u{2029}') && measured_host_reader(profile))
 }
 
-/// The separators of Excel 20527 under en-ZA on the measuring machine: "." decimal, with
-/// U+00A0 as Application.ThousandsSeparator reports it or U+0020 as International and the
-/// attested en-ZA profile (migration/evidence/dc-7ofm-touchstone-en-za.json) give it.
-pub(crate) fn measured_dot_space_separators(decimal: &str, group: &str) -> bool {
-    decimal == "." && matches!(group, "\u{00a0}" | " ")
-}
-
-/// A numeric-only comma followed by a three-digit number of at least 100 is neither a
-/// valid number under the recorded dot/NBSP separators nor a month, day, or Excel year.
-/// Excel 20527 controls cover several such forms; other punctuation stays undecided.
-pub(crate) fn rejected_comma_number(units: &[u16], decimal: &str, group: &str) -> bool {
-    if !measured_dot_space_separators(decimal, group) {
-        return false;
-    }
-    let Some(comma) = units.iter().position(|&u| u == u16::from(b',')) else {
-        return false;
-    };
-    comma > 0
-        && units.len() == comma + 4
-        && (u16::from(b'1')..=u16::from(b'9')).contains(&units[comma + 1])
-        && units[..comma].iter().chain(&units[comma + 1..]).all(|&u| (u16::from(b'0')..=u16::from(b'9')).contains(&u))
-}
-
-/// Comparison syntax followed by a plain ASCII number is not numeric text.
-/// Excel 20527 controls cover these operators with the recorded dot/NBSP separators.
-pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &str) -> bool {
-    if !measured_dot_space_separators(decimal, group) {
-        return false;
-    }
-    let mut chars = units
-        .iter()
-        .copied()
-        .skip_while(|&u| u == u16::from(b' '))
-        .peekable();
-    if !matches!(chars.next(), Some(0x3c | 0x3d | 0x3e)) {
-        return false;
-    }
-    if matches!(chars.peek(), Some(0x3c | 0x3d | 0x3e)) {
-        chars.next();
-    }
-    let mut digit = false;
-    for u in chars {
-        if (u16::from(b'0')..=u16::from(b'9')).contains(&u) {
-            digit = true;
-        } else if !matches!(u, 0x20 | 0x2b | 0x2d | 0x2e | 0x45 | 0x65) {
-            return false;
-        }
-    }
-    digit
-}
-
 /// Excel 20625 en-ZA (dc-3k5n). Of the non-ASCII numeric characters
 /// tested between two ASCII digits, these 17 decimal sets and the nine
 /// Ethiopic units below read as digits. Fullwidth digits do not.
@@ -844,16 +793,6 @@ fn month_named(word: &str) -> Option<i64> {
         .iter()
         .position(|name| word.len() >= 3 && name.starts_with(word))
         .map(|at| at as i64 + 1)
-}
-
-/// A compact numeric time under the measured dot-decimal separators.
-/// No profile is inferred for dates, month names or AM/PM markers.
-pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
-    if !text.contains(':') || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.')) {
-        return Err(Unread::NotModelled);
-    }
-    let parts = parts(fields(text, false, false)?)?;
-    parts.clock.filter(|_| parts.date.is_empty()).ok_or(Unread::Rejected)
 }
 
 /// A year field: at most four digits, stored in 16 bits, and with two of them 1930 to 2029.

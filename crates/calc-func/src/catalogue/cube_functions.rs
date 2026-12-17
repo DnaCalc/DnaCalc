@@ -149,12 +149,9 @@ fn early_numeric_text(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_
         return Ok(());
     }
     let value = single(site, a, 2, sv)?;
-    if let CoreRef::Text(text) = value.core_ref() {
+    if let CoreRef::Text(_) = value.core_ref() {
         let invalid = matches!(coerce::number(&value), Err(Stop::Error(WorksheetErrorCode::Value)))
-            || site.number_separators().is_some_and(|(decimal, group)| {
-                crate::value_text::rejected_comma_number(text.utf16_code_units(), decimal, group)
-                    || crate::value_text::rejected_comparison_number(text.utf16_code_units(), decimal, group)
-            });
+            || matches!(site.coerced_text(2, &value), Err(Exit::Error(WorksheetErrorCode::Value)));
         if invalid {
             return fail(WorksheetErrorCode::Value);
         }
