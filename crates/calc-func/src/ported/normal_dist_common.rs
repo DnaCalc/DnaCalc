@@ -102,14 +102,18 @@ fn stored_horner(coefficients: &[u64], t: f64) -> f64 {
 /// Above 0.5 the magnitude is the stored-PC64 complement of the upper ERFC body. Independent
 /// public calls agree on 3,328 adjacent inputs; exponent-edge controls distinguish the final
 /// PC64 store from strict binary64 subtraction. Exactly 0.5 keeps its existing boundary body.
-/// Subnormal arguments cannot be written to a cell (Excel reads them back as zero).
+///
+/// The stored product `x*N` reads as 0 below the normal range, so ERF of a computed subnormal is
+/// 0, either sign (Excel 16.0.20625, sweep280 2026-12-17: ERF(2^-1023), ERF(-2^-1023),
+/// ERF(2^-1027) and ERF.PRECISE(2^-1023) are 0; ERF(2^-1023,2^-1022) is ERF(2^-1022)).
 pub fn erf_approx(x: f64) -> f64 {
-    if x.is_normal() && x.abs() < 0.5 {
+    if x.abs() < 0.5 {
         use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
         let t = excel_x87_mul(x, x);
         let numerator = stored_horner(&ERF_N, t);
         let denominator = stored_horner(&ERF_D, t);
-        return excel_x87_div(excel_x87_mul(x, numerator), denominator);
+        let product = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_mul(x, numerator));
+        return excel_x87_div(product, denominator);
     }
     if x.abs() > 0.5 {
         use crate::ported::excel_numeric::excel_x87_sub;

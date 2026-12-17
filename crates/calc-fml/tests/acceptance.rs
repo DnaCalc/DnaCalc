@@ -4353,10 +4353,10 @@ fn dc_ibp2__error_fallback() {
 
     // Rows not compared with Excel: errors read from cells the oracle workbook does not hold, typed
     // refusals, and faults, each with the areas read.
-    // ERF still refuses a computed subnormal lower limit (dc-0nrwp).
-    let erf_id = catalogue()
-        .resolve_surface(Notation::Call, "ERF")
-        .expect("ERF")
+    // CELL with its reference left out reads the cell last changed, which is not modelled.
+    let cell_id = catalogue()
+        .resolve_surface(Notation::Call, "CELL")
+        .expect("CELL")
         .id();
     let at = book.anchor(100);
     for (index, code) in ELSEWHERE_ERRORS.iter().enumerate() {
@@ -4408,11 +4408,14 @@ fn dc_ibp2__error_fallback() {
         caught.log.calls,
         ["Prefix -", "Call EXP", "Call BESSELJ", "Call IFERROR"]
     );
-    let refused = book.evaluate("=IFERROR(ERF(EXP(-745)),A1)", at);
+    // ERF of a computed subnormal is 0 (Excel 16.0.20625, sweep280 2026-12-17: ERF(2^-1023) is 0).
+    let computed = book.evaluate("=IFERROR(ERF(EXP(-745)),A1)", at);
+    assert_eq!((computed.outcome, computed.reads), (Ok(CalcValue::number(0.0)), vec![]));
+    let refused = book.evaluate("=IFERROR(CELL(\"filename\"),A1)", at);
     assert!(
         matches!(
             &refused.outcome,
-            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == erf_id
+            Err(EvalFault::Function(FunctionFault::NotImplemented { id, .. })) if *id == cell_id
         ),
         "{:?}",
         refused.outcome
@@ -4424,7 +4427,7 @@ fn dc_ibp2__error_fallback() {
     );
     assert_eq!(
         refused.log.calls,
-        ["Prefix -", "Call EXP", "Call ERF", "Call IFERROR"]
+        ["Call CELL", "Call IFERROR"]
     );
     // A legacy formula intersects a range at IFERROR's and IFNA's value parameters with its own
     // row, 100 here, which the ranges do not reach: #VALUE!, which IFERROR catches and IFNA

@@ -1000,19 +1000,14 @@ fn dc_vs2xl5_functions_take_subnormal_arguments() {
     assert_error(&format!("=T.INV({PU},2)"), WorksheetErrorCode::Num);
     assert_bits(&format!("=T.INV({PX},2)"), 0xdfd6_a09e_667f_3cd4);
     // Excel 16.0.20625.20206 (dc-0nrwp) returns #NUM! in the backward recurrence.
-    // ERF still refuses a computed subnormal lower limit.
     for x in [PU, PX] {
         assert_error(&format!("=BESSELJ({x},2)"), WorksheetErrorCode::Num);
-        assert!(
-            matches!(
-                eval_formula(&format!("=ERF({x})")),
-                Err(EvalFault::Function(calc_func::FunctionFault::NotImplemented {
-                    argument: Some(0), ..
-                }))
-            ),
-            "ERF({x}) must refuse x"
-        );
     }
+    // ERF's stored product x * N(x) reads as 0 below the normal range: the least subnormal gives 0,
+    // the largest, whose product is normal, one ulp below ERF(2^-1022) (Excel 16.0.20625.20142,
+    // dc-0nrwp sweep1's 00120dd750429b6d; again sweep280 2026-12-17).
+    assert_bits(&format!("=ERF({PU})"), 0);
+    assert_bits(&format!("=ERF({PX})"), 0x0012_0dd7_5042_9b6d);
 }
 
 /// dc-hlpbw, Excel 16.0.20625.20142 (na5 sweep1): the reciprocal trigonometric functions divide by
