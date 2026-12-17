@@ -77,3 +77,44 @@ fn long_texts_match_without_deep_recursion() {
     assert_eq!(first(&format!("{long}b"), "a*b").map(|m| m.map(|m| m.len())), Ok(Some(32_768)));
     let _ = Unsupported;
 }
+
+/// A subroutine call costs what it changes, not the whole capture list: 32,767 nested calls end in
+/// a few steps a level, and with 900 more groups PCRE2's heap allowance ends the match early
+/// (Excel 16.0.20625, 2026-12-17, text/r4/heap.txt: REGEXTEST(REPT("a",32767),"^(a(?1)?)$") is
+/// TRUE, with &REPT("()",900) #VALUE!, from 1,000 characters on).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn deep_calls_end_within_a_step_budget() {
+    let text: Vec<char> = "a".repeat(32_767).chars().collect();
+    let budget = 40 * text.len();
+    let plain = parse_regex_pattern("^(a(?1)?)$").unwrap();
+    assert_eq!(find_within(&plain.exact, &text, Some(1), budget).map(|found| found[0].whole), Ok((0, 32_767)));
+    let wide = parse_regex_pattern(&format!("^(a(?1)?)${}", "()".repeat(900))).unwrap();
+    assert_eq!(find_within(&wide.exact, &text, Some(1), budget).map(|found| found.len()), Err(Invalid));
+    let short: Vec<char> = "a".repeat(100).chars().collect();
+    assert_eq!(find_within(&wide.exact, &short, Some(1), budget).map(|found| found.len()), Ok(1));
+}
+
+/// PCRE2's frames: 136 bytes and 16 a group each, 32,000 KiB in all (Excel 16.0.20625,
+/// text/r4/heap2.txt, heap3.txt and frames.txt).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn the_heap_allowance_holds_excels_frames() {
+    let test = |n: usize, groups: usize| {
+        let text = "a".repeat(n);
+        regex_matches(&text, &format!("{}{}", "a?".repeat(n), "()".repeat(groups)), true, true).map(|found| found.found.len())
+    };
+    assert_eq!(test(12_769, 150), Ok(1));
+    assert_eq!(test(12_770, 150), Err(Invalid));
+    assert_eq!(test(4_611, 400), Ok(1));
+    assert_eq!(test(4_612, 400), Err(Invalid));
+    assert_eq!(test(1_028, 1_000), Ok(1));
+    assert_eq!(test(1_029, 1_000), Err(Invalid));
+    let groups = |n: usize| regex_matches("a", &format!("(a){}", "()".repeat(n)), true, true).map(|found| found.found.len());
+    assert_eq!(groups(1_424), Ok(1));
+    assert_eq!(groups(1_425), Err(Invalid));
+    // The match limit: "^.*.*=" makes about n squared over 2 calls.
+    let calls = |n: usize| regex_matches(&format!("={}", "a".repeat(n)), "^.*.*=", true, true).map(|found| found.found.len());
+    assert_eq!(calls(1_411), Ok(1));
+    assert_eq!(calls(1_412), Err(Invalid));
+}

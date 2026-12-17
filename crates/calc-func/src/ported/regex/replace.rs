@@ -17,6 +17,7 @@
 //!
 //! An error only matters once a substitution is made: without a match the text comes back as it is.
 
+use super::parse::{is_name_char, is_name_start};
 use super::{RegexMatch, RegexMatches};
 use crate::ported::text_kernels as tk;
 use crate::value::ExcelText;
@@ -60,14 +61,6 @@ type Read<T> = Result<T, BadReplacement>;
 struct Reader<'a> {
     p: &'a [char],
     i: usize,
-}
-
-fn is_name_start(ch: char) -> bool {
-    ch == '_' || ch.is_alphabetic()
-}
-
-fn is_name_char(ch: char) -> bool {
-    is_name_start(ch) || ch.is_numeric()
 }
 
 impl Reader<'_> {
@@ -132,8 +125,10 @@ impl Reader<'_> {
             // `$_` is the subject even before name characters (Excel: "$_x" with a group named _x
             // gives the text and an x).
             '_' => Piece::Subject,
+            // The name after `$*` must be MARK, read as a group name is (Excel: "$*MARK-" and
+            // "$*MARK\u{b2}" insert the mark, "$*MARKx" is #VALUE!).
             '*' => {
-                if !self.eat_word("MARK") {
+                if self.name().as_deref() != Some("MARK") {
                     return Err(BadReplacement);
                 }
                 Piece::Mark
@@ -258,8 +253,16 @@ impl Reader<'_> {
                 }
                 self.braced(8)?
             }
+            // As in a pattern, spaces may follow the brace, not the U+ (Excel: "\N{  U+41}" is A,
+            // "\N{U+ 41}" is #VALUE!).
             'N' => {
-                if !self.eat_word("{U+") {
+                if !self.eat('{') {
+                    return Err(BadReplacement);
+                }
+                while self.peek() == Some(' ') {
+                    self.i += 1;
+                }
+                if !self.eat_word("U+") || self.peek() == Some(' ') {
                     return Err(BadReplacement);
                 }
                 self.braced(16)?

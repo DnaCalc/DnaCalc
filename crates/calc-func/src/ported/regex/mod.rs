@@ -97,12 +97,6 @@ fn program(pattern: &[char], caseless: bool) -> Result<(Program, usize, Vec<Opti
     if units.high > size::LIMIT {
         return Err(PatternError::Unsupported);
     }
-    // PCRE2's match frames grow with the number of groups, and Excel's heap allowance runs out
-    // between 1,421 and 1,431 groups on a one-character text, and at 1,001 groups on a text of
-    // 3,000 characters that backtracks (text/r2/limits2.txt); where exactly is not modelled.
-    if parsed.groups > 1_000 {
-        return Err(PatternError::Unsupported);
-    }
     let program = compile::compile(&parsed)?;
     Ok((program, parsed.groups, parsed.group_names))
 }
@@ -149,9 +143,10 @@ fn search(
     }
     vm.search_start = from;
     let mut position = from;
+    let crlf_newline = matches!(program.settings.newline, parse::Newline::AnyCrLf | parse::Newline::CrLf | parse::Newline::Any);
     while position <= chars.len() {
         if let Some(first) = &program.first {
-            let starts = |at: usize| vm.single_matches(first, at);
+            let starts = |at: usize| vm.starts_with(first, at);
             if anchored && !starts(position) {
                 return Ok(None);
             }
@@ -175,10 +170,20 @@ fn search(
             break;
         }
         position += 1;
-        // PCRE2's bump-along passes over an LF just after a CR when the pattern names neither
-        // (REGEXREPLACE("c\u{e9}\r\n_","\\B","-") puts no "-" between the CR and the LF).
-        let crlf_newline = matches!(program.settings.newline, parse::Newline::AnyCrLf | parse::Newline::CrLf | parse::Newline::Any);
-        if crlf_newline && !program.names_cr_or_lf && chars.get(position) == Some(&'\n') && chars[position - 1] == '\r' {
+        if program.startline {
+            // After the search start only the places after a newline, past the LF of a CR LF
+            // under ANY and ANYCRLF.
+            let newline = program.settings.newline;
+            while position < chars.len() && !newline.before(chars, position) {
+                position += 1;
+            }
+            let any = matches!(newline, parse::Newline::AnyCrLf | parse::Newline::Any);
+            if any && position < chars.len() && chars[position - 1] == '\r' && chars[position] == '\n' {
+                position += 1;
+            }
+        } else if crlf_newline && !program.names_cr_or_lf && chars.get(position) == Some(&'\n') && chars[position - 1] == '\r' {
+            // PCRE2's bump-along passes over an LF just after a CR when the pattern names neither
+            // (REGEXREPLACE("c\u{e9}\r\n_","\\B","-") puts no "-" between the CR and the LF).
             position += 1;
         }
     }
@@ -208,7 +213,12 @@ impl RegexPattern {
 /// {"","a","","a","",""}, ("ab","a*",1) {"a","",""}, ("a😀b",".*?",1) steps over the emoji as one
 /// character.
 fn find(program: &Program, chars: &[char], limit: Option<usize>) -> Result<Vec<RegexMatch>, PatternError> {
-    let mut vm = Vm::new(chars, program, STEP_BUDGET);
+    find_within(program, chars, limit, STEP_BUDGET)
+}
+
+/// [`find`] with `budget` steps of work.
+fn find_within(program: &Program, chars: &[char], limit: Option<usize>, budget: usize) -> Result<Vec<RegexMatch>, PatternError> {
+    let mut vm = Vm::new(chars, program, budget);
     let mut found = Vec::new();
     let length = chars.len();
     // Each character's offset in UTF-16 units, as Excel's text and PCRE2 count them.

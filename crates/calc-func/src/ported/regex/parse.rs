@@ -58,16 +58,6 @@ impl Newline {
             Newline::Nul => ch == '\0',
         }
     }
-
-    fn is_newline_char(self, ch: char) -> bool {
-        match self {
-            Newline::Cr => ch == '\r',
-            Newline::Lf => ch == '\n',
-            Newline::CrLf | Newline::AnyCrLf => matches!(ch, '\r' | '\n'),
-            Newline::Any => matches!(ch, '\r' | '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'),
-            Newline::Nul => ch == '\0',
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,9 +77,9 @@ pub(super) enum Assertion {
     NotWordBoundary { ascii: bool },
     /// `\G`: where this search began.
     SearchStart,
-    /// `[[:<:]]` and `[[:>:]]`.
-    WordStart,
-    WordEnd,
+    /// `[[:<:]]` and `[[:>:]]`, which read word characters as `\w` does.
+    WordStart { ascii: bool },
+    WordEnd { ascii: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -181,6 +171,11 @@ pub(super) struct Settings {
     pub(super) restrict: bool,
     /// `(*TURKISH_CASING)`: caseless i matches U+0130 and I matches U+0131, not each other.
     pub(super) turkish: bool,
+    /// `(*LIMIT_HEAP=n)` in KiB, `(*LIMIT_MATCH=n)` and `(*LIMIT_DEPTH=n)`: they can only lower
+    /// Excel's limits.
+    pub(super) heap_limit: Option<u32>,
+    pub(super) match_limit: Option<u32>,
+    pub(super) depth_limit: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -230,22 +225,26 @@ struct Parser<'a> {
     settings: Settings,
     /// Open capturing groups, and `None` where an assertion begins.
     open: Vec<Option<usize>>,
-    /// Numbered references to check once every group is known.
-    numbered: Vec<usize>,
     depth: usize,
 }
 
-fn is_name_start(ch: char) -> bool {
+/// The characters of a group name, in a pattern and in a replacement: letters, `_`, and decimal
+/// digits after the first (Excel: "$n\u{b2}" and "$n\u{2160}" insert group n and the character,
+/// "$n\u{663}" names a group "n\u{663}").
+pub(super) fn is_name_start(ch: char) -> bool {
     ch == '_' || ch.is_ascii_alphabetic() || (!ch.is_ascii() && unicode::category_name(ch).starts_with('L'))
 }
 
-fn is_name_char(ch: char) -> bool {
+pub(super) fn is_name_char(ch: char) -> bool {
     is_name_start(ch) || ch.is_ascii_digit() || (!ch.is_ascii() && unicode::category_name(ch) == "Nd")
 }
 
 /// What an item of a sequence turned out to be.
 enum Atom {
     Node(Node),
+    /// The characters of `\Q...\E`: a quantifier after them, or after a `\E` that follows,
+    /// applies to the last.
+    Quoted(Vec<Node>),
     /// Nothing at all (a comment, `\E`, an empty `\Q\E`): a quantifier after it applies before it.
     Nothing,
     /// An option setting: nothing may be repeated after it.
@@ -303,7 +302,7 @@ impl<'a> Parser<'a> {
             let limit = ["LIMIT_HEAP=", "LIMIT_MATCH=", "LIMIT_DEPTH=", "LIMIT_RECURSION="]
                 .iter()
                 .find(|prefix| word.starts_with(**prefix))
-                .map(|prefix| &word[prefix.len()..]);
+                .map(|prefix| (prefix.as_bytes()[6], &word[prefix.len()..]));
             match word.as_str() {
                 // The 16-bit library reads (*UTF16) as (*UTF) (Excel: "(*UTF16)a" finds "a",
                 // "(*UTF8)a" is #VALUE!).
@@ -322,14 +321,21 @@ impl<'a> Parser<'a> {
                 "BSR_ANYCRLF" => self.settings.bsr_anycrlf = true,
                 "BSR_UNICODE" => self.settings.bsr_anycrlf = false,
                 _ => match limit {
-                    Some(digits) if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) => {
-                        // A match or depth limit below PCRE2's default can stop a search with an
-                        // error (Excel: "(*LIMIT_DEPTH=1)a+" is #VALUE!); where PCRE2 counts it to
-                        // is not modelled. The heap limit leaves the first frames free
-                        // ("(*LIMIT_HEAP=1)a+" finds "aaaa").
-                        let value: u64 = digits.parse().unwrap_or(u64::MAX);
-                        if !word.starts_with("LIMIT_HEAP") && value < 10_000_000 {
-                            return Err(Unsupported);
+                    Some((kind, digits)) if !digits.is_empty() && digits.chars().all(|ch| ch.is_ascii_digit()) => {
+                        // PCRE2 reads the number into 32 bits and refuses one more digit once the
+                        // value passes 429,496,728 (Excel: "(*LIMIT_MATCH=4294967289)a" compiles,
+                        // "...=4294967290" does not, "...=00000000000000000002" does).
+                        let mut value: u32 = 0;
+                        for digit in digits.chars() {
+                            if value > u32::MAX / 10 - 1 {
+                                return Err(Invalid);
+                            }
+                            value = value * 10 + digit.to_digit(10).expect("a digit");
+                        }
+                        match kind {
+                            b'H' => self.settings.heap_limit = Some(value),
+                            b'M' => self.settings.match_limit = Some(value),
+                            _ => self.settings.depth_limit = Some(value),
                         }
                     }
                     Some(_) => return Err(Invalid),
@@ -350,10 +356,9 @@ impl<'a> Parser<'a> {
             match self.peek() {
                 Some(ch) if is_pattern_space(ch) => self.i += 1,
                 Some('#') => {
-                    while let Some(ch) = self.peek() {
-                        if self.settings.newline.is_newline_char(ch) {
-                            break;
-                        }
+                    // A comment runs to a newline of the pattern's convention (Excel: under
+                    // (*CRLF) a lone LF or CR does not end it).
+                    while self.peek().is_some() && self.settings.newline.at(self.p, self.i).is_none() {
                         self.i += 1;
                     }
                 }
@@ -400,7 +405,18 @@ impl<'a> Parser<'a> {
                     items.push(node);
                     repeatable = true;
                 }
+                Atom::Quoted(mut nodes) => {
+                    let last = nodes.pop().expect("a quoted character");
+                    items.extend(nodes);
+                    let last = self.quantified(last, opts)?;
+                    items.push(last);
+                    repeatable = true;
+                }
                 Atom::Nothing => {
+                    // A quantifier after a comment or `\E` applies to the item before it, white
+                    // space between them aside in extended mode (Excel: "(?x)a (?#c) ?b" finds "ab"
+                    // in "aab").
+                    self.skip_extended(opts);
                     if repeatable && self.at_quantifier()? {
                         let last = items.pop().expect("an item");
                         if matches!(last, Node::Repeat { .. }) {
@@ -506,6 +522,9 @@ impl<'a> Parser<'a> {
         self.i += length;
         let mut greedy = !opts.ungreedy;
         let mut possessive = false;
+        // In extended mode white space may stand between a quantifier and its `?` or `+` (Excel:
+        // "(?x)a+ +b" and "(?x)a{2} ?b" find "aab", "(?x)a+ ?b" finds "ab" in "abb").
+        self.skip_extended(opts);
         match self.peek() {
             Some('?') => {
                 self.i += 1;
@@ -519,15 +538,14 @@ impl<'a> Parser<'a> {
             _ => {}
         }
         let node = match node {
-            // A repeated assertion is tried once, or may be skipped when its minimum is 0.
-            Node::Look { .. } | Node::Cond { cond: Cond::Assert { .. }, .. } if false => node,
-            Node::Look { .. } => {
-                if min == 0 {
-                    Node::Repeat { body: Box::new(node), min: 0, max: Some(1), greedy, possessive }
-                } else {
-                    node
-                }
-            }
+            // A repeated assertion is never tried with a maximum of 0, may be skipped with a
+            // minimum of 0, and is tried once otherwise (Excel: REGEXEXTRACT("ab","(?=(a)){0}\1")
+            // is #N/A, "(?=(a)){2}a" captures "a").
+            Node::Look { .. } => match (min, max) {
+                (_, Some(0)) => Node::Repeat { body: Box::new(node), min: 0, max: Some(0), greedy, possessive },
+                (0, _) => Node::Repeat { body: Box::new(node), min: 0, max: Some(1), greedy, possessive },
+                _ => node,
+            },
             Node::Assert(_) | Node::Keep | Node::Empty => return Err(Invalid),
             Node::Verb { verb: Verb::Accept(_), .. } => {
                 Node::Repeat { body: Box::new(node), min, max: max.map(|m| m.min(1)), greedy, possessive }
@@ -601,13 +619,7 @@ impl<'a> Parser<'a> {
         Ok(match items.len() {
             0 => Atom::Nothing,
             1 => Atom::Node(items.pop().expect("one")),
-            // Only the last character takes a quantifier that follows.
-            _ => {
-                let last = items.pop().expect("a last");
-                let last = self.quantified(last, opts)?;
-                items.push(last);
-                Atom::Node(Node::Seq(items))
-            }
+            _ => Atom::Quoted(items),
         })
     }
 
@@ -683,11 +695,6 @@ impl<'a> Parser<'a> {
         Ok(Some(group))
     }
 
-    fn numbered(&mut self, group: usize) -> Target {
-        self.numbered.push(group);
-        Target::Number(group)
-    }
-
     fn escape(&mut self, opts: &Options, in_class: bool) -> Parse<Escape> {
         let Some(ch) = self.peek() else { return Err(Invalid) };
         self.i += 1;
@@ -754,7 +761,7 @@ impl<'a> Parser<'a> {
                     number = number * 10 + d as usize;
                     self.i += 1;
                 }
-                let target = self.numbered(number);
+                let target = Target::Number(number);
                 return Ok(Escape::Node(Node::Backref { target, caseless }));
             }
             'o' => {
@@ -886,7 +893,7 @@ impl<'a> Parser<'a> {
                     if !self.eat(end) {
                         return Err(Invalid);
                     }
-                    let target = self.numbered(group);
+                    let target = Target::Number(group);
                     return Ok(Node::Call(target));
                 }
                 let name = self.name(end)?;
@@ -911,7 +918,7 @@ impl<'a> Parser<'a> {
                     if group == 0 || !self.eat('}') {
                         return Err(Invalid);
                     }
-                    let target = self.numbered(group);
+                    let target = Target::Number(group);
                     return Ok(Node::Backref { target, caseless });
                 }
                 let name = self.braced_name()?;
@@ -919,7 +926,7 @@ impl<'a> Parser<'a> {
             }
             _ => match self.group_number(false)? {
                 Some(group) if group > 0 => {
-                    let target = self.numbered(group);
+                    let target = Target::Number(group);
                     Ok(Node::Backref { target, caseless })
                 }
                 _ => Err(Invalid),
@@ -951,12 +958,12 @@ impl<'a> Parser<'a> {
 
     /// A bracketed class, after its `[`.
     fn class(&mut self, opts: &Options) -> Parse<Node> {
-        // [[:<:]] and [[:>:]] are word boundaries.
+        // [[:<:]] and [[:>:]] are word boundaries (Excel: "(?aW)a[[:>:]]" finds "a" before "é").
         if self.eat_str("[:<:]]") {
-            return Ok(Node::Assert(Assertion::WordStart));
+            return Ok(Node::Assert(Assertion::WordStart { ascii: opts.ascii_word }));
         }
         if self.eat_str("[:>:]]") {
-            return Ok(Node::Assert(Assertion::WordEnd));
+            return Ok(Node::Assert(Assertion::WordEnd { ascii: opts.ascii_word }));
         }
         // POSIX class syntax standing alone is not a class of its letters (Excel: "[:alpha:]" is
         // #VALUE!).
@@ -968,7 +975,8 @@ impl<'a> Parser<'a> {
                 return Err(Invalid);
             }
         }
-        Ok(Node::Set(Box::new(self.class_body(opts)?)))
+        let set = self.class_body(opts)?;
+        Ok(one_character(&set).unwrap_or(Node::Set(Box::new(set))))
     }
 
     /// The set operator at the cursor inside a class, if one is there.
@@ -1187,8 +1195,15 @@ impl<'a> Parser<'a> {
     fn class_char(&mut self, ch: char, items: &mut Vec<Item>, last_char: &mut Option<char>, opts: &Options, literal: bool) -> Parse<()> {
         if ch == '-' && !literal {
             if let Some(start) = *last_char {
-                // A range, unless the dash ends the class or starts an operator.
-                if self.peek() != Some(']') && self.peek() != Some('-') {
+                // A range, unless the dash ends the class (white space before the `]` aside in
+                // `(?xx)`), starts an operator or comes before a nested class (Excel: "[A-[z]]"
+                // holds A, - and z, "(?xx)[A- ]" holds A and -).
+                let mut next = self.i;
+                while opts.extended_more && matches!(self.p.get(next), Some(' ' | '\t')) {
+                    next += 1;
+                }
+                let nested = self.peek() == Some('[') && !(matches!(self.peek_at(1), Some(':' | '.' | '=')) && self.posix_closes());
+                if !matches!(self.p.get(next), Some(']' | '-')) && !nested {
                     let end = self.range_end(opts)?;
                     if end < start {
                         return Err(Invalid);
@@ -1220,14 +1235,8 @@ impl<'a> Parser<'a> {
         if ch == '\\' {
             return match self.escape(opts, true)? {
                 Escape::Char(c) => Ok(c),
-                Escape::Quote => {
-                    // The first quoted character ends the range.
-                    let Some(c) = self.peek() else { return Err(Invalid) };
-                    if c == '\\' && self.peek_at(1) == Some('E') {
-                        return Err(Unsupported);
-                    }
-                    Err(Unsupported)
-                }
+                // A quoted character ending a range is not modelled.
+                Escape::Quote => Err(Unsupported),
                 _ => Err(Invalid),
             };
         }
@@ -1248,6 +1257,10 @@ impl<'a> Parser<'a> {
         }
         let ascii = opts.ascii_posix;
         let ascii_digit = ascii || opts.ascii_posix_digit;
+        // Caseless, the ASCII [:upper:] and [:lower:] hold every ASCII letter, and their negations
+        // none; the Unicode ones keep to their category (Excel: "(?aP)(?i)[[:lower:]]" matches "A",
+        // "(?aP)(?i)[[:^upper:]]" matches neither "A" nor "a", "(?i)[[:upper:]]" does not match "a").
+        let name = if ascii && opts.caseless && matches!(name.as_str(), "upper" | "lower") { "alpha".to_string() } else { name };
         let class = match name.as_str() {
             "alnum" if !ascii => Class::Alnum,
             "alpha" if !ascii => Class::Categories(unicode::category_mask("L")),
@@ -1409,14 +1422,14 @@ impl<'a> Parser<'a> {
                 if !self.eat(')') {
                     return Err(Invalid);
                 }
-                Node::Call(self.numbered(group))
+                Node::Call(Target::Number(group))
             }
             '-' if self.peek_at(1).is_some_and(|d| d.is_ascii_digit()) => {
                 let group = self.group_number(false)?.ok_or(Invalid)?;
                 if !self.eat(')') {
                     return Err(Invalid);
                 }
-                Node::Call(self.numbered(group))
+                Node::Call(Target::Number(group))
             }
             '&' => {
                 self.i += 1;
@@ -1439,6 +1452,8 @@ impl<'a> Parser<'a> {
     fn option_setting(&mut self, opts: &mut Options) -> Parse<Atom> {
         let mut new = *opts;
         let mut unset = false;
+        // `(?^)` unsets i, m, n, r, s and x only (Excel: "(?U)(?^)a+" finds "a", "(?aD)(?^)\d"
+        // does not match U+0660, "(?J)(?^)" still allows duplicate names).
         if self.eat('^') {
             new.caseless = false;
             new.multiline = false;
@@ -1447,13 +1462,6 @@ impl<'a> Parser<'a> {
             new.dotall = false;
             new.extended = false;
             new.extended_more = false;
-            new.ungreedy = false;
-            new.dupnames = false;
-            new.ascii_digit = false;
-            new.ascii_space = false;
-            new.ascii_word = false;
-            new.ascii_posix = false;
-            new.ascii_posix_digit = false;
         }
         let caret = self.p[self.i - 1] == '^';
         loop {
@@ -1490,11 +1498,14 @@ impl<'a> Parser<'a> {
                         any = true;
                         self.i += 1;
                     }
+                    // `(?a)` alone is every kind, and `(?-a)` unsets them all (Excel:
+                    // "(?aT)(?-a)[[:digit:]]" matches U+0660).
                     if !any {
                         new.ascii_digit = on;
                         new.ascii_space = on;
                         new.ascii_word = on;
                         new.ascii_posix = on;
+                        new.ascii_posix_digit = on;
                     }
                 }
                 '-' if !unset && !caret => unset = true,
@@ -1629,7 +1640,7 @@ impl<'a> Parser<'a> {
                 if group == 0 {
                     return Err(Invalid);
                 }
-                self.numbered(group)
+                Target::Number(group)
             } else if self.eat('<') {
                 Target::Name(self.name('>')?)
             } else if self.eat('\'') {
@@ -1664,12 +1675,13 @@ impl<'a> Parser<'a> {
                 _ => return Err(Invalid),
             }
         } else if self.rest_starts("?C") {
-            return Err(Unsupported);
+            // A callout as a condition: Excel's PCRE2 refuses callouts.
+            return Err(Invalid);
         } else if let Some(group) = self.group_number(true)? {
             if group == 0 || !self.eat(')') {
                 return Err(Invalid);
             }
-            Cond::Group(self.numbered(group))
+            Cond::Group(Target::Number(group))
         } else if self.eat('<') {
             let name = self.name('>')?;
             if !self.eat(')') {
@@ -1693,7 +1705,7 @@ impl<'a> Parser<'a> {
             if !self.eat(')') {
                 return Err(Invalid);
             }
-            Cond::Recursion(Some(self.numbered(group)))
+            Cond::Recursion(Some(Target::Number(group)))
         } else if self.eat_str("DEFINE)") {
             Cond::Define
         } else if self.eat_str("VERSION") {
@@ -1717,13 +1729,42 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// The value of three octal digits at the start of `p`, if they are there.
 /// A non-capturing group, as a sequence of one piece: the compiled-size reckoning counts its
-/// brackets ([`super::size`]); matching reads it as its body.
+/// brackets ([`super::size`]) and the matcher PCRE2's frames for it ([`super::compile`]).
 fn kept_group(body: Node) -> Node {
     Node::Seq(vec![body])
 }
 
+/// A class of one character, or of one character and its single other case, which PCRE2 compiles
+/// as that character: it then counts as the first character of a match (Excel: "(*COMMIT)[a]bc"
+/// and "(*COMMIT)[aA]bc" find "abc" in "xyzabc", "(*COMMIT)[ab]bc" nothing).
+fn one_character(set: &Set) -> Option<Node> {
+    let [items] = set.operands.as_slice() else { return None };
+    if set.negated || set.op != SetOp::Union {
+        return None;
+    }
+    // Each listed character counts, a repeated one too (Excel: REPT("[aa]",5000) is too large).
+    let mut chars: Vec<char> = Vec::new();
+    for item in items {
+        match *item {
+            Item::Char(ch) => chars.push(ch),
+            _ => return None,
+        }
+    }
+    match chars.as_slice() {
+        [ch] => Some(Node::Char { ch: *ch, caseless: set.caseless }),
+        [a, b] if !set.caseless.on && a != b => {
+            let mut forms: Vec<char> = unicode::caseless_set(*a, false).collect();
+            forms.sort_unstable();
+            let mut pair = vec![*a, *b];
+            pair.sort_unstable();
+            (forms == pair).then(|| Node::Char { ch: *a, caseless: Caseless { on: true, restrict: false, turkish: false } })
+        }
+        _ => None,
+    }
+}
+
+/// The value of three octal digits at the start of `p`, if they are there.
 fn octal_triple(p: &[char]) -> Option<u32> {
     let digits: Vec<u32> = p.iter().take(3).map_while(|ch| ch.to_digit(8)).collect();
     (digits.len() == 3).then(|| digits.iter().fold(0, |value, d| value * 8 + d))
@@ -1838,7 +1879,9 @@ fn resolve(node: &mut Node, names: &[(String, usize)], groups: usize) -> Parse<(
         Node::Cond { cond, yes, no } => {
             match cond {
                 Cond::Group(target) => lookup(target, false)?,
-                Cond::Recursion(Some(target)) => lookup(target, false)?,
+                // (?(R0)...) asks whether the innermost call is of the whole pattern (Excel:
+                // REGEXEXTRACT("aba","(?(R0)b|a(?R)a)") is "aba").
+                Cond::Recursion(Some(target)) => lookup(target, true)?,
                 Cond::Assert { body, .. } => resolve(body, names, groups)?,
                 Cond::Recursion(None) | Cond::Define | Cond::Version(_) => {}
             }
@@ -1864,9 +1907,11 @@ pub(super) fn parse(pattern: &[char], caseless: bool) -> Parse<Parsed> {
             no_start_optimize: false,
             restrict: false,
             turkish: false,
+            heap_limit: None,
+            match_limit: None,
+            depth_limit: None,
         },
         open: Vec::new(),
-        numbered: Vec::new(),
         depth: 0,
     };
     parser.start_settings()?;

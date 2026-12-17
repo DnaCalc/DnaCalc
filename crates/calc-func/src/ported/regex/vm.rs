@@ -2,6 +2,17 @@
 //! and changes to undo, so the text's length never deepens the call stack. Assertions and
 //! subroutine calls are contexts on a second stack; the backtracking verbs act on the innermost
 //! one as pcre2pattern describes ("Backtracking verbs in assertions" and "in subroutines").
+//!
+//! It also keeps PCRE2's own account of a match (pcre2api, "The match context"; pcre2perform):
+//! the frames PCRE2 would hold on its heap at each point, and the match calls it would have made
+//! from the start position. A frame is 136 bytes and 16 for each capture group, and Excel's heap
+//! allowance is 32,000 KiB; Excel's match limit is 1,000,000 calls. Passing either, or a lower
+//! `(*LIMIT_HEAP=n)`, `(*LIMIT_MATCH=n)` or `(*LIMIT_DEPTH=n)`, stops the match with an error, and
+//! the call is #VALUE! (Excel 16.0.20625, 2026-12-17, text/r4: with 400 groups REPT("a?",4611) and
+//! 400 empty groups match 4,611 a's and 4,612 do not; with 150 groups 12,769 and 12,770, with 1,000
+//! groups 1,028 and 1,029; "(a)" and 1,424 empty groups match "a", 1,425 do not; "^.*.*=" matches
+//! "=" and 1,400 a's, not 1,500). Where PCRE2 takes a frame is marked in the compiled program
+//! ([`Inst::Frame`]) and by the frames below that PCRE2 has too ([`Frame::counted`]).
 
 use super::PatternError::{self, Unsupported};
 use super::class;
@@ -28,8 +39,14 @@ struct CallContext {
     group: usize,
     ret: usize,
     at: usize,
-    caps: Vec<Capture>,
-    regs: Vec<usize>,
+    /// Where the call of the same group open before this one began.
+    outer_at: Option<usize>,
+    /// Which call this is, for [`Vm::cap_owner`] and [`Vm::reg_owner`].
+    id: u32,
+    /// The captures and registers the call changed, with their values when it began: they go
+    /// back to them when it returns.
+    saved_caps: Vec<(usize, Capture)>,
+    saved_regs: Vec<(usize, usize)>,
 }
 
 enum Context {
@@ -59,6 +76,8 @@ enum Frame {
     Reg { reg: usize, old: usize },
     Keep { old: usize },
     MarkSet { old: Option<usize> },
+    /// One of PCRE2's frames, where the compiled program marks one.
+    Depth,
     CallEnter,
     CallReturn(Box<CallContext>),
     LookLeft(usize),
@@ -68,6 +87,12 @@ enum Frame {
 }
 
 impl Frame {
+    /// Whether PCRE2 holds a frame for this one: a marked place, a character repeat that may give
+    /// back, and a backtracking verb.
+    fn counted(&self) -> bool {
+        matches!(self, Frame::Depth | Frame::Greedy { .. } | Frame::Lazy { .. } | Frame::Verb { .. } | Frame::SkipTo { .. } | Frame::Mark { .. })
+    }
+
     /// Frames an atomic cut keeps: the changes backtracking must still undo.
     fn kept_by_cut(&self) -> bool {
         matches!(
@@ -90,8 +115,30 @@ enum Flow {
     Fail,
 }
 
-/// The most calls a match may nest.
-const CALL_LIMIT: usize = 100_000;
+/// PCRE2's account of one match attempt, and its limits.
+pub(super) struct Limits {
+    /// The most frames the heap allowance holds.
+    pub(super) frames: usize,
+    pub(super) calls: usize,
+    pub(super) depth: usize,
+}
+
+/// Excel's heap allowance for PCRE2's frames, in bytes (32,000 KiB).
+const HEAP_LIMIT: u64 = 32_000 * 1024;
+/// Excel's match limit.
+const MATCH_LIMIT: u64 = 1_000_000;
+/// PCRE2's depth limit (its default, which the match limit always reaches first).
+const DEPTH_LIMIT: u64 = 10_000_000;
+
+impl Limits {
+    /// The limits for a pattern with `groups` capture groups and its `(*LIMIT_...)` settings.
+    pub(super) fn new(groups: usize, heap_kib: Option<u32>, calls: Option<u32>, depth: Option<u32>) -> Limits {
+        let frame = 136 + 16 * groups as u64;
+        let heap = heap_kib.map_or(HEAP_LIMIT, |kib| (u64::from(kib) * 1024).min(HEAP_LIMIT));
+        let lower = |set: Option<u32>, default: u64| set.map_or(default, |n| u64::from(n).min(default)) as usize;
+        Limits { frames: (heap / frame) as usize, calls: lower(calls, MATCH_LIMIT), depth: lower(depth, DEPTH_LIMIT) }
+    }
+}
 
 pub(super) struct Vm<'a> {
     /// The text as matching sees it: the whole text, or the start of it up to a scanned substring's
@@ -104,6 +151,18 @@ pub(super) struct Vm<'a> {
     keep: usize,
     stack: Vec<Frame>,
     contexts: Vec<Context>,
+    /// Where in `contexts` the open calls are, innermost last.
+    calls: Vec<usize>,
+    /// Where the innermost open call of each group began.
+    open_call: Vec<Option<usize>>,
+    /// The call that last saved each capture and register, by id (0 none).
+    cap_owner: Vec<u32>,
+    reg_owner: Vec<u32>,
+    next_call: u32,
+    /// PCRE2's frames now, and the match calls of this attempt.
+    depth: usize,
+    match_calls: usize,
+    limits: Limits,
     names: Vec<String>,
     /// The latest mark name on the matching path, for `${*MARK}`.
     mark: Option<usize>,
@@ -113,8 +172,6 @@ pub(super) struct Vm<'a> {
     /// A match may not be empty at the search start (PCRE2_NOTEMPTY_ATSTART).
     pub(super) not_empty_at_start: bool,
     pub(super) not_empty: bool,
-    /// A match must start where the attempt starts.
-    singles: Vec<Single>,
 }
 
 impl<'a> Vm<'a> {
@@ -128,13 +185,20 @@ impl<'a> Vm<'a> {
             keep: 0,
             stack: Vec::new(),
             contexts: Vec::new(),
+            calls: Vec::new(),
+            open_call: vec![None; prog.groups + 1],
+            cap_owner: vec![0; prog.groups + 1],
+            reg_owner: vec![0; prog.registers],
+            next_call: 0,
+            depth: 0,
+            match_calls: 0,
+            limits: Limits::new(prog.groups, prog.settings.heap_limit, prog.settings.match_limit, prog.settings.depth_limit),
             names: Vec::new(),
             mark: None,
             remaining: budget,
             search_start: 0,
             not_empty_at_start: false,
             not_empty: prog.settings.not_empty,
-            singles: Vec::new(),
         }
     }
 
@@ -159,13 +223,22 @@ impl<'a> Vm<'a> {
     }
 
     pub(super) fn single_matches(&self, single: &Single, pos: usize) -> bool {
-        let Some(&ch) = self.text.get(pos) else { return false };
+        self.single_in(self.text, single, pos)
+    }
+
+    /// Whether the character at `pos` of the whole text passes `single` (the start-of-match search).
+    pub(super) fn starts_with(&self, single: &Single, pos: usize) -> bool {
+        self.single_in(self.full, single, pos)
+    }
+
+    fn single_in(&self, text: &[char], single: &Single, pos: usize) -> bool {
+        let Some(&ch) = text.get(pos) else { return false };
         match single {
             Single::Char(c) => ch == *c,
             Single::Caseless { ch: c, caseless } => unicode::caseless_equal(ch, *c, *caseless),
             Single::Set(set) => set.matches(ch),
             Single::Any => true,
-            Single::NotNewline => self.prog.settings.newline.at(self.text, pos).is_none(),
+            Single::NotNewline => self.prog.settings.newline.at(text, pos).is_none(),
         }
     }
 
@@ -187,19 +260,86 @@ impl<'a> Vm<'a> {
             Assertion::WordBoundary { ascii } => before(ascii) != self.word_at(pos, ascii),
             Assertion::NotWordBoundary { ascii } => before(ascii) == self.word_at(pos, ascii),
             Assertion::SearchStart => pos == self.search_start,
-            Assertion::WordStart => !before(false) && self.word_at(pos, false),
-            Assertion::WordEnd => before(false) && !self.word_at(pos, false),
+            Assertion::WordStart { ascii } => !before(ascii) && self.word_at(pos, ascii),
+            Assertion::WordEnd { ascii } => before(ascii) && !self.word_at(pos, ascii),
+        }
+    }
+
+    /// The innermost open call, if any.
+    fn innermost_call(&mut self) -> Option<&mut CallContext> {
+        let &at = self.calls.last()?;
+        match &mut self.contexts[at] {
+            Context::Call(call) => Some(call),
+            Context::Look(_) => unreachable!("a call"),
         }
     }
 
     fn set_reg(&mut self, reg: usize, value: usize) {
-        self.stack.push(Frame::Reg { reg, old: self.regs[reg] });
+        let old = self.regs[reg];
+        let owner = self.reg_owner[reg];
+        if let Some(call) = self.innermost_call() {
+            if owner != call.id {
+                let id = call.id;
+                call.saved_regs.push((reg, old));
+                self.reg_owner[reg] = id;
+            }
+        }
+        self.stack.push(Frame::Reg { reg, old });
         self.regs[reg] = value;
     }
 
     fn set_cap(&mut self, group: usize, value: Capture) {
-        self.stack.push(Frame::Cap { group, old: self.caps[group] });
+        let old = self.caps[group];
+        let owner = self.cap_owner[group];
+        if let Some(call) = self.innermost_call() {
+            if owner != call.id {
+                let id = call.id;
+                call.saved_caps.push((group, old));
+                self.cap_owner[group] = id;
+            }
+        }
+        self.stack.push(Frame::Cap { group, old });
         self.caps[group] = value;
+    }
+
+    /// A new PCRE2 frame: one more match call and one more frame held.
+    fn enter_frame(&mut self) -> Result<(), PatternError> {
+        self.depth += 1;
+        self.match_calls += 1;
+        if self.depth > self.limits.frames || self.depth > self.limits.depth || self.match_calls > self.limits.calls {
+            return Err(PatternError::Invalid);
+        }
+        Ok(())
+    }
+
+    fn push(&mut self, frame: Frame) -> Result<(), PatternError> {
+        if frame.counted() {
+            self.enter_frame()?;
+        }
+        self.stack.push(frame);
+        Ok(())
+    }
+
+    fn pop(&mut self) -> Option<Frame> {
+        let frame = self.stack.pop()?;
+        if frame.counted() {
+            self.depth -= 1;
+        }
+        Some(frame)
+    }
+
+    /// Leave the innermost call: the group's earlier open call becomes the innermost of it again.
+    fn leave_call(&mut self) -> Box<CallContext> {
+        let Some(Context::Call(context)) = self.contexts.pop() else { unreachable!("a call") };
+        self.calls.pop();
+        self.open_call[context.group] = context.outer_at;
+        context
+    }
+
+    fn resume_call(&mut self, context: Box<CallContext>) {
+        self.open_call[context.group] = Some(context.at);
+        self.contexts.push(Context::Call(context));
+        self.calls.push(self.contexts.len() - 1);
     }
 
     fn undo(&mut self, frame: Frame) {
@@ -209,13 +349,13 @@ impl<'a> Vm<'a> {
             Frame::Keep { old } => self.keep = old,
             Frame::MarkSet { old } => self.mark = old,
             Frame::CallEnter => {
-                self.contexts.pop();
+                self.leave_call();
             }
             Frame::Look { limit, .. } => {
                 self.contexts.pop();
                 self.restore_limit(limit);
             }
-            Frame::CallReturn(context) => self.contexts.push(Context::Call(context)),
+            Frame::CallReturn(context) => self.resume_call(context),
             Frame::LookLeft(frame) => self.contexts.push(Context::Look(frame)),
             _ => {}
         }
@@ -224,15 +364,19 @@ impl<'a> Vm<'a> {
     /// Undo everything above stack height `height`.
     fn unwind_to(&mut self, height: usize) {
         while self.stack.len() > height {
-            let frame = self.stack.pop().expect("a frame");
+            let frame = self.pop().expect("a frame");
             self.undo(frame);
         }
     }
 
-    /// An atomic cut: drop the choices above `height`, keeping the changes to undo.
+    /// An atomic cut: drop the choices above `height`, keeping the changes to undo. PCRE2 lets go
+    /// of the frames inside the group.
     fn cut(&mut self, height: usize) {
         let mut write = height;
         for read in height..self.stack.len() {
+            if self.stack[read].counted() {
+                self.depth -= 1;
+            }
             if self.stack[read].kept_by_cut() {
                 self.stack.swap(write, read);
                 write += 1;
@@ -261,25 +405,27 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// Back from a subroutine call: its captures and registers revert, and matching goes on after
-    /// the call.
-    fn return_from_call(&mut self) -> usize {
-        let Some(Context::Call(context)) = self.contexts.pop() else { unreachable!("a call") };
-        for group in 0..self.caps.len() {
-            if self.caps[group] != context.caps[group] {
-                let value = context.caps[group];
-                self.set_cap(group, value);
+    /// Back from a subroutine call: the captures and registers it changed go back to their values
+    /// when it began (the first saved of each, so the saves are undone last first), and matching
+    /// goes on after the call. Each value put back is a step.
+    fn return_from_call(&mut self) -> Result<usize, PatternError> {
+        let context = self.leave_call();
+        self.spend(context.saved_caps.len() + context.saved_regs.len())?;
+        for &(group, old) in context.saved_caps.iter().rev() {
+            if self.caps[group] != old {
+                self.stack.push(Frame::Cap { group, old: self.caps[group] });
+                self.caps[group] = old;
             }
         }
-        for reg in 0..self.regs.len() {
-            if self.regs[reg] != context.regs[reg] {
-                let value = context.regs[reg];
-                self.set_reg(reg, value);
+        for &(reg, old) in context.saved_regs.iter().rev() {
+            if self.regs[reg] != old {
+                self.stack.push(Frame::Reg { reg, old: self.regs[reg] });
+                self.regs[reg] = old;
             }
         }
         let ret = context.ret;
         self.stack.push(Frame::CallReturn(context));
-        ret
+        Ok(ret)
     }
 
     fn match_accepted(&self, end: usize) -> bool {
@@ -295,10 +441,19 @@ impl<'a> Vm<'a> {
             self.restore_limit(limit);
         }
         if negate {
-            self.unwind_to(at);
+            // A negative assertion whose body matched is false. As a condition it chooses the
+            // second branch and keeps what its body captured (Excel: REGEXEXTRACT("ab",
+            // "(?(?!(a))x|\1b)") is "ab").
             return match cond_else {
-                Some(no) => Flow::Resume(no, saved),
-                None => Flow::Fail,
+                Some(no) => {
+                    self.cut(at);
+                    self.contexts.pop();
+                    Flow::Resume(no, saved)
+                }
+                None => {
+                    self.unwind_to(at);
+                    Flow::Fail
+                }
             };
         }
         if atomic || accept {
@@ -311,8 +466,14 @@ impl<'a> Vm<'a> {
         Flow::Resume(end, saved)
     }
 
-    /// One attempt to match from `start`.
+    /// One attempt to match from `start`. However it ends, the whole text is the text again.
     pub(super) fn run_at(&mut self, start: usize) -> Result<Outcome, PatternError> {
+        let outcome = self.attempt(start);
+        self.text = self.full;
+        outcome
+    }
+
+    fn attempt(&mut self, start: usize) -> Result<Outcome, PatternError> {
         self.text = self.full;
         self.caps.fill(None);
         self.regs.fill(0);
@@ -320,6 +481,12 @@ impl<'a> Vm<'a> {
         self.mark = None;
         self.stack.clear();
         self.contexts.clear();
+        self.calls.clear();
+        self.open_call.fill(None);
+        // The frame pcre2_match starts with.
+        self.depth = 0;
+        self.match_calls = 0;
+        self.enter_frame()?;
         let insts = &self.prog.insts;
         let mut pc = 0usize;
         let mut pos = start;
@@ -346,7 +513,7 @@ impl<'a> Vm<'a> {
                             failed = true;
                         } else {
                             if !possessive && count > *min {
-                                self.stack.push(Frame::Greedy { pc: pc + 1, start: pos, min: *min, current: count });
+                                self.push(Frame::Greedy { pc: pc + 1, start: pos, min: *min, current: count })?;
                             }
                             pos += count;
                             pc += 1;
@@ -360,8 +527,8 @@ impl<'a> Vm<'a> {
                         if count < *min {
                             failed = true;
                         } else {
-                            if max.is_none_or(|max| count < max) {
-                                self.stack.push(Frame::Lazy { pc: pc + 1, start: pos, max: *max, current: count, single: pc });
+                            if !possessive && max.is_none_or(|max| count < max) {
+                                self.push(Frame::Lazy { pc: pc + 1, start: pos, max: *max, current: count, single: pc })?;
                             }
                             pos += count;
                             pc += 1;
@@ -407,13 +574,17 @@ impl<'a> Vm<'a> {
                     pc += 1;
                 }
                 Inst::Jump(to) => pc = *to,
+                Inst::Frame => {
+                    self.push(Frame::Depth)?;
+                    pc += 1;
+                }
                 Inst::Open(group) => {
                     self.set_reg(*group, pos);
                     pc += 1;
                 }
                 Inst::Close(group) => {
                     if matches!(self.contexts.last(), Some(Context::Call(call)) if call.group == *group) {
-                        pc = self.return_from_call();
+                        pc = self.return_from_call()?;
                     } else {
                         let start = self.regs[*group];
                         self.set_cap(*group, Some((start, pos)));
@@ -424,7 +595,9 @@ impl<'a> Vm<'a> {
                     self.set_reg(*reg, 0);
                     pc += 1;
                 }
-                Inst::Loop { reg, min, max, greedy, body, exit } => {
+                Inst::Loop { reg, min, max, greedy, body, exit, frames } => {
+                    // An iteration past the minimum is a frame of its own in PCRE2 (the BRAZERO or
+                    // KETRMAX that tries it); a lazy loop holds one for the rest of the pattern.
                     let count = self.regs[*reg] as u32;
                     if count < *min {
                         pc = *body;
@@ -432,9 +605,15 @@ impl<'a> Vm<'a> {
                         pc = *exit;
                     } else if *greedy {
                         self.stack.push(Frame::Choice { pc: *exit, pos, alternative: None });
+                        if *frames {
+                            self.push(Frame::Depth)?;
+                        }
                         pc = *body;
                     } else {
                         self.stack.push(Frame::Choice { pc: *body, pos, alternative: None });
+                        if *frames {
+                            self.push(Frame::Depth)?;
+                        }
                         pc = *exit;
                     }
                 }
@@ -489,9 +668,9 @@ impl<'a> Vm<'a> {
                     pc += 1;
                 }
                 Inst::RunEnd(reg) => {
-                    let from = self.regs[*reg];
+                    let from = self.regs[*reg].min(pos);
                     self.spend(pos - from)?;
-                    if unicode::is_script_run(&self.text[from..pos]) {
+                    if unicode::is_script_run(&self.full[from..pos]) {
                         pc += 1;
                     } else {
                         failed = true;
@@ -528,10 +707,13 @@ impl<'a> Vm<'a> {
                     let found = groups.iter().find_map(|&group| self.caps[group]);
                     match found {
                         Some((from, to)) => {
+                            // The group's text is read from the whole text: inside a substring
+                            // scan it may lie past the scanned part (Excel: REGEXEXTRACT("aa",
+                            // "(a)(a)(*scs:(1)\2)") is "aa").
                             let length = to.saturating_sub(from);
                             self.spend(length)?;
                             let same = self.text.get(pos..pos + length).is_some_and(|actual| {
-                                actual.iter().zip(&self.text[from..to]).all(|(&a, &b)| {
+                                actual.iter().zip(&self.full[from..to]).all(|(&a, &b)| {
                                     a == b || (caseless.on && unicode::caseless_equal(a, b, *caseless))
                                 })
                             });
@@ -547,28 +729,34 @@ impl<'a> Vm<'a> {
                     }
                 }
                 Inst::Call(group) => {
-                    if self.contexts.len() >= CALL_LIMIT {
-                        return Err(Unsupported);
-                    }
-                    // A second call of a group at the place where a call of it is running is PCRE2's
-                    // recursion loop error (Excel: REGEXTEST("a","(?R)") and
-                    // REGEXTEST("aab","^((?1)?a)b") are #VALUE!).
-                    if self.contexts.iter().any(|c| matches!(c, Context::Call(call) if call.group == *group && call.at == pos)) {
+                    // A call of a group at the place where its innermost open call began is
+                    // PCRE2's recursion loop error (Excel: REGEXTEST("a","(?R)") and
+                    // REGEXTEST("aab","^((?1)?a)b") are #VALUE!). PCRE2's frames bound how deep
+                    // calls nest.
+                    let group = *group;
+                    let outer_at = self.open_call[group];
+                    if outer_at == Some(pos) {
                         return Err(PatternError::Invalid);
                     }
-                    let context = CallContext { group: *group, ret: pc + 1, at: pos, caps: self.caps.clone(), regs: self.regs.clone() };
+                    self.next_call += 1;
+                    let context = CallContext {
+                        group,
+                        ret: pc + 1,
+                        at: pos,
+                        outer_at,
+                        id: self.next_call,
+                        saved_caps: Vec::new(),
+                        saved_regs: Vec::new(),
+                    };
                     self.stack.push(Frame::CallEnter);
-                    self.contexts.push(Context::Call(Box::new(context)));
-                    pc = self.prog.group_start[*group];
+                    self.resume_call(Box::new(context));
+                    pc = self.prog.group_start[group];
                 }
                 Inst::IfGroup { groups, no } => {
                     pc = if groups.iter().any(|&group| self.caps[group].is_some()) { pc + 1 } else { *no };
                 }
                 Inst::IfRecursion { groups, no } => {
-                    let call = self.contexts.iter().rev().find_map(|c| match c {
-                        Context::Call(call) => Some(call.group),
-                        Context::Look(_) => None,
-                    });
+                    let call = self.innermost_call().map(|call| call.group);
                     let holds = match (groups, call) {
                         (_, None) => false,
                         (None, Some(_)) => true,
@@ -588,7 +776,7 @@ impl<'a> Vm<'a> {
                             }
                             failed = true;
                         }
-                        Some(Context::Call(_)) => pc = self.return_from_call(),
+                        Some(Context::Call(_)) => pc = self.return_from_call()?,
                         Some(&Context::Look(at)) => {
                             let (negate, _, cond_else, _, saved) = self.look_frame(at);
                             if negate {
@@ -627,19 +815,19 @@ impl<'a> Vm<'a> {
                         Inst::Then(alternative) => VerbKind::Then(*alternative),
                         _ => unreachable!(),
                     };
-                    self.stack.push(Frame::Verb { kind, pos });
+                    self.push(Frame::Verb { kind, pos })?;
                     pc += 1;
                 }
                 Inst::SkipTo(name) => {
                     let name = self.name_index(name);
-                    self.stack.push(Frame::SkipTo { name, pos });
+                    self.push(Frame::SkipTo { name, pos })?;
                     pc += 1;
                 }
                 Inst::Mark(name) => {
                     let name = self.name_index(name);
                     self.stack.push(Frame::MarkSet { old: self.mark });
                     self.mark = Some(name);
-                    self.stack.push(Frame::Mark { name, pos });
+                    self.push(Frame::Mark { name, pos })?;
                     pc += 1;
                 }
                 Inst::SetMark(name) => {
@@ -655,7 +843,7 @@ impl<'a> Vm<'a> {
                 }
                 Inst::Match => {
                     if matches!(self.contexts.last(), Some(Context::Call(call)) if call.group == 0) {
-                        pc = self.return_from_call();
+                        pc = self.return_from_call()?;
                     } else if self.match_accepted(pos) {
                         return Ok(Outcome::Match { start: self.keep, end: pos });
                     } else {
@@ -679,13 +867,13 @@ impl<'a> Vm<'a> {
     /// Undo back to the latest choice and take it.
     fn backtrack(&mut self) -> Result<Flow, PatternError> {
         loop {
-            let Some(frame) = self.stack.pop() else { return Ok(Flow::Done(Outcome::NoMatch)) };
+            let Some(frame) = self.pop() else { return Ok(Flow::Done(Outcome::NoMatch)) };
             match frame {
                 Frame::Choice { pc, pos, .. } => return Ok(Flow::Resume(pc, pos)),
                 Frame::Greedy { pc, start, min, current } => {
                     let current = current - 1;
                     if current > min {
-                        self.stack.push(Frame::Greedy { pc, start, min, current });
+                        self.push(Frame::Greedy { pc, start, min, current })?;
                     }
                     return Ok(Flow::Resume(pc, start + current));
                 }
@@ -695,7 +883,7 @@ impl<'a> Vm<'a> {
                     if self.single_matches(test, start + current) {
                         let current = current + 1;
                         if max.is_none_or(|max| current < max) {
-                            self.stack.push(Frame::Lazy { pc, start, max, current, single });
+                            self.push(Frame::Lazy { pc, start, max, current, single })?;
                         }
                         return Ok(Flow::Resume(pc, start + current));
                     }
@@ -762,7 +950,7 @@ impl<'a> Vm<'a> {
                 Context::Call(_) => {
                     // The subroutine call fails.
                     while self.contexts.len() > depth {
-                        let frame = self.stack.pop().expect("the call's frame");
+                        let frame = self.pop().expect("the call's frame");
                         self.undo(frame);
                     }
                     return Flow::Fail;
@@ -782,7 +970,7 @@ impl<'a> Vm<'a> {
     fn then(&mut self, alternative: Option<u32>) -> Flow {
         let depth = self.contexts.len();
         loop {
-            let Some(frame) = self.stack.pop() else { return Flow::Done(Outcome::Prune) };
+            let Some(frame) = self.pop() else { return Flow::Done(Outcome::Prune) };
             let here = self.contexts.len() == depth;
             match frame {
                 Frame::Choice { pc, pos, alternative: Some(id) } if here && Some(id) == alternative => {
@@ -801,7 +989,7 @@ impl<'a> Vm<'a> {
                     };
                 }
                 Frame::CallEnter if here => {
-                    self.contexts.pop();
+                    self.leave_call();
                     return Flow::Fail;
                 }
                 frame => self.undo(frame),

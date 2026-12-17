@@ -27,11 +27,16 @@ pub(super) enum Inst {
     Split { first: usize, second: usize, alternative: Option<u32> },
     AltEnter(u32),
     Jump(usize),
+    /// A place where PCRE2 takes a frame ([`super::vm`]): a group's branch, the BRAZERO before an
+    /// optional group, a call.
+    Frame,
     Open(usize),
     Close(usize),
     /// A counted loop: `reg` holds the count and `reg + 1` where the iteration began.
     LoopInit(usize),
-    Loop { reg: usize, min: u32, max: Option<u32>, greedy: bool, body: usize, exit: usize },
+    /// `frames`: each iteration past the minimum takes a frame (a repeated group, not a repeated
+    /// reference or `\X`, which PCRE2 repeats in one frame).
+    Loop { reg: usize, min: u32, max: Option<u32>, greedy: bool, body: usize, exit: usize, frames: bool },
     LoopBody(usize),
     LoopEnd { reg: usize, test: usize, min: u32, unbounded: bool },
     /// `reg` holds the stack height where the atomic group began.
@@ -85,6 +90,10 @@ pub(super) struct Program {
     /// Characters every match holds, each as the set of its accepted forms: where one is missing
     /// from the rest of the text there is no match, and PCRE2 does not search.
     pub(super) required: Vec<Vec<char>>,
+    /// Every branch starts with `^` in multiline mode: PCRE2 tries only the search start and the
+    /// places after a newline, a CR LF counting as one (Excel: "(?m)^\n" and "(?m)(^\n)" do not
+    /// match "a\r\nb", "(*CR)(?m)^\n" and "(?m)^\n|x" do).
+    pub(super) startline: bool,
 }
 
 /// The longest lookbehind branch of several lengths PCRE2 compiles (its max_lookbehind), and the
@@ -101,6 +110,28 @@ struct Compiler<'a> {
     /// assertion begins.
     enclosing: Vec<Option<u32>>,
     parsed: &'a Parsed,
+    /// The pattern holds (*THEN): PCRE2 then takes a frame for every branch of every group.
+    has_then: bool,
+    /// The pattern holds a subroutine call, so no repeat is known to end the pattern.
+    has_call: bool,
+}
+
+/// What follows an item, for PCRE2's auto-possessification.
+#[derive(Clone, Copy)]
+enum Follow<'n> {
+    End,
+    Item(&'n Node),
+    Unknown,
+}
+
+/// How a group takes PCRE2 frames for its branches: one for each branch tried (a capture, an
+/// atomic group or assertion, a repeated group that can match nothing, the whole pattern), one
+/// for each but the last (a plain group), or none (the frame is taken around the group).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Branches {
+    All,
+    NotLast,
+    None,
 }
 
 fn single(node: &Node) -> Option<Single> {
@@ -131,6 +162,24 @@ impl Compiler<'_> {
     }
 
     fn node(&mut self, node: &Node) -> Result<(), PatternError> {
+        self.node_before(node, Follow::Unknown)
+    }
+
+    /// A group's body, its branches taking frames as `branches` says.
+    fn group_body(&mut self, body: &Node, branches: Branches) -> Result<(), PatternError> {
+        let branches = if self.has_then && branches == Branches::NotLast { Branches::All } else { branches };
+        match body {
+            Node::Alt(items) => self.alternation(items, branches, |c, branch| c.node(branch)),
+            body => {
+                if branches == Branches::All {
+                    self.emit(Inst::Frame);
+                }
+                self.node(body)
+            }
+        }
+    }
+
+    fn node_before(&mut self, node: &Node, follow: Follow<'_>) -> Result<(), PatternError> {
         if self.insts.len() > 1_000_000 {
             return Err(Unsupported);
         }
@@ -150,26 +199,33 @@ impl Compiler<'_> {
             Node::Assert(assertion) => {
                 self.emit(Inst::Assert(*assertion));
             }
+            // A sequence of one piece is a non-capturing group.
+            Node::Seq(items) if items.len() == 1 => self.group_body(&items[0], Branches::NotLast)?,
             Node::Seq(items) => {
-                for item in items {
-                    self.node(item)?;
+                for (at, item) in items.iter().enumerate() {
+                    let next = items.get(at + 1).map_or(follow, Follow::Item);
+                    self.node_before(item, next)?;
                 }
             }
-            Node::Alt(branches) => self.alternation(branches, |c, branch| c.node(branch))?,
+            Node::Alt(branches) => self.alternation(branches, Branches::NotLast, |c, branch| c.node_before(branch, follow))?,
+            // A called group's frames are the call's: it starts after the capture's own frame.
             Node::Capture { index, body } => {
                 let open = self.emit(Inst::Open(*index));
                 self.group_start[*index].get_or_insert(open);
-                self.node(body)?;
+                self.group_body(body, Branches::All)?;
                 self.emit(Inst::Close(*index));
             }
+            // PCRE2 keeps the frame of an atomic group, and of a positive assertion, once it has
+            // matched, and lets go of those inside.
             Node::Atomic(body) => {
+                self.emit(Inst::Frame);
                 let reg = self.register(1);
                 self.emit(Inst::AtomicStart(reg));
-                self.node(body)?;
+                self.group_body(body, Branches::None)?;
                 self.emit(Inst::AtomicEnd(reg));
             }
             Node::Repeat { body, min, max, greedy, possessive } => {
-                self.repeat(body, *min, *max, *greedy, *possessive)?;
+                self.repeat(body, *min, *max, *greedy, *possessive, follow)?;
             }
             Node::Backref { target, caseless } => {
                 self.emit(Inst::Backref { groups: target.groups().to_vec(), caseless: *caseless });
@@ -203,22 +259,24 @@ impl Compiler<'_> {
             // `(*asr:...)` is `(*sr:(?>...))`: the body is atomic and the run is checked on what
             // it took (Excel: REGEXEXTRACT("ab"&"\u{3b1}","(*asr:\w+)") is the alpha alone).
             Node::ScriptRun { atomic, body } => {
+                self.emit(Inst::Frame);
                 let reg = self.register(1);
                 self.emit(Inst::RunStart(reg));
                 let atomic = atomic.then(|| self.register(1));
                 if let Some(reg) = atomic {
                     self.emit(Inst::AtomicStart(reg));
                 }
-                self.node(body)?;
+                self.group_body(body, Branches::None)?;
                 if let Some(reg) = atomic {
                     self.emit(Inst::AtomicEnd(reg));
                 }
                 self.emit(Inst::RunEnd(reg));
             }
             Node::Scan { groups, body } => {
+                self.emit(Inst::Frame);
                 let start = self.emit(Inst::ScanStart { groups: groups.iter().flat_map(|t| t.groups().to_vec()).collect(), end: 0 });
                 self.enclosing.push(None);
-                self.node(body)?;
+                self.group_body(body, Branches::None)?;
                 self.enclosing.pop();
                 self.emit(Inst::LookEnd);
                 let end = self.here();
@@ -232,6 +290,7 @@ impl Compiler<'_> {
     fn alternation<T>(
         &mut self,
         branches: &[T],
+        frames: Branches,
         mut branch: impl FnMut(&mut Self, &T) -> Result<(), PatternError>,
     ) -> Result<(), PatternError> {
         let id = self.alternations;
@@ -242,10 +301,16 @@ impl Compiler<'_> {
         let (last, rest) = branches.split_last().expect("branches");
         for item in rest {
             let split = self.emit(Inst::Split { first: 0, second: 0, alternative: Some(id) });
+            if frames != Branches::None {
+                self.emit(Inst::Frame);
+            }
             branch(self, item)?;
             jumps.push(self.emit(Inst::Jump(0)));
             let next = self.here();
             self.insts[split] = Inst::Split { first: split + 1, second: next, alternative: Some(id) };
+        }
+        if frames == Branches::All {
+            self.emit(Inst::Frame);
         }
         branch(self, last)?;
         self.enclosing.pop();
@@ -256,7 +321,8 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    fn repeat(&mut self, body: &Node, min: u32, max: Option<u32>, greedy: bool, possessive: bool) -> Result<(), PatternError> {
+    #[allow(clippy::too_many_arguments)]
+    fn repeat(&mut self, body: &Node, min: u32, max: Option<u32>, greedy: bool, possessive: bool, follow: Follow<'_>) -> Result<(), PatternError> {
         if max == Some(0) {
             // Never matched here, but a group inside may still be called.
             let jump = self.emit(Inst::Jump(0));
@@ -266,37 +332,71 @@ impl Compiler<'_> {
             return Ok(());
         }
         if let Some(single) = single(body) {
+            // PCRE2 makes a repeat possessive when what follows cannot start with a character it
+            // takes, or nothing follows (pcre2pattern, "auto-possessification"): it then holds no
+            // frame (Excel: REPT("a?b",n) takes none, REPT("a?",10) needs 11 frames).
+            // A lazy repeat stays lazy at the end: its shortest match is the match.
+            let follow = if greedy { follow } else if matches!(follow, Follow::End) { Follow::Unknown } else { follow };
+            let possessive = possessive || self.auto_possessive(&single, follow);
             self.emit(Inst::Run {
                 single,
                 min: min as usize,
                 max: max.map(|m| m as usize),
-                greedy,
+                greedy: greedy || possessive,
                 possessive,
             });
             return Ok(());
         }
+        // A repeated group that can match nothing is PCRE2's SBRA, which takes a frame for each
+        // branch; the group PCRE2 puts around a repeated call takes none (Excel: "^(a(?1)?)$" and
+        // 399 empty groups match 1,700 a's, 3,000 not). A repeated reference or \X repeats within
+        // one frame.
+        // A possessive repeat (PCRE2's BRAPOS) reuses one frame for every iteration (Excel:
+        // "(?:a)*+" and 400 empty groups match 20,047 a's).
+        let group = !possessive && !matches!(body, Node::Backref { .. } | Node::Grapheme | Node::Linebreak { .. } | Node::Assert(_));
+        let can_be_empty = self.can_be_empty(body);
         let atomic = possessive.then(|| self.register(1));
         if let Some(reg) = atomic {
             self.emit(Inst::AtomicStart(reg));
         }
+        let body_frames = |c: &mut Self| -> Result<(), PatternError> {
+            match body {
+                Node::Seq(items) if items.len() == 1 && can_be_empty => c.group_body(&items[0], Branches::All),
+                body => c.node(body),
+            }
+        };
         if min == 0 && max == Some(1) {
+            // The optional path is a frame of its own (BRAZERO, or BRAMINZERO for the rest of the
+            // pattern when lazy).
             let split = self.emit(Inst::Split { first: 0, second: 0, alternative: None });
-            self.node(body)?;
-            let end = self.here();
-            self.insts[split] = if greedy {
-                Inst::Split { first: split + 1, second: end, alternative: None }
+            if greedy {
+                if group {
+                    self.emit(Inst::Frame);
+                }
+                body_frames(self)?;
+                let end = self.here();
+                self.insts[split] = Inst::Split { first: split + 1, second: end, alternative: None };
             } else {
-                Inst::Split { first: end, second: split + 1, alternative: None }
-            };
+                let skip = self.here();
+                if group {
+                    self.emit(Inst::Frame);
+                }
+                let jump = self.emit(Inst::Jump(0));
+                let body_pc = self.here();
+                body_frames(self)?;
+                let end = self.here();
+                self.insts[jump] = Inst::Jump(end);
+                self.insts[split] = Inst::Split { first: skip, second: body_pc, alternative: None };
+            }
         } else {
             let reg = self.register(2);
             self.emit(Inst::LoopInit(reg));
-            let test = self.emit(Inst::Loop { reg, min, max, greedy, body: 0, exit: 0 });
+            let test = self.emit(Inst::Loop { reg, min, max, greedy, body: 0, exit: 0, frames: group });
             let body_pc = self.emit(Inst::LoopBody(reg));
-            self.node(body)?;
+            body_frames(self)?;
             self.emit(Inst::LoopEnd { reg, test, min, unbounded: max.is_none() });
             let exit = self.here();
-            self.insts[test] = Inst::Loop { reg, min, max, greedy, body: body_pc, exit };
+            self.insts[test] = Inst::Loop { reg, min, max, greedy, body: body_pc, exit, frames: group };
         }
         if let Some(reg) = atomic {
             self.emit(Inst::AtomicEnd(reg));
@@ -304,8 +404,37 @@ impl Compiler<'_> {
         Ok(())
     }
 
+    /// A single repeat whose next item can never start where it stops, or that ends the pattern.
+    fn auto_possessive(&self, run: &Single, follow: Follow<'_>) -> bool {
+        match follow {
+            Follow::End => !self.has_call,
+            Follow::Unknown => false,
+            Follow::Item(next) => {
+                let next = match next {
+                    Node::Repeat { body, min, .. } if *min > 0 => body.as_ref(),
+                    next => next,
+                };
+                single(next).is_some_and(|other| disjoint(run, &other))
+            }
+        }
+    }
+
+    fn can_be_empty(&self, node: &Node) -> bool {
+        self.width(node, 0).is_ok_and(|(low, _)| low == 0)
+    }
+
     fn look(&mut self, behind: bool, negate: bool, atomic: bool, cond_else: Option<usize>, body: &Node) -> Result<(), PatternError> {
+        // A positive assertion's frame stays once it has matched; a negative one's, or one used as
+        // a condition, goes with it (Excel: REPT("(?=a)a",n) takes n frames, REPT("(?!b)a",n) and
+        // REPT("(?(?=a)a|b)",n) none).
+        let kept = !negate && cond_else.is_none();
+        if kept {
+            self.emit(Inst::Frame);
+        }
         let start = self.emit(Inst::LookStart { negate, atomic, cond_else, end: 0 });
+        if !kept {
+            self.emit(Inst::Frame);
+        }
         self.enclosing.push(None);
         if behind {
             let branches: Vec<&Node> = match body {
@@ -324,7 +453,7 @@ impl Compiler<'_> {
                 widths.push((min, max));
             }
             let mut index = 0;
-            self.alternation(&branches, |c, branch| {
+            self.alternation(&branches, Branches::None, |c, branch| {
                 let (min, max) = widths[index];
                 index += 1;
                 c.emit(Inst::Behind { min, max });
@@ -344,6 +473,10 @@ impl Compiler<'_> {
     }
 
     fn conditional(&mut self, cond: &Cond, yes: &Node, no: &Node) -> Result<(), PatternError> {
+        // A condition on a group or a call takes a frame (Excel: REPT("(?(1)a)",n) takes n).
+        if matches!(cond, Cond::Group(_) | Cond::Recursion(_)) {
+            self.emit(Inst::Frame);
+        }
         let test = match cond {
             Cond::Group(target) => self.emit(Inst::IfGroup { groups: target.groups().to_vec(), no: 0 }),
             Cond::Recursion(target) => self.emit(Inst::IfRecursion { groups: target.as_ref().map(|t| t.groups().to_vec()), no: 0 }),
@@ -443,51 +576,110 @@ impl Compiler<'_> {
         })
     }
 
+    /// The width of a group, for a call or reference in a lookbehind. A number given to more
+    /// than one group by `(?|...)` does not compile there (Excel: "(?|(a)|(b))(?<=\1)x" is
+    /// #VALUE!).
     fn group_width(&self, group: usize, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
         if group == 0 {
             return Err(Invalid);
         }
-        let body = find_group(&self.parsed.root, group).ok_or(Invalid)?;
-        self.width(body, depth + 1)
+        let mut bodies = Vec::new();
+        find_groups(&self.parsed.root, group, &mut bodies);
+        match bodies.as_slice() {
+            [body] => self.width(body, depth + 1),
+            _ => Err(Invalid),
+        }
     }
 }
 
-fn find_group(node: &Node, group: usize) -> Option<&Node> {
+/// Every capture numbered `group`.
+fn find_groups<'n>(node: &'n Node, group: usize, found: &mut Vec<&'n Node>) {
     match node {
-        Node::Capture { index, body } if *index == group => Some(body),
-        Node::Seq(items) | Node::Alt(items) => items.iter().find_map(|item| find_group(item, group)),
-        Node::Capture { body, .. }
-        | Node::Atomic(body)
-        | Node::Repeat { body, .. }
-        | Node::Look { body, .. }
-        | Node::ScriptRun { body, .. }
-        | Node::Scan { body, .. } => find_group(body, group),
-        Node::Cond { cond, yes, no } => {
-            let in_cond = match cond {
-                Cond::Assert { body, .. } => find_group(body, group),
-                _ => None,
-            };
-            in_cond.or_else(|| find_group(yes, group)).or_else(|| find_group(no, group))
+        Node::Capture { index, body } => {
+            if *index == group {
+                found.push(body);
+            }
+            find_groups(body, group, found);
         }
-        _ => None,
+        Node::Seq(items) | Node::Alt(items) => items.iter().for_each(|item| find_groups(item, group, found)),
+        Node::Atomic(body) | Node::Repeat { body, .. } | Node::Look { body, .. } | Node::ScriptRun { body, .. } | Node::Scan { body, .. } => {
+            find_groups(body, group, found)
+        }
+        Node::Cond { cond, yes, no } => {
+            if let Cond::Assert { body, .. } = cond {
+                find_groups(body, group, found);
+            }
+            find_groups(yes, group, found);
+            find_groups(no, group, found);
+        }
+        _ => {}
+    }
+}
+
+fn has_call(node: &Node) -> bool {
+    any_node(node, &|node| matches!(node, Node::Call(_)))
+}
+
+/// Whether `test` holds for a node or any node inside it.
+fn any_node(node: &Node, test: &dyn Fn(&Node) -> bool) -> bool {
+    test(node)
+        || match node {
+            Node::Seq(items) | Node::Alt(items) => items.iter().any(|item| any_node(item, test)),
+            Node::Capture { body, .. }
+            | Node::Atomic(body)
+            | Node::Repeat { body, .. }
+            | Node::Look { body, .. }
+            | Node::ScriptRun { body, .. }
+            | Node::Scan { body, .. } => any_node(body, test),
+            Node::Cond { cond, yes, no } => {
+                matches!(cond, Cond::Assert { body, .. } if any_node(body, test)) || any_node(yes, test) || any_node(no, test)
+            }
+            _ => false,
+        }
+}
+
+/// Two single-character tests no character passes both of (for auto-possessification; sets are
+/// compared with characters only).
+fn disjoint(a: &Single, b: &Single) -> bool {
+    let forms = |single: &Single| -> Option<Vec<char>> {
+        match single {
+            Single::Char(ch) => Some(vec![*ch]),
+            Single::Caseless { ch, caseless } => {
+                Some(super::unicode::caseless_set(*ch, caseless.turkish).filter(|&other| super::unicode::caseless_equal(other, *ch, *caseless)).collect())
+            }
+            _ => None,
+        }
+    };
+    let passes = |single: &Single, ch: char| match single {
+        Single::Char(c) => *c == ch,
+        Single::Caseless { ch: c, caseless } => super::unicode::caseless_equal(ch, *c, *caseless),
+        Single::Set(set) => set.matches(ch),
+        Single::Any => true,
+        Single::NotNewline => !matches!(ch, '\r' | '\n'),
+    };
+    match (forms(a), forms(b)) {
+        (Some(chars), _) => chars.iter().all(|&ch| !passes(b, ch)),
+        (None, Some(chars)) => chars.iter().all(|&ch| !passes(a, ch)),
+        (None, None) => false,
     }
 }
 
 /// Whether the pattern itself holds a CR or an LF: a literal, or one listed in a class.
 fn names_cr_or_lf(node: &Node) -> bool {
-    match node {
+    any_node(node, &|node| match node {
         Node::Char { ch, .. } => matches!(ch, '\r' | '\n'),
         Node::Set(set) => set.lists('\r') || set.lists('\n'),
-        Node::Seq(items) | Node::Alt(items) => items.iter().any(names_cr_or_lf),
-        Node::Capture { body, .. }
-        | Node::Atomic(body)
-        | Node::Repeat { body, .. }
-        | Node::Look { body, .. }
-        | Node::ScriptRun { body, .. }
-        | Node::Scan { body, .. } => names_cr_or_lf(body),
-        Node::Cond { cond, yes, no } => {
-            matches!(cond, Cond::Assert { body, .. } if names_cr_or_lf(body)) || names_cr_or_lf(yes) || names_cr_or_lf(no)
-        }
+        _ => false,
+    })
+}
+
+/// Whether every branch starts with `^` in multiline mode, through groups.
+fn startline(node: &Node) -> bool {
+    match node {
+        Node::Assert(super::parse::Assertion::StartLine) => true,
+        Node::Seq(items) => items.first().is_some_and(startline),
+        Node::Alt(items) => items.iter().all(startline),
+        Node::Capture { body, .. } | Node::Atomic(body) => startline(body),
         _ => false,
     }
 }
@@ -500,9 +692,19 @@ pub(super) fn compile(parsed: &Parsed) -> Result<Program, PatternError> {
         alternations: 0,
         enclosing: Vec::new(),
         parsed,
+        has_then: any_node(&parsed.root, &|node| matches!(node, Node::Verb { verb: Verb::Then, .. })),
+        has_call: has_call(&parsed.root),
     };
+    // The whole pattern is a group with a frame for each branch tried; a call of it (?R) starts
+    // there too.
     compiler.group_start[0] = Some(0);
-    compiler.node(&parsed.root)?;
+    match &parsed.root {
+        Node::Alt(items) => compiler.alternation(items, Branches::All, |c, branch| c.node_before(branch, Follow::End))?,
+        root => {
+            compiler.emit(Inst::Frame);
+            compiler.node_before(root, Follow::End)?;
+        }
+    }
     compiler.emit(Inst::Match);
     Ok(Program {
         group_start: compiler.group_start.iter().map(|start| start.unwrap_or(0)).collect(),
@@ -524,7 +726,10 @@ pub(super) fn compile(parsed: &Parsed) -> Result<Program, PatternError> {
                 _ => None,
             }
         },
-        required: if has_accept(&parsed.root) { Vec::new() } else { required_chars(&parsed.root) },
+        // (*NO_START_OPT) also stops the required-character check (Excel:
+        // REGEXTEST("b","(*NO_START_OPT)(?R)z") meets the recursion loop, #VALUE!).
+        required: if parsed.settings.no_start_optimize || has_accept(&parsed.root) { Vec::new() } else { required_chars(&parsed.root) },
+        startline: !parsed.settings.no_start_optimize && startline(&parsed.root),
     })
 }
 
@@ -535,6 +740,9 @@ fn first_chars(node: &Node) -> Option<(Vec<Single>, bool)> {
         return Some((vec![single], false));
     }
     Some(match node {
+        // A multiline `^` ends PCRE2's search for a first character (the start-of-line search
+        // runs instead).
+        Node::Assert(super::parse::Assertion::StartLine) => return None,
         Node::Empty | Node::Assert(_) | Node::Keep | Node::Look { .. } => (Vec::new(), true),
         Node::Verb { verb: Verb::Accept(_), .. } => return None,
         Node::Verb { .. } => (Vec::new(), true),
@@ -570,29 +778,22 @@ fn first_chars(node: &Node) -> Option<(Vec<Single>, bool)> {
     })
 }
 
+/// Two first characters that pass the same characters: under (?r) k and U+212A do not (Excel:
+/// REGEXTEST(UNICHAR(8490)&"x","(?ir)(?:k|\x{212a})x") is TRUE).
 fn same_single(a: &Single, b: &Single) -> bool {
     match (a, b) {
         (Single::Char(x), Single::Char(y)) => x == y,
         (Single::Caseless { ch: x, caseless: p }, Single::Caseless { ch: y, caseless: q }) => {
-            p == q && super::unicode::caseless_key(*x, p.turkish) == super::unicode::caseless_key(*y, q.turkish)
+            p == q && super::unicode::caseless_equal(*x, *y, *p) && super::unicode::caseless_set(*x, p.turkish).all(|ch| {
+                super::unicode::caseless_equal(ch, *x, *p) == super::unicode::caseless_equal(ch, *y, *q)
+            })
         }
         _ => false,
     }
 }
 
 fn has_accept(node: &Node) -> bool {
-    match node {
-        Node::Verb { verb: Verb::Accept(_), .. } => true,
-        Node::Seq(items) | Node::Alt(items) => items.iter().any(has_accept),
-        Node::Capture { body, .. }
-        | Node::Atomic(body)
-        | Node::Repeat { body, .. }
-        | Node::Look { body, .. }
-        | Node::ScriptRun { body, .. }
-        | Node::Scan { body, .. } => has_accept(body),
-        Node::Cond { cond, yes, no } => matches!(cond, Cond::Assert { body, .. } if has_accept(body)) || has_accept(yes) || has_accept(no),
-        _ => false,
-    }
+    any_node(node, &|node| matches!(node, Node::Verb { verb: Verb::Accept(_), .. }))
 }
 
 /// The literal characters every match of a node holds (each with its caseless forms).

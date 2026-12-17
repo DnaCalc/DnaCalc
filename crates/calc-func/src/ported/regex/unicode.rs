@@ -46,8 +46,52 @@ pub(super) fn has_script_extension(ch: char, script_index: u8) -> bool {
     script(ch) == script_index || tables::SCX_SETS[usize::from(run_value(tables::SCX_RUNS, ch))].contains(&script_index)
 }
 
+/// A character's bidi class. The table gives L for every unassigned code point; Unicode gives
+/// unassigned code points the default of their block (DerivedBidiClass.txt, its @missing lines):
+/// BN for noncharacters and default ignorables, R and AL in the right-to-left blocks, ET in the
+/// currency symbols (Excel: U+0590 matches \p{bc=R}, U+070E \p{bc=AL}, U+20CF \p{bc=ET}, U+2065
+/// \p{bc=BN}).
 pub(super) fn bidi_class(ch: char) -> u8 {
-    run_value(tables::BIDI_RUNS, ch)
+    if category_name(ch) != "Cn" {
+        return run_value(tables::BIDI_RUNS, ch);
+    }
+    static IGNORABLE: OnceLock<(usize, usize)> = OnceLock::new();
+    let (ignorable, noncharacter) = *IGNORABLE.get_or_init(|| {
+        let index = |name| binary_index(name).expect("in the table");
+        (index("Default_Ignorable_Code_Point"), index("Noncharacter_Code_Point"))
+    });
+    let name = if binary_property(ignorable, ch) || binary_property(noncharacter, ch) {
+        "BN"
+    } else {
+        const DEFAULTS: &[(u32, u32, &str)] = &[
+            (0x0590, 0x05FF, "R"),
+            (0x0600, 0x07BF, "AL"),
+            (0x07C0, 0x085F, "R"),
+            (0x0860, 0x08FF, "AL"),
+            (0x20A0, 0x20CF, "ET"),
+            (0xFB1D, 0xFB4F, "R"),
+            (0xFB50, 0xFDCF, "AL"),
+            (0xFDF0, 0xFDFF, "AL"),
+            (0xFE70, 0xFEFF, "AL"),
+            (0x10800, 0x10CFF, "R"),
+            (0x10D00, 0x10D3F, "AL"),
+            (0x10D40, 0x10EBF, "R"),
+            (0x10EC0, 0x10EFF, "AL"),
+            (0x10F00, 0x10F2F, "R"),
+            (0x10F30, 0x10F6F, "AL"),
+            (0x10F70, 0x10FFF, "R"),
+            (0x1E800, 0x1EC6F, "R"),
+            (0x1EC70, 0x1ECBF, "AL"),
+            (0x1ECC0, 0x1ECFF, "R"),
+            (0x1ED00, 0x1ED4F, "AL"),
+            (0x1ED50, 0x1EDFF, "R"),
+            (0x1EE00, 0x1EEFF, "AL"),
+            (0x1EF00, 0x1EFFF, "R"),
+        ];
+        let code = ch as u32;
+        DEFAULTS.iter().find(|(from, to, _)| (*from..=*to).contains(&code)).map_or("L", |&(_, _, name)| name)
+    };
+    tables::BIDI_NAMES.iter().position(|known| *known == name).expect("a bidi class") as u8
 }
 
 pub(super) fn binary_property(index: usize, ch: char) -> bool {
@@ -56,10 +100,6 @@ pub(super) fn binary_property(index: usize, ch: char) -> bool {
 
 pub(super) fn binary_index(name: &str) -> Option<usize> {
     tables::BINARY.iter().position(|(known, _)| *known == name)
-}
-
-pub(super) fn has_indic_conjunct_break(ch: char) -> bool {
-    in_bounds(tables::INCB, ch)
 }
 
 /// Grapheme cluster break values.
@@ -193,13 +233,19 @@ fn digit_zero(ch: char) -> u32 {
 /// "a1" then α gives "a1", "あア中" and "中가" are runs, "1" then U+0661 gives "1", U+0964 क then
 /// a Bengali letter gives U+0964 क).
 pub(super) fn is_script_run(text: &[char]) -> bool {
+    // An unassigned character is of the Unknown script, which runs with nothing, Common and
+    // Inherited characters included (Excel: REGEXEXTRACT(UNICHAR(888)&"a","(*sr:.+)") and
+    // ("1"&UNICHAR(888),"(*sr:.+)") take one character).
+    let unknown = script_named("Unknown");
+    if text.len() > 1 && text.iter().any(|&ch| script(ch) == unknown) {
+        return false;
+    }
     // Pseudo-scripts beyond the table for the combinations with Han.
     const JAPANESE: u8 = 253;
     const KOREAN: u8 = 254;
     const CHINESE: u8 = 255;
     let common = script_named("Common");
     let inherited = script_named("Inherited");
-    let han = script_named("Han");
     let combined = |script: u8| -> &'static [u8] {
         match tables::SCRIPT_NAMES[usize::from(script)] {
             "Han" => &[JAPANESE, KOREAN, CHINESE],
@@ -209,7 +255,6 @@ pub(super) fn is_script_run(text: &[char]) -> bool {
             _ => &[],
         }
     };
-    let _ = han;
     let mut allowed: Option<Vec<u8>> = None;
     let mut zero: Option<u32> = None;
     for &ch in text {
@@ -220,8 +265,6 @@ pub(super) fn is_script_run(text: &[char]) -> bool {
             }
             zero = Some(this);
         }
-        // An unassigned character is of the Unknown script, which runs with itself alone (Excel:
-        // REGEXEXTRACT(UNICHAR(888)&"a","(*sr:.+)") is U+0378).
         let script = script(ch);
         let extensions = tables::SCX_SETS[usize::from(run_value(tables::SCX_RUNS, ch))];
         let mut scripts: Vec<u8> = if extensions.is_empty() {
