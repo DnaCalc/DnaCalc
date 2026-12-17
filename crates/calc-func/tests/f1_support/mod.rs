@@ -106,11 +106,21 @@ pub fn call(spelling: &str, args: Vec<CalcValue>) -> Result<CalcValue, FunctionF
     )
 }
 
-/// A text argument with a decimal point and a known group mark, without a locale.
+/// `spelling` called on `args` under the settings the Excel host reads number text with: en-ZA, a decimal point
+/// and the group mark `group`, with a clock in December 2026.
+pub fn host_call(spelling: &str, args: Vec<CalcValue>, group: &str) -> Result<CalcValue, FunctionFault> {
+    let profile = calc_func::locale::FormatProfile::for_culture("en-ZA").unwrap();
+    let env = calc_func::locale::CalcEnvironment {
+        profile: Some(profile.with_separators(".", group).unwrap()),
+        now: Some(46_372.5),
+        ..calc_func::locale::CalcEnvironment::dates(calc_func::locale::DateSystem::System1900)
+    };
+    call_in(&env, None, None, spelling, args)
+}
+
+/// [`host_call`] on one text.
 pub fn call_with_group(name: &str, input: &str, group: &str) -> Result<CalcValue, FunctionFault> {
-    let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
-    let mut services = EvalServices::new(&NumericMode::Fast).with_number_separators(".", group);
-    invoke(target, &mut Given(vec![t(input)]), &mut services, &mut FunctionCallScratch::new())
+    host_call(name, vec![t(input)], group)
 }
 
 /// `spelling` called on `args`, reading references from `sheet`.

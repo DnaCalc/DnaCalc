@@ -1924,10 +1924,10 @@ impl Connection {
         {
             return Err(Refusal::PolicyRefused);
         }
-        let (locale, use_clock, wall_clock, external_functions, rtd_connector, mode) = {
+        let (options, use_clock, wall_clock, external_functions, rtd_connector, mode) = {
             let state = self.host.borrow();
             (
-                state.session().host().entry_environment().profile,
+                state.session().host().options().regional(),
                 state.clock.is_some(),
                 state.wall_clock,
                 state.external_functions.clone(),
@@ -1939,10 +1939,7 @@ impl Connection {
         let mut session = calc_host::HostSession::open_named(
             std::sync::Arc::new(calc_host::MemorySource::new(bytes)),
             &calc_host::OpenPolicy::default(),
-            calc_host::HostOptions {
-                locale,
-                ..calc_host::HostOptions::default()
-            },
+            options,
             &name,
         )
         .map_err(|error| Refusal::Excel {

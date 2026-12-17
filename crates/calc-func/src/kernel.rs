@@ -95,7 +95,8 @@ impl<'m> Site<'m> {
     ///
     /// Text that coercion's plain decimal form does not decide (a date, a time, a fraction, a
     /// currency amount, grouped digits, a percentage) is read as
-    /// VALUE reads it ([`crate::value_text`]). A reading that needs a missing locale is refused.
+    /// VALUE reads it ([`crate::value_text`]) when the call's environment holds a locale profile,
+    /// and refused as not modelled when it does not.
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         let numeric = match coerce::number(value) {
             Err(Stop::NotModelled) => {
@@ -129,59 +130,40 @@ impl<'m> Site<'m> {
     }
 
     /// Text read as worksheet number coercion reads it (an operator, a number argument, an
-    /// aggregate's value): as VALUE does, except that date or time text after a leading space is
-    /// #VALUE! (Excel 16.0.20625.20142, dc-h8xb0: " 1/3"+0, ABS(" 12:30") and SUM(" 1/3") are
-    /// #VALUE! and COUNT(" 1/3") is 0, while VALUE(" 1/3") is 46025; " 1 1/2", " 1%" and " R1"
-    /// still read. A day and a month name or an initial colon after the blank
-    /// shift the fields as in [`value_text::spaced_date`]).
+    /// aggregate's value): as VALUE does, except that a leading blank is a field of a date or a
+    /// time ([`value_text::read_argument`]). VALUE(" 1/3") is 46025, " 1/3"+0 #VALUE!.
     pub(crate) fn coerced_text(&self, index: usize, value: &CalcValue) -> Step<Option<f64>> {
-        let spaced = matches!(value.core_ref(), CoreRef::Text(text)
-            if text.utf16_code_units().first() == Some(&u16::from(b' ')));
-        if spaced
-            && let CoreRef::Text(text) = value.core_ref()
-            && let Some(environment) = self.environment()
-            && let Some(result) = value_text::spaced_date(&text.to_string_lossy(), environment)
-        {
-            self.rounding()?;
-            return match result {
-                Ok(number) => Ok(Some(number)),
-                Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
-                Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),
-            };
-        }
-        match self.reading(index, value)? {
-            Some(value_text::Reading::DateTime(_)) if spaced => Err(Exit::Error(WorksheetErrorCode::Value)),
-            reading => Ok(reading.map(value_text::Reading::value)),
-        }
+        Ok(self.reading(index, value)?.map(value_text::Reading::value))
     }
 
-    /// Read as VALUE does. Without a profile, return None for undecided text
-    /// so the caller can apply its own grammar. A reading rounds to binary64.
+    /// Text read as an argument under the call's locale profile: `Some` number, #VALUE! when
+    /// the grammar does not read it, `None` when the call has no profile, and the refusal of text
+    /// whose reading is not modelled. Reading rounds once to binary64, an arithmetic site.
     fn reading(&self, index: usize, value: &CalcValue) -> Step<Option<value_text::Reading>> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);
         };
-        let units = text.utf16_code_units();
-        let result = if let Some(environment) = self.environment()
-            && let Some(profile) = environment.profile.as_ref()
-        {
-            self.rounding()?;
-            value_text::read(units, &value_text::ReadContext {
-                profile,
-                date_system: environment.date_system,
-                now: environment.now,
+        if self.environment.as_ref().and_then(|env| env.profile.as_ref()).is_none()
+            && self.number_separators().is_some_and(|(decimal, group)| {
+                value_text::rejected_comma_number(text.utf16_code_units(), decimal, group)
+                    || value_text::rejected_comparison_number(text.utf16_code_units(), decimal, group)
             })
-        } else {
-            match value_text::read_without_profile(units, self.number_separators()) {
-                Err(value_text::Unread::NotModelled) => return Ok(None),
-                Ok(reading) => {
-                    self.rounding()?;
-                    Ok(reading)
-                }
-                rejected => rejected,
-            }
+        {
+            return Err(Exit::Error(WorksheetErrorCode::Value));
+        }
+        let Some(environment) = self.environment.as_ref() else {
+            return Ok(None);
         };
-        match result {
+        let Some(profile) = environment.profile.as_ref() else {
+            return Ok(None);
+        };
+        self.rounding()?;
+        let context = value_text::ReadContext {
+            profile,
+            date_system: environment.date_system,
+            now: environment.now,
+        };
+        match value_text::read_argument(text.utf16_code_units(), &context) {
             Ok(reading) => Ok(Some(reading)),
             Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
             Err(value_text::Unread::NotModelled) => Err(self.not_modelled(Some(index))),

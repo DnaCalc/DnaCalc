@@ -37,6 +37,18 @@ pub struct HostOptions {
     pub time_leading_zero: bool,
 }
 
+impl HostOptions {
+    /// Only the regional settings, the others at their defaults: what another workbook of the
+    /// same application opens with.
+    pub fn regional(&self) -> HostOptions {
+        HostOptions {
+            locale: self.locale,
+            time_leading_zero: self.time_leading_zero,
+            ..HostOptions::default()
+        }
+    }
+}
+
 /// The calculation context a host's recalculations apply ([`HostState::recalc_context`]), which
 /// is what a comparison names as its run's context. It is not what the package declares: a
 /// package's `workbookPr` and `calcPr` may name other settings

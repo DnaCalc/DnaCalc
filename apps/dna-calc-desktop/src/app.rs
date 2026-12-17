@@ -441,7 +441,7 @@ impl App {
         let origin = opened.as_ref().map(|file| file.origin).unwrap_or_default();
         let short_date = calc_xll_host::windows_short_date().ok();
         let time_leading_zero = calc_xll_host::windows_time_leading_zero().unwrap_or_default();
-        let options = crate::carrier::classic_options(short_date.as_deref(), time_leading_zero);
+        let options = crate::carrier::regional_options();
         let mut session = match opened {
             Some(opened) => {
                 let mut session = calc_host::HostSession::open_named(
@@ -1388,6 +1388,9 @@ Open the download page now?"
             &server,
             &calc_host::automation::HostRuntime::thread_default(),
         )?;
+        // The add-ins below load before Classic's workbook opens.
+        calc_host::automation::HostRuntime::thread_default()
+            .set_regional_options(&crate::carrier::regional_options());
         set.projection_handle().set_registered_com_addins(
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;

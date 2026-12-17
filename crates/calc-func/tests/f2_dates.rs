@@ -2093,6 +2093,29 @@ fn host_application_group_distinguishes_a_fraction_from_grouped_digits() {
     exact(c(&env, "IMREAL", vec![t("1 351")]), 1351.0);
 }
 
+/// Excel 16.0.20527 (dc-3k5n, textrev): dates and times read by VALUE, and by a number argument, where a leading
+/// blank is a field of the date or the time. The rows are a sample of 480,000 short texts of digits, separators,
+/// AM/PM markers and month names, with every kind that an earlier reader missed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dates_and_times_read_by_one_grammar() {
+    let env = CalcEnvironment { now: Some(46372.6), ..host_with_group(",") };
+    let mut rows = 0;
+    for line in include_str!("fixtures/date_time_text.tsv").lines().skip(1) {
+        let (question, answer) = line.rsplit_once("|\t").unwrap();
+        let (function, input) = question.split_once('\t').unwrap();
+        let got = c(&env, function, vec![t(input)]).unwrap_or_else(|fault| panic!("{function} {input:?}: {fault:?}"));
+        let got = match got.core() {
+            calc_func::value::CoreValue::Number(x) => format!("{:016x}", x.to_bits()),
+            calc_func::value::CoreValue::Error(_) => "#VALUE!".to_owned(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(got, answer, "{function} {input:?}");
+        rows += 1;
+    }
+    assert_eq!(rows, 966);
+}
+
 /// dc-rw9wi: the en-ZA host with Application separators "." and "," (use_system_separators
 /// off; Touchstone, Excel 16.0.20625.20142, 2026-12-06) reads text as it does with "." and a
 /// space: NUMBERVALUE falls back to the VALUE grammar for date and time text, a thin or other
