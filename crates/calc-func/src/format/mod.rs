@@ -1707,8 +1707,11 @@ fn fraction_layout(
     if let Some(refusal) = refusal {
         return Err(refusal);
     }
+    // Literals and percent signs between the numerator and the `/` stand there; a percent sign
+    // scales the number (Excel 16.0.20625, sweep280 numbers/TEXT-fractions.txt: TEXT(0.5,"0%/0")
+    // is 50%/1, TEXT(1234.5678,"0%/0") 1111111%/9).
     let mut numerator_to = slash;
-    while numerator_to > 0 && matches!(tokens[numerator_to - 1], FractionToken::Literal(_)) {
+    while numerator_to > 0 && matches!(tokens[numerator_to - 1], FractionToken::Literal(_) | FractionToken::Percent) {
         numerator_to -= 1;
     }
     let mut numerator_from = numerator_to;
@@ -1838,6 +1841,20 @@ fn fraction_layout(
     {
         integer_from -= 1;
     }
+    // The integer part runs from its first placeholder: literals between its placeholders stand
+    // where they are, as in a number section (TEXT(1234.5678,"0x0x0/0") is 123x4x4/7,
+    // TEXT(5,"0x0 0/0") 0x5 0/1).
+    while integer_from > 0
+        && matches!(head[integer_from - 1], FractionToken::Literal(_))
+        && head[..integer_from - 1].iter().any(|token| matches!(token, FractionToken::Placeholder(_)))
+    {
+        integer_from -= 1;
+        while integer_from > 0
+            && matches!(head[integer_from - 1], FractionToken::Placeholder(_) | FractionToken::Group | FractionToken::Digit(_))
+        {
+            integer_from -= 1;
+        }
+    }
     if separate_field {
         integer_from = 0;
     }
@@ -1869,14 +1886,14 @@ fn fraction_layout(
     };
     let (prefix, p1) = text(&head[..prefix_to])?;
     let (separator, p2) = text(&head[separator_range])?;
-    let (numerator_suffix, _) = text(&tokens[numerator_to..slash])?;
+    let (numerator_suffix, p6) = text(&tokens[numerator_to..slash])?;
     let (denominator_prefix, p3) = text(&tokens[slash + 1..denominator_from])?;
     let (suffix, p4) = text(suffix)?;
     let p5 = denominator_tail.iter().filter(|token| **token == FractionToken::Percent).count() as i32;
     let integer: Vec<_> = head[integer_range.clone()]
         .iter()
         .filter_map(|token| match token {
-            FractionToken::Literal(text) if separate_field => Some(Item::Literal(text.clone())),
+            FractionToken::Literal(text) => Some(Item::Literal(text.clone())),
             _ => placeholder(token),
         })
         .collect();
@@ -1894,7 +1911,7 @@ fn fraction_layout(
         denominator_field,
         denominator_tail: denominator_tail.to_vec(),
         suffix,
-        percents: p1 + p2 + p3 + p4 + p5,
+        percents: p1 + p2 + p3 + p4 + p5 + p6,
         denominator_commas,
         decimal_denominator,
         separate_field,
@@ -2061,20 +2078,20 @@ impl FractionLayout {
         // Excel 20625 reduces the combined scale to a decimal exponent modulo 256
         // when a comma follows the denominator. The unscaled fraction then uses the
         // same display limit and continued fraction as other fractions.
+        // A number the scaling carries past the binary64 range is written as 0, whatever scales
+        // it (Excel 16.0.20625, sweep280 numbers/TEXT-fractions.txt: TEXT(MAX,"?/?%") is 0/1%,
+        // TEXT(MAX,"# ?/?%") 0 and spaces, TEXT(MAX,"0/4") 0/4, as for 0).
         let trailing_scale = self.denominator_commas != 0;
         let x = if trailing_scale {
             let shift = (2 * self.percents - 3 * self.denominator_commas).rem_euclid(256);
             // Read the power into binary64 once before multiplying. Repeated
             // multiplication can move the input across a convergent or range limit.
             let factor = format!("1e{shift}").parse::<f64>().expect("a bounded decimal power");
-            let scaled = value.abs() * factor;
-            if scaled.is_finite() { scaled } else { 0.0 }
+            value.abs() * factor
         } else {
             value.abs() * 100f64.powi(self.percents)
         };
-        if !x.is_finite() {
-            return Err(Failure::Value);
-        }
+        let x = if x.is_finite() { x } else { 0.0 };
         let mixed = !self.integer.is_empty();
         let whole = if !mixed {
             0.0
@@ -2092,14 +2109,7 @@ impl FractionLayout {
                 let bias = f64::EPSILON.next_up().next_up();
                 let magnitude = rest + rest * bias;
                 let product = magnitude * d as f64;
-                let n = if !product.is_finite() {
-                    if !trailing_scale {
-                        return Err(Failure::Value);
-                    }
-                    0
-                } else {
-                    product.round() as u64
-                };
+                let n = if product.is_finite() { product.round() as u64 } else { 0 };
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);
                 }
