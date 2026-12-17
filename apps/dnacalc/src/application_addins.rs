@@ -2,7 +2,6 @@
 
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
-use calc_host_vba::files::FileSession;
 use calc_macro_security::{MacroSecurity, SERVE_MACRO_LEVEL_FLAG};
 use dna_calc_protocol::{AddinList, AddinRibbonAction, AddinRibbonTab, LoadedAddin};
 use std::{path::{Path, PathBuf}, rc::Rc};
@@ -76,9 +75,8 @@ impl VbaAddins {
     pub(crate) fn load(
         &mut self,
         path: &str,
-        files: Option<&FileSession>,
+        placement: &calc_host_vba::Placement,
         level: MacroSecurity,
-        runtime: &Rc<calc_host::automation::HostRuntime>,
         base: &CallableTable,
         install: bool,
         steps: u64,
@@ -92,10 +90,10 @@ impl VbaAddins {
         let bytes = std::fs::read(&canonical).map_err(|why| format!("{path}: {why}"))?;
         let by = format!("add-in load at {}", level.key());
         let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
-        let location = files
+        let location = placement.context().files()
             .and_then(|files| files.windows_path(&canonical))
             .unwrap_or_else(|| canonical.to_string_lossy().replace('/', "\\"));
-        let addin = calc_host_vba::VbaAddin::prepare(runtime, &name, &location, bytes, &grant, steps)
+        let addin = calc_host_vba::VbaAddin::prepare(placement, &name, &location, bytes, &grant, steps)
             .map_err(|why| format!("{path}: {why}"))?;
         self.functions(base)?.add_from(&addin.functions())?;
         let notes = addin.install(install);

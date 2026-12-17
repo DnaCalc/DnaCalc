@@ -1,6 +1,6 @@
 //! Explicit workbook projects and runtime-owned automatic document events.
 //! Hosts attach document identities; the compiler selects private handlers.
-use crate::{Backend, Module, OwnedSession, UserFunctions};
+use crate::{Backend, LoadContext, Module, OwnedSession, UserFunctions};
 use std::{collections::BTreeMap, rc::Rc};
 mod sheet_controls;
 mod source;
@@ -278,11 +278,12 @@ pub fn load_project(
     max_steps: u64,
     backend: Option<Backend>,
 ) -> Result<LoadedProject, String> {
-    load_project_with_references(modules, &ProjectReferences::none(), max_steps, backend)
+    load_project_with_references(&LoadContext::default(), modules, &ProjectReferences::none(), max_steps, backend)
 }
 
 /// [`load_project`] for a source project that names type-library references.
 pub fn load_project_with_references(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -304,6 +305,7 @@ pub fn load_project_with_references(
         &with_book[..]
     };
     load_project_impl(
+        context,
         modules,
         references,
         max_steps,
@@ -318,6 +320,7 @@ pub fn load_project_with_references(
 
 /// [`load_project`] backed by a host-supplied `ObjectModel` (`WorkbookAutomation`).
 pub fn load_project_with_model(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -325,6 +328,7 @@ pub fn load_project_with_model(
     model: Rc<dyn calc_object_model::ObjectModel>,
 ) -> Result<LoadedProject, String> {
     load_project_impl(
+        context,
         modules,
         references,
         max_steps,
@@ -341,6 +345,7 @@ pub fn load_project_with_model(
 /// debugger (dc-jz14k.16): the project runs on VM3, every call in frames, and its session takes
 /// the host's debug agent ([`LoadedProject::debugger`]).
 pub fn load_project_for_debugging(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -349,6 +354,7 @@ pub fn load_project_for_debugging(
     model: Rc<dyn calc_object_model::ObjectModel>,
 ) -> Result<LoadedProject, String> {
     load_project_impl(
+        context,
         modules,
         references,
         max_steps,
@@ -378,6 +384,7 @@ pub fn load_file_project_with_events(
     automatic_events: bool,
 ) -> Result<LoadedProject, String> {
     load_file_project_with(
+        &LoadContext::default(),
         modules,
         &ProjectReferences::none(),
         max_steps,
@@ -393,6 +400,7 @@ pub fn load_file_project_with_events(
 /// A file's project with its type-library references and the document events its handlers
 /// receive.
 pub fn load_file_project_with(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -400,6 +408,7 @@ pub fn load_file_project_with(
     events: DocumentEvents,
 ) -> Result<LoadedProject, String> {
     load_project_impl(
+        context,
         modules,
         references,
         max_steps,
@@ -414,6 +423,7 @@ pub fn load_file_project_with(
 
 /// [`load_file_project_with`] backed by a host-supplied `ObjectModel` (`WorkbookAutomation`).
 pub fn load_file_project_with_model(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -422,6 +432,7 @@ pub fn load_file_project_with_model(
     model: Rc<dyn calc_object_model::ObjectModel>,
 ) -> Result<LoadedProject, String> {
     load_project_impl(
+        context,
         modules,
         references,
         max_steps,
@@ -436,6 +447,7 @@ pub fn load_file_project_with_model(
 
 #[allow(clippy::too_many_arguments)]
 fn load_project_impl(
+    context: &LoadContext,
     modules: &[ProjectModule],
     references: &ProjectReferences,
     max_steps: u64,
@@ -453,7 +465,7 @@ fn load_project_impl(
     {
         return Err("VBA project exceeds its source/module limits (dc-hsa5.12)".into());
     }
-    let module = Module::load_event_project(modules, references, private_worksheet_lookup, events, debug)
+    let module = Module::load_event_project(context, modules, references, private_worksheet_lookup, events, debug)
         .map_err(|e| {
             if references.unavailable.is_empty() {
                 format!("document project (dc-hsa5.12): {e}")
@@ -497,6 +509,7 @@ const DELIVERED_WORKBOOK_EVENTS: [&str; 3] = ["Open", "AddinInstall", "BeforeSav
 /// (UserForm) or chart module with code is refused, since neither is modelled. Nothing runs:
 /// the caller raises `Workbook_Open` (and `Workbook_AddinInstall`) through [`OfficeLoad::workbook`].
 pub fn load_office_project(
+    context: &LoadContext,
     project: &crate::office::OfficeProject,
     workbook_name: &str,
     max_steps: u64,
@@ -549,6 +562,7 @@ pub fn load_office_project(
         });
     }
     let loaded = load_project_impl(
+        context,
         &modules,
         &references,
         max_steps,

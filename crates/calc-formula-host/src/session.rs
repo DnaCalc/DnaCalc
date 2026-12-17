@@ -710,7 +710,7 @@ impl Session {
             load: None,
             macros,
             notice: None,
-            vba_mode: None,
+            vba_context: Default::default(),
             inputs_code_name: None,
         });
         self.republish();
@@ -781,7 +781,7 @@ impl Session {
         };
         // The project runs under the policy of what let it: the level Guarded gives Guarded, every
         // other route (the level Unguarded or its pins, the person's click) Full.
-        held.vba_mode = Some(match mode {
+        held.vba_context = calc_vba::LoadContext::default().with_policy(match mode {
             MacroEnable::Trusted {
                 policy: calc_macro_security::VbaPolicy::Guarded,
                 ..
@@ -808,16 +808,20 @@ impl Session {
         })
     }
 
+    /// The audit log of the file's project, once it was let run.
+    pub fn vba_audit(&self) -> Option<calc_vba::policy::AuditHandle> {
+        self.project.as_ref().and_then(|held| held.vba_context.audit().cloned())
+    }
+
     /// Compiles `project` as the session's held project (its part and name stay as they are).
     fn compile_project(
         &mut self,
         project: &calc_vba::OfficeProject,
     ) -> Result<ProjectReport, String> {
         let held = self.project.as_mut().expect("a held project part");
-        // The policy wraps every host built for this load (CalcVBA's PolicyHost); the thread's
-        // earlier policy is put back after it.
-        let _policy = held.vba_mode.map(calc_vba::policy::PolicyScope::enter);
+        // The policy wraps every host built for this load (CalcVBA's PolicyHost).
         let load = calc_vba::events::load_office_project(
+            &held.vba_context,
             project,
             &held.file_name,
             calc_vba::DEFAULT_STEP_BUDGET,
@@ -958,10 +962,23 @@ impl Session {
         source: &str,
         max_steps: u64,
     ) -> Result<Vec<String>, String> {
-        let functions = calc_vba::load_module_with_profile(
+        self.load_vba_module_in(&Default::default(), name, source, max_steps)
+    }
+
+    /// [`Self::load_vba_module`] under the policy of `context`.
+    pub fn load_vba_module_in(
+        &mut self,
+        context: &calc_vba::LoadContext,
+        name: &str,
+        source: &str,
+        max_steps: u64,
+    ) -> Result<Vec<String>, String> {
+        let functions = calc_vba::load_module_in(
+            context,
             name,
             source,
             max_steps,
+            None,
             calc_vba::Profile::ValuesOnly,
         )?;
         if let Some((_, name)) = functions
@@ -1022,9 +1039,9 @@ pub struct SessionProject {
     /// An information notice for a marked file whose project runs because it was unblocked or the
     /// macro security level trusts every file (dc-15dk).
     pub notice: Option<String>,
-    /// The CalcVBA policy the project is compiled under once it runs (dc-10un); `None` until it
+    /// The CalcVBA policy the project is compiled under once it runs (dc-10un); none until it
     /// does.
-    vba_mode: Option<calc_vba::policy::PolicyMode>,
+    vba_context: calc_vba::LoadContext,
 }
 
 /// Who enables a held project (dc-15dk).

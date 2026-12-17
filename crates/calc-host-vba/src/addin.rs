@@ -14,9 +14,10 @@ pub struct VbaAddin {
 
 impl VbaAddin {
     /// Validate the add-in's package and compile its project. The caller checks the
-    /// registration table before installing it and running its events.
+    /// registration table before installing it and running its events. The add-in is a new workbook in
+    /// the runtime of `placement`, with its files and policy.
     pub fn prepare(
-        runtime: &Rc<calc_host::automation::HostRuntime>,
+        placement: &Placement,
         name: &str,
         full_name: &str,
         bytes: Vec<u8>,
@@ -30,7 +31,8 @@ impl VbaAddin {
             return Err("The file is not an Excel add-in workbook".into());
         }
         session.set_file_location(full_name.into());
-        let placement = Placement::new_book_in(runtime);
+        let runtime = placement.runtime();
+        let placement = Placement::new_book_in(runtime).with_context(placement.context().clone());
         let events = prepare_file_project_with_events(
             &placement, grant, session.host(), full_name, max_steps, None, true,
         )

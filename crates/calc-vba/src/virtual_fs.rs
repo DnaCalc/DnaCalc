@@ -382,7 +382,7 @@ impl VirtualFileSystem {
         })
     }
 
-    /// Build a [`crate::files::FileSession`] ready to scope around VBA project preparation.
+    /// Build a [`crate::files::FileSession`] for a project's [`crate::LoadContext`]. Its current directory starts at the default one.
     pub fn file_session(&self) -> crate::files::FileSession {
         let mut session = crate::files::FileSession::from_host(self.host_services());
         let default_dir = self.inner.borrow().default_directory.clone();

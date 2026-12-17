@@ -630,6 +630,7 @@ fn bind_portability_effects(
         own: &own,
         types_only: &table,
         libraries: &libraries,
+        guarded: false,
     };
     let Ok(units) = calcvba_bind::bind_projects_with_source_procedures(
         std::slice::from_ref(manifest),
