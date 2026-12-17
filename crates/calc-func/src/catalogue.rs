@@ -235,6 +235,12 @@ impl CatalogueEntry {
         self.parameters[self.parameter_index(index)].lifts_arrays
     }
 
+    /// How argument `index`, which the arity admits, is read before the kernel runs
+    /// ([`calc_catalogue::Reading`]).
+    pub(crate) fn reading(&self, index: usize) -> calc_catalogue::Reading {
+        self.parameters[self.parameter_index(index)].reading
+    }
+
     /// The entry class of argument `index`, which the arity admits: its group's parameter's when
     /// it lies in a repeating group beyond the named parameters, else the last named one's.
     pub(crate) fn entry_class(&self, index: usize) -> EntryClass {
@@ -850,33 +856,9 @@ mod shared_declaration_equivalence {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn legacy_place_resolves_repeating_argument_groups() {
         static GROUPED_PARAMETERS: [super::Parameter; 3] = [
-            super::Parameter {
-                name: "head",
-                class: super::ParameterClass::Value,
-                entry: super::EntryClass::Any,
-                legacy: super::LegacyPlace::Default,
-                kernel_lifts: false,
-                lifts_arrays: false,
-                held_references: None,
-            },
-            super::Parameter {
-                name: "pair_a",
-                class: super::ParameterClass::Value,
-                entry: super::EntryClass::Any,
-                legacy: super::LegacyPlace::IntersectReference,
-                kernel_lifts: false,
-                lifts_arrays: false,
-                held_references: None,
-            },
-            super::Parameter {
-                name: "pair_b",
-                class: super::ParameterClass::Value,
-                entry: super::EntryClass::Any,
-                legacy: super::LegacyPlace::ArrayAlways,
-                kernel_lifts: false,
-                lifts_arrays: false,
-                held_references: None,
-            },
+            super::Parameter::value("head").legacy(super::LegacyPlace::Default),
+            super::Parameter::value("pair_a").legacy(super::LegacyPlace::IntersectReference),
+            super::Parameter::value("pair_b").legacy(super::LegacyPlace::ArrayAlways),
         ];
         let mut entry = super::FAMILIES[0].entries[0];
         entry.arity = super::CallableArityShape { min: 1, max: 255 };

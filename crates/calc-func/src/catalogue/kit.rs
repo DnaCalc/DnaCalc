@@ -11,7 +11,7 @@ use super::ParameterClass;
 use crate::call::EvalServices;
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
-use crate::value::{CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
+use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use calc_catalogue::DeclarationRef;
 
 /// Attaches existing kernels to the shared declarations by stable ID.
@@ -449,6 +449,31 @@ pub(super) fn grid(
             held: false,
         }),
     }
+}
+
+/// A reference read as a formula's result reads it: one cell gives its value (a blank cell 0),
+/// more cells an array of their values with blanks kept, several areas #VALUE!. Any other value
+/// is returned as it is. TRANSPOSE's argument and FILTER's if_empty are read this way (Excel
+/// 16.0.20625, lookup r3b, 2026-12-17: `=TYPE(FILTER(A1:B3,{0;0;0},D1))` over a blank D1 is 1 and
+/// `=FILTER(A1:B3,{0;0;0},D1)&"|"` "0|", `=FILTER(A1:B3,{0;0;0},D1:D2)&"|"` {"|";"|"},
+/// `=TRANSPOSE(A2:A3)&"|"` over a blank and #DIV/0! {"|",#DIV/0!}).
+pub(super) fn as_result(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<CalcValue> {
+    if arguments[index].as_reference().is_none() {
+        return Ok(arguments[index].clone());
+    }
+    let g = grid(site, arguments, index, services)?;
+    if let [cell] = &g.cells[..] {
+        return Ok(if cell.is_empty() { CalcValue::number(0.0) } else { cell.clone() });
+    }
+    let shape = ArrayShape { rows: g.rows, cols: g.cols };
+    CalcArray::new(shape, g.cells)
+        .map(CalcValue::array)
+        .ok_or_else(|| site.not_modelled(Some(index)))
 }
 
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error

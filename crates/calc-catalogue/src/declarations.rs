@@ -706,6 +706,26 @@ pub struct Parameter {
     /// from the entry's [`EntryTraits::held_references`] (GROUPBY's and PIVOTBY's values read
     /// each one's first cell, their fields and filter #VALUE!).
     pub held_references: Option<HeldReferences>,
+    /// How the call reads this parameter before its kernel runs, where that decides it.
+    pub reading: Reading,
+}
+
+/// How a call reads a parameter where that decides it before the kernel runs: a parameter
+/// before one that takes only a reference and was given a value is read, and its failure, not
+/// the refused reference, is the result (Excel 16.0.20625, lookup r3b/REFPARAM, 2026-12-17:
+/// `=RANK("x",IF(TRUE,#N/A))` and `=SUBTOTAL("",IF(TRUE,#N/A))` are #VALUE!, `=RANK("1",..)`,
+/// `=SUBTOTAL(99,..)` and `=CELL("bad",..)` #N/A, `=CELL(#DIV/0!,#REF!)` #DIV/0!,
+/// `=AGGREGATE(9,0,IF(TRUE,#DIV/0!),A1:A3,LAMBDA(x,x))` #DIV/0!, `=SUMIF(A1:A3,#DIV/0!,IF(TRUE,#N/A))`
+/// #N/A). Only the kind of reading counts here: whether a number is in the function's range is
+/// the kernel's question and is not asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Reading {
+    /// An error given is the result; any other value is taken.
+    Value,
+    /// Read as a number: text that is no number is #VALUE!, as an error is itself.
+    Number,
+    /// Taken as it is, as a criterion: an error given is a criterion too, never a failure.
+    Criterion,
 }
 
 /// Measured treatment of a reference supplied to a parameter in a legacy formula.
@@ -827,6 +847,7 @@ impl Parameter {
             kernel_lifts: false,
             lifts_arrays: false,
             held_references: None,
+            reading: Reading::Value,
         }
     }
 
@@ -843,6 +864,18 @@ impl Parameter {
     /// Declare a parameter that receives only references.
     pub const fn reference(name: &'static str) -> Self {
         Self::of(name, ParameterClass::Reference)
+    }
+
+    /// This parameter read as a number ([`Reading::Number`]).
+    pub const fn number(mut self) -> Self {
+        self.reading = Reading::Number;
+        self
+    }
+
+    /// This parameter taken as a criterion ([`Reading::Criterion`]).
+    pub const fn criterion(mut self) -> Self {
+        self.reading = Reading::Criterion;
+        self
     }
 
     /// This parameter with the entry class `entry`.

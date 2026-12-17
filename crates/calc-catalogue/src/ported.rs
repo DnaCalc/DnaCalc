@@ -284,9 +284,9 @@ pub mod statistics {
     8 "MODE.MULT" (1, 255) [R "number1" ~ ArrayAtRoot, R "number2" ~ ArrayAtRootRepeated] traits value_error_references; three_d (None, None, Some(&[])); ;
     9 "LARGE" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     10 "SMALL" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
-    11 "RANK" (2, 3) [V "number", F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
-    12 "RANK.EQ" (2, 3) [V "number", F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
-    13 "RANK.AVG" (2, 3) [V "number", F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
+    11 "RANK" (2, 3) [V "number" + number, F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
+    12 "RANK.EQ" (2, 3) [V "number" + number, F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
+    13 "RANK.AVG" (2, 3) [V "number" + number, F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
     14 "PERCENTILE" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     15 "PERCENTILE.INC" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     16 "PERCENTILE.EXC" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
@@ -635,8 +635,8 @@ pub mod subtotal {
     pub const AGGREGATE: FunctionId = FunctionId::new(CODE, 2);
     data_family! {
         code: CODE;
-    1 "SUBTOTAL" (2, 255) [V "function_num", F "ref1" @Reference ~ ArrayAlwaysLiftReferences, F "ref2" @Reference ~ ArrayAlwaysLiftReferencesRepeated] traits skip_nested_subtotals, lift_dynamic_references; three_d (None, Some(&[1, usize::MAX]), Some(&[0])); context [NumericMode, Cells]; ;
-    2 "AGGREGATE" (3, 253) [V "function_num", V "options", R "ref1" ~ ArrayAtRoot, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells]; ;
+    1 "SUBTOTAL" (2, 255) [V "function_num" + number, F "ref1" @Reference ~ ArrayAlwaysLiftReferences, F "ref2" @Reference ~ ArrayAlwaysLiftReferencesRepeated] traits skip_nested_subtotals, lift_dynamic_references; three_d (None, Some(&[1, usize::MAX]), Some(&[0])); context [NumericMode, Cells]; ;
+    2 "AGGREGATE" (3, 253) [V "function_num" + number, V "options" + number, R "ref1" ~ ArrayAtRoot, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells]; ;
     }
 }
 

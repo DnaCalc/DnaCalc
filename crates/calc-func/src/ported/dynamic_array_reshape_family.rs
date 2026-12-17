@@ -186,27 +186,6 @@ fn build_calc_array(
 /// over a blank E1 is 0 and not blank, `E1:E3` over 7, blank, 9 keeps its blank,
 /// `=ISBLANK(INDEX(FILTER(A1:B4,{0;0;0;0},A3:B3),1,1))` is TRUE). An argument written but
 /// omitted is no fallback: the result is #CALC!, as with none (`=FILTER(A1:B4,{0;0;0;0},)`).
-fn value_from_if_empty_arg(arg: &CalcValue) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let zero_for_blank = |value: &CalcValue| match value.core_ref() {
-        CoreRef::Empty | CoreRef::Missing => CalcValue::number(0.0),
-        _ => value.clone(),
-    };
-    Ok(match arg.core_ref() {
-        CoreRef::Missing => return Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
-        // An array produced by FILTER's fallback spills when INDEX extracts it from a group cell.
-        CoreRef::Array(array) => {
-            let cells = if array.cell_count() == 1 {
-                array.iter_row_major().map(zero_for_blank).collect()
-            } else {
-                array.iter_row_major().cloned().collect()
-            };
-            let array = CalcArray::new(array.shape(), cells).expect("the fallback's shape");
-            CalcValue::array(array.computed_for_group_index())
-        }
-        _ => zero_for_blank(arg),
-    })
-}
-
 fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
     if !by_col {
         return array.iter_row_major().cloned().collect();
@@ -604,13 +583,14 @@ fn build_filter_mask(
         return Err(DynamicArrayReshapeEvalError::InvalidIncludeShape);
     };
     // A LAMBDA there is read as its worksheet face, #CALC! (Excel 16.0.20625, 2026-12-16:
-    // `=FILTER({1;2;3},LAMBDA(x,x))` and `=FILTER({1;2},VSTACK(TRUE,LAMBDA(x,x)))` are #CALC!).
+    // `=FILTER({1;2;3},LAMBDA(x,x))`, `=FILTER({1;2},VSTACK(TRUE,LAMBDA(x,x)))` and
+    // `=FILTER({1;2},VSTACK(1,LAMBDA(x,x)))` are #CALC!).
     let mask = include
         .iter_row_major()
         .map(|cell| match coerce::logical(cell) {
-            // A LAMBDA is #CALC! here (Excel 16.0.20625, sweep280 filtlam:
-            // `=FILTER({1;2},VSTACK(1,LAMBDA(x,x)))`).
-            _ if cell.callable_value().is_some() => Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
+            _ if cell.callable_value().is_some() => Err(DynamicArrayReshapeEvalError::Preparation(
+                CoercionError::WorksheetError(WorksheetErrorCode::Calc),
+            )),
             Ok(keep) => Ok(keep),
             Err(Stop::Error(code)) => Err(DynamicArrayReshapeEvalError::Preparation(
                 CoercionError::WorksheetError(code),
@@ -621,52 +601,32 @@ fn build_filter_mask(
     Ok((by_columns, mask))
 }
 
+/// The rows (or, for a one-row include, the columns) of `array` that `include` keeps, `None` when
+/// it keeps none.
 pub fn eval_filter_prepared(
-    args: &[CalcValue],
+    array: &CalcValue,
+    include: &CalcValue,
     observe_mask: impl FnOnce(bool, &[bool]),
-) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    let array = materialize_array_arg(&args[0]);
-    let include = materialize_array_arg(&args[1]);
+) -> Result<Option<CalcValue>, DynamicArrayReshapeEvalError> {
+    let array = materialize_array_arg(array);
+    let include = materialize_array_arg(include);
     let (filter_cols, mask) = build_filter_mask(&include, array.shape())?;
     observe_mask(filter_cols, &mask);
-
-    if !filter_cols {
-        let selected_rows: Vec<usize> = mask
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
-            .collect();
-        if selected_rows.is_empty() {
-            return args.get(2).map_or(
-                Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
-                value_from_if_empty_arg,
-            );
-        }
-        let mut cells = Vec::with_capacity(selected_rows.len() * array.shape().cols);
-        for row in selected_rows {
-            cells.extend(array.row_slice(row).expect("validated row").iter().cloned());
-        }
-        return filtered_array(cells.len() / array.shape().cols, array.shape().cols, cells);
+    let shape = array.shape();
+    let (rows, cols): (Vec<usize>, Vec<usize>) = if filter_cols {
+        ((0..shape.rows).collect(), (0..shape.cols).filter(|&c| mask[c]).collect())
+    } else {
+        ((0..shape.rows).filter(|&r| mask[r]).collect(), (0..shape.cols).collect())
+    };
+    if rows.is_empty() || cols.is_empty() {
+        return Ok(None);
     }
-
-    let selected_cols: Vec<usize> = mask
+    let cells = rows
         .iter()
-        .enumerate()
-        .filter_map(|(idx, keep)| if *keep { Some(idx) } else { None })
+        .flat_map(|&r| cols.iter().map(move |&c| (r, c)))
+        .map(|(r, c)| array.get(r, c).expect("a kept cell").clone())
         .collect();
-    if selected_cols.is_empty() {
-        return args.get(2).map_or(
-            Err(DynamicArrayReshapeEvalError::EmptyArrayResult),
-            value_from_if_empty_arg,
-        );
-    }
-    let mut cells = Vec::with_capacity(array.shape().rows * selected_cols.len());
-    for row in 0..array.shape().rows {
-        for col in &selected_cols {
-            cells.push(array.get(row, *col).expect("validated col").clone());
-        }
-    }
-    filtered_array(array.shape().rows, selected_cols.len(), cells)
+    filtered_array(rows.len(), cols.len(), cells).map(Some)
 }
 
 fn filtered_array(

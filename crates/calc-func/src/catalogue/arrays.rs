@@ -19,7 +19,7 @@
 
 use super::comparison::{self, Want};
 use super::lookup;
-use super::kit::{fail, grid, opt_flag, scalar_error};
+use super::kit::{self, fail, grid, opt_flag, scalar_error};
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::dynamic_array_reshape_family::{
@@ -62,22 +62,23 @@ fn read_in_order(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<CalcValue>> {
-    let mut out = Vec::with_capacity(a.len());
-    for index in 0..a.len() {
-        if a[index].as_reference().is_some_and(|r| r.areas().len() > 1) {
-            return fail(WorksheetErrorCode::Value);
-        }
-        let prepared = prepared_one(site, a, index, sv)?;
-        let one = match prepared.as_array() {
-            Some(array) if a[index].as_reference().is_some() && array.cell_count() == 1 => {
-                array.get(0, 0).expect("the only cell in the reference")
-            }
-            _ => &prepared,
-        };
-        scalar_error(one)?;
-        out.push(prepared);
+    (0..a.len()).map(|index| read_one(site, a, index, sv)).collect()
+}
+
+/// Argument `index` read as [`read_in_order`] reads each.
+fn read_one(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    if a[index].as_reference().is_some_and(|r| r.areas().len() > 1) {
+        return fail(WorksheetErrorCode::Value);
     }
-    Ok(out)
+    let prepared = prepared_one(site, a, index, sv)?;
+    let one = match prepared.as_array() {
+        Some(array) if a[index].as_reference().is_some() && array.cell_count() == 1 => {
+            array.get(0, 0).expect("the only cell in the reference")
+        }
+        _ => &prepared,
+    };
+    scalar_error(one)?;
+    Ok(prepared)
 }
 
 /// The arguments as OxFunc's kernels take them: each reference read as the array of its values.
@@ -196,9 +197,12 @@ fn run(
 /// `=FILTER(#DIV/0!,)` #DIV/0!, `=FILTER(A1:B4,#N/A)` #N/A, `=FILTER((A1:A2,B1:B2),#N/A)` and
 /// `=FILTER(#N/A,(A1:A2,B1:B2))` #N/A, `=FILTER((A1:A2,B1:B2),{1;1})` #REF!, while
 /// `=FILTER(A1:B4,A4)` over an error cell is #VALUE! as a mask of the wrong shape). if_empty is
-/// read only when nothing is kept, a reference of several areas there as #VALUE!
-/// (`=FILTER(A1:B4,{1;0;0;0},(E1,E2))` keeps the first row, `{0;0;0;0}` gives #VALUE!). The mask
-/// and the fallback are read as [`k::eval_filter_prepared`] describes.
+/// read only when nothing is kept, and then as a formula's result ([`kit::as_result`]): a whole
+/// column there is no cost when rows are kept, a reference of several areas is #VALUE!, a one-cell
+/// reference its value and a one-element array an array (`=FILTER(A1:B4,{1;0;0;0},(E1,E2))` keeps
+/// the first row, `{0;0;0;0}` gives #VALUE!; lookup r3b, 2026-12-17: `=FILTER(A1:B3,{1;0;0},A:Z)`
+/// keeps row 1, `=TYPE(FILTER(A1:B3,{0;0;0},B2))` is 1, `=ISBLANK(FILTER(A1:B3,{0;0;0},VSTACK(D1)))`
+/// TRUE, `=FILTER(A1:B3,{0;0;0},)` and `=FILTER(A1:B3,{0;0;0},IF(TRUE,))` #CALC!).
 fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) -> Step<CalcValue> {
     let several_areas = |arg: &CalcValue| arg.as_reference().is_some_and(|r| r.areas().len() > 1);
     for arg in &args[..2] {
@@ -210,16 +214,10 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
     if args[..2].iter().any(several_areas) {
         return fail(WorksheetErrorCode::Ref);
     }
-    let mut prepared = Vec::with_capacity(args.len());
-    for index in 0..args.len() {
-        prepared.push(if several_areas(&args[index]) {
-            CalcValue::error(WorksheetErrorCode::Value)
-        } else {
-            prepared_one(site, args, index, services)?
-        });
-    }
+    let array = prepared_one(site, args, 0, services)?;
+    let include = prepared_one(site, args, 1, services)?;
     let mut stopped = false;
-    let output = k::eval_filter_prepared(&prepared, |columns, mask| {
+    let kept = k::eval_filter_prepared(&array, &include, |columns, mask| {
         let (Some(observer), Some(source)) =
             (services.conditional_observer(), single_area(&args[0]))
         else {
@@ -248,7 +246,11 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
     if stopped {
         return Err(site.not_modelled(None));
     }
-    result(site, output)
+    match result(site, kept)? {
+        Some(kept) => Ok(kept),
+        None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
+        None => kit::as_result(site, args, 2, services),
+    }
 }
 
 fn single_area(value: &CalcValue) -> Option<GridArea> {
@@ -798,10 +800,19 @@ fn held_reference_keys(
 }
 
 fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let args = read_in_order(site, a, sv)?;
+    // UNIQUE reads by_col whole, as a logical, before it reads exactly_once, where SORT reads
+    // every argument's error first (Excel 16.0.20625, lookup r3, 2026-12-17:
+    // `=UNIQUE({1;2},"bad",#REF!)` is #VALUE!, `=SORT({1;2},"bad",#REF!)` #REF!).
+    let mut args = Vec::with_capacity(a.len());
+    let mut flags = [false; 2];
+    for index in 0..a.len() {
+        args.push(read_one(site, a, index, sv)?);
+        if index > 0 {
+            flags[index - 1] = opt_flag(site, &args, index, false)?;
+        }
+    }
+    let [by_col, exactly_once] = flags;
     let array = as_array(&args[0]);
-    let by_col = opt_flag(site, &args, 1, false)?;
-    let exactly_once = opt_flag(site, &args, 2, false)?;
     let ArrayShape { rows, cols } = array.shape();
     let len = if by_col { cols } else { rows };
     let mut lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();

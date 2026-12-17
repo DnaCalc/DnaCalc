@@ -10,6 +10,7 @@
 
 use crate::Availability;
 use crate::catalogue::{CatalogueEntry, FunctionCallTarget, FunctionId, Kernel, ParameterClass};
+use crate::coerce::{self, Stop};
 use crate::locale::CalcEnvironment;
 use crate::value::{
     CalcValue, CellKey, CoreRef, GridArea, NumericMode, SheetId, WorksheetErrorCode,
@@ -902,25 +903,27 @@ fn prepare_eager(
     Ok(None)
 }
 
-/// A parameter that takes only a reference, given a value a formula computed, decides the call: the
-/// result is the error of a value parameter before it (a LAMBDA read there as #VALUE!), else the
-/// value's own error, else #VALUE!, for a blank, a number, text, an array or a LAMBDA (dc-ifc, Excel
-/// 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!), FORMULATEXT(#REF!),
-/// CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel 16.0.20625 on 2026-12-16:
-/// `=SUMIF(IF(TRUE,5),1)`, `=SUMIF(CHOOSE(1,,A1:A3),1)`, `=OFFSET(LAMBDA([x],x)(),0,0)` and
-/// `=RANK(1,CHOOSE(1,,B2:B3))` are #VALUE!, `=SUMIF(IF(TRUE,#N/A),1)` #N/A, `=CELL(#DIV/0!,#REF!)`
-/// #DIV/0!, `=CELL(LAMBDA(x,x),IF(TRUE,#N/A))` #VALUE!). CalcFml has lifted such a call over its
-/// arrays before. An array holding a reference reaches the kernel, which refuses it. `None` when
-/// every such parameter has a reference.
+/// A parameter that takes only a reference, given a value a formula computed, decides the call.
+/// The parameters before it are read first, left to right, each as the call reads it
+/// ([`calc_catalogue::Reading`]): the first that fails is the result. A value parameter fails
+/// on an error or a LAMBDA (#VALUE!), one read as a number also on text that is no number, a
+/// value-or-reference parameter on an error, and a criterion never. Else the refused value's own
+/// error is the result, or #VALUE! for a blank, a number, text, an array or a LAMBDA (dc-ifc,
+/// Excel 16.0.20430 on 2026-10-27: OFFSET(#REF!,0,0), AREAS(#REF!), ISFORMULA(#REF!),
+/// FORMULATEXT(#REF!), CELL("row",#REF!), SUMIF(#REF!,1) and ROWS(#REF!) are #REF!; Excel
+/// 16.0.20625 on 2026-12-16: `=SUMIF(IF(TRUE,5),1)`, `=SUMIF(CHOOSE(1,,A1:A3),1)`,
+/// `=OFFSET(LAMBDA([x],x)(),0,0)` and `=RANK(1,CHOOSE(1,,B2:B3))` are #VALUE!,
+/// `=SUMIF(IF(TRUE,#N/A),1)` #N/A, `=CELL(#DIV/0!,#REF!)` #DIV/0!, `=CELL(LAMBDA(x,x),IF(TRUE,#N/A))`
+/// #VALUE!; 2026-12-17, lookup r3b/REFPARAM: `=RANK("x",IF(TRUE,#N/A))` and
+/// `=SUBTOTAL("",IF(TRUE,#N/A))` #VALUE!, `=AGGREGATE(9,0,IF(TRUE,#DIV/0!),A1:A3,LAMBDA(x,x))`
+/// #DIV/0!, `=COUNTIFS(A1:A3,#DIV/0!,IF(TRUE,#N/A),1)` #N/A). A LAMBDA is no reference also where
+/// a formula must write one (the D functions' database, AGGREGATE's ref2). CalcFml has lifted
+/// such a call over its arrays before. An array holding a reference reaches the kernel, which
+/// refuses it. `None` when every such parameter has a reference.
 fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcValue> {
-    let error = |value: &CalcValue| match value.core_ref() {
-        _ if value.callable_value().is_some() => Some(WorksheetErrorCode::Value),
-        CoreRef::Error(code) => Some(code),
-        _ => None,
-    };
+    use calc_catalogue::Reading;
     let refused = values.iter().enumerate().position(|(index, value)| {
         let callable = value.callable_value().is_some();
-        // A LAMBDA is no reference also where a formula must write one (the D functions' database).
         (entry.parameter_class(index) == ParameterClass::Reference
             || callable && entry.entry_class(index) == calc_catalogue::EntryClass::Reference)
             && (callable || value.as_reference().is_none())
@@ -928,14 +931,33 @@ fn not_a_reference(entry: &CatalogueEntry, values: &[CalcValue]) -> Option<CalcV
                 array.iter_row_major().any(|element| element.as_reference().is_some())
             })
     })?;
-    let before = values[..refused].iter().enumerate().find_map(|(index, value)| {
-        let read_as_a_value = entry.parameter_class(index) == ParameterClass::Value
-            && (value.callable_value().is_none()
-                || !calc_catalogue::arguments::takes_value_as_is(entry.spelling, index));
-        error(value).filter(|_| read_as_a_value)
-    });
-    let own = || error(&values[refused]).unwrap_or(WorksheetErrorCode::Value);
-    Some(CalcValue::error(before.unwrap_or_else(own)))
+    let fails = |index: usize, value: &CalcValue| {
+        let class = entry.parameter_class(index);
+        match (entry.reading(index), value.core_ref()) {
+            (Reading::Criterion, _) => None,
+            _ if value.callable_value().is_some() => (class == ParameterClass::Value
+                && !calc_catalogue::arguments::takes_value_as_is(entry.spelling, index))
+            .then_some(WorksheetErrorCode::Value),
+            (_, CoreRef::Error(code)) => Some(code),
+            (Reading::Number, _) if value.as_array().is_none() && value.as_reference().is_none() => {
+                match coerce::number(value) {
+                    Err(Stop::Error(code)) => Some(code),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    let failure = values[..refused]
+        .iter()
+        .enumerate()
+        .filter(|&(index, _)| entry.parameter_class(index) != ParameterClass::Reference)
+        .find_map(|(index, value)| fails(index, value))
+        .unwrap_or_else(|| match values[refused].core_ref() {
+            CoreRef::Error(code) if values[refused].callable_value().is_none() => code,
+            _ => WorksheetErrorCode::Value,
+        });
+    Some(CalcValue::error(failure))
 }
 
 /// What an argument becomes before an eager kernel reads it.
