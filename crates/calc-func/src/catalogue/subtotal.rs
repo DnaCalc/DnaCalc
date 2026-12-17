@@ -266,19 +266,23 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
             }
         }
         13 => {
-            // MODE.SNGL: the first most frequent number, in reading order.
+            // MODE.SNGL: the first most frequent number, in reading order, chosen as it is. Two
+            // numbers past the double range are equal when they hold the same number (Excel
+            // 16.0.20625, cfr2 10-elementary: `=AGGREGATE(13,4,G1:G2)` over two cells holding
+            // ROUND(2^1023*(2-2^-52),-307) is that number, and over its negative that one).
+            let same = |m: &f64, n: &f64| m == n || m.is_nan() && m.total_cmp(n).is_eq();
             let mut best: Option<(usize, f64)> = None;
             for (i, n) in numbers.iter().enumerate() {
-                let count = numbers.iter().filter(|m| *m == n).count();
+                let count = numbers.iter().filter(|m| same(m, n)).count();
                 if count >= 2
                     && best.is_none_or(|(c, _)| count > c)
-                    && numbers[..i].iter().all(|m| m != n)
+                    && numbers[..i].iter().all(|m| !same(m, n))
                 {
                     best = Some((count, *n));
                 }
             }
             match best {
-                Some((_, n)) => n,
+                Some((_, n)) => return selected(site, n),
                 None => return fail(WorksheetErrorCode::NA),
             }
         }
