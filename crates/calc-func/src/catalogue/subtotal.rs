@@ -33,6 +33,14 @@ struct Rule {
 }
 
 /// The values of the reference arguments `from..`, with the cells `rule` leaves out removed.
+///
+/// With `first_error`, the call's answer is the first error among them (a LAMBDA a cell holds is
+/// #VALUE!, as [`numbers_of`] reads it), and the reading ends there: no later cell or argument is
+/// read, so none decides the answer (Excel 16.0.20625, sweep280 engine-faults c1, c4, c5 and stats
+/// r3 order1, order2, 2026-12-17: with #N/A in B2 and 3 in C2, `=SUBTOTAL(9,B2:E2)`,
+/// `=SUBTOTAL(1,B2:E2)`, `=SUBTOTAL(9,B2:C2,D2:E2)`, `=AGGREGATE(9,4,B2:E2)` and
+/// `=AGGREGATE(14,4,B2:E2,1)` in E2 are #N/A, where `=SUBTOTAL(2,B2:E2)`, `=AGGREGATE(9,6,B2:E2)`
+/// and `=AGGREGATE(3,4,B2:E2)`, which read every cell, are circular).
 fn held_values(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -40,6 +48,7 @@ fn held_values(
     sv: &mut EvalServices<'_>,
     rule: Rule,
     neutral_without_exclusions: bool,
+    first_error: bool,
 ) -> Step<Vec<CalcValue>> {
     let mut found = Vec::new();
     for (index, argument) in a.iter().enumerate().skip(from) {
@@ -112,6 +121,13 @@ fn held_values(
                     if rule.errors && matches!(value.core_ref(), CoreRef::Error(_)) {
                         return Ok(());
                     }
+                    if first_error {
+                        match value.core_ref() {
+                            _ if value.callable_value().is_some() => return fail(WorksheetErrorCode::Value),
+                            CoreRef::Error(code) => return fail(code),
+                            _ => {}
+                        }
+                    }
                     found.push(value.clone());
                     Ok(())
                 })?;
@@ -165,6 +181,11 @@ fn selector(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<i64> {
     // Excel 20527's selectors have the same inclusive integer boundary as date/count arguments
     // (measured at 1, 2, 4, 11, 12, 101, 102, 111 and 112).
     Ok(crate::ported::text_kernels::date_integer_floor(num(site, a, index)?) as i64)
+}
+
+/// Whether function `number` counts its values (COUNT, COUNTA), so that an error is no answer.
+fn counts(number: i64) -> bool {
+    matches!(number, 2 | 3)
 }
 
 /// Function `number` (1 to 13, SUBTOTAL's numbering for 1 to 11) over the held values.
@@ -285,7 +306,7 @@ ported_shared_family! {
             _ => return fail(WorksheetErrorCode::Value),
         };
         let rule = Rule { nested: true, hidden, filtered: true, errors: false };
-        let values = held_values(s, a, 1, sv, rule, function != 3)?;
+        let values = held_values(s, a, 1, sv, rule, function != 3, !counts(function))?;
         compute(s, function, &values)
     }
     // AGGREGATE's third and fourth arguments take any operand, being the array form's array and
@@ -330,7 +351,7 @@ ported_shared_family! {
             if a[2..].iter().any(|argument| !matches!(argument.core_ref(), CoreRef::Reference(_))) {
                 return fail(WorksheetErrorCode::Value);
             }
-            let values = held_values(s, a, 2, sv, rule, function != 3)?;
+            let values = held_values(s, a, 2, sv, rule, function != 3, !counts(function) && !rule.errors)?;
             return compute(s, function, &values);
         }
         // The array form: AGGREGATE(function_num, options, array, k). The array is read before k: a
@@ -372,7 +393,7 @@ ported_shared_family! {
             _ => num(s, a, 3)?,
         };
         let values = match a[2].core_ref() {
-            CoreRef::Reference(_) => held_values(s, &a[..3], 2, sv, rule, false)?,
+            CoreRef::Reference(_) => held_values(s, &a[..3], 2, sv, rule, false, !rule.errors)?,
             CoreRef::Array(array) => array
                 .iter_row_major()
                 .filter(|v| !(rule.errors && matches!(v.core_ref(), CoreRef::Error(_))))

@@ -415,12 +415,55 @@ pub(super) fn is_union(value: &CalcValue) -> bool {
         if reference.areas().len() > 1 && !reference.spans_sheets())
 }
 
+/// How the function at `site` reads the cells of its ranges ([`calc_catalogue::CellReading`]).
+pub(super) fn reading(site: &Site<'_>) -> calc_catalogue::CellReading {
+    calc_catalogue::declaration(site.id()).map_or(calc_catalogue::CellReading::Whole, |entry| entry.traits().reading)
+}
+
+/// Whether a function that reads in turn or in pairs stops at `cell`: an error ends its reading.
+fn ends_reading(site: &Site<'_>, cell: &CalcValue) -> bool {
+    reading(site) != calc_catalogue::CellReading::Whole && matches!(cell.core_ref(), CoreRef::Error(_))
+}
+
 pub(super) fn grid(
     site: &Site<'_>,
     arguments: &[CalcValue],
     index: usize,
     services: &mut EvalServices<'_>,
 ) -> Step<Grid> {
+    grid_until(site, arguments, index, services, &mut |cell| ends_reading(site, cell))
+}
+
+/// [`grid`] of an argument whose range is read row by row only as far as the first cell for which
+/// `ends` holds ([`calc_catalogue::CellReading`]): the function's answer comes from that cell, so
+/// the cells after it are never used, and they are given as it. An array or a single value is
+/// whole, as it was worked out before the call.
+pub(super) fn grid_until(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+    ends: &mut dyn FnMut(&CalcValue) -> bool,
+) -> Step<Grid> {
+    let (mut g, stop) = grid_part(site, arguments, index, services, usize::MAX, ends)?;
+    if let Some(at) = stop {
+        let last = g.cells[at].clone();
+        g.cells[at + 1..].fill(last);
+    }
+    Ok(g)
+}
+
+/// The cells of argument `index` as [`grid`] holds them, a range's read row by row up to the
+/// first cell for which `ends` holds, whose place is also returned, and no further than its first
+/// `limit` cells. The cells not read are blank.
+fn grid_part(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+    limit: usize,
+    ends: &mut dyn FnMut(&CalcValue) -> bool,
+) -> Step<(Grid, Option<usize>)> {
     let argument = &arguments[index];
     match argument.core_ref() {
         CoreRef::Reference(reference) => {
@@ -433,29 +476,31 @@ pub(super) fn grid(
             let (rows, cols) = (area.row_count() as usize, area.column_count() as usize);
             let first = area.first();
             let mut cells = vec![CalcValue::empty(); rows * cols];
+            let mut stop = None;
             let cells_reader = aggregate::reader(site, services, index)?;
-            aggregate::read_reference(
-                site,
-                cells_reader,
-                reference,
-                index,
-                &mut |_, key, value| {
+            for part in leading_areas(*area, limit.min(rows * cols)) {
+                let part = crate::value::ReferenceLike::area(part);
+                let read = aggregate::read_reference(site, cells_reader, &part, index, &mut |_, key, value| {
                     let at = (key.row() - first.row()) as usize * cols
                         + (key.column() - first.column()) as usize;
                     cells[at] = value.clone();
+                    if ends(value) {
+                        stop = Some(at);
+                        // Ends the reading; the place says it was not a failure.
+                        return fail(WorksheetErrorCode::Null);
+                    }
                     Ok(())
-                },
-            )?;
-            Ok(Grid {
-                rows,
-                cols,
-                cells,
-                held: true,
-            })
+                });
+                match (read, stop) {
+                    (_, Some(_)) => break,
+                    (read, None) => read?,
+                }
+            }
+            Ok((Grid { rows, cols, cells, held: true }, stop))
         }
         CoreRef::Array(array) => {
             let shape = array.shape();
-            Ok(Grid {
+            Ok((Grid {
                 rows: shape.rows,
                 cols: shape.cols,
                 // A LAMBDA an array holds is #VALUE! read as a value, as one given directly is
@@ -466,20 +511,56 @@ pub(super) fn grid(
                     None => cell.clone(),
                 }).collect(),
                 held: true,
-            })
+            }, None))
         }
-        _ if argument.callable_value().is_some() => Ok(Grid {
+        _ if argument.callable_value().is_some() => Ok((Grid {
             rows: 1,
             cols: 1,
             cells: vec![CalcValue::error(WorksheetErrorCode::Value)],
             held: true,
-        }),
-        _ => Ok(Grid {
+        }, None)),
+        _ => Ok((Grid {
             rows: 1,
             cols: 1,
             cells: vec![argument.clone()],
             held: false,
-        }),
+        }, None)),
+    }
+}
+
+/// The areas, at most two, that hold the first `count` cells of `area` in row-major order: the
+/// whole rows, then the start of the next row.
+fn leading_areas(area: crate::value::GridArea, count: usize) -> Vec<crate::value::GridArea> {
+    use crate::value::{CellKey, GridArea};
+    let cols = area.column_count() as usize;
+    let (rows, rest) = (count / cols, count % cols);
+    let first = area.first();
+    let cell = |row: usize, column: usize| {
+        CellKey::new(first.sheet(), first.row() + row as u32, first.column() + column as u32)
+            .expect("a cell of the area")
+    };
+    let mut parts = Vec::with_capacity(2);
+    if rows > 0 {
+        parts.push(GridArea::new(first, cell(rows - 1, cols - 1)).expect("whole rows of the area"));
+    }
+    if rest > 0 {
+        parts.push(GridArea::new(cell(rows, 0), cell(rows, rest - 1)).expect("the start of a row"));
+    }
+    parts
+}
+
+/// The number of cells argument `index` gives as [`grid`] holds it, read from its shape alone: a
+/// reference of several areas is #VALUE! and one larger than [`GRID_LIMIT`] is refused, as
+/// [`grid`] answers them.
+pub(super) fn cell_count(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<usize> {
+    match arguments[index].core_ref() {
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] if area.cell_count() > GRID_LIMIT => Err(site.not_modelled(Some(index))),
+            [area] => Ok(area.cell_count() as usize),
+            _ => fail(WorksheetErrorCode::Value),
+        },
+        CoreRef::Array(array) if arguments[index].callable_value().is_none() => Ok(array.cell_count()),
+        _ => Ok(1),
     }
 }
 
@@ -563,7 +644,8 @@ pub(super) fn as_result(
 }
 
 /// An argument's cells in row-major order as they are held: each held cell with its place among
-/// the `count` cells, every place missing from `cells` a blank cell. A reference of one area is
+/// the `count` cells, every place missing from `cells` a blank cell. A function that reads in
+/// turn ([`calc_catalogue::CellReading`]) reads a range up to its first error, the last cell held. A reference of one area is
 /// read through the cells the sheet holds, however large it is (Excel 16.0.20625, 2026-12-16,
 /// sweep280 text/neon-6ecb4ee1e.txt: CONCAT(H:L) and TEXTJOIN(",",TRUE,H:L) are "x" with "x" in
 /// H1); anything else is its [`grid`].
@@ -584,12 +666,18 @@ pub(super) fn held_cells(
         let first = area.first();
         let cols = u64::from(area.column_count());
         let mut cells = Vec::new();
+        let mut stopped = false;
         let cells_reader = aggregate::reader(site, services, index)?;
-        aggregate::read_reference(site, cells_reader, reference, index, &mut |_, key, value| {
+        let read = aggregate::read_reference(site, cells_reader, reference, index, &mut |_, key, value| {
             let at = u64::from(key.row() - first.row()) * cols + u64::from(key.column() - first.column());
             cells.push((at, value.clone()));
-            Ok(())
-        })?;
+            // A function that reads in turn reads no cell after an error, and uses none.
+            stopped = ends_reading(site, value);
+            if stopped { fail(WorksheetErrorCode::Null) } else { Ok(()) }
+        });
+        if !stopped {
+            read?;
+        }
         cells.sort_by_key(|(at, _)| *at);
         return Ok(HeldCells { count: area.cell_count(), cells });
     }
@@ -697,11 +785,20 @@ pub(super) fn pairs(
     // even though their kernels consume (x, y) pairs (dc-r9ddc).
     let first = x.min(y);
     let second = x.max(y);
-    let left = grid(site, arguments, first, services)?;
-    let right = grid(site, arguments, second, services)?;
-    if left.cells.len() != right.cells.len() {
+    // The counts are compared before a cell is read. A function that reads in pairs
+    // ([`calc_catalogue::CellReading::InPairs`]) reads both cells of a place before it looks at
+    // either, so the second argument is read up to the place of the first's first error, where the
+    // reading ends; the loop below stops there or sooner (Excel 16.0.20625, sweep280 stats r3
+    // verify1: with 1, 2, #DIV/0! in B2:D2 and 4, 5 in E2:F2, `=CORREL(B2:D2,E2:G2)` in G2 reads G2
+    // and is circular; with 1, 2, 3 and 4, #DIV/0! it is #DIV/0!).
+    if cell_count(site, arguments, first)? != cell_count(site, arguments, second)? {
         return fail(WorksheetErrorCode::NA);
     }
+    let in_pairs = reading(site) == calc_catalogue::CellReading::InPairs;
+    let mut error = |cell: &CalcValue| in_pairs && matches!(cell.core_ref(), CoreRef::Error(_));
+    let (left, stop) = grid_part(site, arguments, first, services, usize::MAX, &mut error)?;
+    let limit = stop.map_or(usize::MAX, |at| at + 1);
+    let (right, _) = grid_part(site, arguments, second, services, limit, &mut error)?;
     let mut found = Vec::new();
     for (a, b) in left.cells.iter().zip(&right.cells) {
         let a = grid_number(site, first, true, a)?;
