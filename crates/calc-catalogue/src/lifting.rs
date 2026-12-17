@@ -271,19 +271,20 @@ pub fn rejects_multi_cell_reference(entry: DeclarationRef, index: usize) -> bool
             && lifts_only_array_constants(entry, index))
 }
 
-/// Whether a range refused at parameter `index` of `entry` is refused only the first time an array
-/// beside it repeats the call: the next element reads the range's first cell and every later one
-/// its last (Excel 16.0.20625, sweep280 multi1 to multi6 and order1, 2026-12-17:
-/// `=EDATE({1;2;3},A2:A4)` over 2, 3, 4 is #VALUE!|62|124). The functions of [`ALWAYS_REFUSE_RANGES`]
-/// refuse it at every element (74 of 74 asked calls; 346 of 346 of the others follow the rule).
+/// Whether a range at parameter `index` of `entry`, which refuses one
+/// ([`rejects_multi_cell_reference`]), is #VALUE! only the first time the function reads it in a
+/// call that an array beside it repeats: the next element reads the range's first cell and the
+/// later ones its last (Excel 16.0.20625, sweep280 multi2 and order1, 2026-12-17, every such
+/// function and position: `=EDATE({1;2;3},A2:A4)` over 2, 3, 4 is #VALUE!|62|124). The functions of
+/// [`ALWAYS_REFUSE_RANGES`] give #VALUE! for every element.
 pub fn refuses_range_by_turns(entry: DeclarationRef, index: usize) -> bool {
     rejects_multi_cell_reference(entry, index)
         && !ALWAYS_REFUSE_RANGES.contains(&entry.spelling())
         && !entry.spelling().starts_with("IM")
 }
 
-/// The functions beside the complex-number ones that give #VALUE! for a range at every element of
-/// a repeated call; see [`refuses_range_by_turns`].
+/// The functions that give #VALUE! for a range at every element of a repeated call, beside the
+/// complex-number functions (IMSUB, IMDIV and the like); see [`refuses_range_by_turns`].
 const ALWAYS_REFUSE_RANGES: [&str; 22] = [
     "ACCRINT", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPNUM", "DEC2BIN",
     "DEC2HEX", "DEC2OCT", "ERF", "HEX2BIN", "HEX2DEC", "HEX2OCT", "MROUND", "OCT2BIN", "OCT2DEC",

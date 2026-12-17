@@ -1774,7 +1774,7 @@ impl Run<'_, '_> {
         }
         if !lifted {
             for (index, argument) in arguments.iter_mut().enumerate() {
-                if is_range_by_turns(target, index, argument) {
+                if range_by_turns(target, index, argument).is_some() {
                     *argument = CalcValue::error(WorksheetErrorCode::Value);
                 }
             }
@@ -2170,50 +2170,61 @@ impl Run<'_, '_> {
         result
     }
 
-    /// One element of a repeated call whose `ranges` are read by turns ([`RangeTurn`]). `element`
-    /// holds its other arguments.
+    /// One run of a repeated call with `ranges` that [`RangeTurn`] describes. `element` holds the
+    /// arguments, #VALUE! for a range not read before.
     fn eager_by_turns(
         &mut self,
         target: Target,
-        arguments: &[CalcValue],
         element: &mut [CalcValue],
         ranges: &mut [RangeTurn],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
-        for range in ranges.iter() {
-            let reference = arguments[range.index].as_reference().expect("a range");
-            let area = reference.areas()[0];
-            element[range.index] = match range.read {
-                RangeRead::NotYet => CalcValue::error(WorksheetErrorCode::Value),
-                RangeRead::JustNow => self.reader.value_of(&ReferenceLike::cell(area.first()))?,
-                RangeRead::Before => self.reader.value_of(&ReferenceLike::cell(area.last()))?,
-            };
-        }
-        let value = self.eager(target, element, synthetic)?;
-        let goes_on = ranges.iter().any(|range| range.read == RangeRead::JustNow);
-        let mut reached = Vec::new();
-        for range in ranges.iter().filter(|range| range.read == RangeRead::NotYet) {
-            let mut probe = element.to_vec();
-            if goes_on {
-                for other in ranges.iter() {
-                    probe[other.index] = acceptable(target, other.index);
+        let Some(array) = ranges.iter().position(|range| range.read == RangeRead::Cells) else {
+            let value = self.eager(target, element, synthetic)?;
+            if matches!(value.core_ref(), CoreRef::Error(_)) {
+                for range in ranges {
+                    if range.read == RangeRead::NotYet
+                        && self.reaches(target, element.to_vec(), range.index)
+                    {
+                        range.read = RangeRead::Cells;
+                        break;
+                    }
                 }
             }
-            if self.reaches(target, probe, range.index) {
-                reached.push(range.index);
-                if !goes_on {
-                    break;
-                }
+            return Ok(value);
+        };
+        let (index, area) = (ranges[array].index, ranges[array].area);
+        ranges[array].read = RangeRead::LastCell;
+        element[index] = self.reader.value_of(&ReferenceLike::cell(area.first()))?;
+        let first = self.eager_by_turns(target, element, ranges, synthetic)?;
+        // The runs over the other cells give no answer, and the observer is not shown them. They
+        // matter only for the ranges they meet.
+        let (held, observer) = (self.held.take(), self.observer.take());
+        let mut rest = Ok(());
+        let rows = area.first().row()..=area.last().row();
+        let cells = rows.flat_map(|row| {
+            (area.first().column()..=area.last().column())
+                .map(move |column| CellKey::new(area.sheet(), row, column).expect("a cell of the area"))
+        });
+        for cell in cells.skip(1) {
+            if ranges.iter().all(|range| range.read == RangeRead::LastCell) {
+                break;
+            }
+            rest = self
+                .reader
+                .value_of(&ReferenceLike::cell(cell))
+                .and_then(|value| {
+                    element[index] = value;
+                    self.eager_by_turns(target, element, ranges, synthetic).map(drop)
+                });
+            if rest.is_err() {
+                break;
             }
         }
-        for range in ranges {
-            range.read = match range.read {
-                RangeRead::NotYet if !reached.contains(&range.index) => RangeRead::NotYet,
-                RangeRead::NotYet if !goes_on => RangeRead::JustNow,
-                _ => RangeRead::Before,
-            };
-        }
-        Ok(value)
+        (self.held, self.observer) = (held, observer);
+        rest?;
+        element[index] = self.reader.value_of(&ReferenceLike::cell(area.last()))?;
+        Ok(first)
     }
 
     /// Whether `target` reads argument `index` of `arguments` before another argument stops it: a
@@ -2221,12 +2232,14 @@ impl Run<'_, '_> {
     /// back exactly then. The observer is not shown the call.
     fn reaches(&mut self, target: Target, mut arguments: Vec<CalcValue>, index: usize) -> bool {
         use WorksheetErrorCode::{Blocked, Busy, Calc, Field, GettingData, NA, Null, Ref, Spill};
-        let holds = |arguments: &[CalcValue], code| {
-            arguments.iter().any(|value| matches!(value.core_ref(), CoreRef::Error(held) if held == code))
+        let held_by = |code: WorksheetErrorCode| {
+            arguments
+                .iter()
+                .any(|value| matches!(value.core_ref(), CoreRef::Error(held) if held == code))
         };
         let mark = [Blocked, Field, Busy, GettingData, Spill, Calc, Null, Ref, NA]
             .into_iter()
-            .find(|code| !holds(&arguments, *code))
+            .find(|code| !held_by(*code))
             .expect("at most nine arguments, one of them the range");
         arguments[index] = CalcValue::error(mark);
         let (held, observer) = (self.held.take(), self.observer.take());
@@ -2250,8 +2263,10 @@ impl Run<'_, '_> {
             })
             .collect();
         let mut ranges: Vec<RangeTurn> = (0..arguments.len())
-            .filter(|&index| is_range_by_turns(target, index, &arguments[index]))
-            .map(|index| RangeTurn { index, read: RangeRead::NotYet })
+            .filter_map(|index| {
+                let area = range_by_turns(target, index, &arguments[index])?;
+                Some(RangeTurn { index, area, read: RangeRead::NotYet })
+            })
             .collect();
         // dc-b1l: a call run once per reference of an array of references gives values, not
         // references (Excel 16.0.20527: `=INDEX(OFFSET(A1,{0;1},0,2),1,1)` spills 1|2), but for
@@ -2278,6 +2293,9 @@ impl Run<'_, '_> {
         let mut previous_match: Option<(CalcValue, CalcValue)> = None;
         let mut cells = Vec::with_capacity(shape.rows * shape.cols);
         let mut element: Vec<CalcValue> = arguments.to_vec();
+        for range in &ranges {
+            element[range.index] = CalcValue::error(WorksheetErrorCode::Value);
+        }
         // A lifted XLOOKUP reads a match but passes if_not_found through
         // unchanged. Keep a reference fallback as an array element so
         // lifted_element can return it even when it names the same cells
@@ -2387,7 +2405,7 @@ impl Run<'_, '_> {
                 let value = if ranges.is_empty() {
                     self.eager(target, &element, synthetic)?
                 } else {
-                    self.eager_by_turns(target, arguments, &mut element, &mut ranges, synthetic)?
+                    self.eager_by_turns(target, &mut element, &mut ranges, synthetic)?
                 };
                 // SORT, SORTBY and UNIQUE use up their first two arguments with the first array
                 // they give, an empty one (#CALC!) included; a refused call leaves them. Later
@@ -3241,52 +3259,45 @@ fn is_lifted_when_refused(
 }
 
 /// A range at an argument that takes one value, in a call that an array beside it repeats
-/// ([`calc_catalogue::refuses_range_by_turns`]). Excel 16.0.20625 (sweep280 multi1 to multi6 and
-/// order1, 2026-12-17: 1,174 calls) works the elements row by row and reads each element's
-/// arguments in the function's own order:
-/// - A range not read before is #VALUE! and ends the element.
-/// - The next element reads that range's first cell. Any other range it meets for the first time is
-///   #VALUE! too, but an error from a range does not end this element's reading, only one from
-///   another argument does.
-/// - Every later element reads the last cell of each range read so far, also when the element
-///   before it ended early. A range still not read then starts as the first did.
+/// ([`calc_catalogue::refuses_range_by_turns`]). Excel 16.0.20625 (sweep280 multi1 to multi6, order1
+/// and rel2 to rel4, 2026-12-17) works the elements row by row and reads each element's arguments
+/// in the function's own order:
+/// - A range not read before is #VALUE!, which ends the run as any error does. From then on the
+///   argument holds the range's cells as an array.
+/// - A run that holds such an array runs the function once per cell of it, row by row. Its answer
+///   is that of the first cell, and the argument keeps the last cell's value. The other cells' runs
+///   show in what they do to the ranges they meet.
 ///
-/// `=AMORLINC(A1:A3,45000,45200,{0;0;0;0},0,E1:E3,0)` is #VALUE! twice and then the call on A3 and
-/// E3; with `{0;"x";0;0}` it is #VALUE! three times and then the call on A3 and E1.
+/// `=EDATE({1;2;3},A2:A4)` over 2, 3, 4 is #VALUE!|62|124. `=AMORLINC(A1:A3,45000,45200,{0;0;0;0},0,
+/// E1:E3,0)` is #VALUE! twice and then the call on A3 and E3; with `{0;"x";0;0}` it is #VALUE!
+/// three times and then the call on A3 and E1.
 struct RangeTurn {
     index: usize,
+    area: GridArea,
     read: RangeRead,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RangeRead {
     NotYet,
-    /// By the element before this one, the first time.
-    JustNow,
-    Before,
+    Cells,
+    LastCell,
 }
 
-/// Whether `value` is a range that argument `index` of `target` reads by turns ([`RangeTurn`]).
-fn is_range_by_turns(target: Target, index: usize, value: &CalcValue) -> bool {
-    matches!(value.core_ref(), CoreRef::Reference(reference)
-        if matches!(reference.areas(), [area] if area.cell_count() > 1))
-        && refuses_range_by_turns(target, index)
+/// The range `value` is, when argument `index` of `target` reads it as [`RangeTurn`] says.
+fn range_by_turns(target: Target, index: usize, value: &CalcValue) -> Option<GridArea> {
+    match value.core_ref() {
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] if area.cell_count() > 1 && refuses_range_by_turns(target, index) => Some(*area),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn refuses_range_by_turns(target: Target, index: usize) -> bool {
     calc_catalogue::declaration(target.0.id())
         .is_some_and(|entry| calc_catalogue::refuses_range_by_turns(entry, index))
-}
-
-/// A number that argument `index` of `target` accepts whatever the others are, so that the
-/// reading goes on past it. The two French depreciation functions compare their arguments with
-/// one another before they read the last one.
-fn acceptable(target: Target, index: usize) -> CalcValue {
-    const DEPRECIATION: [f64; 7] = [1e300, 0.0, 2_958_465.0, 0.0, 0.0, 1.0, 0.0];
-    CalcValue::number(match target.0.spelling() {
-        "AMORLINC" | "AMORDEGRC" => DEPRECIATION[index],
-        _ => 1.0,
-    })
 }
 
 /// Whether `target`'s kernel lifts over argument `index` itself, as the conditional functions do

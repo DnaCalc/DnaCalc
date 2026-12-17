@@ -370,7 +370,9 @@ ported_shared_family! {
         }
     }
     14 edate_fn |s, a, sv| {
-        let start = strict_date_arg(s, a, 0)?;
+        // A start date out of range is #NUM! before the months are read, as in EOMONTH (Excel
+        // 16.0.20625, sweep280 relate: `=EDATE(-5,"x")` and `=EDATE(2958466,#N/A)` are #NUM!).
+        let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let months = strict_num(s, a, 1)?;
         serial_out(s, k::edate(start, months))
     }
