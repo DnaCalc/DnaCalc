@@ -390,7 +390,7 @@ fn extreme(
     });
     Site::finish(read.and_then(|()| match best {
         Some(value) if value.is_excel_overflow() => Ok(value),
-        Some(value) => site.number(value.as_number().expect("selected number")),
+        Some(value) => super::kit::out_with_subnormal(&site, Ok(value.as_number().expect("selected number"))),
         None => site.number(0.0),
     }))
 }
@@ -779,7 +779,7 @@ fn factor(
 
 /// `a * b` at an arithmetic site; a product below binary64's normal range is 0, as Excel flushes
 /// it (dc-bd5).
-fn times(site: &Site<'_>, a: f64, b: f64) -> Step<f64> {
+pub(super) fn times(site: &Site<'_>, a: f64, b: f64) -> Step<f64> {
     let product = site.multiply(a, b)?;
     if product.is_subnormal() {
         Ok(0.0)

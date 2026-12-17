@@ -873,6 +873,8 @@ pub(super) enum Criterion {
     Text(Op, Vec<u16>),
     /// A wildcard pattern ([`wildcard`]): equality only.
     Pattern(Op, Pattern),
+    /// How a text begins: its first units, as many as these, equal these as = compares texts.
+    Beginning(Vec<u16>),
 }
 
 /// The error literals a criterion may name, as the formula language spells them. Another error's
@@ -1008,7 +1010,7 @@ pub(super) fn database_criterion(
         // (Excel 16.0.20625, 2026-12-16: over W "", 5 and blanks, `=DCOUNTA(A1:C6,,I1:I2)` with
         // I2 empty text is 1, and so is `=DCOUNT(A:C,,I1:I2)`).
         CoreRef::Text(text) if text.len_utf16_code_units() == 0 => {
-            return Ok(Some(Criterion::Pattern(Op::Equal, Pattern::literal(&[]).then_anything())));
+            return Ok(Some(Criterion::Beginning(Vec::new())));
         }
         CoreRef::Text(text) => text.utf16_code_units(),
         // An error cell is read as its spelling: an error the formula language writes asks for
@@ -1026,7 +1028,7 @@ pub(super) fn database_criterion(
     let criterion = criterion_text(site, index, units, false)?;
     Ok(Some(match criterion {
         Criterion::Text(Op::Equal, literal) if !written => {
-            Criterion::Pattern(Op::Equal, Pattern::literal(&literal).then_anything())
+            Criterion::Beginning(literal)
         }
         Criterion::Pattern(Op::Equal, pattern) if !written => {
             Criterion::Pattern(Op::Equal, pattern.then_anything())
@@ -1276,6 +1278,21 @@ impl Criterion {
                 };
                 Ok(equality(*op, equal))
             }
+            // Excel 16.0.20625 (sweep280 db2.txt and db5.txt, 2026-12-17): "ss" finds ß and sst but
+            // "ß" not sst, "aa" does not find a and U+30FC where COUNTIF's "aa*" does, "ssx" finds
+            // ßx, e with a combining acute does not find é before x, and a soft hyphen counts as a
+            // unit of the beginning.
+            Criterion::Beginning(beginning) => Ok(match value.as_text() {
+                None => Match::No,
+                Some(text) => {
+                    let units = text.utf16_code_units();
+                    let first = &units[..units.len().min(beginning.len())];
+                    match comparison::texts(first, beginning, comparison::Want::Equality) {
+                        Ok(order) => Match::of(order.is_eq()),
+                        Err(_) => Match::Unknown,
+                    }
+                }
+            }),
         }
     }
 }

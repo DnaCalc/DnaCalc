@@ -160,15 +160,6 @@ impl Pattern {
         Pattern { groups }
     }
 
-    /// The literal pattern of `units`: each unit matched as itself.
-    pub(crate) fn literal(units: &[u16]) -> Pattern {
-        let mut group = Group { len: 0, pieces: Vec::new() };
-        for &unit in units {
-            group.push_unit(unit);
-        }
-        Pattern { groups: vec![group] }
-    }
-
     /// The pattern followed by `*`, unless it ends with one: a prefix of the text.
     pub(crate) fn then_anything(mut self) -> Pattern {
         if self.groups.len() == 1 || self.groups.last().is_some_and(|group| group.len > 0) {
@@ -311,7 +302,7 @@ mod tests {
     fn a_prefix_pattern_ends_with_one_run() {
         let prefix = Pattern::wildcards(&units("a*")).then_anything();
         assert_eq!(prefix, Pattern::wildcards(&units("a*")));
-        assert_eq!(Pattern::literal(&units("ab")).then_anything(), Pattern::wildcards(&units("ab*")));
-        assert_eq!(Pattern::literal(&[]).then_anything(), Pattern::wildcards(&units("*")));
+        assert_eq!(Pattern::wildcards(&units("ab")).then_anything(), Pattern::wildcards(&units("ab*")));
+        assert_eq!(Pattern::wildcards(&[]).then_anything(), Pattern::wildcards(&units("*")));
     }
 }

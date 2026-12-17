@@ -424,33 +424,63 @@ fn database(
             (Some(_), Some(_)) => fail(W::Num),
         };
     }
-    if kind == Kind::CountA {
-        let mut count = 0usize;
-        for &record in &records {
-            if !matches!(cell(record).core_ref(), CoreRef::Empty | CoreRef::Missing) {
-                count += 1;
-            }
-        }
-        return site.number(count as f64);
-    }
+    // Excel's overflow number stops the count and every sum with #NUM! when it comes after another
+    // number; first among them it passes, and is the sum or the product when it is the only one.
+    // DMAX and DMIN order it as any number (Excel 16.0.20625, sweep280 db6.txt, 2026-12-17).
     let mut numbers = Vec::new();
+    let mut held = 0usize;
+    let mut past_range: Option<CalcValue> = None;
+    let mut best: Option<CalcValue> = None;
     for &record in &records {
-        match cell(record).core_ref() {
+        let value = cell(record);
+        if !matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            held += 1;
+        }
+        match value.core_ref() {
+            CoreRef::Number(n) if matches!(kind, Kind::Max | Kind::Min) => {
+                let replaces = match best.as_ref().and_then(CalcValue::as_number) {
+                    None => true,
+                    Some(prior) => {
+                        let order = super::comparison::overflow_numbers(site, n, prior)?;
+                        if kind == Kind::Max { order.is_gt() } else { order.is_lt() }
+                    }
+                };
+                if replaces {
+                    best = Some(value.clone());
+                }
+            }
+            CoreRef::Number(n) if value.is_excel_overflow() => {
+                if !numbers.is_empty() {
+                    return fail(W::Num);
+                }
+                past_range = Some(value.clone());
+                numbers.push(n);
+            }
+            CoreRef::Number(n) if n.is_subnormal() => numbers.push(n),
             CoreRef::Number(n) => numbers.push(site.argument(0, crate::coerce::operand(n))?),
-            // DCOUNT counts numbers and skips an error cell; the other kinds return it (Excel fuzz
+            // DCOUNT and DCOUNTA pass over an error cell; the other kinds return it (Excel fuzz
             // row fuzz-DCOUNT-r01-000165, dc-j9k.731).
-            CoreRef::Error(code) if kind != Kind::Count => return fail(code),
+            CoreRef::Error(code) if !matches!(kind, Kind::Count | Kind::CountA) => return fail(code),
             _ => {}
+        }
+    }
+    if let Some(past_range) = past_range {
+        match kind {
+            Kind::Count | Kind::CountA => {}
+            Kind::Sum | Kind::Product if numbers.len() == 1 => return Ok(past_range),
+            Kind::Stdev | Kind::Var if numbers.len() == 1 => return fail(W::Div0),
+            _ => return fail(W::Num),
         }
     }
     match kind {
         Kind::Count => site.number(numbers.len() as f64),
+        Kind::CountA => site.number(held as f64),
         Kind::Sum => {
             let mut total = 0.0;
             for n in numbers {
                 total = site.add(total, n)?;
             }
-            site.number(total)
+            kit::out_with_subnormal(site, Ok(total))
         }
         Kind::Average => {
             if numbers.is_empty() {
@@ -461,19 +491,23 @@ fn database(
             for n in numbers {
                 total = site.add(total, n)?;
             }
-            site.number(site.divide(total, count)?)
+            // A mean below the normal range is 0, as AVERAGE's is.
+            let mean = site.divide(total, count)?;
+            site.number(if mean.is_subnormal() { 0.0 } else { mean })
         }
-        Kind::Max => site.number(numbers.into_iter().reduce(f64::max).unwrap_or(0.0)),
-        Kind::Min => site.number(numbers.into_iter().reduce(f64::min).unwrap_or(0.0)),
+        Kind::Max | Kind::Min => match best {
+            Some(best) if best.is_excel_overflow() => Ok(best),
+            Some(best) => kit::out_with_subnormal(site, Ok(best.as_number().expect("a number"))),
+            None => site.number(0.0),
+        },
         Kind::Product => {
-            if numbers.is_empty() {
-                return site.number(0.0);
+            // As PRODUCT: the first factor as it is, then each product below the normal range is 0.
+            let mut factors = numbers.into_iter();
+            let mut product = factors.next().unwrap_or(0.0);
+            for n in factors {
+                product = super::aggregate::times(site, product, n)?;
             }
-            let mut product = 1.0;
-            for n in numbers {
-                product = site.multiply(product, n)?;
-            }
-            site.number(product)
+            kit::out_with_subnormal(site, Ok(product))
         }
         // DSTDEV and DVAR count their values first: one value is #DIV/0! however large, where
         // STDEV's #NUM! follows an overflowing square (dc-9k8rt, Excel 16.0.20625, Touchstone
@@ -492,7 +526,7 @@ fn database(
             site,
             variance_from_values(&numbers, VarianceDivisor::Population),
         ),
-        Kind::Get | Kind::CountA => unreachable!("handled above"),
+        Kind::Get => unreachable!("handled above"),
     }
 }
 
