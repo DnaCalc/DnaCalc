@@ -145,10 +145,12 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
     // value, which it returns while the density there underflows (CHIINV(0.5,2^999) and
     // CHIINV(2^-1023,1E+307) are 2^999 A0^3 and 1E+307 A0^3), and iterates otherwise (returning
     // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
+    // Degrees below one are #NUM! before the huge shapes are looked at: CHIINV(0.5,-6E+307) is
+    // #NUM!, where 2 pi times its shape overflows (sweep280 cfr2 05, Excel 16.0.20625).
+    let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if let Some(error) = huge_shape_inverse_error(n / 2.0, 2.0) {
         return Err(error);
     }
-    let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if k == 1.0 {
         // Excel 20527 (cb6, dc-j9k.60): df == 1 folds q via comp(q) = 0.5 + (0.5 - q),
         // rejects comp(q) >= 1.0 with #NUM!, and evaluates 2 * erfinv(comp(q))^2.
