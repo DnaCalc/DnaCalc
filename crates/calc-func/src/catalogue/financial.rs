@@ -194,7 +194,15 @@ fn amor_out(
 ) -> Step<CalcValue> {
     match result {
         Ok(n) => out_with_subnormal(site, Ok(n)),
-        Err(error) => fail(amor::map_amor_depreciation_error_to_ws(&error)),
+        Err(amor::AmorDepreciationEvalError::Domain(code)) => fail(code),
+        // A period between 0 and 1 reads a leftover of Excel's memory, different from call to
+        // call, once every argument check has passed; only cost = salvage is decided before it,
+        // 0 at every rate, basis and pair of dates (sweep280 money r4 AMOR4: 72 such calls, all 0).
+        // A walk of more than 2^24 changing periods, which Excel takes seconds over.
+        Err(amor::AmorDepreciationEvalError::Endless) => Err(site.not_modelled(Some(4))),
+        Err(amor::AmorDepreciationEvalError::Leftover) => {
+            Err(Exit::Fault(FunctionFault::NotHeld { id: site.id(), owner: "dc-ymjf.2.42" }))
+        }
     }
 }
 
@@ -563,11 +571,6 @@ ported_shared_family! {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
         if amor::amordegrc_life_too_short(rate) || basis < 0.0 || !matches!(basis.trunc() as i64, 0 | 1 | 3 | 4) {
             return fail(W::Num);
-        }
-        if period > 0.0 && period < 1.0 {
-            // Excel returned different words for identical valid calls; the
-            // invocation state responsible was not captured (dc-ymjf.2.42).
-            return Err(Exit::Fault(FunctionFault::NotHeld { id: s.id(), owner: "dc-ymjf.2.42" }));
         }
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
