@@ -10,8 +10,9 @@
 //! sets no condition; a criteria reference needs a row below its labels. An array given as the
 //! database or the criteria lifts the call. The field is a label or a 1-based column number; DCOUNT and DCOUNTA may leave it out to
 //! count matching records (a blank cell as the field is #VALUE!). A label the database lacks in the field is #VALUE!. A criteria
-//! header that names no field (or is blank) makes its cells computed criteria: a nonzero number or
-//! TRUE holds for every record, zero, FALSE, text and errors for none (live Excel, dc-j9k.271-.273).
+//! header that names no field (or is blank) makes its cells computed criteria: a formula is worked
+//! out for each record ([`crate::CallableInvoker::criterion`]), any other value is the same for
+//! all. A nonzero number, TRUE and the text TRUE hold ([`holds`]).
 //!
 //! In the field's column, the counts, sums and extremes read numbers and skip text, logicals and
 //! blank cells (DCOUNTA counts every cell that is not blank; DCOUNT skips an error cell); the first error in a matching
@@ -25,7 +26,7 @@ use super::kit::{self, Grid, fail, grid};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
-use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value::{CalcValue, CellKey, CoreRef, GridArea, WorksheetErrorCode};
 
 type W = WorksheetErrorCode;
 
@@ -126,27 +127,38 @@ fn field(
     }
 }
 
-/// One condition of a criteria row: a criterion on a database column, or a computed criterion's
-/// fixed truth.
+/// One condition of a criteria row: a criterion on a database column, a formula under a heading
+/// that names no field, worked out for each record, or another value there, the same for all.
 enum Condition {
     Field(usize, Criterion),
+    Computed(CellKey),
     Fixed(bool),
 }
 
-/// The records that meet the criteria, by row index below the label row.
-fn matching(
+/// Whether the value of a computed criterion holds: a nonzero number, TRUE or the text TRUE in any
+/// case, whether a formula gives it or the cell holds it (Excel 16.0.20625, 2026-12-17: the typed
+/// texts TRUE and true hold for every record, `x`, `1` and `TRUE ` for none, nor do an error, a
+/// blank or a function).
+fn holds(value: &CalcValue) -> bool {
+    match value.core_ref() {
+        _ if value.callable_value().is_some() => false,
+        CoreRef::Number(n) => n != 0.0,
+        CoreRef::Logical(on) => on,
+        CoreRef::Text(text) => {
+            String::from_utf16_lossy(text.utf16_code_units()).eq_ignore_ascii_case("TRUE")
+        }
+        _ => false,
+    }
+}
+
+/// The conditions each criteria row sets.
+fn conditions(
     site: &Site<'_>,
-    database: &Grid,
     headers: &[Option<Vec<u16>>],
     criteria: &Grid,
-    criteria_area: Option<crate::value::GridArea>,
+    criteria_area: Option<GridArea>,
     sv: &mut EvalServices<'_>,
-) -> Step<Vec<usize>> {
-    let records = database.rows.saturating_sub(1);
-    if criteria.rows < 2 {
-        return Ok((0..records).collect());
-    }
-    // Each criteria row: the conditions it sets.
+) -> Step<Vec<Vec<Condition>>> {
     let mut rows = Vec::new();
     for r in 1..criteria.rows {
         let mut conditions = Vec::new();
@@ -155,31 +167,24 @@ fn matching(
             // A header names a field by its label, an error by its spelling as in the database's
             // label row (Excel 16.0.20625, 2026-12-16: over labels "K", #DIV/0! and blank,
             // `=DGET(A1:C3,"",B1:B2)` with #DIV/0! over #CALC! finds no record: #VALUE!). A header
-            // that names no field (or is blank) makes the cell a computed criterion: a blank sets
-            // no condition, a nonzero number or TRUE holds for every record, and zero, FALSE,
-            // text and an error hold for none (live Excel, dc-j9k.271-.273).
+            // that names no field (or is blank) makes the cell a computed criterion; a blank one
+            // sets no condition (live Excel, dc-j9k.271-.273).
             let column = match label(site, 2, &criteria.cells[c])? {
                 Some(name) => find_label(site, headers, &name)?,
                 None => None,
             };
             let Some(column) = column else {
-                // A formula cell under a non-field header is a per-record computed criterion in
-                // Excel; refuse typed rather than collapsing it to one fixed truth (dc-y7tqj).
                 if let Some(area) = criteria_area
-                    && let Ok(key) = crate::value::CellKey::new(
+                    && let Ok(key) = CellKey::new(
                         area.sheet(),
                         area.first().row() + r as u32,
                         area.first().column() + c as u32,
                     )
                     && sv.host().and_then(|host| host.is_formula(key)) == Some(true)
                 {
-                    return Err(site.not_modelled(Some(2)));
-                }
-                match cell.core_ref() {
-                    CoreRef::Empty | CoreRef::Missing => {}
-                    CoreRef::Number(n) => conditions.push(Condition::Fixed(n != 0.0)),
-                    CoreRef::Logical(on) => conditions.push(Condition::Fixed(on)),
-                    _ => conditions.push(Condition::Fixed(false)),
+                    conditions.push(Condition::Computed(key));
+                } else if !matches!(cell.core_ref(), CoreRef::Empty | CoreRef::Missing) {
+                    conditions.push(Condition::Fixed(holds(cell)));
                 }
                 continue;
             };
@@ -190,6 +195,68 @@ fn matching(
         }
         rows.push(conditions);
     }
+    Ok(rows)
+}
+
+/// The list's records, its rows below the labels down to the sheet's last used row: what a
+/// computed criterion sees of the list; `Some(None)` when there is none. `None` when the host does
+/// not say where the rows end.
+fn list_records(area: GridArea, sv: &mut EvalServices<'_>) -> Option<Option<GridArea>> {
+    let sheet = area.sheet();
+    let last = sv.host()?.last_used_row(sheet)?.min(area.last().row());
+    let first = CellKey::new(sheet, area.first().row() + 1, area.first().column()).ok()?;
+    if last < first.row() {
+        return Some(None);
+    }
+    let last = CellKey::new(sheet, last, area.last().column()).ok()?;
+    Some(Some(GridArea::new(first, last).ok()?))
+}
+
+/// What [`matching`] found: the records, and whether the blank ones below the last held record
+/// were asked one by one.
+struct Matching {
+    records: Vec<usize>,
+    blanks_apart: bool,
+}
+
+/// The records that meet the criteria, by row index below the label row.
+///
+/// The last record of `database` may stand for all the blank records below it (`blank`,
+/// [`database_grid`]). They are alike to every condition but a computed one, which sees the
+/// record's row; with one, and `each_blank`, they are asked one by one and the result holds each
+/// that meets the criteria.
+#[allow(clippy::too_many_arguments)]
+fn matching(
+    site: &Site<'_>,
+    database: &Grid,
+    headers: &[Option<Vec<u16>>],
+    criteria: &Grid,
+    criteria_area: Option<GridArea>,
+    list: Option<GridArea>,
+    each_blank: bool,
+    sv: &mut EvalServices<'_>,
+) -> Step<Matching> {
+    let held = database.rows.saturating_sub(1);
+    if criteria.rows < 2 {
+        return Ok(Matching { records: (0..held).collect(), blanks_apart: false });
+    }
+    let rows = conditions(site, headers, criteria, criteria_area, sv)?;
+    let computed = rows.iter().flatten().any(|c| matches!(c, Condition::Computed(_)));
+    let below = if computed {
+        let list = list.and_then(|area| list_records(area, sv));
+        match list.ok_or_else(|| site.not_modelled(Some(2)))? {
+            Some(records) => Some(records),
+            None => return Ok(Matching { records: Vec::new(), blanks_apart: true }),
+        }
+    } else {
+        None
+    };
+    let label = |name: &[u16]| find_label(site, headers, name).map_err(|_| crate::CallAbandoned);
+    let blanks_apart = computed && each_blank;
+    let records = match below {
+        Some(below) if blanks_apart => below.row_count() as usize,
+        _ => held,
+    };
     let mut found = Vec::new();
     for record in 0..records {
         let mut any = false;
@@ -203,9 +270,24 @@ fn matching(
                         verdict = Match::No;
                         break;
                     }
+                    Condition::Computed(cell) => {
+                        let records = below.expect("read for a computed criterion");
+                        let value = match sv.callables() {
+                            Some(invoker) => invoker
+                                .criterion(*cell, records, record as u32, &label)
+                                .map_err(|crate::CallAbandoned| site.not_modelled(Some(2)))?,
+                            None => None,
+                        };
+                        if holds(&value.ok_or_else(|| site.not_modelled(Some(2)))?) {
+                            continue;
+                        }
+                        verdict = Match::No;
+                        break;
+                    }
                     Condition::Field(column, criterion) => (column, criterion),
                 };
-                let cell = &database.cells[(record + 1) * database.cols + column];
+                // A record below the last held one is as blank as it.
+                let cell = &database.cells[(record.min(held - 1) + 1) * database.cols + column];
                 match criterion_verdict(site, criterion, cell)? {
                     Match::No => {
                         verdict = Match::No;
@@ -230,7 +312,7 @@ fn matching(
             return Err(site.not_modelled(Some(2)));
         }
     }
-    Ok(found)
+    Ok(Matching { records: found, blanks_apart })
 }
 
 fn criterion_verdict(site: &Site<'_>, criterion: &Criterion, cell: &CalcValue) -> Step<Match> {
@@ -313,8 +395,10 @@ pub fn records_meeting(
             .map(|cell| label(&site, 0, cell))
             .collect::<Step<Vec<_>>>()?;
         let conditions = grid(&site, &a, 2, sv)?;
-        let mut records = matching(&site, &database, &headers, &conditions, Some(criteria_area), sv)?;
-        if blank_records.is_some() && records.last() == Some(&(database.rows - 2)) {
+        let Matching { mut records, blanks_apart } = matching(
+            &site, &database, &headers, &conditions, Some(criteria_area), Some(list_area), true, sv,
+        )?;
+        if !blanks_apart && blank_records.is_some() && records.last() == Some(&(database.rows - 2)) {
             // The grid's last record stands for every one below it.
             records.extend(database.rows - 1..list_area.row_count() as usize - 1);
         }
@@ -400,10 +484,19 @@ fn database(
         _ => None,
     };
     let criteria = grid(site, a, 2, sv)?;
-    let records = matching(site, &database, &headers, &criteria, criteria_area, sv)?;
+    let list_area = match a[0].as_reference().map(|reference| reference.areas()) {
+        Some([area]) => Some(*area),
+        _ => None,
+    };
+    // A blank record gives a field nothing, so only a count of records asks for each of them.
+    let each_blank = column.is_none() && blank_records.is_some();
+    let Matching { records, blanks_apart } =
+        matching(site, &database, &headers, &criteria, criteria_area, list_area, each_blank, sv)?;
     let Some(column) = column else {
         let mut count = records.len();
-        if let Some(blank) = blank_records.filter(|_| records.last() == Some(&(database.rows - 2))) {
+        if let Some(blank) = blank_records
+            .filter(|_| !blanks_apart && records.last() == Some(&(database.rows - 2)))
+        {
             // The grid's last record is one of them; count them all.
             count = count - 1 + blank.below(sv).ok_or_else(|| site.not_modelled(Some(0)))?;
         }

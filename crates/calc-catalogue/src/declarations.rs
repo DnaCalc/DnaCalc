@@ -415,6 +415,8 @@ pub struct EntryTraits {
     /// Lift a computed array even when this entry takes a reference whole (COUNTBLANK,
     /// W111 count-family readings and w089-axis-reference-vs-array-variant).
     pub lift_computed_array: bool,
+    /// Work out a formula in the criteria for each record (the D functions).
+    pub computed_criteria: bool,
     /// Positions whose selected results retain their blank origin.
     pub paired_result: PairedResult,
     /// Selection rule for evaluating a result whole.
@@ -474,6 +476,7 @@ impl EntryTraits {
         take_reference_array: false,
         held_references: HeldReferences::Refuse,
         lift_computed_array: false,
+        computed_criteria: false,
         paired_result: PairedResult::None,
         whole_result_policy: WholeResultPolicy::None,
         zero_array_blanks: false,
@@ -577,6 +580,11 @@ impl EntryTraits {
     /// Lift computed arrays for an entry that can take a reference whole.
     pub const fn lift_computed_array(mut self) -> Self {
         self.lift_computed_array = true;
+        self
+    }
+    /// Work out a formula in the criteria for each record.
+    pub const fn computed_criteria(mut self) -> Self {
+        self.computed_criteria = true;
         self
     }
     /// Enable IF's zero publication for selected array blanks and lifted blanks.

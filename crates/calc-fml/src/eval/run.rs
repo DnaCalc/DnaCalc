@@ -30,13 +30,13 @@
 use super::cells::{ReadRefusal, ReaderCells, ReaderHost, SharedReader};
 use super::closure::Closure;
 use super::{
-    Admission, EvalFrame, EvaluationObserver, EvaluationReport, ExecutedCall,
+    Admission, CompiledPlan, EvalFrame, EvaluationObserver, EvaluationReport, ExecutedCall,
     FormulaEvaluationContext, FormulaForm, FormulaInstance, Instruction, ResolvedReference, Target,
     lift, refops,
 };
 use crate::reference::{
-    FormulaAnchor, ReadContractError, ReferenceCatalog, ReferenceNotation, ReferenceOperand,
-    SheetTarget, SpillExtent, bind_text_with_spill,
+    AxisRef, CellRef, FormulaAnchor, ReadContractError, ReferenceCatalog, ReferenceNotation,
+    ReferenceOperand, ReferenceShape, SheetTarget, SpillExtent, bind_text_with_spill,
 };
 use calc_func::value::{
     CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, ReferenceLike,
@@ -630,6 +630,7 @@ fn evaluate_slice(
     });
     let mut run = Run {
         held: None,
+        criterion: false,
         current_name: None,
         name_blocks: Vec::new(),
         random: random.as_ref(),
@@ -776,6 +777,8 @@ struct Run<'a, 'r> {
     /// in a later element runs the whole call again, and an event shown for an element that ran
     /// would be shown twice ([`Run::lifted`]).
     held: Option<Vec<Held>>,
+    /// Whether this runs the formula of a D function's criterion ([`Run::criterion`]).
+    criterion: bool,
 }
 
 /// An observer event held back by [`Run::held`].
@@ -1995,6 +1998,17 @@ impl Run<'_, '_> {
             return self
                 .eager_with_callables(target, arguments, synthetic, scratch, child, quantum);
         }
+        if target.0.traits().computed_criteria {
+            // A D function does not run inside a D function's criterion: it is #VALUE! there,
+            // although a reference to a cell that holds one reads its value (Excel 16.0.20625,
+            // 2026-12-17: `=ERROR.TYPE(DSUM($A$1:$B$4,2,$D$1:$D$2))=3` holds for every record).
+            if self.criterion {
+                self.show_call(target, synthetic);
+                return Ok(Some(CalcValue::error(WorksheetErrorCode::Value)));
+            }
+            return self
+                .eager_with_callables(target, arguments, synthetic, scratch, child, quantum);
+        }
         if target.0.spelling() == "INDIRECT" {
             self.reader.workbook_available()?;
         }
@@ -2050,11 +2064,11 @@ impl Run<'_, '_> {
         result
     }
 
-    /// Runs the eager entry `target` once on `arguments`, of which at least one is a LAMBDA value,
-    /// with the services' callables calling LAMBDA values through this evaluation (MAP, REDUCE
-    /// and the other helpers call theirs). A LAMBDA call that stops with a fault stops the
+    /// Runs the eager entry `target` once on `arguments`, with the services' callables calling
+    /// LAMBDA values (MAP, REDUCE and the other helpers call theirs) and the formulas of a D
+    /// function's criteria through this evaluation. A LAMBDA call that stops with a fault stops the
     /// entry's call, and the fault is the evaluation's. No reference text is bound for such a
-    /// call: no entry that takes a LAMBDA resolves reference text.
+    /// call: no entry that takes a LAMBDA, and no D function, resolves reference text.
     fn eager_with_callables(
         &mut self,
         target: Target,
@@ -2076,6 +2090,7 @@ impl Run<'_, '_> {
             remaining: quantum,
             caller: target.0.spelling(),
             iterations: 0,
+            criteria: Vec::new(),
         };
         let result = {
             let mut cells = ReaderCells::new(reader);
@@ -2791,6 +2806,98 @@ impl Run<'_, '_> {
         Ok(true)
     }
 
+    /// The value of `plan`, the formula of a D function's criterion in `cell`, for one record of a
+    /// list ([`CallableInvoker::criterion`]): the first element of an array or a larger reference.
+    /// It runs to its end on operands of its own; a cell that is still to be calculated stops it,
+    /// and the D function's call then waits for that cell and runs again.
+    fn criterion(
+        &mut self,
+        plan: &Arc<CompiledPlan>,
+        cell: CellKey,
+        records: GridArea,
+        record: u32,
+    ) -> Result<CalcValue, EvalFault> {
+        let anchor = FormulaAnchor::new(cell);
+        let areas = plan
+            .references
+            .iter()
+            .zip(plan.wrapped.iter())
+            .map(|(operand, wrapped)| {
+                operand.instantiate_for_record(*wrapped, anchor, record, records).ok_or_else(|| {
+                    not_modelled_by(
+                        "a criterion's relative reference to another sheet than the list's",
+                        "dc-bto1m",
+                    )
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let instance = FormulaInstance { plan: Arc::clone(plan), anchor, areas };
+        self.check_depth()?;
+        let reader = self.reader;
+        let caller = reader.run_for(Some(cell));
+        let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
+        let mut run = Run {
+            held: None,
+            criterion: true,
+            current_name: None,
+            name_blocks: Vec::new(),
+            random: self.random,
+            week: self.week,
+            instance: &instance,
+            stack: &mut stack,
+            calls: &mut *self.calls,
+            locals: &mut locals,
+            base: 0,
+            depth: self.depth + 1,
+            budget: self.budget,
+            block_base: 0,
+            arguments: &mut arguments,
+            numeric: self.numeric,
+            read_policy: self.read_policy,
+            invocation: self.invocation.clone(),
+            external_inputs: self.external_inputs,
+            rtd_connector: self.rtd_connector,
+            user_view: self.user_view.clone(),
+            reference_handles: self.reference_handles,
+            observation_reader: self.observation_reader,
+            reader,
+            catalog: self.catalog,
+            functions: self.functions,
+            function_diagnostics: self.function_diagnostics.as_deref_mut(),
+            user_function_effects: self.user_function_effects.as_deref_mut(),
+            conditional: None,
+            observer: None,
+        };
+        let (mut cursor, mut remaining) = (BlockCursor::default(), usize::MAX);
+        let value = match run.block_slice(0, &mut cursor, &mut remaining) {
+            Ok(Some(value)) => match value.core_ref() {
+                _ if value.callable_value().is_some() => Ok(value),
+                CoreRef::Array(array) => Ok(first_element(array)),
+                CoreRef::Reference(reference) => {
+                    let first = match plan.form {
+                        FormulaForm::Legacy => refops::intersect_cell(reference, cell),
+                        FormulaForm::Dynamic => Some(reference.areas()[0].first()),
+                    };
+                    match first {
+                        Some(at) => reader.value_of(&ReferenceLike::cell(at)),
+                        None => Ok(CalcValue::error(WorksheetErrorCode::Value)),
+                    }
+                }
+                _ => Ok(value),
+            },
+            Ok(None) => Err(match cursor.waiting_input() {
+                Some(cell) => EvalFault::MissingInput { cell },
+                None => not_modelled_by(
+                    "a D function's criterion that waits for a user function",
+                    "dc-bto1m",
+                ),
+            }),
+            Err(fault) => Err(fault),
+        };
+        reader.run_for(caller);
+        value
+    }
+
     /// Helper kernels still have a synchronous boundary; use the same closure admission
     /// and block runner, and refuse a wait they cannot own rather than replaying effects.
     fn call_closure(
@@ -3224,6 +3331,8 @@ struct Callables<'b, 'a, 'r> {
     /// The function whose kernel calls back, and how many LAMBDA runs it has started.
     caller: &'static str,
     iterations: usize,
+    /// The plan of each criterion's formula the D function has asked for.
+    criteria: Vec<(CellKey, Arc<CompiledPlan>)>,
 }
 
 impl Callables<'_, '_, '_> {
@@ -3271,6 +3380,54 @@ impl Callables<'_, '_, '_> {
 }
 
 impl CallableInvoker for Callables<'_, '_, '_> {
+    fn criterion(
+        &mut self,
+        cell: CellKey,
+        records: GridArea,
+        record: u32,
+        label: &calc_func::LabelColumn<'_>,
+    ) -> Result<Option<CalcValue>, CallAbandoned> {
+        if self.fault.is_some() {
+            return Err(CallAbandoned);
+        }
+        let plan = match self.criteria.iter().find(|(held, _)| *held == cell) {
+            Some((_, plan)) => Arc::clone(plan),
+            None => {
+                let Some(formula) = self.run.catalog.and_then(|catalog| catalog.cell_formula(cell))
+                else {
+                    return Ok(None);
+                };
+                let down = records.first().row() as i32 - cell.row() as i32;
+                let labels = |name: &[u16]| {
+                    Ok(label(name)?.map(|column| ReferenceOperand {
+                        sheet: SheetTarget::Sheet(records.sheet()),
+                        shape: ReferenceShape::Cell(CellRef {
+                            row: AxisRef::Relative(down),
+                            column: AxisRef::Absolute(records.first().column() + column as u32),
+                        }),
+                    }))
+                };
+                match super::compile::compile_criterion(&formula, self.run.functions, &labels) {
+                    Ok(plan) => {
+                        self.criteria.push((cell, Arc::clone(&plan)));
+                        plan
+                    }
+                    Err(_) => {
+                        self.fault = Some(not_modelled_by(
+                            "a D function's criterion that does not compile",
+                            "dc-bto1m",
+                        ));
+                        return Err(CallAbandoned);
+                    }
+                }
+            }
+        };
+        self.run.criterion(&plan, cell, records, record).map(Some).map_err(|fault| {
+            self.fault = Some(fault);
+            CallAbandoned
+        })
+    }
+
     fn call_slice(
         &mut self,
         callable: &CalcValue,
@@ -5990,6 +6147,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let instance = super::instantiate(&plan, anchor);
         let mut scratch = super::EvalScratch::new();
         let mut child = Run {
+            criterion: self.run.criterion,
             held: None,
             current_name: self.run.current_name.clone(),
             name_blocks: self.run.name_blocks.clone(),

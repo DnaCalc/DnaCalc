@@ -223,6 +223,10 @@ impl LaidOut {
             let page = project(host, &ProjectionRequest { cells: vec![key] })
                 .map_err(|e| format!("project: {e:?}"))?;
             let cell = page.cells().first().ok_or("project: no cell")?;
+            // A stale cell says only that the recalculation failed; the host knows why.
+            if let (ProjectedValue::Stale(_), Some(why)) = (cell.value(), page.recalc_failure()) {
+                return Ok(format!("fault:RecalcFailed({why:?})"));
+            }
             Ok(projected_form(cell.value()))
         };
         let value = shown(at)?;

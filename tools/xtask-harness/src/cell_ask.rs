@@ -12,8 +12,8 @@
 //! =SUM(A1:A3)
 //! ```
 //!
-//! The assignments fill sheet `D`; each line that starts with `=` is entered at `D!AC1` of its own
-//! copy of that sheet. A cell-context set (`.json`) of one layout with one sheet works too.
+//! The assignments fill sheet `D` apart from AC1; each line that starts with `=` is entered at
+//! `D!AC1` of its own copy of that sheet. A cell-context set (`.json`) of one layout with one sheet works too.
 //!
 //! Excel is asked once for each formula over the same cells: its answers are saved after every
 //! request in `BATCH.answers.json`, an answered cell-context set, so a stopped run continues.
@@ -150,6 +150,12 @@ fn read_text(text: &str) -> Result<(Map<String, Value>, Vec<String>), String> {
                     number + 1
                 )
             })?;
+        if cell == ANCHOR {
+            return Err(format!(
+                "line {}: every formula is entered at {ANCHOR}: keep it empty",
+                number + 1
+            ));
+        }
         let form = cell_form(value).map_err(|why| format!("line {}: {why}", number + 1))?;
         cells.insert(cell.to_owned(), Value::from(form));
     }
@@ -296,12 +302,33 @@ struct Excel {
     failures: usize,
 }
 
-/// Our own refusal of a cell of the sheet. Excel refuses the same cell for every question, the
-/// service takes each refusal for a crash, and after three its workers stay down for an hour.
+/// The formulas the cells of a sheet hold.
+fn cell_formulas(cells: &Map<String, Value>) -> impl Iterator<Item = (&str, &str)> {
+    cells
+        .iter()
+        .filter_map(|(at, form)| Some((at.as_str(), form.as_str()?)))
+        .filter(|(_, form)| form.starts_with('='))
+}
+
+/// Why the sheet is not sent: a cell we refuse ourselves, or one whose text is longer than a cell
+/// takes. Excel refuses the first for every question, the service takes each refusal for a crash,
+/// and after three its workers stay down for an hour. Only REGEXREPLACE gives the second, and a
+/// sheet with four of them stopped Excel at every question, five times (2026-12-17); another with
+/// three was answered, and what made the difference is not known.
 fn refused_sheet(cells: &Map<String, Value>) -> Option<String> {
     let answer = ours(cells, &["=1".to_owned()], &Value::Null).remove(0);
-    let why = answer["value"].as_str()?.strip_prefix("fault:")?.to_owned();
-    why.contains("the entry was refused").then_some(why)
+    let why = answer["value"].as_str().and_then(|form| form.strip_prefix("fault:"));
+    if let Some(why) = why.filter(|why| why.contains("the entry was refused")) {
+        return Some(why.to_owned());
+    }
+    if !cell_formulas(cells).any(|(_, formula)| called(formula).contains("REGEXREPLACE")) {
+        return None;
+    }
+    let held: Vec<&str> = cell_formulas(cells).map(|(at, _)| at).collect();
+    let long: Vec<String> = held.iter().map(|at| format!("=LEN({at})>32767")).collect();
+    let answers = ours(cells, &long, &Value::Null);
+    let at = answers.iter().position(|answer| answer["value"] == "logical:True")?;
+    Some(format!("{} holds a text longer than a cell takes", held[at]))
 }
 
 impl Excel {
@@ -613,16 +640,18 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
         if !todo.is_empty() {
             if let Some(why) = refused_sheet(&cells) {
-                return Err(format!("nothing asked: a cell of the sheet is no entry Excel takes: {why}"));
+                return Err(format!("nothing asked: a cell of the sheet would stop Excel: {why}"));
             }
             let mut service = Excel {
                 client: connect_client(None)?,
                 environment: None,
                 failures: 0,
             };
+            // A cell that names the sheet needs it to be called D as a formula that does.
+            let named = cell_formulas(&cells).any(|(_, formula)| sees_its_sheet(formula));
             let (alone, shared): (Vec<String>, Vec<String>) = todo
                 .into_iter()
-                .partition(|formula| sees_its_sheet(formula));
+                .partition(|formula| named || sees_its_sheet(formula));
             let mut books: Vec<Vec<String>> =
                 shared.chunks(SHEETS).map(<[String]>::to_vec).collect();
             books.extend(alone.into_iter().map(|formula| vec![formula]));
@@ -833,6 +862,7 @@ mod tests {
         assert!(read_text("A1 = 1\nJ1048576 = 2\n=A1\n").is_err());
         assert!(read_text("A1 = 1\nA1048576 = 2\n=A1\n").is_ok());
         assert!(read_text("A1 = three").is_err());
+        assert!(read_text("AC1 = 1\n=A1\n").is_err());
     }
 
     #[test]
@@ -841,6 +871,11 @@ mod tests {
         let bad = sheet("A1 = 1\nM2 = =ROUND(1.7976931348623157E+308,-308)\n=A1");
         assert!(refused_sheet(&bad).is_some_and(|why| why.contains("1.7976931348623157E+308")));
         assert_eq!(refused_sheet(&sheet("A1 = =1/0\nA2 = \"a\"\n=A1")), None);
+        let long = |count: u32| {
+            sheet(&format!("A1 = 1\nB2 = =REGEXREPLACE(REPT(\"a\",{count}),\"a\",\"bb\")\n=A1"))
+        };
+        assert!(refused_sheet(&long(16384)).is_some_and(|why| why.starts_with("B2 ")));
+        assert_eq!(refused_sheet(&long(16383)), None);
     }
 
     #[test]

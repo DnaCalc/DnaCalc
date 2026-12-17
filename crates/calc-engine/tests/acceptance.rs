@@ -3709,6 +3709,60 @@ fn dc_0k9__offset_into_a_later_formula_cell() {
     assert_eq!(l1_value(&state, c(1, 1)), CalcValue::number(6.0));
 }
 
+/// A formula in the criteria of a D function is worked out for each record by the D function, not
+/// by its own cell: what only a record's reading reaches is waited for, is a dependency of the D
+/// function afterwards, and an edit of the formula reaches the D function although the cell's own
+/// value stays as it was. A volatile criterion has the D function calculated again every time.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn dc_bto1m__computed_criteria_through_the_engine() {
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let (data, calc) = (ids.issue().unwrap(), ids.issue().unwrap());
+    let c = |row, column| CellKey::new(calc, row, column).unwrap();
+    let (sum, criterion, later) = (c(1, 5), c(2, 4), c(3, 6));
+    let cells = vec![
+        (c(1, 1), text("Kind")),
+        (c(1, 2), text("V")),
+        (c(2, 1), number(1.0)),
+        (c(2, 2), number(1.0)),
+        (c(3, 1), number(2.0)),
+        (c(3, 2), number(10.0)),
+        (c(4, 1), number(2.0)),
+        (c(4, 2), number(100.0)),
+        (c(1, 4), text("Cond")),
+        // Its own cell reads F2 (FALSE); for the two records of kind 2 it reads F3.
+        (criterion, formula("OFFSET($F$1,A2,0)=1")),
+        (c(2, 6), number(0.0)),
+        (later, formula("2-1")),
+        (sum, formula("DSUM(A1:B4,2,D1:D2)")),
+    ];
+    let root = l2_root(0, (data, calc), cells, vec![]);
+    let mut state = EngineState::new(&root);
+    let mut waits = Waits::default();
+    recalc(&mut state, &root, &mut waits);
+    assert!(waits.deferred.contains(&(sum, later)), "{:?}", waits.deferred);
+    assert_eq!(l1_value(&state, criterion), CalcValue::logical(false));
+    assert_eq!(l1_value(&state, sum), CalcValue::number(110.0));
+
+    // F3, which only the D function's reading reached.
+    let root = edit(&mut state, &root, vec![set(later, number(5.0))]);
+    recalc(&mut state, &root, &mut Unobserved);
+    assert_eq!(l1_value(&state, sum), CalcValue::number(0.0));
+
+    // Another formula whose own value is FALSE as before.
+    let root = edit(&mut state, &root, vec![set(criterion, formula("B2=100"))]);
+    recalc(&mut state, &root, &mut Unobserved);
+    assert_eq!(l1_value(&state, criterion), CalcValue::logical(false));
+    assert_eq!(l1_value(&state, sum), CalcValue::number(100.0));
+
+    let root = edit(&mut state, &root, vec![set(criterion, formula("RAND()+A2>2"))]);
+    recalc(&mut state, &root, &mut Unobserved);
+    assert_eq!(l1_value(&state, sum), CalcValue::number(110.0));
+    let root = edit(&mut state, &root, vec![set(c(9, 9), number(1.0))]);
+    let delta = recalc(&mut state, &root, &mut Unobserved);
+    assert!(delta_cells(&delta).contains(&(sum, true)), "{:?}", delta_cells(&delta));
+}
+
 /// Two formulas that read each other only through INDIRECT are a circular reference the order
 /// cannot see: with iteration off neither is calculated, and with no value of their cells to keep
 /// both hold an empty text by the circular-reference rule (dc-10y, dc-y2o.1), and the

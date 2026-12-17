@@ -670,6 +670,28 @@ pub fn resolve_reference_text(
 }
 
 impl ReferenceCatalog for SnapshotCatalog<'_> {
+    /// The text, anchor and form the cell itself is bound with (recalc's `bind`).
+    fn cell_formula(&self, cell: CellKey) -> Option<calc_fml::reference::CellFormula<'_>> {
+        let Some(CellInput::Formula(formula)) = self.root.cell(cell) else {
+            return None;
+        };
+        let (text, anchor) = match formula.block() {
+            Some(block) if formula.member_at() == Some(cell) => {
+                (block.source().source(), block.source().anchor())
+            }
+            _ => (formula.text(), cell),
+        };
+        Some(calc_fml::reference::CellFormula {
+            text: String::from_utf16(text.utf16_code_units()).ok()?,
+            anchor: calc_fml::reference::FormulaAnchor::new(anchor),
+            form: match self.root.definitions().array(cell) {
+                Some(_) => calc_fml::FormulaForm::Dynamic,
+                None => formula.form(),
+            },
+            catalog: Box::new(SnapshotCatalog::new(self.root).for_formula(formula)),
+        })
+    }
+
     fn external_function_target(&self, book: &ExternalBookRef) -> Option<String> {
         let definitions = self.root.definitions();
         let target = |held: &calc_doc_model::ExternalBook| {

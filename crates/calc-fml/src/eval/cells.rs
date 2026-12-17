@@ -52,7 +52,8 @@ impl ReadRefusal {
 pub(super) struct SharedReader<'r> {
     reader: RefCell<&'r mut dyn ReferenceReader>,
     host: RefCell<Option<&'r mut dyn HostFacts>>,
-    caller: Option<CellKey>,
+    /// The cell whose formula runs: the evaluated cell, or a D function's criterion while it runs.
+    caller: Cell<Option<CellKey>>,
     environment: Option<CalcEnvironment>,
     request: crate::ReadRequest,
     refusal: Cell<Option<ReadRefusal>>,
@@ -70,7 +71,7 @@ impl<'r> SharedReader<'r> {
         SharedReader {
             reader: RefCell::new(reader),
             host: RefCell::new(host),
-            caller: Some(caller),
+            caller: Cell::new(Some(caller)),
             environment,
             request,
             refusal: Cell::new(None),
@@ -88,17 +89,23 @@ impl<'r> SharedReader<'r> {
         self.lotus_evaluation
     }
 
-    pub(super) fn without_workbook(mut self) -> Self {
-        self.caller = None;
+    pub(super) fn without_workbook(self) -> Self {
+        self.caller.set(None);
         self
     }
 
     pub(super) fn caller(&self) -> Option<CellKey> {
-        self.caller
+        self.caller.get()
+    }
+
+    /// Has the formula of `caller` run from now on, and gives the cell whose formula ran before.
+    pub(super) fn run_for(&self, caller: Option<CellKey>) -> Option<CellKey> {
+        self.caller.replace(caller)
     }
 
     pub(super) fn workbook_available(&self) -> Result<(), EvalFault> {
         self.caller
+            .get()
             .map(|_| ())
             .ok_or_else(|| ReadRefusal::RequiresWorkbook.fault())
     }
@@ -436,10 +443,10 @@ impl HostFacts for ReaderHost<'_, '_> {
     }
 
     fn caller(&mut self) -> Option<CellKey> {
-        if self.shared.caller.is_none() {
+        if self.shared.caller().is_none() {
             self.shared.refusal.set(Some(ReadRefusal::RequiresWorkbook));
         }
-        self.shared.caller
+        self.shared.caller()
     }
 
     fn is_external_sheet(&mut self, sheet: SheetId) -> bool {

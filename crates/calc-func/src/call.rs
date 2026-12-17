@@ -393,7 +393,29 @@ pub trait CallableInvoker {
     ) -> Result<Option<CalcValue>, CallAbandoned> {
         self.call_slice(callable, arguments)
     }
+
+    /// The value of the formula in `cell`, a criterion of a D function under a heading that names
+    /// no field, for the record `record` (from 0) of `records`, the list's rows below its labels
+    /// down to the sheet's last used row. Excel reads the formula as written for the first record:
+    /// each row-relative corner of a reference moves down with the record, and such a reference
+    /// keeps only what lies in `records` (#REF! for nothing); a name the workbook does not hold
+    /// is the record's cell in the column `label` gives for it. `None` when the invoker cannot
+    /// read the formula.
+    fn criterion(
+        &mut self,
+        cell: CellKey,
+        records: GridArea,
+        record: u32,
+        label: &LabelColumn<'_>,
+    ) -> Result<Option<CalcValue>, CallAbandoned> {
+        let _ = (cell, records, record, label);
+        Ok(None)
+    }
 }
+
+/// The column (from 0) of a list whose label a name spells, `None` for none; an error when the
+/// comparison cannot decide.
+pub type LabelColumn<'l> = dyn Fn(&[u16]) -> Result<Option<usize>, CallAbandoned> + 'l;
 
 /// A [`CallableInvoker`]'s report that a call stopped with a fault it keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
