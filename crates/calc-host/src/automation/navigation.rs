@@ -488,15 +488,8 @@ impl WorkbookAutomation {
             let Access::Session(session, _) = access else {
                 return Err(unsupported("Range.SpecialCells(xlCellTypeLastCell) inside a worksheet invocation"));
             };
-            // The corner of the used range, formatted cells included (mvr1 finding 4).
-            let sheet = area.sheet();
-            let at = session
-                .host()
-                .used_extent(sheet)
-                .map(|used| used.last())
-                .or_else(|| CellKey::new(sheet, 1, 1).ok())
-                .ok_or_else(geometry::type_mismatch)?;
-            self.acquire(access, &ReferenceLike::area(GridArea::cell(at)), RangeAxis::Cells)
+            let last = session.host().last_cell(area.sheet()).ok_or_else(geometry::type_mismatch)?;
+            self.acquire(access, &ReferenceLike::area(last), RangeAxis::Cells)
         })
     }
 

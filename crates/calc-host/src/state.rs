@@ -1139,7 +1139,7 @@ impl HostState {
         Some(GridArea::new(first, last).expect("both corners are on the sheet"))
     }
 
-    /// Excel's used range for the object model (`Worksheet.UsedRange`, `SpecialCells(xlCellTypeLastCell)`):
+    /// Excel's used range for the object model (`Worksheet.UsedRange`, [`Self::last_cell`]):
     /// [`Self::used_area`] and what the sheet's formatting reaches ([`crate::facts::FormattedExtent`]).
     /// The views keep [`Self::used_area`].
     pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
@@ -1157,6 +1157,32 @@ impl HostState {
         let (top, bottom) = span(held.map(|a| (a.first().row(), a.last().row())), formatted.rows);
         let (left, right) = span(held.map(|a| (a.first().column(), a.last().column())), formatted.columns);
         GridArea::new(CellKey::new(sheet, top, left).ok()?, CellKey::new(sheet, bottom, right).ok()?).ok()
+    }
+
+    /// The last cell of the object model (`SpecialCells(xlCellTypeLastCell)`): the corner of
+    /// [`Self::used_extent`], A1 on an empty sheet, gone back past hidden rows and columns, or on
+    /// to the first visible one when all before it are hidden; the whole merged area when it lies
+    /// in one (Excel 16.0.20625, 2026-12-17: with C5 in use, rows 4:5 hidden give C3, rows 1:5
+    /// hidden C6, columns A:C hidden D5; E8:F9 merged gives E8:F9, with rows 8:9 hidden F7).
+    pub fn last_cell(&self, sheet: SheetId) -> Option<GridArea> {
+        let corner = match self.used_extent(sheet) {
+            Some(used) => used.last(),
+            None => CellKey::new(sheet, 1, 1).ok()?,
+        };
+        let layout = self.sheet_geometry(sheet)?;
+        let visible = |at: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
+            (1..=at).rev().chain(at + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
+        };
+        let full = GridArea::full_sheet(sheet).last();
+        let row = visible(corner.row(), full.row(), &|row| {
+            layout.row(row).is_some_and(|row| row.hidden || row.height == Some(0.0))
+        });
+        let column = visible(corner.column(), full.column(), &|column| {
+            layout.column(column).is_some_and(|span| span.hidden || span.width == Some(0.0))
+        });
+        let at = CellKey::new(sheet, row, column).ok()?;
+        let merged = self.merged_areas(sheet).into_iter().find(|area| area.contains(at));
+        Some(merged.unwrap_or_else(|| GridArea::cell(at)))
     }
 
     /// Whether `at` is a formula cell as Excel counts them (`Range.HasFormula`), which is the cell
