@@ -370,7 +370,9 @@ ported_shared_family! {
     // (Excel 16.0.20625.20108, dc-shqi1: 0+8i .. 0+356i; dc-j9k.176: IMLOG2("0+355i") is
     // 8.47167521439205); a part below the normal range after it is 0 (IMLOG10("1e9-3e-299i") = "9").
     43 imlog10 |s, a, sv| { unary_complex(s, a, |z| z.ln().map(|ln| ln.scaled(std::f64::consts::LOG10_E))) }
-    // LOG2_E one unit below its nearest double (Fn11's exact coefficient-bin bounds).
+    // The constant is the double one unit above LOG2_E, which is 0x3ff7_1547_652b_82fe (sweep280, Excel 16.0.20625,
+    // r3/LN1, LN2: 600 of 600 random operands, where LOG2_E held 513, an x87 division by LN 2 538 and
+    // FYL2X with the factor 1 519; no form of the constant from its parts was found: last bits).
     44 imlog2 |s, a, sv| { unary_complex(s, a, |z| z.ln().map(|ln| ln.scaled(f64::from_bits(0x3ff7_1547_652b_82ff)))) }
     45 imsec |s, a, sv| { unary_complex(s, a, |z| z.sec()) }
     46 imsech |s, a, sv| { unary_complex(s, a, |z| z.sech()) }
@@ -386,9 +388,6 @@ ported_shared_family! {
     52 impower |s, a, sv| {
         let z = complex_of(s, 0, &a[0])?;
         let n = coefficient(s, a, 1)?;
-        if z.re == 0.0 && z.im == 0.0 && n == 0.0 {
-            return fail(WorksheetErrorCode::Num);
-        }
         complex_text(z.power(n), &[z])
     }
     53 imsub |s, a, sv| {
