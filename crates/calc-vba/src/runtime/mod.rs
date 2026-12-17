@@ -502,8 +502,13 @@ fn validate_project_modules(
     automatic_events: bool,
 ) -> Result<(), Error> {
     use calcvba_symbol::model::SymbolKind;
-    let env = calcvba_symbol::build_resolution_environment(manifest, resolver)
-        .map_err(|error| Error::Compile(error.to_string()))?;
+    // This pass checks names only. The compile reports the project's errors, one in a procedure's
+    // body when that procedure is called (dc-711ye), so they do not stop it.
+    let (env, errors) = calcvba_symbol::build_resolution_environment_located(manifest, resolver, true);
+    let Some(env) = env else {
+        let error = errors.last().map(|located| located.error.to_string()).unwrap_or_default();
+        return Err(Error::Compile(error));
+    };
     let compiled = env.modules().collect::<Vec<_>>();
     if compiled.len() != manifest.modules.len() {
         return Err(Error::UnsupportedSignature(
