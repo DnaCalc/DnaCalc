@@ -220,18 +220,6 @@ pub(crate) fn mmult_kernel(
     Ok(result)
 }
 
-fn identity_matrix(size: usize) -> Vec<Vec<f64>> {
-    let mut rows = Vec::with_capacity(size);
-    for row_idx in 0..size {
-        let mut row = Vec::with_capacity(size);
-        for col_idx in 0..size {
-            row.push(if row_idx == col_idx { 1.0 } else { 0.0 });
-        }
-        rows.push(row);
-    }
-    rows
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

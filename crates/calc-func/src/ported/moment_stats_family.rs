@@ -3,10 +3,6 @@ use crate::ported::excel_numeric::{
 };
 use crate::value::WorksheetErrorCode;
 
-fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / values.len() as f64
-}
-
 /// The stored mean, the stored two-pass sum of squared deviations, and whether any
 /// arithmetic step overflowed.
 ///
