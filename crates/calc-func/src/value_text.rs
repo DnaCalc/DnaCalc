@@ -236,9 +236,10 @@ fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Re
             Ok(c) if c.is_numeric() || c.is_whitespace() || !ascii_profile => {
                 return Err(Unread::NotModelled);
             }
-            // Any other character beyond ASCII is in no number, date or time form.
-            Ok(_) => beyond = true,
-            Err(_) => return Err(Unread::NotModelled),
+            // Any other character beyond ASCII is in no number, date or time form, and nor is a
+            // lone surrogate (Excel 16.0.20625, cfr2 02-reading-text-as-numbers: VALUE, DATEVALUE
+            // and TIMEVALUE of either half of U+1F600 alone are #VALUE!).
+            Ok(_) | Err(_) => beyond = true,
         }
     }
     if beyond {

@@ -151,7 +151,11 @@ fn literal_scientific(profile: &FormatProfile, value: f64, code: &str) -> Render
     let places = mantissa
         .split_once('.')
         .map_or(0, |(_, fraction)| fraction.bytes().filter(|&c| c == b'0').count());
-    let (exponent, digits) = literal_significand(value, places);
+    // A number below the normal range has no digits here: it is written as zero, a negative one
+    // with its minus (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 textmisc.txt: "1.0E+0" writes
+    // EXP(-740), 2^-1025 and 2^-1027 as 1.0E+0 and -2^-1027 as -1.0E+0, "2.00E+0" 2^-1025 as
+    // 2.00E+0).
+    let (exponent, digits) = literal_significand(if value.is_subnormal() { 0.0 } else { value }, places);
     let mut digits = digits.chars();
     let mantissa: String = mantissa
         .chars()
@@ -1984,30 +1988,39 @@ impl FractionLayout {
         };
         let mut tail = self.denominator_tail.iter().peekable();
         let mut later_field = false;
-        // After a later point the places write by runs of one kind: 0 a zero, # nothing, ? a
-        // space, except the first place of the second run, which writes 0; a literal digit ends a
-        // run (Excel 16.0.20625 en-ZA, lane fxc2's lab of "0/4a." and 1-3 of 0-9#?, 1,884 of
-        // 1,884 codes: "?#" writes " 0", "0#" "00", "##" nothing, "??" two spaces, "#1#" "10").
+        // After a later point the places are read by runs of one kind. A place writes a 0 while
+        // zeros are owed, and otherwise itself: 0 a zero, # nothing, ? a space; each place that
+        // writes itself owes a 0 to the runs after its own, and a literal digit ends a run (Excel
+        // 16.0.20625 en-ZA: lane fxc2's lab of "0/4a." and 1-3 of 0-9#?, 1,884 of 1,884 codes, and
+        // 2026-12-17, sweep280 text/r5 tail.txt, every tail of 4 and 5 of 0#?, 324 of 324: "?#"
+        // writes " 0", "##" nothing, "#1#" "10", "?#?#" " 0 0", "##??" "00", "#00#" "000").
         let mut after_point = false;
-        let mut run: (u32, Option<char>) = (0, None);
+        // The zeros owed, the places of the current run that wrote themselves, and its kind.
+        let (mut owed, mut written, mut kind) = (0usize, 0usize, None);
         while let Some(token) = tail.next() {
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
                 FractionToken::Percent => out.push('%'),
                 FractionToken::Digit(digit) => {
                     out.push(*digit);
-                    run.1 = None;
+                    owed += std::mem::take(&mut written);
+                    kind = None;
                 }
                 FractionToken::Placeholder(place) if after_point && !self.decimal_denominator => {
-                    let first = run.1 != Some(*place);
-                    if first {
-                        run = (run.0 + 1, Some(*place));
+                    if kind != Some(*place) {
+                        owed += std::mem::take(&mut written);
+                        kind = Some(*place);
                     }
-                    match place {
-                        '0' => out.push(shape('0')),
-                        _ if first && run.0 == 2 => out.push(shape('0')),
-                        '?' => out.push(' '),
-                        _ => {}
+                    if owed > 0 {
+                        out.push(shape('0'));
+                        owed -= 1;
+                    } else {
+                        match place {
+                            '0' => out.push(shape('0')),
+                            '?' => out.push(' '),
+                            _ => {}
+                        }
+                        written += 1;
                     }
                 }
                 FractionToken::Placeholder(first) => {
@@ -2049,7 +2062,7 @@ impl FractionLayout {
                     out.extend(remaining.by_ref().map(char::from).map(shape));
                     out.push_str(self.decimal);
                     after_point = true;
-                    run = (0, None);
+                    (owed, written, kind) = (0, 0, None);
                 }
                 FractionToken::Group | FractionToken::Slash => unreachable!("parsed denominator field"),
             }
@@ -2700,12 +2713,17 @@ fn general_section(profile: &FormatProfile, value: f64, section: &code::Section,
         return None;
     }
     let shown = if magnitude { value.abs() } else { value };
-    if body.trim().eq_ignore_ascii_case("general") {
-        let general = general(profile, shown);
-        return Some(Ok(match section.numbering {
+    // General is written in the section's numbering, with literals beside it too (Excel 16.0.20625,
+    // cfr2 03-formatting-numbers-as-text: TEXT(123,"[$-1B000411]""x""General") is x百二十三).
+    let numbered = |number: f64| {
+        let general = general(profile, number);
+        match section.numbering {
             Some(numbering) => numbering.general(&general, profile.decimal_separator),
             None => general,
-        }));
+        }
+    };
+    if body.trim().eq_ignore_ascii_case("general") {
+        return Some(Ok(numbered(shown)));
     }
     let write = || {
         let parsed = items(body, profile)?;
@@ -2717,7 +2735,7 @@ fn general_section(profile: &FormatProfile, value: f64, section: &code::Section,
         let mut out = if shown < 0.0 { "-".to_owned() } else { String::new() };
         for item in &parsed {
             match item {
-                Item::General => out.push_str(&general(profile, unsigned)),
+                Item::General => out.push_str(&numbered(unsigned)),
                 other => out.push_str(&literal_text(other, profile)?),
             }
         }
@@ -2896,6 +2914,15 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return Ok(general(profile, if signed_section { value.abs() } else { value }));
     };
     let stripped = &compiled.sections[index];
+    if let Some(pattern) = stripped.system.filter(|_| stripped.kind != Some(code::Kind::Text)) {
+        let code = match pattern {
+            code::SystemPattern::LongDate => profile.system_long_date,
+            code::SystemPattern::Time => profile.system_time,
+        };
+        // The pattern writes the number itself, a negative one in a negative section too
+        // (TEXT(-46000.25,"[$-F800];[$-F400]") is #VALUE!, as a negative time is).
+        return render_text(profile, system, value, code.ok_or(Failure::NotModelled)?);
+    }
     if stripped.general {
         return Ok(general(profile, if signed_section { value.abs() } else { value }));
     }
@@ -3041,11 +3068,15 @@ pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> R
     let localized = localized_code_profile(profile);
     let compiled = compiled(code, &localized)?;
     // Excel reads every number section before it writes a text (Excel 16.0.20625 en-ZA:
-    // TEXT("a", "# ?/?"), "0 0/0" and "0//0" are #VALUE!, as they are for a number): a section the
-    // number route rejects as it reads it rejects the text too.
+    // TEXT("a", "# ?/?"), "0 0/0" and "0//0" are #VALUE!, as they are for a number): a fraction the
+    // number route rejects as it reads it rejects the text too. A date section is read whole by
+    // the compiler, and a date it could not write is no fault of the code (Excel 16.0.20625, cfr2
+    // 03-formatting-numbers-as-text: TEXT("abc","B2[$-040404]yyyy/mm/dd;@") is abc, while the
+    // Taiwan calendar writes no serial below 4384).
     let text_index = compiled.for_text();
     for (index, section) in compiled.sections.iter().enumerate() {
         if Some(index) != text_index
+            && section.kind == Some(code::Kind::Number)
             && section.text.contains('/')
             && render_text(&localized, DateSystem::System1900, 0.0, &section.text) == Err(Failure::Value)
         {

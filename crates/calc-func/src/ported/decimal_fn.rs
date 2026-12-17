@@ -9,11 +9,6 @@ fn digit_value(c: char) -> Option<u32> {
 }
 
 pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode> {
-    // The full argument must fit in 255 UTF-16 units, including leading spaces
-    // and zeros. This check precedes even an out-of-range numeric radix.
-    if text.encode_utf16().nth(255).is_some() {
-        return Err(WorksheetErrorCode::Value);
-    }
     let radix = radix.trunc();
     if !(2.0..=36.0).contains(&radix) {
         return Err(WorksheetErrorCode::Num);
@@ -47,7 +42,10 @@ pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode>
     };
     // Excel 16.0.20625 (dc-j9k.773; 8,000 random strings of 10..40 digits in radix 2..36, 8,000 exact): the value is the
     // sum of digit times radix power, from the last digit, with the power built by repeated multiplication, all in
-    // binary64. A value past the binary64 range is #NUM! (36 Z's: 198 digits answer, 199 do not).
+    // binary64. The power for a next digit is built after the last one too, and a power past the
+    // binary64 range is #NUM!, whatever the value (36 Z's: 198 digits answer, 199 do not; Excel
+    // 16.0.20625, 2026-12-17, sweep280 text/r5 decimal.txt: in radix 17 a 1 and 249 zeros and 250
+    // G's answer, a 1 and 250 zeros is #NUM!, as is a 1 and 236 zeros in radix 20).
     let mut digits = Vec::new();
     for ch in body.chars() {
         let Some(digit) = digit_value(ch) else {
@@ -67,7 +65,7 @@ pub fn decimal_kernel(text: &str, radix: f64) -> Result<f64, WorksheetErrorCode>
         }
         power *= radix;
     }
-    if !value.is_finite() {
+    if !power.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(value)

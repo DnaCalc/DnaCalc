@@ -56,10 +56,20 @@ fn is_single(node: &Node) -> bool {
 fn node(piece: &Node) -> Units {
     match piece {
         Node::Empty => Units::exact(0),
-        Node::Char { ch, caseless } => match (u32::from(*ch) > 0xffff, caseless.on && !ch.is_ascii()) {
+        // A character of the BMP is 2 units, and a caseless one 3 when it matches more than one other
+        // character (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 casesize.txt: caseless,
+        // REPT(c,32765)&"$" compiles for é, ß, a and i, REPT(c,21843)&"$" and not 21844 for k, σ,
+        // U+01C5 and Ω).
+        Node::Char { ch, caseless } => match (u32::from(*ch) > 0xffff, caseless.on) {
             (false, false) => Units::exact(2),
+            (false, true) => {
+                let matched = super::unicode::caseless_set(*ch, caseless.turkish)
+                    .filter(|&other| super::unicode::caseless_equal(*ch, other, *caseless))
+                    .count();
+                Units::exact(if matched > 2 { 3 } else { 2 })
+            }
             (true, false) => Units::between(2, 3),
-            (_, true) => Units::between(2, 8),
+            (true, true) => Units::between(2, 8),
         },
         Node::Set(set) => class(set),
         // An anchor or boundary is one opcode (`$` measured).
@@ -76,6 +86,14 @@ fn node(piece: &Node) -> Units {
         Node::Look { behind, body, .. } => node(body).plus(if *behind { Units::between(4, 10) } else { Units::between(4, 6) }),
         Node::Repeat { body, min, max, .. } => repeat(body, u64::from(*min), max.map(u64::from)),
         Node::Backref { .. } | Node::Call(_) => Units::between(2, 6),
+        // A condition on one group is 6 units more than its branch, and 8 more than its two
+        // (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 condsize.txt and follow.txt:
+        // "()(?:(?(1)a)){5460}" compiles and {5461} does not, "()(?:(?(1)a|b)){4095}" and not
+        // {4096}, "(?<n>)(?:(?(<n>)a)){5460}" and not {5461}).
+        Node::Cond { yes, no, cond: super::parse::Cond::Group(target) } if target.groups().len() == 1 => {
+            let second = if matches!(**no, Node::Empty) { Units::exact(0) } else { node(no).plus(Units::exact(2)) };
+            node(yes).plus(second).plus(Units::exact(6))
+        }
         Node::Cond { yes, no, cond: _ } => node(yes).plus(node(no)).plus(Units::between(4, 12)).plus(cond_body(piece)),
         Node::Verb { name, .. } => {
             let name = name.as_ref().map_or(0, |name| name.encode_utf16().count() as u64);

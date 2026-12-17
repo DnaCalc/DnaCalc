@@ -77,13 +77,16 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
     }
 }
 
-/// VALUE: a number as it is, a blank as 0, a logical #VALUE!, text read as number text, a date
-/// or a time.
+/// VALUE: a number as it is, one below the normal range or a NaN a cell holds too (Excel 16.0.20625,
+/// 2026-12-17, cfr2 02-reading-text-as-numbers: VALUE(2^-1022*1.5-2^-1022) is 2^-1023, VALUE of
+/// its negation -2^-1023, VALUE(2^-1022*(1+2^-52)-2^-1022) 2^-1074, VALUE of the NaN
+/// ROUND(2^1023*(2-2^-52),-307) gives that NaN), a blank as 0, a logical #VALUE!, text read as
+/// number text, a date or a time.
 fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     match a[0].core_ref() {
-        CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing => {
-            site.number(site.number_argument(0, &a[0])?)
-        }
+        CoreRef::Number(n) if n == 0.0 => Ok(CalcValue::number(0.0)),
+        CoreRef::Number(_) => Ok(a[0].clone()),
+        CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Text(_) => {
             if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0]) {
@@ -279,8 +282,19 @@ fn checked_places(places: f64) -> Step<i32> {
     Ok(places.max(-400.0) as i32)
 }
 
+/// The number FIXED, DOLLAR and USDOLLAR write: ROUND's overflow number, which a number argument
+/// reads as #NUM!, is a number they cannot write, #VALUE! whatever the places (Excel 16.0.20625,
+/// 2026-12-17, sweep280 text/r5 textmisc.txt with ROUND(2^1023*(2-2^-52),-308): DOLLAR of it with
+/// 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are #VALUE!).
+fn written_number(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    if a[0].is_excel_overflow() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    num(site, a, 0)
+}
+
 fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = num(site, a, 0)?;
+    let number = written_number(site, a)?;
     let places = places(site, a)?;
     let no_commas = a.len() > 2 && flag(site, a, 2)?;
     let places = checked_places(places)?;
@@ -294,7 +308,7 @@ fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = num(site, a, 0)?;
+    let number = written_number(site, a)?;
     // W111 locale-profile 00193: unlike FIXED, an explicit placeholder means zero places.
     let places = if a.get(1).is_some_and(CalcValue::is_missing) {
         0.0
@@ -782,17 +796,11 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if decimal.is_some() && decimal == group {
         return fail(WorksheetErrorCode::Value);
     }
-    // Excel 20625 (dc-3k5n) checks equality even for two high surrogates.
-    // Replacing or removing just the high unit in the amount leaves
-    // a low surrogate. Neither reader accepts it, even without a locale.
-    for unit in [decimal, group].into_iter().flatten() {
-        if (0xd800..=0xdbff).contains(&unit) && text.utf16_code_units().contains(&unit) {
-            return fail(WorksheetErrorCode::Value);
-        }
-    }
-    let scalar = |unit: u16| char::from_u32(u32::from(unit));
-    let decimal = decimal.and_then(scalar);
-    let group = group.and_then(scalar);
+    // The separators are code units, matched as units: a lone surrogate is a separator as any
+    // unit is, and one matching half of a pair leaves the other half, which no reader takes
+    // (Excel 16.0.20625: NUMBERVALUE("12"&h&"34",h,",") is 12.34 for h either half of U+1F600
+    // alone, and NUMBERVALUE("12"&U+1F600&"34",h,",") #VALUE! for h its high half; dc-3k5n).
+    //
     // Only ASCII spaces, tabs, line feeds and carriage returns are ignored in the text. Any other
     // space, control or format character is #VALUE! unless it is a separator, whatever the
     // separators (Excel 16.0.20625.20206, lane fxo4 2026-12-12: "12" & c & "34" for U+00A0, U+1680,
@@ -801,43 +809,49 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // A group character is removed only before the explicit decimal.
     // After it a Unicode space or control survives as invalid text, even
     // without a locale profile (Excel 20625, dc-3k5n).
-    let mut before_decimal = true;
-    if text.to_string_lossy().chars().any(|ch| {
-        if k::numbervalue_ignores(ch) {
-            return false;
-        }
-        if Some(ch) == decimal {
-            before_decimal = false;
-            return false;
-        }
-        !(before_decimal && Some(ch) == group)
-            && (ch.is_whitespace() || ch.is_control() || is_format_character(ch))
-    }) {
-        return fail(WorksheetErrorCode::Value);
-    }
+    //
     // The text VALUE reads: spaces taken out, the group separator removed before the first
     // decimal separator, each decimal separator written as the host's, and the trailing percent
     // signs taken off, each dividing by 100.
     let settings = site.environment().and_then(|environment| environment.profile.as_ref());
     let host_decimal = settings.map_or(".", |profile| profile.decimal_separator);
+    let units = text.utf16_code_units();
     let mut after_decimal = false;
-    let mut read = String::new();
-    for ch in text.to_string_lossy().chars().filter(|&ch| !k::numbervalue_ignores(ch)) {
-        if Some(ch) == decimal {
+    let mut read: Vec<u16> = Vec::with_capacity(units.len());
+    let mut at = 0;
+    while at < units.len() {
+        let (ch, width) = match char::decode_utf16(units[at..].iter().copied()).next() {
+            Some(Ok(ch)) => (Some(ch), ch.len_utf16()),
+            _ => (None, 1),
+        };
+        let unit = units[at];
+        if ch.is_some_and(k::numbervalue_ignores) {
+        } else if Some(unit) == decimal {
             after_decimal = true;
-            read.push_str(host_decimal);
-        } else if Some(ch) != group || after_decimal {
-            read.push(ch);
+            read.extend(host_decimal.encode_utf16());
+            at += 1;
+            continue;
+        } else if Some(unit) == group && !after_decimal {
+            at += 1;
+            continue;
+        } else if ch.is_some_and(|ch| ch.is_whitespace() || ch.is_control() || is_format_character(ch)) {
+            return fail(WorksheetErrorCode::Value);
+        } else {
+            read.extend_from_slice(&units[at..at + width]);
         }
+        at += width;
     }
-    let base = read.trim_end_matches('%');
-    let percents = (read.len() - base.len()) as u32;
+    let kept = read.iter().rposition(|&unit| unit != u16::from(b'%')).map_or(0, |last| last + 1);
+    let (base, percents) = (&read[..kept], (read.len() - kept) as u32);
     // Percent signs and group separators alone are 0, as empty text is (Excel 16.0.20625.20206,
     // lane fxo4 2026-12-12: ("%,", ".", ",") and ("%.", ",", ".") are 0).
     if base.is_empty() {
         return site.number(0.0);
     }
-    let value = super::kit::text_value(base);
+    let value = CalcValue::text(ExcelText::from_utf16_code_units(base.to_vec()));
+    let lone_surrogate = char::decode_utf16(base.iter().copied()).any(|unit| unit.is_err());
+    let base = String::from_utf16_lossy(base);
+    let base = base.as_str();
     let number = if settings.is_some() {
         read_value(site, &[value], 0)?.value()
     } else {
@@ -845,7 +859,11 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         // its point written above and one percent sign before or after its sign moving the point
         // two places (Excel 20625, dc-3k5n: ("%12e3", ".", ",") is 120, ("%2e309") 2E+307,
         // ("%2e310") #VALUE!), and, once the call's own separators show a decimal point, a time
-        // of digits, colons and points.
+        // of digits, colons and points. A lone surrogate is in no number form, as the reader
+        // with settings holds it.
+        if lone_surrogate {
+            return fail(WorksheetErrorCode::Value);
+        }
         let plain = prefix_percent(base).map(|shifted| super::kit::text_value(&shifted)).unwrap_or(value);
         match coerce::number(&plain) {
             Ok(Numeric::Decimal(decimal)) => site.argument(0, decimal.nearest())?,
@@ -1052,8 +1070,11 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if selected.is_empty() {
         return Ok(CalcValue::text(text));
     }
+    // Half of a surrogate pair is no text to write in a match's place either: #VALUE! once a match
+    // is replaced (Excel 16.0.20625, cfr2 12-text-functions: REGEXREPLACE("ab","a",h) is #VALUE!
+    // for h either half of U+1F600 alone, REGEXREPLACE("ab","z",h) "ab").
     if !tk::is_well_formed(&replacement) {
-        return Err(site.not_modelled(Some(2)));
+        return fail(WorksheetErrorCode::Value);
     }
     let replacement = k::parse_replacement(&replacement.to_string_lossy());
     match k::substitute(&matches, selected, &replacement) {

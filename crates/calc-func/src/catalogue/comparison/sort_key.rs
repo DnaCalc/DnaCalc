@@ -580,8 +580,7 @@ pub(super) fn refused(code: u16) -> bool {
 }
 
 /// `text` with each isolated or medial form of marks replaced by the marks it is compared as, when
-/// it holds one: their primaries are the text's (marks have none), though the diacritic walk over
-/// them is not modelled.
+/// it holds one: the comparison weighs the marks in its place ([`super::collation`]).
 pub(super) fn marks_expanded(text: &[u16]) -> Option<Vec<u16>> {
     let marks = &table().marks_of;
     if !text.iter().any(|code| marks.contains_key(code)) {

@@ -68,8 +68,9 @@ pub(crate) struct Condition {
 }
 
 impl Condition {
-    /// The token's inside (`>100`), or `None` when it is no condition.
-    fn read(token: &str, decimal: char) -> Option<Self> {
+    /// The token's inside (`>100`), `None` when it is no condition, and an error when its
+    /// threshold rejects the code ([`leading_number`]).
+    fn read(token: &str, decimal: char) -> Option<Result<Self, Failure>> {
         let (operator, rest) = match token.as_bytes() {
             [b'<', b'=', ..] => (Operator::LessEqual, &token[2..]),
             [b'<', b'>', ..] => (Operator::NotEqual, &token[2..]),
@@ -79,18 +80,29 @@ impl Condition {
             [b'=', ..] => (Operator::Equal, &token[1..]),
             _ => return None,
         };
-        Some(Self { operator, threshold: leading_number(rest, decimal) })
+        Some(leading_number(rest, decimal).map(|threshold| Self { operator, threshold }).ok_or(Failure::Value))
     }
 
+    /// Whether `value` meets the condition. The value less the threshold decides: negative is
+    /// less, +0 or a positive number whose high 16 bits are zero (below 2^-1026) equal, as the
+    /// sections without conditions read a number as zero ([`crate::catalogue::excel_hi16_zero`]),
+    /// and anything else greater (Excel 16.0.20625: TEXT(EXP(-740),"[=0]""z"";""nz""") is "z").
     fn holds(self, value: f64) -> bool {
-        let t = self.threshold;
+        let difference = crate::ported::excel_numeric::excel_x87_sub(value, self.threshold);
+        let order = if difference < 0.0 {
+            std::cmp::Ordering::Less
+        } else if crate::catalogue::excel_hi16_zero(difference) {
+            std::cmp::Ordering::Equal
+        } else {
+            std::cmp::Ordering::Greater
+        };
         match self.operator {
-            Operator::Less => value < t,
-            Operator::LessEqual => value <= t,
-            Operator::NotEqual => value != t,
-            Operator::Greater => value > t,
-            Operator::GreaterEqual => value >= t,
-            Operator::Equal => value == t,
+            Operator::Less => order.is_lt(),
+            Operator::LessEqual => order.is_le(),
+            Operator::NotEqual => order.is_ne(),
+            Operator::Greater => order.is_gt(),
+            Operator::GreaterEqual => order.is_ge(),
+            Operator::Equal => order.is_eq(),
         }
     }
 
@@ -115,51 +127,54 @@ impl Condition {
     }
 }
 
-/// The longest decimal number at the start of `text` after spaces, as C's `strtod` reads it; 0
-/// when none.
-fn leading_number(text: &str, decimal: char) -> f64 {
+/// The longest decimal number at the start of `text` after spaces, 0 when none, read as VALUE reads
+/// number text ([`crate::value_text::decimal`]): its first 15 digits, a value below the normal range
+/// as 0, and `None` when its decimal point lies past 308 places either way, which rejects the code
+/// (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 switchsub.txt and condrange.txt: `[>9.99e307]`,
+/// `[>1e-309]` and `[>-1e307]` are read, `[=1e308]`, `[>1.7e308]`, `[<1e309]` and `[>1e-400]` make
+/// TEXT #VALUE!, and `[=2.2250738585072E-308]` is `[=0]`).
+fn leading_number(text: &str, decimal: char) -> Option<f64> {
     let text = text.trim_start_matches(' ');
     let chars: Vec<char> = text.chars().collect();
     let mut at = 0;
-    let mut read = String::new();
-    if let Some(&sign @ ('+' | '-')) = chars.first() {
-        read.push(sign);
+    let negative = chars.first() == Some(&'-');
+    if matches!(chars.first(), Some('+' | '-')) {
         at = 1;
     }
-    let mut digits = false;
+    let mut digits = String::new();
+    let mut fraction_digits = 0i64;
     while let Some(&c) = chars.get(at).filter(|c| c.is_ascii_digit()) {
-        read.push(c);
-        digits = true;
+        digits.push(c);
         at += 1;
     }
     if chars.get(at) == Some(&decimal) {
-        read.push('.');
         at += 1;
         while let Some(&c) = chars.get(at).filter(|c| c.is_ascii_digit()) {
-            read.push(c);
-            digits = true;
+            digits.push(c);
+            fraction_digits += 1;
             at += 1;
         }
     }
-    if !digits {
-        return 0.0;
+    if digits.is_empty() {
+        return Some(0.0);
     }
+    let mut exponent = 0i64;
     if let Some('e' | 'E') = chars.get(at) {
-        let mut exponent = String::from("e");
         let mut next = at + 1;
-        if let Some(&sign @ ('+' | '-')) = chars.get(next) {
-            exponent.push(sign);
+        let exponent_negative = chars.get(next) == Some(&'-');
+        if matches!(chars.get(next), Some('+' | '-')) {
             next += 1;
         }
-        if chars.get(next).is_some_and(char::is_ascii_digit) {
-            while let Some(&c) = chars.get(next).filter(|c| c.is_ascii_digit()) {
-                exponent.push(c);
-                next += 1;
-            }
-            read.push_str(&exponent);
+        while let Some(&c) = chars.get(next).filter(|c| c.is_ascii_digit()) {
+            exponent = (exponent * 10 + i64::from(c as u8 - b'0')).min(1_000_000);
+            next += 1;
+        }
+        if exponent_negative {
+            exponent = -exponent;
         }
     }
-    read.parse().unwrap_or(0.0)
+    let magnitude = crate::value_text::decimal(&digits, exponent - fraction_digits)?;
+    Some(if negative { -magnitude } else { magnitude })
 }
 
 /// One section, its bracket tokens read: what the section shows (`body`, with colours,
@@ -181,6 +196,16 @@ pub(crate) struct Section {
     pub(crate) packed_calendar: Option<u8>,
     pub(crate) locale_position: Option<usize>,
     pub(crate) numbering: Option<NumberingStyle>,
+    /// A system long date or time tag: a number section writes the regional settings' pattern
+    /// instead of its own body.
+    pub(crate) system: Option<SystemPattern>,
+}
+
+/// The patterns of the regional settings a tag names ([`locale_tag`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SystemPattern {
+    LongDate,
+    Time,
 }
 
 impl Section {
@@ -422,8 +447,10 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
         packed_calendar: None,
         locale_position: None,
         numbering: None,
+        system: None,
     };
     let (mut tag_seen, mut elapsed_seen, mut style_seen) = (false, false, false);
+    let mut style = None;
     let mut chars = section.chars().peekable();
     let (mut quoted, mut escaped) = (false, false);
     while let Some(ch) = chars.next() {
@@ -467,17 +494,18 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
                     }
                     locale_tag(&mut out, tag)?;
                 } else if let Some(condition) = Condition::read(&token, decimal) {
-                    if out.condition.replace(condition).is_some() {
+                    if out.condition.replace(condition?).is_some() {
                         return Err(Failure::Value);
                     }
                 } else if let Some(color) = color(&token) {
                     if out.color.replace(color).is_some() {
                         return Err(Failure::Value);
                     }
-                } else if digit_style(&token).is_some() {
+                } else if let Some(digits) = digit_style(&token) {
                     if std::mem::replace(&mut style_seen, true) {
                         return Err(Failure::Value);
                     }
+                    style = Some(digits);
                 } else {
                     return Err(Failure::Value);
                 }
@@ -486,19 +514,68 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
         }
     }
     out.general = out.body.is_empty() && !tag_seen && (out.condition.is_some() || out.color.is_some() || style_seen);
+    if out.numbering.is_none()
+        && let Some(style) = style
+    {
+        out.numbering = digit_numbering(out.name_lcid, style)?;
+    }
     Ok(out)
 }
 
+/// The numbering a digit style token selects under the section's language, wherever the two stand
+/// in it: `[DBNum1]` to `[DBNum3]` are the numbering systems 0x1B to 0x1D under Japanese, 0x24 to
+/// 0x26 under Korean, 0x1E to 0x20 under simplified Chinese and 0x21 to 0x23 under traditional
+/// Chinese that a locale tag's high byte names, and `[DBNum4]` and any other language (Korean Johab
+/// too) write the digits as they are (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 dbnum.txt and
+/// follow2.txt with 1024.5 and General: "[$-411][DBNum1]" is 千二十四.五 as "[$-1B000411]" is,
+/// "[$-C04][DBNum2]" 壹仟零貳拾肆.伍 as "[$-22000411]", "[$-1004][DBNum2]" 壹仟零贰拾肆.伍,
+/// "[$-812][DBNum1]", "[$-409][DBNum1]" and "[DBNum1]" 1024.5). A tag of those languages not listed
+/// here is not measured.
+fn digit_numbering(lcid: Option<u16>, style: u8) -> Result<Option<NumberingStyle>, Failure> {
+    const FIRST: [(u16, Option<u8>); 13] = [
+        (0x0011, Some(0x1b)),
+        (0x0411, Some(0x1b)),
+        (0x0012, Some(0x24)),
+        (0x0412, Some(0x24)),
+        (0x0812, None),
+        (0x0004, Some(0x1e)),
+        (0x0804, Some(0x1e)),
+        (0x1004, Some(0x1e)),
+        (0x7804, Some(0x1e)),
+        (0x0404, Some(0x21)),
+        (0x0c04, Some(0x21)),
+        (0x1404, Some(0x21)),
+        (0x7c04, Some(0x21)),
+    ];
+    let Some(lcid) = lcid else { return Ok(None) };
+    let first = match FIRST.iter().find(|(known, _)| *known == lcid) {
+        Some(&(_, first)) => first,
+        None if matches!(lcid & 0x3ff, 0x04 | 0x11 | 0x12) => return Err(Failure::NotModelled),
+        None => None,
+    };
+    Ok(first.filter(|_| style <= 3).and_then(|first| NumberingStyle::from_locale(u32::from(first + style - 1) << 24)))
+}
+
 /// A currency or locale tag's inside after `$`: a symbol, then `-` and the locale. The packed
-/// locale carries the calendar in its third byte and the name locale in its low word. The system
-/// long date and time (`[$-F800]`, `[$-F400]`, `[$-x-sysdate]`, `[$-x-systime]`) replace the
-/// section with a pattern of the regional settings that is not modelled.
+/// locale carries the calendar in its third byte and the name locale in its low word. A name
+/// locale F800 or F400, or `x-sysdate` or `x-systime`, is the system long date or time: a number
+/// section writes the regional settings' pattern instead of its body, its literals too (Excel
+/// 16.0.20625, 2026-12-17, sweep280 text/r5 systags.txt: "[$-F800]dddd", "[$-F800]0",
+/// "\"a\"[$-F800]dddd" and "[$-1F800]dddd" all write 15 March 2023 for 45000.75, "[$-F400]0.00"
+/// 18:00:00, while "[$-F800]@" writes the number as General and "[$-xx-sysdate]dddd" Wednesday).
 fn locale_tag(out: &mut Section, body: &str) -> Result<(), Failure> {
     let (symbol, locale) = body.split_once('-').unwrap_or((body, ""));
     if !locale.is_empty() {
         let value = u32::from_str_radix(locale, 16).ok();
-        if matches!(value, Some(0xf800 | 0xf400)) || locale.eq_ignore_ascii_case("x-sysdate") || locale.eq_ignore_ascii_case("x-systime") {
-            return Err(Failure::NotModelled);
+        out.system = match value.map(|value| value & 0xffff) {
+            Some(0xf800) => Some(SystemPattern::LongDate),
+            Some(0xf400) => Some(SystemPattern::Time),
+            _ if locale.eq_ignore_ascii_case("x-sysdate") => Some(SystemPattern::LongDate),
+            _ if locale.eq_ignore_ascii_case("x-systime") => Some(SystemPattern::Time),
+            _ => None,
+        };
+        if out.system.is_some() {
+            return Ok(());
         }
         out.locale_declared = true;
         out.locale_position = Some(out.body.chars().count());
@@ -546,8 +623,10 @@ const ITEM_LIMIT: usize = 32;
 fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<Option<Kind>, Failure> {
     let mut kind: Option<Kind> = None;
     let mut calendar = false;
-    // A date section's decimal point, then the `0`s of fractional seconds after it.
+    // A date section's decimal point, then the `0`s of fractional seconds after it, at most three
+    // (Excel 16.0.20625: TEXT(0.004, "Y.0000") and TEXT("abc", "Y.0000") are #VALUE!).
     let mut seconds_point = false;
+    let mut sub_second_places = 0;
     // A number token that can stand before a fraction's `/`: a digit or the point.
     let mut digit_or_point = false;
     // A fraction's `/` or an exponent waiting for a digit after it.
@@ -604,6 +683,10 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                 }
                 if kind == Some(Kind::Date) && c == '0' && seconds_point {
                     point_now = true;
+                    sub_second_places += 1;
+                    if sub_second_places > 3 {
+                        return reject;
+                    }
                     item(&mut items, &mut run, Run::Digits);
                 } else {
                     number(&mut kind)?;
@@ -623,6 +706,7 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
             _ if c == decimal => {
                 if kind == Some(Kind::Date) || calendar {
                     point_now = kind == Some(Kind::Date);
+                    sub_second_places = 0;
                     item(&mut items, &mut run, if point_now { Run::Digits } else { Run::Literal });
                 } else {
                     number(&mut kind)?;
@@ -828,7 +912,7 @@ mod tests {
             ("><5", Operator::Greater, 0.0),
             ("<>5", Operator::NotEqual, 5.0),
         ] {
-            assert_eq!(Condition::read(token, '.'), Some(Condition { operator, threshold }), "{token}");
+            assert_eq!(Condition::read(token, '.'), Some(Ok(Condition { operator, threshold })), "{token}");
         }
     }
 }
