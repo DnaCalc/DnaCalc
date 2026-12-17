@@ -170,6 +170,9 @@ enum RegressionInput {
     Coefficients,
 }
 
+/// The most columns a fit takes, the constant's included ([`shape_first_inputs`]).
+const MAX_COLUMNS: usize = 65;
+
 /// known_y, then known_x read into the predictors (#REF! when the shapes disagree), then #VALUE!
 /// for a value that is not a number.
 fn shape_first_inputs(
@@ -491,9 +494,6 @@ fn prediction_input_from_optional(
 /// when a zero or tiny column is still to come). A fresh set frozen before asking (2,439
 /// selections per function, 2,414 answered) matched 2,413 and 2,414 of the answered (the
 /// previous program 2,225 and 2,255). Private QR and residual arithmetic remain incomplete.
-/// The most columns a fit takes, the constant's included ([`shape_first_inputs`]).
-const MAX_COLUMNS: usize = 65;
-
 /// The collinearity test's bound on a column's remaining over its initial sum of squares (5 above).
 const COLLINEAR_REMAINDER: f64 = 1.0 / (1u64 << 41) as f64;
 

@@ -680,7 +680,7 @@ fn names_cr_or_lf(node: &Node) -> bool {
     })
 }
 
-/// Whether every branch starts with `^` in multiline mode, through groups.
+/// Whether every branch starts with `\A`, `\G` or `^` outside multiline mode, through groups.
 fn anchored(node: &Node) -> bool {
     match node {
         Node::Assert(super::parse::Assertion::Start | super::parse::Assertion::SearchStart) => true,
@@ -691,6 +691,7 @@ fn anchored(node: &Node) -> bool {
     }
 }
 
+/// Whether every branch starts with `^` in multiline mode, through groups.
 fn startline(node: &Node) -> bool {
     match node {
         Node::Assert(super::parse::Assertion::StartLine) => true,
