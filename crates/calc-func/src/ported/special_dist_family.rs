@@ -206,11 +206,6 @@ pub fn weibull_dist_kernel(
         // dc-0nrwp).
         return Err(WorksheetErrorCode::Num);
     }
-    // From 2^-1026 a subnormal scale is zero to the division x / beta, at x = 0 too
-    // (NUM.SUBNORMAL.DIVISOR; dc-0nrwp, both forms).
-    if beta.is_subnormal() {
-        return Err(WorksheetErrorCode::Div0);
-    }
 
     // W109 lane-1 identification (b24 + b27/b27b, all blocks bit-exact): the
     // WEIBULL body is a legacy x87 compilation unit — every op double-rounded
@@ -237,6 +232,13 @@ pub fn weibull_dist_kernel(
         }
         ftz(value)
     };
+    // From 2^-1026 a subnormal scale is zero to the division x / beta, at x = 0 too
+    // (NUM.SUBNORMAL.DIVISOR; dc-0nrwp, both forms), after the density's beta^alpha (Excel
+    // 16.0.20625, sweep280 2026-12-17: WEIBULL.DIST(1,1E+306,2^-1023,FALSE) and its x = 0 are
+    // #NUM!, the exponent product overflowing; TRUE, and the density at shapes 0.5 to 1000, #DIV/0!).
+    if beta.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
+    }
 
     if x == 0.0 {
         if !cumulative {
