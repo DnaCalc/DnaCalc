@@ -378,13 +378,18 @@ ported_shared_family! {
     3 geomean |s, a, sv| {
         direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
-        if values.is_empty() || values.iter().any(|v| *v <= 0.0) {
+        // A value not above zero is #NUM!, compared by its high 16 bits as HARMEAN compares, so a
+        // positive one below 2^-1026 is zero (sweep280 stats: `=GEOMEAN((1+2^-40)*2^-1022-2^-1022,1)`
+        // is #NUM!).
+        if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
             return fail(WorksheetErrorCode::Num);
         }
         // The equal-positive identity also avoids product underflow followed
         // by a log/exp round trip across the minimum-normal boundary.
+        // That value is published as it is, a subnormal too (Excel 16.0.20625, sweep280 stats
+        // review: `=GEOMEAN(C3)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000).
         if values.iter().all(|value| *value == values[0]) {
-            return s.number(values[0]);
+            return out_with_subnormal(s, Ok(values[0]));
         }
         // R26: each product assignment stores from x87 PC64. Independent
         // GEOMEAN(product,1,1) readings distinguish this loop from plain
@@ -399,10 +404,12 @@ ported_shared_family! {
             product = k::excel_numeric::excel_x87_mul(product, x);
             normal &= product.is_normal();
         }
+        // A root below the normal range is published as the split writes it (sweep280 stats:
+        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c).
         if normal {
             s.number(k::excel_numeric::excel_root_x87(product, values.len()))
         } else {
-            s.number(k::excel_numeric::excel_geomean_extended(&values))
+            out_with_subnormal(s, Ok(k::excel_numeric::excel_geomean_extended(&values)))
         }
     }
     4 harmean |s, a, sv| {
