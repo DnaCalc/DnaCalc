@@ -88,7 +88,7 @@ pub use catalogue::{
     ArgumentDemand, ArgumentGroups, Availability, BindingForm, Catalogue, Deferral, EntryClass,
     EntryKind, EntryRule, EntryTraits, FunctionCallTarget, FunctionId, HeldReferences,
     HelpParameter, HostRouteKind, Implementation, LegacyPlace, Notation, OperandForm, PairedResult,
-    ParameterClass, RegistrationError, ResultForm, SignatureHelp, ThreeDPlace, WholeResultPolicy,
+    ParameterClass, RegistrationError, ResultForm, Selection, SignatureHelp, ThreeDPlace, WholeResultPolicy,
     ConditionalObserver, CriterionVerdict, catalogue, records_meeting,
 };
 pub use cube::{

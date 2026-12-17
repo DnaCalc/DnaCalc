@@ -35,9 +35,18 @@ pub(super) fn selects_whole_result(
             .step_by(2)
             .all(|value| value.callable_value().is_none() && crate::coerce::logical(value).is_ok()),
         // Fn2 root208: once a scalar condition selects a result, later condition
-        // arrays do not enlarge it. Invalid conditions still take the lifted route.
+        // arrays do not enlarge it. An error condition ends the call the same way, while a text
+        // one takes the lifted route (Excel 16.0.20625, 2026-12-17: `=IFS(1/0,1,{1;0;1},4)` and
+        // `=IFS(1/0,1,TRUE,A1:A3)` are one #DIV/0!, `=IFS("x",1,{1;0;1},4)` spills three #VALUE!).
         super::WholeResultPolicy::Conditions => {
-            ifs_index(&Site::new(IFS, &EvalServices::new(numeric)), arguments).is_ok()
+            let services = EvalServices::new(numeric);
+            let site = Site::new(IFS, &services);
+            let before_error = arguments
+                .iter()
+                .step_by(2)
+                .position(is_error)
+                .map_or(arguments.len(), |pair| 2 * pair);
+            ifs_index(&site, &arguments[..before_error]).is_ok()
         }
         super::WholeResultPolicy::Selector => {
             // Fn2 root022: a formed scalar expression error is one result, even
@@ -90,6 +99,51 @@ pub(super) fn selected_result(
         }
         _ => None,
     }
+}
+
+/// What one condition of IFS or one case of SWITCH says about the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// Nothing: the next one is looked at.
+    Next,
+    /// It chooses the result, or is an error, which is the result.
+    Decided,
+    /// The function cannot use it: a text as a condition of IFS.
+    Unusable,
+}
+
+/// [`Selection`] of the single value `selector` at `index`, with SWITCH's expression `first`.
+pub(super) fn selector_says(
+    policy: super::WholeResultPolicy,
+    first: &CalcValue,
+    index: usize,
+    selector: &CalcValue,
+    numeric: &NumericMode,
+) -> Selection {
+    let services = EvalServices::new(numeric);
+    let chosen = CalcValue::number(0.0);
+    if is_error(selector) {
+        return Selection::Decided;
+    }
+    let found = match policy {
+        super::WholeResultPolicy::Conditions => {
+            ifs_index(&Site::new(IFS, &services), &[selector.clone(), chosen])
+        }
+        super::WholeResultPolicy::Selector if index > 0 => switch_index(
+            &Site::new(SWITCH, &services),
+            &[first.clone(), selector.clone(), chosen],
+        ),
+        _ => Ok(None),
+    };
+    match found {
+        Ok(None) => Selection::Next,
+        Ok(Some(_)) => Selection::Decided,
+        Err(_) => Selection::Unusable,
+    }
+}
+
+fn is_error(value: &CalcValue) -> bool {
+    value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Error(_))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.

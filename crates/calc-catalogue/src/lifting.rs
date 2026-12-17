@@ -95,7 +95,8 @@ impl Lifting {
 /// accept references at the call boundary and lift ordinary arrays and multi-cell ranges
 /// elementwise inside the kernel). Argument acceptance, 3-D references, boxed arrays, callable
 /// operands and the selected result of a scalar IFS/SWITCH use their own rules.
-/// For IFS/SWITCH, also consult the entry's `whole_result_policy`.
+/// For IFS/SWITCH, also consult the entry's `whole_result_policy`: a result they do not choose is
+/// not read, and repeats the call only where another argument already does.
 pub fn parameter_lifting(
     entry: DeclarationRef,
     index: usize,

@@ -1746,20 +1746,10 @@ impl Run<'_, '_> {
         let mut lifted = false;
         let form = self.instance.plan.form;
         let mut computed_blank_results = Vec::new();
+        let (read_from, dropped_before, mut selectors) =
+            self.read_selectors(target, start, argc, admission)?;
         for index in 0..argc {
-            let mut value = self.stack[start + index].clone();
-            // dc-b1l: a legacy formula gives a function that does not run once per reference of
-            // an array of references its first reference.
-            if form == FormulaForm::Legacy
-                && reference_array(&value)
-                && !lifts_over_references(target, form)
-            {
-                value = value
-                    .as_array()
-                    .and_then(|array| array.get(0, 0))
-                    .cloned()
-                    .expect("a non-empty array");
-            }
+            let value = self.operand(target, start + index);
             // Dynamic fn2 q212/q213 and Legacy eng13 q05/q06 distinguish a
             // computed Empty in a paired result from a raw blank reference.
             // Preserve that origin before value admission reads a reference. Only
@@ -1772,7 +1762,15 @@ impl Run<'_, '_> {
             if paired_result && value.callable_value().is_none() && value.is_empty() {
                 computed_blank_results.push(index);
             }
-            let admitted = self.admit(target, index, value, admission)?;
+            let admitted = match selectors.get_mut(index).and_then(Option::take) {
+                Some(read) => read,
+                None if index < read_from && matches!(value.core_ref(), CoreRef::Reference(_))
+                    || index < dropped_before =>
+                {
+                    CalcValue::empty()
+                }
+                None => self.admit(target, index, value, admission)?,
+            };
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -1804,6 +1802,89 @@ impl Run<'_, '_> {
             }
         }
         Ok((lifted, computed_blank_results))
+    }
+
+    /// The operand of `target` at `position` on the stack. A legacy formula gives a function that
+    /// does not run once per reference of an array of references its first reference (dc-b1l).
+    fn operand(&self, target: Target, position: usize) -> CalcValue {
+        let form = self.instance.plan.form;
+        let value = &self.stack[position];
+        if form == FormulaForm::Legacy
+            && reference_array(value)
+            && !lifts_over_references(target, form)
+        {
+            return value
+                .as_array()
+                .and_then(|array| array.get(0, 0))
+                .cloned()
+                .expect("a non-empty array");
+        }
+        value.clone()
+    }
+
+    /// The conditions of an IFS call or the expression and cases of a SWITCH call, read in turn,
+    /// by position. Before them, the position from which the call reads its references as any other
+    /// does (before it, a reference not read here stays unread), and the position before which a
+    /// result takes no part, not even in the size of an array result.
+    ///
+    /// Excel reads every condition and case that is one cell, after the one that decides as well,
+    /// but a range only while none has decided. It reads no result and no default: the chosen one
+    /// is the result as it stands. An array among them, while none has decided, makes SWITCH read
+    /// everything, and IFS its own result and all that follow; a text, which IFS cannot use as a
+    /// condition, does the same there (16.0.20625, 2026-12-17: `=IFS(TRUE,1,E2,2)`,
+    /// `=IFS(NA(),1,E2,2)` and `=SWITCH(1,1,2,E2,3)` in E2 are on a circular reference,
+    /// `=IFS(TRUE,1,B2:E2,2)`, `=IFS(FALSE,E2,FALSE,1)` and `=SWITCH(1,1,2,5,E2,E2)` on none;
+    /// `=SWITCH(1,2,E2,{1,3},5,6)` is on one, `=IFS(FALSE,E2,{1,1},1)` on none;
+    /// `=IFS("x",1,TRUE,A1:A3)` spills three #VALUE!, `=IFS(FALSE,{1;2;3},"x",1)` is one, and
+    /// `=IFS(FALSE,{1;2;3},{1,0},1)` is 1 and #N/A in one row).
+    fn read_selectors(
+        &self,
+        target: Target,
+        start: usize,
+        argc: usize,
+        admission: Admission,
+    ) -> Result<(usize, usize, Vec<Option<CalcValue>>), EvalFault> {
+        use calc_func::{PairedResult, Selection};
+        let paired = target.0.traits().paired_result;
+        let is_selector = |index: usize| match paired {
+            PairedResult::Odd => index % 2 == 0,
+            PairedResult::EvenAfterSelector => index == 0 || index % 2 == 1 && index + 1 < argc,
+            PairedResult::None => false,
+        };
+        let operands = &self.stack[start..start + argc];
+        if paired == PairedResult::None
+            || !target.0.accepts(argc)
+            || !operands.iter().any(|value| {
+                matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
+            })
+        {
+            return Ok((0, 0, Vec::new()));
+        }
+        let mut read = vec![None; argc];
+        let mut decided = false;
+        for index in (0..argc).filter(|index| is_selector(*index)) {
+            let operand = self.operand(target, start + index);
+            let is_range = matches!(operand.core_ref(), CoreRef::Reference(reference)
+                if !matches!(reference.areas(), [area] if area.cell_count() == 1));
+            if decided && is_range {
+                continue;
+            }
+            let value = self.admit(target, index, operand, admission)?;
+            if !decided {
+                if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
+                    let dropped_before = if paired == PairedResult::Odd { index } else { 0 };
+                    return Ok((dropped_before, dropped_before, read));
+                }
+                let first = read[0].as_ref().unwrap_or(&value);
+                match target.0.selection(first, index, &value, self.numeric) {
+                    Selection::Next => {}
+                    Selection::Decided => decided = true,
+                    Selection::Unusable => return Ok((index, index, read)),
+                }
+            }
+            read[index] = Some(value);
+        }
+        Ok((argc, 0, read))
     }
 
     /// `array`, an array of references, with each reference it holds read as `how` says
@@ -4016,6 +4097,15 @@ mod tests {
                                     } else {
                                         Lifting::Whole
                                     }
+                                })
+                        } else if entry.traits().paired_result
+                            != calc_catalogue::PairedResult::None
+                        {
+                            // IFS and SWITCH read an argument or leave it by what the conditions
+                            // say (`read_selectors`); the table says how one that is read is taken.
+                            run.admit(target, index, run.operand(target, index), admission)
+                                .map(|value| {
+                                    classify(is_lifted(target, form, index, &value), &value)
                                 })
                         } else {
                             admitted.clear();
