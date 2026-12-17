@@ -405,22 +405,40 @@ ported_shared_family! {
         let values = all(s, a, sv, Held::Numbers)?;
         // Both divisions can underflow independently. A zero reciprocal
         // still contributes to the sample count (dc-o0ydn).
+        //
+        // Every value is visited, and each one that fails replaces the failure before it, so the
+        // last one decides: a value that is not above zero (compared by its high 16 bits, so a
+        // positive one below 2^-1026 is zero) is #NUM!, a subnormal divisor #DIV/0! (as `=1/x`
+        // is), and a sum of reciprocals that overflows #NUM!, the sum starting again from 0
+        // (Excel 16.0.20625, sweep280 stats r3 review3/fu3/refarr4, s = 2^-1023, t = 2^-1062,
+        // u = 2^-1022: `=HARMEAN(s)`, `=HARMEAN(0,s)`, `=HARMEAN(-1,2,s,3)`,
+        // `=HARMEAN(u,u,u,u,s)` and `=HARMEAN(u,u,u,u,s,u)` are #DIV/0!; `=HARMEAN(s,0)`,
+        // `=HARMEAN(s,2,-1,3)`, `=HARMEAN(t)`, `=HARMEAN(s,u,u,u,u)` and
+        // `=HARMEAN(u,u,u,u,s,u,u,u,u)` #NUM!).
         let flush = k::real_policy::excel_underflow_to_zero;
         let mut reciprocal_sum = 0.0;
-        for v in &values {
-            if *v <= 0.0 {
-                return fail(WorksheetErrorCode::Num);
+        let mut failure = None;
+        for &v in &values {
+            if v <= 0.0 || super::kit::excel_hi16_zero(v) {
+                failure = Some(WorksheetErrorCode::Num);
+            } else if v.is_subnormal() {
+                failure = Some(WorksheetErrorCode::Div0);
+            } else {
+                reciprocal_sum = k::excel_numeric::excel_x87_add(
+                    reciprocal_sum,
+                    flush(k::excel_numeric::excel_x87_recip(v)),
+                );
+                if !reciprocal_sum.is_finite() {
+                    failure = Some(WorksheetErrorCode::Num);
+                    reciprocal_sum = 0.0;
+                }
             }
-            reciprocal_sum = k::excel_numeric::excel_x87_add(
-                reciprocal_sum,
-                flush(k::excel_numeric::excel_x87_recip(*v)),
-            );
+        }
+        if let Some(code) = failure {
+            return fail(code);
         }
         if values.is_empty() {
             return fail(WorksheetErrorCode::NA);
-        }
-        if !reciprocal_sum.is_finite() {
-            return fail(WorksheetErrorCode::Num);
         }
         let average = flush(k::excel_numeric::excel_x87_div(reciprocal_sum, values.len() as f64));
         if average == 0.0 {
