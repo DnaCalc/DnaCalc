@@ -249,7 +249,18 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
     match result(site, kept)? {
         Some(kept) => Ok(kept),
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
-        None => kit::as_result(site, args, 2, services),
+        // An array here is FILTER's own result, not the typed or held array it was given
+        // (dc-h9u.2): =INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,FILTER(x,x<0,{7,8})),0,0),1,2)
+        // spills 7, 8 where LAMBDA(x,{7,8}) gives 7 (Excel 16.0.20625, 2026-12-17).
+        None => {
+            let fallback = kit::as_result(site, args, 2, services)?;
+            Ok(match fallback.core_ref() {
+                CoreRef::Array(array) if fallback.callable_value().is_none() => {
+                    CalcValue::array(array.clone().computed_for_group_index())
+                }
+                _ => fallback,
+            })
+        }
     }
 }
 
