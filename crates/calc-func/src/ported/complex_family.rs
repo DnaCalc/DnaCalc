@@ -2,13 +2,9 @@
 //! OxFunc functions/complex_family.rs; the argument reading lives in the engineering family.
 
 use crate::ported::excel_numeric::{
-    crt_hypot,
     excel_sqrt_staged, excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_recip, excel_x87_sub,
 };
 use crate::value::WorksheetErrorCode;
-
-const HYPERBOLIC_SINGLE_EXP_MIN: f64 = 20.0;
-const HYPERBOLIC_COSH_SERIES_MAX: f64 = 0.0001;
 
 fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() { 0.0 } else { value }
@@ -86,25 +82,25 @@ impl ParsedComplex {
         // algebraically equivalent squared-denominator expression loses tiny/huge inputs
         // and has different rounding on ordinary inputs. W111's independent real and
         // complex-text captures distinguish these operation graphs, including the small
-        // imaginary residual in (3e150+4e150i)/(3e150+4e150i).
-        // Excel 16.0.20625 (dc-j9k.682): the final quotients are x87 extended divisions stored to binary64
-        // (84.00048828125 / -1048575.9999847412 is one unit below the binary64 quotient).
-        // Excel flushes the ratio and products before the additions. The final divisions
-        // still consume a subnormal numerator produced by cancellation (dc-j9k.837).
-        let product = |value, ratio| flush_subnormal(value * ratio);
+        // imaginary residual in (3e150+4e150i)/(3e150+4e150i). Every step is an x87 operation
+        // stored to binary64, as in IMPRODUCT and IMABS, the ratio and the products below the normal
+        // range 0 (dc-j9k.682, .837; sweep280, Excel 16.0.20625, r3/DIVX: 13 of 13 operands chosen
+        // where a binary64 ratio, products and sums before the x87 quotients give other digits, which
+        // matched none).
+        let product = |value, ratio| flush_subnormal(excel_x87_mul(value, ratio));
         let (re, im) = if other.re.abs() >= other.im.abs() {
-            let ratio = flush_subnormal(other.im / other.re);
-            let denominator = other.re + product(other.im, ratio);
+            let ratio = flush_subnormal(excel_x87_div(other.im, other.re));
+            let denominator = excel_x87_add(other.re, product(other.im, ratio));
             (
-                excel_x87_div(self.re + product(self.im, ratio), denominator),
-                excel_x87_div(self.im - product(self.re, ratio), denominator),
+                excel_x87_div(excel_x87_add(self.re, product(self.im, ratio)), denominator),
+                excel_x87_div(excel_x87_sub(self.im, product(self.re, ratio)), denominator),
             )
         } else {
-            let ratio = flush_subnormal(other.re / other.im);
-            let denominator = other.im + product(other.re, ratio);
+            let ratio = flush_subnormal(excel_x87_div(other.re, other.im));
+            let denominator = excel_x87_add(other.im, product(other.re, ratio));
             (
-                excel_x87_div(product(self.re, ratio) + self.im, denominator),
-                excel_x87_div(product(self.im, ratio) - self.re, denominator),
+                excel_x87_div(excel_x87_add(product(self.re, ratio), self.im), denominator),
+                excel_x87_div(excel_x87_sub(product(self.im, ratio), self.re), denominator),
             )
         };
         Ok(Self::quotient(re, im))
@@ -121,9 +117,6 @@ impl ParsedComplex {
     }
     pub(crate) fn conj(self) -> Self {
         Self::new(self.re, -self.im, None)
-    }
-    pub(crate) fn abs(self) -> f64 {
-        crt_hypot(self.re, self.im)
     }
     /// IMABS scales by the larger magnitude: `large * sqrt(1 + (small / large)^2)`, each of the five
     /// operations an x87 one stored to binary64 (dc-j9k.522; sweep280, Excel 16.0.20625: 215 of 215
@@ -195,25 +188,36 @@ impl ParsedComplex {
         };
         Self::new(flush(crate::ported::excel_numeric::excel_x87_mul(s, cos)), flush(crate::ported::excel_numeric::excel_x87_mul(s, sin)), None)
     }
+    /// The two parts' squares as IMLN, IMPOWER and IMSQRT form them: x87 products stored to binary64, a
+    /// square below the normal range 0.
+    fn squares(self) -> (f64, f64) {
+        let square = |x: f64| flush_subnormal(excel_x87_mul(x, x));
+        (square(self.re), square(self.im))
+    }
+    /// |z| as IMLN and IMPOWER form it off the axes, and IMSQRT's radius squared: the x87 root of the
+    /// x87 sum of the [`Self::squares`], each stored, so a square below the normal range stops counting
+    /// and an overflowing one makes it infinite (sweep280, Excel 16.0.20625, r3/LN1, LN2, SQ, PW: 600 of
+    /// 600 random IMLN operands, 300 of them within 1e-3 of |z| = 1, then 51 of 51 chosen where x87 and
+    /// binary64 squares differ, in IMLN and IMSQRT alike, and 651 of 651 IMPOWER rows; the runtime's
+    /// hypot held 573 of the 600 and 0 of the 51, binary64 squares with an x87 root 600 and 0, IMABS's
+    /// scaled form 474 and 14, and in IMPOWER 581, 605 and 465 of the 651).
+    fn modulus(self) -> f64 {
+        let (re, im) = self.squares();
+        excel_sqrt_staged(excel_x87_add(re, im))
+    }
     pub(crate) fn ln(self) -> Result<Self, WorksheetErrorCode> {
-        // Excel (dc-j9k.175, live probes): the squares flush subnormal results; a sum that is 0 or
-        // infinite is #NUM!, and so is an overflowing im/re ratio (1e-300-1.8e8i). Only when both parts are
-        // nonzero: a real or pure imaginary argument takes the real route (IMLN("1e-300") = -690.78).
-        let square = |x: f64| {
-            let value = x * x;
-            if value < f64::MIN_POSITIVE { 0.0 } else { value }
-        };
-        let sum = square(self.re) + square(self.im);
-        if self.re != 0.0 && self.im != 0.0 && (sum == 0.0 || !sum.is_finite()) {
-            return Err(WorksheetErrorCode::Num);
-        }
-        // A square below the normal range is dropped from the modulus too, so a part that small
-        // stops counting (dc-krfr5, Excel 16.0.20625.20142: IMLN("-3.4085115977066143E-152
+        // On an axis the magnitude is the part's, the real route (IMLN("1e-300") = -690.78); off them it
+        // is the modulus, and one that is 0 or infinite is #NUM! (dc-j9k.175, dc-krfr5: a part whose
+        // square is below the normal range stops counting, IMLN("-3.4085115977066143E-152
         // +1.8264422038020692E-157i") has real part ln 3.4085115977066143E-152).
-        let dropped = |part: f64| part != 0.0 && square(part) == 0.0;
-        let off_axis = self.re != 0.0 && self.im != 0.0;
-        let mag = if off_axis && (dropped(self.re) || dropped(self.im)) { sum.sqrt() } else { self.abs() };
-        if mag == 0.0 {
+        let mag = if self.im == 0.0 {
+            self.re.abs()
+        } else if self.re == 0.0 {
+            self.im.abs()
+        } else {
+            self.modulus()
+        };
+        if mag == 0.0 || !mag.is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
         // Off the real axis the argument is IMARGUMENT's (atan of the part ratio with the quadrant
@@ -229,25 +233,14 @@ impl ParsedComplex {
         Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), flush_subnormal(im), None))
     }
     pub(crate) fn sqrt(self) -> Self {
-        // IMSQRT has a distinct magnitude graph from IMABS: square each component with
-        // subnormal arithmetic results flushed, add, then take two square roots. The
-        // retained W111 term/sum controls also distinguish finite-term sum overflow
-        // (published zero) from an overflowing individual square (published #NUM!).
-        let square = |x: f64| {
-            let value = x * x;
-            if value < f64::MIN_POSITIVE {
-                0.0
-            } else {
-                value
-            }
-        };
-        let re_square = square(self.re);
-        let im_square = square(self.im);
-        let sum = re_square + im_square;
+        // The radius is the root of the modulus ([`Self::modulus`]). A sum of finite squares that
+        // overflows publishes zero, an overflowing square #NUM! (W111 term/sum controls).
+        let (re_square, im_square) = self.squares();
+        let sum = excel_x87_add(re_square, im_square);
         if re_square.is_finite() && im_square.is_finite() && sum.is_infinite() {
             return Self::new(0.0, 0.0, None);
         }
-        let radius = crate::ported::excel_numeric::excel_sqrt_staged(crate::ported::excel_numeric::excel_sqrt_staged(sum));
+        let radius = excel_sqrt_staged(excel_sqrt_staged(sum));
         // IMSQRT publishes angle zero for the argument primitive's zero/ratio errors;
         // IMARGUMENT exposes #DIV/0! for those same input boundaries.
         let argument = self.argument().unwrap_or(0.0);
@@ -258,12 +251,13 @@ impl ParsedComplex {
             None,
         )
     }
-    /// `(cosh y, sinh y)` as IMSIN and IMCOS form them, `(e + 1/e) / 2` and `(e - 1/e) / 2` from
-    /// `e = EXP(y)`. That exponential has IMEXP's range: above 709.7, or with e below the normal range
+    /// `(cosh y, sinh y)` as IMSIN and IMCOS, the Analysis ToolPak's, form them: `(e + 1/e) / 2` and
+    /// `(e - 1/e) / 2` from `e = EXP(y)`, binary64 sums and no series, so a small y cancels
+    /// (IMSIN("0+1e-16i") is "0"); Excel 2013's functions have their own helper ([`hyperbolic`]). That exponential has IMEXP's range: above 709.7, or with e below the normal range
     /// (so that 1/e overflows), the function is #NUM! (sweep280, Excel 16.0.20625: "0.5+709.7i" computes
     /// and "0.5+709.70000000001i" is #NUM!; "0.5-708.396418532264i" computes and ...265i, where e^y
     /// falls below 2^-1022, is #NUM!; 0, 0.5 and 1e-10 real parts alike).
-    fn circular_hyperbolic_parts(self) -> Result<(f64, f64), WorksheetErrorCode> {
+    fn toolpak_hyperbolic_parts(self) -> Result<(f64, f64), WorksheetErrorCode> {
         let positive = crate::ported::exp_fn::exp_kernel(self.im);
         if self.im > super::real_policy::ENGINEERING_EXP_LIMIT || positive < f64::MIN_POSITIVE {
             return Err(WorksheetErrorCode::Num);
@@ -273,12 +267,12 @@ impl ParsedComplex {
     }
     pub(crate) fn sin(self) -> Result<Self, WorksheetErrorCode> {
         let (sin, cos) = complex_circular_parts(self.re);
-        let (cosh, sinh) = self.circular_hyperbolic_parts()?;
+        let (cosh, sinh) = self.toolpak_hyperbolic_parts()?;
         Ok(Self::new(product(sin, cosh), product(cos, sinh), None))
     }
     pub(crate) fn cos(self) -> Result<Self, WorksheetErrorCode> {
         let (sin, cos) = complex_circular_parts(self.re);
-        let (cosh, sinh) = self.circular_hyperbolic_parts()?;
+        let (cosh, sinh) = self.toolpak_hyperbolic_parts()?;
         Ok(Self::new(product(cos, cosh), product(-sin, sinh), None))
     }
     /// Excel 20527 takes the imaginary limit before reducing the real argument.
@@ -299,21 +293,26 @@ impl ParsedComplex {
                 None,
             ));
         }
+        self.double_angle_quotient(false)
+    }
+    /// IMTAN (`cotangent` false) and IMCOT off the real axis: `(sin 2x + i sinh 2y) / (cosh 2y + cos 2x)`
+    /// and `(sin 2x - i sinh 2y) / (cosh 2y - cos 2x)`, the denominator the stored `cosh 2y + 1` less the
+    /// circular square `2 sin^2 x` (`2 cos^2 x`), an x87 product stored as IMSEC and IMCSC store theirs,
+    /// and the numerator's `sin 2x` the stored x87 product `2 sin x cos x` (eng19; sweep280, Excel
+    /// 16.0.20625, r3/HYP: 300 of 300 random IMTAN and IMCOT operands; a binary64 square held 300 and
+    /// 299, the small-z IMCOT cancellation at "-0.0179672422782141-0.00859430750884904i" telling them
+    /// apart). The hyperbolic parts are [`circular_hyperbolic`]'s of 2y.
+    fn double_angle_quotient(self, cotangent: bool) -> Result<Self, WorksheetErrorCode> {
         let (sin, cos) = complex_circular_parts(self.re);
-        let (cosh_double, sinh_double) = double_angle_hyperbolic(2.0 * self.im);
-        // Store the hyperbolic sum before the circular subtraction, as in cotangent.
-        let denom = excel_x87_sub(cosh_double + 1.0, 2.0 * sin * sin);
+        let (sinh_double, cosh_double) = circular_hyperbolic(2.0 * self.im);
+        let circular = if cotangent { cos } else { sin };
+        let denom = excel_x87_sub(cosh_double + 1.0, excel_x87_mul(2.0 * circular, circular));
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        // Off-axis Excel 20527 controls retain the scalar SIN/COS reduction in
-        // the double-angle numerator (eng19; jnt_parity_complex D389).
-        let re = excel_x87_div(2.0 * sin * cos, denom);
-        Ok(Self::new(
-            if re.is_subnormal() { 0.0 } else { re },
-            excel_x87_div(sinh_double, denom),
-            None,
-        ))
+        let re = excel_x87_div(excel_x87_mul(2.0 * sin, cos), denom);
+        let im = if cotangent { -sinh_double } else { sinh_double };
+        Ok(Self::new(flush_subnormal(re), excel_x87_div(im, denom), None))
     }
     /// The direct real-axis IMSINH/IMCOSH results have EXP's overflow domain.
     /// Their reciprocal companions retain the wider runtime computation.
@@ -322,35 +321,6 @@ impl ParsedComplex {
             return Err(WorksheetErrorCode::Num);
         }
         Ok(())
-    }
-    /// Excel 20527 complex hyperbolic parts `(sinh(x), cosh(x))` (dc-ymjf.2.139):
-    /// - `|x| >= 20.0`: `EXP(|x|) / 2.0`, infinite where `EXP(|x|)`
-    ///   overflows (real-axis `IMSINH`/`IMCOSH` enforce `EXP`'s domain via
-    ///   `check_real_hyperbolic_domain`).
-    /// - `|x| < 20.0`: `em = EXP(-x)`, `inv = 1.0 / em`, `sinh = (inv - em) / 2.0` (or
-    ///   `x + x^3/6 + x^5/120` for `|x| <= 0.01`), `cosh = (inv + em) / 2.0` (or
-    ///   `1.0 + x^2/2` for `|x| <= 0.0001`).
-    fn hyperbolic_parts(x: f64) -> (f64, f64) {
-        // Past EXP's range both parts are infinite, and so beyond every limit is Excel's overflow
-        // number (sweep280, Excel 16.0.20625: IMSECH(710), IMCSCH(1E+300) and IMSECH(G2) are "0").
-        if !(x.abs() < HYPERBOLIC_SINGLE_EXP_MIN) {
-            let half = crate::ported::exp_fn::exp_kernel(x.abs()) / 2.0;
-            let half = if half.is_finite() { half } else { f64::INFINITY };
-            return (if x < 0.0 { -half } else { half }, half);
-        }
-        let em = crate::ported::exp_fn::exp_kernel(-x);
-        let inv = excel_x87_recip(em);
-        let sinh = if x.abs() <= 0.01 {
-            sinh_series(x)
-        } else {
-            excel_x87_sub(inv, em) / 2.0
-        };
-        let cosh = if x.abs() <= HYPERBOLIC_COSH_SERIES_MAX {
-            excel_x87_add(1.0, (x * x) / 2.0)
-        } else {
-            excel_x87_add(inv, em) / 2.0
-        };
-        (sinh, cosh)
     }
     /// Off-axis overflow-avoidance branch for `x > 709.0 || x < -708.0` (matching the
     /// `2y > 709.0 || 2y < -708.0` threshold of `IMTAN`/`IMCOT`): Excel computes
@@ -380,7 +350,7 @@ impl ParsedComplex {
         if let Some((re_mag, im_mag)) = self.large_off_axis_hyperbolic() {
             return Self::new(if self.re < 0.0 { -re_mag } else { re_mag }, im_mag, None);
         }
-        let (sinh_re, cosh_re) = Self::hyperbolic_parts(self.re);
+        let (sinh_re, cosh_re) = hyperbolic(self.re);
         // Preserve the finite real axis when the real primitive overflows: its imaginary component
         // is zero, without forming infinity * sin(0); its real one is still the product with cos 0.
         if self.im == 0.0 && self.re.is_finite() {
@@ -393,7 +363,7 @@ impl ParsedComplex {
         if let Some((re_mag, im_mag)) = self.large_off_axis_hyperbolic() {
             return Self::new(re_mag, if self.re < 0.0 { -im_mag } else { im_mag }, None);
         }
-        let (sinh_re, cosh_re) = Self::hyperbolic_parts(self.re);
+        let (sinh_re, cosh_re) = hyperbolic(self.re);
         if self.im == 0.0 && self.re.is_finite() {
             return Self::new(cosh_re, 0.0, None);
         }
@@ -422,20 +392,7 @@ impl ParsedComplex {
             ));
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
-        let (sin, cos) = complex_circular_parts(self.re);
-        let (cosh_double, sinh_double) = double_angle_hyperbolic(2.0 * self.im);
-        // Store the sum first, then subtract the circular term in x87 precision.
-        // At im = 19 the subtraction can land on a binary64 midpoint.
-        let denom = excel_x87_sub(cosh_double + 1.0, 2.0 * cos * cos);
-        if denom == 0.0 {
-            return Err(WorksheetErrorCode::Num);
-        }
-        let re = excel_x87_div(2.0 * sin * cos, denom);
-        Ok(Self::new(
-            if re.is_subnormal() { 0.0 } else { re },
-            excel_x87_div(-sinh_double, denom),
-            None,
-        ))
+        self.double_angle_quotient(true)
     }
     pub(crate) fn sec(self) -> Result<Self, WorksheetErrorCode> {
         if self.im == 0.0 {
@@ -450,7 +407,8 @@ impl ParsedComplex {
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
+        let (sinh, cosh) = circular_hyperbolic(self.im);
+        let cosh_double = circular_hyperbolic(2.0 * self.im).1;
         let denom = Self::reciprocal_denominator(cosh_double, cos);
         if denom == 0.0 {
             return Err(WorksheetErrorCode::Num);
@@ -459,34 +417,6 @@ impl ParsedComplex {
             excel_x87_mul(cos, excel_x87_div(cosh, denom)),
             excel_x87_mul(sin, excel_x87_div(sinh, denom)),
         ))
-    }
-    /// `(sinh y, cosh y, cosh 2y)` as IMCSC and IMSEC form them (dc-j9k.604): the series and
-    /// single-exponential forms apply separately to y and 2y.
-    fn reciprocal_hyperbolic_parts(self) -> (f64, f64, f64) {
-        let magnitude = self.im.abs();
-        let hyperbolic = Self::hyperbolic_parts(self.im);
-        let (sinh, cosh) = if magnitude <= HYPERBOLIC_COSH_SERIES_MAX || magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
-            hyperbolic
-        } else {
-            let positive = crate::ported::exp_fn::exp_kernel(self.im);
-            let negative = crate::ported::excel_numeric::excel_x87_recip(positive);
-            let sinh = if magnitude <= 0.01 {
-                hyperbolic.0
-            } else {
-                (positive - negative) / 2.0
-            };
-            (sinh, (positive + negative) / 2.0)
-        };
-        let doubled = 2.0 * self.im;
-        let cosh_double = if doubled.abs() <= HYPERBOLIC_COSH_SERIES_MAX {
-            1.0 + doubled * doubled / 2.0
-        } else if doubled.abs() >= HYPERBOLIC_SINGLE_EXP_MIN {
-            Self::hyperbolic_parts(doubled).1
-        } else {
-            let exponential = crate::ported::exp_fn::exp_kernel(doubled);
-            (exponential + 1.0 / exponential) / 2.0
-        };
-        (sinh, cosh, cosh_double)
     }
     pub(crate) fn csc(self) -> Result<Self, WorksheetErrorCode> {
         let magnitude = self.im.abs();
@@ -506,7 +436,8 @@ impl ParsedComplex {
         }
         crate::ported::real_policy::ExcelRealPolicy::CIRCULAR_TRIG.check_arg(self.re)?;
         let (sin, cos) = complex_circular_parts(self.re);
-        let (sinh, cosh, cosh_double) = self.reciprocal_hyperbolic_parts();
+        let (sinh, cosh) = circular_hyperbolic(self.im);
+        let cosh_double = circular_hyperbolic(2.0 * self.im).1;
         // Excel 16.0.20625.20142 (dc-j9k.604) divides the hyperbolic factors by the
         // half-denominator before the circular products. The quotient can overflow
         // before a small circular factor would bring the finished component into range.
@@ -557,7 +488,7 @@ impl ParsedComplex {
         if self.exceeds_off_axis_hyperbolic_limit() {
             return Ok(Self::new(0.0, 0.0, None));
         }
-        let (sinh, cosh) = Self::hyperbolic_parts(self.re);
+        let (sinh, cosh) = hyperbolic(self.re);
         if self.im == 0.0 {
             let real = if cosecant { sinh } else { cosh };
             if real == 0.0 {
@@ -576,15 +507,20 @@ impl ParsedComplex {
             let (re, im) = if cosecant { (-sign * cos, sin) } else { (cos, -sign * sin) };
             return Ok(Self::quotient(excel_x87_div(re, half), excel_x87_div(im, half)));
         }
+        // `(cosh x cos y - i sinh x sin y) / (sinh^2 x + cos^2 y)` for the secant and
+        // `(sinh x cos y - i cosh x sin y) / (sinh^2 x + sin^2 y)` for the cosecant, each product, the
+        // sum and the quotients x87 operations stored to binary64, as IMSEC's and IMCSC's are (sweep280,
+        // Excel 16.0.20625, r3/HYP, HYPY: 300 of 300 random operands each, then 52 of 52 chosen where
+        // binary64 steps give other digits, which matched none).
         let (real, imaginary, trig) = if cosecant {
-            (sinh * cos, cosh * sin, sin)
+            (excel_x87_mul(sinh, cos), excel_x87_mul(cosh, sin), sin)
         } else {
-            (cosh * cos, sinh * sin, cos)
+            (excel_x87_mul(cosh, cos), excel_x87_mul(sinh, sin), cos)
         };
-        // Excel sums sinh(x)^2 and sin(y)^2 (cos(y)^2 for IMSECH),
-        // dropping each term below 2^-1024 before the sum (dc-j9k.399).
+        // Each square drops below 2^-1024 before the sum (dc-j9k.399: IMCSCH("7.45E-155+7.45E-155i")
+        // is #NUM!, "7.47E-155+7.47E-155i" 6.69344042838019E+153-6.69344042838019E+153i), the tiny
+        // squares kept at binary64 precision through a power-of-two scale.
         const MIN_SQUARE_FACTOR: f64 = 7.458340731200207e-155; // 2^-512
-        // Keep binary64 precision in the tiny squares using their extended exponent range.
         let scale = if sinh.abs().max(trig.abs()) < 2.0 * MIN_SQUARE_FACTOR {
             1.0 / MIN_SQUARE_FACTOR
         } else {
@@ -595,27 +531,23 @@ impl ParsedComplex {
                 0.0
             } else {
                 let value = value * scale;
-                value * value
+                excel_x87_mul(value, value)
             }
         };
-        let denominator = square(sinh) + square(trig);
+        let denominator = excel_x87_add(square(sinh), square(trig));
         if denominator == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
         Ok(Self::quotient(
-            (real * scale / denominator) * scale,
-            (-imaginary * scale / denominator) * scale,
+            excel_x87_div(real * scale, denominator) * scale,
+            excel_x87_div(-imaginary * scale, denominator) * scale,
         ))
     }
     pub(crate) fn power(self, exponent: f64) -> Result<Self, WorksheetErrorCode> {
+        // Zero to a positive power is 0, to any other #NUM! (IMPOWER(0,0) and IMPOWER(J9,J9) of blank
+        // cells are #NUM!).
         if self.re == 0.0 && self.im == 0.0 {
-            if exponent < 0.0 {
-                return Err(WorksheetErrorCode::Num);
-            }
-            if exponent == 0.0 {
-                return Ok(Self::new(1.0, 0.0, None));
-            }
-            return Ok(Self::new(0.0, 0.0, None));
+            return if exponent > 0.0 { Ok(Self::new(0.0, 0.0, None)) } else { Err(WorksheetErrorCode::Num) };
         }
         let on_axis = self.im == 0.0 || self.re == 0.0;
         // Off the axes either part's ratio to the other overflowing is #NUM! for every exponent
@@ -634,10 +566,18 @@ impl ParsedComplex {
         } else {
             self.argument().map_err(|_| WorksheetErrorCode::Num)?
         };
-        // Excel forms the squared modulus of every operand but a positive real and a pure
-        // imaginary one: beyond the binary64 range it is #NUM! (Excel 20625, dc-j9k.490).
-        let squares_modulus = !(self.re == 0.0 || positive_real);
-        if squares_modulus && (self.re * self.re + self.im * self.im).is_infinite() {
+        // A positive real and a pure imaginary operand are raised from the part's magnitude; every other
+        // one from the modulus ([`Self::modulus`]), which is #NUM! beyond the binary64 range (Excel 20625,
+        // dc-j9k.490) and drops a square below the normal range (dc-df5cy: "-1E-151+1E-154i" ^ 1 is
+        // "-9.99999500000375E-152+9.99999500000604E-155i"), though the angle keeps that part.
+        let modulus = if positive_real {
+            self.re
+        } else if self.re == 0.0 {
+            self.im.abs()
+        } else {
+            self.modulus()
+        };
+        if modulus.is_infinite() {
             return Err(WorksheetErrorCode::Num);
         }
         // An angle `argument * n` that overflows binary64 decides before the magnitude: "0" for a
@@ -651,22 +591,9 @@ impl ParsedComplex {
                 Err(WorksheetErrorCode::Num)
             };
         }
-        // The squared modulus drops a square below the binary64 normal range (Excel 20625,
-        // dc-df5cy: "-1E-151+1E-154i" ^ 1 is "-9.99999500000375E-152+9.99999500000604E-155i").
-        // A part that small stops counting in the modulus, though the angle keeps it; with both
-        // dropped the modulus is zero, "0" for a positive exponent and #NUM! otherwise.
-        let dropped = |part: f64| part != 0.0 && part * part < f64::MIN_POSITIVE;
-        let mut modulus = self.abs();
-        if squares_modulus && (dropped(self.re) || dropped(self.im)) {
-            let square = |part: f64| if dropped(part) { 0.0 } else { part * part };
-            modulus = (square(self.re) + square(self.im)).sqrt();
-            if modulus == 0.0 {
-                return if exponent > 0.0 {
-                    Ok(Self::new(0.0, 0.0, None))
-                } else {
-                    Err(WorksheetErrorCode::Num)
-                };
-            }
+        // With both squares dropped the modulus is zero: "0" for a positive exponent and #NUM! otherwise.
+        if modulus == 0.0 {
+            return if exponent > 0.0 { Ok(Self::new(0.0, 0.0, None)) } else { Err(WorksheetErrorCode::Num) };
         }
         // Off the axes too the magnitude is POWER's kernel (112 of 112 general-complex rows at
         // |n| up to 313.6, Excel 20625, dc-j9k.595; crt_pow matched 70).
@@ -708,40 +635,42 @@ impl ParsedComplex {
     }
 }
 
+/// `(sinh t, cosh t)` as Excel's complex functions of Excel 2013 form them, one helper for all eight
+/// (dc-ymjf.2.139): from 20 up `EXP(|t|) / 2` for both, infinite past EXP's range (and so for Excel's
+/// overflow number, beyond every limit: IMSECH(710), IMCSCH(1E+300) and IMSECH(G2) are "0"); below it
+/// `em = EXP(-t)` and its x87 reciprocal `inv`, `sinh = (inv - em) / 2` and `cosh = (inv + em) / 2`, each
+/// sum and difference an x87 one stored, with the series `t + t^3/6 + t^5/120` for sinh up to |t| = 0.01
+/// and `1 + t^2/2` for cosh up to 0.0001. IMSINH, IMCOSH, IMSECH and IMCSCH take it at x; IMSEC, IMCSC,
+/// IMTAN and IMCOT at -y, as hyperbolic functions of iz = -y + ix ([`circular_hyperbolic`]). Sweep280,
+/// Excel 16.0.20625, r3/HYP, 300 fresh random operands per function, the hyperbolic argument up to 22:
+/// EXP(-t) matched 300 of 300 in each of the eight, EXP(+t) 263 to 268 in the four of x and 300 in the
+/// four of y (where -t = y), so the circular functions' EXP(+y) of before is this helper at -y.
+fn hyperbolic(t: f64) -> (f64, f64) {
+    let magnitude = t.abs();
+    if !(magnitude < 20.0) {
+        let half = crate::ported::exp_fn::exp_kernel(magnitude) / 2.0;
+        let half = if half.is_finite() { half } else { f64::INFINITY };
+        return (if t < 0.0 { -half } else { half }, half);
+    }
+    let em = crate::ported::exp_fn::exp_kernel(-t);
+    let inv = excel_x87_recip(em);
+    let sinh = if magnitude <= 0.01 { sinh_series(t) } else { excel_x87_sub(inv, em) / 2.0 };
+    let cosh = if magnitude <= 0.0001 { excel_x87_add(1.0, (t * t) / 2.0) } else { excel_x87_add(inv, em) / 2.0 };
+    (sinh, cosh)
+}
+
+/// `(sinh y, cosh y)` as the circular functions IMSEC, IMCSC, IMTAN and IMCOT take them: the
+/// [`hyperbolic`] parts at -y, the sinh's sign turned back.
+fn circular_hyperbolic(y: f64) -> (f64, f64) {
+    let (sinh, cosh) = hyperbolic(-y);
+    (-sinh, cosh)
+}
+
 /// Either sum can land on a binary64 midpoint after extended rounding.
 /// Store the cubic correction before adding the fifth-order term (dc-07t5x, dc-nbc6p).
 fn sinh_series(x: f64) -> f64 {
     let cubic = excel_x87_add(x, (x * x * x) / 6.0);
     excel_x87_add(cubic, (x * x * x * x * x) / 120.0)
-}
-
-/// `(cosh d, sinh d)` at IMTAN's and IMCOT's doubled imaginary part `d = 2y` (Excel 16.0.20625,
-/// lane cbn1, dc-j9k.78): `1 + d^2/2` and the series `d + d^3/6 + d^5/120` up to |d| = 0.0001, the
-/// series with the exponential's cosh up to 0.01, `(e -/+ 1/e) / 2` from `e = EXP(d)` below 20,
-/// and `EXP(|d|) / 2` from 20, the bound IMSINH and IMCOSH have ([`ParsedComplex::hyperbolic_parts`]).
-/// IMTAN took the runtime's cosh and sinh before: 55 recorded rows differed in the fifteenth digit.
-/// IMCOT summed its series as `d + d^3 (1/6 + d^2/120)`: 13 of 14 recorded rows differed there.
-fn double_angle_hyperbolic(doubled: f64) -> (f64, f64) {
-    let magnitude = doubled.abs();
-    if magnitude >= HYPERBOLIC_SINGLE_EXP_MIN {
-        let half = crate::ported::exp_fn::exp_kernel(magnitude) / 2.0;
-        if half.is_finite() {
-            return (half, if doubled < 0.0 { -half } else { half });
-        }
-    }
-    if magnitude <= HYPERBOLIC_COSH_SERIES_MAX {
-        return (1.0 + (doubled * doubled) / 2.0, sinh_series(doubled));
-    }
-    let exponential = crate::ported::exp_fn::exp_kernel(doubled);
-    // As in hyperbolic_parts, round the reciprocal in extended precision before
-    // storing it. Subtraction in sinh can magnify a one-bit change (dc-j9k.78).
-    let reciprocal = excel_x87_recip(exponential);
-    let sinh = if magnitude <= 0.01 {
-        sinh_series(doubled)
-    } else {
-        (exponential - reciprocal) / 2.0
-    };
-    ((exponential + reciprocal) / 2.0, sinh)
 }
 
 pub(crate) fn normalize_zero(n: f64) -> f64 {
@@ -763,8 +692,7 @@ pub(crate) fn number_to_excel_text(n: f64) -> Result<String, WorksheetErrorCode>
     }
 
     let sign = if n < 0.0 { "-" } else { "" };
-    let exact = crate::decimal::ExactDecimal::fifteen_x87(n, true)
-        .expect("finite non-zero complex coefficient");
+    let exact = crate::decimal::ExactDecimal::fifteen_x87(n, true);
     let digits = exact.coefficient.digits();
     let scale = exact.exponent;
     let decimal = format!("{digits}e{scale}");

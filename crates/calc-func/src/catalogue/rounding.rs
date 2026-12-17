@@ -8,8 +8,8 @@
 //!
 //! ABS, SIGN, EVEN and ODD act on the binary64 itself. INT also reads large values directly,
 //! with a binary64 adjustment for negative fractions. TRUNC, ROUND, ROUNDUP and ROUNDDOWN round to a decimal position; they read
-//! each number to 15 significant digits ([`ExactDecimal::fifteen_x87`] where the scaling is exact
-//! on the x87 unit, [`ExactDecimal::fifteen`] elsewhere), compute on that decimal exactly, and
+//! each number to 15 significant digits as the x87 unit scales it ([`ExactDecimal::fifteen_x87`]),
+//! compute on that decimal exactly, and
 //! convert the exact result once to the nearest binary64 at an arithmetic site. So
 //! ROUND(2.675,2) is 2.68, as the typed 2.675 reads, although the binary64 of 2.675 lies below
 //! the half, and TRUNC(2.9999999999999996) is 3 (dc-bd5). ROUND counts num_digits as a 32-bit
@@ -276,11 +276,10 @@ fn rounddown(
 /// between 10^-1074 and 10^308), so clamping a position here changes no result.
 const PLACES: i32 = 2000;
 
-/// The fifteen significant digits the rounding functions round: the x87 reading where it is
-/// known ([`ExactDecimal::fifteen_x87`]), and otherwise the number read to fifteen significant
-/// digits, a half away from zero ([`ExactDecimal::fifteen`]).
+/// The fifteen significant digits the rounding functions round: the x87 reading
+/// ([`ExactDecimal::fifteen_x87`]).
 fn reading(number: f64, ties_up: bool) -> ExactDecimal {
-    ExactDecimal::fifteen_x87(number, ties_up).unwrap_or_else(|| ExactDecimal::fifteen(number).0)
+    ExactDecimal::fifteen_x87(number, ties_up)
 }
 
 /// A result below the normal range is 0, as Excel gives it (dc-bd5:

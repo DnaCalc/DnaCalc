@@ -120,7 +120,7 @@ fn publish_truncated(value: f64, places: i64) -> Result<f64, WorksheetErrorCode>
     if scaled == 0.0 || !scaled.is_finite() {
         return Ok(value);
     }
-    let reading = ExactDecimal::fifteen_x87(scaled, true).unwrap_or_else(|| ExactDecimal::fifteen(scaled).0);
+    let reading = ExactDecimal::fifteen_x87(scaled, true);
     let kept = reading.round_at(0, Direction::TowardZero).unwrap_or(reading);
     if kept.coefficient.is_zero() {
         return Ok(0.0);
