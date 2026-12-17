@@ -888,18 +888,19 @@ fn linear_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
 }
 
 /// A GROWTH prediction: the product of `EXP(b_j*x_j)` in predictor order, from 1, then
-/// `EXP(intercept)` times it, using stored PC64 x87 arithmetic (Carbon cb12 / dc-j9k.69).
+/// `EXP(intercept)` times it, using stored PC64 x87 arithmetic (Carbon cb12 / dc-j9k.69). Each
+/// stored product below the normal range is +0, as Excel's operators store one; a term is not
+/// (Excel 16.0.20625, sweep280 stats r3 review3, over a fit with EXP(b_j) = 2: at {100,-1030} the
+/// prediction is 2^-930 while at {-1030,100} it is 0, and with EXP(intercept) = 2^100 at
+/// {-600,-430} it is 0, at {-600,-400} 2^-900; dc-j9k.804's single predictor at -1030 is 0).
 fn exponential_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
-    let mul = excel_numeric::excel_x87_mul;
+    let mul = |a: f64, b: f64| excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b));
     let product = model
         .coefficients
         .iter()
         .zip(x.iter())
         .fold(1.0, |product, (b, x)| {
-            // Excel 16.0.20625 (Touchstone, fzd2, dc-j9k.804): a stored power term below the normal
-            // range reads as zero, so the prediction is zero (not a small normal number).
-            let term = excel_numeric::excel_exp(mul(*b, *x));
-            mul(product, if term.is_subnormal() { 0.0 } else { term })
+            mul(product, excel_numeric::excel_exp(excel_numeric::excel_x87_mul(*b, *x)))
         });
     mul(excel_numeric::excel_exp(model.intercept), product)
 }

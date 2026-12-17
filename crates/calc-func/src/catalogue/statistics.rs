@@ -615,17 +615,17 @@ ported_shared_family! {
         out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, RegressionNumbers::LinearForecast)
+        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true)
     }
     56 growth |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, RegressionNumbers::ExponentialForecast)
+        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true)
     }
     // R25 legacy INDEX captures retain both predictor columns below LINEST and LOGEST.
     57 linest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, RegressionNumbers::Coefficients)
+        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false)
     }
     58 logest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, RegressionNumbers::Coefficients)
+        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false)
     }
     59 forecast_ets |s, a, sv| {
         ets::evaluate(s, a, sv, ets::Output::Forecast)
@@ -641,19 +641,15 @@ ported_shared_family! {
     }
 }
 
-#[derive(Clone, Copy)]
-enum RegressionNumbers {
-    LinearForecast,
-    ExponentialForecast,
-    Coefficients,
-}
 
 /// LINEST, LOGEST, TREND and GROWTH: OxFunc's evaluation over the arguments with each reference
 /// read into an array (a blank cell is Empty, which those functions refuse with #VALUE!), its
 /// number results published by the number rule. They read in three steps (Excel 16.0.20625,
 /// lane cf-stats): an error given directly, in any argument, is the result, the first in argument
-/// order, where text as const or stats that spells no logical is #VALUE!
-/// (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
+/// order, where known_ys left out, and text that spells no logical or a LAMBDA as const or stats,
+/// are #VALUE! (`=LINEST({1;2;3},{1;2},"x",#N/A)`, sweep280 regr3; `=LINEST(,#N/A)`,
+/// `=LINEST({1;2;3},{1;2},LAMBDA(x,x),#N/A)` and `=TREND({1;2;3},{1;2},{3},LAMBDA(x,x))`, stats r3
+/// review3; `=LINEST(A1:A4,B1:B4,NA())` and `=GROWTH({3,9,27},{1,2,3},#N/A)` are #N/A,
 /// `=TREND({1,2;3,4},1/0)` #DIV/0!, `=LINEST((A1:A2,B1:B3),#N/A)` #N/A); then shapes that do not
 /// agree are #REF!, a reference of several areas among them (`=LINEST((A1,A2))`,
 /// `=LINEST(D1,{1,2;3,4})` with #DIV/0! in D1); then a value that a range or an array holds and
@@ -666,13 +662,16 @@ fn regression(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
-    publication: RegressionNumbers,
+    // TREND and GROWTH, whose third argument is new_xs, not const.
+    forecast: bool,
 ) -> Step<CalcValue> {
-    let forecast = !matches!(publication, RegressionNumbers::Coefficients);
+    let flag = |index: usize| index == 3 || index == 2 && !forecast;
     if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
-        CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
+        _ if argument.callable_value().is_some() => flag(index).then_some(WorksheetErrorCode::Value),
+        CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
+        CoreRef::Error(code) => Some(code),
         // const and stats: text given directly that spells no logical.
-        CoreRef::Text(text) if index == 3 || index == 2 && !forecast => {
+        CoreRef::Text(text) if flag(index) => {
             crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)
         }
         _ => None,
@@ -684,9 +683,6 @@ fn regression(
     // `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
     // `=TREND({1;2;3},{1;2;3},,(A2,B1))` #VALUE!).
     let several = |index: usize| a.get(index).and_then(CalcValue::as_reference).is_some_and(|r| r.areas().len() > 1);
-    if a[0].is_missing() {
-        return fail(WorksheetErrorCode::Value);
-    }
     if several(0) || several(1) {
         return fail(WorksheetErrorCode::Ref);
     }
@@ -700,7 +696,7 @@ fn regression(
             }
             // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
             // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17).
-            CoreRef::Reference(reference) if index == 3 || index == 2 && !forecast => {
+            CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
                 grid(site, &first, 0, sv)?.cells.swap_remove(0)
             }
@@ -721,14 +717,8 @@ fn regression(
     }
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
-    // (dc-f41n9, dc-zis2b). GROWTH finishes with a product.
-    let number = |n: f64| match publication {
-        RegressionNumbers::LinearForecast | RegressionNumbers::Coefficients => {
-            out_with_subnormal(site, Ok(n))
-        }
-        RegressionNumbers::ExponentialForecast if n.is_subnormal() => site.number(0.0),
-        _ => site.number(n),
-    };
+    // (dc-f41n9, dc-zis2b). GROWTH finishes with a stored product.
+    let number = |n: f64| out_with_subnormal(site, Ok(n));
     match result.core_ref() {
         CoreRef::Number(n) => number(n),
         CoreRef::Array(array) => {
