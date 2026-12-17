@@ -51,7 +51,7 @@ pub fn z_test_kernel(
     if values.len() == 1 {
         return Err(WorksheetErrorCode::Div0);
     }
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     let count = values.len() as f64;
     // Live ZTEST probes with small supplied sigma distinguish x87 rounding of both
     // the running sum and the quotient for the mean.
@@ -66,6 +66,11 @@ pub fn z_test_kernel(
     // Z.TEST of {0, 2^-1022} at x = sigma = 2^-1022 is 0.9213503964748575, z = sqrt(2); at x = 0, 0.5).
     let mean = excel_underflow_to_zero(excel_x87_div(crate::adjust_final_sum(last_left, total), count));
     let sigma = match sigma {
+        // A computed sigma below 2^-1026 is zero to the test (Excel 16.0.20625, sweep280
+        // 2026-12-17: Z.TEST({0,0},2^-1022,2^-1027) is #NUM!, at 2^-1026 0.5).
+        Some(value) if value <= 0.0 || crate::catalogue::excel_hi16_zero(value) => {
+            return Err(WorksheetErrorCode::Num);
+        }
         Some(value) => value,
         None => {
             // Excel centers the sample first and flushes each subnormal square (dc-j9k.409).
@@ -78,21 +83,28 @@ pub fn z_test_kernel(
             if variance == 0.0 {
                 return Err(WorksheetErrorCode::Div0);
             }
-            if variance.is_subnormal() {
-                return Ok(0.5);
-            }
-            excel_sqrt_staged(variance)
+            // A stored variance below the normal range reads as 0 (dc-j9k.409).
+            excel_sqrt_staged(excel_underflow_to_zero(variance))
         }
     };
-    if sigma <= 0.0 || !sigma.is_finite() {
+    if !sigma.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
     // Excel stores the scaled difference before dividing by sigma and uses the
     // lower normal CDF of the resulting statistic (catalogue Z.TEST({1,5,3},2)).
     // Excel 16.0.20625 (fuzz dc-j9k.810): the product with sqrt(n) and the quotient are each stored before the next step.
-    let z = excel_x87_div(excel_x87_mul(x - mean, excel_sqrt_staged(count)), sigma);
-    // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407).
-    if mean.is_finite() && z.is_infinite() {
+    // The difference x - mean and sigma are stored values, and one below the normal range reads as
+    // 0, as the mean does (Excel 16.0.20625, sweep280 2026-12-17: Z.TEST({0,0},2^-1022,2^-1023) and
+    // Z.TEST({0,0},1E-300,2^-1023) are 0.5, sigma 0 making z infinite; Z.TEST({0,0},2^-1023,2^-1022)
+    // and Z.TEST of {2^-1022,2^-1022} at x = 1.5 * 2^-1022 are 0.5, the difference 0).
+    let difference = excel_underflow_to_zero(excel_x87_sub(x, mean));
+    let z = excel_x87_div(
+        excel_x87_mul(difference, excel_sqrt_staged(count)),
+        excel_underflow_to_zero(sigma),
+    );
+    // Excel returns the midpoint when standardization overflows with a valid mean (dc-j9k.407),
+    // and when it is 0 / 0 (Excel 16.0.20625, sweep280 2026-12-17: Z.TEST({0,0},0,2^-1023) is 0.5).
+    if mean.is_finite() && !z.is_finite() {
         return Ok(0.5);
     }
     crate::ported::normal_log_family::norm_s_dist_kernel(z, true)

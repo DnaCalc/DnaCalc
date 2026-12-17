@@ -530,7 +530,11 @@ fn z_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // argument; references and arrays are read only after the scalar arguments have been
     // validated (Excel 16.0.20625, sweep280 grid: Z.TEST(#N/A,#DIV/0!) is #N/A,
     // Z.TEST(#DIV/0!,#N/A) #DIV/0!, ZTEST(#N/A,2,#DIV/0!) #N/A).
-    let literal_sample = if !matches!(a[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_)) {
+    // A LAMBDA is read with the references (Excel 16.0.20625, sweep280 2026-12-17:
+    // Z.TEST(LAMBDA(t,t),#N/A) is #N/A).
+    let deferred = matches!(a[0].core_ref(), CoreRef::Reference(_) | CoreRef::Array(_))
+        || a[0].callable_value().is_some();
+    let literal_sample = if !deferred {
         Some(sample(site, a, 0, sv)?)
     } else {
         None
