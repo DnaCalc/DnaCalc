@@ -1,32 +1,29 @@
-//! The number-format engine that TEXT, FIXED and DOLLAR render with, ported from OxFml
-//! (crates/oxfml_core/src/format/ at 15daac5: engine.rs, number.rs, general.rs, datetime.rs and
-//! locale_tables.rs) and adapted to what Excel 16.0.20430 gave on this machine (Windows locale
-//! en-ZA with `.` as the decimal separator and a space as the group separator), read ad hoc
-//! through COM for about 70 TEXT, FIXED and DOLLAR calls:
+//! The number-format engine that TEXT, FIXED, DOLLAR and cell display write with, ported from
+//! OxFml (crates/oxfml_core/src/format/ at 15daac5: engine.rs, number.rs, general.rs, datetime.rs
+//! and locale_tables.rs) and brought to Excel's answers on this machine.
 //!
-//! - A format code reads the locale's own separators: the decimal separator is the decimal
-//!   point, and the group separator groups digits between digit placeholders and divides by 1000
-//!   when it follows the last one. Any other character, a `,` under en-ZA included, is a literal
-//!   written where it stands (`TEXT(1234567.891,"#,##0")` is `1234,568`).
-//! - Digits use the shared15-significant-digit conversion (whose remaining midpoint
-//!   departures are counted under dc-b1l.25), then round a half away
-//!   from zero, to the places the code shows; a negative number whose rounding is zero shows no
-//!   minus sign; DOLLAR retains the negative sign when its decimal places are non-negative.
-//! - Sections: one for every number; two for the non-negative and the negative numbers (the
-//!   second without a minus sign); three adding zero; a fourth for text; a condition in brackets
-//!   chooses its section. Colors in brackets are dropped; locale tags select date names; `[$R-1C09]` writes `R`.
-//! - `General` writes at most 11 characters besides the sign, switching to `d.ddddE+xx` for a
-//!   number too large or too small for that.
+//! A code is read once, by [`code`]: its sections, bracket tokens, conditions and the section a
+//! value takes, with every rule Excel checks before it writes anything. Only the decimal and group
+//! tokens come from the regional settings (a formula's code reads the locale's own separators; a
+//! cell's code reads `.` and `,`). Each kind of section then has one writer:
+//!
+//! - General ([`general`]): at most 11 characters besides the sign, switching to `d.ddddE+xx` for a
+//!   number too large or too small for that; among literals, a minus before them all.
+//! - Numbers ([`numeric`]): the decimal token is the point; the group token groups digits between
+//!   placeholders and divides by 1000 after the last one; any other character, a `,` under a space
+//!   group included, is a literal written where it stands (`TEXT(1234567.891,"#,##0")` is
+//!   `1234,568` there). Digits use the shared 15-significant-digit conversion, then round a half
+//!   away from zero to the places shown; percent signs multiply by 100 each.
+//! - Scientific ([`scientific`]) and fractions ([`FractionLayout`]).
 //! - Dates and times (y, m, d, h, s, AM/PM, elapsed [h], [m], [s]) through [`datetime`]; a negative
 //!   number under a date code is #VALUE!.
+//! - Text sections: `@` writes the text.
 //!
-//! A fraction (`?/?`, `??/16`, `# ?/?`, `# ??/??`) renders as [`FractionLayout`] says. A literal
-//! inside the decimal places and letters that are format tokens elsewhere (`B`, `e`, `g`, `A/P`)
-//! are not modelled and refuse the call. Under a host whose group separator is a space (en-ZA) a
-//! fraction with an integer part is #VALUE!, as Excel gave it.
+//! Without regional settings ([`text_without_settings`]) only what reads nothing but the known
+//! separators is written.
 
 pub(crate) mod cell_info;
-mod code_check;
+mod code;
 mod datetime;
 mod names;
 mod numerals;
@@ -54,15 +51,18 @@ type Rendered = Result<String, Failure>;
 
 pub(crate) const TEXT_OUTPUT_LIMIT: usize = 255;
 
-/// The host profiles measured by the scalar formatting questions.
-fn measured_host(profile: &FormatProfile) -> bool {
+/// The locales whose default calendar is measured: an untagged Buddhist year (`bbbb`) and era
+/// year (`e`) read the Gregorian calendar there (Excel 16.0.20625 en-ZA). Other locales may default
+/// to another calendar, so those fields are refused under them.
+fn measured_calendar_locale(profile: &FormatProfile) -> bool {
     matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost)
 }
 
-/// A literal atom exactly naming the measured currency ignores ASCII case.
-/// Quoted longer words stay literal; unquoted characters arrive one at a time.
+/// A literal that names the locale's currency symbol, in any ASCII case, is the symbol (Excel
+/// 16.0.20625 en-ZA: "r" writes R). Quoted longer words stay literal; unquoted characters arrive
+/// one at a time.
 fn currency_literal<'a>(profile: &FormatProfile, text: &'a str) -> &'a str {
-    if measured_host(profile) && profile.currency_symbol == "R" && text.eq_ignore_ascii_case("R") {
+    if !profile.currency_symbol.is_empty() && text.eq_ignore_ascii_case(profile.currency_symbol) {
         profile.currency_symbol
     } else {
         text
@@ -108,109 +108,6 @@ pub(crate) fn literal_integer_code(code: &str, decimal: &str, group: &str) -> bo
     digit
 }
 
-/// A code whose decimal token is `.` and whose group token is `,` or the space: Excel reads both
-/// the same way, the group token taking the comma's roles (grouping, scaling, one literal per run).
-fn dot_comma_code(profile: &FormatProfile) -> bool {
-    profile.format_code_decimal_token == "." && matches!(profile.format_code_group_token, "," | " ")
-}
-
-/// Numeric and literal comma formats that can render with the recorded separators alone.
-pub(crate) fn active_comma_code(code: &str, profile: &FormatProfile) -> bool {
-    dot_comma_code(profile)
-        && code.contains(',')
-        && sections(code).iter().all(|section| {
-            let Ok(section) = strip_tokens(section) else {
-                return false;
-            };
-            if section.locale_declared {
-                return false;
-            }
-            match items(&section.code, profile) {
-                Ok(tokens) => !tokens.iter().any(|item| matches!(item, Item::General | Item::TextPlaceholder)),
-                Err(Failure::Value) => true,
-                Err(Failure::NotModelled) => matches!(fraction_layout(&section.code, profile), Ok(Some(_)) | Err(Failure::Value)),
-            }
-        })
-}
-
-pub(crate) fn active_fraction_code(code: &str, profile: &FormatProfile) -> bool {
-    dot_comma_code(profile)
-        && code.contains('/')
-        && sections(code).iter().all(|section| {
-            strip_tokens(section).is_ok_and(|section| {
-                !section.locale_declared
-                    && matches!(fraction_layout(&section.code, profile), Ok(Some(_)) | Err(Failure::Value))
-            })
-        })
-}
-
-/// A quoted atom reads no format punctuation. A lower-case currency symbol may
-/// be written using the host's currency spelling.
-pub(crate) fn quoted_literal_code(code: &str) -> bool {
-    code.strip_prefix('"')
-        .and_then(|code| code.strip_suffix('"'))
-        .is_some_and(|text| !text.contains('"') && text != "r")
-}
-
-/// A decimal code whose only tokens are digits, a literal sign and the known
-/// decimal point. It reads no other locale facts.
-pub(crate) fn plain_decimal_code(code: &str) -> bool {
-    let code = code.strip_prefix('-').unwrap_or(code);
-    let Some((whole, fraction)) = code.split_once('.') else {
-        return false;
-    };
-    whole.bytes().all(|c| c.is_ascii_digit()) && fraction.bytes().all(|c| c.is_ascii_digit())
-}
-
-/// ASCII letter literals whose meaning does not read the recorded separators or
-/// any date, era or AM/PM token.
-pub(crate) fn plain_letter_literal_code(code: &str, decimal: &str, group: &str) -> bool {
-    !code.is_empty()
-        && code.chars().all(|c| {
-            c.is_ascii_alphabetic()
-                && !"ymdhsbegap".contains(c.to_ascii_lowercase())
-                && !decimal.contains(c)
-                && !group.contains(c)
-        })
-}
-
-/// Plain codes with an invalid exponent marker. Excel 20527 controls cover
-/// unquoted uppercase E and lowercase scientific-looking codes under several
-/// explicit date-display locales; quoted and escaped markers are not included.
-pub(crate) fn invalid_plain_exponent_code(code: &str) -> bool {
-    if code.bytes().all(|c| c.is_ascii_alphabetic()) && code.contains('E') {
-        return !code.eq_ignore_ascii_case("general");
-    }
-    let code = code.strip_prefix('-').or_else(|| code.strip_prefix('+')).unwrap_or(code);
-    let Some((position, marker)) = code.char_indices().find(|(_, c)| matches!(c, 'e' | 'E')) else {
-        return false;
-    };
-    let mantissa = &code[..position];
-    let exponent = &code[position + 1..];
-    if marker == 'E' && (exponent.starts_with('+') || exponent.starts_with('-')) {
-        return false;
-    }
-    let exponent = exponent.strip_prefix('+').or_else(|| exponent.strip_prefix('-')).unwrap_or(exponent);
-    !mantissa.is_empty()
-        && !exponent.is_empty()
-        && mantissa.bytes().all(|c| c.is_ascii_digit())
-        && exponent.bytes().all(|c| c.is_ascii_digit())
-}
-
-/// Letter-only date/time codes with a standard date or time token and no
-/// punctuation whose interpretation might require the rest of the locale.
-pub(crate) fn plain_datetime_code(code: &str, decimal: &str, group: &str) -> bool {
-    code.chars().all(|c| {
-        (c.is_ascii_alphabetic() || c == ' ')
-            && !decimal.contains(c)
-            && !group.contains(c)
-    }) && code.chars().any(|c| "ymdhs".contains(c.to_ascii_lowercase()))
-        && matches!(
-            datetime::classify_datetime_format(code, '.'),
-            datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime
-        )
-}
-
 /// A scientific code with literal digits instead of mantissa placeholders.
 fn literal_scientific_parts(code: &str) -> Option<(&str, bool, &str)> {
     let (mantissa, exponent) = code.split_once('E')?;
@@ -242,22 +139,6 @@ pub(crate) fn literal_scientific_code(code: &str) -> bool {
 /// Decimal mantissas are literal when their point is the recorded decimal token.
 pub(crate) fn literal_scientific_decimal_code(code: &str) -> bool {
     literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| mantissa.contains('.'))
-}
-
-/// Scientific codes that need only the recorded numeric punctuation.
-pub(crate) fn plain_scientific_code(code: &str) -> bool {
-    let code = code.strip_prefix('-').unwrap_or(code).trim_end_matches('%');
-    let Some((mantissa, exponent)) = code.split_once('E') else {
-        return false;
-    };
-    let Some(exponent) = exponent.strip_prefix(['+', '-']) else {
-        return false;
-    };
-    let digit = |c: u8| c.is_ascii_digit() || matches!(c, b'#' | b'?');
-    !mantissa.is_empty()
-        && mantissa.bytes().all(|c| digit(c) || c == b'.')
-        && !exponent.is_empty()
-        && exponent.bytes().all(digit)
 }
 
 /// Excel 16.0.20527: zero placeholders in a decimal mantissa hold the
@@ -596,25 +477,6 @@ fn significant(decimal: &ExactDecimal, count: usize) -> (String, i64) {
 
 // --- format codes ---------------------------------------------------------------------------------
 
-/// Whether a section is a text section: an `@` outside quotes and escapes, and no digit placeholder.
-fn is_text_section(section: &str) -> bool {
-    let (mut quoted, mut escaped, mut at_sign, mut digit) = (false, false, false, false);
-    for ch in section.chars() {
-        if escaped {
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' | '_' | '*' if !quoted => escaped = true,
-            '"' => quoted = !quoted,
-            '@' if !quoted => at_sign = true,
-            '0' | '#' | '?' if !quoted => digit = true,
-            _ => {}
-        }
-    }
-    at_sign && !digit
-}
-
 /// Whether a section has an `@` outside quotes, escapes, `_x` and `*x` (Excel 16.0.20625:
 /// TEXT("a", "\"@\"") and TEXT("a", " *@") are "a", the text as it is).
 fn has_text_placeholder(section: &str) -> bool {
@@ -693,38 +555,9 @@ fn collapse_group_runs(code: &str, group: char) -> String {
     out
 }
 
-/// The sections of a code, split at `;` outside quotes and escapes.
-fn sections(code: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut current = String::new();
-    let (mut quoted, mut escaped) = (false, false);
-    for ch in code.chars() {
-        if escaped {
-            current.push(ch);
-            escaped = false;
-            continue;
-        }
-        match ch {
-            // `_` and `*` take the next character too (Excel 16.0.20625: "Y_;" is one section).
-            '\\' | '_' | '*' if !quoted => {
-                current.push(ch);
-                escaped = true;
-            }
-            '"' => {
-                current.push(ch);
-                quoted = !quoted;
-            }
-            ';' if !quoted => out.push(std::mem::take(&mut current)),
-            _ => current.push(ch),
-        }
-    }
-    out.push(current);
-    out
-}
-
 /// A format code's sections, split at `;` outside quotes and escapes.
 pub fn format_sections(code: &str) -> Vec<String> {
-    sections(code)
+    code::split(code)
 }
 
 /// A bracketed token at the start of `text`: its inside and the rest.
@@ -734,42 +567,11 @@ fn bracket(text: &str) -> Option<(&str, &str)> {
     Some((&rest[..close], &rest[close + 1..]))
 }
 
-fn is_condition(token: &str) -> bool {
-    token.starts_with(['<', '>', '='])
-}
-
 fn is_elapsed(token: &str) -> bool {
     let lower = token.to_ascii_lowercase();
     !lower.is_empty()
         && lower.chars().all(|c| matches!(c, 'h' | 'm' | 's'))
         && lower.chars().all(|c| Some(c) == lower.chars().next())
-}
-
-fn condition_holds(token: &str, value: f64) -> Option<bool> {
-    let (op, rest) = ["<=", ">=", "<>", "<", ">", "="]
-        .iter()
-        .find_map(|op| token.strip_prefix(op).map(|rest| (*op, rest)))?;
-    let threshold: f64 = rest.trim().parse().ok()?;
-    Some(match op {
-        "<" => value < threshold,
-        "<=" => value <= threshold,
-        ">" => value > threshold,
-        ">=" => value >= threshold,
-        "=" => value == threshold,
-        _ => value != threshold,
-    })
-}
-
-/// The leading condition of a section, if it has one.
-fn condition_of(section: &str) -> Option<String> {
-    let mut rest = section;
-    while let Some((token, after)) = bracket(rest) {
-        if is_condition(token) {
-            return Some(token.to_owned());
-        }
-        rest = after;
-    }
-    None
 }
 
 /// Apply the digit set to a field generated by the number or date renderer.
@@ -790,173 +592,17 @@ fn decimal_digit(character: char, digits: Option<&str>) -> char {
     }
 }
 
-/// A section with its bracketed tokens resolved: colors dropped, locale recorded for names, a currency tag
-/// `[$sym-xxxx]` written as its symbol (quoted), conditions dropped, elapsed-time tokens kept.
-/// The locale tag's LCID (`[$-407]`), when it is written as one, travels with its locale: names
-/// under a tag are measured per LCID (names.rs).
-struct Stripped {
-    code: String,
-    name_locale: Option<crate::locale::LocaleId>,
-    name_lcid: Option<u16>,
-    locale_declared: bool,
-    packed_calendar: Option<u8>,
-    locale_position: Option<usize>,
-    numbering: Option<NumberingStyle>,
+/// The code compiled with the decimal and group tokens the profile reads in codes.
+fn compiled(code: &str, profile: &FormatProfile) -> Result<code::Code, Failure> {
+    let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
+    let group = profile.format_code_group_token.chars().next();
+    code::compile(code, decimal, group)
 }
 
-fn strip_tokens(section: &str) -> Result<Stripped, Failure> {
-    let mut out = String::new();
-    let mut name_locale = None;
-    let mut name_lcid = None;
-    let mut locale_declared = false;
-    let mut currency_tag_seen = false;
-    let mut elapsed_seen = false;
-    let mut packed_calendar = None;
-    let mut locale_position = None;
-    let mut numbering = None;
-    let mut chars = section.chars().peekable();
-    let (mut quoted, mut escaped) = (false, false);
-    while let Some(ch) = chars.next() {
-        if escaped {
-            out.push(ch);
-            escaped = false;
-            continue;
-        }
-        match ch {
-            '\\' => {
-                out.push(ch);
-                escaped = true;
-            }
-            '"' => {
-                out.push(ch);
-                quoted = !quoted;
-            }
-            '[' if !quoted => {
-                let mut token = String::new();
-                for next in chars.by_ref() {
-                    if next == ']' {
-                        break;
-                    }
-                    token.push(next);
-                }
-                if is_elapsed(&token) {
-                    if elapsed_seen {
-                        return Err(Failure::Value);
-                    }
-                    elapsed_seen = true;
-                    out.push('[');
-                    out.push_str(&token);
-                    out.push(']');
-                } else if let Some(body) = token.strip_prefix('$') {
-                    if currency_tag_seen {
-                        return Err(Failure::Value);
-                    }
-                    currency_tag_seen = true;
-                    let (symbol, locale) = body.split_once('-').unwrap_or((body, ""));
-                    if !locale.is_empty() {
-                        locale_declared = true;
-                        locale_position = Some(out.chars().count());
-                        use crate::locale::LocaleId;
-                        // The packed locale tag carries the calendar in the third byte
-                        // and the name locale in its low word.
-                        let locale_value = u32::from_str_radix(locale, 16).ok();
-                        numbering = locale_value.and_then(NumberingStyle::from_locale);
-                        let packed_locale = locale_value
-                            .filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21 | 23));
-                        let default_calendar = locale_value
-                            .filter(|value| value >> 24 != 0 && (value >> 16) & 0xff == 0);
-                        packed_calendar = packed_locale.map(|value| (value >> 16) as u8);
-                        name_lcid = packed_locale.or(default_calendar)
-                            .map(|value| value as u16)
-                            .or_else(|| u16::from_str_radix(locale, 16).ok())
-                            .or_else(|| {
-                                tagged_names::BY_TAG
-                                    .iter()
-                                    .find(|(tag, _)| tag.eq_ignore_ascii_case(locale))
-                                    .map(|&(_, lcid)| lcid)
-                            });
-                        name_locale = name_lcid
-                            .and_then(LocaleId::from_excel_lcid)
-                            .or_else(|| LocaleId::from_bcp47_language_tag(locale));
-                    }
-                    if !symbol.is_empty() {
-                        out.push('"');
-                        out.push_str(symbol);
-                        out.push('"');
-                    }
-                } else if is_condition(&token) || token.chars().all(|c| c.is_ascii_alphanumeric()) {
-                    // A color ([Red], [Color10]) or a condition.
-                } else {
-                    return Err(Failure::NotModelled);
-                }
-            }
-            _ => out.push(ch),
-        }
-    }
-    Ok(Stripped { code: out, name_locale, name_lcid, locale_declared, packed_calendar, locale_position, numbering })
-}
-
-/// Each section, even an inactive one, allows one currency or locale tag and one elapsed field.
+/// Each section, even an inactive one, allows one token of each kind in brackets and only the
+/// tokens Excel knows (see [`code`]).
 pub(crate) fn has_repeated_format_tag(code: &str) -> bool {
-    code.match_indices('[').nth(1).is_some()
-        && sections(code).iter().any(|section| matches!(strip_tokens(section), Err(Failure::Value)))
-}
-
-/// The section a number is rendered with, and whether that section shows the number's sign
-/// itself (so its magnitude is rendered).
-fn choose(sections: &[String], value: f64) -> Result<(String, bool), Failure> {
-    let (index, magnitude) = choose_index(sections, value)?;
-    Ok((sections[index].clone(), magnitude))
-}
-
-/// [`choose`] as the section's index in `sections`.
-fn choose_index(sections: &[String], value: f64) -> Result<(usize, bool), Failure> {
-    // A second section that is the text section (`# ?/?;@`) leaves one section for every number
-    // (Excel 16.0.20430 shows -0.5 as `- 1/2` under `# ?/?;@`).
-    // So does a third (Excel 16.0.20625: TEXT(0, ";;@") is empty, the first section's).
-    let count = match sections {
-        [_, second] if is_text_section(second) => 1,
-        [_, _, third] if is_text_section(third) => 2,
-        _ => sections.len(),
-    };
-    let numeric = count.min(3);
-    if sections[..numeric].iter().any(|s| condition_of(s).is_some()) {
-        let mut fallback = None;
-        for (index, section) in sections[..numeric].iter().enumerate() {
-            match condition_of(section) {
-                Some(token) => {
-                    if condition_holds(&token, value).ok_or(Failure::NotModelled)? {
-                        return Ok((index, false));
-                    }
-                }
-                None => {
-                    if fallback.is_none() {
-                        fallback = Some(index);
-                    }
-                }
-            }
-        }
-        return fallback.map(|i| (i, false)).ok_or(Failure::NotModelled);
-    }
-    Ok(match numeric {
-        1 => (0, false),
-        2 => {
-            if value < 0.0 {
-                (1, true)
-            } else {
-                (0, false)
-            }
-        }
-        _ => {
-            if value > 0.0 && !crate::catalogue::excel_hi16_zero(value) {
-                (0, false)
-            } else if value < 0.0 {
-                (1, true)
-            } else {
-                (2, false)
-            }
-        }
-    })
+    code::brackets_rejected(code)
 }
 
 /// One element of a numeric section.
@@ -985,11 +631,10 @@ enum Item {
 fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
-    let active_comma = dot_comma_code(profile) && section.contains(group);
+    let active_comma = !group.is_empty() && section.contains(group);
     let chars: Vec<char> = section.chars().collect();
     let mut out = Vec::new();
     let mut at = 0;
-    let mut exponent_literals = false;
     let mut calendar_with_commas = false;
     let literal = |out: &mut Vec<Item>, text: &str| {
         let text = currency_literal(profile, text);
@@ -1029,7 +674,7 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 out.push(Item::Digit(ch));
                 at += 1;
             }
-            '1'..='9' if active_comma || exponent_literals || dot_comma_code(profile) => {
+            '1'..='9' => {
                 out.push(Item::LiteralDigit(ch));
                 at += 1;
             }
@@ -1053,14 +698,12 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 at += 7;
             }
             // Excel 20527 en-ZA: a lowercase e exponent (`0.000e+00`, `0e-0`, `0.0e0`) is #VALUE!.
-            'e' if (measured_host(profile) || dot_comma_code(profile))
-                && chars.get(at + 1).is_some_and(|c| matches!(c, '+' | '-') || c.is_ascii_digit()) =>
+            'e' if chars.get(at + 1).is_some_and(|c| matches!(c, '+' | '-') || c.is_ascii_digit()) =>
             {
                 return Err(Failure::Value);
             }
             'E' | 'e' if matches!(chars.get(at + 1), Some('+' | '-')) => {
                 out.push(Item::Exponent(chars[at + 1] == '+'));
-                exponent_literals = dot_comma_code(profile);
                 at += 2;
             }
             _ if rest.starts_with(decimal) => {
@@ -1072,11 +715,11 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
                 at += group.chars().count();
             }
             '/' => return Err(Failure::NotModelled),
-            'E' if measured_host(profile) => return Err(Failure::Value),
+            'E' => return Err(Failure::Value),
             c if c.is_ascii_alphabetic() => {
                 // A letter that is a token in some other format (dates, eras, A/P) is not modelled.
                 if "ymdhsbegYMDHSBEG".contains(c)
-                    || (matches!(c, 'a' | 'A') && (!measured_host(profile) || weekday_run(&rest, c)))
+                    || (matches!(c, 'a' | 'A') && weekday_run(&rest, c))
                 {
                     return Err(Failure::NotModelled);
                 }
@@ -1097,6 +740,17 @@ fn items(section: &str, profile: &FormatProfile) -> Result<Vec<Item>, Failure> {
         });
     }
     Ok(out)
+}
+
+/// In a section of literals alone, a run of group tokens writes the token once (Excel 16.0.20625:
+/// TEXT(0, "  ") is " " with space grouping, TEXT(5, REPT(",",31)) is "," with comma grouping).
+fn literal_group_runs(items: &mut Vec<Item>, profile: &FormatProfile) {
+    items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
+    for item in items.iter_mut() {
+        if *item == Item::Group {
+            *item = Item::Literal(profile.format_code_group_token.to_owned());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1180,7 +834,7 @@ fn numeric(
     decimal_digits: Option<&str>,
 ) -> Rendered {
     let exponent_at = items.iter().position(|i| matches!(i, Item::Exponent(_)));
-    let active_exponent = exponent_at.filter(|_| dot_comma_code(profile));
+    let active_exponent = exponent_at;
     let scientific_tokens = active_exponent.is_some();
     let first = items[..active_exponent.unwrap_or(items.len())]
         .iter()
@@ -1215,7 +869,8 @@ fn numeric(
         .iter()
         .rposition(|i| matches!(i, Item::Digit(_)))
         .unwrap_or(first);
-    let integer_end = point_at.unwrap_or(if comma.is_some() { mantissa_end } else { mantissa_last + 1 });
+    // The integer part ends at the point, or after its last placeholder, never past the mantissa.
+    let integer_end = point_at.unwrap_or(if comma.is_some() { mantissa_end } else { mantissa_last + 1 }).min(mantissa_end);
     // A group separator beside a literal in the integer part (dc-b1l, Excel 16.0.20430 on
     // 2026-10-25, the catalogue oracle's dcuar_text rows): one that follows a literal and precedes
     // a placeholder is written as the separator's text, a literal (TEXT(5415485.8,"##- 0") is
@@ -1251,7 +906,7 @@ fn numeric(
                     Item::Literal(text) => fraction_literals.push((places.len(), text.clone())),
                     Item::LiteralDigit(digit) => fraction_literals.push((places.len(), digit.to_string())),
                     // A second point is a literal (Excel 16.0.20625: TEXT(-1, ",..0") is -,1..0).
-                    Item::Point | Item::Percent if scientific_tokens || dot_comma_code(profile) => {
+                    Item::Point | Item::Percent => {
                         fraction_literals.push((places.len(), literal_text(item, profile)?));
                     }
                     _ => return Err(Failure::NotModelled),
@@ -1285,6 +940,13 @@ fn numeric(
         .collect::<Result<String, Failure>>()?;
 
     let scaled = if scientific_tokens { value.abs() } else { scaled_magnitude(value, items, scale_groups) };
+    // A number the percent signs carry past the binary64 range has no digits: #VALUE! (Excel
+    // 16.0.20625, sweep280 numbers/TEXT-panic.txt: TEXT(1E+307,"0%"), TEXT(1E+307,"#,##0%") and
+    // TEXT(1.7976931348623157E+308,"0,,%") are #VALUE!, while TEXT(1E+307,"0.0E+00%") is
+    // 1.0E+307%, its percent sign scaling nothing).
+    if !scaled.is_finite() {
+        return Err(Failure::Value);
+    }
     let comma_grouping = comma.is_some_and(|layout| layout.grouping);
     let places = fraction.len() as i32;
 
@@ -1629,23 +1291,18 @@ fn scientific(
     let Some((Item::Exponent(plus), exponent_items)) = exponent_items.split_first() else {
         unreachable!()
     };
-    let comma_tokens = dot_comma_code(profile);
+    // Literals and group tokens among the integer placeholders hold no place.
     let whole_places: Vec<_> = integer
         .iter()
         .filter_map(|item| match item {
             Item::Digit(c) => Some(*c),
-            Item::Group => None,
-            _ if comma_tokens => None,
-            _ => Some('!'),
+            _ => None,
         })
         .collect();
-    if whole_places.contains(&'!') || (!comma_tokens && whole_places.is_empty()) {
-        return Err(Failure::NotModelled);
-    }
     // Excel 20625 uses the integer width for the exponent's step. Grouping reserves at least
     // four digits even when the code writes fewer placeholders beside the comma.
     let width = whole_places.len().max(if grouped { 4 } else { 0 });
-    let engineering = width > 1 && (comma_tokens || whole_places[0] == '#');
+    let engineering = width > 1;
     let (fraction, literals) = decimal.unwrap_or_default();
     let treat_as_zero = value == 0.0 || crate::catalogue::excel_hi16_zero(raw_value);
     let (mantissa, leading, exponent, nonzero) = if treat_as_zero {
@@ -1683,31 +1340,15 @@ fn scientific(
     let (whole, frac) = mantissa.split_at(leading);
     let mut out = if grouped && !whole_places.is_empty() {
         comma_grouped_integer_part(profile, whole, integer, decimal_digits)?
-    } else if comma_tokens {
-        integer_part(profile, whole, integer, false, decimal_digits)?
     } else {
-        let mut out = String::new();
-        append_decimal_digits(&mut out, whole, decimal_digits);
-        out
+        integer_part(profile, whole, integer, false, decimal_digits)?
     };
-    if (comma_tokens && decimal.is_some()) || !fraction.is_empty() {
+    if decimal.is_some() {
         out.push_str(profile.decimal_separator);
-        if comma_tokens {
-            out.push_str(&scientific_fraction(frac, fraction, literals, decimal_digits));
-        } else {
-            append_decimal_digits(&mut out, &fraction_part(frac, fraction), decimal_digits);
-        }
+        out.push_str(&scientific_fraction(frac, fraction, literals, decimal_digits));
     }
     let sign = if exponent < 0 { "-" } else if *plus { "+" } else { "" };
-    if comma_tokens {
-        out.push_str(&scientific_exponent(profile, exponent, sign, exponent_items, decimal_digits)?);
-    } else {
-        let width = exponent_items.iter().take_while(|item| matches!(item, Item::Digit(_))).count();
-        if width == 0 {
-            return Err(Failure::NotModelled);
-        }
-        append_decimal_digits(&mut out, &format!("E{sign}{:0width$}", exponent.abs()), decimal_digits);
-    }
+    out.push_str(&scientific_exponent(profile, exponent, sign, exponent_items, decimal_digits)?);
     Ok((out, nonzero))
 }
 
@@ -1804,7 +1445,6 @@ fn fraction_layout(
 ) -> Result<Option<FractionLayout>, Failure> {
     let decimal = profile.format_code_decimal_token;
     let group = profile.format_code_group_token;
-    let comma_format = dot_comma_code(profile);
     let chars: Vec<char> = section.chars().collect();
     let mut tokens: Vec<FractionToken> = Vec::new();
     let mut at = 0;
@@ -1820,7 +1460,7 @@ fn fraction_layout(
         match ch {
             '"' => {
                 let Some(close) = chars[at + 1..].iter().position(|c| *c == '"') else {
-                    refusal = Some(if comma_format && tokens.contains(&FractionToken::Slash) {
+                    refusal = Some(if tokens.contains(&FractionToken::Slash) {
                         Failure::Value
                     } else {
                         Failure::NotModelled
@@ -1865,8 +1505,7 @@ fn fraction_layout(
                 at += 1;
             }
             // Excel 20527 en-ZA: a lowercase e exponent (`0.000e+00`, `0e-0`, `0.0e0`) is #VALUE!.
-            'e' if measured_host(profile)
-                && chars.get(at + 1).is_some_and(|c| matches!(c, '+' | '-') || c.is_ascii_digit()) =>
+            'e' if chars.get(at + 1).is_some_and(|c| matches!(c, '+' | '-') || c.is_ascii_digit()) =>
             {
                 return Err(Failure::Value);
             }
@@ -1875,11 +1514,7 @@ fn fraction_layout(
                 at += 2;
             }
             _ if rest.starts_with(decimal) => {
-                if comma_format {
-                    tokens.push(FractionToken::Point);
-                } else {
-                    refusal.get_or_insert(Failure::Value);
-                }
+                tokens.push(FractionToken::Point);
                 at += decimal.chars().count();
             }
             _ if !group.is_empty() && rest.starts_with(group) => {
@@ -1888,7 +1523,7 @@ fn fraction_layout(
             }
             c if c.is_ascii_alphabetic() => {
                 if "ymdhsbegYMDHSBEG".contains(c)
-                    || (matches!(c, 'a' | 'A') && (!measured_host(profile) || weekday_run(&rest, c)))
+                    || (matches!(c, 'a' | 'A') && weekday_run(&rest, c))
                 {
                     refusal.get_or_insert(Failure::NotModelled);
                 }
@@ -1925,7 +1560,7 @@ fn fraction_layout(
             return Err(Failure::Value);
         }
     }
-    let active_comma = comma_format && tokens.contains(&FractionToken::Group);
+    let active_comma = tokens.contains(&FractionToken::Group);
     let mut denominator_commas = 0;
     if active_comma {
         let mut out = Vec::with_capacity(tokens.len());
@@ -2073,13 +1708,13 @@ fn fraction_layout(
         return Err(refusal);
     }
     let mut numerator_to = slash;
-    while comma_format && numerator_to > 0 && matches!(tokens[numerator_to - 1], FractionToken::Literal(_)) {
+    while numerator_to > 0 && matches!(tokens[numerator_to - 1], FractionToken::Literal(_)) {
         numerator_to -= 1;
     }
     let mut numerator_from = numerator_to;
     while numerator_from > 0
         && (matches!(tokens[numerator_from - 1], FractionToken::Placeholder(_))
-            || (comma_format && digit(&tokens[numerator_from - 1])))
+            || digit(&tokens[numerator_from - 1]))
     {
         numerator_from -= 1;
     }
@@ -2088,7 +1723,7 @@ fn fraction_layout(
     }
     let placeholder = |token: &FractionToken| match token {
         FractionToken::Placeholder(c) => Some(Item::Digit(*c)),
-        FractionToken::Digit(c) if comma_format => Some(Item::LiteralDigit(*c)),
+        FractionToken::Digit(c) => Some(Item::LiteralDigit(*c)),
         _ => None,
     };
     let numerator: Vec<Item> = tokens[numerator_from..numerator_to]
@@ -2096,7 +1731,7 @@ fn fraction_layout(
         .filter_map(placeholder)
         .collect();
     let mut denominator_from = slash + 1;
-    while comma_format && matches!(tokens.get(denominator_from), Some(FractionToken::Literal(_) | FractionToken::Percent)) {
+    while matches!(tokens.get(denominator_from), Some(FractionToken::Literal(_) | FractionToken::Percent)) {
         denominator_from += 1;
     }
     let mut denominator_to = denominator_from;
@@ -2126,8 +1761,7 @@ fn fraction_layout(
         let field_token = |token: &FractionToken| digit(token) || *token == FractionToken::Point;
         let last_field = later
             .rsplit(|token| !field_token(token))
-            .find(|field| !field.is_empty())
-            .filter(|_| comma_format);
+            .find(|field| !field.is_empty());
         let place = |token: &FractionToken| match token {
             FractionToken::Digit(n) => Some(*n as u8 - b'0'),
             FractionToken::Placeholder('0') => Some(0),
@@ -2175,20 +1809,16 @@ fn fraction_layout(
             }
             _ => numeric_denominator(denominator_field.iter().map(|digit| *digit as u8 - b'0')),
         }
-    } else if comma_format {
-        return Err(Failure::Value);
     } else {
-        return Err(Failure::NotModelled);
+        return Err(Failure::Value);
     };
     // When the fraction is hidden, the display field includes later placeholders
     // and intervening punctuation. Literal text after the field stays visible.
-    let tail_width = if comma_format {
+    let tail_width = {
         let placeholder = later.iter().rposition(|token| matches!(token, FractionToken::Placeholder(_)));
         // After a point before the `/`, the denominator's spare digits are written at a later point.
         let point = later.iter().rposition(|token| *token == FractionToken::Point).filter(|_| decimal_denominator);
         placeholder.max(point).map_or(0, |i| i + 1)
-    } else {
-        0
     };
     let (denominator_tail, suffix) = later.split_at(tail_width);
     // The integer part: the placeholders (and group separators) before the literal text that
@@ -2197,14 +1827,14 @@ fn fraction_layout(
     let mut separator_from = head.len();
     while separator_from > 0
         && (matches!(head[separator_from - 1], FractionToken::Literal(_))
-            || (comma_format && matches!(head[separator_from - 1], FractionToken::Digit(_))))
+            || matches!(head[separator_from - 1], FractionToken::Digit(_)))
     {
         separator_from -= 1;
     }
     let mut integer_from = separator_from;
     while integer_from > 0
         && (matches!(head[integer_from - 1], FractionToken::Placeholder(_) | FractionToken::Group)
-            || (comma_format && matches!(head[integer_from - 1], FractionToken::Digit(_))))
+            || matches!(head[integer_from - 1], FractionToken::Digit(_)))
     {
         integer_from -= 1;
     }
@@ -2214,7 +1844,7 @@ fn fraction_layout(
     let integer_tokens = &head[integer_from..separator_from];
     let first_placeholder = integer_tokens.iter().position(|t| matches!(t, FractionToken::Placeholder(_)));
     let (prefix_to, integer_range, separator_range) = if let Some(first) = first_placeholder.filter(|_| separator_from < head.len()) {
-        let start = if comma_format { integer_from + first } else { integer_from };
+        let start = integer_from + first;
         (start, start..separator_from, separator_from..head.len())
     } else {
         (head.len(), 0..0, 0..0)
@@ -2225,7 +1855,7 @@ fn fraction_layout(
         for token in tokens {
             match token {
                 FractionToken::Literal(text) => out.push_str(text),
-                FractionToken::Digit(digit) if comma_format => out.push(*digit),
+                FractionToken::Digit(digit) => out.push(*digit),
                 FractionToken::Point => out.push_str(decimal),
                 FractionToken::Group if active_comma => {}
                 FractionToken::Percent => {
@@ -2534,18 +2164,12 @@ impl FractionLayout {
             whole_text = "0".to_owned();
         }
         let pattern: Vec<_> = self.integer.iter().collect();
-        let integer_text = if self.grouping && dot_comma_code(profile) {
+        let integer_text = if self.grouping {
             comma_grouped_integer_part(profile, &whole_text, &pattern, decimal_digits)?
-        } else if self.grouping {
-            let padded = integer_part(profile, &whole_text, &pattern, false, None)?;
-            let grouped = grouped_digits(&padded, profile.thousands_separator);
-            let mut shown = String::new();
-            append_decimal_digits(&mut shown, &grouped, decimal_digits);
-            shown
         } else {
             integer_part(profile, &whole_text, &pattern, false, decimal_digits)?
         };
-        let visible_integer = if dot_comma_code(profile) { !integer_text.trim().is_empty() } else { !integer_text.is_empty() };
+        let visible_integer = !integer_text.trim().is_empty();
         let separator = if visible_integer {
             self.separator.clone()
         } else if separator_shows {
@@ -2593,23 +2217,6 @@ impl FractionLayout {
     }
 }
 
-/// `padded` (digits, and the spaces or zeros a placeholder wrote) with `separator` between groups
-/// of three digits counted from the right.
-fn grouped_digits(padded: &str, separator: &str) -> String {
-    let digit_count = padded.chars().filter(|c| c.is_ascii_digit()).count();
-    let mut out = String::new();
-    let mut seen = 0;
-    for c in padded.chars() {
-        if c.is_ascii_digit() {
-            if seen > 0 && (digit_count - seen) % 3 == 0 {
-                out.push_str(separator);
-            }
-            seen += 1;
-        }
-        out.push(c);
-    }
-    out
-}
 
 /// Whether `section` is a fraction with an integer part set off by the group separator, under a
 /// locale whose group separator is a space: Excel 16.0.20430 under en-ZA gave #VALUE! for every
@@ -2682,13 +2289,12 @@ pub fn round_displayed_precision(value: f64, code: &str) -> Option<f64> {
     if value == 0.0 {
         return Some(0.0);
     }
-    let sections = sections(code);
-    if sections.iter().any(|section| condition_of(section).is_some()) {
+    let compiled = code::compile(code, '.', Some(',')).ok()?;
+    if compiled.sections.iter().any(|section| section.condition.is_some()) {
         return None;
     }
-    let (section, _) = choose(&sections, value).ok()?;
-    let code = strip_tokens(&section).ok()?.code;
-    let code = code.trim();
+    let section = compiled.for_number(value).ok()?.section?;
+    let code = compiled.sections[section].body.trim();
     let decimal = crate::number_text::decimal(value);
     if code.eq_ignore_ascii_case("General") {
         return decimal.text().parse().ok();
@@ -2803,9 +2409,9 @@ fn render_cell_text(
             render_text_overflow(profile, number, code).map_err(failure)
         }
         CoreRef::Number(number) => render_text(profile, system, number, code).map_err(failure),
-        CoreRef::Text(text) => {
-            render_text_of_text(&text.to_string_lossy(), code, profile).map_err(failure)
-        }
+        CoreRef::Text(text) => compiled(code, profile)
+            .and_then(|compiled| write_text(&text.to_string_lossy(), &compiled, profile))
+            .map_err(failure),
         CoreRef::Logical(true) => Ok("TRUE".to_owned()),
         CoreRef::Logical(false) => Ok("FALSE".to_owned()),
         CoreRef::Empty => Ok(String::new()),
@@ -2875,64 +2481,94 @@ impl FormatColor {
 /// it holds `@` (the rule [`cell_color`] and `cell_text` apply to text).
 pub fn cell_section(code: &str, value: &crate::value::CalcValue) -> Option<usize> {
     use crate::value::CoreRef;
-    let sections = sections(code);
+    let compiled = code::compile(code, '.', Some(',')).ok()?;
     match value.core_ref() {
-        CoreRef::Number(_) if value.is_excel_overflow() => choose_index(&sections, 0.0).ok().map(|c| c.0),
-        CoreRef::Number(number) => choose_index(&sections, number).ok().map(|c| c.0),
-        CoreRef::Text(_) => text_section_index(&sections),
+        CoreRef::Number(_) if value.is_excel_overflow() => compiled.for_number(0.0).ok()?.section,
+        CoreRef::Number(number) => compiled.for_number(number).ok()?.section,
+        CoreRef::Text(_) => compiled.for_text(),
         _ => None,
     }
 }
 
-/// The section a text is shown with: the fourth, or the only section when it holds `@`. The one
-/// rule [`cell_section`] and the text renderer share.
-fn text_section_index(sections: &[String]) -> Option<usize> {
-    // The fourth section, or a last one with `@` (Excel 16.0.20625: TEXT("a", "; @") is " a").
-    match sections.get(3) {
-        Some(_) => Some(3),
-        None if sections.last().is_some_and(|last| has_text_placeholder(last)) => Some(sections.len() - 1),
-        None => None,
+/// The color the format section selected for `value` gives the text a cell shows, or `None` when
+/// no section or color applies; [`cell_section`]'s section.
+pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatColor> {
+    let section = cell_section(code, value)?;
+    code::compile(code, '.', Some(',')).ok()?.sections[section].color
+}
+
+/// Profiles that hold the call's separators and nothing else that the writers read: the number
+/// writers read only the separators (and, through [`currency_literal`], the currency symbol,
+/// which the callers below never let decide an answer). Without the separators, three pairs that
+/// give each of `.`, `,` and the space both roles: an answer counts only where they agree.
+fn separators_profiles(separators: Option<(&str, &str)>) -> Vec<FormatProfile> {
+    let pairs = match separators {
+        Some(pair) => vec![pair],
+        None => vec![(".", ","), (",", "."), (",", " ")],
+    };
+    pairs
+        .into_iter()
+        .filter_map(|(decimal, group)| crate::locale::format_profile(LocaleId::EnZa).with_separators(decimal, group))
+        .collect()
+}
+
+/// The one answer every profile gives, or the refusal of a code whose answer depends on them.
+fn agreed(mut shown: impl Iterator<Item = Rendered>) -> Rendered {
+    let first = shown.next().ok_or(Failure::NotModelled)?;
+    if shown.all(|other| other == first) { first } else { Err(Failure::NotModelled) }
+}
+
+/// What a code writes when a literal letter may be the currency symbol in another case: only a
+/// text too long for any symbol (#VALUE! whatever the symbol is, its case keeping the length) or
+/// a code the separators reject is known; the rest is refused.
+fn settled_without_currency(shown: Rendered) -> Rendered {
+    match shown {
+        Ok(text) if text.encode_utf16().count() > TEXT_OUTPUT_LIMIT => Ok(text),
+        Err(Failure::Value) => Err(Failure::Value),
+        _ => Err(Failure::NotModelled),
     }
 }
 
-/// Returns the color named by a leading bracketed token in the format section selected for
-/// `value`, or `None` when no section or color applies.
-pub fn cell_color(code: &str, value: &crate::value::CalcValue) -> Option<FormatColor> {
-    use crate::value::CoreRef;
-    let sections = sections(code);
-    let section = match value.core_ref() {
-        CoreRef::Number(_) if value.is_excel_overflow() => choose(&sections, 0.0).ok()?.0,
-        CoreRef::Number(number) => choose(&sections, number).ok()?.0,
-        CoreRef::Text(_) => match sections.get(3) {
-            Some(section) => section.clone(),
-            None if sections.len() == 1 && sections[0].contains('@') => sections[0].clone(),
-            None => return None,
-        },
-        _ => return None,
-    };
-    let mut rest = section.as_str();
-    while let Some((token, after)) = bracket(rest) {
-        let color = match token.to_ascii_lowercase().as_str() {
-            "black" => Some(FormatColor::Black),
-            "blue" => Some(FormatColor::Blue),
-            "cyan" => Some(FormatColor::Cyan),
-            "green" => Some(FormatColor::Green),
-            "magenta" => Some(FormatColor::Magenta),
-            "red" => Some(FormatColor::Red),
-            "white" => Some(FormatColor::White),
-            "yellow" => Some(FormatColor::Yellow),
-            other => other
-                .strip_prefix("color")
-                .and_then(|digits| digits.parse::<u8>().ok())
-                .filter(|index| (1..=56).contains(index))
-                .map(FormatColor::Palette),
+/// TEXT of a number without regional settings, the call knowing only its decimal and group
+/// separators, or not even those: written where the code reads nothing else, refused where it
+/// does. A code the separators reject is #VALUE!. A number section, General and a section of
+/// literals read only the separators, unless a literal letter may be the currency symbol; a date
+/// section, and a section under a locale tag, read the locale's names, separators and calendar,
+/// and are written only where the tag names them ([`text_declared_date_locale`]).
+pub(crate) fn text_without_settings(system: DateSystem, value: f64, code: &str, separators: Option<(&str, &str)>) -> Rendered {
+    let write = |profile: FormatProfile| -> Option<Rendered> {
+        let compiled = match compiled(code, &localized_code_profile(&profile)) {
+            Ok(compiled) => compiled,
+            Err(failure) => return Some(Err(failure)),
         };
-        if color.is_some() {
-            return color;
+        let choice = match compiled.for_number(value) {
+            Ok(choice) => choice,
+            Err(failure) => return Some(Err(failure)),
+        };
+        match choice.section.map(|index| &compiled.sections[index]) {
+            Some(section) if section.kind == Some(code::Kind::Date) || section.locale_declared => None,
+            Some(section) if section.literal_letters() => Some(settled_without_currency(text(&profile, system, value, code))),
+            _ => Some(text(&profile, system, value, code)),
         }
-        rest = after;
+    };
+    let shown: Option<Vec<Rendered>> = separators_profiles(separators).into_iter().map(write).collect();
+    match shown {
+        Some(shown) => agreed(shown.into_iter()),
+        None => text_declared_date_locale(system, value, code, separators),
     }
-    None
+}
+
+/// TEXT of a text without regional settings: the text section writes the text and its literals,
+/// reading only the separators, unless a literal letter may be the currency symbol.
+pub(crate) fn text_of_text_without_settings(text: &str, code: &str, separators: Option<(&str, &str)>) -> Rendered {
+    agreed(separators_profiles(separators).into_iter().map(|profile| {
+        let compiled = compiled(code, &localized_code_profile(&profile))?;
+        let shown = text_of_text(text, code, &profile);
+        match compiled.for_text() {
+            Some(index) if compiled.sections[index].literal_letters() => settled_without_currency(shown),
+            _ => shown,
+        }
+    }))
 }
 
 /// A declared date-name locale supplies all profile fields used by these date-only
@@ -2944,25 +2580,24 @@ pub(crate) fn text_declared_date_locale(
     code: &str,
     separators: Option<(&str, &str)>,
 ) -> Rendered {
-    let sections = sections(code);
-    if invalid_datetime_sections(&sections, '.') && invalid_datetime_sections(&sections, ',') {
-        return Err(Failure::Value);
-    }
-    if sections
-        .iter()
-        .any(|section| condition_of(section).is_some())
-    {
+    // These sections read no decimal separator: a code is rejected when it is with both.
+    let compiled = match (code::compile(code, '.', None), code::compile(code, ',', None)) {
+        (Ok(compiled), _) | (_, Ok(compiled)) => compiled,
+        (Err(Failure::Value), Err(Failure::Value)) => return Err(Failure::Value),
+        _ => return Err(Failure::NotModelled),
+    };
+    if compiled.sections.iter().any(|section| section.condition.is_some()) {
         return Err(Failure::NotModelled);
     }
-    let (section, _) = choose(&sections, value).map_err(|_| Failure::NotModelled)?;
-    let stripped = strip_tokens(&section).map_err(|_| Failure::NotModelled)?;
-    let dot_date_format = datetime::classify_datetime_format(&stripped.code, '.');
-    let (calendar, body) = calendar_and_body(&section, &stripped, &dot_date_format)?;
+    let index = compiled.for_number(value).map_err(|_| Failure::NotModelled)?.section.ok_or(Failure::NotModelled)?;
+    let stripped = &compiled.sections[index];
+    let dot_date_format = datetime::classify_datetime_format(&stripped.body, '.');
+    let (calendar, body) = calendar_and_body(stripped, &dot_date_format)?;
     let hijri = calendar.is_some_and(datetime::Calendar::is_hijri);
     let b2_bounds = calendar.is_some_and(datetime::Calendar::has_b2_bounds);
     let lone_elapsed = lone_elapsed_code(if b2_bounds { body.trim() } else { body });
     if value < 0.0 && !lone_elapsed && ['.', ','].into_iter().all(|decimal| {
-        datetime::classify_datetime_format(&stripped.code, decimal) != datetime::DateTimeFormat::Other
+        datetime::classify_datetime_format(&stripped.body, decimal) != datetime::DateTimeFormat::Other
     }) {
         return Err(Failure::Value);
     }
@@ -2990,8 +2625,8 @@ pub(crate) fn text_declared_date_locale(
         return text(&profile, system, value, code);
     }
     let locale = stripped.name_locale.ok_or(Failure::NotModelled)?;
-    if stripped.code.trim().is_empty()
-        || !stripped.code.chars().all(|c| {
+    if stripped.body.trim().is_empty()
+        || !stripped.body.chars().all(|c| {
             matches!(
                 c,
                 'y' | 'Y' | 'm' | 'M' | 'd' | 'D' | 'g' | 'G' | 'e' | 'E' | ' '
@@ -3043,6 +2678,44 @@ fn has_general_keyword(section: &str) -> bool {
     false
 }
 
+/// A section holding `General`: the number as General writes it, the section's literals where
+/// they stand and a minus sign before them all; a percent sign is a literal here and scales
+/// nothing (Excel 16.0.20625, sweep280 numbers/TEXT-review.txt and TEXT-percent.txt:
+/// TEXT(5,"""Total: ""General") is Total: 5, TEXT(-5,"""Total: ""General") -Total: 5,
+/// TEXT(5,"General%") 5%, TEXT(5,"%General") %5, TEXT(1E+300,"General%%%%") 1E+300%%%%). `None`
+/// for a section without General.
+fn general_section(profile: &FormatProfile, value: f64, section: &code::Section, magnitude: bool) -> Option<Rendered> {
+    let body = section.body.as_str();
+    if !has_general_keyword(body) {
+        return None;
+    }
+    let shown = if magnitude { value.abs() } else { value };
+    if body.trim().eq_ignore_ascii_case("general") {
+        let general = general(profile, shown);
+        return Some(Ok(match section.numbering {
+            Some(numbering) => numbering.general(&general, profile.decimal_separator),
+            None => general,
+        }));
+    }
+    let write = || {
+        let parsed = items(body, profile)?;
+        if parsed.iter().any(|item| matches!(item, Item::Digit(_))) {
+            return Err(Failure::Value);
+        }
+        // The overflow number keeps its own bits.
+        let unsigned = if shown.is_nan() { shown } else { shown.abs() };
+        let mut out = if shown < 0.0 { "-".to_owned() } else { String::new() };
+        for item in &parsed {
+            match item {
+                Item::General => out.push_str(&general(profile, unsigned)),
+                other => out.push_str(&literal_text(other, profile)?),
+            }
+        }
+        Ok(out)
+    };
+    Some(write())
+}
+
 fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rendered {
     use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
     if !value.is_nan() {
@@ -3051,32 +2724,21 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
     if code.is_empty() {
         return Ok(String::new());
     }
-    let sections = sections(code);
-    let (section, _) = choose(&sections, 0.0)?;
-    let stripped = strip_tokens(&section)?.code;
-    if stripped.trim().eq_ignore_ascii_case("general") {
+    let compiled = compiled(code, profile)?;
+    let Some(index) = compiled.for_number(0.0)?.section else {
         return Ok(general(profile, value));
-    }
-    if has_general_keyword(&stripped) {
-        let parsed = items(&stripped, profile)?;
-        if parsed.iter().any(|i| matches!(i, Item::Digit(_))) {
-            return Err(Failure::Value);
-        }
-        let mut out = String::new();
-        for item in &parsed {
-            match item {
-                Item::General => out.push_str(&general(profile, value)),
-                other => out.push_str(&literal_text(other, profile)?),
-            }
-        }
-        return Ok(out);
+    };
+    let section = &compiled.sections[index];
+    let stripped = section.body.as_str();
+    if let Some(shown) = general_section(profile, value, section, false) {
+        return shown;
     }
     let code_decimal = profile
         .format_code_decimal_token
         .chars()
         .next()
         .unwrap_or('.');
-    let date_format = datetime::classify_datetime_format(&stripped, code_decimal);
+    let date_format = datetime::classify_datetime_format(stripped, code_decimal);
     if matches!(date_format, DateTime | NamedDateTime | InvalidDateTime) {
         return Err(Failure::Value);
     }
@@ -3091,14 +2753,7 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
     }
     let mut parsed = items(&stripped, profile)?;
     if !parsed.iter().any(|i| matches!(i, Item::Digit(_))) {
-        if measured_host(profile) && profile.format_code_group_token == " " {
-            parsed.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
-            for item in &mut parsed {
-                if *item == Item::Group {
-                    *item = Item::Literal(" ".to_owned());
-                }
-            }
-        }
+        literal_group_runs(&mut parsed, profile);
         if parsed.iter().any(|i| matches!(i, Item::TextPlaceholder)) {
             return Ok(general(profile, value));
         }
@@ -3133,9 +2788,8 @@ pub(crate) fn text(
     if code.is_empty() && value.is_finite() {
         return Ok(if value < 0.0 { "-" } else { "" }.to_owned());
     }
-    if code_rejected(code, profile) {
-        return Err(Failure::Value);
-    }
+    // Excel reads the whole code before it writes anything: a code it rejects is #VALUE!.
+    compiled(code, &localized_code_profile(profile))?;
     if value.is_finite()
         && (literal_scientific_code(code)
             || (profile.decimal_separator == "."
@@ -3161,38 +2815,28 @@ fn localized_code_profile(profile: &FormatProfile) -> FormatProfile {
     }
 }
 
-fn invalid_datetime_sections(sections: &[String], decimal: char) -> bool {
-    use datetime::DateTimeFormat::{DateTime, InvalidDateTime, NamedDateTime};
-    sections.iter().enumerate().any(|(index, section)| {
-        strip_tokens(section).is_ok_and(|section| {
-            let kind = datetime::classify_datetime_format(&section.code, decimal);
-            kind == InvalidDateTime || (index == 3 && matches!(kind, DateTime | NamedDateTime))
-        })
-    })
-}
-
 fn lone_elapsed_code(section: &str) -> bool {
     bracket(section).is_some_and(|(token, rest)| rest.is_empty() && is_elapsed(token))
 }
 
 fn calendar_and_body<'a>(
-    mut section: &str,
-    stripped: &'a Stripped,
+    stripped: &'a code::Section,
     date_format: &datetime::DateTimeFormat,
 ) -> Result<(Option<datetime::Calendar>, &'a str), Failure> {
+    let mut section = stripped.text.as_str();
     use datetime::Calendar::{
         Gregorian, Hijri, JapaneseEra, KoreanDangi, PackedGregorian, PackedHijri, Saka, Taiwan, ThaiBuddhist,
     };
     use datetime::GregorianNames;
 
-    let (calendar, body) = datetime::calendar_prefix(&stripped.code);
+    let (calendar, body) = datetime::calendar_prefix(&stripped.body);
     if let Some(id) = stripped.packed_calendar
         && matches!(date_format, datetime::DateTimeFormat::DateTime | datetime::DateTimeFormat::NamedDateTime)
     {
         // When the active section has no tag, its fields precede the
         // inherited calendar's year shift.
-        let position = stripped.locale_position.unwrap_or_else(|| stripped.code.chars().count());
-        let prefix_length = stripped.code.len() - body.len();
+        let position = stripped.locale_position.unwrap_or_else(|| stripped.body.chars().count());
+        let prefix_length = stripped.body.len() - body.len();
         let preceded_by_b2 = calendar == Some(Hijri) && position >= 2;
         if !matches!(id, 6 | 23) && preceded_by_b2 && position < prefix_length {
             return Err(Failure::Value);
@@ -3235,65 +2879,49 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     if !value.is_finite() {
         return Err(Failure::Value);
     }
-    let sections = sections(code);
-    let (index, signed_section) = choose_index(&sections, value)?;
-    let section = &sections[index];
-    let mut stripped = strip_tokens(section)?;
-    if index != 0 {
-        // Locale, calendar and decimal style come from the first section.
-        // The tag's position and any currency symbol belong to the active one.
-        if let Ok(first) = strip_tokens(&sections[0]) {
-            stripped.name_locale = first.name_locale;
-            stripped.name_lcid = first.name_lcid;
-            stripped.locale_declared = first.locale_declared;
-            stripped.packed_calendar = first.packed_calendar;
-            stripped.numbering = first.numbering;
-        } else {
-            stripped.numbering = None;
-        }
+    let compiled = compiled(code, profile)?;
+    let choice = compiled.for_number(value)?;
+    let signed_section = choice.magnitude;
+    let Some(index) = choice.section else {
+        return Ok(general(profile, if signed_section { value.abs() } else { value }));
+    };
+    let stripped = &compiled.sections[index];
+    if stripped.general {
+        return Ok(general(profile, if signed_section { value.abs() } else { value }));
     }
-    let Stripped { name_locale, name_lcid, locale_declared, numbering, .. } = stripped;
+    if let Some(shown) = general_section(profile, value, stripped, signed_section) {
+        return shown;
+    }
+    let (name_locale, name_lcid, locale_declared, numbering) =
+        (stripped.name_locale, stripped.name_lcid, stripped.locale_declared, stripped.numbering);
     let decimal_digits = numbering.map(|style| style.digits);
     let code_decimal = profile
         .format_code_decimal_token
         .chars()
         .next()
         .unwrap_or('.');
-    let mut date_format = datetime::classify_datetime_format(&stripped.code, code_decimal);
+    let mut date_format = datetime::classify_datetime_format(&stripped.body, code_decimal);
     // An exponent made entirely of literal digits can leave no placeholders for the
     // date classifier. Use the numeric lexer to distinguish its E token from an era.
     if date_format == DateTime
-        && dot_comma_code(profile)
-        && (stripped.code.contains("E+") || stripped.code.contains("E-"))
-        && items(&stripped.code, profile).is_ok_and(|tokens| tokens.iter().any(|token| matches!(token, Item::Exponent(_))))
+        && (stripped.body.contains("E+") || stripped.body.contains("E-"))
+        && items(&stripped.body, profile).is_ok_and(|tokens| tokens.iter().any(|token| matches!(token, Item::Exponent(_))))
     {
         date_format = Other;
     }
-    // Excel validates all sections even when the value uses only one of them.
-    if measured_host(profile) && invalid_datetime_sections(&sections, code_decimal) {
-        return Err(Failure::Value);
-    }
-    let (calendar, body) = calendar_and_body(section, &stripped, &date_format)?;
+    let (calendar, body) = calendar_and_body(stripped, &date_format)?;
     if calendar.is_some() && body.is_empty() {
         return Ok(if value < 0.0 && !signed_section { "-" } else { "" }.to_owned());
     }
     // After a calendar prefix with no date token, the rest is literal text: the point and `/` too
     // (Excel 16.0.20625 en-ZA: TEXT(1.25, "b1.") is ".", TEXT(-86.4, "b2c.a") is "-c.a").
-    if calendar.is_some() && date_format == Other && !has_text_placeholder(body) && measured_host(profile) {
+    if calendar.is_some() && date_format == Other && !has_text_placeholder(body) {
         let literal = literal_section(body);
         return Ok(if value < 0.0 && !signed_section { format!("-{literal}") } else { literal });
     }
     let stripped = body;
-    if stripped.trim().eq_ignore_ascii_case("general") {
-        let shown = general(profile, if signed_section { value.abs() } else { value });
-        if let Some(numbering) = numbering {
-            return Ok(numbering.general(&shown, profile.decimal_separator));
-        }
-        return Ok(shown);
-    }
     let magnitude_only = signed_section;
-    if measured_host(profile)
-        && (calendar.is_some_and(datetime::Calendar::is_hijri)
+    if (calendar.is_some_and(datetime::Calendar::is_hijri)
             || !locale_declared || name_locale != Some(crate::locale::LocaleId::JaJp))
         && datetime::has_invalid_exponent(&stripped)
     {
@@ -3305,17 +2933,12 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         if stripped
             .get(..3)
             .is_some_and(|head| head.eq_ignore_ascii_case("a/p"))
-            && measured_host(profile)
             && !locale_declared
         {
             return Err(Failure::Value);
         }
         // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT(0, "  Y") is " 00").
-        let collapsed = match profile.format_code_group_token {
-            " " if measured_host(profile) => Some(collapse_group_runs(stripped, ' ')),
-            "," if measured_host(profile) => Some(collapse_group_runs(stripped, ',')),
-            _ => None,
-        };
+        let collapsed = profile.format_code_group_token.chars().next().map(|group| collapse_group_runs(stripped, group));
         let rendered = datetime::render_with_datetime_tokens(
             profile,
             system,
@@ -3336,44 +2959,21 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
         return layout.render(profile, value, !magnitude_only, decimal_digits);
     }
     let mut items = items(&stripped, profile)?;
-    let comma = (dot_comma_code(profile) && stripped.contains(profile.format_code_group_token))
+    let comma = (!profile.format_code_group_token.is_empty() && stripped.contains(profile.format_code_group_token))
         .then(|| resolve_commas(&mut items, profile.format_code_group_token))
         .transpose()?;
     // Excel 16.0.20527 treats a digit-literal integer part as having an
     // implicit optional placeholder before the decimal: TEXT(4186,"1.0")
     // is "14186.0" and TEXT(0.5977337408497776,"12.34") is "121.34"
     // in the recorded bank. The decimal separator must be the code's token.
-    if dot_comma_code(profile) {
-        if let Some(point) = items.iter().position(|item| *item == Item::Point)
-            && !items[..point].iter().any(|item| matches!(item, Item::Digit(_)))
-        {
-            items.insert(point, Item::Digit('#'));
-        }
-    } else if profile.format_code_decimal_token == "." && plain_decimal_code(&stripped) {
-        let whole = stripped
-            .strip_prefix('-')
-            .unwrap_or(&stripped)
-            .split_once('.')
-            .unwrap()
-            .0;
-        if !whole.contains('0')
-            && let Some(point) = items.iter().position(|item| *item == Item::Point)
-        {
-            items.insert(point, Item::Digit('#'));
-        }
+    if let Some(point) = items.iter().position(|item| *item == Item::Point)
+        && !items[..point].iter().any(|item| matches!(item, Item::Digit(_)))
+    {
+        items.insert(point, Item::Digit('#'));
     }
-    let scientific_tokens = dot_comma_code(profile) && items.iter().any(|item| matches!(item, Item::Exponent(_)));
+    let scientific_tokens = items.iter().any(|item| matches!(item, Item::Exponent(_)));
     if !scientific_tokens && !items.iter().any(|i| matches!(i, Item::Digit(_))) {
-        // Fn8 literal-only controls: a run of ordinary-space grouping tokens
-        // writes one space. Numeric grouping and trailing scaling stay below.
-        if measured_host(profile) && profile.format_code_group_token == " " {
-            items.dedup_by(|a, b| *a == Item::Group && *b == Item::Group);
-            for item in &mut items {
-                if *item == Item::Group {
-                    *item = Item::Literal(" ".to_owned());
-                }
-            }
-        }
+        literal_group_runs(&mut items, profile);
         // A section of literals alone writes them (an empty one writes nothing).
         if items
             .iter()
@@ -3425,43 +3025,38 @@ fn render_text(profile: &FormatProfile, system: DateSystem, value: f64, code: &s
     numeric(profile, value, &items, !magnitude_only, comma, decimal_digits)
 }
 
-/// TEXT of a text value under `code`: the fourth section, or a first section holding `@`, with
+/// TEXT of a text value under `code`: the fourth section, or a last section holding `@`, with
 /// `@` written as the text; otherwise the text as it is.
 pub(crate) fn text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rendered {
-    if code_rejected(code, profile) {
-        return Err(Failure::Value);
-    }
     let localized = localized_code_profile(profile);
+    let compiled = compiled(code, &localized)?;
     // Excel reads every number section before it writes a text (Excel 16.0.20625 en-ZA:
     // TEXT("a", "# ?/?"), "0 0/0" and "0//0" are #VALUE!, as they are for a number): a section the
     // number route rejects as it reads it rejects the text too.
-    if measured_host(profile) {
-        let sections = sections(code);
-        let text_index = text_section_index(&sections);
-        for (index, section) in sections.iter().enumerate() {
-            if Some(index) != text_index
-                && section.contains('/')
-                && render_text(&localized, DateSystem::System1900, 0.0, section) == Err(Failure::Value)
-            {
-                return Err(Failure::Value);
-            }
+    let text_index = compiled.for_text();
+    for (index, section) in compiled.sections.iter().enumerate() {
+        if Some(index) != text_index
+            && section.text.contains('/')
+            && render_text(&localized, DateSystem::System1900, 0.0, &section.text) == Err(Failure::Value)
+        {
+            return Err(Failure::Value);
         }
     }
-    render_text_of_text(text, code, &localized)
+    write_text(text, &compiled, &localized)
 }
 
-/// Whether Excel rejects TEXT's `code` before it formats any value (dc-l9ro1): measured on the
-/// host whose decimal separator is `.`.
-fn code_rejected(code: &str, profile: &FormatProfile) -> bool {
-    measured_host(profile) && profile.decimal_separator == "." && code_check::rejected(code, '.')
-}
-fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rendered {
-    let sections = sections(code);
-    let Some(index) = text_section_index(&sections) else {
+/// A text under the code's text section: `@` and `General` write the text, a section of
+/// colours alone writes it as it is (Excel 16.0.20625, sweep280 numbers/TEXT-brackets.txt:
+/// TEXT("abc", "0;0;0;General") is abc, TEXT("a", "0;0;0;[Red]") a).
+fn write_text(text: &str, compiled: &code::Code, profile: &FormatProfile) -> Rendered {
+    let Some(index) = compiled.for_text() else {
         return Ok(text.to_owned());
     };
-    let stripped = strip_tokens(&sections[index])?.code;
-    let (_, body) = datetime::calendar_prefix(&stripped);
+    let section = &compiled.sections[index];
+    if section.general {
+        return Ok(text.to_owned());
+    }
+    let (_, body) = datetime::calendar_prefix(&section.body);
     let mut items = items(body, profile)?;
     // A run of group tokens writes one (Excel 16.0.20625 en-ZA: TEXT("a", "  @") is " a"); an
     // escaped or quoted `@` is a literal (TEXT("a", "@\\@") is "a@").
@@ -3469,7 +3064,7 @@ fn render_text_of_text(text: &str, code: &str, profile: &FormatProfile) -> Rende
     let mut out = String::new();
     for item in &items {
         match item {
-            Item::TextPlaceholder => out.push_str(text),
+            Item::TextPlaceholder | Item::General => out.push_str(text),
             item => out.push_str(&literal_text(item, profile)?),
         }
     }
@@ -3489,6 +3084,27 @@ mod tests {
 
     fn t(value: f64, code: &str) -> Rendered {
         text(&host(), DateSystem::System1900, value, code)
+    }
+
+    /// Excel 16.0.20625 (sweep280 numbers/TEXT-panic.txt): percent signs that scale a number past
+    /// the binary64 range give #VALUE!; the digit writer never sees infinity.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn percent_past_the_range_is_value_error() {
+        for (value, code) in [
+            (1e307, "0%"),
+            (1e307, "0.00%"),
+            (1e307, "#,##0%"),
+            (1e306, "0%%"),
+            (-1e307, "0%"),
+            (-1e307, "0%;0%"),
+            (f64::MAX, "0%"),
+            (f64::MAX, "0,,%"),
+            (f64::MAX, "0.0%;0;0"),
+        ] {
+            assert_eq!(t(value, code), Err(Failure::Value), "TEXT({value:e}, {code:?})");
+        }
+        assert_eq!(t(1e307, "0.0E+00%").as_deref(), Ok("1.0E+307%"));
     }
 
     /// Rows of the TEXT deep fuzz (lane fzb1, seed 1) and lane fxc2's code lab, Excel 16.0.20625

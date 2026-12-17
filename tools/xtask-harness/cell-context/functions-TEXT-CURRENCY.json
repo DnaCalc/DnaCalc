@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"TEXT-CURRENCY":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXT(5,\"0r\")","function":"TEXT","id":"TEXT-CURRENCY 0000","layout":"TEXT-CURRENCY","layout_sha":"690c43cfcdce344942ea3b4944f7029ab7c792f47dbc200fe60f88115a5bd52b"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0R\")","function":"TEXT","id":"TEXT-CURRENCY 0001","layout":"TEXT-CURRENCY","layout_sha":"161dd54c4bbccd0de54f1a9af69a6f5f5ed312ffb234b088531f6a3d32e9250e"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0\"\"r\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0002","layout":"TEXT-CURRENCY","layout_sha":"26d698feeccd7877bffba0d19526affe25f8ed40417ce75f0352fa6ab184c218"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0\\r\")","function":"TEXT","id":"TEXT-CURRENCY 0003","layout":"TEXT-CURRENCY","layout_sha":"d2d53123f0f11a5979756bd4a780170477c330c087f600dbb740c4d34388e67a"},
+{"at":"D!AC1","formula":"=TEXT(5,\"r0\")","function":"TEXT","id":"TEXT-CURRENCY 0004","layout":"TEXT-CURRENCY","layout_sha":"432fc6e80f4c9a9ca4e8cf0fc6a43873d860f0b5da8bf831aa3029aa6c643272"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0 r\")","function":"TEXT","id":"TEXT-CURRENCY 0005","layout":"TEXT-CURRENCY","layout_sha":"5275955c87c1164a3601cea166b34cd478c18131ce4345e06ed5ba9fcd7d7430"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0\"\"rand\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0006","layout":"TEXT-CURRENCY","layout_sha":"4082cb993907ac7288087e7b21e7338063fe9ba3aa213f4049169ac2c001a5ff"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0rand\")","function":"TEXT","id":"TEXT-CURRENCY 0007","layout":"TEXT-CURRENCY","layout_sha":"623dfb2fb204c01a38d8f48ad2fffc5fc63f8f8cfa097ec5b7fb67c0ea69b715"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0x\")","function":"TEXT","id":"TEXT-CURRENCY 0008","layout":"TEXT-CURRENCY","layout_sha":"8fc0b8667a98576f4136ba32955563e39a378ea7e14568c6a4faa0f4f88bf40c"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0X\")","function":"TEXT","id":"TEXT-CURRENCY 0009","layout":"TEXT-CURRENCY","layout_sha":"347e7c79310915459ae82a3b9f67b5a6250558e7cd31c269000734a3ec09c381"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0\"\"ZAR\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0010","layout":"TEXT-CURRENCY","layout_sha":"d0e2c15b10a28c84ca2a1e1c4fa00a1e154de1bb92972da57104bafadd39b69f"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0\"\"zar\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0011","layout":"TEXT-CURRENCY","layout_sha":"9f865c2edfdae43cbc29f8b900cbb099a759ee4e914cc8fa411a745db5a326c7"},
+{"at":"D!AC1","formula":"=TEXT(\"a\",\"@r\")","function":"TEXT","id":"TEXT-CURRENCY 0012","layout":"TEXT-CURRENCY","layout_sha":"4934f1f02e40849d86c9dc73c9fa97f68887df1380d61393bbf161debdbc7063"},
+{"at":"D!AC1","formula":"=TEXT(\"a\",\"@\"\"r\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0013","layout":"TEXT-CURRENCY","layout_sha":"83d1e82822d9c963656a581b20d75274212dba11b9c6e26d33462c08e2fd50a3"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0$\")","function":"TEXT","id":"TEXT-CURRENCY 0014","layout":"TEXT-CURRENCY","layout_sha":"8f744d359361b488240a2ee0a1336f922a36e882385fd9585187ab90537d70e0"},
+{"at":"D!AC1","formula":"=TEXT(5,\"[$r]0\")","function":"TEXT","id":"TEXT-CURRENCY 0015","layout":"TEXT-CURRENCY","layout_sha":"8b4bb755ba7c1ff3706795df358aaf15670f9a5f84a4f5153d4a0c144883e577"},
+{"at":"D!AC1","formula":"=TEXT(5,\"[$R]0\")","function":"TEXT","id":"TEXT-CURRENCY 0016","layout":"TEXT-CURRENCY","layout_sha":"69db837b822111e86060a2510b193c45dae7c5d58662c32effadf85e123b8bbb"},
+{"at":"D!AC1","formula":"=TEXT(5,\"0.0r\")","function":"TEXT","id":"TEXT-CURRENCY 0017","layout":"TEXT-CURRENCY","layout_sha":"c0eb5474f8509ac11c45cb38daa22e5ca721c72c4a0a203a08945a06ac62a732"},
+{"at":"D!AC1","formula":"=TEXT(5,\"r\")","function":"TEXT","id":"TEXT-CURRENCY 0018","layout":"TEXT-CURRENCY","layout_sha":"0fc4bad146ee51d6e51677c3d25e663f5e660e1b299a431a861a37d55278296f"},
+{"at":"D!AC1","formula":"=TEXT(5,\"\"\"r\"\"\")","function":"TEXT","id":"TEXT-CURRENCY 0019","layout":"TEXT-CURRENCY","layout_sha":"56d0a2257f0c4706cb6a6b1f6b0bb1b40f52ef05bc86c8595752adb6c6f4fb25"}
+]}

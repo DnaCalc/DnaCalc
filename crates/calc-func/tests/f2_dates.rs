@@ -543,7 +543,9 @@ fn text_logical_with_numeric_format_needs_no_locale() {
         text(call("TEXT", vec![b(true), n(code)]), "TRUE");
         text(call("TEXT", vec![b(false), n(code)]), "FALSE");
     }
-    refused(call("TEXT", vec![b(true), t("@!")]));
+    // A text section of `@` and a plain literal reads no regional setting (Excel 16.0.20625,
+    // sweep280 numbers/TEXT-bang.txt: TEXT(TRUE,"@!") is TRUE!, `!` a literal like any other).
+    text(call("TEXT", vec![b(true), t("@!")]), "TRUE!");
 }
 
 /// Excel 16.0.20527, typed range cells: wildcard characters in range text are
@@ -873,6 +875,9 @@ fn decimal_reader_uses_extended_reciprocal_at_fifteen_digits() {
         exact(c(&env, "VALUE", vec![t(source)]), expected);
         exact(c(&env, "NUMBERVALUE", vec![t(source), t("."), t(",")]), expected);
     }
+    // Moved from the removed NUMBERVALUE reader's own test (ported/text_more.rs).
+    exact(c(&env, "NUMBERVALUE", vec![t("2.500,27"), t(","), t(".")]), 2500.27);
+    exact(c(&env, "NUMBERVALUE", vec![t("3.5%"), t("."), t(",")]), 0.035);
     exact(c(&env, "VALUE", vec![t("526151728402037e-15")]), f64::from_bits(0x3fe0_d63c_2647_0f58));
     exact(c(&env, "VALUE", vec![t("526151728402037e-13%")]), f64::from_bits(0x3fe0_d63c_2647_0f58));
     exact(

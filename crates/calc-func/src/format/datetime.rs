@@ -792,7 +792,7 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::BuddhistYear => {
                         let (year, month, day) = date.ok_or(NotModelled)?;
-                        if untagged_locale && !super::measured_host(profile) {
+                        if untagged_locale && !super::measured_calendar_locale(profile) {
                             return Err(NotModelled);
                         }
                         let before_tag = solar_tag.is_some_and(|tag| position < tag.position);
@@ -851,7 +851,7 @@ pub(super) fn render_with_datetime_tokens(
                         // an untagged e is Gregorian; g contributes no era name.
                         if !packed_japanese
                             && (hijri || solar_tag.is_some()
-                                || (name_locale != Some(LocaleId::JaJp) && super::measured_host(profile)))
+                                || (name_locale != Some(LocaleId::JaJp) && super::measured_calendar_locale(profile)))
                         {
                             match kind {
                                 DateTimeTokenKind::EraYear => {
