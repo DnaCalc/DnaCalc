@@ -13,7 +13,7 @@ use crate::locale::LocaleId;
 use crate::locale::{CalcEnvironment, FormatProfile};
 use crate::ported::text_kernels as tk;
 use crate::ported::text_more::{self as k, Delimited, Side};
-use crate::value::{ArrayShape, CalcArray, ExcelText};
+use crate::value::{ArrayShape, CalcArray, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 use crate::value_text::{self, MAX_READER_TEXT, ReadContext, Reading, Unread};
 
@@ -536,32 +536,63 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     array_or_cell(site, rows)
 }
 
-/// A value's text as VALUETOTEXT and ARRAYTOTEXT write it, concise or strict (text quoted).
-fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool) -> Step<String> {
+/// A value's text as VALUETOTEXT and ARRAYTOTEXT write it, concise or strict (text quoted), in the
+/// text's own UTF-16 units: half a surrogate pair stays as it is.
+fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool, out: &mut Vec<u16>) -> Step<()> {
+    let quote = u16::from(b'"');
+    let quoted = |out: &mut Vec<u16>, units: &[u16]| {
+        out.push(quote);
+        for &unit in units {
+            if unit == quote {
+                out.push(quote);
+            }
+            out.push(unit);
+        }
+        out.push(quote);
+    };
     // A LAMBDA is written λ, a function given by its name that name (Excel 16.0.20625, sweep280
     // misc1: `=VALUETOTEXT(SUM,1)` is "SUM" in quotes, `=ARRAYTOTEXT(HSTACK(LAMBDA(x,x),1))` λ, 1).
     if let Some(callable) = value.callable_value() {
-        let name = match callable.summary() {
+        let name: Vec<u16> = match callable.summary() {
             "LAMBDA" => "λ",
             name => name,
-        };
-        return Ok(if strict { format!("\"{name}\"") } else { name.to_owned() });
+        }
+        .encode_utf16()
+        .collect();
+        if strict {
+            quoted(out, &name);
+        } else {
+            out.extend(name);
+        }
+        return Ok(());
     }
-    Ok(match value.core_ref() {
-        CoreRef::Number(_) => String::from_utf16_lossy(&site.argument(index, coerce::text(value))?),
-        CoreRef::Text(t) if strict => format!("\"{}\"", t.to_string_lossy().replace('"', "\"\"")),
-        CoreRef::Text(t) => t.to_string_lossy(),
-        CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.to_owned(),
-        CoreRef::Error(code) => k::error_literal(code).to_owned(),
-        CoreRef::Empty | CoreRef::Missing => String::new(),
+    match value.core_ref() {
+        CoreRef::Number(_) => out.extend_from_slice(&site.argument(index, coerce::text(value))?),
+        CoreRef::Text(text) if strict => quoted(out, text.utf16_code_units()),
+        CoreRef::Text(text) => out.extend_from_slice(text.utf16_code_units()),
+        CoreRef::Logical(b) => out.extend(if b { "TRUE" } else { "FALSE" }.encode_utf16()),
+        CoreRef::Error(code) => out.extend(k::error_literal(code).encode_utf16()),
+        CoreRef::Empty | CoreRef::Missing => {}
         CoreRef::Array(_) | CoreRef::Reference(_) => return Err(site.not_modelled(Some(index))),
-    })
+    }
+    Ok(())
+}
+
+/// A text VALUETOTEXT or ARRAYTOTEXT writes: #CALC! past 32,767 UTF-16 units (Excel 16.0.20625,
+/// sweep280 numbers/VALUETOTEXT-long.txt: VALUETOTEXT(REPT("a",32765),1) is 32,767 units long,
+/// VALUETOTEXT(REPT("a",32766),1) and ARRAYTOTEXT(SEQUENCE(6000)) are #CALC!).
+fn written(shown: Vec<u16>) -> Step<CalcValue> {
+    if shown.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        return fail(WorksheetErrorCode::Calc);
+    }
+    Ok(CalcValue::text(ExcelText::from_utf16_code_units(shown)))
 }
 
 fn valuetotext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let strict = binary_flag(site, a, 1, true)?;
-    let shown = value_text(site, 0, &a[0], strict)?;
-    Ok(crate::catalogue::kit::text_value(&shown))
+    let mut shown = Vec::new();
+    value_text(site, 0, &a[0], strict, &mut shown)?;
+    written(shown)
 }
 
 fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
@@ -591,6 +622,19 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
         }
         return fail(WorksheetErrorCode::Calc);
     }
+    // The separators alone pass the limit for a range of more than 16,384 cells (32,766 in strict
+    // form): #CALC! without reading them.
+    if let Some(reference) = a[0].as_reference()
+        && let [area] = reference.areas()
+        && area.cell_count() > 1
+    {
+        let cells = usize::try_from(area.cell_count()).unwrap_or(usize::MAX);
+        let strict = binary_flag(site, a, 1, true)?;
+        let least = if strict { cells.saturating_add(1) } else { cells.saturating_sub(1).saturating_mul(2) };
+        if least > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+            return fail(WorksheetErrorCode::Calc);
+        }
+    }
     let g = grid(site, a, 0, sv)?;
     // A one-cell reference is read as the cell's value: an error there is the result whatever the
     // format, and a blank cell is #VALUE! (Excel 16.0.20527, Touchstone 2026-11-25).
@@ -602,27 +646,35 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
         }
     }
     let strict = binary_flag(site, a, 1, true)?;
-    let mut parts = Vec::with_capacity(g.cells.len());
     let array = a[0].as_array().filter(|_| a[0].callable_value().is_none());
+    let cols = g.cols.max(1);
+    let mut shown: Vec<u16> = Vec::new();
+    if strict {
+        shown.push(u16::from(b'{'));
+    }
     for (at, value) in g.cells.iter().enumerate() {
+        if at > 0 {
+            match (strict, at % cols == 0) {
+                (true, true) => shown.push(u16::from(b';')),
+                (true, false) => shown.push(u16::from(b',')),
+                (false, _) => shown.extend(", ".encode_utf16()),
+            }
+        }
         // The grid reads a LAMBDA as #VALUE!, which its text is not.
         let held = match array {
             Some(array) => array.get(at / g.cols, at % g.cols).unwrap_or(value),
             None if a[0].callable_value().is_some() => &a[0],
             None => value,
         };
-        parts.push(value_text(site, 0, held, strict)?);
+        value_text(site, 0, held, strict, &mut shown)?;
+        if shown.len() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+            return fail(WorksheetErrorCode::Calc);
+        }
     }
-    let shown = if strict {
-        let rows: Vec<String> = parts
-            .chunks(g.cols.max(1))
-            .map(|row| row.join(","))
-            .collect();
-        format!("{{{}}}", rows.join(";"))
-    } else {
-        parts.join(", ")
-    };
-    Ok(crate::catalogue::kit::text_value(&shown))
+    if strict {
+        shown.push(u16::from(b'}'));
+    }
+    written(shown)
 }
 
 /// NUMBERVALUE: the text as VALUE reads it once its spaces are taken out, its group separator

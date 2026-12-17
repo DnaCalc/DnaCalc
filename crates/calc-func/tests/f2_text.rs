@@ -3169,3 +3169,24 @@ fn text_letters_need_the_currency() {
     error(ask(&env, t(&"a".repeat(250)), "@\"123456\""), Value);
     error(ask(&env, t(&"a".repeat(250)), "@\"ab\"ab"), Value);
 }
+
+/// VALUETOTEXT and ARRAYTOTEXT write at most 32,767 UTF-16 units and are #CALC! past them
+/// (Excel 16.0.20625, sweep280 numbers/VALUETOTEXT-long.txt).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn value_text_is_calc_past_the_text_limit() {
+    let len = |result: Result<calc_func::value::CalcValue, _>| {
+        result.expect("an answer").as_text().map(|text| text.len_utf16_code_units())
+    };
+    assert_eq!(len(call("VALUETOTEXT", vec![t(&"a".repeat(32765)), n(1.0)])), Some(32767));
+    assert_eq!(len(call("VALUETOTEXT", vec![t(&"a".repeat(32767))])), Some(32767));
+    error(call("VALUETOTEXT", vec![t(&"a".repeat(32766)), n(1.0)]), Calc);
+    error(call("VALUETOTEXT", vec![t(&"\"".repeat(16383)), n(1.0)]), Calc);
+    assert_eq!(len(call("VALUETOTEXT", vec![t(&"\"".repeat(16382)), n(1.0)])), Some(32766));
+    let pair = |n: usize| arr_values(vec![vec![t(&format!("a{}", "a".repeat(n))), t(&format!("b{}", "a".repeat(n)))]]);
+    assert_eq!(len(call("ARRAYTOTEXT", vec![pair(16380)])), Some(32764));
+    error(call("ARRAYTOTEXT", vec![pair(16382)]), Calc);
+    error(call("ARRAYTOTEXT", vec![pair(16381), n(1.0)]), Calc);
+    error(call("ARRAYTOTEXT", vec![t(&"a".repeat(32766)), n(1.0)]), Calc);
+    assert_eq!(len(call("ARRAYTOTEXT", vec![t(&"a".repeat(32767))])), Some(32767));
+}

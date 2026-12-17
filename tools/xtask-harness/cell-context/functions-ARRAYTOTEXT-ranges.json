@@ -1,0 +1,14 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"ARRAYTOTEXT-ranges":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(B1:B16384))","function":"LEN","id":"ARRAYTOTEXT-ranges 0000","layout":"ARRAYTOTEXT-ranges","layout_sha":"340496cf8a8bacca9b5c8dd0c534ffc812d3310cf99a6b13f0b49460f52a4d26"},
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(B1:B16385))","function":"LEN","id":"ARRAYTOTEXT-ranges 0001","layout":"ARRAYTOTEXT-ranges","layout_sha":"c7da220b7d2120bb197b37ad57c433b424b1c249b582afad1a9ad58e2139e904"},
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(B1:B32766,1))","function":"LEN","id":"ARRAYTOTEXT-ranges 0002","layout":"ARRAYTOTEXT-ranges","layout_sha":"fd1e4c3e9d792046f1d1fcf87c71bafe3c6140a059a1ac3ae08485326d839da3"},
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(B1:B32767,1))","function":"LEN","id":"ARRAYTOTEXT-ranges 0003","layout":"ARRAYTOTEXT-ranges","layout_sha":"ef6527d9da87f189ee91e7278bd723ba04cb00152b56c3d61680f1a7424581ba"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(B:B)","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0004","layout":"ARRAYTOTEXT-ranges","layout_sha":"b9f78a2a0cb86ce728197a110b2a84e879e8de59070be8680e97e1c37ec0c60d"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(B:B,1)","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0005","layout":"ARRAYTOTEXT-ranges","layout_sha":"e43cd56e5f0f79a4e992f8547fdfccc7ad7f0714711906a4407399ba0fb2890d"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(1:1)","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0006","layout":"ARRAYTOTEXT-ranges","layout_sha":"35f09aeaaee1975bdb7e9b59aed3d45d6ac4177a479b3963bbdc2418ff975c64"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(B:C,2)","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0007","layout":"ARRAYTOTEXT-ranges","layout_sha":"d73c21cc694d6c5541397b221df8ce820454de2064518d31b14b0c8b3be57f13"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(B:B,\"x\")","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0008","layout":"ARRAYTOTEXT-ranges","layout_sha":"cf5e7603066764bda2a958e663ce4db8c305569f65fa3740aa5e4b7536ef4957"},
+{"at":"D!AC1","formula":"=ARRAYTOTEXT(B:B,#N/A)","function":"ARRAYTOTEXT","id":"ARRAYTOTEXT-ranges 0009","layout":"ARRAYTOTEXT-ranges","layout_sha":"4697afe6826db109c2e365fdefc2a744fac1f0d65cdc05a2798c9b108202fc52"},
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(A1:A16384))","function":"LEN","id":"ARRAYTOTEXT-ranges 0010","layout":"ARRAYTOTEXT-ranges","layout_sha":"d5ffb705dedde4e1188c7aac1a0fac9999e589008ed21b26c688d206b6c90475"},
+{"at":"D!AC1","formula":"=LEN(ARRAYTOTEXT(A1:A16385))","function":"LEN","id":"ARRAYTOTEXT-ranges 0011","layout":"ARRAYTOTEXT-ranges","layout_sha":"3c10159d7c1f838850ec71e20ed0ae270b66a2ae6f7d4f88f779970d71b7afa1"}
+]}
