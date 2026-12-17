@@ -42,6 +42,11 @@ pub fn identified_std_normal_cdf(x: f64) -> f64 {
     }
     let z =
         crate::ported::excel_numeric::excel_x87_mul(x.abs(), f64::from_bits(FRAC_1_SQRT_2_BITS));
+    // A standardized value past the double range (Z.TEST over an overflowed mean) has no probability:
+    // NaN, published as #NUM! (dc-j9k.407); ERFC itself is 0 or 2 there.
+    if !z.is_finite() {
+        return f64::NAN;
+    }
     let q = match erfc_precise_kernel(z) {
         Ok(value) => value,
         Err(_) => return f64::NAN,

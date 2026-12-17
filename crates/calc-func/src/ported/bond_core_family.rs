@@ -124,8 +124,10 @@ fn dser_from_zero(v: f64) -> Result<i64, BondCoreEvalError> {
     }
     dser(v)
 }
+/// A positive amount. An infinity is the number past the largest double that PRICEMAT and YIELDMAT
+/// hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
 fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
-    if !v.is_finite() {
+    if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
     } else if v <= 0.0 {
         Err(derr(WorksheetErrorCode::Num))
@@ -133,8 +135,9 @@ fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
         Ok(v)
     }
 }
+/// A rate, not negative; an infinity as in [`pos`].
 fn rate(v: f64) -> Result<f64, BondCoreEvalError> {
-    if !v.is_finite() {
+    if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
     } else if v < 0.0 {
         Err(derr(WorksheetErrorCode::Num))

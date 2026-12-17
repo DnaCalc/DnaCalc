@@ -176,11 +176,14 @@ impl ParsedComplex {
         // Excel saturates the real exponential at the largest double (IMEXP("710+i") is
         // 9.71297746009434E+307+1.51270661257499E+308i, dc-j9k.357) and flushes a subnormal
         // exp(re) to 0 before multiplying by circular factors (IMEXP("-709+1e9i") = "0", dc-shqi1).
+        // Excel's number past the largest double is past every limit with its sign: IMEXP(-E1) is "0"
+        // and IMEXP(E1) #NUM!, as IMEXP("709.8") is (sweep280 money r5 IMEXP, Excel 16.0.20625).
+        let re = super::real_policy::beyond_every_number(self.re);
         let flush = flush_subnormal;
-        let s = if self.re > super::real_policy::ENGINEERING_EXP_LIMIT {
+        let s = if re > super::real_policy::ENGINEERING_EXP_LIMIT {
             f64::MAX
         } else {
-            flush(crate::ported::excel_numeric::excel_exp(self.re))
+            flush(crate::ported::excel_numeric::excel_exp(re))
         };
         // Past 2^27 - 1, the bound IMSIN, IMCOS and IMPOWER have, both circular factors are the largest
         // double, whatever the sign (dc-j9k.357 sweep; sweep280, Excel 16.0.20625: "-1+134217727.5i" is

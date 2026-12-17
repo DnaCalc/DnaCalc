@@ -22,9 +22,16 @@ use crate::ported::{
     discrete_dist as dd, normal_log_family as nl, special_dist_family as sd,
     statistical_tests_family as st,
 };
+use crate::ported::real_policy::beyond_every_number;
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 use calc_catalogue::ported::distributions::{CODE, ENTRIES as DECLARATIONS};
+
+/// Argument `index` as the error function reads it: a number past the largest double is handed on
+/// as the value past every finite one ([`beyond_every_number`]).
+fn handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
+    Ok(beyond_every_number(super::kit::num_as_stored(site, a, index)?))
+}
 
 /// The first `count` arguments as numbers.
 fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
@@ -342,28 +349,35 @@ ported_shared_family! {
         out_with_subnormal(s, dd::negbinom_dist_kernel(f, n, p, false))
     }
     // The error function.
+    // The error function hands Excel's number past the largest double on, as the value past every
+    // finite number ([`beyond_every_number`]): ERF(E1) is 1, ERF(E1,1) ERF(1) - 1, ERFC(E2) 2.
     90 erf |s, a, sv| {
         reject_logical(&a[0])?;
-        let lower = num(s, a, 0)?;
+        let lower = handed_on(s, a, 0)?;
         // An upper limit written but left out is #N/A (Excel 16.0.20625, sweep280: `=ERF(1,)`).
         if a.get(1).is_some_and(CalcValue::is_missing) {
             return fail(WorksheetErrorCode::NA);
         }
-        let upper = if a.len() > 1 { Some(super::kit::num_without_logical(s, a, 1)?) } else { None };
+        let upper = if a.len() > 1 {
+            reject_logical(&a[1])?;
+            Some(handed_on(s, a, 1)?)
+        } else {
+            None
+        };
         // The difference between nearby endpoints can be subnormal (dc-jkw0c).
         out_with_subnormal(s, sd::erf_kernel(lower, upper))
     }
     91 erf_precise |s, a, sv| {
         reject_logical(&a[0])?;
-        out(s, sd::erf_precise_kernel(num(s, a, 0)?))
+        out(s, sd::erf_precise_kernel(handed_on(s, a, 0)?))
     }
     92 erfc |s, a, sv| {
         reject_logical(&a[0])?;
-        out(s, sd::erfc_kernel(num(s, a, 0)?))
+        out(s, sd::erfc_kernel(handed_on(s, a, 0)?))
     }
     93 erfc_precise |s, a, sv| {
         reject_logical(&a[0])?;
-        out(s, sd::erfc_precise_kernel(num(s, a, 0)?))
+        out(s, sd::erfc_precise_kernel(handed_on(s, a, 0)?))
     }
     // The tests.
     100 chisq_test |s, a, sv| {

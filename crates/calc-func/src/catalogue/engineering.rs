@@ -15,6 +15,7 @@ use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
 };
 use crate::ported::engineering_radix_family as radix;
+use crate::ported::real_policy::beyond_every_number;
 use crate::ported::{self as k};
 use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -183,6 +184,18 @@ fn complex_number(
     // IMREAL and IMABS preserve a computed subnormal real component
     // and its magnitude respectively (na4, dc-0nrwp).
     out_with_subnormal(site, result)
+}
+
+/// A number DELTA and GESTEP compare: a logical is #VALUE!, a subnormal is kept, and a number past
+/// the largest double is the value past every finite one, with its sign ([`beyond_every_number`]):
+/// GESTEP(E1,1) is 1, GESTEP(E2,1) and GESTEP(1,E1) 0, DELTA(E1,1) 0 (Excel 16.0.20625, sweep280
+/// money r5 OVR-ENG, E1 = ROUND(8E+307*2,-308), E2 its negative).
+fn compared(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
+    super::kit::reject_logical(&a[index])?;
+    if a[index].is_excel_overflow() {
+        return Ok(beyond_every_number(a[index].as_number().expect("a stored number")));
+    }
+    super::kit::num_with_subnormal(site, a, index)
 }
 
 /// COMPLEX's real and imaginary coefficients: a number, numeric text, a blank as 0; a logical is
@@ -429,15 +442,13 @@ ported_shared_family! {
     63 bessely |s, a, sv| { bessel(s, a, k::bessel::bessely_kernel) }
     70 delta |s, a, sv| {
         // Excel reads the second scalar before the first, including conversion errors.
-        let y = if given(a, 1) { super::kit::reject_logical(&a[1])?; super::kit::num_with_subnormal(s, a, 1)? } else { 0.0 };
-        super::kit::reject_logical(&a[0])?;
-        let x = super::kit::num_with_subnormal(s, a, 0)?;
+        let y = if given(a, 1) { compared(s, a, 1)? } else { 0.0 };
+        let x = compared(s, a, 0)?;
         out(s, k::delta_fn::delta_kernel(x, y))
     }
     71 gestep |s, a, sv| {
-        let step = if given(a, 1) { super::kit::reject_logical(&a[1])?; super::kit::num_with_subnormal(s, a, 1)? } else { 0.0 };
-        super::kit::reject_logical(&a[0])?;
-        let x = super::kit::num_with_subnormal(s, a, 0)?;
+        let step = if given(a, 1) { compared(s, a, 1)? } else { 0.0 };
+        let x = compared(s, a, 0)?;
         out(s, k::gestep_fn::gestep_kernel(x, step))
     }
     72 convert |s, a, sv| {
