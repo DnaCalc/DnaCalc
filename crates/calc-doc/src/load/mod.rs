@@ -158,6 +158,7 @@ pub struct LoadedSheet {
     relationship: String,
     part: Arc<SourcePart>,
     styles: BTreeMap<(u32, u32), u32>,
+    last_row: u32,
     row_styles: BTreeMap<u32, u32>,
     column_styles: Vec<(u32, u32, u32)>,
     formulas: BTreeMap<(u32, u32), FormulaRecord>,
@@ -201,6 +202,7 @@ impl LoadedSheet {
             relationship,
             part: Arc::new(SourcePart::new(name, 0, 0)),
             styles: BTreeMap::new(),
+            last_row: 0,
             row_styles: BTreeMap::new(),
             column_styles: Vec::new(),
             formulas: BTreeMap::new(),
@@ -346,6 +348,11 @@ impl LoadedSheet {
             .get(&(row, column))
             .copied()
             .unwrap_or_else(|| self.default_style(row, column))
+    }
+
+    /// The last row the sheet's part has an element for, however empty; 0 for none.
+    pub fn last_row(&self) -> u32 {
+        self.last_row
     }
 
     /// An absent cell inherits its row's custom style, then its column default.
@@ -2604,6 +2611,7 @@ pub fn load_preserving_sheet_ids(
                     relationship: declared.relationship.clone(),
                     part: loaded.part,
                     styles: loaded.styles,
+                    last_row: loaded.last_row,
                     row_styles: loaded.row_styles,
                     column_styles: loaded.column_styles,
                     formulas: loaded.formulas,

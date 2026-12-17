@@ -2698,8 +2698,7 @@ impl HostFacts for WorkbookReader<'_> {
     }
 
     /// The last row of `sheet` that holds an input, an array formula's or a spill's cell, an
-    /// unloaded cell or a pivot table; 0 when none does. Formats are not counted: whether Excel's
-    /// D functions count a row that has only a format is not asked yet (dc-gev3i.1).
+    /// unloaded cell or a pivot table, or that the host's formatting reaches; 0 when none does.
     fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
         let mut last = 0;
         for page in self.view.inputs.pages(sheet)? {
@@ -2724,7 +2723,8 @@ impl HostFacts for WorkbookReader<'_> {
             .tables()
             .filter(|table| table.area.sheet() == sheet)
             .map(|table| table.area.last().row());
-        arrays.chain(unloaded).chain(spills).chain(pivots).chain([last]).max()
+        let formatted = self.view.workbook_facts.and_then(|facts| facts.last_formatted_row(sheet));
+        arrays.chain(unloaded).chain(spills).chain(pivots).chain(formatted).chain([last]).max()
     }
 
     fn workbook_facts(&mut self) -> Option<std::sync::Arc<dyn calc_fml::WorkbookFacts>> {

@@ -11,13 +11,14 @@
 
 use crate::state::HostState;
 use calc_doc::{CalcMode, LoadedSheet};
-use calc_doc_model::value::{CellKey, SheetId};
-use calc_doc_model::{AxisEdit, ModelRoot, StyleTable};
+use calc_doc_model::value::{CellKey, GridArea, MAX_COLUMNS, MAX_ROWS, SheetId};
+use calc_doc_model::{AxisEdit, ModelRoot, StyleRun, StyleTable};
 use calc_fml::{
     ApplicationFacts, CalculationMode, CellFormatFacts, ColumnWidth, HorizontalAlignment,
     WorkbookFacts, WorkbookFile,
 };
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// `Application.OperatingSystem` and `INFO("osversion")` in the Excel captures.
 pub(crate) const EXCEL_OPERATING_SYSTEM: &str = "Windows (64-bit) NT 10.00";
@@ -44,6 +45,8 @@ pub(crate) struct HostFacts {
     pub(crate) application: Option<ApplicationFacts>,
     pub(crate) calc_mode: CalcMode,
     pub(crate) active_sheet: Option<SheetId>,
+    /// Each sheet's last row with formatting, worked out when a formula first asks for it.
+    pub(crate) formatted_rows: Mutex<BTreeMap<SheetId, Option<u32>>>,
 }
 
 impl HostFacts {
@@ -91,6 +94,139 @@ pub(crate) fn imported_style(sheet: Option<&LoadedSheet>, edits: &[AxisEdit], at
         runs = runs.moved(*edit);
     }
     runs.get(at).unwrap_or(0)
+}
+
+/// The merged ranges of a sheet ([`HostState::merged_areas`]).
+pub(crate) fn merged_areas(
+    model: &ModelRoot,
+    loaded: Option<&LoadedSheet>,
+    edits: &[AxisEdit],
+    sheet: SheetId,
+) -> Vec<GridArea> {
+    // An authored set replaces the imported one and moves with the model's own axis edits.
+    if let Some(areas) = model.definitions().merges(sheet) {
+        return areas.to_vec();
+    }
+    loaded
+        .into_iter()
+        .flat_map(LoadedSheet::merged_areas)
+        .filter_map(|area| edits.iter().try_fold(*area, |area, edit| calc_doc_model::moved_area(*edit, area)))
+        .collect()
+}
+
+/// The first and last row and the first and last column that a sheet's formatting makes used,
+/// beside the cells that hold something: what `Worksheet.UsedRange` takes in.
+///
+/// Excel 16.0.20625, 2026-12-17 (dc-gev3i.1): a cell counts for a format other than its row's or
+/// column's, a merge or a note; a row for a format other than the columns' under it, a height, or
+/// being hidden or grouped; a column for a format, not for its width or being hidden; a validation
+/// and a conditional format do not. A row reaches no column and a column no row. Two or more equal
+/// rows or columns up to the sheet's edge are its tail, and the used range ends before them: with
+/// rows 20:1048576 formatted or hidden it ends at row 19, with I:XFD at column H, with row 1048576
+/// alone there. Excel saves the first as a format of every column and plain rows 1 to 19.
+/// Excel also counts a cell set to General that has no other format, and does not count a file's
+/// row height without `customHeight`; here the first has no format and the second is a height.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FormattedExtent {
+    pub(crate) rows: Option<(u32, u32)>,
+    pub(crate) columns: Option<(u32, u32)>,
+}
+
+impl FormattedExtent {
+    fn rows(&mut self, first: u32, last: u32) {
+        take_bands(&mut self.rows, first, last, MAX_ROWS);
+    }
+
+    fn equal_rows<T: PartialEq>(&mut self, rows: impl Iterator<Item = (u32, T)>) {
+        let mut rows = rows.peekable();
+        while let Some((first, kind)) = rows.next() {
+            let mut last = first;
+            while rows.next_if(|(row, next)| *row == last + 1 && *next == kind).is_some() {
+                last += 1;
+            }
+            self.rows(first, last);
+        }
+    }
+
+    fn area(&mut self, area: GridArea) {
+        self.rows(area.first().row(), area.last().row());
+        take_bands(&mut self.columns, area.first().column(), area.last().column(), MAX_COLUMNS);
+    }
+}
+
+fn take_bands(bounds: &mut Option<(u32, u32)>, first: u32, last: u32, edge: u32) {
+    let (first, last) = if last == edge && first < last { (first - 1, first - 1) } else { (first, last) };
+    if last > 0 {
+        *bounds = Some(bounds.map_or((first, last), |(f, l)| (f.min(first), l.max(last))));
+    }
+}
+
+fn whole_rows(run: &StyleRun) -> bool {
+    run.area.column_count() == MAX_COLUMNS && run.area.row_count() < MAX_ROWS
+}
+
+/// Whether `run` gives some cell a format other than `under` does.
+fn differs(run: StyleRun, under: impl Iterator<Item = StyleRun>) -> bool {
+    calc_doc_model::StyleRuns::regions(run.area, under).iter().any(|part| part.format != run.format)
+}
+
+/// The [`FormattedExtent`] of `sheet`.
+pub(crate) fn formatted_extent(
+    model: &ModelRoot,
+    loaded: Option<&LoadedSheet>,
+    edits: &[AxisEdit],
+    sheet: SheetId,
+) -> FormattedExtent {
+    let definitions = model.definitions();
+    let runs = &definitions.styles().runs;
+    let mut extent = FormattedExtent::default();
+    for (at, format) in definitions.cell_formats() {
+        if at.sheet() == sheet && format != 0 {
+            extent.area(GridArea::cell(at));
+        }
+    }
+    let layers: Vec<StyleRun> = runs.iter().filter(|run| run.area.sheet() == sheet).collect();
+    for (index, run) in layers.iter().enumerate() {
+        // A cell lies over the sheet's rows and columns, a row over its columns.
+        let under = layers[..index].iter().filter(|under| under.area.row_count() == MAX_ROWS || whole_rows(under) && !whole_rows(run));
+        if differs(*run, under.copied()) {
+            extent.area(run.area);
+        }
+    }
+    if let Some(loaded) = loaded {
+        let authored = |at: CellKey| definitions.cell_format(at).or_else(|| runs.get(at));
+        let moved = |area: GridArea| edits.iter().try_fold(area, |area, edit| calc_doc_model::moved_area(*edit, area));
+        for (row, column, style) in loaded.explicit_styles() {
+            if style != loaded.default_style(row, column)
+                && let Some(area) = CellKey::new(sheet, row, column).ok().and_then(|at| moved(GridArea::cell(at)))
+                && authored(area.first()).is_none_or(|format| format != 0)
+            {
+                extent.area(area);
+            }
+        }
+        let columns = loaded.default_styles().filter(|run| !whole_rows(run));
+        let row = GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, 1, MAX_COLUMNS).unwrap()).unwrap();
+        let columns = calc_doc_model::StyleRuns::regions(row, columns);
+        for run in loaded.default_styles() {
+            let counts = if whole_rows(&run) { columns.iter().any(|part| part.format != run.format) } else { run.format != 0 };
+            // A row's or column's own format shows in its last cell, unless the session changed it.
+            if counts
+                && let Some(area) = moved(run.area)
+                && authored(area.last()).is_none_or(|format| format != 0)
+            {
+                extent.area(area);
+            }
+        }
+    }
+    for area in merged_areas(model, loaded, edits, sheet) {
+        extent.area(area);
+    }
+    for note in definitions.review_notes(sheet) {
+        extent.area(GridArea::cell(note.at));
+    }
+    extent.equal_rows(definitions.axis_layouts().bands(sheet, calc_doc_model::Axis::Rows));
+    extent.equal_rows(definitions.hidden_rows(sheet, 1, MAX_ROWS));
+    extent
 }
 
 /// The pixel density the measured widths below were recorded at (GDI LOGPIXELSX).
@@ -574,6 +710,20 @@ impl WorkbookFacts for HostFacts {
         CellKey::new(sheet, row, column).ok()
     }
 
+    fn last_formatted_row(&self, sheet: SheetId) -> Option<u32> {
+        let mut known = self.formatted_rows.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *known.entry(sheet).or_insert_with(|| {
+            let loaded = self.sheet(sheet);
+            let extent = formatted_extent(&self.model, loaded, &self.axis_edits, sheet);
+            let read = loaded.map(LoadedSheet::last_row).filter(|row| *row > 0).and_then(|last| {
+                let edits = self.axis_edits.iter();
+                let mut edits = edits.filter(|edit| edit.sheet() == sheet && edit.axis() == calc_doc_model::Axis::Rows);
+                edits.try_fold((1, last), |(first, last), edit| calc_doc_model::moved_run(*edit, first, last))
+            });
+            extent.rows.into_iter().chain(read).map(|(_, last)| last).max()
+        })
+    }
+
     fn calculation_mode(&self) -> Option<CalculationMode> {
         Some(match self.calc_mode {
             CalcMode::Automatic => CalculationMode::Automatic,
@@ -621,6 +771,7 @@ impl HostState {
             application: self.application.clone(),
             calc_mode: self.calc_mode(),
             active_sheet: self.loaded.active_sheet(),
+            formatted_rows: Mutex::default(),
         })
     }
 

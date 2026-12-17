@@ -25727,6 +25727,53 @@ fn dc_0qe7i_last_cell_and_used_range_count_cells_with_only_formatting() {
     check(&reopen_formatting(&host));
 }
 
+/// dc-gev3i.1: what makes a row or a column used, as Excel 16.0.20625 answered on 2026-12-17 (UsedRange and
+/// `=DCOUNT(A:B,,E1:E2)`, which counts blank records to the sheet's last used row, its formula entered last).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_gev3i_1_formats_heights_and_hidden_rows_make_the_used_range() {
+    let code = || AutoValue::text("0.00");
+    let plain = || AutoValue::text("General");
+    let cases: [(&str, &[(&str, &str, AutoValue)], &str, f64); 18] = [
+        ("plain", &[], "$A$1:$F$5", 4.),
+        ("a formatted cell", &[("H12", "NumberFormat", code())], "$A$1:$H$12", 11.),
+        ("columns I:K formatted", &[("I:K", "NumberFormat", code())], "$A$1:$K$5", 4.),
+        ("columns to the edge formatted", &[("I:XFD", "NumberFormat", code())], "$A$1:$H$5", 4.),
+        ("a wide column", &[("I:I", "ColumnWidth", AutoValue::I4(30))], "$A$1:$F$5", 4.),
+        ("a hidden column", &[("I:I", "Hidden", AutoValue::Bool(true))], "$A$1:$F$5", 4.),
+        ("rows 20:22 formatted", &[("20:22", "NumberFormat", code())], "$A$1:$F$22", 21.),
+        ("rows to the edge formatted", &[("20:1048576", "NumberFormat", code())], "$A$1:$F$19", 18.),
+        ("a high row", &[("20:20", "RowHeight", AutoValue::I4(40))], "$A$1:$F$20", 19.),
+        ("a hidden row", &[("20:20", "Hidden", AutoValue::Bool(true))], "$A$1:$F$20", 19.),
+        ("a formatted row and column", &[("20:20", "NumberFormat", code()), ("I:I", "NumberFormat", code())], "$A$1:$I$20", 19.),
+        ("G20 to the edge of the row", &[("G20:XFD20", "NumberFormat", code())], "$A$1:$F$20", 19.),
+        ("G20 to the edge of the column", &[("G20:G1048576", "NumberFormat", code())], "$A$1:$G$19", 18.),
+        ("the last row formatted", &[("1048576:1048576", "NumberFormat", code())], "$A:$F", 1_048_575.),
+        ("a plain cell in a formatted column", &[("I:I", "NumberFormat", code()), ("I30", "NumberFormat", plain())], "$A$1:$I$30", 29.),
+        ("a plain cell on a formatted sheet", &[("1:1048576", "NumberFormat", code()), ("H12", "NumberFormat", plain())], "$A$1:$H$12", 11.),
+        ("a plain row on a formatted sheet", &[("1:1048576", "NumberFormat", code()), ("12:12", "NumberFormat", plain())], "$A$1:$F$12", 11.),
+        ("a formatted sheet", &[("1:1048576", "NumberFormat", code())], "$A$1:$F$5", 4.),
+    ];
+    for (what, steps, used, count) in cases {
+        let (host, model, _) = blank_report();
+        fill(&host, (1, 1), &[&["Qty", "", "", "", "Qty"]]);
+        fill(&host, (5, 3), &[&["1"]]);
+        for (address, member, value) in steps {
+            let on = range(&model, address);
+            invoke_kind(&model, &on, member, InvokeKind::Put, vec![value.clone()]).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        }
+        enter(&host, at(&host, 1, 6), "=DCOUNT(A:B,,E1:E2)");
+        let check = |model: &WorkbookAutomation, when: &str| {
+            let sheet = obj(invoke(model, &worksheets(model), "Item", vec![AutoValue::I4(1)]).unwrap());
+            let area = obj(invoke(model, &sheet, "UsedRange", vec![]).unwrap());
+            assert_eq!(text(model, &area, "Address"), used, "{what}, {when}");
+            assert!(matches!(cell_text(model, "F1"), AutoValue::R8(n) if n == count), "{what}, {when}: {:?}", cell_text(model, "F1"));
+        };
+        check(&model, "as edited");
+        check(&reopen_formatting(&host), "reopened");
+    }
+}
+
 /// Running a recorded theme-colour macro a second time (mvr1 finding 11): setting ThemeColor again on a tinted font
 /// or fill drops the tint, as Excel does (mac1-answers-2 steps 10 and 25: "The same theme colour assigned again also
 /// drops the tint"), where it was refused.

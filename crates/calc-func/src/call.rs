@@ -210,10 +210,14 @@ pub trait HostFacts {
     /// How many sheets the workbook holds.
     fn sheet_count(&mut self) -> Option<u32>;
 
-    /// The last row of `sheet` that holds a cell, the end of its used range: the D functions
-    /// count no blank record below it (Excel 16.0.20625, 2026-12-16: `=DCOUNT(A1:B5,,E1:E2)` over
-    /// a, blank, b with nothing on the sheet below row 4 is 3, `=DCOUNT(A1:B3,,E1:E2)` 2). The
-    /// default does not say.
+    /// The last row of `sheet`'s used range: the D functions count no blank record below it (Excel
+    /// 16.0.20625, 2026-12-16: `=DCOUNT(A1:B5,,E1:E2)` over a, blank, b with nothing on the sheet
+    /// below row 4 is 3, `=DCOUNT(A1:B3,,E1:E2)` 2). A row is used that holds a cell with a value, a
+    /// formula, a format or a note, or that has a format, a height, or is hidden or grouped; a
+    /// validation, a conditional format or a column's format uses none (2026-12-17, dc-gev3i.1).
+    /// So does any row element of the file, a bare `<row r="12"/>` too.
+    /// Excel keeps a row it once used until something reads UsedRange; here a cleared row is
+    /// unused at once. The default does not say.
     fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
         let _ = sheet;
         None
@@ -249,6 +253,14 @@ pub trait WorkbookFacts: Send + Sync + fmt::Debug {
 
     /// The top left cell of `sheet`'s window, which INFO("origin") reads.
     fn top_left_cell(&self, sheet: SheetId) -> Option<CellKey>;
+
+    /// The last row of `sheet` that is used although it may hold nothing: one with a format, a
+    /// height, a merge or a note, a hidden or grouped one, or the last row the file has an element
+    /// for ([`HostFacts::last_used_row`]).
+    fn last_formatted_row(&self, sheet: SheetId) -> Option<u32> {
+        let _ = sheet;
+        None
+    }
 
     /// The calculation mode, which INFO("recalc") reads.
     fn calculation_mode(&self) -> Option<CalculationMode>;

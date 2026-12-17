@@ -47,6 +47,7 @@ pub(super) struct SheetLoad {
     pub(super) part: Arc<SourcePart>,
     pub(super) inputs: Vec<(CellKey, CellInput)>,
     pub(super) styles: BTreeMap<(u32, u32), u32>,
+    pub(super) last_row: u32,
     pub(super) row_styles: BTreeMap<u32, u32>,
     pub(super) column_styles: Vec<(u32, u32, u32)>,
     pub(super) formulas: BTreeMap<(u32, u32), FormulaRecord>,
@@ -1069,6 +1070,7 @@ impl Sheet<'_> {
                 return Err(events.invalid("a row that is not after the row before it"));
             }
             previous_row = number;
+            self.load.last_row = number;
             if super::manifest::is_true(row.attribute("hidden")) {
                 self.load.hidden_rows.push(number);
             }
@@ -1141,6 +1143,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         part: source,
         inputs: Vec::new(),
         styles: BTreeMap::new(),
+        last_row: 0,
         row_styles: BTreeMap::new(),
         column_styles: Vec::new(),
         formulas: BTreeMap::new(),
@@ -1215,6 +1218,7 @@ pub(super) fn load_sheet(
             part: source,
             inputs: Vec::new(),
             styles: BTreeMap::new(),
+            last_row: 0,
             row_styles: BTreeMap::new(),
             column_styles: Vec::new(),
             formulas: BTreeMap::new(),

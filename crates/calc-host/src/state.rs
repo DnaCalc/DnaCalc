@@ -1128,59 +1128,23 @@ impl HostState {
     }
 
     /// Excel's used range for the object model (`Worksheet.UsedRange`, `SpecialCells(xlCellTypeLastCell)`):
-    /// [`Self::used_area`] and every cell that carries a format of its own, with or without a value (mvr1
-    /// finding 4). Whole-row and whole-column formats do not count. The views keep [`Self::used_area`].
+    /// [`Self::used_area`] and what the sheet's formatting reaches ([`crate::facts::FormattedExtent`]).
+    /// The views keep [`Self::used_area`].
     pub fn used_extent(&self, sheet: SheetId) -> Option<GridArea> {
-        let mut bounds = self
-            .used_area(sheet)
-            .map(|area| (area.first().row(), area.first().column(), area.last().row(), area.last().column()));
-        let mut take = |area: GridArea| {
-            let (t, l, b, r) = (area.first().row(), area.first().column(), area.last().row(), area.last().column());
-            bounds = Some(match bounds {
-                None => (t, l, b, r),
-                Some((t0, l0, b0, r0)) => (t0.min(t), l0.min(l), b0.max(b), r0.max(r)),
-            });
+        let formatted =
+            crate::facts::formatted_extent(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet);
+        let held = self.used_area(sheet);
+        if held.is_none() && formatted == crate::facts::FormattedExtent::default() {
+            return None;
+        }
+        // Only rows reach no column, and only columns no row: the first one stands for it.
+        let span = |held: Option<(u32, u32)>, formatted: Option<(u32, u32)>| match (held, formatted) {
+            (Some((f, l)), Some((f0, l0))) => (f.min(f0), l.max(l0)),
+            (one, other) => one.or(other).unwrap_or((1, 1)),
         };
-        for (at, format) in self.model.definitions().cell_formats() {
-            if at.sheet() == sheet && format != 0 {
-                take(GridArea::cell(at));
-            }
-        }
-        for run in self.styles().runs.iter() {
-            if run.area.sheet() == sheet
-                && run.format != 0
-                && run.area.row_count() < calc_value::MAX_ROWS
-                && run.area.column_count() < calc_value::MAX_COLUMNS
-            {
-                take(run.area);
-            }
-        }
-        if let Some(loaded) = self.loaded.sheet(sheet) {
-            for (row, column, _) in loaded.styled_cells() {
-                if let Some(at) = self.position_now(sheet, row, column)
-                    && self.cell_style(at) != 0
-                {
-                    take(GridArea::cell(at));
-                }
-            }
-        }
-        let (top, left, bottom, right) = bounds?;
-        let first = CellKey::new(sheet, top, left).ok()?;
-        let last = CellKey::new(sheet, bottom, right).ok()?;
-        GridArea::new(first, last).ok()
-    }
-
-    /// Where the cell the file held at `row`, `column` of `sheet` is now, after the session's row and column inserts
-    /// and deletes; `None` when one deleted it.
-    fn position_now(&self, sheet: SheetId, row: u32, column: u32) -> Option<CellKey> {
-        let (mut row, mut column) = (row, column);
-        for edit in self.axis_edits.iter().filter(|edit| edit.sheet() == sheet) {
-            match edit.axis() {
-                calc_doc_model::Axis::Rows => row = calc_doc_model::moved_position(*edit, row)?,
-                calc_doc_model::Axis::Columns => column = calc_doc_model::moved_position(*edit, column)?,
-            }
-        }
-        CellKey::new(sheet, row, column).ok()
+        let (top, bottom) = span(held.map(|a| (a.first().row(), a.last().row())), formatted.rows);
+        let (left, right) = span(held.map(|a| (a.first().column(), a.last().column())), formatted.columns);
+        GridArea::new(CellKey::new(sheet, top, left).ok()?, CellKey::new(sheet, bottom, right).ok()?).ok()
     }
 
     /// Whether `at` is a formula cell as Excel counts them (`Range.HasFormula`), which is the cell
@@ -1492,20 +1456,7 @@ impl HostState {
 
     /// The sheet's merged ranges: the authored set once one is authored, else the imported ranges transformed through the current structural axis history.
     pub fn merged_areas(&self, sheet: SheetId) -> Vec<GridArea> {
-        // An authored set replaces the imported one and moves with the model's own axis edits.
-        if let Some(areas) = self.model.definitions().merges(sheet) {
-            return areas.to_vec();
-        }
-        self.loaded
-            .sheet(sheet)
-            .into_iter()
-            .flat_map(|s| s.merged_areas())
-            .filter_map(|area| {
-                self.axis_edits
-                    .iter()
-                    .try_fold(*area, |area, edit| calc_doc_model::moved_area(*edit, area))
-            })
-            .collect()
+        crate::facts::merged_areas(&self.model, self.loaded.sheet(sheet), &self.axis_edits, sheet)
     }
 
     /// The number format code of the cell at `at`: the code of the cell format the file gave the

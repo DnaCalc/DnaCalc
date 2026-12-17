@@ -564,8 +564,9 @@ impl HostFacts for ReaderHost<'_, '_> {
         self.shared.host.borrow_mut().as_deref_mut()?.sheet_count()
     }
 
-    /// Read without being followed: a formula is not calculated again because a cell outside its
-    /// references made the sheet longer (whether Excel does is dc-gev3i.1's question).
+    /// Read without being followed: a cell outside its references that makes the sheet longer does
+    /// not calculate a formula again (Excel 16.0.20625, 2026-12-17, dc-gev3i.1: `=DCOUNT(A:B,,E1:E2)`
+    /// stays 2 when H10 is entered and is 9 once it is calculated again).
     fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
         self.fact(
             crate::FactSubject::Sheet(sheet),
