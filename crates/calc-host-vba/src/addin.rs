@@ -24,6 +24,7 @@ impl VbaAddin {
         grant: &ProjectGrant,
         max_steps: u64,
     ) -> Result<Self, String> {
+        let runtime = placement.runtime();
         let source = Arc::new(MemorySource::new(bytes).named(name));
         let mut session = HostSession::open(source, &OpenPolicy::default(), runtime.regional_options())
             .map_err(|why| why.to_string())?;
@@ -31,7 +32,6 @@ impl VbaAddin {
             return Err("The file is not an Excel add-in workbook".into());
         }
         session.set_file_location(full_name.into());
-        let runtime = placement.runtime();
         let placement = Placement::new_book_in(runtime).with_context(placement.context().clone());
         let events = prepare_file_project_with_events(
             &placement, grant, session.host(), full_name, max_steps, None, true,

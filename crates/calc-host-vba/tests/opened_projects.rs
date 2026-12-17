@@ -524,6 +524,7 @@ fn a_macro_workbook_and_an_addin_take_the_openers_regional_settings() {
             loader: Some(Rc::new(|_: &str| Ok(calc_host::blank_package()))),
             saver: None,
             grant: None,
+            context: Default::default(),
         });
         let project = calc_host_vba::prepare_file_project(
             &calc_host_vba::Placement::in_runtime(&runtime, opener_id), &grant(),
@@ -541,7 +542,7 @@ fn a_macro_workbook_and_an_addin_take_the_openers_regional_settings() {
             "{culture}: {:?}", opener.borrow().workbook_event_failures());
         let made = runtime.active_workbook().unwrap();
         let addin = calc_host_vba::VbaAddin::prepare(
-            &runtime, "Tools.xlam", "Tools.xlam", addin, &grant(), 100_000,
+            &calc_host_vba::Placement::new_book_in(&runtime), "Tools.xlam", "Tools.xlam", addin, &grant(), 100_000,
         ).unwrap();
         assert_eq!(addin.install(false), Vec::<String>::new(), "{culture}");
         let addin_id = addin.editing_project().unwrap().0;
