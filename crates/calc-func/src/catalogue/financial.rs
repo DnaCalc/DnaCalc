@@ -193,6 +193,8 @@ fn amor_out(
     result: Result<f64, amor::AmorDepreciationEvalError>,
 ) -> Step<CalcValue> {
     match result {
+        // Only ROUND's publication of a charge past the largest double makes a NaN.
+        Ok(n) if n.is_nan() => Ok(CalcValue::excel_overflow_number(n).expect("a NaN")),
         Ok(n) => out_with_subnormal(site, Ok(n)),
         Err(amor::AmorDepreciationEvalError::Domain(code)) => fail(code),
         // A period between 0 and 1 reads a leftover of Excel's memory, different from call to

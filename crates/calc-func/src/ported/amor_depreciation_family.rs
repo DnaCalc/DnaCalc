@@ -140,11 +140,9 @@ fn actual_endpoint(serial: i64) -> Result<i64, AmorDepreciationEvalError> {
     Ok(serial - i64::from(month == 2 && day == 29 && days_in_year(year) == 366.0))
 }
 
-fn first_period_fraction(
-    purchase: i64,
-    first_period: i64,
-    basis: AmorBasis,
-) -> Result<(f64, bool), AmorDepreciationEvalError> {
+/// The fraction of a year from purchase to the first period's end. Equal dates have none, as a
+/// first period of no days (30/360 from the 30th to the 31st) has.
+fn first_period_fraction(purchase: i64, first_period: i64, basis: AmorBasis) -> Result<f64, AmorDepreciationEvalError> {
     if purchase > first_period {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -153,15 +151,14 @@ fn first_period_fraction(
         _ => (purchase, first_period),
     };
     if purchase == first_period {
-        return Ok((1.0, true));
+        return Ok(0.0);
     }
-    let fraction = match basis {
+    Ok(match basis {
         AmorBasis::Us30_360 => days360_us(purchase, first_period)? / 360.0,
         AmorBasis::ActualActual => actual_actual_positive(purchase, first_period)?,
         AmorBasis::Actual365 => actual_days(purchase, first_period) / 365.0,
         AmorBasis::European30_360 => days360_eu(purchase, first_period)? / 360.0,
-    };
-    Ok((fraction, false))
+    })
 }
 
 fn normalize_amorlinc_period(value: f64) -> Result<i64, AmorDepreciationEvalError> {
@@ -225,14 +222,25 @@ fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
 /// ROUND forms it, with its 64-bit decimal publication (dc-4pc7y). Reading the first back to the
 /// nearest binary64 was one unit off wherever that publication double-rounds:
 /// AMORDEGRC(4*1E+126,40000,40000,0,0,0.1,0) is 0x5A17A2ECC414A040 in Excel, and so are 20 of 20
-/// fifteen-digit charges chosen where the two differ (sweep280 money r4 AMOR4, 2026-12-17).
+/// fifteen-digit charges chosen where the two differ (sweep280 money r4 AMOR4, 2026-12-17). A charge
+/// whose reading rounds past the largest double is ROUND's number past it, a NaN's bits
+/// (AMORDEGRC(C5,40000,41461,0,0,0.1,0) with C5 the largest double is 0x7FF000000000000A, as
+/// ROUND(C5,0) is; sweep280 cfr2 08a).
 fn whole_charge(value: f64) -> f64 {
     crate::catalogue::rounding::round_in_kernel(value, 0.0).expect("a finite depreciation charge")
 }
 
+/// A book value past the double range (the largest cost less a negative first charge, or less a
+/// first charge past the largest double) charges nothing in any later period: with C5 the largest
+/// double, AMORDEGRC(C5,59,60,0,1,0.15,0), AMORDEGRC(C5,40000,41461,0,1,0.1,0) and
+/// AMORLINC(C5,59,60,0,1,0.15,0) are 0 (sweep280 cfr2 08a, Excel 16.0.20625).
+fn past_range(book_value: f64) -> bool {
+    !book_value.is_finite()
+}
+
 /// A three-year life: with a stub the charges run to period 2, the last two each half of the book
-/// value after the first; without one (purchase on the first period's end, or an overflowing first
-/// charge) to period 3, every one at the adjusted rate.
+/// value after the first; without one (a first charge that is no normal number) to period 3, every
+/// one at the adjusted rate.
 fn amordegrc_high_rate(
     cost: f64,
     salvage: f64,
@@ -250,7 +258,7 @@ fn amordegrc_high_rate(
         return first;
     }
     let mut balance = cost - first;
-    if balance < salvage || balance <= 0.0 {
+    if past_range(balance) || balance < salvage || balance <= 0.0 {
         return 0.0;
     }
     if !no_stub {
@@ -295,12 +303,12 @@ pub fn amorlinc_kernel(
     let mul = crate::ported::real_policy::excel_stored_mul;
     let annual = mul(cost, rate);
     let annual_depreciation = if annual.is_normal() { annual } else { 0.0 };
-    let (initial_fraction, _) = first_period_fraction(purchase, first, basis)?;
+    let initial_fraction = first_period_fraction(purchase, first, basis)?;
     // Excel multiplies the rate by the fraction first (dc-j9k: cost*(rate*fraction) matches 78 of
     // the 80 AMORLINC readings of sheet dcj9k_closed_form, and the other two were the basis-1
     // fraction; (cost*rate)*fraction matched 68).
-    // An unrepresentable first charge uses the annual amount, which
-    // itself contributes zero on overflow or underflow.
+    // A first charge that is no normal number (a first period of no days, or one that overflows)
+    // is the annual amount, which itself contributes zero on overflow or underflow.
     let prorated = mul(cost, mul(rate, initial_fraction));
     let first_depreciation = if prorated.is_normal() { prorated } else { annual_depreciation };
     // The depreciable amount is the x87 difference, rounded twice: a salvage just over half a unit
@@ -335,7 +343,11 @@ pub fn amorlinc_kernel(
         return Ok(0.0);
     }
 
-    let remaining = (depreciable_basis - first_depreciation).max(0.0);
+    let remaining = depreciable_basis - first_depreciation;
+    if past_range(remaining) {
+        return Ok(0.0);
+    }
+    let remaining = remaining.max(0.0);
     let balance = linear_balance(remaining, annual_depreciation, normalized_period as u64 - 1);
     Ok(balance.min(annual_depreciation))
 }
@@ -395,7 +407,7 @@ pub fn amordegrc_kernel(
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = normalize_amordegrc_period(period)?;
     let coefficient = amordegrc_coefficient(rate)?;
-    let (initial_fraction, equal_dates) = first_period_fraction(purchase, first, basis)?;
+    let initial_fraction = first_period_fraction(purchase, first, basis)?;
     if cost == salvage {
         return Ok(0.0);
     }
@@ -406,11 +418,12 @@ pub fn amordegrc_kernel(
     let high_rate = life == 3.0;
     let adjusted_rate = rate * coefficient;
     let prorated_charge = cost * (adjusted_rate * initial_fraction);
-    // A first charge that overflows is replaced by the annual one, and the stub goes (dc-4pc7y), as
-    // when the purchase falls on the first period's end (fc5, dc-j9k.681).
-    let overflow = !prorated_charge.is_finite();
-    let first_charge = if overflow { cost * adjusted_rate } else { prorated_charge };
-    let no_stub = equal_dates || overflow;
+    // A first charge that is no normal number is the annual one, and the schedule has no stub: a
+    // first period of no days, at equal dates (fc5, dc-j9k.681) or from the 30th to the 31st on
+    // 30/360 (sweep280 money r5 AMOR1: 44 of 44 such calls, every period, as at equal dates), and
+    // one that overflows (dc-4pc7y).
+    let no_stub = !prorated_charge.is_normal();
+    let first_charge = if no_stub { cost * adjusted_rate } else { prorated_charge };
     if high_rate {
         return Ok(amordegrc_high_rate(cost, salvage, normalized_period, adjusted_rate, first_charge, no_stub));
     }
@@ -440,6 +453,9 @@ fn later_charge(
     schedule_rate: f64,
     period: f64,
 ) -> Result<f64, AmorDepreciationEvalError> {
+    if past_range(book_value) {
+        return Ok(0.0);
+    }
     // The last period, which charges the whole remaining book value, leaves nothing after it.
     if period >= total_periods {
         return Ok(0.0);
