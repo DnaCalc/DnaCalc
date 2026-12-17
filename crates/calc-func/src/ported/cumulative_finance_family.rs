@@ -125,10 +125,10 @@ pub fn cumipmt_kernel(
     validate_cumulative_inputs(rate, periods, pv, start_period, end_period)?;
     let (start_period, end_period) = whole_periods(start_period, end_period);
 
-    // dc-j9k: Excel's CUMIPMT is the payments less the principal, count * PMT - sum(PPMT), not
-    // the sum of IPMT. Over 400 Excel readings (rates 0.001 to 0.25, up to 400 periods, both
-    // types) it matches 131 of 195 CUMIPMT bit for bit against 53 for the sum of IPMT, and the
-    // others are within a few ulp.
+    // dc-j9k: Excel's CUMIPMT is the payments less the principal, count * PMT - CUMPRINC, not
+    // the sum of IPMT, with CUMPRINC's closed form (time_value::cumulative_principal): 300 fresh
+    // ordinary loans of each, rates 0.0005 to 0.15 a period, 2 to 480 periods, both types, agree
+    // bit for bit (sweep280 money r4 RAND-CUM, 2026-12-17).
     let payment = time_value::pmt(rate, periods, pv, 0.0, timing).map_err(kernel_error)?;
     // Beginning payments have no first-period interest. Excel omits that
     // period from both the payment count and the principal sum: all252
