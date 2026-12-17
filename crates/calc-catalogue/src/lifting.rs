@@ -271,6 +271,25 @@ pub fn rejects_multi_cell_reference(entry: DeclarationRef, index: usize) -> bool
             && lifts_only_array_constants(entry, index))
 }
 
+/// Whether a range refused at parameter `index` of `entry` is refused only the first time an array
+/// beside it repeats the call: the next element reads the range's first cell and every later one
+/// its last (Excel 16.0.20625, sweep280 multi1 to multi6 and order1, 2026-12-17:
+/// `=EDATE({1;2;3},A2:A4)` over 2, 3, 4 is #VALUE!|62|124). The functions of [`ALWAYS_REFUSE_RANGES`]
+/// refuse it at every element (74 of 74 asked calls; 346 of 346 of the others follow the rule).
+pub fn refuses_range_by_turns(entry: DeclarationRef, index: usize) -> bool {
+    rejects_multi_cell_reference(entry, index)
+        && !ALWAYS_REFUSE_RANGES.contains(&entry.spelling())
+        && !entry.spelling().starts_with("IM")
+}
+
+/// The functions beside the complex-number ones that give #VALUE! for a range at every element of
+/// a repeated call; see [`refuses_range_by_turns`].
+const ALWAYS_REFUSE_RANGES: [&str; 22] = [
+    "ACCRINT", "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPNUM", "DEC2BIN",
+    "DEC2HEX", "DEC2OCT", "ERF", "HEX2BIN", "HEX2DEC", "HEX2OCT", "MROUND", "OCT2BIN", "OCT2DEC",
+    "OCT2HEX", "RANDBETWEEN", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+];
+
 /// Whether value parameter `index` of `entry` is one where Excel's file form does not store a
 /// range as a dynamic array ([`file_form_lifts_range`]) yet an array constant there is lifted
 /// elementwise, so the formula is stored as a dynamic array (Excel 16.0.20625:
