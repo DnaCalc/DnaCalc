@@ -39,7 +39,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         ],
         result: super::ResultForm::MayBeReference,
         demand: ArgumentDemand::Eager,
-        traits: super::EntryTraits::NONE.volatile(),
+        traits: super::EntryTraits::NONE.volatile().lift_dynamic_references(),
     }
     .with_three_d(super::ThreeD::new(None, Some(&[0]), Some(&[1, usize::MAX]))),
     WorksheetDeclaration {
@@ -55,7 +55,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         parameters: &[Parameter::value_or_reference("argument")],
         result: super::ResultForm::Value,
         demand: ArgumentDemand::Eager,
-        traits: super::EntryTraits::NONE,
+        traits: super::EntryTraits::NONE.take_reference_array(),
     }
     .with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     // A call may give a reference (dc-mx3x): `=COUNTBLANK(TRIMRANGE(B1))` and
@@ -77,7 +77,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         ],
         result: super::ResultForm::MayBeReference,
         demand: ArgumentDemand::Eager,
-        traits: super::EntryTraits::NONE,
+        traits: super::EntryTraits::NONE.value_error_references(),
     }
     // dc-b1l (Touchstone 2026-11-16, three-d): `=TRIMRANGE(Ja:Ma!A1)` is #VALUE!.
     .with_three_d(super::ThreeD::new(None, Some(&[0]), None)),

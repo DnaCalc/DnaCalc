@@ -11,7 +11,7 @@ macro_rules! data_family {
         [$($class:ident $pname:literal $(@ $entry:ident)? $(~ $legacy:ident)? $(+ $lifts:ident)?),*]
         $(groups ($gfrom:literal, $gsize:literal, $gtail:literal);)?
         $(result $result:ident;)? $(availability $availability:ident;)?
-        $(traits $($traits:ident),+;)? $(volatile $volatility:literal;)?
+        $(traits $($traits:ident $(($targ:expr))?),+;)? $(volatile $volatility:literal;)?
         $(host_route ($provider:expr, $fetch_kind:expr);)?
         $(import_route ($iprovider:expr, $import_kind:expr);)?
         $(three_d ($take:expr, $value:expr, $reference:expr);)?
@@ -30,7 +30,7 @@ macro_rules! data_family {
             };
             $(item.groups = Some(ArgumentGroups::new($gfrom, $gsize, $gtail));)?
             $(item.result = ResultForm::$result;)? $(item.availability = Availability::$availability;)?
-            $(item.traits = EntryTraits::NONE$(.$traits())+;)?
+            $(item.traits = EntryTraits::NONE$(.$traits($($targ)?))+;)?
             $(item.traits.volatile = $volatility;)?
             $(item.kind = crate::EntryKind::HostRoute { provider: $provider, route: crate::HostRouteKind::Fetch($fetch_kind) };)?
             $(item.kind = crate::EntryKind::HostRoute { provider: $iprovider, route: crate::HostRouteKind::Import($import_kind) };)?
@@ -136,14 +136,14 @@ pub mod distributions {
     91 "ERF.PRECISE" (1, 1) [V "x"] three_d (None, Some(&[]), None); ;
     92 "ERFC" (1, 1) [V "x"] three_d (None, Some(&[]), None); ;
     93 "ERFC.PRECISE" (1, 1) [V "x"] three_d (None, Some(&[]), None); ;
-    100 "CHISQ.TEST" (2, 2) [R "actual_range" ~ ArrayAtRoot, R "expected_range" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    101 "CHITEST" (2, 2) [R "actual_range" ~ ArrayAtRoot, R "expected_range" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    102 "F.TEST" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    103 "FTEST" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    104 "T.TEST" (4, 4) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot, V "tails", V "type"] three_d (None, None, Some(&[])); ;
-    105 "TTEST" (4, 4) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot, V "tails", V "type"] three_d (None, None, Some(&[])); ;
-    106 "Z.TEST" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "sigma"] three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    107 "ZTEST" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "sigma"] three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    100 "CHISQ.TEST" (2, 2) [R "actual_range" ~ ArrayAtRoot, R "expected_range" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
+    101 "CHITEST" (2, 2) [R "actual_range" ~ ArrayAtRoot, R "expected_range" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
+    102 "F.TEST" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
+    103 "FTEST" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
+    104 "T.TEST" (4, 4) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot, V "tails", V "type"] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    105 "TTEST" (4, 4) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot, V "tails", V "type"] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    106 "Z.TEST" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "sigma"] traits first_cell_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    107 "ZTEST" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "sigma"] traits first_cell_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
     }
 }
 
@@ -227,19 +227,19 @@ pub mod math {
     35 "COMBINA" (2, 2) [V "number", V "number_chosen"] three_d (None, None, Some(&[])); ;
     36 "PERMUT" (2, 2) [V "number", V "number_chosen"] three_d (None, None, Some(&[])); ;
     37 "PERMUTATIONA" (2, 2) [V "number", V "number_chosen"] three_d (None, None, Some(&[])); ;
-    38 "GCD" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (None, Some(&[]), None); ;
-    39 "LCM" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (None, Some(&[]), None); ;
-    40 "MULTINOMIAL" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (None, Some(&[]), None); ;
+    38 "GCD" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (None, Some(&[]), None); ;
+    39 "LCM" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (None, Some(&[]), None); ;
+    40 "MULTINOMIAL" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (None, Some(&[]), None); ;
     41 "ARABIC" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     42 "ROMAN" (1, 2) [V "number", V "form"] three_d (None, None, Some(&[])); ;
     43 "BASE" (2, 3) [V "number", V "radix", V "min_length"] three_d (None, None, Some(&[])); ;
     44 "DECIMAL" (2, 2) [V "text", V "radix"] three_d (None, None, Some(&[])); ;
-    45 "SERIESSUM" (4, 4) [V "x", V "n", V "m", R "coefficients" ~ AggregateAtRoot] three_d (None, Some(&[]), None); ;
+    45 "SERIESSUM" (4, 4) [V "x", V "n", V "m", R "coefficients" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); ;
     46 "SUMX2MY2" (2, 2) [R "array_x" ~ ArrayAtRoot, R "array_y" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
     47 "SUMX2PY2" (2, 2) [R "array_x" ~ ArrayAtRoot, R "array_y" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    48 "SUMXMY2" (2, 2) [R "array_x" ~ ArrayAtRoot, R "array_y" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    49 "MDETERM" (1, 1) [R "array" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    50 "MINVERSE" (1, 1) [R "array" ~ ArrayAlways] three_d (None, None, Some(&[])); ;
+    48 "SUMXMY2" (2, 2) [R "array_x" ~ ArrayAtRoot, R "array_y" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
+    49 "MDETERM" (1, 1) [R "array" ~ ArrayAtRoot] traits value_error_references; three_d (None, None, Some(&[])); ;
+    50 "MINVERSE" (1, 1) [R "array" ~ ArrayAlways] traits value_error_references; three_d (None, None, Some(&[])); ;
     51 "MMULT" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits value_error_references; three_d (None, None, Some(&[])); ;
     52 "MUNIT" (1, 1) [V "dimension"] three_d (None, None, Some(&[])); ;
     }
@@ -262,7 +262,7 @@ pub mod lambda_helpers {
         context [Cells, Callables]; ;
     5 "BYCOL" (1, 2) [R "array" ~ ArrayAtRoot, R "lambda" ~ AggregateAtRoot] traits take_reference_array; three_d (None, Some(&[0]), Some(&[1]));
         context [Cells, Callables]; ;
-    6 "MAKEARRAY" (3, 3) [V "rows", V "cols", R "lambda" ~ AggregateAtRoot] three_d (None, None, Some(&[]));
+    6 "MAKEARRAY" (3, 3) [V "rows", V "cols", R "lambda" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[]));
         context [NumericMode, Callables]; ;
     }
 }
@@ -289,56 +289,56 @@ pub mod statistics {
     13 "RANK.AVG" (2, 3) [V "number", F "ref" @Reference, V "order"] traits lift_dynamic_references; three_d (Some(&[1]), None, Some(&[0, 2])); ;
     14 "PERCENTILE" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     15 "PERCENTILE.INC" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
-    16 "PERCENTILE.EXC" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] three_d (Some(&[0]), None, Some(&[1])); ;
+    16 "PERCENTILE.EXC" (2, 2) [R "array" ~ AggregateAtRoot, V "k"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     17 "QUARTILE" (2, 2) [R "array" ~ AggregateAtRoot, V "quart"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
-    18 "QUARTILE.INC" (2, 2) [R "array" ~ AggregateAtRoot, V "quart"] three_d (Some(&[0]), None, Some(&[1])); ;
-    19 "QUARTILE.EXC" (2, 2) [R "array" ~ AggregateAtRoot, V "quart"] three_d (Some(&[0]), None, Some(&[1])); ;
+    18 "QUARTILE.INC" (2, 2) [R "array" ~ AggregateAtRoot, V "quart"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
+    19 "QUARTILE.EXC" (2, 2) [R "array" ~ AggregateAtRoot, V "quart"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     20 "PERCENTRANK" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "significance"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    21 "PERCENTRANK.INC" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "significance"] three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    22 "PERCENTRANK.EXC" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "significance"] three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    21 "PERCENTRANK.INC" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "significance"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    22 "PERCENTRANK.EXC" (2, 3) [R "array" ~ AggregateAtRoot, V "x", V "significance"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
     23 "STDEV" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     24 "STDEV.S" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     25 "STDEV.P" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     26 "STDEVA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
-    27 "STDEVP" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (Some(&[]), None, None); ;
-    28 "STDEVPA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] three_d (Some(&[]), None, None); ;
+    27 "STDEVP" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
+    28 "STDEVPA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     29 "VAR" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     30 "VAR.S" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     31 "VAR.P" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
-    32 "VARA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] three_d (Some(&[]), None, None); ;
-    33 "VARP" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (Some(&[]), None, None); ;
+    32 "VARA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
+    33 "VARP" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
     34 "VARPA" (1, 255) [R "value1" ~ AggregateAtRoot, R "value2" ~ AggregateAtRootRepeated] traits first_cell_references; three_d (Some(&[]), None, None); ;
-    35 "COVAR" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    36 "COVARIANCE.P" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    37 "COVARIANCE.S" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    38 "CORREL" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    39 "PEARSON" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    40 "RSQ" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    41 "SLOPE" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    42 "INTERCEPT" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits num_error_references; three_d (None, None, Some(&[])); ;
-    43 "STEYX" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    44 "FORECAST" (3, 3) [V "x", R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
-    45 "FORECAST.LINEAR" (3, 3) [V "x", R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] three_d (None, None, Some(&[])); ;
+    35 "COVAR" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    36 "COVARIANCE.P" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    37 "COVARIANCE.S" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    38 "CORREL" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    39 "PEARSON" (2, 2) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    40 "RSQ" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    41 "SLOPE" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    42 "INTERCEPT" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    43 "STEYX" (2, 2) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    44 "FORECAST" (3, 3) [V "x", R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
+    45 "FORECAST.LINEAR" (3, 3) [V "x", R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot] traits take_reference_array; three_d (None, None, Some(&[])); ;
     46 "KURT" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
     47 "SKEW" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
-    48 "SKEW.P" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] three_d (Some(&[]), None, None); ;
+    48 "SKEW.P" (1, 255) [R "number1" ~ AggregateAtRoot, R "number2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
     49 "TRIMMEAN" (2, 2) [R "array" ~ AggregateAtRoot, V "percent"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1])); ;
     50 "STANDARDIZE" (3, 3) [V "x", V "mean", V "standard_dev"] three_d (None, None, Some(&[])); ;
     51 "FISHER" (1, 1) [V "x"] three_d (None, None, Some(&[])); ;
     52 "FISHERINV" (1, 1) [V "y"] three_d (None, None, Some(&[])); ;
-    53 "PROB" (3, 4) [R "x_range" ~ ArrayAtRoot, R "prob_range" ~ ArrayAtRoot, V "lower_limit", V "upper_limit"] three_d (None, None, Some(&[])); ;
+    53 "PROB" (3, 4) [R "x_range" ~ ArrayAtRoot, R "prob_range" ~ ArrayAtRoot, V "lower_limit", V "upper_limit"] traits num_error_references; three_d (None, None, Some(&[])); ;
     54 "FREQUENCY" (2, 2) [R "data_array" ~ ArrayAtRoot, R "bins_array" ~ ArrayAtRoot] traits first_cell_references; three_d (Some(&[0, 1]), None, None); ;
     // const and stats take a reference whole, read at its first cell, and lift over an array
     // constant (Excel 16.0.20625, lane cf-stats: LINEST(A1:A4,B1:B4,C1:C2) over FALSE, TRUE gives
     // one fit, the one without a constant; LINEST(A1:A4,B1:B4,{TRUE,FALSE}) spills two).
-    55 "TREND" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] three_d (None, Some(&[]), None); ;
-    56 "GROWTH" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] three_d (None, Some(&[]), None); ;
-    57 "LINEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] three_d (None, Some(&[]), None); ;
-    58 "LOGEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] three_d (None, Some(&[]), None); ;
-    59 "FORECAST.ETS" (3, 6) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "seasonality", V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
-    60 "FORECAST.ETS.CONFINT" (3, 7) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "confidence_level", V "seasonality", V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
-    61 "FORECAST.ETS.SEASONALITY" (2, 4) [R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
-    62 "FORECAST.ETS.STAT" (3, 6) [R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "statistic_type", V "seasonality", V "data_completion", V "aggregation"] three_d (None, None, Some(&[])); ;
+    55 "TREND" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] traits value_error_references, lift_references_from(3); three_d (None, Some(&[]), None); ;
+    56 "GROWTH" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAtRoot, R "new_xs", R "const" + lifts_arrays] traits value_error_references, lift_references_from(3); three_d (None, Some(&[]), None); ;
+    57 "LINEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] traits value_error_references, lift_references_from(2); three_d (None, Some(&[]), None); ;
+    58 "LOGEST" (1, 4) [R "known_ys" ~ ArrayAtRoot, R "known_xs" ~ ArrayAlways, R "const" + lifts_arrays, R "stats" + lifts_arrays] traits value_error_references, lift_references_from(2); three_d (None, Some(&[]), None); ;
+    59 "FORECAST.ETS" (3, 6) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "seasonality", V "data_completion", V "aggregation"] traits no_number_references; three_d (None, None, Some(&[])); ;
+    60 "FORECAST.ETS.CONFINT" (3, 7) [V "target_date", R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "confidence_level", V "seasonality", V "data_completion", V "aggregation"] traits no_number_references; three_d (None, None, Some(&[])); ;
+    61 "FORECAST.ETS.SEASONALITY" (2, 4) [R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "data_completion", V "aggregation"] traits no_number_references; three_d (None, None, Some(&[])); ;
+    62 "FORECAST.ETS.STAT" (3, 6) [R "values" ~ ArrayAlways, R "timeline" ~ ArrayAlways, V "statistic_type", V "seasonality", V "data_completion", V "aggregation"] traits no_number_references; three_d (None, None, Some(&[])); ;
     }
 }
 
@@ -353,9 +353,9 @@ pub mod grouping {
     pub const PIVOTBY: FunctionId = FunctionId::new(CODE, 2);
     data_family! {
         code: CODE;
-    1 "GROUPBY" (3, 8) [R "row_fields" ~ ArrayAlways, R "values" ~ ArrayAlways, R "function", V "field_headers", V "total_depth", R "sort_order", R "filter_array" ~ ArrayAlways, V "field_relationship"] three_d (None, Some(&[0, 1]), Some(&[3]));
+    1 "GROUPBY" (3, 8) [R "row_fields" ~ ArrayAlways, R "values" ~ ArrayAlways + first_cell_references, R "function", V "field_headers", V "total_depth", R "sort_order", R "filter_array" ~ ArrayAlways, V "field_relationship"] traits value_error_references; three_d (None, Some(&[0, 1]), Some(&[3]));
         context [NumericMode, Cells, Callables]; ;
-    2 "PIVOTBY" (4, 11) [R "row_fields" ~ ArrayAlways, R "col_fields" ~ ArrayAlways, R "values" ~ ArrayAlways, R "function", V "field_headers", V "row_total_depth", R "row_sort_order", V "col_total_depth", R "col_sort_order", R "filter_array" ~ ArrayAlways, V "relative_to"]
+    2 "PIVOTBY" (4, 11) [R "row_fields" ~ ArrayAlways, R "col_fields" ~ ArrayAlways, R "values" ~ ArrayAlways + first_cell_references, R "function", V "field_headers", V "row_total_depth", R "row_sort_order", V "col_total_depth", R "col_sort_order", R "filter_array" ~ ArrayAlways, V "relative_to"] traits value_error_references;
         context [NumericMode, Cells, Callables]; ;
     }
 }
@@ -413,17 +413,17 @@ pub mod financial {
     7 "IPMT" (4, 6) [V "rate", V "per", V "nper", V "pv", V "fv", V "type"] three_d (None, None, Some(&[])); ;
     8 "PPMT" (4, 6) [V "rate", V "per", V "nper", V "pv", V "fv", V "type"] three_d (None, None, Some(&[])); ;
     9 "ISPMT" (4, 4) [V "rate", V "per", V "nper", V "pv"] three_d (None, None, Some(&[])); ;
-    10 "MIRR" (3, 3) [R "values" ~ ArrayAtRoot, V "finance_rate", V "reinvest_rate"] three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    11 "FVSCHEDULE" (2, 2) [V "principal", R "schedule" ~ AggregateAtRoot] three_d (None, Some(&[]), None); ;
+    10 "MIRR" (3, 3) [R "values" ~ ArrayAtRoot, V "finance_rate", V "reinvest_rate"] traits first_cell_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    11 "FVSCHEDULE" (2, 2) [V "principal", R "schedule" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); ;
     12 "PDURATION" (3, 3) [V "rate", V "pv", V "fv"] three_d (None, None, Some(&[])); ;
     13 "RRI" (3, 3) [V "nper", V "pv", V "fv"] three_d (None, None, Some(&[])); ;
     14 "NOMINAL" (2, 2) [V "effect_rate", V "npery"] three_d (None, Some(&[]), None); ;
     15 "EFFECT" (2, 2) [V "nominal_rate", V "npery"] three_d (None, Some(&[]), None); ;
     16 "CUMIPMT" (6, 6) [V "rate", V "nper", V "pv", V "start_period", V "end_period", V "type"] three_d (None, Some(&[]), None); ;
     17 "CUMPRINC" (6, 6) [V "rate", V "nper", V "pv", V "start_period", V "end_period", V "type"] three_d (None, Some(&[]), None); ;
-    18 "IRR" (1, 2) [R "values" ~ ArrayAtRoot, V "guess"] three_d (None, Some(&[0]), Some(&[1])); ;
-    19 "XNPV" (3, 3) [V "rate", R "values" ~ AggregateAtRoot, R "dates" ~ AggregateAtRoot] three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
-    20 "XIRR" (2, 3) [R "values" ~ AggregateAtRoot, R "dates" ~ AggregateAtRoot, V "guess"] three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
+    18 "IRR" (1, 2) [R "values" ~ ArrayAtRoot, V "guess"] traits value_error_references; three_d (None, Some(&[0]), Some(&[1])); ;
+    19 "XNPV" (3, 3) [V "rate", R "values" ~ AggregateAtRoot, R "dates" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
+    20 "XIRR" (2, 3) [R "values" ~ AggregateAtRoot, R "dates" ~ AggregateAtRoot, V "guess"] traits one_cell_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
     21 "SLN" (3, 3) [V "cost", V "salvage", V "life"] three_d (None, None, Some(&[])); ;
     22 "SYD" (4, 4) [V "cost", V "salvage", V "life", V "per"] three_d (None, None, Some(&[])); ;
     23 "DB" (4, 5) [V "cost", V "salvage", V "life", V "period", V "month"] three_d (None, None, Some(&[])); ;
@@ -477,10 +477,10 @@ pub mod dates {
     16 "WEEKDAY" (1, 2) [V "serial_number", V "return_type"] three_d (None, None, Some(&[])); context [NumericMode, Environment]; ;
     17 "WEEKNUM" (1, 2) [V "serial_number", V "return_type"] three_d (None, Some(&[]), None); context [NumericMode, Environment, WeekState]; ;
     18 "ISOWEEKNUM" (1, 1) [V "date"] three_d (None, None, Some(&[])); context [NumericMode, Environment, WeekState]; ;
-    19 "WORKDAY" (2, 3) [V "start_date", V "days", R "holidays" ~ AggregateAtRoot] three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
-    20 "WORKDAY.INTL" (2, 4) [V "start_date", V "days", V "weekend", R "holidays"] three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
-    21 "NETWORKDAYS" (2, 3) [V "start_date", V "end_date", R "holidays" ~ AggregateAtRoot] three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
-    22 "NETWORKDAYS.INTL" (2, 4) [V "start_date", V "end_date", V "weekend", R "holidays"] three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
+    19 "WORKDAY" (2, 3) [V "start_date", V "days", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
+    20 "WORKDAY.INTL" (2, 4) [V "start_date", V "days", V "weekend", R "holidays"] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
+    21 "NETWORKDAYS" (2, 3) [V "start_date", V "end_date", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
+    22 "NETWORKDAYS.INTL" (2, 4) [V "start_date", V "end_date", V "weekend", R "holidays"] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
     23 "YEARFRAC" (2, 3) [V "start_date", V "end_date", V "basis"] three_d (None, Some(&[]), None); context [NumericMode, Environment]; ;
     24 "NOW" (0, 0) [] volatile true; context [NumericMode, Environment]; ;
     25 "TODAY" (0, 0) [] volatile true; context [NumericMode, Environment]; ;
@@ -550,8 +550,8 @@ pub mod engineering {
     51 "IMDIV" (2, 2) [V "inumber1", V "inumber2"] three_d (None, Some(&[]), None); ;
     52 "IMPOWER" (2, 2) [V "inumber", V "number"] three_d (None, Some(&[]), None); ;
     53 "IMSUB" (2, 2) [V "inumber1", V "inumber2"] three_d (None, Some(&[]), None); ;
-    54 "IMSUM" (1, 255) [R "inumber1" ~ AggregateAtRoot, R "inumber2" ~ AggregateAtRootRepeated] three_d (None, Some(&[]), None); ;
-    55 "IMPRODUCT" (1, 255) [R "inumber1" ~ AggregateAtRoot, R "inumber2" ~ AggregateAtRootRepeated] three_d (None, Some(&[]), None); ;
+    54 "IMSUM" (1, 255) [R "inumber1" ~ AggregateAtRoot, R "inumber2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (None, Some(&[]), None); ;
+    55 "IMPRODUCT" (1, 255) [R "inumber1" ~ AggregateAtRoot, R "inumber2" ~ AggregateAtRootRepeated] traits value_error_references; three_d (None, Some(&[]), None); ;
     60 "BESSELI" (2, 2) [V "x", V "n"] three_d (None, Some(&[]), None); ;
     61 "BESSELJ" (2, 2) [V "x", V "n"] three_d (None, Some(&[]), None); ;
     62 "BESSELK" (2, 2) [V "x", V "n"] three_d (None, Some(&[]), None); ;
@@ -618,8 +618,8 @@ pub mod arrays {
     11 "HSTACK" (1, 254) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
     12 "TOCOL" (1, 3) [R "array" ~ ArrayAtRoot, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
     13 "TOROW" (1, 3) [R "array" ~ ArrayAtRoot, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    14 "WRAPROWS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] three_d (None, None, Some(&[])); ;
-    15 "WRAPCOLS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] three_d (None, None, Some(&[])); ;
+    14 "WRAPROWS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    15 "WRAPCOLS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
     16 "EXPAND" (2, 4) [R "array" ~ ArrayAtRoot, V "rows", V "columns", R "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
     }
 }
@@ -660,10 +660,10 @@ pub mod text_format {
     9 "ASC" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     10 "DBCS" (1, 1) [V "text"] three_d (None, None, Some(&[])); ;
     100 "JIS" (1, 1) [V "text"] availability AbsentOnWindows; ;
-    12 "PHONETIC" (1, 1) [F "reference" @Reference] three_d (None, Some(&[]), None); context [Cells]; ;
-    13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] three_d (None, None, Some(&[])); ;
-    14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] three_d (None, None, Some(&[])); ;
-    15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", R "pad_with" ~ AggregateAtRoot] three_d (None, None, Some(&[])); ;
+    12 "PHONETIC" (1, 1) [F "reference" @Reference] traits lift_dynamic_references; three_d (None, Some(&[]), None); context [Cells]; ;
+    13 "TEXTBEFORE" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    14 "TEXTAFTER" (2, 6) [V "text", R "delimiter" ~ AggregateAtRoot, V "instance_num", V "match_mode", V "match_end", V "if_not_found"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    15 "TEXTSPLIT" (2, 6) [V "text", R "col_delimiter" ~ AggregateAtRoot, R "row_delimiter" ~ AggregateAtRoot, V "ignore_empty", V "match_mode", R "pad_with" ~ AggregateAtRoot] traits value_error_references; three_d (None, None, Some(&[])); ;
     16 "REGEXTEST" (2, 3) [V "text", V "pattern", V "case_sensitivity"] three_d (None, None, Some(&[])); ;
     17 "REGEXEXTRACT" (2, 4) [V "text", V "pattern", V "return_mode", V "case_sensitivity"] three_d (None, None, Some(&[])); ;
     18 "REGEXREPLACE" (3, 5) [V "text", V "pattern", V "replacement", V "occurrence", V "case_sensitivity"] three_d (None, None, Some(&[])); ;
@@ -748,19 +748,19 @@ pub mod cube_functions {
     pub const CODE: u16 = 324;
     data_family! {
         code: CODE;
-    1 "CUBEMEMBER" (2, 3) [R "connection", R "member_expression", R "caption"]
+    1 "CUBEMEMBER" (2, 3) [R "connection", R "member_expression", R "caption"] traits value_error_references;
     ;
-    2 "CUBEVALUE" (1, 127) [R "connection", R "member_expression"]
+    2 "CUBEVALUE" (1, 127) [R "connection", R "member_expression"] traits value_error_references;
     ;
-    3 "CUBESET" (2, 5) [R "connection", R "set_expression", R "caption", R "sort_order", R "sort_by"]
+    3 "CUBESET" (2, 5) [R "connection", R "set_expression", R "caption", R "sort_order", R "sort_by"] traits value_error_references;
     ;
-    4 "CUBESETCOUNT" (1, 1) [R "set"]
+    4 "CUBESETCOUNT" (1, 1) [R "set"] traits value_error_references;
         context [Cells]; ;
-    5 "CUBERANKEDMEMBER" (3, 4) [R "connection", R "set_expression", R "rank", R "caption"]
+    5 "CUBERANKEDMEMBER" (3, 4) [R "connection", R "set_expression", R "rank", R "caption"] traits value_error_references;
     ;
-    6 "CUBEMEMBERPROPERTY" (3, 3) [R "connection", R "member_expression", R "property"]
+    6 "CUBEMEMBERPROPERTY" (3, 3) [R "connection", R "member_expression", R "property"] traits value_error_references;
     ;
-    7 "CUBEKPIMEMBER" (3, 4) [R "connection", R "kpi_name", R "kpi_property", R "caption"]
+    7 "CUBEKPIMEMBER" (3, 4) [R "connection", R "kpi_name", R "kpi_property", R "caption"] traits value_error_references;
     ;
     }
 }
