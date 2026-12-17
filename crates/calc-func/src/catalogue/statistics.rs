@@ -645,17 +645,17 @@ ported_shared_family! {
         out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true)
+        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true, false)
     }
     56 growth |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true)
+        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true, true)
     }
     // R25 legacy INDEX captures retain both predictor columns below LINEST and LOGEST.
     57 linest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false)
+        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false, false)
     }
     58 logest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false)
+        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false, true)
     }
     59 forecast_ets |s, a, sv| {
         ets::evaluate(s, a, sv, ets::Output::Forecast)
@@ -694,6 +694,8 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     // TREND and GROWTH, whose third argument is new_xs, not const.
     forecast: bool,
+    // LOGEST and GROWTH.
+    exponential: bool,
 ) -> Step<CalcValue> {
     let flag = |index: usize| index == 3 || index == 2 && !forecast;
     if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
@@ -725,10 +727,20 @@ fn regression(
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
             }
             // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
-            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17).
+            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17). A number past
+            // the double range is FALSE there, as given directly (the ported `flag`), except that
+            // LOGEST and GROWTH read it from a cell as #NUM! (Excel 16.0.20625, sweep280 stats
+            // overflow, B1 = ROUND(8E+307*2,-308): `=LOGEST({1;2;5},{1;2;3},B1)` and
+            // `=LOGEST({1;2;5},{1;2;3},TRUE,B1)` are #NUM!, `=LINEST({1;2;5},{1;2;3},B1)` and
+            // `=LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308))` fit without a constant,
+            // `=LOGEST({1;2;5},{1;2;3},HSTACK(B1,TRUE))` is the two fits' first values).
             CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
-                grid(site, &first, 0, sv)?.cells.swap_remove(0)
+                let cell = grid(site, &first, 0, sv)?.cells.swap_remove(0);
+                if exponential && cell.is_excel_overflow() {
+                    return fail(WorksheetErrorCode::Num);
+                }
+                cell
             }
             CoreRef::Reference(_) => {
                 let g = grid(site, a, index, sv)?;
