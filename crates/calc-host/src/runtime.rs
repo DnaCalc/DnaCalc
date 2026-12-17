@@ -3,6 +3,7 @@
 //! sits below the object model that `automation` projects; the object model reaches them, never the reverse.
 pub(crate) mod app_state;
 pub(crate) mod book_handle;
+pub(crate) mod call_stack;
 pub(crate) mod caller;
 pub(crate) mod exec;
 pub(crate) mod feed;

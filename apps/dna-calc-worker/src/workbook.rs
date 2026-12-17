@@ -862,6 +862,7 @@ impl Workbook {
         self.project_functions = Some(own);
         self.macro_events = Some(project.clone());
         calc_host_vba::install_application_in(placement.runtime(), calc_host_vba::ApplicationOptions {
+            context: placement.context().clone(),
             max_steps: calc_vba::DEFAULT_STEP_BUDGET,
             backend: None,
             loader: self.macro_file_loader.clone(),
@@ -990,7 +991,9 @@ impl Workbook {
         if source.len() > 1_048_576 {
             return Err("VBA module source exceeds one MiB".into());
         }
-        let functions = calc_vba::load_module(name, source, max_steps)?;
+        let functions = calc_vba::load_module_in(
+            self.placement().context(), name, source, max_steps, None, calc_vba::Profile::Full,
+        )?;
         self.session.borrow_mut().set_user_functions(functions);
         self.session.borrow_mut().set_workbook_event_handler(None);
         Ok(())
@@ -1033,6 +1036,7 @@ impl Workbook {
         )?;
         self.macro_events = Some(owner.clone());
         calc_host_vba::install_application_in(placement.runtime(), calc_host_vba::ApplicationOptions {
+            context: placement.context().clone(),
             max_steps,
             backend,
             loader: self.macro_file_loader.clone(),
@@ -1053,6 +1057,7 @@ impl Workbook {
     /// `Workbooks.Add`/`Open` factory in the runtime the server holds this workbook in, once it has one.
     fn install_application_factory(&self) {
         let options = calc_host_vba::ApplicationOptions {
+            context: self.placement.as_ref().map(|placement| placement.context().clone()).unwrap_or_default(),
             max_steps: calc_vba::DEFAULT_STEP_BUDGET,
             backend: None,
             loader: self.macro_file_loader.clone(),

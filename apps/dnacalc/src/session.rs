@@ -25,29 +25,20 @@ pub(crate) struct Book {
     pub(crate) vba_addins: VbaAddins,
     /// Application state shared by Workbook_Open and later calls on this book.
     pub(crate) macro_runtime: Rc<HostRuntime>,
-    #[cfg(not(windows))]
-    files: calc_host_vba::files::FileSession,
     pub(crate) addins: Rc<ApplicationAddins>,
 }
 
 impl Book {
     /// Run one due VBA callback at an idle boundary in the finite run --open command.
     pub(crate) fn run_due_vba_macro(&self) -> Result<(), Failure> {
-        let run = || {
-            let Some(result) = self.macro_runtime.run_due_scheduled_macro(true) else {
-                return Ok(());
-            };
-            let mut session = self.session.borrow_mut();
-            if let Err(error) = result {
-                session.record_scheduled_macro_failure(error.description());
-            }
-            drain(&mut session)
+        let Some(result) = self.macro_runtime.run_due_scheduled_macro(true) else {
+            return Ok(());
         };
-        #[cfg(not(windows))]
-        let outcome = self.files.with(run);
-        #[cfg(windows)]
-        let outcome = run();
-        outcome
+        let mut session = self.session.borrow_mut();
+        if let Err(error) = result {
+            session.record_scheduled_macro_failure(error.description());
+        }
+        drain(&mut session)
     }
 }
 
@@ -228,8 +219,10 @@ fn finish_open(
         runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
     }
     let session = Rc::new(RefCell::new(session));
-    let mut initialize = || {
+    let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        #[cfg(not(windows))]
+        let placement = placement.with_files(files);
         let mut macros = json!({"level": cli.level.key(), "project": has_project});
         let mut project = None;
         if has_project {
@@ -278,12 +271,8 @@ fn finish_open(
             active.adopt_shared(session.clone(), true);
         }
         if has_vba_addins {
-            #[cfg(not(windows))]
-            let addin_files = Some(&files);
-            #[cfg(windows)]
-            let addin_files = None;
             for path in cli.addins.iter().filter(|path| vba_path(path)) {
-                vba_addins.load(path, addin_files, cli.level, &runtime, &functions, false, cli.steps).map_err(fail)?;
+                vba_addins.load(path, &placement, cli.level, &functions, false, cli.steps).map_err(fail)?;
             }
             functions = vba_addins.functions(&functions).map_err(fail)?;
         }
@@ -296,21 +285,15 @@ fn finish_open(
         if project.is_some() || has_vba_addins {
             held.notify_workbook_open();
         }
-        Ok::<_, Failure>((macros, project, vba_addins))
+        drop(held);
+        (macros, project, vba_addins)
     };
-    #[cfg(not(windows))]
-    let initialized = files.with(&mut initialize);
-    #[cfg(windows)]
-    let initialized = initialize();
-    let (macros, project, vba_addins) = initialized?;
     Ok(Book {
         session,
         macros,
         project,
         vba_addins,
         macro_runtime: runtime,
-        #[cfg(not(windows))]
-        files,
         addins,
     })
 }

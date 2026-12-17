@@ -149,6 +149,8 @@ pub(crate) struct WithReferences<'a> {
     pub(crate) own: &'a dyn TypeLibResolver,
     pub(crate) types_only: &'a crate::typelib_table::TypeLibraryTable,
     pub(crate) libraries: &'a [String],
+    /// Whether the load's policy is Guarded.
+    pub(crate) guarded: bool,
 }
 
 impl WithReferences<'_> {
@@ -179,7 +181,7 @@ impl WithReferences<'_> {
 
 impl TypeLibResolver for WithReferences<'_> {
     fn dictionary_source(&self) -> calcvba_symbol::DictionarySource {
-        if crate::policy::thread_policy() == Some(crate::policy::PolicyMode::Safe) {
+        if self.guarded {
             calcvba_symbol::DictionarySource::Engine
         } else {
             self.own.dictionary_source()
@@ -223,6 +225,7 @@ pub(crate) struct OwnedReferences {
     pub(crate) own: Option<DescriptorTypeLibResolver>,
     pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
     pub(crate) libraries: Vec<String>,
+    pub(crate) guarded: bool,
 }
 
 impl OwnedReferences {
@@ -234,6 +237,7 @@ impl OwnedReferences {
             },
             types_only: &self.types_only,
             libraries: &self.libraries,
+            guarded: self.guarded,
         }
     }
 }

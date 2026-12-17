@@ -400,7 +400,7 @@ End Sub
     let runtime = HostRuntime::new();
     let install = || {
         let addin = calc_host_vba::VbaAddin::prepare(
-            &runtime, "Observer.xlam", "Observer.xlam", addin_bytes.clone(), &grant(), 100_000,
+            &calc_host_vba::Placement::new_book_in(&runtime), "Observer.xlam", "Observer.xlam", addin_bytes.clone(), &grant(), 100_000,
         ).unwrap();
         assert_eq!(addin.install(true), Vec::<String>::new());
         addin
@@ -1353,6 +1353,7 @@ fn linked_workbook_qualified_formulas_bind_providers_published_under_their_open_
     .unwrap()
     .unwrap();
     let addin = calc_vba::events::load_office_project(
+        &Default::default(),
         &calc_vba::read_office_project(&file.project).unwrap(),
         "probe.xlam",
         100_000,
@@ -1457,6 +1458,7 @@ End Sub
     )
     .unwrap();
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: Some(Rc::new(move |path: &str| {
@@ -3926,11 +3928,11 @@ End Function
     }
 }
 
-/// A Guarded grant must bind the project's host, survive policy restoration and keep its audit.
+/// A Guarded grant must bind the project's host in a Full placement and write the placement's audit.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_guarded_grant_denies_native_com_under_an_ambient_full_policy() {
-    use calc_vba::policy::{self, Capability, PolicyMode};
+fn a_guarded_grant_denies_native_com_in_a_full_context() {
+    use calc_vba::{LoadContext, policy::{Capability, PolicyMode}};
     let bytes = vba_project::replace_sources(
         LOCAL,
         &[
@@ -3944,11 +3946,11 @@ fn a_guarded_grant_denies_native_com_under_an_ambient_full_policy() {
         ],
     );
     for backend in backends() {
-        policy::set_thread_policy(Some(PolicyMode::Full));
+        let context = LoadContext::default().with_policy(PolicyMode::Full);
         let session = opened(&bytes, "guarded.xlsm");
         let grant =
             calc_host_vba::ProjectGrant::trust_all("test", calc_macro_security::VbaPolicy::Guarded);
-        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default(), 
+        let owner = calc_host_vba::prepare_file_project_with_events(&calc_host_vba::Placement::thread_default().with_context(context.clone()), 
             &grant,
             session.host(),
             "guarded.xlsm",
@@ -3958,15 +3960,14 @@ fn a_guarded_grant_denies_native_com_under_an_ambient_full_policy() {
         )
         .unwrap()
         .unwrap();
-        assert_eq!(policy::thread_policy(), Some(PolicyMode::Full));
+        assert_eq!(context.policy(), Some(PolicyMode::Full));
         let value = owner.functions().call("Probe", &[]).unwrap();
         assert_eq!(value.as_number(), Some(429.));
         assert!(
-            policy::drain_audit()
+            context.audit().unwrap().drain()
                 .denied_set()
                 .contains(Capability::ComActivate)
         );
-        policy::set_thread_policy(None);
     }
 }
 
@@ -4533,6 +4534,7 @@ End Function
     .unwrap();
     let payload = Rc::new(target_bytes);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: Some(Rc::new(move |path: &str| {
@@ -4958,6 +4960,7 @@ fn dc_9spk9__template_workbook_open_may_add_another_template_book() {
     .unwrap();
     let payload = Rc::new(target_bytes);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: Some(Rc::new(move |path: &str| if path == "Tpl.xlsm" { Ok((*payload).clone()) } else { Err("missing".into()) })),
@@ -5001,6 +5004,7 @@ fn dc_9spk9__close_saving_raises_after_save_after_the_file_is_written() {
     .unwrap();
     let payload = Rc::new(target_bytes);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: Some(Rc::new(move |path: &str| if path == "Target.xlsm" { Ok((*payload).clone()) } else { Err("missing".into()) })),
@@ -5043,6 +5047,7 @@ fn dc_mkdhw__enable_events_false_suppresses_workbook_open_of_an_opened_book() {
     .unwrap();
     let payload = Rc::new(target_bytes);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: Some(Rc::new(move |path: &str| if path == "Target.xlsm" { Ok((*payload).clone()) } else { Err("missing".into()) })),
@@ -5158,6 +5163,7 @@ fn dc_9cbv9__workbooks_add_joins_the_runtime_calculation_domain() {
     )
     .unwrap();
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: 1_000_000,
         backend: Some(calc_vba::Backend::Interpreter),
         loader: None,

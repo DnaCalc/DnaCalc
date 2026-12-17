@@ -217,6 +217,7 @@ pub struct Opened {
 fn install_workbook_loader(folder: Option<&std::path::Path>) {
     let folder = folder.map(std::path::Path::to_path_buf);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
+        context: Default::default(),
         max_steps: calc_vba::DEFAULT_STEP_BUDGET,
         backend: None,
         loader: Some(std::rc::Rc::new(move |path: &str| {
