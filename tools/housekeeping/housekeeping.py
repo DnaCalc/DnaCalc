@@ -326,18 +326,24 @@ def check_public(hosts, open_beads):
 
 
 def check_docs(hosts, open_beads):
-    """A page that points at a file that is gone."""
-    broken = collections.Counter()
+    """A page that points at a file that is gone, or says that a bead which is not in the tracker owns
+    the work: on 17 December 2026 the clean-up of CalcFunc-Evidence had waited 25 days under such a name."""
+    broken, known, lost = collections.Counter(), {b['id'] for b in beads()}, {}
     for path in run('git', '-C', ROOT, 'ls-files', '*.md').split():
         if path.startswith('migration/'):
             continue
         with open(os.path.join(ROOT, path), encoding='utf-8', errors='replace') as f:
             text = re.sub(r'```.*?```', '', f.read(), flags=re.S)
+        for bead in re.findall(r'`?(dc-[a-z0-9]+(?:[-.][a-z0-9]+)*)`? owns', text):
+            if bead not in known:
+                lost[bead] = path
         for link in re.findall(r'\]\(([^)#:\s]+)(?:#[^)\s]*)?\)', text):
             if not link.startswith('/') and re.search(r'\.\w+$', link) and not os.path.exists(os.path.join(ROOT, os.path.dirname(path), link)):
                 broken[path] += 1
     if broken:
         yield sum(broken.values()), f'{sum(broken.values())} links to files that are gone, most in {broken.most_common(1)[0][0]}'
+    for bead, path in lost.items():
+        yield 50, f'{path} says {bead} owns some work, and no such bead exists'
     off = len(re.findall(r'#\[ignore\]', run('git', '-C', ROOT, 'grep', '-n', '#\\[ignore\\]', '--', '*.rs')))
     if off:
         yield off, f'{off} tests switched off without saying why'

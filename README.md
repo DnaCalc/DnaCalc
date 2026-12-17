@@ -13,11 +13,22 @@ not Excel for Mac ([why](docs/design/MACOS_POLICY.md)).
 - `docs/plan/ROLLOUT_BRIEF.md`: the plan in ten minutes, the graph, the roll-out sequence.
 - `docs/plan/DNA_CALC_REIMPLEMENTATION_PLAN.md`: architecture, decisions, API sketches, milestones, risks.
 - `AGENTS.md`: the operating contract for everyone working here, human or agent.
-- The work queue is the `br` tracker in `.beads/`: 204 tasks and 48 grouping epics. `br ready` shows what can start; the first bead is `infra-m0.1`.
+- The work queue is the `br` tracker in `.beads/`: `br ready` shows what can start.
 
 ## Status
 
-Bootstrap. `infra-m0.1` created the Cargo workspace; none of its packages has a library API yet. Its acceptance case `infra_m0_1__workspace_builds` runs `cargo check` on every package for the host target and on every portable package for `wasm32-unknown-unknown`. `infra-m0.3` added the acceptance runner `cargo xtask accept --id <bead> --platform <platform> --require-all` and the architecture checks it runs first; `AGENTS.md` describes both. `infra-m0.2` added CI (`.github/workflows/ci.yml`): each job runs one `cargo xtask ci <job>` command for Windows, Linux, the browsers (Chrome and Firefox), dependency licenses or a release build of the native-only packages (no desktop package exists yet; `dc-x704` owns the packaging smoke), and `cargo xtask ci-audit` checks that every portable package and both app cores were built and had their test harness run on all three targets, from a clean checkout of one commit. A harness that ran zero tests is recorded `zero_tests`, never passed. No product package has a test yet: natively each runs 0 tests, and under wasm-bindgen-test-runner each module reports no tests and starts no browser; only CI's browser fixture runs tests in Chrome and Firefox. The first functional milestone is `infra-m1.3`: a real Excel workbook opened, calculated, compared provenance-first, edited, saved and reopened in Excel without repair.
+DNA Calc opens Excel workbooks, calculates them with its own engine, edits them and saves them, and runs VBA
+macros and add-ins. Parts of Excel are still missing or differ; the tracker lists the known ones.
+
+- **In the browser:** [the workbook app](https://dnacalc.com/app/) is a preview and the
+  [Formula Explorer](https://dnacalc.com/onecalc/) is live.
+- **On the Linux command line:** `apps/dnacalc` recalculates workbooks, compares them with the values Excel stored,
+  edits cells, and runs macros and add-ins. Macros and add-ins are off unless you ask for them.
+- **On Windows:** the desktop app is a preview.
+- **On the Mac:** a goal, not yet offered.
+
+How the functions compare with Excel, with the numbers behind it: [dnacalc.com/status](https://dnacalc.com/status/).
+Tests run on our own machines; the GitHub workflow is switched off.
 
 ## Legacy sources
 
