@@ -102,9 +102,7 @@ pub(crate) fn power_kernel_with_pos_overflow(
     // retain their separately assessed call-site graphs. Dispatch is EXACT —
     // `POWER(2, 3+ulp)` takes the fractional
     // path. The positive power is formed by `binexp`, reciprocated for `y<0`.
-    // POWER_META declares PrecisionRoundingProfile::IntegerExponentPublication.
-    let integer_publication = true;
-    if let Some(magnitude) = exact_integer_magnitude(power).filter(|_| integer_publication) {
+    if let Some(magnitude) = exact_integer_magnitude(power) {
         // This branch is specific to positive ten; negative ten retains the
         // ordinary repeated-product graph and differs at many large powers.
         let mut p = if number == 10.0 {
@@ -121,6 +119,11 @@ pub(crate) fn power_kernel_with_pos_overflow(
         } else {
             binexp_positive(number, u64::from(magnitude))
         };
+        // A power that is no finite number has overflowed, as on the fractional path below (a NaN
+        // from Excel's overflow number as the base: POWER(G2,-1) is 0).
+        if !p.is_finite() {
+            p = f64::INFINITY;
+        }
         let mut pos_overflow = false;
         if power < 0.0 {
             if p.abs() < f64::MIN_POSITIVE {

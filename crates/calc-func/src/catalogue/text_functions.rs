@@ -237,25 +237,31 @@ fn concat(
 /// T of one argument or array element: text as it is, an error as itself, anything else empty
 /// text. A reference is read at the first cell of its first area, of any size, as N reads it
 /// (Excel 16.0.20625, Formula2, lane fxc1: T(A2:A3) is A2's text, as are T((A2,C2)) and
-/// T(INDEX(C2:C3,0,1)); ROWS(T(C2:C3)) is 1; T({"a";"b"}) spills).
+/// T(INDEX(C2:C3,0,1)); ROWS(T(C2:C3)) is 1; T({"a";"b"}) spills). T takes no text longer than 255
+/// UTF-16 code units: from a cell it is empty text, and as a value, computed or an array's element,
+/// #VALUE! (Excel 16.0.20625, 2026-12-17, sweep280 complex r3/LONG, LONG2: with A1 holding 255 zeros and
+/// a 1, typed or computed, `=LEN(T(A1))`, `=LEN(T(INDEX(A1:A2,1)))` and `=LEN(T(LET(x,A1,x)))` are 0 and
+/// `=IMABS(T(A1))` is #NUM!, as IMABS("") is; `=LEN(T(A1&""))`, `=LEN(T(REPT("a",256)))` and the first
+/// place of `=LEN(T(HSTACK(A1,B1)))` are #VALUE!; 255 characters are kept either way).
 fn t_of(
     site: &Site<'_>,
     argument: &CalcValue,
     services: &mut crate::call::EvalServices<'_>,
 ) -> Step<CalcValue> {
-    let value = match argument.core_ref() {
+    let (value, from_cell) = match argument.core_ref() {
         CoreRef::Reference(reference) => {
             let first = crate::value::GridArea::cell(reference.areas()[0].first());
-            super::information::referenced(site, first, services)?
+            (super::information::referenced(site, first, services)?, true)
         }
-        _ => argument.clone(),
+        _ => (argument.clone(), false),
     };
     match value.core_ref() {
         // A function value is #VALUE! (dc-effu3: T(RATE)).
         _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
-        CoreRef::Text(_) => Ok(value),
+        CoreRef::Text(text) if text.len_utf16_code_units() <= 255 => Ok(value),
+        CoreRef::Text(_) if !from_cell => fail(WorksheetErrorCode::Value),
         CoreRef::Error(code) => fail(code),
-        CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing
+        CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing
             if value.callable_value().is_none() =>
         {
             Ok(CalcValue::text(ExcelText::from_utf16_code_units(Vec::new())))

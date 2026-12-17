@@ -37,7 +37,12 @@ fn three(
 ) -> Step<CalcValue> {
     let x = num_with_subnormal(site, a, 0)?;
     let significance = significance(site, a)?;
-    let mode = opt(site, a, 2, 0.0)?;
+    // The mode is only asked whether it is zero, and Excel's overflow number is not (sweep280, Excel
+    // 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307): CEILING.MATH(1.5,1,G2) is 2, FLOOR.MATH(-1.5,1,G2) -1).
+    let mode = match a.get(2) {
+        Some(mode) if mode.is_excel_overflow() => mode.as_number().expect("a stored number"),
+        _ => opt(site, a, 2, 0.0)?,
+    };
     out(site, kernel(x, significance, mode))
 }
 

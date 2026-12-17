@@ -110,7 +110,8 @@ impl ExcelRealPolicy {
     pub fn check_arg(self, arg: f64) -> Result<(), WorksheetErrorCode> {
         match self.arg_domain_guard {
             ArgDomainGuard::None => Ok(()),
-            ArgDomainGuard::CircularTrigOverflow if arg.abs() >= EXCEL_TRIG_MAX_ABS_ARG => {
+            // A number is inside only when it is below the limit; no NaN is.
+            ArgDomainGuard::CircularTrigOverflow if !(arg.abs() < EXCEL_TRIG_MAX_ABS_ARG) => {
                 Err(WorksheetErrorCode::Num)
             }
             ArgDomainGuard::CircularTrigOverflow => Ok(()),

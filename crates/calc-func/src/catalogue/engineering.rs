@@ -171,9 +171,18 @@ fn complex_number(
     kernel: fn(ParsedComplex) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let z = complex_of(site, 0, &a[0])?;
+    let result = kernel(z).map(normalize_zero);
+    // Excel's overflow number comes back as itself from IMREAL and IMABS (sweep280, Excel 16.0.20625,
+    // G2 = ROUND(2^1023*(2-2^-52),-307): IMREAL(G2) and IMABS(G2) are G2, IMAGINARY(G2) 0).
+    if let Ok(n) = result
+        && n.is_nan()
+        && a[0].is_excel_overflow()
+    {
+        return Ok(CalcValue::excel_overflow_number(n).expect("a NaN"));
+    }
     // IMREAL and IMABS preserve a computed subnormal real component
     // and its magnitude respectively (na4, dc-0nrwp).
-    out_with_subnormal(site, kernel(z).map(normalize_zero))
+    out_with_subnormal(site, result)
 }
 
 /// COMPLEX's real and imaginary coefficients: a number, numeric text, a blank as 0; a logical is
@@ -383,11 +392,12 @@ ported_shared_family! {
         let x = complex_of(s, 0, &a[0])?;
         let y = complex_of(s, 1, &a[1])?;
         // Each part is the x87 difference stored to binary64, as IMSUM's (Excel 16.0.20625, dc-j9k.739),
-        // and a part whose difference overflows is 0, whatever the operands (dc-j9k.600; sweep280:
-        // IMSUB("9e307+5i","-9e307+2i") is "3i", IMSUB("9e307+1i",-9e307) "i", IMSUB(9e307,-9e307) "0").
+        // and a part whose difference is no finite number is 0, whatever the operands (dc-j9k.600;
+        // sweep280: IMSUB("9e307+5i","-9e307+2i") is "3i", IMSUB("9e307+1i",-9e307) "i",
+        // IMSUB(9e307,-9e307) "0"; with Excel's overflow number G2, IMSUB(G2,1) "0", IMSUB("1+i",G2) "i").
         use crate::ported::excel_numeric::excel_x87_sub;
         let part = |a: f64, b: f64| match excel_x87_sub(a, b) {
-            d if d.is_infinite() => 0.0,
+            d if !d.is_finite() => 0.0,
             d => d,
         };
         let difference = ParsedComplex::new(part(x.re, y.re), part(x.im, y.im), None);
