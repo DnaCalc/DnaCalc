@@ -1415,6 +1415,19 @@ impl Run<'_, '_> {
                         self.stack.push(value);
                         Ok(())
                     }
+                    Instruction::ImplicitResult => {
+                        let value = self.stack.pop().expect("an operand");
+                        let one_error = lifted_array(&value).is_some_and(|array| {
+                            array.shape().rows * array.shape().cols == 1
+                                && matches!(first_element(array).core_ref(), CoreRef::Error(_))
+                        });
+                        self.stack.push(if one_error {
+                            value
+                        } else {
+                            refops::implicit(&value, instance.anchor.cell())
+                        });
+                        Ok(())
+                    }
                     Instruction::FormulaTextSource => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
@@ -2424,9 +2437,15 @@ impl Run<'_, '_> {
                     },
                     // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
                     // or XLOOKUP key contributes the first cell's value even
-                    // when the selected reference is a whole row or column.
+                    // when the selected reference is a whole row or column. A
+                    // reference an array holds stays one, as it does when INDEX
+                    // takes the whole column (Excel 16.0.20625, sweep280 index2,
+                    // 2026-12-17: `=INDEX(OFFSET(A1,{0;1},0,2),{1;2},1)` shows two
+                    // #VALUE!, and SUMIF, ROW and AREAS of it read each reference).
                     CoreRef::Reference(reference)
-                        if xlookup || target.0.id() == calc_catalogue::lookup::INDEX =>
+                        if xlookup
+                            || target.0.id() == calc_catalogue::lookup::INDEX
+                                && !reference_array(&arguments[0]) =>
                     {
                         self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
                     }
@@ -4029,6 +4048,14 @@ mod tests {
                                     LiftingMode::Legacy(LegacyContext::Aggregate),
                                     LiftingOrigin::Array,
                                 ) => Lifting::Elementwise,
+                                // The CUBE functions run once per reference too (Excel
+                                // 16.0.20625, sweep280 cube1, 2026-12-17).
+                                (LiftingMode::Dynamic, LiftingOrigin::ReferenceArray)
+                                    if entry.held_references(index)
+                                        != calc_catalogue::HeldReferences::Refuse =>
+                                {
+                                    Lifting::Elementwise
+                                }
                                 _ => Lifting::Unmeasured,
                             }
                         } else {

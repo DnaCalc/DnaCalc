@@ -274,6 +274,7 @@ impl CompiledPlan {
                     | Instruction::Union(_)
                     | Instruction::Implicit
                     | Instruction::ImplicitReference
+                    | Instruction::ImplicitResult
                     | Instruction::FormulaTextSource
                     | Instruction::Copy(_)
                     | Instruction::NearZeroGuard { .. }
@@ -852,6 +853,12 @@ enum Instruction {
     /// of it (#VALUE! when there is none), and any other value as it is: the `@` a legacy formula
     /// writes before a reference given to TYPE or TRANSPOSE (`legacy::intersects_reference`).
     ImplicitReference,
+    /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
+    /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
+    /// these give in an array of one element, for a computed array of one element where a reference
+    /// belongs, has no `@` and stays in its array (Excel 16.0.20625, sweep280 onecell3, 2026-12-17:
+    /// `=TYPE(ROW(INDEX({1;2;3},1)))` is 64, `=TYPE(@ROW(INDEX({1;2;3},1)))` 16).
+    ImplicitResult,
     /// Replace FORMULATEXT's retained operand and result by the INDEX
     /// source, preserving the shape of a valid one-cell reference.
     FormulaTextSource,
