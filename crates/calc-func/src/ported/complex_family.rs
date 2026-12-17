@@ -86,11 +86,15 @@ impl ParsedComplex {
         // stored to binary64, as in IMPRODUCT and IMABS, the ratio and the products below the normal
         // range 0 (dc-j9k.682, .837; sweep280, Excel 16.0.20625, r3/DIVX: 13 of 13 operands chosen
         // where a binary64 ratio, products and sums before the x87 quotients give other digits, which
-        // matched none).
+        // matched none). A denominator past the largest double is #NUM!, as a quotient past it is:
+        // IMDIV("9.5e307","9.5e307+9.5e307i") (sweep280 cfr2 09, Excel 16.0.20625).
         let product = |value, ratio| flush_subnormal(excel_x87_mul(value, ratio));
         let (re, im) = if other.re.abs() >= other.im.abs() {
             let ratio = flush_subnormal(excel_x87_div(other.im, other.re));
             let denominator = excel_x87_add(other.re, product(other.im, ratio));
+            if !denominator.is_finite() {
+                return Err(WorksheetErrorCode::Num);
+            }
             (
                 excel_x87_div(excel_x87_add(self.re, product(self.im, ratio)), denominator),
                 excel_x87_div(excel_x87_sub(self.im, product(self.re, ratio)), denominator),
@@ -98,6 +102,9 @@ impl ParsedComplex {
         } else {
             let ratio = flush_subnormal(excel_x87_div(other.re, other.im));
             let denominator = excel_x87_add(other.im, product(other.re, ratio));
+            if !denominator.is_finite() {
+                return Err(WorksheetErrorCode::Num);
+            }
             (
                 excel_x87_div(excel_x87_add(product(self.re, ratio), self.im), denominator),
                 excel_x87_div(excel_x87_sub(product(self.im, ratio), self.re), denominator),
@@ -244,7 +251,9 @@ impl ParsedComplex {
         // IMSQRT publishes angle zero for the argument primitive's zero/ratio errors;
         // IMARGUMENT exposes #DIV/0! for those same input boundaries.
         let argument = self.argument().unwrap_or(0.0);
-        let angle = argument / 2.0;
+        // The half angle is a stored quotient, +0 below the normal range as every product is:
+        // IMSQRT("1e100+3e-208i") is "1E+50", its angle 3E-308 halved (sweep280 cfr2 09).
+        let angle = flush_subnormal(excel_x87_div(argument, 2.0));
         Self::new(
             product(radius, crate::ported::excel_numeric::excel_cos(angle)),
             product(radius, crate::ported::excel_numeric::excel_sin(angle)),
@@ -549,15 +558,13 @@ impl ParsedComplex {
         if self.re == 0.0 && self.im == 0.0 {
             return if exponent > 0.0 { Ok(Self::new(0.0, 0.0, None)) } else { Err(WorksheetErrorCode::Num) };
         }
-        let on_axis = self.im == 0.0 || self.re == 0.0;
-        // Off the axes either part's ratio to the other overflowing is #NUM! for every exponent
-        // (Excel 20625, dc-j9k.594: 1e-300-1e9i, 1e300+1e-9i; 1e-300+1e8i still computes).
-        if !on_axis && ((self.im / self.re).is_infinite() || (self.re / self.im).is_infinite()) {
-            return Err(WorksheetErrorCode::Num);
-        }
         // A positive real is raised as POWER raises it, at angle 0; every other operand takes
-        // IMARGUMENT's angle, and where that is #DIV/0! (a real part dividing as zero) the power is
-        // #NUM! (sweep280, Excel 16.0.20625, N3 = 2^-1023: IMPOWER(N3,1) is "0", IMPOWER(-N3,1) #NUM!).
+        // IMARGUMENT's angle, and where that is #DIV/0! (a real part dividing as zero, or a ratio of
+        // the imaginary to the real part past the double range) the power is #NUM! (sweep280, Excel
+        // 16.0.20625, N3 = 2^-1023: IMPOWER(N3,1) is "0", IMPOWER(-N3,1) #NUM!; dc-j9k.594:
+        // "1e-300-1e9i" is #NUM!, "1e-300+1e8i" computes). The other ratio does not count:
+        // IMPOWER("1e150+1e-160i",1) is "1E+150" and "1e300+1e-9i" is #NUM! for its modulus
+        // (sweep280 cfr2 09).
         // Excel's overflow number is a positive real (sweep280, Excel 16.0.20625: IMPOWER(G2,0) is
         // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0).
         let positive_real = self.im == 0.0 && self.re.is_sign_positive();
