@@ -230,10 +230,8 @@ fn schedule(
     index: usize,
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<f64>> {
-    // An omitted schedule is #N/A, a reference of several areas #VALUE! (sweep280).
-    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
-        return fail(W::Value);
-    }
+    // An omitted schedule is #N/A and a reference of several areas #VALUE!, as for every ToolPak
+    // argument (call::given_as; sweep280).
     let g = grid(site, a, index, sv)?;
     if !g.held {
         required_number(&a[index])?;
@@ -274,11 +272,9 @@ impl Flows {
     }
 }
 
-/// A reference of several areas is #VALUE! (sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
+/// XNPV's and XIRR's values or dates. A reference of several areas is #VALUE! before this, as for
+/// every ToolPak argument (call::given_as; sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
 fn flows(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Flows> {
-    if matches!(a[index].core_ref(), CoreRef::Reference(reference) if reference.areas().len() > 1) {
-        return fail(W::Value);
-    }
     let value = resolved(site, a, index, sv)?;
     Ok(match value.as_array() {
         Some(array) => Flows::Cells(array.iter_row_major().cloned().collect()),

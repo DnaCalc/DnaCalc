@@ -335,7 +335,10 @@ fn coup_days(
 /// start, as in [`find_pcd_ncd`], not from the date before it (sweep280 neon, Excel 16.0.20625:
 /// settling on 29 Aug 2024 with the first coupon on 29 Aug 2025, semi-annual, the walk is 28 Feb
 /// 2025 then 29 Aug 2025, one period; chained, 28 Feb then 28 Aug counted two and priced 94.34 for
-/// 97.19).
+/// 97.19). A first coupon on the 29th or 30th of a longer month steps by settlement's month end
+/// (as the F# library has it): without that, ODDFPRICE(45716,46171,45530,45806,0.05,0.06,100,4,4)
+/// is 97.2700155352266 where Excel gives 98.76698243492164, and
+/// ODDFYIELD(45716,46628,45348,45898,0.05,98,100,2,1) 0.0476 for 0.0581 (sweep280 ODDF-MONTHEND).
 fn whole_coupon_count(
     mat: i64,
     settl: i64,

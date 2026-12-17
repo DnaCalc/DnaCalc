@@ -123,8 +123,7 @@ pub(crate) fn power_kernel_with_pos_overflow(
     // `POWER(2, 3+ulp)` takes the fractional
     // path. The positive power is formed by `binexp`, reciprocated for `y<0`.
     // POWER_META declares PrecisionRoundingProfile::IntegerExponentPublication.
-    let integer_publication = true;
-    if let Some(magnitude) = exact_integer_magnitude(power).filter(|_| integer_publication) {
+    if let Some(magnitude) = exact_integer_magnitude(power) {
         let mut p = integer_power(number, magnitude);
         let mut pos_overflow = false;
         if power < 0.0 {
