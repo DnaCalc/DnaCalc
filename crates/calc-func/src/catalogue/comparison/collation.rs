@@ -81,6 +81,15 @@ pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
         let without = |text: &[u16]| text.iter().copied().filter(|&unit| unit != 0).collect::<Vec<_>>();
         return weighed(&without(a), &without(b));
     }
+    // An isolated or medial form of marks weighs as the marks it stands for, at every level
+    // (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 marks.txt: "a"&U+FC60&"b" equals
+    // "a"&U+064E&U+0651&"b" and U+FC61 the marks U+064F U+0651, "a"&U+FC60 precedes "a"&U+FC61 and
+    // "a"&U+FC5E "a"&U+FC5F, "a"&U+FC63 follows "a"&U+0651; text/r3/pslm.txt: "a"&U+FC5E&"bc" equals
+    // "a"&U+064C&U+0651&"bc").
+    let (x, y) = (marks_expanded(a), marks_expanded(b));
+    if x.is_some() || y.is_some() {
+        return weighed(x.as_deref().unwrap_or(a), y.as_deref().unwrap_or(b));
+    }
     let left = parts(a);
     let right = parts(b);
     if left.is_err() || right.is_err() {
@@ -90,7 +99,6 @@ pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
                 (false, true) if measured_iteration_extension(b, a) => Some(Ordering::Greater),
                 _ => None,
             })
-            .or_else(|| primaries_through_marks(a, b))
             .ok_or(Beyond {
                 operand: usize::from(left.is_ok()),
             });
@@ -100,19 +108,6 @@ pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
     Ok(primary_order(&left, &right)
         .then_with(|| diacritic_order(a, &left, b, &right))
         .then_with(|| left.rest.cmp(&right.rest)))
-}
-
-/// The order of two texts' primaries when one holds an isolated or medial form of marks, read as
-/// its marks, where the primaries alone decide (Excel 16.0.20625, 2026-12-16, text/r3/pslm.txt:
-/// "a"&U+FC5E&"bc" equals "a"&U+064C&U+0651&"bc", and SEARCH("?b", that text) is 2, so "b" is not
-/// U+FC5E). Texts whose primaries tie stay undecided.
-fn primaries_through_marks(a: &[u16], b: &[u16]) -> Option<Ordering> {
-    let (x, y) = match (marks_expanded(a), marks_expanded(b)) {
-        (None, None) => return None,
-        (x, y) => (x.unwrap_or_else(|| a.to_vec()), y.unwrap_or_else(|| b.to_vec())),
-    };
-    let order = primary_order(&parts(&x).ok()?, &parts(&y).ok()?);
-    order.is_ne().then_some(order)
 }
 
 /// Fn3 records a strict order against the exact bare prefix for these three marks immediately
