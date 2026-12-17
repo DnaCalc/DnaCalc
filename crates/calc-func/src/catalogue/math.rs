@@ -205,7 +205,7 @@ ported_shared_family! {
                 return Ok(());
             }
             reject_logical(value)?;
-            numbers.push(s.number_argument(0, value)?);
+            numbers.push(super::kit::value_as_stored(s, 0, value)?);
             Ok(())
         })?;
         // Scalar blank-cell references have no numeric argument. A blank
@@ -253,9 +253,16 @@ ported_shared_family! {
         out_text(k::base_fn::base_kernel(n, radix, min_length))
     }
     44 decimal |s, a, sv| {
-        let t = text(s, a, 0)?;
+        // The text is read before the radix: one longer than 255 UTF-16 units, leading spaces and
+        // zeros included, is #VALUE! whatever the radix (Excel 16.0.20625, cfr2
+        // 02-reading-text-as-numbers: DECIMAL(REPT("1",256),1) and DECIMAL(REPT("1",256),1/0) are
+        // #VALUE!). A lone surrogate is no digit (DECIMAL of either half of U+1F600 alone is #NUM!).
+        let t = super::kit::text_arg(s, a, 0)?;
+        if t.len_utf16_code_units() > 255 {
+            return fail(WorksheetErrorCode::Value);
+        }
         let radix = num(s, a, 1)?;
-        out(s, k::decimal_fn::decimal_kernel(&t, radix))
+        out(s, k::decimal_fn::decimal_kernel(&String::from_utf16_lossy(t.utf16_code_units()), radix))
     }
     45 seriessum |s, a, sv| {
         let x = super::kit::num_without_logical(s, a, 0)?;
@@ -307,13 +314,24 @@ ported_shared_family! {
             // coefficient product is +0 when it is below the normal range (Excel 16.0.20625,
             // dc-j9k.834: 1 * x^(1 + 2^-44) is 0 at x = 2^-1022 while 2 * x^(1 + 1e-7) is kept).
             let term = k::excel_numeric::excel_x87_mul(c, power);
+            // A coefficient past the double range makes its term no number: #NUM! there, before a
+            // later text or logical, an error anywhere having come first (Excel 16.0.20625, sweep280
+            // stats overflow, B1 = ROUND(8E+307*2,-308): `=SERIESSUM(2,0,1,VSTACK(B1,"x",2))` and
+            // `=SERIESSUM(2,0,1,VSTACK(B1,TRUE))` are #NUM!, `=SERIESSUM(2,0,1,VSTACK("x",B1))`
+            // #VALUE!, `=SERIESSUM(2,0,1,VSTACK(1,B1,NA()))` #N/A).
+            if term.is_nan() {
+                return fail(WorksheetErrorCode::Num);
+            }
             // The running sum is an x87 addition stored to binary64 (Excel 16.0.20625, lane fxd1
             // 2026-12-11: sweep rows of dc-usw5d, 1 ulp with a binary64 sum).
             sum = k::excel_numeric::excel_x87_add(sum, if term.is_subnormal() { 0.0 } else { term });
             // Excel stores the PC64 addition before evaluating the next power (dc-j9k.468).
             exponent = k::excel_numeric::excel_x87_add(exponent, m);
         }
-        s.number(sum)
+        // The sum keeps a result below the normal range, as SUM's does (Excel 16.0.20625, sweep280
+        // 10-elementary: `=SERIESSUM(1,0,1,B3:B4)` over 1.5*2^-1022 and -2^-1022 is
+        // 0x0008000000000000).
+        out_with_subnormal(s, Ok(sum))
     }
     46 sumx2my2 |s, a, sv| {
         // Excel 16.0.20625 (fz9; 6,000 random rows each, 6,000 exact against 5,993 plain for SUMX2MY2 and 5,997 plain for SUMX2PY2): each square, the difference
@@ -338,7 +356,9 @@ ported_shared_family! {
     49 mdeterm |s, a, sv| {
         arrays_first(s, a, &[0], sv)?;
         let m = matrix(s, a, 0, sv)?;
-        out_with_subnormal(s, k::matrix_family::determinant_kernel(&m))
+        // A determinant that is no number is the one cell of a 1 by 1 matrix as it is: every
+        // product of pivots that is not finite is #NUM! in the kernel.
+        super::kit::out_chosen(s, k::matrix_family::determinant_kernel(&m).map_err(Exit::Error)?)
     }
     // R26 legacy INDEX(MINVERSE(CHOOSE(...))) retains the two-column matrix.
     50 minverse |s, a, sv| {
@@ -400,7 +420,7 @@ fn integer_groups(
                 }
                 CoreRef::Logical(_) => return fail(WorksheetErrorCode::Value),
                 _ => {
-                    numbers.push(site.number_argument(index, cell)?);
+                    numbers.push(super::kit::value_as_stored(site, index, cell)?);
                     any = true;
                 }
             }

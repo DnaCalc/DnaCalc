@@ -16,10 +16,14 @@ pub fn percentrank(
         return Err(WorksheetErrorCode::NA);
     }
     let given = values.to_vec();
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.sort_by(|a, b| crate::ported::real_policy::value_order(*a, *b));
     let first = values[0];
     let last = values[values.len() - 1];
-    if x < first || x > last {
+    // A number past the double range orders past every other (`value_order`): x there lies
+    // outside the values (Excel 16.0.20625, sweep280 stats overflow: `=PERCENTRANK({1;2;3},B1)`
+    // with B1 = ROUND(8E+307*2,-308) is #N/A).
+    let order = crate::ported::real_policy::value_order;
+    if order(x, first).is_lt() || order(x, last).is_gt() {
         return Err(WorksheetErrorCode::NA);
     }
     // Excel 20527 returns 1 for the only numeric member before checking
@@ -39,26 +43,29 @@ pub fn percentrank(
     // Excel 16.0 b20625 (dc-j9k.589): exact hits on duplicate values take the first occurrence
     // (count of strictly smaller elements), while interpolation between distinct neighbors takes
     // the last occurrence of the lower neighbor and the first occurrence of the upper neighbor.
-    let pos = values.partition_point(|&v| v < x);
-    let exact = pos < values.len() && values[pos] == x;
+    let pos = values.partition_point(|&v| order(v, x).is_lt());
+    let exact = pos < values.len() && order(values[pos], x).is_eq();
     // Distances that leave binary64 (Excel 16.0.20625, lane fxd1 2026-12-11: 5,460 of 5,460
     // rows of the three names over values near +-DBL_MAX, and 216 of 216 permutations): an
     // exact hit is #NUM! when x - min or max - x overflows; between two values, max - x
     // overflowing is #DIV/0!, and x - min overflowing is #DIV/0! when the lower neighbour less
     // the first value (in the given order) whose distance below x overflows also overflows, and
-    // #NUM! otherwise. The answer depends on the order of the values there.
+    // #NUM! otherwise. The answer depends on the order of the values there. A distance from a
+    // number past the double range is no number either, and leaves binary64 as an overflow does
+    // (sweep280 stats overflow: `=PERCENTRANK(VSTACK(B1,1,2),1)` is #NUM!).
+    let beyond = |d: f64| !d.is_finite();
     if exact {
-        if (x - first).is_infinite() || (last - x).is_infinite() {
+        if beyond(x - first) || beyond(last - x) {
             return Err(WorksheetErrorCode::Num);
         }
     } else if pos > 0 && pos < values.len() {
-        if (last - x).is_infinite() {
+        if beyond(last - x) {
             return Err(WorksheetErrorCode::Div0);
         }
-        if (x - first).is_infinite() {
+        if beyond(x - first) {
             let lower_x = values[pos - 1];
-            let far = given.iter().copied().find(|&a| a < x && (x - a).is_infinite()).unwrap_or(first);
-            return Err(if (lower_x - far).is_infinite() { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
+            let far = given.iter().copied().find(|&a| order(a, x).is_lt() && beyond(x - a)).unwrap_or(first);
+            return Err(if beyond(lower_x - far) { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
         }
     }
     let base = if exact {
@@ -71,10 +78,12 @@ pub fn percentrank(
         let upper = pos;
         let lower_x = values[lower];
         let upper_x = values[upper];
-        // Excel 16.0.20625 (fuzz dc-j9k.771, PERCENTRANK.INC of {-MAX, 1e301} at 2^33): a neighbour
-        // span beyond binary64 is #DIV/0!. Measured for the inclusive name only; the exclusive
-        // and legacy names share the code.
-        if (upper_x - lower_x).is_infinite() {
+        // The neighbour span divides, and one that is no normal number is #DIV/0!, as the `/`
+        // operator's divisor below the normal range is: beyond binary64 (Excel 16.0.20625, fuzz
+        // dc-j9k.771, PERCENTRANK.INC of {-MAX, 1e301} at 2^33) or subnormal (sweep280 stats,
+        // q = 2^-1022: `=PERCENTRANK.INC(HSTACK(q,(1+2^-50)*q),(1+2^-51)*q)`,
+        // `=PERCENTRANK.EXC(..)` of the same and `=PERCENTRANK.INC(HSTACK(0,1.5*q-q),1.25*q-q)`).
+        if !(upper_x - lower_x).is_normal() {
             return Err(WorksheetErrorCode::Div0);
         }
         // The interpolated rank is `first / den + fraction * (1 / den)` in binary64, with the

@@ -399,14 +399,25 @@ fn cubekpimember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
     }
 }
 
+/// The function once per cell of every argument the catalogue declares so.
+fn each(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+    kernel: fn(&Site<'_>, &[CalcValue], &mut EvalServices<'_>) -> Step<CalcValue>,
+) -> Step<CalcValue> {
+    super::conditional::lift(site.id(), a, sv, |a, sv| Site::finish(kernel(site, a, sv)))
+        .map_err(Exit::Fault)
+}
+
 ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
-    1 cubemember_fn |s, a, sv| { cubemember(s, a, sv) }
-    2 cubevalue_fn |s, a, sv| { cubevalue(s, a, sv) }
-    3 cubeset_fn |s, a, sv| { cubeset(s, a, sv) }
-    4 cubesetcount_fn |s, a, sv| { cubesetcount(s, a, sv) }
-    5 cuberankedmember_fn |s, a, sv| { cuberankedmember(s, a, sv) }
-    6 cubememberproperty_fn |s, a, sv| { cubememberproperty(s, a, sv) }
-    7 cubekpimember_fn |s, a, sv| { cubekpimember(s, a, sv) }
+    1 cubemember_fn |s, a, sv| { each(s, a, sv, cubemember) }
+    2 cubevalue_fn |s, a, sv| { each(s, a, sv, cubevalue) }
+    3 cubeset_fn |s, a, sv| { each(s, a, sv, cubeset) }
+    4 cubesetcount_fn |s, a, sv| { each(s, a, sv, cubesetcount) }
+    5 cuberankedmember_fn |s, a, sv| { each(s, a, sv, cuberankedmember) }
+    6 cubememberproperty_fn |s, a, sv| { each(s, a, sv, cubememberproperty) }
+    7 cubekpimember_fn |s, a, sv| { each(s, a, sv, cubekpimember) }
 }

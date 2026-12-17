@@ -134,6 +134,26 @@ pub(super) fn num(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Ste
     site.number_argument(index, &arguments[index])
 }
 
+/// Argument `index` as a number, as [`num`] reads it, except that a number past the double range
+/// is handed on as the NaN it is stored as rather than stopping the read, for a kernel whose own
+/// rule decides it: an error in a later argument still decides, and the kernel's arithmetic or
+/// domain check gives Excel's answer (Excel 16.0.20625, sweep280 stats overflow, B1 =
+/// ROUND(8E+307*2,-308): `=QUARTILE(VSTACK(1,NA()),B1)` is #N/A and `=QUARTILE({1;2;3},B1)`
+/// #NUM!, `=Z.TEST({1;2;3},B1)` 0.5, `=FVSCHEDULE(B1,{0.1;0.2})` 0).
+pub(super) fn num_as_stored(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<f64> {
+    value_as_stored(site, index, &arguments[index])
+}
+
+/// A value of argument `index` (the argument itself or a value it holds) as [`num_as_stored`]
+/// reads an argument (Excel 16.0.20625, sweep280 stats overflow: `=GCD(VSTACK(B1,"x",2))` and
+/// `=MULTINOMIAL(B1,"x")` are #VALUE!, `=GCD(B1,1)` #NUM!).
+pub(super) fn value_as_stored(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<f64> {
+    match value.as_number() {
+        Some(n) if value.is_excel_overflow() => Ok(n),
+        _ => site.number_argument(index, value),
+    }
+}
+
 /// A kind check for positions whose recorded numeric admission excludes logicals.
 /// The caller keeps its existing number, blank, missing and error readers.
 pub(super) fn reject_logical(value: &CalcValue) -> Step<()> {
@@ -262,6 +282,17 @@ pub(super) fn out_with_subnormal(
     match result {
         Ok(n) if n.is_subnormal() => Ok(CalcValue::number(n)),
         other => out(site, other),
+    }
+}
+
+/// A number the function chose from its arguments rather than computed (an order statistic, a
+/// product of one factor, a determinant of one cell), published as it was read: a subnormal as it
+/// is, and a NaN, which can only be a number past the double range that a reader handed on
+/// ([`aggregate::number_of`], [`grid_number`]; no reader admits another), with that mark again.
+pub(super) fn out_chosen(site: &Site<'_>, n: f64) -> Step<CalcValue> {
+    match CalcValue::excel_overflow_number(n) {
+        Some(overflow) => Ok(overflow),
+        None => out_with_subnormal(site, Ok(n)),
     }
 }
 
@@ -568,13 +599,18 @@ pub(super) fn held_cells(
 
 /// The number a cell of a [`Grid`] holds for a numeric-array rule: a number as it is, an error
 /// as itself, a reference an array of references holds #NUM!, anything else `None`. A direct
-/// (non-held) value goes through number coercion.
+/// (non-held) value goes through number coercion. A number past the double range is a number, held
+/// or direct, handed on as the NaN it is stored as, as the aggregates read it
+/// ([`aggregate::number_of`]): the function that uses it decides.
 pub(super) fn grid_number(
     site: &Site<'_>,
     index: usize,
     held: bool,
     value: &CalcValue,
 ) -> Step<Option<f64>> {
+    if value.is_excel_overflow() {
+        return Ok(value.as_number());
+    }
     if !held {
         return site.number_argument(index, value).map(Some);
     }

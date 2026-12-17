@@ -137,8 +137,15 @@ fn search(
     from: usize,
     anchored: bool,
     last_required: &[Option<usize>],
+    units_left: usize,
 ) -> Result<Option<MatchRange>, PatternError> {
-    if last_required.iter().any(|last| last.is_none_or(|last| last < from)) {
+    // PCRE2 looks for the required characters only in a text shorter than 2,000 UTF-16 units from
+    // the search start for an anchored pattern, and than 2,000,000 for another (Excel 16.0.20625,
+    // 2026-12-17, sweep280 text/r5 reqcu.txt: with (*LIMIT_MATCH=100), ^a+a+c is FALSE on 1,500
+    // a's and a b and #VALUE! on 2,000, a+a+c FALSE on 30,000).
+    const REQUIRED_SEARCH: usize = 2000;
+    let searched = units_left < if program.anchored { REQUIRED_SEARCH } else { REQUIRED_SEARCH * 1000 };
+    if searched && last_required.iter().any(|last| last.is_none_or(|last| last < from)) {
         return Ok(None);
     }
     vm.search_start = from;
@@ -237,7 +244,8 @@ fn find_within(program: &Program, chars: &[char], limit: Option<usize>, budget: 
     let mut after_empty = false;
     loop {
         vm.not_empty_at_start = after_empty || program.settings.not_empty_at_start;
-        let hit = search(&mut vm, program, chars, start, after_empty, &last_required)?;
+        let units_left = total_units - units.get(start).copied().unwrap_or(total_units);
+        let hit = search(&mut vm, program, chars, start, after_empty, &last_required, units_left)?;
         match hit {
             Some((begin, end)) => {
                 found.push(RegexMatch {

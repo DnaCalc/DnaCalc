@@ -44,8 +44,13 @@ fn factor<T>(
         for row in (k + 1)..n {
             let candidate = a[row][k].abs();
             // Excel tests the increase by its high word. An increase of
-            // 2^-1026 changes the pivot, one binary64 step less keeps it.
-            if candidate > pivot_abs && !excel_hi16_zero(excel_x87_sub(candidate, pivot_abs)) {
+            // 2^-1026 changes the pivot, one binary64 step less keeps it. A number past the double
+            // range is larger than every other (`value_order`) and becomes the pivot (Excel
+            // 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+            // `=MDETERM(VSTACK(HSTACK(0,1),HSTACK(B1,2)))` is #NUM!, not 0).
+            if crate::ported::real_policy::value_order(candidate, pivot_abs).is_gt()
+                && !excel_hi16_zero(excel_x87_sub(candidate, pivot_abs))
+            {
                 pivot_abs = candidate;
                 pivot_row = row;
             }
@@ -101,7 +106,13 @@ pub(crate) fn determinant_kernel(matrix: &[Vec<f64>]) -> Result<f64, WorksheetEr
         if pivot == 0.0 {
             return Some(Ok(0.0));
         }
-        let product = det.map_or(pivot, |det| mul(det, pivot));
+        // The first pivot is taken as it is, one past the double range too (sweep280 stats
+        // overflow: `=MDETERM(B1)` is B1); a product that is not finite is #NUM!.
+        let Some(prior) = det else {
+            det = Some(pivot);
+            return None;
+        };
+        let product = mul(prior, pivot);
         det = Some(product);
         (!product.is_finite()).then_some(Err(WorksheetErrorCode::Num))
     })?;

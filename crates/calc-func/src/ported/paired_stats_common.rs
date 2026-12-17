@@ -38,20 +38,19 @@ pub fn covariance_from_pairs(
     pairs: &[(f64, f64)],
     divisor: CovarianceDivisor,
 ) -> Result<f64, WorksheetErrorCode> {
-    if pairs.is_empty() {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    if matches!(divisor, CovarianceDivisor::Sample) && pairs.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-
     use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     let sum = pairs
         .iter()
         .fold(0.0, |acc, (x, y)| add(acc, mul(sub(*x, mean_x), sub(*y, mean_y))));
+    // The sum is checked before the count: one pair holding a number past the double range is
+    // #NUM! (Excel 16.0.20625, sweep280 stats overflow: `=COVARIANCE.S(B1,1)` with B1 =
+    // ROUND(8E+307*2,-308)), one ordinary pair #DIV/0!.
     if !sum.is_finite() {
         return Err(WorksheetErrorCode::Num);
+    }
+    if matches!(divisor, CovarianceDivisor::Sample) && pairs.len() < 2 {
+        return Err(WorksheetErrorCode::Div0);
     }
     let denom = match divisor {
         CovarianceDivisor::Population => pairs.len() as f64,
@@ -71,9 +70,9 @@ fn correlation_with_divisor(
     use crate::ported::excel_numeric::{
         excel_sqrt_staged as sqrt, excel_x87_add as add, excel_x87_sub as sub,
     };
-    if pairs.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
+    // One pair has centred sums of 0, which is #DIV/0! below once the sums are seen to be numbers:
+    // one pair holding a number past the double range is #NUM! (Excel 16.0.20625, sweep280 stats
+    // overflow: `=CORREL(B1,1)`, `=PEARSON(B1,1)` and `=RSQ(B1,1)` with B1 = ROUND(8E+307*2,-308)).
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     let mut sum_xy = 0.0;
     let mut sum_x2 = 0.0;
@@ -106,9 +105,7 @@ fn correlation_with_divisor(
 }
 
 pub fn slope_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
-    if pairs.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
+    // One pair: as in `correlation_with_divisor` (`=SLOPE(B1,1)` and `=INTERCEPT(B1,1)` are #NUM!).
     use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
     let mut sum_xy = 0.0;

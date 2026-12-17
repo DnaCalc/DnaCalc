@@ -1,0 +1,9 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"linest-rank-zero":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LINEST({1;1}*2^-21,{1;1}*2^-21,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0000","layout":"linest-rank-zero","layout_sha":"66f13339494fc7c03e20324d89e7196cdcf05981796779ae3466473be255e6b5"},
+{"at":"D!AC1","formula":"=LINEST({1;1}*2^-21,{1,1;1,-1}*2^-21,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0001","layout":"linest-rank-zero","layout_sha":"119234dc7ccc4a21162045eb19fc67da8f5ae30bf1256a3f176b1c8f8eb61096"},
+{"at":"D!AC1","formula":"=LINEST({1;1;1}*2^-22,{1,1;1,-1;1,0}*2^-22,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0002","layout":"linest-rank-zero","layout_sha":"5056cc7e7df113dd2cf66f25f11ead4c80c2f6784d5949eac1b731fd711575c1"},
+{"at":"D!AC1","formula":"=LINEST({1;1}*2^-22,{1,1,1;1,-1,0}*2^-22,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0003","layout":"linest-rank-zero","layout_sha":"affa133650b37861883b69881421aed8d2ff54419b3a8accb05c5b001ac5921f"},
+{"at":"D!AC1","formula":"=LINEST({1;-1}*2^-21,{1,1;1,-1}*2^-21,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0004","layout":"linest-rank-zero","layout_sha":"943548095c209f246f1adc32ecc5043b5cc3286b99bebe6961e90df98bfd975d"},
+{"at":"D!AC1","formula":"=LINEST({1;1}*2^-21,{1,1;1,1}*2^-21,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0005","layout":"linest-rank-zero","layout_sha":"7b14c05ac27e3bf4be667af43c47f3492318566dbda291b0734c2bc7b72e323e"},
+{"at":"D!AC1","formula":"=LINEST({1;1;1}*2^-22,{1;1;1}*2^-22,FALSE,TRUE)","function":"LINEST","id":"linest-rank-zero 0006","layout":"linest-rank-zero","layout_sha":"98fef65257f1565a09b715142c35e9b7fe69d3f46b12e568b3d1770488ae4bc3"}
+]}

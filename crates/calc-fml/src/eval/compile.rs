@@ -1413,7 +1413,7 @@ impl<'c> Lowering<'c> {
             {
                 tasks.push(Task::Emit {
                     block,
-                    instruction: Instruction::Implicit,
+                    instruction: Instruction::ImplicitResult,
                 });
             }
             // A 3-D reference spread over one argument per sheet adds arguments.

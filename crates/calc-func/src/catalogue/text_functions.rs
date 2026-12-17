@@ -41,12 +41,33 @@ fn count_surrogate_pairs(site: &Site<'_>) -> Step<bool> {
         _ => Err(site.not_modelled(None)),
     }
 }
+/// The text of argument `index` for a function that reads at most `limit` UTF-16 code units: a
+/// longer text is #VALUE!. UPPER, LOWER, PROPER, TRIM and CLEAN read what a cell holds, 32,767
+/// units (one computed longer, as REGEXREPLACE can give, is #VALUE!), and CODE and UNICODE 255,
+/// while LEN, LEFT, RIGHT, MID, FIND, SEARCH, EXACT and T read a longer text (Excel 16.0.20625,
+/// 2026-12-17, sweep280 text/r5 long.txt, longfresh.txt, follow.txt and follow2.txt: of 32,768
+/// b's LEN(UPPER(..)), LEN(LOWER(..)) and LEN(PROPER(..)) are #VALUE!, of 32,767 they and TRIM and
+/// CLEAN give 32,767; CODE and UNICODE of 255 a's are 97 and of 256 #VALUE!; of 40,000 b's LEN is
+/// 40,000 and LEN(MID(.., 39990, 20)) 11).
+fn text_within(site: &Site<'_>, a: &[CalcValue], index: usize, limit: usize) -> Step<ExcelText> {
+    let text = text_arg(site, a, index)?;
+    if text.len_utf16_code_units() > limit {
+        return fail(WorksheetErrorCode::Value);
+    }
+    Ok(text)
+}
+
+/// The text a cell holds at most ([`text_within`]).
+fn cell_sized_text(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<ExcelText> {
+    text_within(site, a, index, EXCEL_TEXT_MAX_UTF16_CODE_UNITS)
+}
+
 /// A text result of a casing kernel. An unpaired surrogate passes through unchanged and is no
 /// letter (Excel 16.0, 2026-12-16, sweep280 text/casing.txt: UPPER, LOWER and PROPER of a lone
 /// high or low surrogate give it back; PROPER of a, a high surrogate, b capitalizes the b; LOWER
 /// of Σ and a high surrogate is σ).
 fn cased(site: &Site<'_>, a: &[CalcValue], kernel: fn(&ExcelText) -> ExcelText) -> Step<CalcValue> {
-    let text = text_arg(site, a, 0)?;
+    let text = cell_sized_text(site, a, 0)?;
     Ok(CalcValue::text(kernel(&text)))
 }
 
@@ -421,7 +442,7 @@ ported_shared_family! {
         out_text(k::char_from_number(n))
     }
     2 code_fn |s, a, sv| {
-        let text = text_arg(s, a, 0)?;
+        let text = text_within(s, a, 0, 255)?;
         out(s, k::code_of_text(&text))
     }
     3 unichar_fn |s, a, sv| {
@@ -429,7 +450,7 @@ ported_shared_family! {
         out_text(k::unichar(n))
     }
     4 unicode_fn |s, a, sv| {
-        let text = text_arg(s, a, 0)?;
+        let text = text_within(s, a, 0, 255)?;
         out(s, k::unicode(&text))
     }
     5 len_fn |s, a, sv| {
@@ -456,11 +477,11 @@ ported_shared_family! {
     14 lower_fn |s, a, sv| { cased(s, a, k::lower) }
     15 proper_fn |s, a, sv| { cased(s, a, k::proper) }
     16 trim_fn |s, a, sv| {
-        let text = text_arg(s, a, 0)?;
+        let text = cell_sized_text(s, a, 0)?;
         Ok(CalcValue::text(k::trim_ascii_spaces(&text)))
     }
     17 clean_fn |s, a, sv| {
-        let text = text_arg(s, a, 0)?;
+        let text = cell_sized_text(s, a, 0)?;
         Ok(CalcValue::text(k::clean(&text)))
     }
     18 rept_fn |s, a, sv| {

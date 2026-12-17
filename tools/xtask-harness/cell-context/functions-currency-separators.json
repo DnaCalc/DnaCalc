@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"currency-separators":{"names":{},"sheets":[{"cells":{"A1":"0xc0934a449ba5e354","A2":"0x4132d687e4189375"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=UNICODE(MID(DOLLAR(A1,1),4,1))","function":"UNICODE","id":"currency-separators 0000","layout":"currency-separators","layout_sha":"b0240f2a5d69de5ce56b3ac89368336a3a3ad9200144dda02246e54c6b3f7278"},
+{"at":"D!AC1","formula":"=UNICODE(MID(USDOLLAR(A1,1),4,1))","function":"UNICODE","id":"currency-separators 0001","layout":"currency-separators","layout_sha":"40ac58d0311d1ed216268ceebba85a20c56eea067676258c3a9102ded8db2df2"},
+{"at":"D!AC1","formula":"=UNICODE(MID(FIXED(A1,1),3,1))","function":"UNICODE","id":"currency-separators 0002","layout":"currency-separators","layout_sha":"79e72f57d4c77a9af8e12dcd151592d4abf06eb6278ce2e56e783678cd770423"},
+{"at":"D!AC1","formula":"=UNICODE(MID(TEXT(A1,\"#,##0.0\"),3,1))","function":"UNICODE","id":"currency-separators 0003","layout":"currency-separators","layout_sha":"4ece094b4fd79faf9561093e98d762d23351e23a16467d4282a4c4ad71641e4c"},
+{"at":"D!AC1","formula":"=DOLLAR(A1,1)","function":"DOLLAR","id":"currency-separators 0004","layout":"currency-separators","layout_sha":"6ca48f9c818e68df863ecf549ad9e2505f0b21acfa4b416e50b5a61e94ea39e3"},
+{"at":"D!AC1","formula":"=USDOLLAR(A1,1)","function":"USDOLLAR","id":"currency-separators 0005","layout":"currency-separators","layout_sha":"cb88e9a70002c238c6dc6dafed9a54464b3dc26a77921fbf60b78c99eb704524"},
+{"at":"D!AC1","formula":"=USDOLLAR(A2,2)","function":"USDOLLAR","id":"currency-separators 0006","layout":"currency-separators","layout_sha":"bfb48db912458456113f4006b4d845bdd1fd0eb962869da15cca2c8c9b0bf8ef"},
+{"at":"D!AC1","formula":"=DOLLAR(A2,2)","function":"DOLLAR","id":"currency-separators 0007","layout":"currency-separators","layout_sha":"0864f6af72e0042fd79c9cc68b66976d8ef7da39b698ba4b55a7c8943a0c9bf4"},
+{"at":"D!AC1","formula":"=USDOLLAR(A2)","function":"USDOLLAR","id":"currency-separators 0008","layout":"currency-separators","layout_sha":"0b1501c329ebf857c2df597d7a29f472b3306f40fd2bf011dc956adc9552256c"},
+{"at":"D!AC1","formula":"=USDOLLAR(A2,-2)","function":"USDOLLAR","id":"currency-separators 0009","layout":"currency-separators","layout_sha":"0c800d48156ddef3e04ddf690e61a04096d665338ca0985575d255e7c6b7e5cf"},
+{"at":"D!AC1","formula":"=USDOLLAR(-A2,0)","function":"USDOLLAR","id":"currency-separators 0010","layout":"currency-separators","layout_sha":"ca6fdba71291803ce133b1e029752ac423d55cb878d150d2c82fcadc11ceaa73"},
+{"at":"D!AC1","formula":"=USDOLLAR(A2,20)","function":"USDOLLAR","id":"currency-separators 0011","layout":"currency-separators","layout_sha":"bfee387e029888f294af181f6b1479d94be9075c7009a5eaca84490433685cc3"},
+{"at":"D!AC1","formula":"=USDOLLAR(0.005,2)","function":"USDOLLAR","id":"currency-separators 0012","layout":"currency-separators","layout_sha":"c6274733fbfd900453032c02178e2af8770a82aa61e1856aff2d3415b2434a1a"},
+{"at":"D!AC1","formula":"=USDOLLAR(-0.001,2)","function":"USDOLLAR","id":"currency-separators 0013","layout":"currency-separators","layout_sha":"2592d60c2c05cc27129fbe618513f4d4fa2f0f0938e3d8896f2b5f5dc984e3e4"},
+{"at":"D!AC1","formula":"=USDOLLAR(A2,128)","function":"USDOLLAR","id":"currency-separators 0014","layout":"currency-separators","layout_sha":"880ff4e81ef23217f5cd1c4a7bac1585f83cc78154c109345db39edcad30adaa"},
+{"at":"D!AC1","formula":"=USDOLLAR(\"1 234\")","function":"USDOLLAR","id":"currency-separators 0015","layout":"currency-separators","layout_sha":"055288d8d681b83db8784afc742c6138c9c185dc851003effe19276b603e8fdd"},
+{"at":"D!AC1","formula":"=USDOLLAR(TRUE,1)","function":"USDOLLAR","id":"currency-separators 0016","layout":"currency-separators","layout_sha":"86bc828a1f994ad3d393575b1adbfe3a4604c63fd2543534d93d452fd5500b56"},
+{"at":"D!AC1","formula":"=USDOLLAR(#N/A,1)","function":"USDOLLAR","id":"currency-separators 0017","layout":"currency-separators","layout_sha":"602affc3c5cda81a71b6344ed637a0a8422b327400fb769239769af9db2b7f49"},
+{"at":"D!AC1","formula":"=USDOLLAR({1000;-2000},1)","function":"USDOLLAR","id":"currency-separators 0018","layout":"currency-separators","layout_sha":"5418774fe3b9a29bd31ec779ec7041df60195bddb87d761c8505fb73fccb3df4"},
+{"at":"D!AC1","formula":"=LEN(USDOLLAR(A2,2))","function":"LEN","id":"currency-separators 0019","layout":"currency-separators","layout_sha":"5913154c3dda0936d8cd7a3da464928e3e4da90e1c392ee2e0d9f13331840818"}
+]}

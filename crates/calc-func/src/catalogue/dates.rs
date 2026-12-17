@@ -138,31 +138,54 @@ fn weekend(site: &Site<'_>, a: &[CalcValue], index: usize, workday: bool) -> Ste
 /// 2026-12-16: `=WORKDAY(45000,5,TRUE)` and `=NETWORKDAYS(45000,45010,TRUE)` are #VALUE!; another
 /// direct value is read as a number). A reference of several areas is #VALUE!
 /// (`=NETWORKDAYS(45000,45010,(E1,E2))`).
+///
+/// Each holiday is checked as a date before the next one is read, so the first that fails decides
+/// (Excel 16.0.20625, sweep280 holi1 and holi2, 2026-12-17: `=NETWORKDAYS(45000,45010,{-1,#N/A})`
+/// and `{-1,"abc"}` are #NUM!, `{#N/A,-1}` #N/A and `{"abc",-1}` #VALUE!).
+///
+/// With `blank_is_zero` (WORKDAY.INTL) a blank cell of a reference is the serial 0,
+/// whether or not the cell reader visits it (Excel 16.0.20625, 2026-12-16: `=WORKDAY.INTL(1,-1,11,D1)`
+/// over a blank D1 is #NUM!, as over {0}, while NETWORKDAYS.INTL skips the blank:
+/// `=NETWORKDAYS.INTL(0,2,11,D1:D2)` is 2).
 fn holidays(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
+    blank_is_zero: bool,
 ) -> Step<BTreeSet<i64>> {
-    let numbers = holiday_numbers(site, a, index, sv, false)?;
-    holiday_serials(site, &numbers)
+    let mut found = BTreeSet::new();
+    let mut visited = 0u64;
+    holiday_numbers(site, a, index, sv, &mut |number| {
+        visited += 1;
+        let n = match number {
+            Some(n) => n,
+            None if blank_is_zero => 0.0,
+            None => return Ok(()),
+        };
+        found.insert(k::whole_serial(to_1900(system(site)?, n)).map_err(Exit::Error)?);
+        Ok(())
+    })?;
+    if blank_is_zero
+        && let Some(reference) = a.get(index).and_then(CalcValue::as_reference)
+        && visited < reference.areas()[0].cell_count()
+    {
+        found.insert(k::whole_serial(to_1900(system(site)?, 0.0)).map_err(Exit::Error)?);
+    }
+    Ok(found)
 }
 
-/// The numbers a holiday list holds, before any is checked as a date: an error value in the list is
-/// its own error here. With `blank_is_zero` (WORKDAY.INTL) a blank cell of a reference is the serial 0,
-/// whether or not the cell reader visits it (Excel 16.0.20625, 2026-12-16: `=WORKDAY.INTL(1,-1,11,D1)`
-/// over a blank D1 is #NUM!, as over {0}, while NETWORKDAYS.INTL skips the blank:
-/// `=NETWORKDAYS.INTL(0,2,11,D1:D2)` is 2).
+/// Gives `take` each number a holiday list holds, in order, and nothing for a blank: an error value, a
+/// logical or text that is no number ends the reading there.
 fn holiday_numbers(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
-    blank_is_zero: bool,
-) -> Step<Vec<f64>> {
-    let mut numbers = Vec::new();
+    take: &mut dyn FnMut(Option<f64>) -> Step<()>,
+) -> Step<()> {
     if index >= a.len() || a[index].is_missing() {
-        return Ok(numbers);
+        return Ok(());
     }
     let list = &a[index];
     if matches!(list.core_ref(), CoreRef::Logical(_))
@@ -170,49 +193,24 @@ fn holiday_numbers(
     {
         return fail(W::Value);
     }
-    let mut visited = 0u64;
     values(site, a, index, index + 1, sv, &mut |held, value| {
-        visited += 1;
-        let n = if held {
+        take(if held {
             match value.core_ref() {
-                CoreRef::Empty if blank_is_zero => 0.0,
-                CoreRef::Number(n) => n,
+                CoreRef::Number(n) => Some(n),
                 CoreRef::Error(code) => return fail(code),
                 // Text is read as an argument reads it (a number or a date; "" and the rest #VALUE!), Excel
                 // 16.0.20625, rf7 broker probes; a logical is #VALUE!.
-                CoreRef::Text(_) => site.number_argument(index, value)?,
+                CoreRef::Text(_) => Some(site.number_argument(index, value)?),
                 CoreRef::Logical(_) => return fail(W::Value),
                 CoreRef::Array(_) | CoreRef::Reference(_) => {
                     return Err(site.not_modelled(Some(index)));
                 }
-                _ => return Ok(()),
+                _ => None,
             }
         } else {
-            site.number_argument(index, value)?
-        };
-        numbers.push(n);
-        Ok(())
-    })?;
-    if blank_is_zero
-        && let Some(reference) = list.as_reference()
-        && visited < reference.areas()[0].cell_count()
-    {
-        numbers.push(0.0);
-    }
-    Ok(numbers)
-}
-
-/// The holiday numbers as 1900 serials: one out of range is #NUM!.
-fn holiday_serials(site: &Site<'_>, numbers: &[f64]) -> Step<BTreeSet<i64>> {
-    let mut found = BTreeSet::new();
-    if numbers.is_empty() {
-        return Ok(found);
-    }
-    let system = system(site)?;
-    for n in numbers {
-        found.insert(k::whole_serial(to_1900(system, *n)).map_err(Exit::Error)?);
-    }
-    Ok(found)
+            Some(site.number_argument(index, value)?)
+        })
+    })
 }
 
 fn workday(
@@ -243,17 +241,23 @@ fn workday(
         return serial_out(site, Ok(start.trunc()));
     }
     if intl {
-        // Excel 16.0.20625 (fc5, dc-j9k.679): an error value in the holidays answers first, then the
-        // weekend is decoded (text that is no mask is #VALUE! beside out-of-range holidays), then the
-        // holidays are checked as dates. A weekend that is no text fails only as #NUM!, as those
-        // dates do, so the one order serves every weekend.
-        let numbers = holiday_numbers(site, a, 3, sv, true)?;
+        // A single holiday, given directly or in one cell, is converted to a number before the weekend is
+        // decoded; a list is read after it (Excel 16.0.20625, sweep280 holi2, 2026-12-17: beside the
+        // weekend 99 or "abc" the holiday #N/A is #N/A and "abc" #VALUE!, while {#N/A} and a range with
+        // #N/A leave the weekend's #NUM! or #VALUE!, and so does the single date -1).
+        let single = a.get(3).is_some_and(|list| {
+            list.as_array().is_none()
+                && list.as_reference().is_none_or(|reference| reference.areas()[0].cell_count() == 1)
+        });
+        if single {
+            holiday_numbers(site, a, 3, sv, &mut |_| Ok(()))?;
+        }
         let mask = weekend(site, a, 2, true)?;
-        let holidays = holiday_serials(site, &numbers)?;
+        let holidays = holidays(site, a, 3, sv, true)?;
         return serial_out(site, k::workday(start, days, mask, &holidays));
     }
     let mask = WeekendMask::saturday_sunday();
-    let holidays = holidays(site, a, 2, sv)?;
+    let holidays = holidays(site, a, 2, sv, false)?;
     serial_out(site, k::workday(start, days, mask, &holidays))
 }
 
@@ -274,7 +278,7 @@ fn networkdays(
     let start = super::kit::checked_date_serial(to_1900(system, present_num(site, a, 0)?))?;
     reject_logical(&a[1])?;
     let end = super::kit::checked_date_serial(to_1900(system, present_num(site, a, 1)?))?;
-    let holidays = holidays(site, a, list, sv)?;
+    let holidays = holidays(site, a, list, sv, false)?;
     out(site, k::networkdays(start, end, mask, &holidays))
 }
 
@@ -370,7 +374,9 @@ ported_shared_family! {
         }
     }
     14 edate_fn |s, a, sv| {
-        let start = strict_date_arg(s, a, 0)?;
+        // A start date out of range is #NUM! before the months are read, as in EOMONTH (Excel
+        // 16.0.20625, sweep280 relate: `=EDATE(-5,"x")` and `=EDATE(2958466,#N/A)` are #NUM!).
+        let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let months = strict_num(s, a, 1)?;
         serial_out(s, k::edate(start, months))
     }

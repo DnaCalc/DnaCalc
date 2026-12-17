@@ -826,7 +826,7 @@ fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
     let mut significand = 1.0_f64;
     let mut exponent: i64 = 0;
     for &v in values {
-        let (vm, ve) = frexp(v);
+        let (vm, ve) = split(v);
         let (m, e) = frexp(significand * vm);
         significand = m;
         exponent += ve + e;
@@ -840,7 +840,7 @@ fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
     let log = log_with::<F>(reduced, &ext_ln2());
     let reciprocal = F::store(&F::div(&ext_one(), &load(count as f64), CW), CW);
     let mean = F::store(&F::mul(&load(log), &load(reciprocal), CW), CW);
-    scalbn_wide(F::store(&exp_ext::<F>(&load(mean)), CW), scale)
+    join(F::store(&exp_ext::<F>(&load(mean)), CW), scale)
 }
 
 fn frexp(x: f64) -> (f64, i64) {
@@ -848,7 +848,30 @@ fn frexp(x: f64) -> (f64, i64) {
     (m, e as i64)
 }
 
-fn scalbn_wide(x: f64, e: i64) -> f64 {
+/// A value's significand in [0.5, 1) and binary exponent as GEOMEAN's split reads them, from the
+/// exponent field: a subnormal's field 0 is read as a normal number's, its leading 1 included, so
+/// 0x0008000000000000 (2^-1023) is 1.5 * 2^-1023 (Excel 16.0.20625, sweep280 stats, s = that
+/// value: `=GEOMEAN(s,1)` is 0x1ffbb67ae8584cab, the root of 1.5 s, `=GEOMEAN(s,4)` and
+/// `=GEOMEAN(s,1E+300)` the roots of 6 s and 1.5E+300 s).
+fn split(x: f64) -> (f64, i64) {
+    if x.is_subnormal() {
+        let fraction = x.to_bits() & ((1u64 << 52) - 1);
+        return (f64::from_bits(1022u64 << 52 | fraction), -1022);
+    }
+    frexp(x)
+}
+
+/// `x * 2^e` as GEOMEAN writes its root back: a result whose exponent field is 0 keeps the
+/// fraction of `x` and no leading 1, the reverse of [`split`] (sweep280 stats:
+/// `=GEOMEAN(1.5*2^-1022-2^-1022,1.75*2^-1022-2^-1022)` is 0x0009ec474a261264, the root of
+/// 2.625 * 2^-2046 with its leading 1 dropped). No split value lies below 2^-1023, so a root does
+/// not reach a lower field.
+fn join(x: f64, e: i64) -> f64 {
+    let (_, xe) = frexp(x);
+    if x.is_normal() && xe - 1 + e == -1023 {
+        let fraction = x.to_bits() & ((1u64 << 52) - 1);
+        return f64::from_bits((x.to_bits() & (1u64 << 63)) | fraction);
+    }
     libm::scalbn(x, e.clamp(-100_000, 100_000) as i32)
 }
 

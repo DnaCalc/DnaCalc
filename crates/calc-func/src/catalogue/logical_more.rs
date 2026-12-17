@@ -13,7 +13,7 @@
 
 use super::FunctionId;
 use super::comparison::{Want, criteria_numbers, order};
-use super::kit::{fail, flag};
+use super::kit::{excel_hi16_zero, fail, flag};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, NumericMode, WorksheetErrorCode};
@@ -35,9 +35,18 @@ pub(super) fn selects_whole_result(
             .step_by(2)
             .all(|value| value.callable_value().is_none() && crate::coerce::logical(value).is_ok()),
         // Fn2 root208: once a scalar condition selects a result, later condition
-        // arrays do not enlarge it. Invalid conditions still take the lifted route.
+        // arrays do not enlarge it. An error condition ends the call the same way, while a text
+        // one takes the lifted route (Excel 16.0.20625, 2026-12-17: `=IFS(1/0,1,{1;0;1},4)` and
+        // `=IFS(1/0,1,TRUE,A1:A3)` are one #DIV/0!, `=IFS("x",1,{1;0;1},4)` spills three #VALUE!).
         super::WholeResultPolicy::Conditions => {
-            ifs_index(&Site::new(IFS, &EvalServices::new(numeric)), arguments).is_ok()
+            let services = EvalServices::new(numeric);
+            let site = Site::new(IFS, &services);
+            let before_error = arguments
+                .iter()
+                .step_by(2)
+                .position(is_error)
+                .map_or(arguments.len(), |pair| 2 * pair);
+            ifs_index(&site, &arguments[..before_error]).is_ok()
         }
         super::WholeResultPolicy::Selector => {
             // Fn2 root022: a formed scalar expression error is one result, even
@@ -90,6 +99,51 @@ pub(super) fn selected_result(
         }
         _ => None,
     }
+}
+
+/// What one condition of IFS or one case of SWITCH says about the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// Nothing: the next one is looked at.
+    Next,
+    /// It chooses the result, or is an error, which is the result.
+    Decided,
+    /// The function cannot use it: a text as a condition of IFS.
+    Unusable,
+}
+
+/// [`Selection`] of the single value `selector` at `index`, with SWITCH's expression `first`.
+pub(super) fn selector_says(
+    policy: super::WholeResultPolicy,
+    first: &CalcValue,
+    index: usize,
+    selector: &CalcValue,
+    numeric: &NumericMode,
+) -> Selection {
+    let services = EvalServices::new(numeric);
+    let chosen = CalcValue::number(0.0);
+    if is_error(selector) {
+        return Selection::Decided;
+    }
+    let found = match policy {
+        super::WholeResultPolicy::Conditions => {
+            ifs_index(&Site::new(IFS, &services), &[selector.clone(), chosen])
+        }
+        super::WholeResultPolicy::Selector if index > 0 => switch_index(
+            &Site::new(SWITCH, &services),
+            &[first.clone(), selector.clone(), chosen],
+        ),
+        _ => Ok(None),
+    };
+    match found {
+        Ok(None) => Selection::Next,
+        Ok(Some(_)) => Selection::Decided,
+        Err(_) => Selection::Unusable,
+    }
+}
+
+fn is_error(value: &CalcValue) -> bool {
+    value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Error(_))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -225,7 +279,15 @@ const READING_OVERFLOW: f64 = f64::from_bits(0x7fef_ffff_ffff_fffc);
 /// number to the comparison, which then finds it equal to every other: SWITCH(x, y, 1, 0) is 1 for x
 /// the overflow number, DBL_MAX or up to three units below it and every number and blank y tried,
 /// either sign and either side, and 0 at DBL_MAX less four units (Excel 16.0.20527).
+///
+/// The expression less the case is taken first: a difference that is +0 or a positive number whose
+/// high 16 bits are zero (below 2^-1026, [`excel_hi16_zero`], where SIGN and TEXT's sections read a
+/// number as zero) is a match, a negative one is not (Excel 16.0.20625, 2026-12-17, sweep280
+/// subswitch.txt with x = 2^-1022*(1+2^-k)-2^-1022: SWITCH(x,0,1,0) is 1 for k from 5 to 12 and 0 for
+/// k up to 4, SWITCH(0,x,1,0) 0 for every k, SWITCH(2^-1026,2^-1027,1,0) 1 and
+/// SWITCH(2^-1029,2^-1027,1,0) 0, while = holds none of them equal).
 fn same_numbers(site: &Site<'_>, x: f64, y: f64) -> Step<bool> {
     let past = |n: f64| !(n.abs() < READING_OVERFLOW);
-    Ok(past(x) || past(y) || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
+    let below = excel_hi16_zero(site.subtract(x, y)?);
+    Ok(past(x) || past(y) || below || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
 }

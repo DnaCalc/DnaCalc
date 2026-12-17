@@ -172,6 +172,8 @@ pub(super) struct Settings {
     pub(super) not_empty: bool,
     pub(super) not_empty_at_start: bool,
     pub(super) no_start_optimize: bool,
+    /// `(*NO_AUTO_POSSESS)`: no repeat is made possessive by what follows it.
+    pub(super) no_auto_possess: bool,
     /// `(*CASELESS_RESTRICT)`: as `(?r)` from the start.
     pub(super) restrict: bool,
     /// `(*TURKISH_CASING)`: caseless i matches U+0130 and I matches U+0131, not each other.
@@ -315,7 +317,10 @@ impl<'a> Parser<'a> {
             match word.as_str() {
                 // The 16-bit library reads (*UTF16) as (*UTF) (Excel: "(*UTF16)a" finds "a",
                 // "(*UTF8)a" is #VALUE!).
-                "UTF" | "UTF16" | "UCP" | "NO_AUTO_POSSESS" | "NO_DOTSTAR_ANCHOR" | "NO_JIT" => {}
+                "UTF" | "UTF16" | "UCP" | "NO_DOTSTAR_ANCHOR" | "NO_JIT" => {}
+                // Excel 16.0.20625, cfr2 12-text-functions: with it, ^a+a+c$ over 3,000 a's and a b
+                // passes the match limit (#VALUE!); without it the second a+ takes what is left at once.
+                "NO_AUTO_POSSESS" => self.settings.no_auto_possess = true,
                 "CASELESS_RESTRICT" => self.settings.restrict = true,
                 "TURKISH_CASING" => self.settings.turkish = true,
                 "NO_START_OPT" => self.settings.no_start_optimize = true,
@@ -1926,6 +1931,7 @@ pub(super) fn parse(pattern: &[char], caseless: bool) -> Parse<Parsed> {
             not_empty: false,
             not_empty_at_start: false,
             no_start_optimize: false,
+            no_auto_possess: false,
             restrict: false,
             turkish: false,
             heap_limit: None,

@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-cell-length":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LEN(LOWER(REGEXREPLACE(REPT(\"Q\",16384),\"Q\",\"QQ\")))","function":"LEN","id":"text-cell-length 0000","layout":"text-cell-length","layout_sha":"fdfe8f9cbce42aadd0a63a0cf4ce634f95b809b00924dc11afb839c44f6584e9"},
+{"at":"D!AC1","formula":"=LEN(LOWER(LEFT(REGEXREPLACE(REPT(\"Q\",16384),\"Q\",\"QQ\"),32767)))","function":"LEN","id":"text-cell-length 0001","layout":"text-cell-length","layout_sha":"198f9bbb29738f5dc8ba94df5fad8ed7454500b795b525a38a50866d1c433006"},
+{"at":"D!AC1","formula":"=LEN(PROPER(LEFT(REGEXREPLACE(REPT(\"x\",20000),\"x\",\"yz\"),32767)))","function":"LEN","id":"text-cell-length 0002","layout":"text-cell-length","layout_sha":"dbb8f23c318891bf062172ec4bde9e05a436bb1b52023c1ab2d21b9f09522aa8"},
+{"at":"D!AC1","formula":"=LEN(UPPER(REGEXREPLACE(REPT(\"x\",16400),\"x\",\"yz\")))","function":"LEN","id":"text-cell-length 0003","layout":"text-cell-length","layout_sha":"a2429adf60f842b0489d1346e25cb76855ee1473d93c7df21d32009cc2bb1064"},
+{"at":"D!AC1","formula":"=CODE(REGEXREPLACE(REPT(\"z\",16384),\"z\",\"zz\"))","function":"CODE","id":"text-cell-length 0004","layout":"text-cell-length","layout_sha":"0ba789e703bad41b5b2608b90ad9ff0c128c1a3b74aefa6a672ad4be67d6cec8"},
+{"at":"D!AC1","formula":"=UNICODE(LEFT(REGEXREPLACE(REPT(\"z\",16384),\"z\",\"zz\"),32767))","function":"UNICODE","id":"text-cell-length 0005","layout":"text-cell-length","layout_sha":"85042111abd9fddeaee68939e9c58ce2bb007f39261a535733bcd3b0fac293d0"},
+{"at":"D!AC1","formula":"=UNICODE(REGEXREPLACE(REPT(\"z\",17000),\"z\",\"zz\"))","function":"UNICODE","id":"text-cell-length 0006","layout":"text-cell-length","layout_sha":"57ae178df2ed7c6d1818f14837cd131a3fbdfa2e5139c6d614dd620534041eec"},
+{"at":"D!AC1","formula":"=CODE(LEFT(REGEXREPLACE(REPT(\"z\",17000),\"z\",\"zz\"),32767))","function":"CODE","id":"text-cell-length 0007","layout":"text-cell-length","layout_sha":"d5e699c5fd052c16e8dcf7fb0d660bec36c5cf7aaf556e4cd0ece7ee39ca32d0"}
+]}
