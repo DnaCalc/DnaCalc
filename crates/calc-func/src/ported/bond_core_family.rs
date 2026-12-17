@@ -335,8 +335,11 @@ fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, B
     // Every product and quotient is stored, +0 below the normal range; the sums keep a subnormal
     // (excel_stored_mul).
     let (mul, div) = (excel_stored_mul, excel_stored_div);
-    // Scale the coupon before a subnormal per-period rate loses bits.
-    let coup = mul(rate, 100.0 / f);
+    // Scale the coupon before a subnormal per-period rate loses bits. The coupon per period is
+    // stored as the odd-last bonds' steps are (excel_stored_or_zero): one past the largest double
+    // reads 0, so PRICE(DATE(2024,7,1),DATE(2025,1,1),1E+307,0,1E+308,1,0) is the redemption 1E+308
+    // (sweep280 cfr2 08b, Excel 16.0.20625). DURATION's coupon is not: it stays past the range.
+    let coup = excel_stored_or_zero(excel_x87_mul(rate, 100.0 / f));
     let accrued_fraction = div(a, e);
     if p.n == 1 {
         // The single-coupon path prorates the stored coupon (dc-bz31s). Its denominator is not
@@ -913,7 +916,10 @@ pub fn duration_kernel(
     // controls identify stored-PC64 redemption quotients separately from the
     // unresolved off-coupon producer. In this kernel,
     // numerator and denominator discount the SAME cashflows with the SAME `off`.
-    let coup = excel_x87_div(excel_x87_mul(100.0, coupon), f);
+    // The coupon per period is formed in the register and stored once: at a coupon of 2.5E+306, whose
+    // 100-fold alone overflows, DURATION(DATE(2024,7,1),DATE(2025,7,1),2.5E+306,0.06,2,0) prices on to
+    // #NUM! as its sums overflow (sweep280 cfr2 08b, Excel 16.0.20625).
+    let coup = crate::ported::excel_numeric::excel_x87_mul_div(100.0, coupon, f);
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     // The accrued span A is `CoupDaysBS` (F# `IDayCount.DaysBetween`, numerator
     // position): for US 30/360 this is `dateDiff360US ... ModifyStartDate`
@@ -942,10 +948,12 @@ pub fn duration_kernel(
         // Touchstone 2026-12-12: DURATION and MDURATION with coupon 1e-300 over 995 annual periods
         // at yield 0.9776, 3 of 792 rows 13 to 15 ulp off while every term below DBL_MIN was kept).
         let coupon_pv = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(coup, disc));
-        num = excel_x87_add(
-            num,
-            excel_underflow_to_zero(excel_x87_mul(diff, coupon_pv)),
-        );
+        // A coupon paid at time 0 weighs nothing, also where its value is past the double range: a
+        // coupon of 1E+307 settled on the 30/360 coupon date has DURATION(DATE(2024,1,30),
+        // DATE(2024,1,31),1E+307,0.06,2,0) 0 (0 over an infinite sum) and MDURATION 0, while
+        // DURATION(45000,46000,1E+307,0.06,2,0) is #NUM! (sweep280 cfr2 08b and the saved DURATION 0131).
+        let weighted = if diff == 0.0 { 0.0 } else { excel_x87_mul(diff, coupon_pv) };
+        num = excel_x87_add(num, excel_underflow_to_zero(weighted));
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = excel_x87_sub(excel_x87_add(off, p.n as f64), 1.0);

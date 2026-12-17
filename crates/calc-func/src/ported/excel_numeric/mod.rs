@@ -841,6 +841,14 @@ pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     Native::store(&Native::add(&product, &load(c), CW), CW)
 }
 
+/// `RN53(RN64(RN64(a * b) / c))`: the product kept in the register for the quotient, one store,
+/// so a product past the double range whose quotient is in it stays finite (DURATION's coupon
+/// per period, `100 * coupon / frequency`).
+pub(crate) fn excel_x87_mul_div(a: f64, b: f64, c: f64) -> f64 {
+    let product = Native::mul(&load(a), &load(b), CW);
+    Native::store(&Native::div(&product, &load(c), CW), CW)
+}
+
 /// `floor(25 (max - min) / min)` with the difference, product and quotient kept in the x87
 /// registers (PC64) and the floor taken there (`FRNDINT` rounding down), stored once: the bin count
 /// of FORECAST.ETS's interval histogram (dc-d53zp).
