@@ -125,6 +125,8 @@ struct Table {
     repeat: Vec<(u16, u16, Slot)>,
     vowel: HashMap<u16, Slot>,
     no_repeat: Slot,
+    /// The isolated and medial forms of marks (refused): the marks each is compared as.
+    marks_of: HashMap<u16, Vec<u16>>,
 }
 
 /// A primary's key bytes and its length in Windows' keys.
@@ -336,6 +338,7 @@ fn build() -> Table {
         repeat: REPEAT.iter().map(|&(a, b, t)| (a, b, slot(t))).collect(),
         vowel: VOWEL.iter().map(|&(c, t)| (c, slot(t))).collect(),
         no_repeat: slot(NO_REPEAT),
+        marks_of: HashMap::new(),
     };
     let weighted = |table: &mut Table,
                     primaries: &[u64],
@@ -394,7 +397,10 @@ fn build() -> Table {
                 Exception::Special(w) => Weight::Special(*w),
                 // An isolated form of marks compared as the marks (its decomposition without the
                 // leading space): the walk's runs into it are not modelled.
-                Exception::Expansion(_, false) => Weight::Refused,
+                Exception::Expansion(units, false) => {
+                    table.marks_of.insert(code, units.clone());
+                    Weight::Refused
+                }
                 Exception::Expansion(units, whole) => {
                     let at = table.expansions.len() as u32;
                     table.expansions.extend_from_slice(units);
@@ -472,6 +478,21 @@ fn build() -> Table {
             Weight::Refused
         };
         table.weights.push(weight);
+    }
+    // The isolated forms of shadda with a mark, outside the covered ranges, compare as their
+    // marks as the other isolated forms of marks do (Unicode 16.0 decompositions without the
+    // leading space; Excel 16.0.20625, 2026-12-16: "a"&U+FC5E&"bc" = "a"&U+064C&U+0651&"bc").
+    for (code, marks) in [
+        (0xFC5E, [0x064C, 0x0651]),
+        (0xFC5F, [0x064D, 0x0651]),
+        (0xFC60, [0x064E, 0x0651]),
+        (0xFC61, [0x064F, 0x0651]),
+        (0xFC62, [0x0650, 0x0651]),
+        (0xFC63, [0x0651, 0x0670]),
+    ] {
+        if table.weights[usize::from(code)] == Weight::Refused {
+            table.marks_of.insert(code, marks.to_vec());
+        }
     }
     table
 }
@@ -556,6 +577,24 @@ pub(super) fn refused(code: u16) -> bool {
         0x0001..=0x007F => false,
         _ => matches!(table().weights[usize::from(code)], Weight::Refused),
     }
+}
+
+/// `text` with each isolated or medial form of marks replaced by the marks it is compared as, when
+/// it holds one: their primaries are the text's (marks have none), though the diacritic walk over
+/// them is not modelled.
+pub(super) fn marks_expanded(text: &[u16]) -> Option<Vec<u16>> {
+    let marks = &table().marks_of;
+    if !text.iter().any(|code| marks.contains_key(code)) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() + 4);
+    for code in text {
+        match marks.get(code) {
+            Some(units) => out.extend_from_slice(units),
+            None => out.push(*code),
+        }
+    }
+    Some(out)
 }
 
 /// The kinds of Hangul conjoining jamo that Windows' sort keys tell apart.

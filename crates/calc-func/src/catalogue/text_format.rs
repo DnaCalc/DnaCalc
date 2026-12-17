@@ -457,22 +457,31 @@ fn logical_flag(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<bool> {
     flag(site, a, index)
 }
 
-/// The texts a delimiter argument gives: a single text, or each cell of an array or reference.
-fn delimiters(
+/// The texts a delimiter argument gives: a single text, or each cell of an array or reference,
+/// whose blank cells are empty delimiters (one stands for them all: a set of delimiters has no
+/// order). A reference is read through the cells it holds, however large (Excel 16.0.20625,
+/// 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",H:L) is empty text, a blank of H:L the
+/// empty delimiter). The first error a cell or element of an array or a range of several cells
+/// holds comes back beside them: the callers meet it after the other arguments' own errors. A
+/// reference to one cell is read as its value, its error at once (text/r3/order3.txt:
+/// TEXTBEFORE("a-b",C2,1/0) is #N/A with #N/A in C2, while with {#N/A} or C1:C2 it is #DIV/0!).
+fn delimiter_texts(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
     split_array_blanks: bool,
-) -> Step<Vec<ExcelText>> {
+) -> Step<(Vec<ExcelText>, Option<Exit>)> {
     // A union of areas is #VALUE! (Excel 16.0, sweep280 grid: TEXTBEFORE, TEXTAFTER and TEXTSPLIT
     // with the delimiter (A1:A2,B1:B3)).
     if super::kit::is_union(&a[index]) {
         return fail(WorksheetErrorCode::Value);
     }
-    let g = grid(site, a, index, sv)?;
-    let mut out = Vec::with_capacity(g.cells.len());
-    for value in &g.cells {
+    let one_cell = matches!(a[index].core_ref(), CoreRef::Reference(reference)
+        if matches!(reference.areas(), [area] if area.cell_count() == 1));
+    let held = super::kit::held_cells(site, a, index, sv)?;
+    let mut out = Vec::with_capacity(held.cells.len() + 1);
+    for (_, value) in &held.cells {
         if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
             return Err(site.not_modelled(Some(index)));
         }
@@ -484,10 +493,16 @@ fn delimiters(
             out.push(ExcelText::from_interop_assignment("0"));
             continue;
         }
-        let units = site.argument(index, coerce::text(value))?;
-        out.push(ExcelText::from_utf16_code_units(units.into_owned()));
+        match site.argument(index, coerce::text(value)) {
+            Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
+            Err(Exit::Error(code)) if !one_cell => return Ok((out, Some(Exit::Error(code)))),
+            Err(other) => return Err(other),
+        }
     }
-    Ok(out)
+    if held.count > held.cells.len() as u64 {
+        out.push(ExcelText::from_utf16_code_units(Vec::new()));
+    }
+    Ok((out, None))
 }
 
 fn text_delim(
@@ -502,7 +517,10 @@ fn text_delim(
     // #N/A; Excel 20527, admit2-special-TEXTBEFORE-0069: match_mode 2 then match_end #NULL! is
     // #NULL!).
     let text = text_arg(site, a, 0)?;
-    let delimiters = delimiters(site, a, 1, sv, false)?;
+    // An error a delimiter's cell or element holds comes after the other arguments' own errors
+    // (Excel 16.0.20625, 2026-12-16, text/neon-6ecb4ee1e.txt: TEXTBEFORE("a-b",{"-",#N/A},1/0)
+    // is #DIV/0!).
+    let (delimiters, held_error) = delimiter_texts(site, a, 1, sv, false)?;
     // The instance is floored with the tolerance of the date arguments, for one delimiter or
     // several: -0.5 is -1 and 0.9999999999999999 is 1 (Excel 16.0, 2026-12-16, sweep280
     // text/textbefore.txt, with "-", a cell, {"-"}, {"-","b"} and a range).
@@ -514,6 +532,9 @@ fn text_delim(
     };
     let mode = flag_number(site, a, 3)?;
     let end = flag_number(site, a, 4)?;
+    if let Some(exit) = held_error {
+        return Err(exit);
+    }
     let case_insensitive = binary(mode, false)?;
     let match_end = binary(end, false)?;
     // An explicitly supplied instance counts possible start positions of the shortest delimiter,
@@ -521,6 +542,8 @@ fn text_delim(
     // delimiter (a one-cell array as a scalar, dc-j9k.159, .160) or several in any order (Excel
     // 16.0.20625, lt2 dc-6hlvj: 1,512 Touchstone probes; dc-j9k.173, .174 for all longer than the
     // text). An empty delimiter among them removes the bound. An omitted instance has its own rules.
+    // With an empty text and no empty delimiter, every given instance is past the bound (fn1 Excel
+    // 16.0.20527: validated before the fallback and match_end).
     if given(a, 2) && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0) {
         let text_len = text.len_utf16_code_units();
         let Some(shortest) = delimiters.iter().map(ExcelText::len_utf16_code_units).min() else {
@@ -529,14 +552,6 @@ fn text_delim(
         if shortest > text_len || instance.unsigned_abs() > text_len - shortest + 1 {
             return fail(WorksheetErrorCode::Value);
         }
-    }
-    // fn1 Excel 16.0.20527: an explicitly supplied instance is validated against the empty
-    // input before fallback/match_end. An empty delimiter still returns empty text.
-    if given(a, 2)
-        && text.len_utf16_code_units() == 0
-        && !delimiters.iter().any(|d| d.len_utf16_code_units() == 0)
-    {
-        return fail(WorksheetErrorCode::Value);
     }
     match k::delimited(
         side,
@@ -551,6 +566,10 @@ fn text_delim(
         Delimited::NotFound if a.len() > 5 => {
             if a[5].is_missing() {
                 fail(WorksheetErrorCode::NA)
+            } else if a[5].callable_value().is_some() {
+                // A LAMBDA comes back as a cell shows one (Excel 16.0.20625, 2026-12-16,
+                // text/r3/gridrows.txt: TEXTBEFORE("a@b","x",1,0,0,LAMBDA(x,x)) is #CALC!).
+                fail(WorksheetErrorCode::Calc)
             } else {
                 // Excel 16.0.20625 (dc-j9k.807, 36 Touchstone probes): the value comes back as text, a
                 // blank cell as empty text, with one delimiter or several.
@@ -574,41 +593,36 @@ fn array_or_cell(site: &Site<'_>, rows: Vec<Vec<CalcValue>>) -> Step<CalcValue> 
 
 fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    let columns = if a[1].is_missing() {
-        None
-    } else {
-        Some(delimiters(site, a, 1, sv, true)?)
+    // As in TEXTBEFORE, an error a delimiter's cell or element holds comes after the other
+    // arguments' own errors and before match_mode is checked (Excel 16.0.20625, 2026-12-16,
+    // text/r3/order.txt: TEXTSPLIT("a,b",{",",#N/A},,1/0) is #DIV/0!, with match_mode 2 #N/A).
+    let mut held_error = None;
+    let mut read = |index: usize, held_error: &mut Option<Exit>| -> Step<Vec<ExcelText>> {
+        let (texts, error) = delimiter_texts(site, a, index, sv, true)?;
+        if held_error.is_none() {
+            *held_error = error;
+        }
+        Ok(texts)
     };
-    let rows_by = if given(a, 2) {
-        Some(delimiters(site, a, 2, sv, true)?)
-    } else {
-        None
-    };
+    let columns = if a[1].is_missing() { None } else { Some(read(1, &mut held_error)?) };
+    let rows_by = if given(a, 2) { Some(read(2, &mut held_error)?) } else { None };
+    let ignore_empty = logical_flag(site, a, 3)?;
+    let mode = flag_number(site, a, 4)?;
+    if let Some(exit) = held_error {
+        return Err(exit);
+    }
+    // match_mode truncates and must then be 0 or 1 (Excel 20527, dc-j9k.546, .547: 2, -1, 3, 255, 1e10
+    // and 1e100 are #VALUE!; 0.5, -0.9999 and 1.9 are accepted). ignore_empty takes any number.
+    let case_insensitive = binary(mode, false)?;
+    // No delimiter at all is #VALUE! once those two are read (Excel 16.0.20625, 2026-12-16,
+    // text/neon-6ecb4ee1e.txt: TEXTSPLIT("a,b",,,1/0) is #DIV/0!).
     if columns.is_none() && rows_by.is_none() {
         return fail(WorksheetErrorCode::Value);
     }
-    let ignore_empty = logical_flag(site, a, 3)?;
-    // match_mode truncates and must then be 0 or 1 (Excel 20527, dc-j9k.546, .547: 2, -1, 3, 255, 1e10
-    // and 1e100 are #VALUE!; 0.5, -0.9999 and 1.9 are accepted). ignore_empty takes any number.
-    let case_insensitive = binary_flag(site, a, 4, false)?;
     if columns.iter().chain(rows_by.iter()).flatten().any(|d| d.len_utf16_code_units() == 0) {
         return fail(WorksheetErrorCode::Value);
     }
-    // pad_with is one value: an array or a range of several cells is #VALUE! (Excel 16.0,
-    // 2026-12-16, sweep280 text/textsplit.txt: pad_with {1,2}); a blank cell pads with 0.
-    let pad = match a.get(5) {
-        None => CalcValue::error(WorksheetErrorCode::NA),
-        Some(value) if value.is_missing() => CalcValue::error(WorksheetErrorCode::NA),
-        Some(value) if value.callable_value().is_some() => value.clone(),
-        Some(_) => {
-            let g = grid(site, a, 5, sv)?;
-            match g.cells.as_slice() {
-                [value] if matches!(value.core_ref(), CoreRef::Empty) => CalcValue::number(0.0),
-                [value] => value.clone(),
-                _ => return fail(WorksheetErrorCode::Value),
-            }
-        }
-    };
+    let pad = pad_with(site, a, sv)?;
     // Empty input has no text to split. Excel's typed Value2 observation
     // w111typed-00282-textsplit-arg1-empty-text is #VALUE!, not a cell of empty text (dc-zsn.7).
     if text.len_utf16_code_units() == 0 {
@@ -628,6 +642,37 @@ fn textsplit(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         }
     }
     array_or_cell(site, rows)
+}
+
+/// TEXTSPLIT's pad_with: one value, as a cell would show it. An array, even of one element, and a
+/// range of several cells are #VALUE! for the call; a single cell pads with its value, a blank one
+/// with 0; a LAMBDA pads with #CALC! and a union with #VALUE!, each only where padding is needed
+/// (Excel 16.0.20625, 2026-12-16, text/textsplit.txt and text/neon-6ecb4ee1e.txt: pad_with {1,2},
+/// {"p"}, H:L and OFFSET(A1,{0},0) are #VALUE!; LAMBDA(x,x) pads #CALC!, (A1,B1) pads #VALUE!).
+fn pad_with(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    let Some(value) = a.get(5).filter(|value| !value.is_missing()) else {
+        return Ok(CalcValue::error(WorksheetErrorCode::NA));
+    };
+    if value.callable_value().is_some() {
+        return Ok(CalcValue::error(WorksheetErrorCode::Calc));
+    }
+    if super::kit::is_union(value) {
+        return Ok(CalcValue::error(WorksheetErrorCode::Value));
+    }
+    match value.core_ref() {
+        CoreRef::Array(_) => fail(WorksheetErrorCode::Value),
+        CoreRef::Reference(reference) => {
+            if !matches!(reference.areas(), [area] if area.cell_count() == 1) {
+                return fail(WorksheetErrorCode::Value);
+            }
+            let held = super::kit::held_cells(site, a, 5, sv)?;
+            Ok(match held.cells.into_iter().next() {
+                Some((_, cell)) if !matches!(cell.core_ref(), CoreRef::Empty) => cell,
+                _ => CalcValue::number(0.0),
+            })
+        }
+        _ => Ok(value.clone()),
+    }
 }
 
 /// A value's text as VALUETOTEXT and ARRAYTOTEXT write it, concise or strict (text quoted).
@@ -965,8 +1010,12 @@ fn regextest(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     Ok(CalcValue::logical(!found.is_empty()))
 }
 
+/// A match's text, as long as it is: a REGEX function given a text longer than a cell holds
+/// returns all of it (Excel: LEN(REGEXEXTRACT(REGEXREPLACE(REPT("a",20000),"a","bb"),"b+")) is
+/// 40000).
 fn regex_text(chars: &[char], (start, end): (usize, usize)) -> CalcValue {
-    crate::catalogue::kit::text_value(&chars[start..end].iter().collect::<String>())
+    let units: Vec<u16> = chars[start..end].iter().collect::<String>().encode_utf16().collect();
+    CalcValue::text(ExcelText::from_utf16_code_units(units))
 }
 
 fn regex_row(mut cells: Vec<CalcValue>) -> CalcValue {
@@ -1030,114 +1079,16 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     }
 }
 
-/// A piece of a REGEXREPLACE replacement, as PCRE2's extended substitution reads it.
-enum RegexReplacement {
-    Literal(String),
-    /// A group by number, 0 the whole match.
-    Group(usize),
-    /// A group by name.
-    Named(String),
-}
-
-/// The replacement's pieces, or `Err(true)` for a replacement PCRE2 rejects (#VALUE!, once a
-/// substitution is made) and `Err(false)` for syntax not modelled. Excel 16.0.20625 through
-/// Touchstone (lane fxc1, 2026-12-11): `$n`, `${n}` and `${name}` are groups (`$0` the match,
-/// `$01` group 1), `$$` a dollar; `$` before anything else, an unclosed `${`, a trailing
-/// backslash and an unknown letter escape (`\y`) are #VALUE!; `\\`, `\$`, `\.` and other
-/// non-alphanumeric escapes are the character, `\n \t \r \f \e \a` controls, `\x41` and
-/// `\x{41}` a code point, `\1` group 1. Case forcing (`\U \L \u \l \E`) and `\Q` are not modelled.
-fn regex_replacement(replacement: &str) -> Result<Vec<RegexReplacement>, bool> {
-    let chars: Vec<char> = replacement.chars().collect();
-    let mut parts = Vec::new();
-    let mut literal = String::new();
-    let mut index = 0;
-    let digits = |from: usize| chars[from..].iter().take_while(|c| c.is_ascii_digit()).count();
-    let flush = |literal: &mut String, parts: &mut Vec<RegexReplacement>| {
-        if !literal.is_empty() {
-            parts.push(RegexReplacement::Literal(std::mem::take(literal)));
-        }
-    };
-    while index < chars.len() {
-        let ch = chars[index];
-        index += 1;
-        match ch {
-            '$' => match chars.get(index) {
-                Some('$') => {
-                    literal.push('$');
-                    index += 1;
-                }
-                Some(c) if c.is_ascii_digit() => {
-                    let count = digits(index);
-                    let text: String = chars[index..index + count].iter().collect();
-                    flush(&mut literal, &mut parts);
-                    parts.push(RegexReplacement::Group(text.parse().map_err(|_| false)?));
-                    index += count;
-                }
-                Some('{') => {
-                    let close = chars[index..].iter().position(|&c| c == '}').ok_or(true)?;
-                    let inside: String = chars[index + 1..index + close].iter().collect();
-                    flush(&mut literal, &mut parts);
-                    if !inside.is_empty() && inside.chars().all(|c| c.is_ascii_digit()) {
-                        parts.push(RegexReplacement::Group(inside.parse().map_err(|_| false)?));
-                    } else if !inside.is_empty()
-                        && inside.chars().all(|c| c.is_alphanumeric() || c == '_')
-                    {
-                        parts.push(RegexReplacement::Named(inside));
-                    } else {
-                        return Err(false);
-                    }
-                    index += close + 1;
-                }
-                _ => return Err(true),
-            },
-            '\\' => {
-                let Some(&next) = chars.get(index) else {
-                    return Err(true);
-                };
-                index += 1;
-                match next {
-                    'n' => literal.push('\n'),
-                    't' => literal.push('\t'),
-                    'r' => literal.push('\r'),
-                    'f' => literal.push('\u{000c}'),
-                    'e' => literal.push('\u{001b}'),
-                    'a' => literal.push('\u{0007}'),
-                    'x' => {
-                        let (hex, used): (String, usize) = if chars.get(index) == Some(&'{') {
-                            let close = chars[index..].iter().position(|&c| c == '}').ok_or(false)?;
-                            (chars[index + 1..index + close].iter().collect(), close + 1)
-                        } else {
-                            let count = chars[index..].iter().take(2).take_while(|c| c.is_ascii_hexdigit()).count();
-                            (chars[index..index + count].iter().collect(), count)
-                        };
-                        let code = u32::from_str_radix(&hex, 16).map_err(|_| false)?;
-                        literal.push(char::from_u32(code).ok_or(false)?);
-                        index += used;
-                    }
-                    c @ '1'..='9' if digits(index) == 0 => {
-                        flush(&mut literal, &mut parts);
-                        parts.push(RegexReplacement::Group(c as usize - '0' as usize));
-                    }
-                    'y' => return Err(true),
-                    c if c.is_ascii_alphanumeric() => return Err(false),
-                    c => literal.push(c),
-                }
-            }
-            c => literal.push(c),
-        }
-    }
-    flush(&mut literal, &mut parts);
-    Ok(parts)
-}
-
+/// REGEXREPLACE: the selected matches replaced, the replacement read as PCRE2's extended
+/// substitution reads it ([`k::parse_replacement`]). A positive occurrence n replaces the n-th match
+/// and scans no further, a negative one counts from the end, 0 (and anything between -1 and 1)
+/// replaces every match (Excel 16.0.20625: occurrence 2.9 is 2, -1.9 is -1, 0.5 replaces all).
+/// The replacement is read only when a substitution is made: syntax PCRE2 rejects, or a group the
+/// pattern lacks, is #VALUE! then and harmless without a match.
 fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let pattern = text_arg(site, a, 1)?;
-    let replacement = text_arg(site, a, 2)?.to_string_lossy();
-    let parts = regex_replacement(&replacement);
-    if matches!(parts, Err(false)) {
-        return Err(site.not_modelled(Some(2)));
-    }
+    let replacement = text_arg(site, a, 2)?;
     let occurrence = if given(a, 3) {
         num(site, a, 3)?.trunc()
     } else {
@@ -1146,119 +1097,35 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let sensitive = case_sensitive(site, a, 4)?;
     // A positive occurrence scans no further than that match.
     let limit = (occurrence > 0.0).then_some(occurrence as usize);
-    let k::RegexMatches {
-        chars,
-        found,
-        group_count,
-        group_names,
-    } = if pattern.utf16_code_units().is_empty() {
-        if !tk::is_well_formed(&text) {
-            return Err(site.not_modelled(None));
-        }
-        let chars: Vec<char> = text.to_string_lossy().chars().collect();
-        let found = empty_regex_replace_matches(&chars, text.utf16_code_units().len(), limit)?
-            .into_iter()
-            .map(|whole| k::RegexMatch {
-                whole,
-                groups: Vec::new(),
-            })
-            .collect();
-        k::RegexMatches {
-            chars,
-            found,
-            group_count: 0,
-            group_names: Vec::new(),
-        }
-    } else {
-        regex_up_to(site, &text, &pattern, sensitive, limit)?
-    };
-
+    let matches = regex_up_to(site, &text, &pattern, sensitive, limit)?;
+    let found = &matches.found;
     let selected = if occurrence == 0.0 {
         found.as_slice()
     } else {
         let index = if occurrence > 0.0 {
             Some(occurrence as usize - 1)
         } else {
-            found.len().checked_sub((-occurrence) as usize)
+            found.len().checked_sub((-occurrence).min(usize::MAX as f64) as usize)
         };
         index
             .and_then(|i| found.get(i))
             .map(std::slice::from_ref)
             .unwrap_or_default()
     };
-    // The replacement is read only when a substitution is made: a group it names that the
-    // pattern lacks, or syntax PCRE2 rejects, is #VALUE! then and harmless without a match.
-    let parts = match parts {
-        _ if selected.is_empty() => Vec::new(),
-        Ok(parts) => parts,
-        Err(_) => return fail(WorksheetErrorCode::Value),
-    };
-    let mut groups_by_part = Vec::with_capacity(parts.len());
-    for part in &parts {
-        groups_by_part.push(match part {
-            RegexReplacement::Literal(_) => None,
-            RegexReplacement::Group(group) if *group > group_count => {
-                return fail(WorksheetErrorCode::Value);
-            }
-            RegexReplacement::Group(group) => Some(*group),
-            RegexReplacement::Named(name) => {
-                match group_names.iter().position(|named| named.as_deref() == Some(name.as_str())) {
-                    Some(index) => Some(index + 1),
-                    None => return fail(WorksheetErrorCode::Value),
-                }
-            }
-        });
+    if selected.is_empty() {
+        return Ok(CalcValue::text(text));
     }
-    let mut out = String::new();
-    let mut cursor = 0;
-    for found in selected {
-        let (start, end) = found.whole;
-        out.extend(chars[cursor..start].iter());
-        for (part, group) in parts.iter().zip(&groups_by_part) {
-            match (part, group) {
-                (RegexReplacement::Literal(literal), _) => out.push_str(literal),
-                (_, Some(0)) => out.extend(chars[start..end].iter()),
-                // A group that took no part in the match is empty (`[$1]` for `(a)?b` on "b").
-                (_, Some(group)) => {
-                    if let Some((from, to)) = found.groups[*group - 1] {
-                        out.extend(chars[from..to].iter());
-                    }
-                }
-                (_, None) => {}
-            }
-        }
-        cursor = end;
+    if !tk::is_well_formed(&replacement) {
+        return Err(site.not_modelled(Some(2)));
     }
-    out.extend(chars[cursor..].iter());
-    Ok(crate::catalogue::kit::text_value(&out))
-}
-
-fn empty_regex_replace_matches(
-    chars: &[char],
-    utf16_len: usize,
-    limit: Option<usize>,
-) -> Step<Vec<(usize, usize)>> {
-    let skip_leading_lf = utf16_len == 13 && chars.first() == Some(&'\n');
-    let mut matches = vec![(0, 0)];
-    for (index, &ch) in chars.iter().enumerate() {
-        if limit == Some(matches.len()) {
-            break;
+    let replacement = k::parse_replacement(&replacement.to_string_lossy());
+    match k::substitute(&matches, selected, &replacement) {
+        Ok(out) => {
+            let units: Vec<u16> = out.iter().collect::<String>().encode_utf16().collect();
+            Ok(CalcValue::text(ExcelText::from_utf16_code_units(units)))
         }
-        // Excel's next UTF-16 offset lands inside the surrogate pair. A positive
-        // occurrence can finish before the scan reaches that offset.
-        if ch.len_utf16() == 2 {
-            return fail(WorksheetErrorCode::Value);
-        }
-        let boundary = index + 1;
-        // Excel visits the boundary inside CRLF, skips the one after LF in the
-        // interior of the text, and visits the end of the text even after CRLF.
-        let after_internal_crlf =
-            ch == '\n' && index > 0 && chars[index - 1] == '\r' && boundary < chars.len();
-        if !after_internal_crlf && !(skip_leading_lf && index == 0) {
-            matches.push((boundary, boundary));
-        }
+        Err(_) => fail(WorksheetErrorCode::Value),
     }
-    Ok(matches)
 }
 
 /// ASC and DBCS change character widths only under a double-byte language; under every other

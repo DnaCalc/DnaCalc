@@ -61,27 +61,29 @@ fn label(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Option<Vec<u1
     }
 }
 
-/// Whether two labels name one field: equal as the comparison operators hold texts, so ß names
-/// the field ss and a soft hyphen is passed over (Excel 16.0, 2026-12-16, sweep280 text/crit.txt:
-/// DSUM over the labels ss, ß, a soft-hyphen b and Σa finds ss for ß, a soft-hyphen b for ab and
-/// Σa for ςa; a criteria label finds its field the same way). `None` where the comparison cannot
-/// decide.
-fn same_label(a: &[u16], b: &[u16]) -> Option<bool> {
-    super::comparison::texts(a, b, super::comparison::Want::Equality)
-        .ok()
-        .map(std::cmp::Ordering::is_eq)
-}
+/// The longest label that names a field, in UTF-16 code units.
+const LABEL_LIMIT: usize = 255;
 
 /// The first of `headers` that names the field `name`, refused where the comparison cannot
-/// decide a label before it.
+/// decide a label before it. Two labels name one field when the comparison operators hold them
+/// equal, so ß names the field ss and a soft hyphen is passed over (Excel 16.0, 2026-12-16,
+/// sweep280 text/crit.txt: DSUM over the labels ss, ß, a soft-hyphen b and Σa finds ss for ß, a
+/// soft-hyphen b for ab and Σa for ςa; a criteria label finds its field the same way), and
+/// neither is longer than 255 units (text/r3/labels.txt: a field named by 254 a's and ss is
+/// #VALUE! over the label of 254 a's and ß, and so is a 256-unit field over its own label; a
+/// criteria label of 256 units names no field, whichever is the longer).
 fn find_label(site: &Site<'_>, headers: &[Option<Vec<u16>>], name: &[u16]) -> Step<Option<usize>> {
+    if name.len() > LABEL_LIMIT {
+        return Ok(None);
+    }
     for (at, header) in headers.iter().enumerate() {
-        if let Some(header) = header {
-            match same_label(header, name) {
-                Some(true) => return Ok(Some(at)),
-                Some(false) => {}
-                None => return Err(site.not_modelled(None)),
-            }
+        let Some(header) = header.as_deref().filter(|header| header.len() <= LABEL_LIMIT) else {
+            continue;
+        };
+        match super::comparison::texts(header, name, super::comparison::Want::Equality) {
+            Ok(order) if order.is_eq() => return Ok(Some(at)),
+            Ok(_) => {}
+            Err(_) => return Err(site.not_modelled(None)),
         }
     }
     Ok(None)

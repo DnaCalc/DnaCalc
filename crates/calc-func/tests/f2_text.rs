@@ -2326,8 +2326,15 @@ fn unicode_regex_singleton_ranges_use_the_measured_literal_equivalence() {
         let result = call("REGEXTEST", vec![t(input), t(pattern), n(1.0)]).unwrap();
         assert_eq!(result.as_logical(), Some(true), "{input:?} / {pattern:?}");
     }
-    // These are admission limits, not predictions of an Excel value.
-    refused(call("REGEXTEST", vec![t("a"), t("[\u{0001}-\u{FFFF}]"), n(1.0)]));
+    // A range over the whole BMP is read like any other (Excel 16.0.20625, 2026-12-16,
+    // text/r2/limits3.txt: REGEXTEST("A","["&UNICHAR(1)&"-"&UNICHAR(65533)&"]",1) is TRUE, an
+    // emoji is outside it, and "k" is not in its negation).
+    for (input, expected) in [("a", true), ("A", true), ("\u{FFFD}", true), ("\u{1F600}", false)] {
+        let result = call("REGEXTEST", vec![t(input), t("[\u{0001}-\u{FFFD}]"), n(1.0)]).unwrap();
+        assert_eq!(result.as_logical(), Some(expected), "{input:?}");
+    }
+    let result = call("REGEXTEST", vec![t("k"), t("[^\u{0001}-\u{FFFD}]"), n(1.0)]).unwrap();
+    assert_eq!(result.as_logical(), Some(false));
     // A range out of order does not compile (Excel 16.0.20625.20174, dc-zmk.12).
     for pattern in ["[ω-α]", "[^ω-α]"] {
         error(call("REGEXTEST", vec![t("a"), t(pattern), n(1.0)]), Value);
