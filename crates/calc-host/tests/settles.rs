@@ -135,7 +135,11 @@ fn dc_gev3i__ifs_and_switch_read_conditions_and_cases_but_no_results() {
         ("=IFERROR(IFS(NA(),1,E2,2),0)+B2", "10"),
         ("=IFERROR(IFS(NA(),1,TRUE,E2),0)+B2", "20"),
         ("=IFERROR(IFS(\"x\",1,TRUE,E2),0)+B2", "10"),
+        ("=IFERROR(SUM(IFS(FALSE,E2,{1,1},1)),0)+B2", "22"),
+        ("=SUM(IFS(FALSE,E2,B2:C2,1))+B2", "22"),
+        ("=SUM(IFS({1,1},1,TRUE,E2))+B2", "12"),
         ("=SWITCH(1,1,2,E2,3)+B2", "12"),
+        ("=SUM(SWITCH(1,2,E2,{1,3},5,6))+B2", "21"),
         ("=SWITCH(1,1,2,5,E2,4)+B2", "22"),
         ("=SWITCH(1,1,2,5,6,E2)+B2", "22"),
         ("=SWITCH(1,2,E2,3,4,5)+B2", "25"),
@@ -167,6 +171,8 @@ fn dc_gev3i__an_error_condition_of_ifs_gives_one_error_and_a_text_one_per_elemen
         ("=IFS(\"x\",1,1/0,A1:A3)", "Value", "Value"),
         ("=IFS(FALSE,A1:A3,\"x\",1)", "Value", "0"),
         ("=IFS(TRUE,1,\"x\",A1:A3)", "1", "0"),
+        ("=IFS(FALSE,{1;2;3},\"x\",1)", "Value", "0"),
+        ("=IFS(FALSE,{1;2;3},{1,0},1)", "1", "0"),
     ] {
         let cells = [
             (1, 1, "3"),
