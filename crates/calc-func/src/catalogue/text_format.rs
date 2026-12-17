@@ -1070,8 +1070,11 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     if selected.is_empty() {
         return Ok(CalcValue::text(text));
     }
+    // Half of a surrogate pair is no text to write in a match's place either: #VALUE! once a match
+    // is replaced (Excel 16.0.20625, cfr2 12-text-functions: REGEXREPLACE("ab","a",h) is #VALUE!
+    // for h either half of U+1F600 alone, REGEXREPLACE("ab","z",h) "ab").
     if !tk::is_well_formed(&replacement) {
-        return Err(site.not_modelled(Some(2)));
+        return fail(WorksheetErrorCode::Value);
     }
     let replacement = k::parse_replacement(&replacement.to_string_lossy());
     match k::substitute(&matches, selected, &replacement) {

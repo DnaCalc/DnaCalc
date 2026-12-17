@@ -167,6 +167,9 @@ pub(super) struct Vm<'a> {
     /// The latest mark name on the matching path, for `${*MARK}`.
     mark: Option<usize>,
     remaining: usize,
+    /// The lengths of the runs an unbounded greedy repeat of one character test reads from each
+    /// place of the whole text, by instruction, as far as read ([`Vm::run_length`]).
+    runs: std::collections::HashMap<usize, Vec<u32>>,
     /// Where this search began (`\G`).
     pub(super) search_start: usize,
     /// A match may not be empty at the search start (PCRE2_NOTEMPTY_ATSTART).
@@ -196,6 +199,7 @@ impl<'a> Vm<'a> {
             names: Vec::new(),
             mark: None,
             remaining: budget,
+            runs: std::collections::HashMap::new(),
             search_start: 0,
             not_empty_at_start: false,
             not_empty: prog.settings.not_empty,
@@ -210,6 +214,44 @@ impl<'a> Vm<'a> {
     fn spend(&mut self, steps: usize) -> Result<(), PatternError> {
         self.remaining = self.remaining.checked_sub(steps).ok_or(Unsupported)?;
         Ok(())
+    }
+
+    /// How many characters from `pos` pass `single` in turn, up to `max`. The matcher's own work,
+    /// not PCRE2's (whose match limit counts its calls, not characters): an unbounded repeat read
+    /// again from a later place of the whole text, as `(?=a*$)` is on each step of
+    /// `^(?:a(?=a*$))+$`, reads the run once (Excel 16.0.20625, cfr2 regex-r4-fresh4: that pattern
+    /// matches 30,000 a's).
+    fn run_length(&mut self, pc: usize, single: &Single, pos: usize, max: Option<usize>) -> Result<usize, PatternError> {
+        const KEPT_RUNS: usize = 64;
+        let whole = self.text.len() == self.full.len();
+        if max.is_some() || !whole || (self.runs.len() >= KEPT_RUNS && !self.runs.contains_key(&pc)) {
+            let mut count = 0;
+            while max.is_none_or(|max| count < max) && self.single_matches(single, pos + count) {
+                count += 1;
+            }
+            self.spend(count)?;
+            return Ok(count);
+        }
+        let n = self.full.len();
+        let mut lengths = self.runs.remove(&pc).unwrap_or_else(|| vec![u32::MAX; n + 1]);
+        let mut end = pos;
+        while end < n && lengths[end] == u32::MAX && self.single_in(self.full, single, end) {
+            end += 1;
+        }
+        let tail = match lengths.get(end) {
+            Some(&known) if known != u32::MAX => known,
+            _ => 0,
+        };
+        if end <= n && lengths[end] == u32::MAX {
+            lengths[end] = 0;
+        }
+        for at in pos..end {
+            lengths[at] = (end - at) as u32 + tail;
+        }
+        let count = lengths[pos] as usize;
+        self.runs.insert(pc, lengths);
+        self.spend(end - pos)?;
+        Ok(count)
     }
 
     fn name_index(&mut self, name: &str) -> usize {
@@ -504,11 +546,7 @@ impl<'a> Vm<'a> {
                 }
                 Inst::Run { single, min, max, greedy, possessive } => {
                     if *greedy {
-                        let mut count = 0;
-                        while max.is_none_or(|max| count < max) && self.single_matches(single, pos + count) {
-                            count += 1;
-                        }
-                        self.spend(count)?;
+                        let count = self.run_length(pc, single, pos, *max)?;
                         if count < *min {
                             failed = true;
                         } else {
