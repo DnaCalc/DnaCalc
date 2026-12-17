@@ -756,6 +756,24 @@ impl<'c> FunctionCallTarget<'c> {
             )
     }
 
+    /// The argument a scalar IFS or SWITCH call gives as its result, which stays the reference it
+    /// was given as: `=ISREF(SWITCH(1,1,A1))` and `=ISREF(IFS(TRUE,A1))` are TRUE,
+    /// `=ROW(SWITCH(1,1,A2,B1))` 2 and `=AREAS(SWITCH(1,1,(A1,A2)))` 2 (Excel 16.0.20625,
+    /// 2026-12-17).
+    pub fn selected_result(self, arguments: &[CalcValue], numeric: &NumericMode) -> Option<usize> {
+        self.entry
+            .arity
+            .accepts(arguments.len())
+            .then(|| {
+                logical_more::selected_result(
+                    self.entry.traits.whole_result_policy,
+                    arguments,
+                    numeric,
+                )
+            })
+            .flatten()
+    }
+
     /// Signature and parameter descriptions for callers and editors.
     pub fn signature_help(self) -> SignatureHelp {
         calc_catalogue::declaration(self.id())

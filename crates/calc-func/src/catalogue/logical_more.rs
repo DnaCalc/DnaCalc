@@ -74,6 +74,24 @@ pub(super) fn selects_whole_result(
     }
 }
 
+/// The argument a scalar IFS or SWITCH call gives as its result, `None` when it chooses none.
+pub(super) fn selected_result(
+    policy: super::WholeResultPolicy,
+    arguments: &[CalcValue],
+    numeric: &NumericMode,
+) -> Option<usize> {
+    let services = EvalServices::new(numeric);
+    match policy {
+        super::WholeResultPolicy::Conditions if arguments.len().is_multiple_of(2) => {
+            ifs_index(&Site::new(IFS, &services), arguments).ok().flatten()
+        }
+        super::WholeResultPolicy::Selector => {
+            switch_index(&Site::new(SWITCH, &services), arguments).ok().flatten()
+        }
+        _ => None,
+    }
+}
+
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
 attach_eager_family! {
     code: CODE; declarations: DECLARATIONS;

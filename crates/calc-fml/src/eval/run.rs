@@ -1857,6 +1857,18 @@ impl Run<'_, '_> {
                 arguments[index] = CalcValue::number(0.0);
             }
         }
+        // The chosen result is the operand itself, a reference included; only the selectors were
+        // read as values.
+        if !lifted
+            && let Some(index) = target.0.selected_result(&arguments, self.numeric)
+            && matches!(self.stack[start + index].core_ref(), CoreRef::Reference(_))
+        {
+            let value = self.stack[start + index].clone();
+            self.complete_call(start, retain, &arguments, value);
+            arguments.clear();
+            *self.arguments = arguments;
+            return Ok(true);
+        }
         if !lifted && target.0.is_resumable() {
             let call = Box::new(PendingCall {
                 target,

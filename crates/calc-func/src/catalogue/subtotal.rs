@@ -287,6 +287,12 @@ ported_shared_family! {
             crate::ported::text_kernels::date_integer_floor(num(s, a, 1)?) as i64
         };
         if !(0..=7).contains(&options) || !(1..=19).contains(&function) {
+            // An error among the later arguments comes before a number out of range (Excel
+            // 16.0.20625: `=AGGREGATE(99,0,IF(TRUE,#N/A))`, `=AGGREGATE(9,99,IF(TRUE,#N/A))` and
+            // `=AGGREGATE(14,99,A1:A2,IF(TRUE,#N/A))` #N/A; `=AGGREGATE(99,0,C1)`, C1 =1/0, #VALUE!).
+            for argument in a[2..].iter().take_while(|argument| !argument.is_missing()) {
+                scalar_error(argument)?;
+            }
             return fail(WorksheetErrorCode::Value);
         }
         let rule = Rule {
