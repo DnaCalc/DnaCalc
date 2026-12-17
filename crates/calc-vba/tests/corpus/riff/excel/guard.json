@@ -1,12 +1,12 @@
 {
-  "desktop": "DnaCalcHidden20",
-  "session_root": "C:\\Work\\DnaCalc\\codex-runs\\xll20",
+  "desktop": "DnaTey45",
+  "session_root": "C:/Work/DnaCalc/codex-runs/tey45-order/run2",
   "exit": 0,
-  "guard_samples": 1806,
+  "guard_samples": 1512,
   "owned_pids": [],
   "windows_on_user_desktop": 0,
   "visible_on_user_desktop": 0,
   "foreground_hits": 0,
   "findings": [],
-  "finished_utc": "2026-11-13T15:04:30.1798195Z"
+  "finished_utc": "2026-12-17T21:22:40.0366738Z"
 }

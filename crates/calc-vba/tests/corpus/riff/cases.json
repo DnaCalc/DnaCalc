@@ -1,28 +1,31 @@
 [
   {
     "formula": "=RiffIsInitialized()",
-    "value": null,
-    "excel_error": "Cannot run Visual Basic macro because of a syntax error."
+    "value": {
+      "error": "#NAME?"
+    }
   },
   {
     "formula": "=RiffMasterVolume()",
-    "value": null,
-    "excel_error": "Cannot run Visual Basic macro because of a syntax error."
+    "value": {
+      "error": "#NAME?"
+    }
   },
   {
     "formula": "=RiffBusVolume(3)",
-    "value": null,
-    "excel_error": "Cannot run Visual Basic macro because of a syntax error."
+    "value": {
+      "error": "#NAME?"
+    }
   },
   {
     "formula": "=RiffBufferDurationSec(0)",
-    "value": null,
-    "excel_error": "Cannot run Visual Basic macro because of a syntax error."
+    "value": {
+      "error": "#NAME?"
+    }
   },
   {
     "formula": "=RiffLoad(\"nothing.wav\")",
-    "value": null,
-    "excel_error": "Cannot run Visual Basic macro because of a syntax error."
+    "value": -1.0
   },
   {
     "formula": "=RiffPlay(0)",

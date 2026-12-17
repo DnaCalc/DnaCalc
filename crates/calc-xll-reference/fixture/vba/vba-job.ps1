@@ -366,25 +366,36 @@ End Function
             $result.components = $components
             $sheet = $book.Worksheets.Item(1)
             $result.sheet = $sheet.Name
-            $answers = @()
-            foreach ($case in $list) {
-                $row = [ordered]@{ formula = $case.formula }
-                $cell = $sheet.Range($FormulaCell)
-                $value = $null
+            $cell = $sheet.Range($FormulaCell)
+            $ask = {
+                param($formula)
+                $row = [ordered]@{ formula = $formula }
                 try {
-                    $cell.Formula2 = $case.formula
+                    $cell.Formula2 = $formula
                     $excel.Calculate()
-                    $value = $cell.Value2
-                    $row.excel = Describe $value
+                    $row.excel = Describe $cell.Value2
                     $row.text = [string]$cell.Text
                 } catch { $row.error = $_.Exception.Message }
-                $cell.ClearContents()
-                $result.rows += $row
+                [void]$cell.ClearContents()
+                $row
+            }
+            $rows = @(foreach ($case in $list) { & $ask $case.formula })
+            # Excel refuses a formula with "Cannot run Visual Basic macro because of a syntax error" until one
+            # function of the imported modules has run, which some formulas do not bring about (riff's Property
+            # Gets, dc-tey4.5). A refused formula is asked once more, after the others; the refusal stays on its row.
+            for ($i = 0; $i -lt $rows.Count; $i++) {
+                if (-not $rows[$i].Contains('error')) { continue }
+                $again = & $ask $rows[$i].formula
+                $again.first_error = $rows[$i].error
+                $rows[$i] = $again
+            }
+            $result.rows += $rows
+            $answers = @(foreach ($row in $rows) {
                 if ($row.Contains('excel')) {
                     $v = if ($row.excel.ContainsKey('error_code')) { @{ error = $names[[int]$row.excel.error_code] } } elseif ($row.excel.blank) { $null } else { $row.excel.value }
-                    $answers += [ordered]@{ formula = $case.formula; value = $v }
-                } else { $answers += [ordered]@{ formula = $case.formula; value = $null; excel_error = $row.error } }
-            }
+                    [ordered]@{ formula = $row.formula; value = $v }
+                } else { [ordered]@{ formula = $row.formula; value = $null; excel_error = $row.error } }
+            })
             ConvertTo-Json -InputObject @($answers) -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDirectory 'cases.json') -Encoding utf8NoBOM
         } finally { Step 'close' { $book.Close($false) } }
     }
