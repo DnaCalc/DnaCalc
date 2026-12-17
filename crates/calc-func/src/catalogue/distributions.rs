@@ -463,6 +463,9 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         for cell in sample {
             match cell.core_ref() {
                 CoreRef::Error(code) => return fail(code).map_err(paired_cell_error),
+                // A reference an array of references holds is #NUM!, as in T.TEST's samples
+                // (Excel 16.0.20625, sweep280 T05: `=CHITEST(VSTACK(OFFSET(K1,{0;1},0),2),{1;2;2})`).
+                CoreRef::Reference(_) => return fail(WorksheetErrorCode::Num),
                 CoreRef::Number(_) => has_number = true,
                 _ => {}
             }
@@ -473,10 +476,21 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
         return fail(WorksheetErrorCode::Div0);
     }
     let mut statistic = 0.0;
-    for (x, e) in actual.cells.iter().zip(&expected.cells) {
-        let (CoreRef::Number(x), CoreRef::Number(e)) = (x.core_ref(), e.core_ref()) else { continue };
-        if e == 0.0 {
+    for (x, expected) in actual.cells.iter().zip(&expected.cells) {
+        let (CoreRef::Number(x), CoreRef::Number(e)) = (x.core_ref(), expected.core_ref()) else { continue };
+        // An expected value Excel's zero test passes is #DIV/0! at its pair: one that reads FALSE as
+        // a logical (crate::coerce::logical), so 0, a positive one below 2^-1026 and a number past
+        // the double range (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+        // `=CHISQ.TEST({1;2;4},VSTACK(1,B1,2))` and `=CHISQ.TEST({1;2},VSTACK(2^-1062,1))` are
+        // #DIV/0!, `=CHISQ.TEST({1;2},VSTACK(2^-1023,1))` and `..VSTACK(-2^-1023,1))` #NUM!).
+        if !crate::coerce::logical(expected).unwrap_or(true) {
             return fail(WorksheetErrorCode::Div0);
+        }
+        // One below the normal range that the test does not pass is no divisor either: #NUM! at its
+        // pair, whatever the term (sweep280 stats, s = 1.5*2^-1022-2^-1022: `=CHISQ.TEST({0;2},
+        // VSTACK(s,1))`, `=CHISQ.TEST({2;1},VSTACK(1,s))` and `=CHISQ.TEST({1;2;3},VSTACK(s,1,1))`).
+        if e.is_subnormal() {
+            return fail(WorksheetErrorCode::Num);
         }
         // Every step is an x87 operation stored to binary64: the difference, the square, the
         // term (dc-j9k.823) and the running sum (Excel 16.0.20625, lane fxd1 2026-12-11: fuzz

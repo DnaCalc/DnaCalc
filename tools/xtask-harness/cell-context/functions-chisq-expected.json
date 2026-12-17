@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"chisq-expected":{"names":{},"sheets":[{"cells":{"C2":"=1.5*2^-1022-2^-1022"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=CHISQ.DIST.RT(2^1023,1)","function":"CHISQ.DIST.RT","id":"chisq-expected 0000","layout":"chisq-expected","layout_sha":"956f3b2547e24fceef5c0beaffa9df171782e624e753dbec06d54e4c4e1af50f"},
+{"at":"D!AC1","formula":"=CHISQ.DIST.RT(1E+307,1)","function":"CHISQ.DIST.RT","id":"chisq-expected 0001","layout":"chisq-expected","layout_sha":"77f9494f4360048e1fef83fbdba14e65b63134e993cc11eeabc25011b1424e50"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({1;2},VSTACK(1E-300,1))","function":"CHISQ.TEST","id":"chisq-expected 0002","layout":"chisq-expected","layout_sha":"356cd23a84f3c0052743884d58943a2c6b8a604e710b0bc108977484ed36fa3c"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({1E+150;2},{1;1})","function":"CHISQ.TEST","id":"chisq-expected 0003","layout":"chisq-expected","layout_sha":"ce7535909aecf67e3ac31d5390db2c837d848e42649df80d0ea56785f400cb03"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({1E+154;2},{1;1})","function":"CHISQ.TEST","id":"chisq-expected 0004","layout":"chisq-expected","layout_sha":"c6761e1773b578170ed266adc87003d2a13e84b20aa33163b0d8e5b5efdf9ae7"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({2;1},VSTACK(1,C2))","function":"CHISQ.TEST","id":"chisq-expected 0005","layout":"chisq-expected","layout_sha":"da5a70aca027aad38e7610ce21b69d25df17eef558c5fa8762caf25deace76e9"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({1;2;3},VSTACK(C2,1,1))","function":"CHISQ.TEST","id":"chisq-expected 0006","layout":"chisq-expected","layout_sha":"7a0d534cb1bb4d95b85ef7bcba2843229b8d82409dfc583435b366662fae9b2a"},
+{"at":"D!AC1","formula":"=CHISQ.TEST({0;2},VSTACK(C2,1))","function":"CHISQ.TEST","id":"chisq-expected 0007","layout":"chisq-expected","layout_sha":"98f3790c96b371f4415c85acf7798254c6cc269a4515e4a07a8bbacaad6eb031"}
+]}
