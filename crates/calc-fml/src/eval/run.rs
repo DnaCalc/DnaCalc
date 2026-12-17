@@ -1754,6 +1754,15 @@ impl Run<'_, '_> {
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
+        if refused(target, self.instance.plan.form, &arguments) {
+            for index in 0..arguments.len() {
+                if kernel_lifts(target, index) {
+                    let value = std::mem::replace(&mut arguments[index], CalcValue::empty());
+                    arguments[index] = self.admit_value(value, Admission::Lift)?;
+                }
+                lifted |= is_lifted_when_refused(target, index, &arguments[index]);
+            }
+        }
         for index in 0..arguments.len() {
             if reference_array(&arguments[index])
                 && target.0.parameter_class(index) != Some(ParameterClass::Value)
@@ -2116,8 +2125,12 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
+        let refused = refused(target, self.instance.plan.form, arguments);
         let lifted: Vec<usize> = (0..arguments.len())
-            .filter(|index| is_lifted(target, self.instance.plan.form, *index, &arguments[*index]))
+            .filter(|&index| {
+                is_lifted(target, self.instance.plan.form, index, &arguments[index])
+                    || refused && is_lifted_when_refused(target, index, &arguments[index])
+            })
             .collect();
         // dc-b1l: a call run once per reference of an array of references gives values, not
         // references (Excel 16.0.20527: `=INDEX(OFFSET(A1,{0;1},0,2),1,1)` spills 1|2).
@@ -2954,19 +2967,47 @@ fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue)
             index,
             form == FormulaForm::Dynamic,
             target.0.parameter_class(index) == Some(ParameterClass::Value)
-                || target.0.lifts_arrays(index)
-                || wants_reference(target, form, index) && !reference_array(value),
+                || target.0.lifts_arrays(index),
             || reference_array(value),
             || lifts_over_references(target, form),
         )
 }
 
-/// Whether argument `index` of `target` can only be a reference in a dynamic formula, so that an
-/// array computed there is lifted over and each element is refused as a value is (Excel
-/// 16.0.20625, sweep280 reflift: `=SUMIF(CHOOSE(1,{1,2}),1)`, `=SUBTOTAL(9,IF(TRUE,{1,2}))`,
-/// `=OFFSET(IF(TRUE,{1,2}),0,0)` and `=CELL("row",IF(TRUE,{1,2}))` each spill two #VALUE!).
-fn wants_reference(target: Target, form: FormulaForm, index: usize) -> bool {
-    form == FormulaForm::Dynamic && target.0.entry_class(index) == Some(EntryClass::Reference)
+/// Whether argument `index` of `target` can only be a reference.
+fn takes_only_a_reference(target: Target, index: usize) -> bool {
+    target.0.entry_class(index) == Some(EntryClass::Reference)
+        || target.0.parameter_class(index) == Some(ParameterClass::Reference)
+}
+
+/// Whether a dynamic formula gives a computed value, an array included, where `target` takes only a
+/// reference. Excel then runs the call as if every parameter took one value: once per element of
+/// every array, the criteria's ranges included, and each element is refused as a value is there
+/// (Excel 16.0.20625, sweep280 reflift: `=SUBTOTAL(9,IF(TRUE,{1,2}))` spills two #VALUE!,
+/// `=RANK({1;2},IF(TRUE,{1,2}))` and `=COUNTIF(IF(TRUE,{1,2}),{1;2})` two by two, and
+/// `=COUNTIF(IF(TRUE,#N/A),A1:A2)` is #N/A over #N/A).
+fn refused(target: Target, form: FormulaForm, arguments: &[CalcValue]) -> bool {
+    form == FormulaForm::Dynamic
+        && arguments.iter().enumerate().any(|(index, value)| {
+            value.as_reference().is_none()
+                && takes_only_a_reference(target, index)
+                && !reference_array(value)
+        })
+}
+
+/// Whether argument `index` of a call that is [`refused`] is lifted over, beside those
+/// [`is_lifted`] names.
+fn is_lifted_when_refused(target: Target, index: usize, value: &CalcValue) -> bool {
+    lifted_array(value).is_some()
+        && !reference_array(value)
+        && (takes_only_a_reference(target, index) || kernel_lifts(target, index))
+}
+
+/// Whether `target`'s kernel lifts over argument `index` itself, as the conditional functions do
+/// over their criteria.
+fn kernel_lifts(target: Target, index: usize) -> bool {
+    calc_catalogue::declaration(target.0.id())
+        .and_then(|entry| entry.parameter(index))
+        .is_some_and(|parameter| parameter.kernel_lifts)
 }
 
 /// The measured reference-origin policy of these binary functions (OxFunc-Evidence,

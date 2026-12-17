@@ -23557,6 +23557,46 @@ fn dc_hduqd__advanced_filter_in_place_hides_rows_and_show_all_data_undoes_it() {
     );
 }
 
+/// A criterion that a blank record meets (Qty <> 10) reads the list to its end: the blank row between the records and
+/// the one below them stay visible (dc-gev3i.1; the criteria are the D functions', which count such records).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_gev3i_1_advanced_filter_keeps_blank_records_the_criteria_meet() {
+    let (host, model) = setup_session(
+        HostSession::open(
+            Arc::new(MemorySource::new(blank_package())),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        )
+        .unwrap(),
+    );
+    fill(&host, (1, 1), &[&["Item", "Qty"], &["a", "10"]]);
+    fill(&host, (4, 1), &[&["b", "20"]]);
+    fill(&host, (1, 4), &[&["Qty"], &["<>10"]]);
+    let filtered = invoke_kind(
+        &model,
+        &range(&model, "A1:B5"),
+        "AdvancedFilter",
+        InvokeKind::Method,
+        vec![AutoValue::I4(1), AutoValue::Object(range(&model, "D1:D2"))],
+    );
+    assert!(matches!(filtered, Ok(AutoValue::Bool(true))), "{filtered:?}");
+    let session = host.session.borrow();
+    let sheet = session.host().sheets()[0].id();
+    let hidden: Vec<bool> = (1..=5)
+        .map(|row| {
+            session
+                .host()
+                .model()
+                .definitions()
+                .axis_layouts()
+                .get(sheet, calc_doc_model::Axis::Rows, row)
+                .hidden()
+        })
+        .collect();
+    assert_eq!(hidden, [false, true, false, false, false]);
+}
+
 /// dc-y7tqj (rw12 finding 22a): Application.MultiThreadedCalculation puts must enforce UDF
 /// write-protection (1004 inside a worksheet function invocation, leaving state unchanged).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

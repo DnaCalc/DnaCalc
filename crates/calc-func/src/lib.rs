@@ -89,7 +89,7 @@ pub use catalogue::{
     EntryKind, EntryRule, EntryTraits, FunctionCallTarget, FunctionId, HeldReferences,
     HelpParameter, HostRouteKind, Implementation, LegacyPlace, Notation, OperandForm, PairedResult,
     ParameterClass, RegistrationError, ResultForm, SignatureHelp, ThreeDPlace, WholeResultPolicy,
-    ConditionalObserver, CriterionVerdict, catalogue,
+    ConditionalObserver, CriterionVerdict, catalogue, records_meeting,
 };
 pub use cube::{
     CubeColumn, CubeFailure, CubeLookup, CubeMeasure, CubeMember, CubeModel, CubeRelationship, CubeTable,
@@ -129,6 +129,12 @@ pub fn x87_backend_name() -> &'static str {
 /// accepts, 1E-309 up to 9.99E+308: a literal below it makes the formula one Excel does not accept.
 pub fn number_literal_scale_is_readable(text: &str) -> bool {
     coerce::literal_scale_is_readable(text)
+}
+
+/// The value of a number literal written in a formula (no sign): what VALUE reads the same digits
+/// as, one below the normal range as 0; `None` for a literal Excel does not accept.
+pub fn number_literal(text: &str) -> Option<f64> {
+    coerce::number_literal(text)
 }
 
 /// Excel's adjustment of a final addition or subtraction: a nonzero result becomes

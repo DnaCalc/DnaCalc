@@ -22,10 +22,11 @@
 /// #VALUE!. ROUND, MOD, POWER, DATE, NPV, PMT, CEILING, FLOOR, ATAN2, COMBIN, LOG, BASE,
 /// DECIMAL, BITAND, DAYS, DB, NORM.DIST, BINOM.DIST, DAYS360, LEFT, TEXT, DOLLAR and STANDARDIZE
 /// read it as 0. An optional argument left out takes its default (`=PRICE(...,2,)` is 100,
-/// `=DEC2HEX(10,)` is A), and one left out in a list after the first is passed over
-/// ([`omitted_list_argument_is_skipped`]). A function of one argument is written without it only
-/// through an optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC,
-/// BIN2DEC and FACTDOUBLE are there (sweep280 misc1).
+/// `=DEC2HEX(10,)` is A), and one left out in the repeated list of IMSUM, IMPRODUCT, GCD, LCM and
+/// MULTINOMIAL is passed over (`=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4,
+/// `=MULTINOMIAL(2,)` 1). A function of one argument is written without it only through an
+/// optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC, BIN2DEC and
+/// FACTDOUBLE are there (sweep280 misc1).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
@@ -44,13 +45,14 @@ pub fn bounds_computed_text(spelling: &str) -> bool {
     toolpak(spelling)
 }
 
-/// Whether an argument left out at position `index`, past the required ones, of a ToolPak function
-/// ([`toolpak`]) is passed over: a position in
-/// the repeated list of IMSUM, IMPRODUCT, GCD, LCM and MULTINOMIAL (Excel 16.0.20625, lane
-/// cf-stats: `=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4, `=MULTINOMIAL(2,)`
-/// 1).
-pub fn omitted_list_argument_is_skipped(spelling: &str, index: usize, min: usize, parameters: usize, max: usize) -> bool {
-    toolpak(spelling) && index >= min && max > parameters && index + 1 >= parameters
+/// Whether an argument left out at the required position `index` of a ToolPak function reaches it
+/// as left out, to take its default, instead of #N/A ([`toolpak`]): the par of ACCRINT and
+/// ACCRINTM, which Microsoft documents as 1,000 when omitted, though both need it written in its
+/// place (Excel 16.0.20625, sweep280 money/ACCR-PAR: `=ACCRINT(45000,45180,45100,0.05,,2,0)` is
+/// 13.61111111111111, `=ACCRINTM(45000,45180,0.05,)` 24.444444444444443, `=ACCRINTM(45000,45180,
+/// 0.05)` is refused at entry, and `=ACCRINT(45000,45180,45100,0.05,,#DIV/0!,0)` is #DIV/0!).
+pub fn omitted_takes_default(spelling: &str, index: usize) -> bool {
+    matches!((spelling, index), ("ACCRINT", 4) | ("ACCRINTM", 3))
 }
 
 /// Whether `spelling` takes a value as it is, asking what kind of value it is, comparing it or

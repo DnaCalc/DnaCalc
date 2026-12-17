@@ -1,0 +1,23 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"COMPLEX-NEON":{"names":{},"sheets":[{"cells":{"M1":"=2^-1022*(1+2^-52)-2^-1022","M2":"=9.99999999999999E+307*1.7976931348623157","M3":"=1/0","N1":"=2^-1022*(1+2^-52)","N2":"=-2^-1022"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IMABS(M2)","function":"IMABS","id":"COMPLEX-NEON 0000","layout":"COMPLEX-NEON","layout_sha":"b60cdc26675434c15a2ec79d68b2341fe4699b58281ba2c67bfddf61ed64c044"},
+{"at":"D!AC1","formula":"=IMAGINARY(M2)","function":"IMAGINARY","id":"COMPLEX-NEON 0001","layout":"COMPLEX-NEON","layout_sha":"272279413ea8c4140d34a4a3aa8d87e6eaf691f09ac49d07da74e10d9bd8c580"},
+{"at":"D!AC1","formula":"=IMPRODUCT(M1,1E+100)","function":"IMPRODUCT","id":"COMPLEX-NEON 0002","layout":"COMPLEX-NEON","layout_sha":"98d78e53f28377d231dc5679ac2ad608df9b9b9471d9ac5809b0d01b0a9b2638"},
+{"at":"D!AC1","formula":"=IMPRODUCT(\"2+i\",,\"3+i\")","function":"IMPRODUCT","id":"COMPLEX-NEON 0003","layout":"COMPLEX-NEON","layout_sha":"10f996ee6ce5fe8fd9b71e9100a38202f7cc0df589c0189f565f4aef0862d2ef"},
+{"at":"D!AC1","formula":"=IMARGUMENT(M1)","function":"IMARGUMENT","id":"COMPLEX-NEON 0004","layout":"COMPLEX-NEON","layout_sha":"771fdfa12f8e27865281c98dbca9656f882eb0b9919c443814d5f5ee80428852"},
+{"at":"D!AC1","formula":"=IMARGUMENT(2^-1022-2^-1022*(1+2^-52))","function":"IMARGUMENT","id":"COMPLEX-NEON 0005","layout":"COMPLEX-NEON","layout_sha":"6bd1bb3cf24f1cf70a17e019b5763fed4e6c1c18f77174abb028c414e09c8b20"},
+{"at":"D!AC1","formula":"=IMREAL(\"1+- 2i\")","function":"IMREAL","id":"COMPLEX-NEON 0006","layout":"COMPLEX-NEON","layout_sha":"3f9c16f9722995502f7ebc43418759f4444c3ae9d7e69aa50060605ee33d6909"},
+{"at":"D!AC1","formula":"=IMSECH(\"-708.1+1i\")","function":"IMSECH","id":"COMPLEX-NEON 0007","layout":"COMPLEX-NEON","layout_sha":"0ba1a8118aabf01306ee49ddebeb113703451db1c21fe864524d5ab41da153ae"},
+{"at":"D!AC1","formula":"=CONVERT(M1,\"ly\",\"m\")","function":"CONVERT","id":"COMPLEX-NEON 0008","layout":"COMPLEX-NEON","layout_sha":"0b8efe9f2f528c2e8aa4030d4071faba4c362e5b69e779334a56e4c9c71cec5b"},
+{"at":"D!AC1","formula":"=CONVERT(1E-305,\"mK\",\"uK\")","function":"CONVERT","id":"COMPLEX-NEON 0009","layout":"COMPLEX-NEON","layout_sha":"73df6ddc5adf46800bac0cc5c1a2e793ac2ac881c09d641e15de36495a4accc1"},
+{"at":"D!AC1","formula":"=CONVERT(1E+300,\"Ybit\",\"Yibit\")","function":"CONVERT","id":"COMPLEX-NEON 0010","layout":"COMPLEX-NEON","layout_sha":"6bbbca731ce63c221669081ae499033dede10bca96ec94653042d3eac6fe2582"},
+{"at":"D!AC1","formula":"=CONVERT(3,,TRUE)","function":"CONVERT","id":"COMPLEX-NEON 0011","layout":"COMPLEX-NEON","layout_sha":"af40f037229366a419b7d055c58c151393b97587898007e9cb71a126c74b6634"},
+{"at":"D!AC1","formula":"=SERIESSUM(1,0,1,N1:N2)","function":"SERIESSUM","id":"COMPLEX-NEON 0012","layout":"COMPLEX-NEON","layout_sha":"fcc77b3848168551a3a9e3806d74a86976b6c5b6e6422ad42cdaa80b7a762e4c"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,0,1,Y1)","function":"SERIESSUM","id":"COMPLEX-NEON 0013","layout":"COMPLEX-NEON","layout_sha":"d9e3142922bd111c9164e423cdefa1df68d3cd458c6308a93ce4b3e33181370e"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,1,1,M2:M3)","function":"SERIESSUM","id":"COMPLEX-NEON 0014","layout":"COMPLEX-NEON","layout_sha":"873ff8315c89a62f7cba82147f6d7bce7014124abaacaaee979f4057e42e37e5"},
+{"at":"D!AC1","formula":"=RANDBETWEEN(M1,M1)","function":"RANDBETWEEN","id":"COMPLEX-NEON 0015","layout":"COMPLEX-NEON","layout_sha":"de977f86c302aab6e0211e5a14586eed8b60963f65458dc565e3c8900d09cf28"},
+{"at":"D!AC1","formula":"=CEILING.MATH(-1.5,1,M1)","function":"CEILING.MATH","id":"COMPLEX-NEON 0016","layout":"COMPLEX-NEON","layout_sha":"9c3ac9a225696fbbd077f012c32892afdd2fd10b622f6c2f0d63a620e8c97bb9"},
+{"at":"D!AC1","formula":"=SUBTOTAL(4,M1:M2)","function":"SUBTOTAL","id":"COMPLEX-NEON 0017","layout":"COMPLEX-NEON","layout_sha":"adec416828621db096ac620fa262c25796960aeb9227141fe523113671d3342a"},
+{"at":"D!AC1","formula":"=AGGREGATE(14,4,N1:N2,1:100)","function":"AGGREGATE","id":"COMPLEX-NEON 0018","layout":"COMPLEX-NEON","layout_sha":"fc60c678d46ccf7dcd6716288da57ecffd41ff674ae1485ea58eab864388f6a7"},
+{"at":"D!AC1","formula":"=AGGREGATE(9,4,#N/A,1)","function":"AGGREGATE","id":"COMPLEX-NEON 0019","layout":"COMPLEX-NEON","layout_sha":"9328cf09340a74df5b439e04d09908411b2dcb5f688d7f2f1e2695851e59c1c6"},
+{"at":"D!AC1","formula":"=AGGREGATE(16,4,N1:N2,)","function":"AGGREGATE","id":"COMPLEX-NEON 0020","layout":"COMPLEX-NEON","layout_sha":"26a252cce6ecd9cc9e00069bc2687c71386fb4c2a87cff0a9a12fc21bcc27c74"}
+]}

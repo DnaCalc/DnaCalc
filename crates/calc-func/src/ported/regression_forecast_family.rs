@@ -105,8 +105,9 @@ fn numeric_scalar_from_eval(value: &CalcValue) -> Result<f64, WorksheetErrorCode
 }
 
 /// A const or stats argument as the regression functions read it: left out, the default; a
-/// range (which the caller has read into an array) at its first cell, where an error is #VALUE!
-/// and a blank FALSE; a number TRUE unless it is 0 (NUM.SUBNORMAL.LOGICAL, na4 LOGEST,
+/// range at its first cell (which the caller has read), where an error is #VALUE! and a blank
+/// FALSE; a number past the double range FALSE, as in IF; any other number TRUE unless it is 0
+/// (NUM.SUBNORMAL.LOGICAL, na4 LOGEST,
 /// dc-0nrwp), a logical as it is, the text TRUE or FALSE in any case as that logical (dc-pzqok),
 /// other text #VALUE!. An error given directly is the call's result before any argument is read
 /// (the caller's rule). Excel 16.0.20625 (lane cf-stats): LINEST(A1:A4,B1:B4,C1:C2) over FALSE,
@@ -121,12 +122,23 @@ fn flag(value: Option<&CalcValue>, default: bool) -> Result<bool, WorksheetError
         _ => value,
     };
     match cell.core_ref() {
-        CoreRef::Number(n) => Ok(crate::coerce::number_is_true(n)),
+        CoreRef::Number(n) => Ok(!cell.is_excel_overflow() && crate::coerce::number_is_true(n)),
         CoreRef::Logical(b) => Ok(b),
         CoreRef::Text(text) => crate::coerce::spelled_logical(text).ok_or(WorksheetErrorCode::Value),
         CoreRef::Empty | CoreRef::Missing => Ok(false),
         CoreRef::Error(_) | CoreRef::Array(_) | CoreRef::Reference(_) => Err(WorksheetErrorCode::Value),
     }
+}
+
+/// const as GROWTH and LOGEST read it: [`flag`], but a number past the double range is #NUM!
+/// where LINEST and TREND fit without a constant (Excel 16.0.20625, 2026-12-17, over
+/// ROUND(8E+307*2,-308)).
+fn exponential_const(value: Option<&CalcValue>) -> Result<bool, WorksheetErrorCode> {
+    let cell = value.map(|value| value.as_array().and_then(|array| array.get(0, 0)).unwrap_or(value));
+    if cell.is_some_and(CalcValue::is_excel_overflow) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    flag(value, true)
 }
 
 fn collect_numeric_vector_from_eval(
@@ -1247,15 +1259,16 @@ fn forecast_pair_kernel(
 }
 
 pub(crate) fn eval_trend_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    evaluate_forecast_series(args, linear_model_from_data, linear_prediction)
+    evaluate_forecast_series(args, |value| flag(value, true), linear_model_from_data, linear_prediction)
 }
 
 pub(crate) fn eval_growth_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    evaluate_forecast_series(args, exponential_model_from_data, exponential_prediction)
+    evaluate_forecast_series(args, exponential_const, exponential_model_from_data, exponential_prediction)
 }
 
 fn evaluate_forecast_series(
     args: &[CalcValue],
+    read_const: fn(Option<&CalcValue>) -> Result<bool, WorksheetErrorCode>,
     fit: fn(&NumericVector, &PreparedPredictorInput, bool)
         -> Result<LinearRegressionModel, WorksheetErrorCode>,
     predict: fn(&LinearRegressionModel, &[f64]) -> f64,
@@ -1264,7 +1277,7 @@ fn evaluate_forecast_series(
     // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (an error held in
     // its cell is `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for
     // GROWTH) before reading and shape-checking `new_x`.
-    let use_const = flag(args.get(3), true)?;
+    let use_const = read_const(args.get(3))?;
     let model = fit(&known_y, &known_x, use_const)?;
     let new_x_shape_first = args
         .get(2)
@@ -1318,7 +1331,7 @@ pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, Works
 
 pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
     let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
-    let use_const = flag(args.get(2), true)?;
+    let use_const = exponential_const(args.get(2))?;
     let stats = flag(args.get(3), false)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
 }

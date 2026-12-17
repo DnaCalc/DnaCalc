@@ -324,7 +324,7 @@ fn omit_leading_trivia(token: &Token, edits: &mut BTreeMap<usize, String>) {
 }
 
 fn canonicalize_number(token: &Token, sign: Option<&Token>, edits: &mut BTreeMap<usize, String>) {
-    let Some(value) = super::compile::read_number_literal(token.text()) else {
+    let Some(value) = calc_func::number_literal(token.text()) else {
         return;
     };
     if let Some(sign) = sign

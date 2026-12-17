@@ -564,6 +564,22 @@ impl HostFacts for ReaderHost<'_, '_> {
         self.shared.host.borrow_mut().as_deref_mut()?.sheet_count()
     }
 
+    /// Read without being followed: a formula is not calculated again because a cell outside its
+    /// references made the sheet longer (whether Excel does is dc-gev3i.1's question).
+    fn last_used_row(&mut self, sheet: SheetId) -> Option<u32> {
+        self.fact(
+            crate::FactSubject::Sheet(sheet),
+            crate::ReadPurpose::SheetMetadata,
+            crate::ObservableFacets::SheetMetadata,
+            crate::FactInvalidation::ObservationOnly,
+        );
+        self.shared
+            .host
+            .borrow_mut()
+            .as_deref_mut()?
+            .last_used_row(sheet)
+    }
+
     fn workbook_name(&mut self) -> Option<String> {
         self.fact(
             crate::FactSubject::Workbook,

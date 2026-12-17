@@ -13,14 +13,30 @@ pub(crate) fn excel_underflow_to_zero(value: f64) -> f64 {
     }
 }
 
+/// A product as Excel's kernels store it: the x87 product rounded to binary64, a result below the
+/// normal range stored as +0, exact or not, while sums and differences keep such a result
+/// (`NUM.SUBNORMAL.PRODUCT-ORDER` and `NUM.SUBNORMAL.ADD-SUM` for the operators; the bond prices
+/// and yields, sweep280, Excel 16.0.20625: PRICE(DATE(2024,7,2),DATE(2025,1,1),2.5E-308,0,3E-308,
+/// 2,0) is 1.28E-306, its accrued 6.9E-309 stored as +0, YIELD(DATE(2024,7,1),DATE(2025,1,1),
+/// 2^-1022,2E-306,2E-306,2,0) is 0, its coupon 2^-1022/2 stored as +0, but PRICE(DATE(2024,7,1),
+/// DATE(2025,1,1),5E-308,2,3E-308,1,0) is 1.5000000000000023E-308, a difference).
+pub(crate) fn excel_stored_mul(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_mul(a, b))
+}
+
+/// A quotient as Excel's kernels store it ([`excel_stored_mul`]).
+pub(crate) fn excel_stored_div(a: f64, b: f64) -> f64 {
+    excel_underflow_to_zero(crate::ported::excel_numeric::excel_x87_div(a, b))
+}
+
 /// One stored step of the security formulas that go on past an overflow: an x87 result stored to
-/// binary64, where an overflow or a subnormal reads back as 0 and the formula continues with it
-/// (ODDLPRICE, ODDLYIELD: Excel 16.0.20625 through Touchstone, lane fxc1 2026-12-11; YIELDMAT:
-/// sweep280, where YIELDMAT(45000,45001,44000,0,1E-305,0), whose quotient times the year ratio
-/// overflows, and YIELDMAT(45000,45365,44000,0,1E-306,0), whose price over 100 is subnormal,
-/// are 0).
+/// binary64, where an overflow, a subnormal or a step with no value (0/0) reads back as 0 and the
+/// formula continues with it (ODDLPRICE, ODDLYIELD: Excel 16.0.20625 through Touchstone, lane fxc1
+/// 2026-12-11; YIELDMAT: sweep280, where YIELDMAT(45000,45001,44000,0,1E-305,0), whose quotient
+/// times the year ratio overflows, and YIELDMAT(45000,45365,44000,0,1E-306,0), whose price over 100
+/// is subnormal, are 0; YIELD's one-coupon quotient, where 0/0 is 0 too).
 pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
-    if value.is_infinite() || value.is_subnormal() { 0.0 } else { value }
+    if value.is_normal() { value } else { 0.0 }
 }
 
 /// Argument-domain pre-check applied before a real kernel runs. Named after the Excel

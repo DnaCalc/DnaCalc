@@ -34,6 +34,7 @@ mod conditional;
 pub use conditional::{ConditionalObserver, CriterionVerdict};
 mod cube_functions;
 mod database;
+pub use database::records_meeting;
 mod dates;
 mod distributions;
 mod engineering;
@@ -214,6 +215,13 @@ impl CatalogueEntry {
             Some(at) if index >= named => at,
             _ => index.min(named.saturating_sub(1)),
         }
+    }
+
+    /// Whether argument `index` lies in the repeated last parameter of an entry whose arity admits
+    /// more arguments than it names (SUM's, GCD's and IMSUM's list).
+    pub(crate) fn repeats(&self, index: usize) -> bool {
+        let named = self.parameters.len();
+        self.arity.max > named && index + 1 >= named
     }
 
     /// The class of argument `index`, which the arity admits.

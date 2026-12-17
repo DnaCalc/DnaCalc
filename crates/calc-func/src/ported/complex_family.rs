@@ -14,6 +14,23 @@ fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() { 0.0 } else { value }
 }
 
+/// A product of two parts, stored: below the normal range it is +0 (NUM.SUBNORMAL.PRODUCT-ORDER),
+/// while a sum, difference or negation keeps its subnormal, which the text shows as 0 or -0
+/// (sweep280, Excel 16.0.20625, N3 = 2^-1023 computed in a cell: IMSIN(-N3), IMSINH(-N3),
+/// IMCOSH("1e-200+1e-120i") and IMSQRT("1+3e-308i") have no such part, "0", "0", "1" and "1";
+/// IMSUM(-N3,"2i"), IMSUB(0,N3), IMCONJUGATE(-N3) and IMTAN(-N3) keep it, "-0+2i" and "-0").
+fn product(a: f64, b: f64) -> f64 {
+    flush_subnormal(a * b)
+}
+
+/// Whether `x` divides as zero: Excel's division takes a divisor below the normal range for 0, as
+/// the `/` operator does (NUM.SUBNORMAL.DIVISOR; sweep280, Excel 16.0.20625, N3 = 2^-1023 computed in
+/// a cell: IMDIV(1,N3), IMDIV(N3,N3), IMCOT(N3), IMCSC(N3) and IMPOWER(-N3,1) are #NUM!,
+/// IMARGUMENT(N3) and IMARGUMENT(2^-1074) #DIV/0!). IMCSCH, which does not divide, takes 1/N3.
+fn zero_divisor(x: f64) -> bool {
+    x.abs() < f64::MIN_POSITIVE
+}
+
 /// The complex grammar supplies the sign and accepts only an ASCII point here.
 /// VALUE handles the 15-digit limit, decimal position and x87 scaling. A direct
 /// binary64 conversion can miss by a bit even at 10^-17 (Excel 20625, dc-3uocj).
@@ -45,12 +62,6 @@ impl ParsedComplex {
     pub(crate) const fn new(re: f64, im: f64, suffix: Option<char>) -> Self {
         Self { re, im, suffix }
     }
-    pub(crate) fn add(self, other: Self) -> Self {
-        Self::new(self.re + other.re, self.im + other.im, None)
-    }
-    pub(crate) fn sub(self, other: Self) -> Self {
-        Self::new(self.re - other.re, self.im - other.im, None)
-    }
     /// Each product is the x87 one stored to binary64, and each part their stored x87 sum or
     /// difference (dc-c2jb9, lane cbn1: the sweep's real IMPRODUCT row of seven factors is
     /// 7.1767166915624E+28 that way, 7.17671669156239E+28 with binary64 products; 1,500 of
@@ -68,7 +79,7 @@ impl ParsedComplex {
         )
     }
     pub(crate) fn div(self, other: Self) -> Result<Self, WorksheetErrorCode> {
-        if other.re == 0.0 && other.im == 0.0 {
+        if zero_divisor(other.re) && zero_divisor(other.im) {
             return Err(WorksheetErrorCode::Num);
         }
         // Scale by the larger denominator component before forming the quotient. The
@@ -130,10 +141,12 @@ impl ParsedComplex {
         let root = excel_sqrt_staged(excel_x87_add(1.0, excel_x87_mul(ratio, ratio)));
         excel_x87_mul(large, root)
     }
+    /// IMARGUMENT: the arctangent of the parts' ratio with the quadrant offset; a real part that
+    /// divides as zero puts the angle on the imaginary axis, and with no imaginary part it is #DIV/0!.
     pub(crate) fn argument(self) -> Result<f64, WorksheetErrorCode> {
         let re = normalize_zero(self.re);
         let im = normalize_zero(self.im);
-        if re == 0.0 {
+        if zero_divisor(re) {
             return if im == 0.0 {
                 Err(WorksheetErrorCode::Div0)
             } else {
@@ -159,7 +172,7 @@ impl ParsedComplex {
         // Excel saturates the real exponential at the largest double (IMEXP("710+i") is
         // 9.71297746009434E+307+1.51270661257499E+308i, dc-j9k.357) and flushes a subnormal
         // exp(re) to 0 before multiplying by circular factors (IMEXP("-709+1e9i") = "0", dc-shqi1).
-        let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
+        let flush = flush_subnormal;
         let s = if self.re > super::real_policy::ENGINEERING_EXP_LIMIT {
             f64::MAX
         } else {
@@ -199,11 +212,17 @@ impl ParsedComplex {
         if mag == 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        // The argument is IMARGUMENT's (atan of the part ratio with the quadrant offset), not
-        // atan2 (dc-krfr5: 800 of 800 random operands; atan2 differed at the 15th digit). Where it is
-        // #DIV/0!, an overflowing ratio, the logarithm is #NUM!.
-        let im = self.argument().map_err(|_| WorksheetErrorCode::Num)?;
-        Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), if im.abs() < f64::MIN_POSITIVE { 0.0 } else { im }, None))
+        // Off the real axis the argument is IMARGUMENT's (atan of the part ratio with the quadrant
+        // offset), not atan2 (dc-krfr5: 800 of 800 random operands; atan2 differed at the 15th
+        // digit); where it is #DIV/0!, an overflowing ratio, the logarithm is #NUM!. On the real axis
+        // the angle is 0 or pi with no division (sweep280, Excel 16.0.20625: IMLN(N3) and IMLN(-N3)
+        // compute for N3 = 2^-1023, where IMARGUMENT(N3) is #DIV/0!).
+        let im = if self.im == 0.0 {
+            if self.re < 0.0 { std::f64::consts::PI } else { 0.0 }
+        } else {
+            self.argument().map_err(|_| WorksheetErrorCode::Num)?
+        };
+        Ok(Self::new(crate::ported::excel_numeric::excel_log(mag), flush_subnormal(im), None))
     }
     pub(crate) fn sqrt(self) -> Self {
         // IMSQRT has a distinct magnitude graph from IMABS: square each component with
@@ -230,8 +249,8 @@ impl ParsedComplex {
         let argument = self.argument().unwrap_or(0.0);
         let angle = argument / 2.0;
         Self::new(
-            radius * crate::ported::excel_numeric::excel_cos(angle),
-            radius * crate::ported::excel_numeric::excel_sin(angle),
+            product(radius, crate::ported::excel_numeric::excel_cos(angle)),
+            product(radius, crate::ported::excel_numeric::excel_sin(angle)),
             None,
         )
     }
@@ -251,12 +270,12 @@ impl ParsedComplex {
     pub(crate) fn sin(self) -> Result<Self, WorksheetErrorCode> {
         let (sin, cos) = complex_circular_parts(self.re);
         let (cosh, sinh) = self.circular_hyperbolic_parts()?;
-        Ok(Self::new(sin * cosh, cos * sinh, None))
+        Ok(Self::new(product(sin, cosh), product(cos, sinh), None))
     }
     pub(crate) fn cos(self) -> Result<Self, WorksheetErrorCode> {
         let (sin, cos) = complex_circular_parts(self.re);
         let (cosh, sinh) = self.circular_hyperbolic_parts()?;
-        Ok(Self::new(cos * cosh, -sin * sinh, None))
+        Ok(Self::new(product(cos, cosh), product(-sin, sinh), None))
     }
     /// Excel 20527 takes the imaginary limit before reducing the real argument.
     /// Probes on either side of each boundary distinguish the two strict limits.
@@ -359,13 +378,13 @@ impl ParsedComplex {
             return Self::new(if self.re < 0.0 { -re_mag } else { re_mag }, im_mag, None);
         }
         let (sinh_re, cosh_re) = Self::hyperbolic_parts(self.re);
-        // Preserve the finite real axis when the real primitive overflows:
-        // its imaginary component is zero, without forming infinity * sin(0).
+        // Preserve the finite real axis when the real primitive overflows: its imaginary component
+        // is zero, without forming infinity * sin(0); its real one is still the product with cos 0.
         if self.im == 0.0 && self.re.is_finite() {
-            return Self::new(sinh_re, 0.0, None);
+            return Self::new(product(sinh_re, 1.0), 0.0, None);
         }
         let (sin_im, cos_im) = complex_circular_parts(self.im);
-        Self::new(sinh_re * cos_im, cosh_re * sin_im, None)
+        Self::new(product(sinh_re, cos_im), product(cosh_re, sin_im), None)
     }
     pub(crate) fn cosh(self) -> Self {
         if let Some((re_mag, im_mag)) = self.large_off_axis_hyperbolic() {
@@ -376,7 +395,7 @@ impl ParsedComplex {
             return Self::new(cosh_re, 0.0, None);
         }
         let (sin_im, cos_im) = complex_circular_parts(self.im);
-        Self::new(cosh_re * cos_im, sinh_re * sin_im, None)
+        Self::new(product(cosh_re, cos_im), product(sinh_re, sin_im), None)
     }
     pub(crate) fn cot(self) -> Result<Self, WorksheetErrorCode> {
         if let Some(im) = self.tangent_imaginary_limit() {
@@ -393,7 +412,7 @@ impl ParsedComplex {
                 return Ok(Self::new(0.0, 0.0, None));
             }
             let tangent = crate::ported::excel_numeric::excel_tan(self.re);
-            if tangent == 0.0 {
+            if zero_divisor(tangent) {
                 return Err(WorksheetErrorCode::Num);
             }
             return Ok(Self::new(
@@ -547,11 +566,6 @@ impl ParsedComplex {
             return Ok(Self::quotient(excel_x87_recip(real), 0.0));
         }
         let (sin, cos) = complex_circular_parts(self.im);
-        let (real, imaginary, trig) = if cosecant {
-            (sinh * cos, cosh * sin, sin)
-        } else {
-            (cosh * cos, sinh * sin, cos)
-        };
         if self.re > 354.5 || self.re < -354.0 {
             // Beyond the doubled-real limit cosh x and |sinh x| are both e^|x| / 2, and the circular
             // parts are divided by it, as IMSEC and IMCSC do beyond |y| = 354: (cos y - i sgn(x) sin y)
@@ -562,6 +576,11 @@ impl ParsedComplex {
             let (re, im) = if cosecant { (-sign * cos, sin) } else { (cos, -sign * sin) };
             return Ok(Self::quotient(excel_x87_div(re, half), excel_x87_div(im, half)));
         }
+        let (real, imaginary, trig) = if cosecant {
+            (sinh * cos, cosh * sin, sin)
+        } else {
+            (cosh * cos, sinh * sin, cos)
+        };
         // Excel sums sinh(x)^2 and sin(y)^2 (cos(y)^2 for IMSECH),
         // dropping each term below 2^-1024 before the sum (dc-j9k.399).
         const MIN_SQUARE_FACTOR: f64 = 7.458340731200207e-155; // 2^-512
@@ -604,6 +623,14 @@ impl ParsedComplex {
         if !on_axis && ((self.im / self.re).is_infinite() || (self.re / self.im).is_infinite()) {
             return Err(WorksheetErrorCode::Num);
         }
+        // A positive real is raised as POWER raises it, at angle 0; every other operand takes
+        // IMARGUMENT's angle, and where that is #DIV/0! (a real part dividing as zero) the power is
+        // #NUM! (sweep280, Excel 16.0.20625, N3 = 2^-1023: IMPOWER(N3,1) is "0", IMPOWER(-N3,1) #NUM!).
+        let argument = if self.im == 0.0 && self.re > 0.0 {
+            0.0
+        } else {
+            self.argument().map_err(|_| WorksheetErrorCode::Num)?
+        };
         // Excel forms the squared modulus of every operand but a positive real and a pure
         // imaginary one: beyond the binary64 range it is #NUM! (Excel 20625, dc-j9k.490).
         let squares_modulus = !(self.re == 0.0 || (self.im == 0.0 && self.re > 0.0));
@@ -614,9 +641,7 @@ impl ParsedComplex {
         // negative exponent and #NUM! for a positive one, whatever the modulus (Excel 16.0.20625
         // through Touchstone, dc-3gtyc, lane cbn1: IMPOWER(-0.49, -1e308) is "0" where -1e300 is
         // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883).
-        if let Ok(argument) = self.argument()
-            && (argument * exponent).is_infinite()
-        {
+        if (argument * exponent).is_infinite() {
             return if exponent < 0.0 {
                 Ok(Self::new(0.0, 0.0, None))
             } else {
@@ -654,7 +679,7 @@ impl ParsedComplex {
         // angle; at n = 2.7011... times powers of two Excel's angle was one ulp from the binary64
         // product, the double-rounded one matches: 1,800 of 1,800 rows on five bases, 5,487 of 5,487
         // fuzz rows, where the binary64 product had 1,717 and 5,484).
-        let angle = crate::ported::excel_numeric::excel_x87_mul(self.argument()?, exponent);
+        let angle = crate::ported::excel_numeric::excel_x87_mul(argument, exponent);
         // Above 2^27 - 1 in magnitude the circular factors are not formed: both parts are the
         // magnitude times DBL_MAX, positive whatever the angle's sign, so a magnitude of 1 or more
         // is #NUM! when published (Excel 16.0.20625 through Touchstone, dc-3gtyc, lane cbn1:
@@ -670,7 +695,7 @@ impl ParsedComplex {
         // publishes Excel's -2.09027314620027E-199 real part, the binary64 product ...026E-199;
         // found by lane fzb1's deep fuzzer).
         let (sine, cosine) = complex_circular_parts(angle);
-        let flush = |x: f64| if x.abs() < f64::MIN_POSITIVE { 0.0 } else { x };
+        let flush = flush_subnormal;
         use crate::ported::excel_numeric::excel_x87_mul;
         Ok(Self::new(
             flush(excel_x87_mul(scale, cosine)),

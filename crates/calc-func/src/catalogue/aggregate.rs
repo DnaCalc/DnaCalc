@@ -456,9 +456,14 @@ fn counts_as_number(
     }
 }
 
-/// COUNTA: how many values there are. Every direct argument counts, an omitted one included; a
-/// held value counts unless its cell is blank, so empty text and an error count. Counting needs
-/// no rounding.
+/// COUNTA: how many values there are. Every direct argument counts, an omitted one included, and
+/// every element of an array, a blank one included; a cell of a reference counts unless it is
+/// blank, so empty text and an error count. Counting needs no rounding. A blank is no value only
+/// as a cell: an array a function built from cells keeps their blanks as elements (Excel
+/// 16.0.20625, lane cf-stats, 2026-12-16, A1:A4 holding 3, 1, a blank and 2: `=COUNTA(A1:A4)` is
+/// 3 and `=COUNTA(SORT(A1:A4))`, `=COUNTA(FILTER(A1:A4,{1;1;1;1}))` and
+/// `=COUNTA(VSTACK(A1:A4))` 4, `=COUNTA(VSTACK(A3,A3))` 2, while `=COUNTA(IF(TRUE,A3:A4))`, a
+/// reference, is 1).
 fn counta(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -475,12 +480,12 @@ fn counta(
     let read = each_value(&site, arguments, services, &mut |index, origin, value| {
         match (origin, value.core_ref()) {
             (_, CoreRef::Number(n)) => finite(&site, index, n)?,
-            (Origin::Held | Origin::Element, CoreRef::Empty | CoreRef::Missing) => return Ok(()),
+            (Origin::Held, CoreRef::Empty | CoreRef::Missing) => return Ok(()),
             (_, CoreRef::Array(_) | CoreRef::Reference(_)) => {
                 return Err(site.not_modelled(Some(index)));
             }
             (_, CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Error(_))
-            | (Origin::Direct, CoreRef::Empty | CoreRef::Missing) => {}
+            | (Origin::Direct | Origin::Element, CoreRef::Empty | CoreRef::Missing) => {}
         }
         counted += 1;
         Ok(())
@@ -1032,7 +1037,8 @@ pub(super) fn mode_direct_first(
 ) -> Step<()> {
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
-            _ if !direct(argument) && argument.as_reference().is_none() => {}
+            _ if argument.callable_value().is_some() => {}
+            CoreRef::Array(_) => {}
             CoreRef::Reference(reference) if reference.areas().len() > 1 => {
                 return Err(Exit::Error(WorksheetErrorCode::Value));
             }

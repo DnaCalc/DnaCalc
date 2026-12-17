@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    PairScalars, fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -22,7 +22,7 @@ use crate::ported::percentrank_common::{PercentRankMode, percentrank};
 use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::ported::{self as k};
-use crate::value::{CalcArray, CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value::{CalcArray, CalcValue, CoreRef, ReferenceLike, WorksheetErrorCode};
 use std::collections::BTreeMap;
 
 use calc_catalogue::ported::statistics::{CODE, ENTRIES as DECLARATIONS};
@@ -296,7 +296,7 @@ fn most_frequent(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, al
 /// one skipped as a held one is.
 fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &mut EvalServices<'_>) -> Step<Vec<(f64, f64)>> {
     arrays_first(site, a, &[x.min(y), x.max(y)], sv)?;
-    pairs(site, a, x, y, PairScalars::SkipNonnumeric, sv).map_err(super::kit::paired_cell_error)
+    pairs(site, a, x, y, sv).map_err(super::kit::paired_cell_error)
 }
 
 /// FORECAST's line through the pairs (x, y), evaluated at `x`.
@@ -697,6 +697,12 @@ fn regression(
             _ if index == 2 && unplaced_new_x => CalcValue::missing(),
             _ if argument.callable_value().is_some() || several(index) => {
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
+            }
+            // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
+            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17).
+            CoreRef::Reference(reference) if index == 3 || index == 2 && !forecast => {
+                let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
+                grid(site, &first, 0, sv)?.cells.swap_remove(0)
             }
             CoreRef::Reference(_) => {
                 let g = grid(site, a, index, sv)?;

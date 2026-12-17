@@ -745,6 +745,9 @@ fn keep(
         case["answer"] = answer.clone();
         answers.push(case);
     }
+    if questions.is_empty() {
+        return Err("nothing kept: Excel answered none of these formulas".to_owned());
+    }
     let layouts = json!({name: {"sheets": [{"name": "D", "cells": cells}], "names": {}}});
     let file = format!("functions-{name}.json");
     let evidence = crate::legacy::legacy_root(root)
@@ -752,6 +755,12 @@ fn keep(
         .join(crate::evidence::CHECKOUT)
         .join(ANSWERS);
     let (question_path, answer_path) = (root.join(CASES).join(&file), evidence.join(&file));
+    if let Ok(text) = std::fs::read_to_string(&question_path) {
+        let kept: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
+        if !holds(&kept, name, cells, formulas) {
+            return Err(format!("{file} holds another batch: choose another name"));
+        }
+    }
     write_set(
         &question_path,
         &json!({"format": FORMAT, "family": "functions", "layouts": layouts, "cases": questions}),
@@ -772,9 +781,29 @@ fn keep(
     Ok(())
 }
 
+/// Whether a kept set is an earlier state of this batch: the same sheet, and no formula that the
+/// batch no longer asks.
+fn holds(kept: &Value, name: &str, cells: &Map<String, Value>, formulas: &[String]) -> bool {
+    kept["layouts"][name]["sheets"][0]["cells"].as_object() == Some(cells)
+        && kept["cases"].as_array().is_some_and(|cases| {
+            cases.iter().all(|case| formulas.iter().any(|formula| case["formula"] == formula.as_str()))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_set_is_replaced_only_by_its_own_batch() {
+        let (cells, formulas) = read_text("A1 = 2\n=A1\n=A1*3\n").unwrap();
+        let kept = json!({"layouts": {"b": {"sheets": [{"name": "D", "cells": cells}]}},
+            "cases": [{"formula": "=A1"}]});
+        assert!(holds(&kept, "b", &cells, &formulas));
+        assert!(!holds(&kept, "b", &cells, &["=A1*3".to_owned()]));
+        let (other, _) = read_text("A1 = 3\n=A1\n").unwrap();
+        assert!(!holds(&kept, "b", &other, &formulas));
+    }
 
     #[test]
     fn a_batch_text_gives_cells_and_formulas() {

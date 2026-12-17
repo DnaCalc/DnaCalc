@@ -106,10 +106,29 @@ enum Item<'a> {
     Logical(bool),
     Error(WorksheetErrorCode),
     Blank,
-    /// A LAMBDA: no cell holds one, and in XMATCH's order its kind follows text and precedes
-    /// the logicals (Excel 16.0.20625, 2026-12-16: `=XMATCH(LAMBDA(x,x),{"a","b"},-1)` is 2,
-    /// `{TRUE,FALSE}` with match_mode 1 is 2, `=XMATCH(LAMBDA(x,x),LAMBDA(x,x))` 1).
-    Callable,
+    /// A function value, by its name ([`callable_name`]). No cell holds one; in XMATCH's order its
+    /// kind follows text and precedes the logicals.
+    Callable(&'a str),
+}
+
+/// The name a function value is matched and ordered by: a worksheet function's own name, and
+/// LAMBDA for every LAMBDA, which is what Excel compares (Excel 16.0.20625, 2026-12-16:
+/// `=XMATCH(LAMBDA(x,x),LAMBDA(x,x+1))` and `=XMATCH(LAMBDA(x,x),LAMBDA(y,y))` are 1, so are
+/// LAMBDAs over different LET values, `=XMATCH(SUM,HSTACK(MAX,SUM))` is 2,
+/// `=XMATCH(SUM,LAMBDA(x,x))` and `=XMATCH(LAMBDA(x,SUM(x)),SUM)` #N/A). The evaluator names
+/// each value so ([`calc_value::CallableValue::summary`]).
+pub(super) fn callable_name(value: &CalcValue) -> Option<&str> {
+    value.callable_value().map(|callable| callable.summary())
+}
+
+/// The order of two function values: the worksheet functions by name, character by character,
+/// then every LAMBDA (Excel 16.0.20625, 2026-12-16: SORTBY places COUNT before ISNA and SUM, ABS
+/// before PI and XLOOKUP, XLOOKUP before ZTEST, T.TEST before TTEST, NORM.DIST before NORMDIST,
+/// LEN before LENB, SUM before SUMIF, and ZTEST, ABS and XLOOKUP before a LAMBDA; XMATCH's and
+/// MATCH's approximate and binary searches agree).
+pub(super) fn callable_order(a: &str, b: &str) -> Ordering {
+    let lambda = calc_catalogue::binding_spelling(calc_catalogue::BindingForm::Lambda);
+    (a == lambda).cmp(&(b == lambda)).then_with(|| a.cmp(b))
 }
 
 impl Item<'_> {
@@ -118,7 +137,7 @@ impl Item<'_> {
         match self {
             Item::Number(_) | Item::Overflow(_) => 0,
             Item::Text(_) => 1,
-            Item::Callable => 2,
+            Item::Callable(_) => 2,
             Item::Logical(_) => 3,
             Item::Error(_) => 4,
             Item::Blank => 5,
@@ -129,8 +148,8 @@ impl Item<'_> {
 /// A held value as an item. A blank cell is Blank; an array or a reference held in a cell or an
 /// array, and a number that is not a worksheet number, are refused naming argument `index`.
 fn item<'v>(site: &Site<'_>, index: usize, value: &'v CalcValue) -> Step<Item<'v>> {
-    if value.callable_value().is_some() {
-        return Ok(Item::Callable);
+    if let Some(name) = callable_name(value) {
+        return Ok(Item::Callable(name));
     }
     Ok(match value.core_ref() {
         CoreRef::Number(n) if value.is_excel_overflow() => Item::Overflow(n),
@@ -155,12 +174,12 @@ enum BlankKey {
 }
 
 /// The lookup value, argument 0: its error is the result, an array is refused (Excel lifts the
-/// function over it), a blank or omitted value reads as `blank` says, and a LAMBDA matches no
-/// cell (Excel 16.0.20625, 2026-12-16: `=MATCH(LAMBDA(x,x),B1:B5,0)` is #N/A in every
-/// match_type, `=MATCH(LAMBDA(x,x),B1:B5,"abc")` #VALUE!).
+/// function over it), a blank or omitted value reads as `blank` says, and a LAMBDA matches only
+/// a function value (Excel 16.0.20625, 2026-12-16: `=MATCH(LAMBDA(x,x),B1:B5,0)` is #N/A in
+/// every match_type, `=MATCH(LAMBDA(x,x),B1:B5,"abc")` #VALUE!).
 fn lookup_key<'v>(site: &Site<'_>, value: &'v CalcValue, blank: BlankKey) -> Step<Item<'v>> {
     if value.callable_value().is_some() {
-        return Ok(Item::Callable);
+        return item(site, 0, value);
     }
     match value.core_ref() {
         CoreRef::Error(code) => Err(Exit::Error(code)),
@@ -189,7 +208,8 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
             .map_err(|_| site.not_modelled(None)),
         (Item::Logical(x), Item::Logical(y)) => Ok(x == y),
         (Item::Error(x), Item::Error(y)) => Ok(x == y),
-        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(true),
+        (Item::Blank, Item::Blank) => Ok(true),
+        (Item::Callable(x), Item::Callable(y)) => Ok(x == y),
         _ => Ok(false),
     }
 }
@@ -234,7 +254,8 @@ fn order(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<Ordering> {
             (Some(x), Some(y)) => Ok(x.cmp(&y)),
             _ => Err(site.not_modelled(None)),
         },
-        (Item::Blank, Item::Blank) | (Item::Callable, Item::Callable) => Ok(Ordering::Equal),
+        (Item::Blank, Item::Blank) => Ok(Ordering::Equal),
+        (Item::Callable(x), Item::Callable(y)) => Ok(callable_order(x, y)),
         (a, b) => Ok(a.rank().cmp(&b.rank())),
     }
 }
@@ -257,7 +278,7 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
         Item::Number(number) => CalcValue::number(number),
         Item::Logical(value) => CalcValue::logical(value),
         Item::Blank => return Ok(String::new()),
-        Item::Overflow(_) | Item::Callable => return Err(site.not_modelled(Some(index))),
+        Item::Overflow(_) | Item::Callable(_) => return Err(site.not_modelled(Some(index))),
         Item::Error(code) => return Err(Exit::Error(code)),
     };
     let units = site.argument(index, coerce::text(&value))?;
@@ -313,7 +334,9 @@ impl<'k> Target<'k> {
                 wildcard::matches(tokens, text).map_err(|_| site.not_modelled(None))
             }
             (Target::Pattern(..), _) => Ok(false),
-            (Target::Regex(_), Item::Error(_)) => Ok(false),
+            // A function value is no text to search (Excel 16.0.20625, 2026-12-16:
+            // `=XMATCH(".*",LAMBDA(x,x),3)` is #N/A, `=XMATCH(".*",HSTACK(SUM,"a"),3)` 2).
+            (Target::Regex(_), Item::Error(_) | Item::Callable(_)) => Ok(false),
             (Target::Regex(pattern), cell) => pattern
                 .matches(&regex_text(site, 1, cell)?, true, Some(1))
                 .map(|matched| !matched.found.is_empty())
@@ -984,7 +1007,7 @@ fn regex_search(
     from_end: bool,
 ) -> Step<Option<u64>> {
     // A LAMBDA is no pattern and matches nothing (`=XMATCH(LAMBDA(x,x),{"a",TRUE},3)` is #N/A).
-    if matches!(key, Item::Callable) {
+    if matches!(key, Item::Callable(_)) {
         return Ok(None);
     }
     let target = Target::regex(site, key)?;
@@ -1088,7 +1111,11 @@ fn matched(
         },
         None => None,
     };
+    // The lookup value's error, then its length, come before the other arguments' errors (Excel
+    // 16.0.20625, 2026-12-16: `=MATCH(REPT("a",256),#N/A,C1)` and
+    // `=MATCH(REPT("a",256),A1:C1,#N/A)` are #VALUE!, `=MATCH(#N/A,#DIV/0!,#NULL!)` #N/A).
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
+    text_limit(key)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
         Shape::Grid(Grid::One(value)) => {
@@ -1132,7 +1159,6 @@ fn matched(
             _ => index_number(site, 2, value)?,
         },
     };
-    text_limit(key)?;
     let not_found = Exit::Error(WorksheetErrorCode::NA);
     let line = match grid {
         // A single value given directly is not searched.
@@ -1434,7 +1460,10 @@ fn table_lookup(
     services: &mut EvalServices<'_>,
     vertical: bool,
 ) -> Step<CalcValue> {
+    // The lookup value is read first, as MATCH reads it (`=VLOOKUP(REPT("a",256),A1:C2,1,C1)` is
+    // #VALUE! over C1 holding #DIV/0!).
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
+    text_limit(key)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
         Shape::Grid(Grid::One(value)) => {
@@ -1456,7 +1485,6 @@ fn table_lookup(
         None => true,
         Some(value) => site.argument(3, coerce::logical(value))?,
     };
-    text_limit(key)?;
     let Some(grid) = grid else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
@@ -1595,7 +1623,9 @@ fn looked_up(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
+    // The lookup value is read first, as MATCH reads it.
     let key = lookup_key(site, &arguments[0], BlankKey::Zero)?;
+    text_limit(key)?;
     let grid = match shape(&arguments[1], 1) {
         Shape::Error(code) => return Err(Exit::Error(code)),
         Shape::Areas => None,
@@ -1609,7 +1639,6 @@ fn looked_up(
         Some(Shape::Blank) => return Err(Exit::Error(WorksheetErrorCode::Value)),
         Some(Shape::Grid(result)) => Some(result),
     };
-    text_limit(key)?;
     let Some(grid) = grid else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
@@ -1761,37 +1790,25 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
         }
     };
     let (rows, columns) = (grid.rows() as f64, grid.columns() as f64);
-    // An array of references (OFFSET or INDIRECT lifted over an array) of one column gives the
-    // selected row as an array of one reference, which shows #VALUE!, where a value array gives
-    // the element (dc-b1l, Excel 16.0.20527 through Touchstone, 2026-11-16:
-    // `=INDEX(OFFSET(A1,{0;1;2},0),2)` is #VALUE!, `=INDEX(OFFSET(A1,{0;1;2},0),2,1)` 2 and
-    // `=INDEX(OFFSET(A1,0,{0,2}),2)` 10).
-    // A column of held arrays also keeps the selected row as a one-cell array when the
-    // column selector is omitted: INDEX(INDEX(GROUPBY(...),0,2),1) gives #VALUE! (dc-h9u).
-    let holds_references_or_arrays = matches!(grid, Grid::Array(array) if array
-        .iter_row_major()
-        .any(|element| matches!(element.core_ref(), CoreRef::Reference(_))
-            || (element.as_array().is_some() && element.callable_value().is_none())));
-    let (row, column) = if column_omitted {
-        if rows == 1.0 {
-            (1.0, row)
-        } else if columns == 1.0 && holds_references_or_arrays {
-            if row > rows {
-                return Err(ref_error());
-            }
-            let Grid::Array(array) = grid else {
-                unreachable!("an array holds the elements")
-            };
-            return Ok(select(array, row as u64, 0));
-        } else if columns == 1.0 {
-            (row, 1.0)
-        } else if matches!(grid, Grid::Area { .. }) {
-            return Err(ref_error());
-        } else {
-            (row, 0.0)
-        }
-    } else {
+    // Without column_num, row_num picks a column of a one-row source, the element; any other
+    // source gives its whole row row_num, as column_num 0 does: a one-cell array for a
+    // one-column array, a reference for a one-column area, and #REF! for an area of several
+    // columns (Excel 16.0.20625, 2026-12-16: `=TYPE(INDEX({5;6;7},2))` is 64 as
+    // `=TYPE(INDEX({5;6;7},2,0))`, also over SEQUENCE(3) and A1:A3*1 and for an error or text
+    // held there, while `=TYPE(INDEX({5,6,7},2))`, `INDEX({5},1)`, `INDEX(5,1)` and
+    // `INDEX(A1:A3,2)` are 1). A column of references (OFFSET or INDIRECT lifted over an array)
+    // so gives the selected row as an array of one reference, which shows #VALUE! (dc-b1l, Excel
+    // 16.0.20527 through Touchstone, 2026-11-16: `=INDEX(OFFSET(A1,{0;1;2},0),2)` is #VALUE!,
+    // `=INDEX(OFFSET(A1,{0;1;2},0),2,1)` 2), and a column of held arrays a one-cell array of
+    // the selected one (INDEX(INDEX(GROUPBY(...),0,2),1) gives #VALUE!, dc-h9u).
+    let (row, column) = if !column_omitted {
         (row, column)
+    } else if rows == 1.0 {
+        (1.0, row)
+    } else if columns > 1.0 && matches!(grid, Grid::Area { .. }) {
+        return Err(ref_error());
+    } else {
+        (row, 0.0)
     };
     if row > rows || column > columns {
         return Err(ref_error());
@@ -1926,14 +1943,7 @@ fn row(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(ROW, services);
-    if arguments.is_empty() {
-        let caller = services.host().and_then(|host| host.caller());
-        return Site::finish(match caller {
-            Some(at) => site.number(f64::from(at.row())),
-            None => Err(site.not_modelled(None)),
-        });
-    }
-    Site::finish(position_of(&site, arguments, true))
+    Site::finish(position_of(&site, services, arguments, true))
 }
 
 /// COLUMN([reference]): ROW for columns; an area of several columns gives the row of every
@@ -1943,33 +1953,41 @@ fn column(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(COLUMN, services);
-    if arguments.is_empty() {
-        let caller = services.host().and_then(|host| host.caller());
-        return Site::finish(match caller {
-            Some(at) => site.number(f64::from(at.column())),
-            None => Err(site.not_modelled(None)),
-        });
-    }
-    Site::finish(position_of(&site, arguments, false))
+    Site::finish(position_of(&site, services, arguments, false))
 }
 
 // A whole column's array of row numbers is built and placed as any other, so a formula whose
 // spill passes the sheet's edge is #SPILL! by the placement check (Excel 16.0.20527, Touchstone
 // sheet cases, 2026-11-16, family reference-info: `=ROW(C:D)` at H10 #SPILL!, as `=COLUMN(3:5)`).
-fn position_of(site: &Site<'_>, arguments: &[CalcValue], of_row: bool) -> Step<CalcValue> {
+fn position_of(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    arguments: &[CalcValue],
+    of_row: bool,
+) -> Step<CalcValue> {
     let Some(argument) = arguments.first() else {
-        return Err(site.not_modelled(None));
+        let caller = services.host().and_then(|host| host.caller());
+        return match caller {
+            Some(at) => site.number(f64::from(if of_row { at.row() } else { at.column() })),
+            None => Err(site.not_modelled(None)),
+        };
     };
     let first_position = |area: GridArea| {
         let first = area.first();
         if of_row { first.row() } else { first.column() }
     };
     let area = match argument.core_ref() {
-        CoreRef::Array(array) if argument.callable_value().is_none() => {
-            // Lift over computed values, including OFFSET arrays of references (dc-9eucp).
+        CoreRef::Array(array) => {
+            // Lift over computed values, including OFFSET arrays of references (dc-9eucp). A
+            // LAMBDA held there is a value, #VALUE! (Excel 16.0.20625, 2026-12-16:
+            // `=ROW(CHOOSE({1,2},SUM,MAX))` and `=COLUMN(CHOOSE({1,2},5,LAMBDA(x,x)))` spill
+            // #VALUE! twice).
             let cells = array
                 .iter_row_major()
                 .map(|value| match value.core_ref() {
+                    _ if value.callable_value().is_some() => {
+                        CalcValue::error(WorksheetErrorCode::Value)
+                    }
                     CoreRef::Error(code) => CalcValue::error(code),
                     CoreRef::Reference(reference) => match reference.areas() {
                         [area] => CalcValue::number(f64::from(first_position(*area))),
