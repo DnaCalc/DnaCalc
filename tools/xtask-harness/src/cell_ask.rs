@@ -154,14 +154,15 @@ fn read_text(text: &str) -> Result<(Map<String, Value>, Vec<String>), String> {
         cells.insert(cell.to_owned(), Value::from(form));
     }
     // The service fills the sheet as one block from the first to the last cell: A1048576 and XFC1
-    // on one sheet stopped two Excel workers for an hour (2026-12-17).
+    // on one sheet stopped two Excel workers for an hour, and A1048576 beside nine columns took each
+    // formula past the time limit, six of which stop every batch for an hour (2026-12-17).
     let at: Vec<(u32, u32)> = cells.keys().filter_map(|cell| a1(cell)).collect();
     let span = |of: fn(&(u32, u32)) -> u32| {
         let (first, last) = (at.iter().map(of).min(), at.iter().map(of).max());
         u64::from(last.zip(first).map_or(0, |(last, first)| last - first + 1))
     };
     let block = span(|cell| cell.0) * span(|cell| cell.1);
-    if block > 20_000_000 {
+    if block > 2_000_000 {
         return Err(format!("the cells span a block of {block}: ask the far rows and the far columns in two batches"));
     }
     Ok((cells, formulas))
@@ -829,7 +830,8 @@ mod tests {
         assert_eq!(formulas, ["=A1 = 3", "=SUM(A1)"]);
         assert!(read_text("A1 : 3").is_err());
         assert!(read_text("A1 = 1\nA1048576 = 2\nXFD1 = 3\n=A1\n").is_err());
-        assert!(read_text("A1 = 1\nJ1048576 = 2\n=A1\n").is_ok());
+        assert!(read_text("A1 = 1\nJ1048576 = 2\n=A1\n").is_err());
+        assert!(read_text("A1 = 1\nA1048576 = 2\n=A1\n").is_ok());
         assert!(read_text("A1 = three").is_err());
     }
 

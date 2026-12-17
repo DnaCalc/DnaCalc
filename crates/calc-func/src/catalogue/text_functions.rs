@@ -104,11 +104,11 @@ fn mid(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     )))
 }
 
-/// The optional start of FIND and SEARCH: 1 when the call does not reach it or leaves it empty.
+/// The optional start of FIND and SEARCH: 1 when the call does not reach it, while one left empty
+/// is 0 and so #VALUE! (Excel 16.0.20625: `=FIND("b","abc",)` and `=SEARCH("b","abc",)`).
 fn start(site: &Site<'_>, a: &[CalcValue]) -> Step<usize> {
     match a.get(2) {
         None => Ok(1),
-        Some(value) if value.is_missing() => Ok(1),
         Some(_) => {
             let n = num(site, a, 2)?;
             k::positive(k::date_integer_floor(n)).map_err(Exit::Error)
@@ -490,7 +490,7 @@ ported_shared_family! {
         let new = text_arg(s, a, 2)?;
         let instance = match a.get(3) {
             None => None,
-            Some(value) if value.is_missing() => None,
+            // Left empty it is 0, so #VALUE! (Excel 16.0.20625: `=SUBSTITUTE("aaa","a","b",)`).
             Some(_) => {
                 let n = num_without_logical(s, a, 3)?;
                 // Excel rejects the 20 binary64 predecessors of i32::MAX as well as the limit.

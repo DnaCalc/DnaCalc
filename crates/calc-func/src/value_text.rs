@@ -176,6 +176,13 @@ fn ethiopic_unit(c: char) -> bool {
     ('፩'..='፱').contains(&c)
 }
 
+/// What Excel's readers of numbers, dates, complex numbers and references read of a text: all
+/// before its first U+0000 (Excel 16.0.20625, text12c.txt: VALUE of "1", U+0000, "5" is 1).
+pub(crate) fn until_nul(units: &[u16]) -> &[u16] {
+    let end = units.iter().position(|&unit| unit == 0).unwrap_or(units.len());
+    &units[..end]
+}
+
 /// Reads `text` (UTF-16 code units).
 pub(crate) fn read(units: &[u16], context: &ReadContext<'_>) -> Result<Reading, Unread> {
     read_text(units, context, false)
@@ -188,6 +195,7 @@ pub(crate) fn read_argument(units: &[u16], context: &ReadContext<'_>) -> Result<
 }
 
 fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Reading, Unread> {
+    let units = until_nul(units);
     let mut text = String::with_capacity(units.len());
     let ascii_profile = [
         context.profile.decimal_separator,

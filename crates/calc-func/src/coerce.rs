@@ -302,6 +302,10 @@ fn text_as_decimal_within(text: &ExcelText, bounded: bool) -> Result<Decimal, St
     if bounded && units.len() > crate::value_text::MAX_READER_TEXT {
         return Err(Stop::Error(WorksheetErrorCode::Value));
     }
+    if units.contains(&0) {
+        let read = ExcelText::from_utf16_code_units(crate::value_text::until_nul(units).to_vec());
+        return text_as_decimal_within(&read, bounded);
+    }
     if !holds_digit(text) || number_words::cannot_be_number(units) {
         return Err(Stop::Error(WorksheetErrorCode::Value));
     }

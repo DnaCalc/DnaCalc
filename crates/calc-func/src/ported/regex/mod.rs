@@ -143,7 +143,7 @@ fn search(
     }
     vm.search_start = from;
     let mut position = from;
-    let crlf_newline = matches!(program.settings.newline, parse::Newline::AnyCrLf | parse::Newline::CrLf | parse::Newline::Any);
+    let crlf_newline = program.settings.newline.takes_cr_lf();
     while position <= chars.len() {
         if let Some(first) = &program.first {
             let starts = |at: usize| vm.starts_with(first, at);
@@ -268,10 +268,12 @@ fn find_within(program: &Program, chars: &[char], limit: Option<usize>, budget: 
                 // the text's length, which is a CR for 13 units. x* gives 4 matches in "a\r\nb", 3
                 // in "\r\n" and in "\r\nb", 5 in "ab\r\n"; b*? in "a\r\nb" never reaches the b; a
                 // 13-unit text that starts with LF gives 13 (12 and 14 units give 13 and 15);
-                // REGEXREPLACE("a\r\nb","x*","-") is "-a-\r-\nb-".
+                // REGEXREPLACE("a\r\nb","x*","-") is "-a-\r-\nb-". Under (*CR) and (*LF) every
+                // step is one unit: "-a-\r-\n-b-"; (*NUL) steps as the others do.
                 let unit = units[start];
                 let before = if start == 0 { total_units as u32 } else { u32::from(chars[start - 1]) };
-                let crlf = before == u32::from('\r') && chars[start] == '\n';
+                let one_unit = matches!(program.settings.newline, parse::Newline::Cr | parse::Newline::Lf);
+                let crlf = !one_unit && before == u32::from('\r') && chars[start] == '\n';
                 after_empty = false;
                 if crlf && unit + 1 < total_units && start + 1 < length {
                     // Two units from the LF land inside a character outside the BMP after it.

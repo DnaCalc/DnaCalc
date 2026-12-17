@@ -214,9 +214,9 @@ fn equal(site: &Site<'_>, a: Item<'_>, b: Item<'_>) -> Step<bool> {
     }
 }
 
-/// The place of an error among errors in XMATCH's order; `None` for the errors whose place is not
-/// known.
-fn error_rank(code: WorksheetErrorCode) -> Option<u8> {
+/// The place of an error among errors in XMATCH's order and SORT's, that of its ERROR.TYPE number
+/// (Excel 16.0.20625, sorterr.txt); `None` for the errors whose place is not known.
+pub(super) fn error_rank(code: WorksheetErrorCode) -> Option<u8> {
     use WorksheetErrorCode::*;
     match code {
         Null => Some(0),
@@ -722,13 +722,21 @@ fn first_hit(
     Ok(found)
 }
 
+/// Whether a sorted search passes over a cell as it does over one of another kind: a text of more
+/// than 255 UTF-16 code units (Excel 16.0.20625, sweep280 longtext.txt: `=LOOKUP("b",VSTACK(
+/// REPT("a",256),"c"))` is #N/A, as are VLOOKUP, HLOOKUP and MATCH with type 1 and -1, where 255
+/// a's are found; XMATCH and XLOOKUP find both).
+fn too_long(cell: Item<'_>) -> bool {
+    matches!(cell, Item::Text(units) if units.len() > 255)
+}
+
 /// MATCH's bisection (match_type 1, and VLOOKUP, HLOOKUP and LOOKUP in approximate mode): see the
 /// module documentation.
 fn bisect(site: &Site<'_>, held: &Held, key: Item<'_>) -> Step<Option<u64>> {
     let mut kind = Vec::new();
     for (at, value) in &held.cells {
         let cell = item(site, 1, value)?;
-        if cell.rank() == key.rank() {
+        if cell.rank() == key.rank() && !too_long(cell) {
             kind.push((*at, value));
         }
     }
@@ -775,7 +783,7 @@ fn walk_descending(
     let mut best = None;
     line.scan(site, services, &mut |at, value| {
         let cell = item(site, 1, value)?;
-        if cell.rank() != key.rank() {
+        if cell.rank() != key.rank() || too_long(cell) {
             return Ok(ControlFlow::Continue(()));
         }
         Ok(match order(site, cell, key)? {
