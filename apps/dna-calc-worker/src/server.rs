@@ -1397,7 +1397,9 @@ impl Server {
                         }
                     }
                     if denied {
-                        // The cells the policy denied take their outside values now.
+                        // The cells the policy denied take their outside values now, also those a
+                        // calculation that still runs has denied: this one replaces it.
+                        self.book.cancel_calculation();
                         let _ = self.book.dispatch(SkinIntent::Calculate {
                             scope: calc_host::CalcScope::Workbook,
                             selection: calc_host::EvalSelection::ForceAll,
@@ -8576,6 +8578,69 @@ mod async_contract_tests {
             dna_calc_model::MacroSecurity::Guarded,
         ));
         assert!(server.execute_current(Request::EnableMacros, None).reply.is_err());
+    }
+
+    /// Enable content makes every denied formula fetch, also when it comes while the calculation
+    /// that denied the first of them is still running.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_psyfa__enable_content_during_a_calculation_fetches_every_formula() {
+        for settled in [true, false] {
+            let mut server = Server::new();
+            server.set_macro_policy(dna_calc_model::MacroPolicy::stored(
+                dna_calc_model::MacroSecurity::Off,
+            ));
+            let route = Rc::new(MockFetch::default());
+            server.set_fetch_route(route.clone());
+            let s = server.book.host().sheets()[0].id();
+            for row in 1..=4 {
+                server
+                    .execute_current(
+                        Request::Intent(Intent::EnterCell {
+                            at: Key::of(CellKey::new(s, row, 2).unwrap()),
+                            text: format!("=WEBSERVICE(\"https://example.test/{row}\")"),
+                        }),
+                        None,
+                    )
+                    .reply
+                    .unwrap();
+                if settled {
+                    drain(&mut server);
+                }
+            }
+            server
+                .execute_current(Request::EnableMacros, None)
+                .reply
+                .unwrap();
+            let shown = |server: &Server| -> Vec<String> {
+                let cells = (1..=4).map(|row| CellKey::new(s, row, 2).unwrap()).collect();
+                let page = calc_host::project(&server.book().host(), &calc_host::ProjectionRequest { cells }).unwrap();
+                page.cells()
+                    .iter()
+                    .map(|cell| match cell.value() {
+                        calc_host::ProjectedValue::Calculated { value, .. } => format!("{value:?}"),
+                        other => format!("{other:?}"),
+                    })
+                    .collect()
+            };
+            // Each request is answered with its row, until nothing is asked for any more.
+            // WEBSERVICE is volatile, so a reply may start another round.
+            let mut answered = 0;
+            for _ in 0..40 {
+                drain(&mut server);
+                let asked = route.0.borrow().len();
+                for id in answered..asked {
+                    let row = route.0.borrow()[id].url.rsplit('/').next().unwrap().to_owned();
+                    let reply = calc_func::FetchReply::Body(row.into_bytes());
+                    server.complete_fetch(id as u64 + 1, reply.into_value(calc_func::FetchKind::Text));
+                }
+                answered = asked;
+            }
+            let expected: Vec<_> = (1..=4)
+                .map(|row| format!("{:?}", calc_func::FetchReply::Body(row.to_string().into_bytes()).into_value(calc_func::FetchKind::Text)))
+                .collect();
+            assert_eq!(shown(&server), expected, "settled before Enable: {settled}");
+        }
     }
 
     /// A formula entered in the worker fetches through the server's route, parks, and takes its
