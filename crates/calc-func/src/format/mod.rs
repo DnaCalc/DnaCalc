@@ -1285,6 +1285,13 @@ fn numeric(
         .collect::<Result<String, Failure>>()?;
 
     let scaled = if scientific_tokens { value.abs() } else { scaled_magnitude(value, items, scale_groups) };
+    // A number the percent signs carry past the binary64 range has no digits: #VALUE! (Excel
+    // 16.0.20625, sweep280 numbers/TEXT-panic.txt: TEXT(1E+307,"0%"), TEXT(1E+307,"#,##0%") and
+    // TEXT(1.7976931348623157E+308,"0,,%") are #VALUE!, while TEXT(1E+307,"0.0E+00%") is
+    // 1.0E+307%, its percent sign scaling nothing).
+    if !scaled.is_finite() {
+        return Err(Failure::Value);
+    }
     let comma_grouping = comma.is_some_and(|layout| layout.grouping);
     let places = fraction.len() as i32;
 
@@ -3489,6 +3496,27 @@ mod tests {
 
     fn t(value: f64, code: &str) -> Rendered {
         text(&host(), DateSystem::System1900, value, code)
+    }
+
+    /// Excel 16.0.20625 (sweep280 numbers/TEXT-panic.txt): percent signs that scale a number past
+    /// the binary64 range give #VALUE!; the digit writer never sees infinity.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn percent_past_the_range_is_value_error() {
+        for (value, code) in [
+            (1e307, "0%"),
+            (1e307, "0.00%"),
+            (1e307, "#,##0%"),
+            (1e306, "0%%"),
+            (-1e307, "0%"),
+            (-1e307, "0%;0%"),
+            (f64::MAX, "0%"),
+            (f64::MAX, "0,,%"),
+            (f64::MAX, "0.0%;0;0"),
+        ] {
+            assert_eq!(t(value, code), Err(Failure::Value), "TEXT({value:e}, {code:?})");
+        }
+        assert_eq!(t(1e307, "0.0E+00%").as_deref(), Ok("1.0E+307%"));
     }
 
     /// Rows of the TEXT deep fuzz (lane fzb1, seed 1) and lane fxc2's code lab, Excel 16.0.20625
