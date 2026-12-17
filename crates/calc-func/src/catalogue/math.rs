@@ -260,7 +260,13 @@ ported_shared_family! {
     45 seriessum |s, a, sv| {
         let x = super::kit::num_without_logical(s, a, 0)?;
         let mut exponent = super::kit::num_without_logical(s, a, 1)?;
-        let m = super::kit::num_without_logical(s, a, 2)?;
+        // The step m is first used after the first term: Excel's overflow number there is a NaN that
+        // makes a second power #NUM! (sweep280, Excel 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307):
+        // SERIESSUM(1,1,G2,1) is 1, SERIESSUM(2,1,G2,{1,1}) #NUM!).
+        let m = match a[2].as_number() {
+            Some(m) if a[2].is_excel_overflow() => m,
+            _ => super::kit::num_without_logical(s, a, 2)?,
+        };
         // The coefficients are one value read as a number (a cell of its own too: "5" there is 5, TRUE
         // and "" are #VALUE!), or the numbers of an array or a larger reference in row-major order: a
         // blank cell is skipped, so the next coefficient takes its power, and any other value, numeric

@@ -446,7 +446,9 @@ ported_shared_family! {
         // #VALUE!, `CONVERT(1,#N/A,TRUE)` #N/A, `CONVERT(1,"abc",#N/A)` #N/A; sweep280:
         // `CONVERT("abc",#N/A,"m")` #VALUE!).
         super::kit::reject_logical(&a[0])?;
-        let x = num(s, a, 0)?;
+        // Excel's overflow number reaches the kernel as the NaN it is stored as.
+        let overflow = a[0].is_excel_overflow();
+        let x = if overflow { a[0].as_number().expect("a stored number") } else { num(s, a, 0)? };
         for value in &a[1..3] {
             if let Some(code) = value.as_error() {
                 return fail(code);
@@ -455,6 +457,9 @@ ported_shared_family! {
         }
         let from = text(s, a, 1)?;
         let to = text(s, a, 2)?;
-        out(s, k::misc_conversion_family::convert_kernel(x, &from, &to))
+        match k::misc_conversion_family::convert_kernel(x, &from, &to) {
+            Ok(n) if overflow => Ok(CalcValue::excel_overflow_number(n).expect("the overflow number unchanged")),
+            result => out(s, result),
+        }
     }
 }

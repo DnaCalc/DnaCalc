@@ -124,6 +124,13 @@ fn numbers(
                     _ => {}
                 }
             }
+            // The directed functions read Excel's overflow number as the value its bits hold,
+            // 2^1024 times the significand (sweep280, Excel 16.0.20625, G2 =
+            // ROUND(2^1023*(2-2^-52),-307), 1.8E+308: TRUNC(G2) and ROUNDDOWN(G2,15) are G2,
+            // ROUNDDOWN(G2,-308) 1E+308, TRUNC(G2,-309) 0, ROUNDUP(G2,1) #NUM!).
+            if index == 0 && matches!(id, ROUNDUP | ROUNDDOWN | TRUNC) && argument.is_excel_overflow() {
+                return Ok(argument.as_number().expect("a stored number"));
+            }
             if (matches!(id, ABS | SIGN | EVEN | ODD)
                 || index == 0 && matches!(id, CEILING | FLOOR | QUOTIENT))
                 && argument.as_number().is_some_and(f64::is_subnormal)
@@ -494,10 +501,12 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
     // All616 exponent controls (-307..308) agree, including the double-rounding
     // discriminator at10^126. General coefficient conversion is a separate step.
     let unit = site.nearest(&ExactDecimal::unit(position).rounded_pc64())?;
-    // A positive number whose reading lies less than 2^-1026 above the truncation, both as
-    // binary64, stays at it (Excel 16.0.20527: ROUNDUP(1.0001086461844975E-307,307) is 1E-307, while
-    // ROUNDUP(-1.0001086461844975E-307,307) is -2E-307). The negative rule has no such distance.
-    if wide.is_none() && number > 0.0 && site.nearest(&reading)? - lower < SMALLEST_DISTANCE {
+    // The reading less the truncation, both as binary64, is tested for zero as Excel tests a number
+    // against zero, on its high 16 bits: a positive distance below 2^-1026 counts as none and the
+    // number stays at the truncation, while any negative one, a negative number's, is a distance
+    // (Excel 16.0.20527: ROUNDUP(1.0001086461844975E-307,307) is 1E-307, while
+    // ROUNDUP(-1.0001086461844975E-307,307) is -2E-307).
+    if wide.is_none() && super::kit::excel_hi16_zero(site.nearest(&reading)? - lower) {
         return Ok(flush(lower));
     }
     let magnitude = site.add(lower.abs(), unit)?;
@@ -517,7 +526,7 @@ fn directed_initial_underflow(
 ) -> Step<Option<f64>> {
     // Only the lowest normal binade can have a15-digit reading below MIN_NORMAL.
     // Keep arithmetic-free exact calls on their existing path, including under Exact mode.
-    if number.abs() >= 2.0 * f64::MIN_POSITIVE || reading.is_value_of(number) {
+    if !(number.abs() < 2.0 * f64::MIN_POSITIVE) || reading.is_value_of(number) {
         return Ok(None);
     }
     if !site.nearest(reading)?.is_subnormal() {
@@ -669,19 +678,9 @@ fn floor(
 /// quotient beyond binary64's range gives an infinite product, which the number rule publishes
 /// as #NUM!.
 fn to_multiple(site: &Site<'_>, number: f64, significance: f64, toward: Toward) -> Step<f64> {
-    let quotient = site.divide(number, significance)?;
-    let quotient = if quotient.is_subnormal() {
-        0.0
-    } else {
-        quotient
-    };
     // Counted from the quotient rounded to 15 significant digits, as Excel counts (dc-j9k; see
     // ceiling_floor_family::excel_quotient).
-    let quotient = if quotient.is_finite() && quotient != 0.0 {
-        crate::ported::ceiling_floor_family::excel_quotient(number, significance)
-    } else {
-        quotient
-    };
+    let quotient = crate::ported::ceiling_floor_family::counted_quotient(site.divide(number, significance)?);
     let count = match toward {
         Toward::Up => decimal::ceil(quotient),
         Toward::Down => decimal::floor(quotient),
@@ -796,8 +795,7 @@ const VELTKAMP_SPLIT: f64 = 134_217_729.0;
 /// 2^26: from here a subnormal remainder gives #NUM!.
 const MOD_DEKKER_COUNT: f64 = 67_108_864.0;
 
-/// 2^-1026: ROUNDUP's smallest distance above the truncation, and MOD's smallest subnormal
-/// remainder taken from the divisor rather than added to it.
+/// 2^-1026: MOD's smallest subnormal remainder taken from the divisor rather than added to it.
 const SMALLEST_DISTANCE: f64 = f64::MIN_POSITIVE / 16.0;
 
 /// The magnitude of number/divisor at and above which Excel's MOD is #NUM!, measured by bisection
