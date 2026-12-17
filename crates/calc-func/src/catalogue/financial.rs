@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, flag, given, grid, num, num_with_subnormal, numbers, opt, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
+use super::kit::{fail, flag, given, grid, num, num_as_stored, num_with_subnormal, numbers, opt, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -441,7 +441,8 @@ ported_shared_family! {
         tv_out(s, tv::mirr(&values, finance_rate, reinvest_rate))
     }
     11 fvschedule_fn |s, a, sv| {
-        let principal = required_num(s, a, 0)?;
+        required_number(&a[0])?;
+        let principal = num_as_stored(s, a, 0)?;
         let rates = schedule(s, a, 1, sv)?;
         tv_out(s, tv::fvschedule(principal, &rates))
     }

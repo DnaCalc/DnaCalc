@@ -438,7 +438,11 @@ pub(super) fn texts(a: &[u16], b: &[u16], want: Want) -> Result<Ordering, Beyond
 /// against a Latin letter too (Excel 16.0.20625, 2026-12-16, text/r3/pslm.txt and labels.txt:
 /// SEARCH("aa","a"&U+30FC), SEARCH("bb","b"&U+30FC), SEARCH("aa","a"&U+309D) and MATCH("aa",
 /// {"a"&U+30FC},0) find it, while "a"&U+30FC="aa" is FALSE and COUNTIF of the plain criterion
-/// "aa" counts nothing). On texts of code units up to `z` the passes agree.
+/// "aa" counts nothing). A run and a stretch of code units up to `z` are equal only unit for unit,
+/// ignoring the case of letters: there U+0000 counts as any unit does, while the second pass, which
+/// reads every other text, weighs it nothing (Excel 16.0.20625, 2026-12-17, sweep280 text/r5
+/// nulsearch.txt with N for U+0000: SEARCH("b"&N,N&"b"), SEARCH("bc"&N,"b"&N&"c") and
+/// SEARCH("x"&N&"b","x"&N&"c") are #VALUE!, SEARCH("é"&N,N&"é") and SEARCH("ä"&N,N&"ä") 1).
 pub(super) fn stretch_equal(run: &[u16], stretch: &[u16]) -> Result<bool, Beyond> {
     const Z: u16 = 0x007A;
     if run == stretch {
@@ -446,13 +450,7 @@ pub(super) fn stretch_equal(run: &[u16], stretch: &[u16]) -> Result<bool, Beyond
     }
     if run.iter().chain(stretch).all(|&unit| unit <= Z) {
         let fold = |unit: u16| if (0x61..=Z).contains(&unit) { unit - 0x20 } else { unit };
-        let alnum = |unit: u16| u8::try_from(unit).is_ok_and(|byte| byte.is_ascii_alphanumeric());
-        match run.iter().zip(stretch).find(|(x, y)| fold(**x) != fold(**y)) {
-            None => return Ok(true),
-            // Two different letters or digits differ in their primary weights.
-            Some((&x, &y)) if alnum(x) && alnum(y) => return Ok(false),
-            Some(_) => return collation::compare(run, stretch).map(Ordering::is_eq),
-        }
+        return Ok(run.iter().zip(stretch).all(|(x, y)| fold(*x) == fold(*y)));
     }
     collation::weighed(run, stretch).map(Ordering::is_eq)
 }

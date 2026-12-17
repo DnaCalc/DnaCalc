@@ -741,26 +741,29 @@ pub mod random {
     }
 }
 
-/// Functions for multidimensional cube data.
+/// Functions for multidimensional cube data. Each runs once per cell of an array or a range at
+/// every argument but the member or set expression of CUBEMEMBER, CUBEVALUE and CUBESET, which
+/// reads several members as one tuple (Excel 16.0.20625, sweep280 cube1, 2026-12-17, 78 calls:
+/// `=CUBESET("a","x","c",1,D2:D3)` spills two answers, `=CUBESET("a",D2:D3,"c",1,"s")` is one).
 pub mod cube_functions {
     use super::*;
     /// Stable family code used by the entries in this fragment.
     pub const CODE: u16 = 324;
     data_family! {
         code: CODE;
-    1 "CUBEMEMBER" (2, 3) [R "connection", R "member_expression", R "caption"] traits value_error_references;
+    1 "CUBEMEMBER" (2, 3) [R "connection" + kernel_lifts, R "member_expression", R "caption" + kernel_lifts] traits value_error_references;
     ;
-    2 "CUBEVALUE" (1, 127) [R "connection", R "member_expression"] traits value_error_references;
+    2 "CUBEVALUE" (1, 127) [R "connection" + kernel_lifts, R "member_expression"] traits value_error_references;
     ;
-    3 "CUBESET" (2, 5) [R "connection", R "set_expression", R "caption", R "sort_order", R "sort_by"] traits value_error_references;
+    3 "CUBESET" (2, 5) [R "connection" + kernel_lifts, R "set_expression", R "caption" + kernel_lifts, R "sort_order" + kernel_lifts, R "sort_by" + kernel_lifts] traits value_error_references;
     ;
-    4 "CUBESETCOUNT" (1, 1) [R "set"] traits value_error_references;
+    4 "CUBESETCOUNT" (1, 1) [R "set" + kernel_lifts] traits value_error_references;
         context [Cells]; ;
-    5 "CUBERANKEDMEMBER" (3, 4) [R "connection", R "set_expression", R "rank", R "caption"] traits value_error_references;
+    5 "CUBERANKEDMEMBER" (3, 4) [R "connection" + kernel_lifts, R "set_expression" + kernel_lifts, R "rank" + kernel_lifts, R "caption" + kernel_lifts] traits value_error_references;
     ;
-    6 "CUBEMEMBERPROPERTY" (3, 3) [R "connection", R "member_expression", R "property"] traits value_error_references;
+    6 "CUBEMEMBERPROPERTY" (3, 3) [R "connection" + kernel_lifts, R "member_expression" + kernel_lifts, R "property" + kernel_lifts] traits value_error_references;
     ;
-    7 "CUBEKPIMEMBER" (3, 4) [R "connection", R "kpi_name", R "kpi_property", R "caption"] traits value_error_references;
+    7 "CUBEKPIMEMBER" (3, 4) [R "connection" + kernel_lifts, R "kpi_name" + kernel_lifts, R "kpi_property" + kernel_lifts, R "caption" + kernel_lifts] traits value_error_references;
     ;
     }
 }

@@ -1415,6 +1415,19 @@ impl Run<'_, '_> {
                         self.stack.push(value);
                         Ok(())
                     }
+                    Instruction::ImplicitResult => {
+                        let value = self.stack.pop().expect("an operand");
+                        let one_error = lifted_array(&value).is_some_and(|array| {
+                            array.shape().rows * array.shape().cols == 1
+                                && matches!(first_element(array).core_ref(), CoreRef::Error(_))
+                        });
+                        self.stack.push(if one_error {
+                            value
+                        } else {
+                            refops::implicit(&value, instance.anchor.cell())
+                        });
+                        Ok(())
+                    }
                     Instruction::FormulaTextSource => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
@@ -1602,7 +1615,13 @@ impl Run<'_, '_> {
             && let [area] = reference.areas()
             && area.cell_count() > 1
         {
-            return Ok(CalcValue::error(WorksheetErrorCode::Value));
+            // A call that an array beside it repeats reads the range by turns ([`RangeTurn`]);
+            // [`Self::admit_arguments`] refuses it in any other call.
+            return Ok(if refuses_range_by_turns(target, index) {
+                value
+            } else {
+                CalcValue::error(WorksheetErrorCode::Value)
+            });
         }
         if calc_catalogue::arguments::bounds_computed_text(target.0.spelling()) {
             return self.admit_value(bounded_text(value), admission);
@@ -1764,13 +1783,20 @@ impl Run<'_, '_> {
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
-        if refused(target, self.instance.plan.form, &arguments) {
+        if refused(target, &arguments) {
             for index in 0..arguments.len() {
-                if kernel_lifts(target, index) {
+                if form == FormulaForm::Dynamic && kernel_lifts(target, index) {
                     let value = std::mem::replace(&mut arguments[index], CalcValue::empty());
                     arguments[index] = self.admit_value(value, Admission::Lift)?;
                 }
-                lifted |= is_lifted_when_refused(target, index, &arguments[index]);
+                lifted |= is_lifted_when_refused(target, form, index, &arguments[index]);
+            }
+        }
+        if !lifted {
+            for (index, argument) in arguments.iter_mut().enumerate() {
+                if range_by_turns(target, index, argument).is_some() {
+                    *argument = CalcValue::error(WorksheetErrorCode::Value);
+                }
             }
         }
         for index in 0..arguments.len() {
@@ -2225,17 +2251,102 @@ impl Run<'_, '_> {
         result
     }
 
+    /// One run of a repeated call with `ranges` that [`RangeTurn`] describes. `element` holds the
+    /// arguments, #VALUE! for a range not read before.
+    fn eager_by_turns(
+        &mut self,
+        target: Target,
+        element: &mut [CalcValue],
+        ranges: &mut [RangeTurn],
+        synthetic: bool,
+    ) -> Result<CalcValue, EvalFault> {
+        let Some(array) = ranges.iter().position(|range| range.read == RangeRead::Cells) else {
+            let value = self.eager(target, element, synthetic)?;
+            if matches!(value.core_ref(), CoreRef::Error(_)) {
+                for range in ranges {
+                    if range.read == RangeRead::NotYet
+                        && self.reaches(target, element.to_vec(), range.index)
+                    {
+                        range.read = RangeRead::Cells;
+                        break;
+                    }
+                }
+            }
+            return Ok(value);
+        };
+        let (index, area) = (ranges[array].index, ranges[array].area);
+        ranges[array].read = RangeRead::LastCell;
+        element[index] = self.reader.value_of(&ReferenceLike::cell(area.first()))?;
+        let first = self.eager_by_turns(target, element, ranges, synthetic)?;
+        // The runs over the other cells give no answer, and the observer is not shown them. They
+        // matter only for the ranges they meet.
+        let (held, observer) = (self.held.take(), self.observer.take());
+        let mut rest = Ok(());
+        let rows = area.first().row()..=area.last().row();
+        let cells = rows.flat_map(|row| {
+            (area.first().column()..=area.last().column())
+                .map(move |column| CellKey::new(area.sheet(), row, column).expect("a cell of the area"))
+        });
+        for cell in cells.skip(1) {
+            if ranges.iter().all(|range| range.read == RangeRead::LastCell) {
+                break;
+            }
+            rest = self
+                .reader
+                .value_of(&ReferenceLike::cell(cell))
+                .and_then(|value| {
+                    element[index] = value;
+                    self.eager_by_turns(target, element, ranges, synthetic).map(drop)
+                });
+            if rest.is_err() {
+                break;
+            }
+        }
+        (self.held, self.observer) = (held, observer);
+        rest?;
+        element[index] = self.reader.value_of(&ReferenceLike::cell(area.last()))?;
+        Ok(first)
+    }
+
+    /// Whether `target` reads argument `index` of `arguments` before another argument stops it: a
+    /// function stops at the first error it reads, so an error that no other argument holds comes
+    /// back exactly then. The observer is not shown the call.
+    fn reaches(&mut self, target: Target, mut arguments: Vec<CalcValue>, index: usize) -> bool {
+        use WorksheetErrorCode::{Blocked, Busy, Calc, Field, GettingData, NA, Null, Ref, Spill};
+        let held_by = |code: WorksheetErrorCode| {
+            arguments
+                .iter()
+                .any(|value| matches!(value.core_ref(), CoreRef::Error(held) if held == code))
+        };
+        let mark = [Blocked, Field, Busy, GettingData, Spill, Calc, Null, Ref, NA]
+            .into_iter()
+            .find(|code| !held_by(*code))
+            .expect("at most nine arguments, one of them the range");
+        arguments[index] = CalcValue::error(mark);
+        let (held, observer) = (self.held.take(), self.observer.take());
+        let result = self.eager(target, &arguments, true);
+        (self.held, self.observer) = (held, observer);
+        matches!(result, Ok(value) if matches!(value.core_ref(), CoreRef::Error(code) if code == mark))
+    }
+
     fn lifted_elements(
         &mut self,
         target: Target,
         arguments: &[CalcValue],
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
-        let refused = refused(target, self.instance.plan.form, arguments);
+        let form = self.instance.plan.form;
+        let refused = refused(target, arguments);
         let lifted: Vec<usize> = (0..arguments.len())
             .filter(|&index| {
-                is_lifted(target, self.instance.plan.form, index, &arguments[index])
-                    || refused && is_lifted_when_refused(target, index, &arguments[index])
+                is_lifted(target, form, index, &arguments[index])
+                    || refused && is_lifted_when_refused(target, form, index, &arguments[index])
+            })
+            .collect();
+        let mut ranges: Vec<RangeTurn> = (0..arguments.len())
+            .filter_map(|index| {
+                let area = range_by_turns(target, index, &arguments[index])?;
+                Some(RangeTurn { index, area, read: RangeRead::NotYet })
             })
             .collect();
         // dc-b1l: a call run once per reference of an array of references gives values, not
@@ -2263,6 +2374,9 @@ impl Run<'_, '_> {
         let mut previous_match: Option<(CalcValue, CalcValue)> = None;
         let mut cells = Vec::with_capacity(shape.rows * shape.cols);
         let mut element: Vec<CalcValue> = arguments.to_vec();
+        for range in &ranges {
+            element[range.index] = CalcValue::error(WorksheetErrorCode::Value);
+        }
         // A lifted XLOOKUP reads a match but passes if_not_found through
         // unchanged. Keep a reference fallback as an array element so
         // lifted_element can return it even when it names the same cells
@@ -2369,7 +2483,11 @@ impl Run<'_, '_> {
                     }
                     continue;
                 }
-                let value = self.eager(target, &element, synthetic)?;
+                let value = if ranges.is_empty() {
+                    self.eager(target, &element, synthetic)?
+                } else {
+                    self.eager_by_turns(target, &mut element, &mut ranges, synthetic)?
+                };
                 // SORT, SORTBY and UNIQUE use up their first two arguments with the first array
                 // they give, an empty one (#CALC!) included; a refused call leaves them. Later
                 // positions run on two blanks with their own options (Excel 20625:
@@ -2387,9 +2505,15 @@ impl Run<'_, '_> {
                     },
                     // Excel 20625 (dc-mlhgn, dc-ebb.11): each INDEX selector
                     // or XLOOKUP key contributes the first cell's value even
-                    // when the selected reference is a whole row or column.
+                    // when the selected reference is a whole row or column. A
+                    // reference an array holds stays one, as it does when INDEX
+                    // takes the whole column (Excel 16.0.20625, sweep280 index2,
+                    // 2026-12-17: `=INDEX(OFFSET(A1,{0;1},0,2),{1;2},1)` shows two
+                    // #VALUE!, and SUMIF, ROW and AREAS of it read each reference).
                     CoreRef::Reference(reference)
-                        if xlookup || target.0.id() == calc_catalogue::lookup::INDEX =>
+                        if xlookup
+                            || target.0.id() == calc_catalogue::lookup::INDEX
+                                && !reference_array(&arguments[0]) =>
                     {
                         self.reader.value_of(&ReferenceLike::cell(reference.areas()[0].first()))?
                     }
@@ -3189,27 +3313,78 @@ fn takes_only_a_reference(target: Target, index: usize) -> bool {
         || target.0.parameter_class(index) == Some(ParameterClass::Reference)
 }
 
-/// Whether a dynamic formula gives a computed value, an array included, where `target` takes only a
+/// Whether a formula gives a computed value, an array included, where `target` takes only a
 /// reference. Excel then runs the call as if every parameter took one value: once per element of
 /// every array, the criteria's ranges included, and each element is refused as a value is there
 /// (Excel 16.0.20625, sweep280 reflift: `=SUBTOTAL(9,IF(TRUE,{1,2}))` spills two #VALUE!,
 /// `=RANK({1;2},IF(TRUE,{1,2}))` and `=COUNTIF(IF(TRUE,{1,2}),{1;2})` two by two, and
 /// `=COUNTIF(IF(TRUE,#N/A),A1:A2)` is #N/A over #N/A).
-fn refused(target: Target, form: FormulaForm, arguments: &[CalcValue]) -> bool {
-    form == FormulaForm::Dynamic
-        && arguments.iter().enumerate().any(|(index, value)| {
-            value.as_reference().is_none()
-                && takes_only_a_reference(target, index)
-                && !reference_array(value)
-        })
+///
+/// A formula Excel stores in the older form does so too (Excel 16.0.20625, sweep280:
+/// `=TYPE(ROW(INDEX({1;2;3},1)))` is 64, the type of an array), except that the functions which
+/// lift over their criteria themselves do not lift over the ranges there.
+fn refused(target: Target, arguments: &[CalcValue]) -> bool {
+    arguments.iter().enumerate().any(|(index, value)| {
+        value.as_reference().is_none()
+            && takes_only_a_reference(target, index)
+            && !reference_array(value)
+    })
 }
 
 /// Whether argument `index` of a call that is [`refused`] is lifted over, beside those
 /// [`is_lifted`] names.
-fn is_lifted_when_refused(target: Target, index: usize, value: &CalcValue) -> bool {
+fn is_lifted_when_refused(
+    target: Target,
+    form: FormulaForm,
+    index: usize,
+    value: &CalcValue,
+) -> bool {
     lifted_array(value).is_some()
         && !reference_array(value)
-        && (takes_only_a_reference(target, index) || kernel_lifts(target, index))
+        && (takes_only_a_reference(target, index)
+            || form == FormulaForm::Dynamic && kernel_lifts(target, index))
+}
+
+/// A range at an argument that takes one value, in a call that an array beside it repeats
+/// ([`calc_catalogue::refuses_range_by_turns`]). Excel 16.0.20625 (sweep280 multi1 to multi6, order1
+/// and rel2 to rel4, 2026-12-17) works the elements row by row and reads each element's arguments
+/// in the function's own order:
+/// - A range not read before is #VALUE!, which ends the run as any error does. From then on the
+///   argument holds the range's cells as an array.
+/// - A run that holds such an array runs the function once per cell of it, row by row. Its answer
+///   is that of the first cell, and the argument keeps the last cell's value. The other cells' runs
+///   show in what they do to the ranges they meet.
+///
+/// `=EDATE({1;2;3},A2:A4)` over 2, 3, 4 is #VALUE!|62|124. `=AMORLINC(A1:A3,45000,45200,{0;0;0;0},0,
+/// E1:E3,0)` is #VALUE! twice and then the call on A3 and E3; with `{0;"x";0;0}` it is #VALUE!
+/// three times and then the call on A3 and E1.
+struct RangeTurn {
+    index: usize,
+    area: GridArea,
+    read: RangeRead,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RangeRead {
+    NotYet,
+    Cells,
+    LastCell,
+}
+
+/// The range `value` is, when argument `index` of `target` reads it as [`RangeTurn`] says.
+fn range_by_turns(target: Target, index: usize, value: &CalcValue) -> Option<GridArea> {
+    match value.core_ref() {
+        CoreRef::Reference(reference) => match reference.areas() {
+            [area] if area.cell_count() > 1 && refuses_range_by_turns(target, index) => Some(*area),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn refuses_range_by_turns(target: Target, index: usize) -> bool {
+    calc_catalogue::declaration(target.0.id())
+        .is_some_and(|entry| calc_catalogue::refuses_range_by_turns(entry, index))
 }
 
 /// Whether `target`'s kernel lifts over argument `index` itself, as the conditional functions do
@@ -3941,6 +4116,14 @@ mod tests {
                                     LiftingMode::Legacy(LegacyContext::Aggregate),
                                     LiftingOrigin::Array,
                                 ) => Lifting::Elementwise,
+                                // The CUBE functions run once per reference too (Excel
+                                // 16.0.20625, sweep280 cube1, 2026-12-17).
+                                (LiftingMode::Dynamic, LiftingOrigin::ReferenceArray)
+                                    if entry.held_references(index)
+                                        != calc_catalogue::HeldReferences::Refuse =>
+                                {
+                                    Lifting::Elementwise
+                                }
                                 _ => Lifting::Unmeasured,
                             }
                         } else {
@@ -4221,16 +4404,11 @@ mod tests {
                     legacy_ref,
                 ),
             ] {
-                // Only a reference is taken here, so a dynamic formula runs the function once for each
-                // element of a computed array (Excel 16.0.20625, sweep280 reflift and reflift2).
-                let range_array = if mode == LiftingMode::Dynamic {
-                    Lifting::Elementwise
-                } else {
-                    Lifting::Whole
-                };
+                // Only a reference is taken here, so the function runs once for each element of a
+                // computed array (Excel 16.0.20625, sweep280 reflift, reflift2 and onecell).
                 for &index in range_indices {
                     for (origin, want) in [
-                        (LiftingOrigin::Array, range_array),
+                        (LiftingOrigin::Array, Lifting::Elementwise),
                         (LiftingOrigin::Range, Lifting::Whole),
                         (LiftingOrigin::ReferenceArray, ref_array),
                     ] {

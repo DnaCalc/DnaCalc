@@ -108,9 +108,8 @@ pub trait ConditionalObserver {
     fn selected(&mut self, _offset: u64) {}
 }
 
-type Kernel = fn(&[CalcValue], &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault>;
-
-/// The call once per element when a criterion is an array or a reference of several cells: an
+/// The call once per element when a criterion (or an argument of a CUBE function that the catalogue
+/// declares so) is an array or a reference of several cells: an
 /// array of the answers, as tall as the tallest such criterion and as wide as the widest. A
 /// criterion of one row or one column is repeated over the others, so a column of names against
 /// a row of months fills a table; past the end of a longer one the criterion is the value #N/A,
@@ -118,11 +117,11 @@ type Kernel = fn(&[CalcValue], &mut EvalServices<'_>) -> Result<CalcValue, Funct
 /// `=SUMIFS(AA1:AA6,Y1:Y6,{"a";"b";"c"},Z1:Z6,{1;2})` adds, in its third row, the rows holding "c"
 /// and #N/A). A cell of a criteria reference is passed as a one-cell reference.
 /// Lifted positions follow the catalogue declaration (`Parameter::kernel_lifts` with `ArgumentGroups`).
-fn lift(
+pub(super) fn lift(
     id: super::FunctionId,
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
-    kernel: Kernel,
+    kernel: impl Fn(&[CalcValue], &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault>,
 ) -> Result<CalcValue, FunctionFault> {
     enum Many<'a> {
         Array(&'a CalcArray),

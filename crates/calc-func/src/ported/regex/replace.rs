@@ -338,14 +338,24 @@ pub(crate) fn parse_replacement(replacement: &str) -> Replacement {
 /// Text with its case forced as Excel's UPPER and LOWER force it: the replacement's case escapes
 /// go through Excel's own casing, not PCRE2's tables (Excel: "\\L" leaves U+1E9E and U+A7DC as
 /// they are and "\\U" leaves U+10428; Σ lowers to ς before the end or a separator, so "\\LΣΣ"
-/// is "σς" and "\\lΣΣ" is "ςΣ").
+/// is "σς" and "\\lΣΣ" is "ςΣ"). Where UPPER and LOWER stop at a U+0000, the escapes case the text
+/// after it too, each piece between them as a text of its own (Excel 16.0.20625, cfr2
+/// 12-text-functions: with N for U+0000, REGEXREPLACE("a"&N&"b","(a"&N&"b)","\\U$1") is "A"&N&"B"
+/// and REGEXREPLACE("A"&N&"B","(A"&N&"B)","\\L$1") "a"&N&"b").
 fn forced(chars: &[char], case: Case) -> Vec<char> {
-    let text = ExcelText::from_utf16_code_units(chars.iter().collect::<String>().encode_utf16().collect());
-    let cased = match case {
-        Case::Upper => tk::upper(&text),
-        Case::Lower => tk::lower(&text),
-    };
-    cased.to_string_lossy().chars().collect()
+    let mut out = Vec::with_capacity(chars.len());
+    for (index, piece) in chars.split(|&ch| ch == '\0').enumerate() {
+        if index > 0 {
+            out.push('\0');
+        }
+        let text = ExcelText::from_utf16_code_units(piece.iter().collect::<String>().encode_utf16().collect());
+        let cased = match case {
+            Case::Upper => tk::upper(&text),
+            Case::Lower => tk::lower(&text),
+        };
+        out.extend(cased.to_string_lossy().chars());
+    }
+    out
 }
 
 /// The case forcing in effect: one letter's, and the rest's, whose characters are cased together

@@ -94,6 +94,9 @@ pub(super) struct Program {
     /// places after a newline, a CR LF counting as one (Excel: "(?m)^\n" and "(?m)(^\n)" do not
     /// match "a\r\nb", "(*CR)(?m)^\n" and "(?m)^\n|x" do).
     pub(super) startline: bool,
+    /// Every branch starts with `\A`, `\G` or `^` outside multiline mode (PCRE2's anchored
+    /// pattern): it bounds how far PCRE2 looks for a required character ([`super::search`]).
+    pub(super) anchored: bool,
 }
 
 /// The longest lookbehind branch of several lengths PCRE2 compiles (its max_lookbehind), and the
@@ -406,6 +409,9 @@ impl Compiler<'_> {
 
     /// A single repeat whose next item can never start where it stops, or that ends the pattern.
     fn auto_possessive(&self, run: &Single, follow: Follow<'_>) -> bool {
+        if self.parsed.settings.no_auto_possess {
+            return false;
+        }
         match follow {
             Follow::End => !self.has_call,
             Follow::Unknown => false,
@@ -674,6 +680,17 @@ fn names_cr_or_lf(node: &Node) -> bool {
     })
 }
 
+/// Whether every branch starts with `\A`, `\G` or `^` outside multiline mode, through groups.
+fn anchored(node: &Node) -> bool {
+    match node {
+        Node::Assert(super::parse::Assertion::Start | super::parse::Assertion::SearchStart) => true,
+        Node::Seq(items) => items.first().is_some_and(anchored),
+        Node::Alt(items) => items.iter().all(anchored),
+        Node::Capture { body, .. } | Node::Atomic(body) => anchored(body),
+        _ => false,
+    }
+}
+
 /// Whether every branch starts with `^` in multiline mode, through groups.
 fn startline(node: &Node) -> bool {
     match node {
@@ -731,6 +748,7 @@ pub(super) fn compile(parsed: &Parsed) -> Result<Program, PatternError> {
         // REGEXTEST("b","(*NO_START_OPT)(?R)z") meets the recursion loop, #VALUE!).
         required: if parsed.settings.no_start_optimize || has_accept(&parsed.root) { Vec::new() } else { required_chars(&parsed.root) },
         startline: !parsed.settings.no_start_optimize && startline(&parsed.root),
+        anchored: anchored(&parsed.root),
     })
 }
 

@@ -103,7 +103,7 @@ pub mod arguments;
 pub mod lifting;
 pub use lifting::{
     LegacyContext, Lifting, LiftingMode, LiftingOrigin, file_form_lifts_range, lifts_only_array_constants,
-    parameter_lifting, rejects_multi_cell_reference,
+    parameter_lifting, refuses_range_by_turns, rejects_multi_cell_reference,
 };
 pub mod aggregate;
 pub mod conditional;

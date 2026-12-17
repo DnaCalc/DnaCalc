@@ -6,7 +6,7 @@ pub fn percentile_inc_kernel(values: &mut [f64], k: f64) -> Result<f64, Workshee
     if !(0.0..=1.0).contains(&k) {
         return Err(WorksheetErrorCode::Num);
     }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.sort_by(|a, b| crate::ported::real_policy::value_order(*a, *b));
     if values.len() == 1 {
         return Ok(values[0]);
     }
@@ -22,7 +22,7 @@ pub fn percentile_exc_kernel(values: &mut [f64], k: f64) -> Result<f64, Workshee
     if values.is_empty() {
         return Err(WorksheetErrorCode::Num);
     }
-    values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    values.sort_by(|a, b| crate::ported::real_policy::value_order(*a, *b));
     let rank = crate::ported::excel_numeric::excel_x87_mul(k, values.len() as f64 + 1.0);
     if rank < 1.0 || rank > values.len() as f64 {
         return Err(WorksheetErrorCode::Num);
@@ -40,11 +40,14 @@ fn interpolate_sorted(values: &[f64], rank: f64) -> Result<f64, WorksheetErrorCo
     {
         return Err(WorksheetErrorCode::Num);
     }
-    if lower_index == upper_index {
-        return Ok(values[lower_index - 1]);
-    }
     let lower = values[lower_index - 1];
     let upper = values[upper_index - 1];
+    // Two equal neighbours are that value, one past the double range too, which is no number to
+    // interpolate (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+    // `=PERCENTILE(VSTACK(B1,B1),0.5)` is B1); for other numbers it is what interpolation gives.
+    if lower_index == upper_index || crate::ported::real_policy::value_order(lower, upper).is_eq() {
+        return Ok(lower);
+    }
     // The difference, the step `fraction * (upper - lower)` and the sum are x87 operations each
     // stored to binary64; a subnormal stored step is +0, a subnormal sum is kept (Excel
     // 16.0.20625, lane fxd1 2026-12-11: fuzz seed 1211001 1,309 of 1,309, 4,000 random rows,
@@ -53,7 +56,15 @@ fn interpolate_sorted(values: &[f64], rank: f64) -> Result<f64, WorksheetErrorCo
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_mul, excel_x87_sub};
     let step = excel_x87_mul(rank - lower_index as f64, excel_x87_sub(upper, lower));
     let step = if step.is_subnormal() { 0.0 } else { step };
-    Ok(excel_x87_add(lower, step))
+    // A value past the double range (a NaN, `value_order`) is chosen at its own rank and is no
+    // number to interpolate: #NUM! (Excel 16.0.20625, sweep280 stats overflow, B1 =
+    // ROUND(8E+307*2,-308): `=PERCENTILE(VSTACK(B1,1,2),0.5)` is 2, `=QUARTILE(VSTACK(B1,1,2),1)`
+    // 1.5, `=MEDIAN(B1,1)` #NUM!).
+    let value = excel_x87_add(lower, step);
+    if value.is_nan() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    Ok(value)
 }
 
 #[cfg(test)]

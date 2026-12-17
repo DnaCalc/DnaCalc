@@ -142,6 +142,15 @@ impl ExcelRealPolicy {
     }
 }
 
+/// The order of two numbers a reader handed on: by value, and a number past the double range
+/// (stored as the NaN of its exponent carry) past every number on its sign's side, two of them by
+/// their bits: IEEE 754's total order, as comparison::overflow_numbers states for the operators.
+/// Excel 16.0.20625 (sweep280 stats overflow, B1 = ROUND(8E+307*2,-308)): `=SORT(VSTACK(B1,1,2))`
+/// is {1;2;B1}, `=MEDIAN(VSTACK(B1,1,2))` 2, `=FREQUENCY({1;2;4},VSTACK(B1,1,2))` {1;1;1;0}.
+pub(crate) fn value_order(a: f64, b: f64) -> std::cmp::Ordering {
+    a.partial_cmp(&b).unwrap_or_else(|| a.total_cmp(&b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

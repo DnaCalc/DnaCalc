@@ -104,16 +104,6 @@ fn flag(value: Option<&CalcValue>, default: bool) -> Result<bool, WorksheetError
     }
 }
 
-/// const as GROWTH and LOGEST read it: [`flag`], but a number past the double range is #NUM!
-/// where LINEST and TREND fit without a constant (Excel 16.0.20625, 2026-12-17, over
-/// ROUND(8E+307*2,-308)).
-fn exponential_const(value: Option<&CalcValue>) -> Result<bool, WorksheetErrorCode> {
-    let cell = value.map(|value| value.as_array().and_then(|array| array.get(0, 0)).unwrap_or(value));
-    if cell.is_some_and(CalcValue::is_excel_overflow) {
-        return Err(WorksheetErrorCode::Num);
-    }
-    flag(value, true)
-}
 
 /// A known_y or known_x argument of LINEST, LOGEST, TREND and GROWTH, read for its shape before
 /// its values: text, logicals, blanks and held errors give #VALUE! after the shapes agree.
@@ -180,11 +170,15 @@ enum RegressionInput {
     Coefficients,
 }
 
+/// The most columns a fit takes, the constant's included ([`shape_first_inputs`]).
+const MAX_COLUMNS: usize = 65;
+
 /// known_y, then known_x read into the predictors (#REF! when the shapes disagree), then #VALUE!
 /// for a value that is not a number.
 fn shape_first_inputs(
     args: &[CalcValue],
     input: RegressionInput,
+    const_index: usize,
 ) -> Result<(NumericVector, PreparedPredictorInput), WorksheetErrorCode> {
     let x_argument = args
         .get(1)
@@ -241,6 +235,17 @@ fn shape_first_inputs(
     let y = NumericVector { values: y.values, shape };
     let x_non_numeric = known_x_raw.as_ref().is_some_and(|x| x.non_numeric);
     let known_x = predictor_input_from_optional(known_x_raw.map(|x| x.value), &y)?;
+    // At most 65 columns fit, the constant's column counted unless const reads FALSE; more are
+    // #REF!, as shapes that do not agree are, before a value that is no number (Excel 16.0.20625,
+    // sweep280 stats overflow: `=LINEST(SEQUENCE(66),SEQUENCE(66,65))`, `=LOGEST(..)`,
+    // `=TREND(..)`, `=GROWTH(..)`, `=LINEST(SEQUENCE(1,66),SEQUENCE(65,66))`,
+    // `=LINEST(SEQUENCE(67),SEQUENCE(67,66),FALSE)` and 65 predictors over text are #REF!, while
+    // `=LINEST(SEQUENCE(66),SEQUENCE(66,64))`, `=LINEST(SEQUENCE(66),SEQUENCE(66,65),FALSE)` and
+    // `=TREND(SEQUENCE(66),SEQUENCE(66,65),,FALSE)` fit).
+    let constant = flag(args.get(const_index), true).unwrap_or(true);
+    if known_x.predictors.cols + usize::from(constant) > MAX_COLUMNS {
+        return Err(WorksheetErrorCode::Ref);
+    }
     if known_y.non_numeric || x_non_numeric {
         return Err(WorksheetErrorCode::Value);
     }
@@ -492,9 +497,16 @@ fn prediction_input_from_optional(
 /// The collinearity test's bound on a column's remaining over its initial sum of squares (5 above).
 const COLLINEAR_REMAINDER: f64 = 1.0 / (1u64 << 41) as f64;
 
-/// Excel 20625 substitutes zero for overflow at these stored regression intermediates.
+/// Excel 20625 substitutes zero for a stored regression intermediate that is no finite number:
+/// an overflow, or a step a number past the double range (a NaN to the arithmetic) entered. Each
+/// centred value is one such store, and so is each value of a fit without a constant, so the
+/// running sum of a mean starts again from 0 after that number and its centred value is 0 (Excel
+/// 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308): `=LINEST({1;2;5},VSTACK(B1,1,2))`
+/// is {3.5,-0.8333333333333335}, `=LINEST({1;2;5},VSTACK(1,B1,2))` {69/26,35/39} (the mean
+/// 2/3), `=LINEST({1;2;5},VSTACK(1,2,B1))` {-1.5,8/3} (the mean 0) and
+/// `=LINEST({1;2;5},VSTACK(B1,1,2),FALSE)` {2.4,0}).
 fn regression_intermediate(value: f64) -> f64 {
-    if value.is_infinite() { 0.0 } else { value }
+    if value.is_finite() { value } else { 0.0 }
 }
 
 // Both the fit and its statistics store each product and quotient, flushing
@@ -525,11 +537,13 @@ fn least_squares(
     let n = y.len();
     // LINEST and TREND replace a running sum overflow with zero (dc-j9k.656).
     // LOGEST and GROWTH fail the fit on the first such addition, even without
-    // an intercept. Later cancellation cannot rescue the column (dc-1yq4n).
+    // an intercept. Later cancellation cannot rescue the column (dc-1yq4n). A sum a number past
+    // the double range made no number is such an addition (`=LOGEST({1;2;5},VSTACK(1,B1,2))` and
+    // `=GROWTH({1;2;5},VSTACK(B1,1,2),5,FALSE)` are #NUM!).
     let mean = |values: &[f64]| -> Result<f64, WorksheetErrorCode> {
         let sum = values.iter().try_fold(0.0, |sum, &value| {
             let next = add(sum, value);
-            if kind == FitKind::Exponential && next.is_infinite() {
+            if kind == FitKind::Exponential && !next.is_finite() {
                 Err(WorksheetErrorCode::Num)
             } else {
                 Ok(regression_intermediate(next))
@@ -543,9 +557,9 @@ fn least_squares(
     let mut matrix: Vec<(Option<usize>, Vec<f64>)> = Vec::with_capacity(columns.len() + 1);
     for (index, column) in columns.iter().enumerate() {
         let values = if use_const {
-            column.iter().map(|v| sub(*v, means[index])).collect()
+            column.iter().map(|v| regression_intermediate(sub(*v, means[index]))).collect()
         } else {
-            column.clone()
+            column.iter().map(|v| regression_intermediate(*v)).collect()
         };
         matrix.push((Some(index), values));
     }
@@ -560,7 +574,7 @@ fn least_squares(
     let mut target: Vec<f64> = if use_const {
         y.iter().map(|v| regression_intermediate(sub(*v, y_mean))).collect()
     } else {
-        y.to_vec()
+        y.iter().map(|v| regression_intermediate(*v)).collect()
     };
     let centred_y = target.clone();
     let p = matrix.len();
@@ -1111,7 +1125,7 @@ pub(crate) fn eval_trend_surface(args: &[CalcValue]) -> Result<CalcValue, Worksh
 }
 
 pub(crate) fn eval_growth_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    evaluate_forecast_series(args, exponential_const, exponential_model_from_data, exponential_prediction)
+    evaluate_forecast_series(args, |value| flag(value, true), exponential_model_from_data, exponential_prediction)
 }
 
 fn evaluate_forecast_series(
@@ -1121,7 +1135,7 @@ fn evaluate_forecast_series(
         -> Result<LinearRegressionModel, WorksheetErrorCode>,
     predict: fn(&LinearRegressionModel, &[f64]) -> f64,
 ) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Forecast)?;
+    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Forecast, 3)?;
     // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (an error held in
     // its cell is `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for
     // GROWTH) before reading and shape-checking `new_x`.
@@ -1155,15 +1169,15 @@ fn evaluate_forecast_series(
 }
 
 pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
+    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients, 2)?;
     let use_const = flag(args.get(2), true)?;
     let stats = flag(args.get(3), false)?;
     linest_kernel(&known_y, &known_x, use_const, stats)
 }
 
 pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients)?;
-    let use_const = exponential_const(args.get(2))?;
+    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients, 2)?;
+    let use_const = flag(args.get(2), true)?;
     let stats = flag(args.get(3), false)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
 }

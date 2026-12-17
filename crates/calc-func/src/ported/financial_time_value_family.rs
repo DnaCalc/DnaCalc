@@ -781,7 +781,9 @@ fn discounted_npv(base: f64, cashflows: impl Iterator<Item = f64>) -> Result<f64
 
 pub fn npv(periodic_rate: f64, cashflows: &[f64]) -> Result<f64, FinancialError> {
     validate_finite(&[periodic_rate])?;
-    validate_finite(cashflows)?;
+    // A cash flow past the double range (a NaN to the arithmetic) makes the total no number:
+    // #NUM! (Excel 16.0.20625, sweep280 stats overflow: `=NPV(0.1,VSTACK(B1,1,2))` with B1 =
+    // ROUND(8E+307*2,-308)).
     // Time-zero stored discounts, followed by one division by the stored base.
     discounted_npv(excel_x87_add(1.0, periodic_rate), cashflows.iter().copied())
 }
@@ -1071,7 +1073,12 @@ pub fn mirr(
     reinvest_rate: f64,
 ) -> Result<f64, FinancialError> {
     validate_finite(&[finance_rate, reinvest_rate])?;
-    validate_finite(cashflows)?;
+    // A cash flow past the double range (the only one not finite a reader hands on) is #NUM!
+    // (Excel 16.0.20625, sweep280 stats overflow: `=MIRR(VSTACK(-5,B1,2),0.1,0.1)` with B1 =
+    // ROUND(8E+307*2,-308)).
+    if !cashflows.iter().all(|flow| flow.is_finite()) {
+        return Err(FinancialError::Num);
+    }
     // Excel 20625 (dc-j9k.499-.501): the sign conditions are not read ahead of the discounting.
     // Without a negative flow the finance divisor is zero (#DIV/0!), without a positive one the
     // ratio is zero and MIRR is -1, and an overflowing discount stays #NUM! whichever the signs.
@@ -1137,8 +1144,6 @@ pub fn mirr(
 }
 
 pub fn fvschedule(principal: f64, schedule: &[f64]) -> Result<f64, FinancialError> {
-    validate_finite(&[principal])?;
-    validate_finite(schedule)?;
     let mut result = principal;
     // Live Excel 16.0.20625.20108 (dc-j9k.640): the factor is the x87 sum stored to binary64
     // (1 + (2^-53 + 2^-64) stays 1), and each running product is RN53(RN64(product * factor)).
@@ -1146,7 +1151,11 @@ pub fn fvschedule(principal: f64, schedule: &[f64]) -> Result<f64, FinancialErro
         // Excel 16.0.20625 (dc-j9k.744): a subnormal running product is flushed to +0.
         result = excel_underflow_to_zero(excel_x87_mul(result, excel_x87_add(1.0, *rate)));
     }
-    // Live Excel (dc-j9k.330): an overflowing running product (or an infinity times zero) is 0.
+    // Live Excel (dc-j9k.330): an overflowing running product (or an infinity times zero) is 0,
+    // and so is one that a number past the double range (a NaN to the arithmetic) made no number
+    // (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
+    // `=FVSCHEDULE(2,VSTACK(B1,1,2))`, `=FVSCHEDULE(2,VSTACK(B1,-1))` and
+    // `=FVSCHEDULE(B1,{0.1;0.2})` are 0, as `=FVSCHEDULE(2,VSTACK(1E+300,1E+300))` is).
     if result.is_finite() {
         Ok(result)
     } else {

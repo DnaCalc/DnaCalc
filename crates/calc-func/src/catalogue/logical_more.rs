@@ -13,7 +13,7 @@
 
 use super::FunctionId;
 use super::comparison::{Want, criteria_numbers, order};
-use super::kit::{fail, flag};
+use super::kit::{excel_hi16_zero, fail, flag};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, NumericMode, WorksheetErrorCode};
@@ -279,7 +279,15 @@ const READING_OVERFLOW: f64 = f64::from_bits(0x7fef_ffff_ffff_fffc);
 /// number to the comparison, which then finds it equal to every other: SWITCH(x, y, 1, 0) is 1 for x
 /// the overflow number, DBL_MAX or up to three units below it and every number and blank y tried,
 /// either sign and either side, and 0 at DBL_MAX less four units (Excel 16.0.20527).
+///
+/// The expression less the case is taken first: a difference that is +0 or a positive number whose
+/// high 16 bits are zero (below 2^-1026, [`excel_hi16_zero`], where SIGN and TEXT's sections read a
+/// number as zero) is a match, a negative one is not (Excel 16.0.20625, 2026-12-17, sweep280
+/// subswitch.txt with x = 2^-1022*(1+2^-k)-2^-1022: SWITCH(x,0,1,0) is 1 for k from 5 to 12 and 0 for
+/// k up to 4, SWITCH(0,x,1,0) 0 for every k, SWITCH(2^-1026,2^-1027,1,0) 1 and
+/// SWITCH(2^-1029,2^-1027,1,0) 0, while = holds none of them equal).
 fn same_numbers(site: &Site<'_>, x: f64, y: f64) -> Step<bool> {
     let past = |n: f64| !(n.abs() < READING_OVERFLOW);
-    Ok(past(x) || past(y) || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
+    let below = excel_hi16_zero(site.subtract(x, y)?);
+    Ok(past(x) || past(y) || below || criteria_numbers(site, x, false, y, false)? == Ordering::Equal)
 }

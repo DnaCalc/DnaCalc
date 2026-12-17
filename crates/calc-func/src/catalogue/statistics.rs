@@ -13,7 +13,7 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    fail, given, grid, num, numbers, out, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, given, grid, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
@@ -173,7 +173,7 @@ fn percentile(
     let mut values = list(site, a, 0, sv)?;
     let p = num(site, a, 1)?;
     // A subnormal interpolated value is published (Excel 16.0.20625, lane fxd1 2026-12-11).
-    out_with_subnormal(
+    order_statistic(
         site,
         if exclusive {
             k::percentile_common::percentile_exc_kernel(&mut values, p)
@@ -181,6 +181,13 @@ fn percentile(
             k::percentile_common::percentile_inc_kernel(&mut values, p)
         },
     )
+}
+
+/// An order statistic's result: a value chosen at its rank as it was read, a number past the
+/// double range included ([`out_chosen`]; the kernels refuse to interpolate one), an interpolated
+/// one published with its subnormal kept.
+fn order_statistic(site: &Site<'_>, result: Result<f64, WorksheetErrorCode>) -> Step<CalcValue> {
+    out_chosen(site, result.map_err(Exit::Error)?)
 }
 
 fn quartile(
@@ -191,7 +198,7 @@ fn quartile(
 ) -> Step<CalcValue> {
     // Selector coercion precedes sample errors, but domain validation follows
     // them. Excel rejects negative fractions before truncating the selector.
-    let raw_q = num(site, a, 1)?;
+    let raw_q = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
     if raw_q < 0.0 {
         return fail(WorksheetErrorCode::Num);
@@ -201,7 +208,7 @@ fn quartile(
     if !admitted.contains(&q) {
         return fail(WorksheetErrorCode::Num);
     }
-    out_with_subnormal(
+    order_statistic(
         site,
         if exclusive {
             k::percentile_common::percentile_exc_kernel(&mut values, q / 4.0)
@@ -224,8 +231,8 @@ fn percent_rank(
     mode: PercentRankMode,
 ) -> Step<CalcValue> {
     direct_first(site, a)?;
-    let x = num(site, a, 1)?;
-    let significance = if given(a, 2) { num(site, a, 2)? } else { 3.0 }.trunc() as i64;
+    let x = num_as_stored(site, a, 1)?;
+    let significance = if given(a, 2) { num_as_stored(site, a, 2)? } else { 3.0 }.trunc() as i64;
     let mut values = list(site, a, 0, sv)?;
     out(site, percentrank(&mut values, x, significance, mode))
 }
@@ -378,13 +385,18 @@ ported_shared_family! {
     3 geomean |s, a, sv| {
         direct_first(s, a)?;
         let values = all(s, a, sv, Held::Numbers)?;
-        if values.is_empty() || values.iter().any(|v| *v <= 0.0) {
+        // A value not above zero is #NUM!, compared by its high 16 bits as HARMEAN compares, so a
+        // positive one below 2^-1026 is zero (sweep280 stats: `=GEOMEAN((1+2^-40)*2^-1022-2^-1022,1)`
+        // is #NUM!).
+        if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
             return fail(WorksheetErrorCode::Num);
         }
         // The equal-positive identity also avoids product underflow followed
         // by a log/exp round trip across the minimum-normal boundary.
+        // That value is published as it is, a subnormal too (Excel 16.0.20625, sweep280 stats
+        // review: `=GEOMEAN(C3)` over 1.5*2^-1022-2^-1022 is 0x0008000000000000).
         if values.iter().all(|value| *value == values[0]) {
-            return s.number(values[0]);
+            return out_with_subnormal(s, Ok(values[0]));
         }
         // R26: each product assignment stores from x87 PC64. Independent
         // GEOMEAN(product,1,1) readings distinguish this loop from plain
@@ -399,10 +411,12 @@ ported_shared_family! {
             product = k::excel_numeric::excel_x87_mul(product, x);
             normal &= product.is_normal();
         }
+        // A root below the normal range is published as the split writes it (sweep280 stats:
+        // `=GEOMEAN(C1:C3)` over 0.25, 0.5 and 0.75 times 2^-1022 is 0x0007c69379f4605c).
         if normal {
             s.number(k::excel_numeric::excel_root_x87(product, values.len()))
         } else {
-            s.number(k::excel_numeric::excel_geomean_extended(&values))
+            out_with_subnormal(s, Ok(k::excel_numeric::excel_geomean_extended(&values)))
         }
     }
     4 harmean |s, a, sv| {
@@ -457,15 +471,23 @@ ported_shared_family! {
         if values.is_empty() {
             return fail(WorksheetErrorCode::Num);
         }
+        // The middle number, or the mean of the middle two; two equal ones are that number, one
+        // past the double range too, which is no number to average (Excel 16.0.20625, sweep280
+        // stats overflow and review3, B1 = E3 = ROUND(8E+307*2,-308): `=MEDIAN(VSTACK(B1,1,2))` is
+        // 2, `=MEDIAN(E3,E3)` and `=MEDIAN(B1,B1,1)` are B1, `=MEDIAN(B1,1)` and
+        // `=MEDIAN(1,B1,B1,2)` #NUM!).
         let mid = values.len() / 2;
-        let result = if values.len() % 2 == 1 {
-            values[mid]
-        } else {
-            k::subtotal_aggregate_family::middle_pair_mean(values[mid - 1], values[mid])
-        };
+        let (lower, upper) = (values[(values.len() - 1) / 2], values[mid]);
+        if k::real_policy::value_order(lower, upper).is_eq() {
+            return out_chosen(s, upper);
+        }
+        let mean = k::subtotal_aggregate_family::middle_pair_mean(lower, upper);
+        if mean.is_nan() {
+            return fail(WorksheetErrorCode::Num);
+        }
         // W111's cancellation pairs have normal inputs and retain subnormal
         // results. Their input coercion and middle-value arithmetic stay the same.
-        out_with_subnormal(s, Ok(result))
+        out_with_subnormal(s, Ok(mean))
     }
     6 mode |s, a, sv| { most_frequent(s, a, sv, false) }
     7 mode_sngl |s, a, sv| { most_frequent(s, a, sv, false) }
@@ -638,17 +660,17 @@ ported_shared_family! {
         out_matrix(s, &frequency_counts(&data, &bins))
     }
     55 trend |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true)
+        regression(s, a, sv, k::regression_forecast_family::eval_trend_surface, true, false)
     }
     56 growth |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true)
+        regression(s, a, sv, k::regression_forecast_family::eval_growth_surface, true, true)
     }
     // R25 legacy INDEX captures retain both predictor columns below LINEST and LOGEST.
     57 linest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false)
+        regression(s, a, sv, k::regression_forecast_family::eval_linest_surface, false, false)
     }
     58 logest |s, a, sv| {
-        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false)
+        regression(s, a, sv, k::regression_forecast_family::eval_logest_surface, false, true)
     }
     59 forecast_ets |s, a, sv| {
         ets::evaluate(s, a, sv, ets::Output::Forecast)
@@ -687,6 +709,8 @@ fn regression(
     evaluate: fn(&[CalcValue]) -> Result<CalcValue, WorksheetErrorCode>,
     // TREND and GROWTH, whose third argument is new_xs, not const.
     forecast: bool,
+    // LOGEST and GROWTH.
+    exponential: bool,
 ) -> Step<CalcValue> {
     let flag = |index: usize| index == 3 || index == 2 && !forecast;
     if let Some(code) = a.iter().enumerate().find_map(|(index, argument)| match argument.core_ref() {
@@ -718,10 +742,20 @@ fn regression(
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
             }
             // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
-            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17).
+            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17). A number past
+            // the double range is FALSE there, as given directly (the ported `flag`), except that
+            // LOGEST and GROWTH read it from a cell as #NUM! (Excel 16.0.20625, sweep280 stats
+            // overflow, B1 = ROUND(8E+307*2,-308): `=LOGEST({1;2;5},{1;2;3},B1)` and
+            // `=LOGEST({1;2;5},{1;2;3},TRUE,B1)` are #NUM!, `=LINEST({1;2;5},{1;2;3},B1)` and
+            // `=LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308))` fit without a constant,
+            // `=LOGEST({1;2;5},{1;2;3},HSTACK(B1,TRUE))` is the two fits' first values).
             CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
-                grid(site, &first, 0, sv)?.cells.swap_remove(0)
+                let cell = grid(site, &first, 0, sv)?.cells.swap_remove(0);
+                if exponential && cell.is_excel_overflow() {
+                    return fail(WorksheetErrorCode::Num);
+                }
+                cell
             }
             CoreRef::Reference(_) => {
                 let g = grid(site, a, index, sv)?;
@@ -829,10 +863,15 @@ fn strict_numbers(
 /// counts in its first place and 0 in the others.
 fn frequency_counts(data: &[f64], bins: &[f64]) -> Vec<Vec<f64>> {
     let mut counts = vec![0.0; bins.len() + 1];
-    for value in data {
+    // A number past the double range lies past every other ([`k::real_policy::value_order`]):
+    // as data it is above every finite bin, as a bin it holds every finite number above the bins
+    // below it (Excel 16.0.20625, sweep280 stats overflow: `=FREQUENCY({1;2;4},VSTACK(B1,1,2))`
+    // is {1;1;1;0} and `=FREQUENCY(VSTACK(B1,1,2),{1;2;4})` {1;1;0;1}).
+    let order = k::real_policy::value_order;
+    for &value in data {
         let mut best: Option<usize> = None;
-        for (index, bin) in bins.iter().enumerate() {
-            if value <= bin && best.is_none_or(|b| *bin < bins[b]) {
+        for (index, &bin) in bins.iter().enumerate() {
+            if order(value, bin).is_le() && best.is_none_or(|b| order(bin, bins[b]).is_lt()) {
                 best = Some(index);
             }
         }
