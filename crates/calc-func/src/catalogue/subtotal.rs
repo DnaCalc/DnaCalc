@@ -145,6 +145,28 @@ fn numbers_of(values: &[CalcValue]) -> Step<Vec<f64>> {
     Ok(found)
 }
 
+/// A number MAX, MIN, LARGE or SMALL selected, published as it is: Excel's overflow number comes back
+/// as itself (sweep280, Excel 16.0.20625, G2 = ROUND(2^1023*(2-2^-52),-307), G3 = 5: SUBTOTAL(4,G2:G3),
+/// AGGREGATE(4,0,G2) and AGGREGATE(14,6,G2:G3,1) are G2, SUBTOTAL(5,G2:G3) 5), a subnormal too.
+fn selected(site: &Site<'_>, n: f64) -> Step<CalcValue> {
+    if n.is_nan() {
+        return Ok(CalcValue::excel_overflow_number(n).expect("a NaN"));
+    }
+    super::kit::out_with_subnormal(site, Ok(n))
+}
+
+/// SUBTOTAL's function_num and AGGREGATE's function_num and options: the integer of a number, read
+/// as dates are; Excel's overflow number is out of range, #VALUE! (sweep280, Excel 16.0.20625:
+/// SUBTOTAL(G2,G3), AGGREGATE(G2,0,G3) and AGGREGATE(9,G2,G3) are #VALUE!).
+fn selector(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<i64> {
+    if a[index].is_excel_overflow() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    // Excel 20527's selectors have the same inclusive integer boundary as date/count arguments
+    // (measured at 1, 2, 4, 11, 12, 101, 102, 111 and 112).
+    Ok(crate::ported::text_kernels::date_integer_floor(num(site, a, index)?) as i64)
+}
+
 /// Function `number` (1 to 13, SUBTOTAL's numbering for 1 to 11) over the held values.
 fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue> {
     if number == 3 {
@@ -175,16 +197,9 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
             let mean = site.divide(crate::adjust_final_sum(last_left, total), numbers.len() as f64)?;
             if mean.is_subnormal() { 0.0 } else { mean }
         }
-        4 => numbers
-            .iter()
-            .copied()
-            .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.max(n))))
-            .unwrap_or(0.0),
-        5 => numbers
-            .iter()
-            .copied()
-            .fold(None, |m: Option<f64>, n| Some(m.map_or(n, |m| m.min(n))))
-            .unwrap_or(0.0),
+        // Excel's overflow number, a NaN, is above every other number, as MAX takes it.
+        4 => return selected(site, numbers.iter().copied().max_by(f64::total_cmp).unwrap_or(0.0)),
+        5 => return selected(site, numbers.iter().copied().min_by(f64::total_cmp).unwrap_or(0.0)),
         6 => {
             // PRODUCT's order: the first number as it is, then each product below the normal
             // range +0 before the next factor (Excel 16.0.20625.20174, dc-j9k.836: SUBTOTAL 6
@@ -263,9 +278,7 @@ ported_shared_family! {
     // `=SUBTOTAL(9,1+1)` and `=SUBTOTAL(9,B1,2)` are refused, `=SUBTOTAL(9,B1:B3)` and
     // `=SUBTOTAL(9,INDEX(B1:B3,0))` enter.
     1 subtotal |s, a, sv| {
-        // Excel 20527's function selector has the same inclusive integer boundary as
-        // date/count arguments (measured at 1, 2, 4, 11, 12, 101, 102, 111 and 112).
-        let number = crate::ported::text_kernels::date_integer_floor(num(s, a, 0)?) as i64;
+        let number = selector(s, a, 0)?;
         let (function, hidden) = match number {
             1..=11 => (number, false),
             101..=111 => (number - 100, true),
@@ -281,11 +294,8 @@ ported_shared_family! {
     // `=AGGREGATE(9,0,{1,2},2)` and `=AGGREGATE(9,0,B1,2)` enter; `=AGGREGATE(9,0,B1,B1,2)`,
     // `=AGGREGATE(9,0,B1,B1,{1,2})` and `=AGGREGATE(9,0,B1,B1,B1,2)` are refused.
     2 aggregate_fn |s, a, sv| {
-        // Excel 20527 uses the same tolerant integer boundary for both selectors.
-        let function = crate::ported::text_kernels::date_integer_floor(num(s, a, 0)?) as i64;
-        let options = if a[1].is_missing() { 0 } else {
-            crate::ported::text_kernels::date_integer_floor(num(s, a, 1)?) as i64
-        };
+        let function = selector(s, a, 0)?;
+        let options = if a[1].is_missing() { 0 } else { selector(s, a, 1)? };
         if !(0..=7).contains(&options) || !(1..=19).contains(&function) {
             return fail(WorksheetErrorCode::Value);
         }
@@ -369,7 +379,7 @@ ported_shared_family! {
             14 | 15 => {
                 let index = order_statistic_index(numbers.len(), k, function == 14).map_err(Exit::Error)?;
                 numbers.sort_by(f64::total_cmp);
-                Ok(numbers[index])
+                return selected(s, numbers[index]);
             }
             16 => percentile_inc_kernel(&mut numbers, k),
             17 => {

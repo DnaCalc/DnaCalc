@@ -10,7 +10,12 @@ pub(crate) fn excel_quotient(number: f64, significance: f64) -> f64 {
     // (dc-htmie; excel_numeric::excel_x87_round_15). A tie rounds away from zero (dc-j9k.683:
     // -7888841800.324318 / 5.829e-6 is exactly -1353280785859645, and Excel answers a multiple of
     // ...650, not ...640).
-    let quotient = crate::ported::excel_numeric::excel_x87_div(number, significance);
+    counted_quotient(crate::ported::excel_numeric::excel_x87_div(number, significance))
+}
+
+/// The stored quotient as the family counts multiples from it: below the normal range 0, otherwise
+/// rounded to 15 significant digits ([`excel_quotient`]).
+pub(crate) fn counted_quotient(quotient: f64) -> f64 {
     if quotient.is_subnormal() {
         return 0.0;
     }
@@ -25,30 +30,6 @@ fn multiple(significance: f64, count: f64) -> f64 {
 
 fn normalize_zero(x: f64) -> f64 {
     if x == 0.0 { 0.0 } else { x }
-}
-
-pub fn ceiling_kernel(number: f64, significance: f64) -> Result<f64, WorksheetErrorCode> {
-    if significance == 0.0 {
-        return Ok(0.0);
-    }
-    if number > 0.0 && significance < 0.0 {
-        return Err(WorksheetErrorCode::Num);
-    }
-    Ok(normalize_zero(
-        multiple(significance, excel_quotient(number, significance).ceil()),
-    ))
-}
-
-pub fn floor_kernel(number: f64, significance: f64) -> Result<f64, WorksheetErrorCode> {
-    if significance == 0.0 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    if number > 0.0 && significance < 0.0 {
-        return Err(WorksheetErrorCode::Num);
-    }
-    Ok(normalize_zero(
-        multiple(significance, excel_quotient(number, significance).floor()),
-    ))
 }
 
 pub fn ceiling_math_kernel(
@@ -180,26 +161,6 @@ mod tests {
             assert_eq!(floor_precise_kernel(x, 1.0), Ok(want));
             assert_eq!(floor_math_kernel(-x, 1.0, 0.0), Ok(-want));
         }
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn ceiling_legacy_seed_lanes_match_excel_probe() {
-        assert_eq!(ceiling_kernel(4.3, 2.0), Ok(6.0));
-        assert_eq!(ceiling_kernel(-4.3, 2.0), Ok(-4.0));
-        assert_eq!(ceiling_kernel(-4.3, -2.0), Ok(-6.0));
-        assert_eq!(ceiling_kernel(4.3, -2.0), Err(WorksheetErrorCode::Num));
-        assert_eq!(ceiling_kernel(5.0, 0.0), Ok(0.0));
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn floor_legacy_seed_lanes_match_excel_probe() {
-        assert_eq!(floor_kernel(4.3, 2.0), Ok(4.0));
-        assert_eq!(floor_kernel(-4.3, 2.0), Ok(-6.0));
-        assert_eq!(floor_kernel(-4.3, -2.0), Ok(-4.0));
-        assert_eq!(floor_kernel(4.3, -2.0), Err(WorksheetErrorCode::Num));
-        assert_eq!(floor_kernel(5.0, 0.0), Err(WorksheetErrorCode::Div0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

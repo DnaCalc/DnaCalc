@@ -627,8 +627,20 @@ pub fn convert_kernel(
 /// A unit is the text as given: a space or tab before or after it is no unit (sweep280, Excel
 /// 16.0.20625: CONVERT(1, "m ", "m") and CONVERT(1, " C", "F") are #N/A).
 fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErrorCode> {
-    if !number.is_finite() {
-        return Err(WorksheetErrorCode::Value);
+    // Excel's overflow number, a NaN, survives only a conversion that does no arithmetic: from a
+    // temperature scale to itself, the kelvin aside, which its prefix scales; any other conversion of
+    // it is #NUM!, after the units' own errors (sweep280, Excel 16.0.20625, G2 =
+    // ROUND(2^1023*(2-2^-52),-307): CONVERT(G2,"C","C"), (G2,"cel","C") and (G2,"Rank","Rank") are
+    // G2, (G2,"K","K"), (G2,"K","kel"), (G2,"m","m") and (G2,"C","F") #NUM!, (G2,"kC","kC") #N/A).
+    if number.is_nan() {
+        convert_value(1.0, from, to)?;
+        let short = |unit| match unit {
+            "cel" => "C",
+            "fah" => "F",
+            other => other,
+        };
+        let same_scale = short(from) == short(to) && matches!(short(from), "C" | "F" | "Rank" | "Reau");
+        return if same_scale { Ok(number) } else { Err(WorksheetErrorCode::Num) };
     }
     // A stored subnormal product or quotient is +0 (NUM.SUBNORMAL.PRODUCT-ORDER inside the
     // kernel): Excel 16.0.20625 gives CONVERT(1e-300, "eV", "eV") 0, its product 1.6e-312 flushed
