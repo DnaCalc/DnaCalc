@@ -282,8 +282,19 @@ fn checked_places(places: f64) -> Step<i32> {
     Ok(places.max(-400.0) as i32)
 }
 
+/// The number FIXED, DOLLAR and USDOLLAR write: ROUND's overflow number, which a number argument
+/// reads as #NUM!, is a number they cannot write, #VALUE! whatever the places (Excel 16.0.20625,
+/// 2026-12-17, sweep280 text/r5 textmisc.txt with ROUND(2^1023*(2-2^-52),-308): DOLLAR of it with
+/// 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are #VALUE!).
+fn written_number(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    if a[0].is_excel_overflow() {
+        return fail(WorksheetErrorCode::Value);
+    }
+    num(site, a, 0)
+}
+
 fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = num(site, a, 0)?;
+    let number = written_number(site, a)?;
     let places = places(site, a)?;
     let no_commas = a.len() > 2 && flag(site, a, 2)?;
     let places = checked_places(places)?;
@@ -297,7 +308,7 @@ fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = num(site, a, 0)?;
+    let number = written_number(site, a)?;
     // W111 locale-profile 00193: unlike FIXED, an explicit placeholder means zero places.
     let places = if a.get(1).is_some_and(CalcValue::is_missing) {
         0.0
