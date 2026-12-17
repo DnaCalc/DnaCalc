@@ -140,26 +140,13 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
         };
     }
     let n = deg_freedom.trunc();
-    use crate::ported::beta_gamma_stats_family::{
-        flush_subnormal, large_shape_inverse_unit,
-    };
-    // At very large degrees (n >= 2^1000) the density normalizer or 1.1*start overflows before
-    // Halley can inspect it; below 2^1000 Excel flows straight through `gamma_halley_unit`,
-    // which returns Goldstein's starting value whenever the density at the start underflows
-    // to 0.0 and iterates (returning #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12)
-    // whenever that density is still normal (dc-j9k.653, dc-j9k.631).
-    if n >= 2.0_f64.powi(1000) && p >= f64::MIN_POSITIVE {
-        use crate::ported::excel_numeric::excel_x87_mul;
-        let result = large_shape_inverse_unit(n);
-        // The overflow check at 1.1 times the stored starting value takes
-        // precedence over overflow in the density normalizer.
-        if !excel_x87_mul(1.1, result).is_finite() {
-            return Err(WorksheetErrorCode::Num);
-        }
-        if !excel_x87_mul(std::f64::consts::PI, n).is_finite() {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        return Ok(result);
+    use crate::ported::beta_gamma_stats_family::{flush_subnormal, huge_shape_inverse_error};
+    // The solver runs on the shape n / 2 at scale 2. Below the huge shapes it starts at Goldstein's
+    // value, which it returns while the density there underflows (CHIINV(0.5,2^999) and
+    // CHIINV(2^-1023,1E+307) are 2^999 A0^3 and 1E+307 A0^3), and iterates otherwise (returning
+    // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
+    if let Some(error) = huge_shape_inverse_error(n / 2.0, 2.0) {
+        return Err(error);
     }
     let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if k == 1.0 {
@@ -1335,20 +1322,14 @@ mod tests {
             let got = chisq_inv_rt_kernel(f64::from_bits(q), f64::from_bits(df)).unwrap();
             assert_eq!(got.to_bits(), expected, "CHISQ.INV.RT({q:#x}, {df:#x})");
         }
-        // Excel 16.0.20527 returns 0x4050d163896118e4 for CHISQ.INV.RT(0x3fefffffe9457792, 139);
-        // with the Excel-proven |next - x| <= f64::EPSILON * x stop (dc-j9k.64), a +1 ULP forward
-        // residual in gratio_series(69.5, 33.63585026673757) nudges iteration 1 across the half-ULP
-        // rounding boundary, leaving this row at -1 ULP (0x4050d163896118e3; routed to dc-j9k.59).
+        // Excel 16.0.20527 returns 0x4050d163896118e4 for CHISQ.INV.RT(0x3fefffffe9457792, 139), as
+        // does Excel 16.0.20625 (sweep280 2026-12-17, p = 1 - 381323374 * 2^-53).
         let got_139 = chisq_inv_rt_kernel(
             f64::from_bits(0x3fefffffe9457792),
             f64::from_bits(0x4061600000000000),
         )
         .unwrap();
-        assert!(
-            got_139.to_bits().abs_diff(0x4050d163896118e4) <= 1,
-            "CHISQ.INV.RT(0x3fefffffe9457792, 139) got {:#018x}, Excel 0x4050d163896118e4",
-            got_139.to_bits()
-        );
+        assert_eq!(got_139.to_bits(), 0x4050d163896118e4, "CHISQ.INV.RT(0x3fefffffe9457792, 139)");
         // df == 1 where comp(q) rounds to 1.0 -> #NUM!.
         assert_eq!(chisq_inv_rt_kernel(1e-20, 1.0), Err(WorksheetErrorCode::Num));
 

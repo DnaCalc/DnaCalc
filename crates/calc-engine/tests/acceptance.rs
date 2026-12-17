@@ -2138,8 +2138,8 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(1, 1), formula("Data!A1*Data!A2")),
             set(c(2, 1), formula("A1+Data!A1")),
             set(c(3, 1), formula("IF(A2>10,\"big\",\"small\")")),
-            // ERF still refuses a computed subnormal lower limit (dc-0nrwp).
-            set(c(4, 1), formula("SQRT(ERF(EXP(-745))-1)")),
+            // GEOMEAN of a computed subnormal is not yet modelled, and a refusal is not caught.
+            set(c(4, 1), formula("SQRT(-1-ABS(IFERROR(GEOMEAN(EXP(-745)),0)))")),
             set(c(5, 1), formula("A4+1")),
             // A reference to another workbook (L3 binds 3-D references, which this row held
             // before; external references stay refused).
@@ -2147,11 +2147,11 @@ fn ceng_m1_2__wrong_cache_not_pass() {
             set(c(7, 1), unpaired),
             set(c(8, 1), formula("0.1+0.2-0.3")),
             // A formula that reads Data!A1 and Data!A2 and is refused when it runs: Calc!A4's
-            // refusal of a subnormal x. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
+            // refusal of GEOMEAN of a subnormal. (`COUNTIFS(Data!A1:A2*1,1)`, which this row held
             // before, is one Excel refuses to enter, since COUNTIFS's range takes only a reference
             // (dc-mx3x); XLOOKUP's lookup array and CHISQ.TEST's ranges, before that, were measured
             // by L3 and dc-10y and lift.)
-            set(c(9, 1), formula("Data!A1*Data!A2*0+SQRT(ERF(EXP(-745))-1)")),
+            set(c(9, 1), formula("Data!A1*Data!A2*0+SQRT(-1-ABS(IFERROR(GEOMEAN(EXP(-745)),0)))")),
             set(c(1, 3), formula("A2*2")),
         ],
     );
@@ -2172,8 +2172,9 @@ fn ceng_m1_2__wrong_cache_not_pass() {
         c(9, 1),
     ];
 
-    // Excel 16.0.20625.20206 gives 0 for ERF(EXP(-745)), so the square root gives #NUM!
-    // (dc-0nrwp). A matching file cache still cannot count as a calculation.
+    // Whatever Excel's GEOMEAN of EXP(-745) is, a number or an error IFERROR makes 0, the square
+    // root of -1 less its magnitude is #NUM!. A matching file cache still cannot count as a
+    // calculation.
     // Calc!A5's addition propagates the same error.
     let part = Arc::new(SourcePart::new(
         "xl/worksheets/sheet2.xml".to_owned(),
@@ -2391,7 +2392,7 @@ fn ceng_m1_2__wrong_cache_not_pass() {
     assert!(reads.contains(&read(c(1, 3), cell_area(c(2, 1)), vec![values(&[15.0])])));
     assert!(reads.contains(&read(c(5, 1), cell_area(c(4, 1)), vec![Run::Missing(1)])));
     note!(
-        "{CASE}: 10 formulas opened with FileCached results; 0 counted calculated before the first recalculation, 5 after it (the hand-derived 12, 15, \"big\", 30 and 0), 5 typed refusals with no value (including the two ERF calls with a subnormal lower limit), and no read handed over a cache"
+        "{CASE}: 10 formulas opened with FileCached results; 0 counted calculated before the first recalculation, 5 after it (the hand-derived 12, 15, \"big\", 30 and 0), 5 typed refusals with no value (including the two GEOMEAN calls of a subnormal), and no read handed over a cache"
     );
     note!(
         "ACCEPT-NOTE: {CASE}: NotModeled::Result (an array, callable, reference, empty or non-finite result) is not reachable through CalcFml's evaluator today (IF gives 0 for an omitted branch, and arithmetic overflow is calc-func's #NUM!); calc-engine's unit test result::tests::only_scalar_values_are_published exercises it"

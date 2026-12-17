@@ -25,8 +25,7 @@
 //! `Q0.64` fixed-point 15-digit conversion (dc-b1l.25). A computed subnormal reads as text as `0`,
 //! or `-0` when negative (NUM.SUBNORMAL.TEXT); read as a number ([`operand`]) it is the tiny
 //! signed number it is, as Excel passes it to a function's argument (NUM.SUBNORMAL.ARGUMENT,
-//! docs/semantics/numbers-at-the-edges.md). Where a kernel's own arithmetic on one is not yet
-//! Excel's, the call refuses it at admission (`call::subnormal_argument_refused`, dc-vs2xl.5).
+//! docs/semantics/numbers-at-the-edges.md); each kernel's own arithmetic decides what it becomes.
 
 use crate::number_text;
 use crate::number_words;

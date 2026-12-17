@@ -24,8 +24,8 @@
 //!
 //! - The order is truncated; a negative order, or one above 10,000,000 after truncation, is #NUM!.
 //! - Basic operations on [`D`] flush subnormal operands and results (BESSELK(700,2) equals
-//!   BESSELK(700,0); BESSELK(706,0) is 0). J and Y distinguish a computed subnormal argument
-//!   from zero before these operations (Excel 16.0.20625.20206, dc-0nrwp).
+//!   BESSELK(700,0); BESSELK(706,0) is 0). J, Y and I distinguish a computed subnormal argument
+//!   from zero before these operations (Excel 16.0.20625.20206, dc-0nrwp; I: sweep280).
 //! - A result that is not finite is #NUM!.
 //! - K's existing A&S seed and forward program, with each basic operation
 //!   stored from PC64, reproduces all 1,236 recorded K bank outcomes at R23.
@@ -475,7 +475,11 @@ pub fn besseli_kernel(x: f64, n: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
     let n = order(n)?;
-    let x = D::new(x);
+    // As in J and Y, a computed subnormal x is not zero to the higher orders: the recurrence's
+    // 2 / |x| overflows, #NUM! (Excel 16.0.20625, sweep280 2026-12-17: BESSELI(2^-1023,2),
+    // BESSELI(2^-1027,2) and BESSELI(-2^-1023,2) are #NUM!, as BESSELI(1E-154,2) is; orders 0
+    // and 1 give 1 and 0).
+    let x = D(x);
     finish(Ok(match n {
         0 => D::new(super::bessel_rational::i0(x.0, &I0_SMALL, &I0_LARGE)),
         1 => D(i1(D(x.0)).0),

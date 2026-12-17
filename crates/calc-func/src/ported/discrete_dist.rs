@@ -208,7 +208,7 @@ pub(crate) fn beta_density_checked(x: f64, a: f64, b: f64) -> R {
         return Err(NUM);
     }
     if !(n > k) {
-        return Ok(f64::NAN);
+        return Err(NUM);
     }
     // dc-e3wup: both the deviance and normalizer read the same stored
     // complement. Nonintegral beta shapes can put n - k on an x87 tie.
@@ -778,9 +778,6 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
     }
     if !cumulative {
         return negbinom_mass(f, s, p);
-    }
-    if crate::ported::beta_gamma_stats_family::beta_absorbed_shape_error(s, f + 1.0, p) {
-        return Err(NUM);
     }
     // Excel's cumulative is not the sum of its masses: at dyadic `p` it can sit on the exact dyadic
     // sum (`fresh-negbinom.dist-00113`) where masses through EXP cannot, and at `p = 1/8` it stands

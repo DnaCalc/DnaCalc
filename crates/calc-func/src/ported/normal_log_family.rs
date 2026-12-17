@@ -434,17 +434,24 @@ pub fn lognorm_dist_kernel(
     let log_sigma = excel_log(sigma);
     let d = excel_x87_sub(log_x, mean);
     const LN_SQRT_2PI: f64 = 0.9189385332046728;
-    // Excel 16.0 b20625 (dc-j9k.324-327, dc-j9k.587): a variance that is subnormal or whose double
-    // overflows is #DIV/0!, except when the log-normalizer itself overflows binary64 (`#NUM!`).
-    let variance = excel_x87_mul(sigma, sigma);
-    let two_variance = variance * 2.0;
-    if variance.is_subnormal() || variance == 0.0 || !two_variance.is_finite() {
+    // The variance and its double are stored, and one that is subnormal or overflows reads as 0:
+    // the quotient is then a division by zero, #DIV/0!, unless the log-normalizer overflows first,
+    // #NUM! (Excel 16.0 b20625, dc-j9k.324-327, dc-j9k.587).
+    use crate::ported::real_policy::{excel_stored_or_zero, excel_underflow_to_zero};
+    let variance = excel_stored_or_zero(excel_x87_mul(sigma, sigma));
+    let two_variance = excel_stored_or_zero(variance * 2.0);
+    if two_variance == 0.0 {
         if !excel_exp_of_sum(0.0, &[log_sigma, LN_SQRT_2PI, log_x]).is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
         return Err(WorksheetErrorCode::Div0);
     }
-    let half_square = excel_x87_div(excel_x87_mul(d, d), two_variance);
+    // The square d*d is stored too, a subnormal one read as 0; an overflowing one is #NUM! through
+    // the quotient (Excel 16.0.20625, sweep280 2026-12-17: LOGNORM.DIST(1,1E-154,2^-511,FALSE) is
+    // 2^511 / sqrt(2 pi), d*d = 1E-308; at 1.5E-154 the square is normal and counts;
+    // LOGNORM.DIST(1,1E+155,1,FALSE) is #NUM!).
+    let square = excel_underflow_to_zero(excel_x87_mul(d, d));
+    let half_square = excel_x87_div(square, two_variance);
     if !half_square.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }

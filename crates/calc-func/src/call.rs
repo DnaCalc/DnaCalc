@@ -1016,12 +1016,6 @@ fn admit_argument(
     index: usize,
     value: &CalcValue,
 ) -> Result<(), FunctionFault> {
-    if subnormal_argument_refused(entry, index, value) {
-        return Err(FunctionFault::NotImplemented {
-            id: entry.id,
-            argument: Some(index),
-        });
-    }
     let is_reference = matches!(value.core_ref(), CoreRef::Reference(_));
     match entry.parameter_class(index) {
         ParameterClass::Value if is_reference => Err(FunctionFault::ReferenceArgument {
@@ -1036,13 +1030,6 @@ fn admit_argument(
             Ok(())
         }
     }
-}
-
-/// ERF and ERF.PRECISE still differ on computed subnormal lower limits (dc-0nrwp).
-fn subnormal_argument_refused(entry: &CatalogueEntry, index: usize, value: &CalcValue) -> bool {
-    index == 0
-        && value.as_number().is_some_and(f64::is_subnormal)
-        && matches!(entry.spelling, "ERF" | "ERF.PRECISE")
 }
 
 impl FunctionCallTarget<'_> {

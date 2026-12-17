@@ -11,7 +11,7 @@
 //! examples' A1 text; expected values are derived by hand from Excel's documented operators and
 //! functions and are not compared with Excel here (cfunc-m1.2's oracle capture is that evidence).
 //! Two expectations are the implementation's current answer, not Excel's value, and are labelled
-//! so: `=IF(A1>0,ERF(EXP(-745)),0)` is refused by calc-func as not modelled, and a cell with no input stops the
+//! so: `=IF(A1>0,CELL("filename"),0)` is refused by calc-func as not modelled, and a cell with no input stops the
 //! calculation where Excel would read a blank.
 //!
 //! `onecalc_m1_1__dependency_gate` reads `cargo metadata` itself, for every triple the
@@ -3423,11 +3423,11 @@ const EXAMPLES: &[Example] = &[
     Example {
         name: "a call calc-func does not model (the implementation's answer)",
         inputs: ONE_CELL,
-        // ERF still refuses a computed subnormal lower limit (dc-0nrwp).
-        formula: "=IF(A1>0,ERF(EXP(-745)),0)",
+        // CELL with its reference left out reads the cell last changed, which is not modelled.
+        formula: "=IF(A1>0,CELL(\"filename\"),0)",
         result: "not calculated",
         diagnostics: &[Line::Is(
-            "function fault in ERF: Excel's result is not modelled for argument 1",
+            "function fault in CELL: Excel's result is not modelled for this call",
         )],
         reads: &[READ_A1],
     },
@@ -3650,16 +3650,16 @@ fn controller_part() -> usize {
                 assert_eq!(syntax.kind, SyntaxDiagnosticKind::Message);
             }
             "=Sheet9!A1+1" => assert_eq!(calculation.diagnostics, []),
-            "=IF(A1>0,ERF(EXP(-745)),0)" => {
-                let erf = catalogue()
-                    .resolve_surface(Notation::Call, "ERF")
-                    .expect("the catalogue holds ERF");
+            "=IF(A1>0,CELL(\"filename\"),0)" => {
+                let cell = catalogue()
+                    .resolve_surface(Notation::Call, "CELL")
+                    .expect("the catalogue holds CELL");
                 assert_eq!(
                     calculation.diagnostics,
                     [Diagnostic::Eval(EvalFault::Function(
                         FunctionFault::NotImplemented {
-                            id: erf.id(),
-                            argument: Some(0),
+                            id: cell.id(),
+                            argument: None,
                         }
                     ))]
                 );
@@ -4106,7 +4106,7 @@ mod browser {
 fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,ERF(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session (calc_fml::compile, instantiate and evaluate over the session's sheets and inputs); each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,CELL(\"filename\"),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 
@@ -4116,7 +4116,7 @@ async fn onecalc_m1_1__reference_without_engine() {
     let examples = controller_part();
     let shown = browser::surface_part().await;
     note!(
-        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,ERF(EXP(-745)),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
+        "ACCEPT-NOTE: onecalc_m1_1__reference_without_engine: {examples} examples calculated through dna_onecalc::Session, and {shown} entered in the mounted surface through dispatched input, change and click events and read back from its DOM; each result, diagnostic and read compared with hand-derived values; the refusal of =IF(A1>0,CELL(\"filename\"),0) and the missing-input stops are the implementation's answers, not Excel's values; not compared with Excel here"
     );
 }
 
