@@ -54,17 +54,11 @@ pub fn chisq_dist_kernel(
     let x = validate_nonnegative_x(x)?;
     let k = truncate_positive_integer(deg_freedom)?;
     if cumulative {
-        // Inverse-problem identity, live Excel 16.0 b20228: CHISQ.DIST(x,1,TRUE)
-        // == ERF.PRECISE(SQRT(x/2)) == GAMMA.DIST(x,0.5,2,TRUE) on 154/154
-        // distinct x. Rival stagings SQRT(x)/SQRT(2) and SQRT(x)*(1/SQRT(2))
-        // fail the same bank.
-        // Inverse-problem identity, live Excel 16.0 b20228:
-        // CHISQ.DIST(x,df,TRUE) == GAMMA.DIST(x, df/2, 2, TRUE) on 88/88
-        // across df in {1,2,3,4,5,6,8,10}. 1-CHIDIST is not the CDF (49/88).
-        // Routes df=1/2 through the landed ERF/EXPON gamma specials.
-        let cdf = crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, true)?;
-        // Excel's CDF stores flush a subnormal probability before publication.
-        Ok(if cdf.is_subnormal() { 0.0 } else { cdf })
+        // CHISQ.DIST(x, df, TRUE) is GAMMA.DIST(x, df/2, 2, TRUE) (live Excel 16.0 b20228: 88 of 88
+        // across df in {1,2,3,4,5,6,8,10}; at df = 1 ERF.PRECISE(SQRT(x/2)) on 154 of 154, where the
+        // stagings SQRT(x)/SQRT(2) and SQRT(x)*(1/SQRT(2)) fail; 1 - CHIDIST is not the CDF, 49 of 88),
+        // a subnormal probability published as zero there.
+        crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, true)
     } else {
         chisq_pdf_kernel(x, k)
     }
