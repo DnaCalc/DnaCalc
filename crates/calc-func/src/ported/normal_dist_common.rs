@@ -101,13 +101,17 @@ fn stored_horner(coefficients: &[u64], t: f64) -> f64 {
 ///
 /// Above 0.5 the magnitude is the stored-PC64 complement of the upper ERFC body. Independent
 /// public calls agree on 3,328 adjacent inputs; exponent-edge controls distinguish the final
-/// PC64 store from strict binary64 subtraction. Exactly 0.5 keeps its existing boundary body.
+/// PC64 store from strict binary64 subtraction.
 ///
 /// The stored product `x*N` reads as 0 below the normal range, so ERF of a computed subnormal is
 /// 0, either sign (Excel 16.0.20625, sweep280 2026-12-17: ERF(2^-1023), ERF(-2^-1023),
 /// ERF(2^-1027) and ERF.PRECISE(2^-1023) are 0; ERF(2^-1023,2^-1022) is ERF(2^-1022)).
 pub fn erf_approx(x: f64) -> f64 {
-    if x.abs() < 0.5 {
+    // The rational below holds through |x| = 1/2, as ERFC's own split does ([`erfc_upper`] above
+    // it). At exactly 1/2 the rational and 1 - erfc_upper store the same double (0x3fe0a7ef5c18edd2,
+    // Excel's CHISQ.DIST(0.5,1,TRUE) and GAMMADIST(0.5,0.5,2,TRUE), sweep280 cfr2 T05), so the side
+    // the boundary falls on cannot be seen.
+    if x.abs() <= 0.5 {
         use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
         let t = excel_x87_mul(x, x);
         let numerator = stored_horner(&ERF_N, t);
@@ -115,11 +119,8 @@ pub fn erf_approx(x: f64) -> f64 {
         let product = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_mul(x, numerator));
         return excel_x87_div(product, denominator);
     }
-    if x.abs() > 0.5 {
-        use crate::ported::excel_numeric::excel_x87_sub;
-        return excel_x87_sub(1.0, erfc_upper(x.abs())).copysign(x);
-    }
-    libm::erf(x)
+    use crate::ported::excel_numeric::excel_x87_sub;
+    excel_x87_sub(1.0, erfc_upper(x.abs())).copysign(x)
 }
 
 /// `N(x)` of Excel's `F = N(x) / D(x)` for `1/2 <= x <= 4`, lowest power first. See [`erfc_upper`].
@@ -519,3 +520,4 @@ mod tests {
         assert!((phi_kernel(1.0) - 0.241970724519143).abs() < 1e-12);
     }
 }
+
