@@ -150,6 +150,13 @@ pub enum EvalFault {
         /// Work package responsible for the construct.
         owner: &'static str,
     },
+    /// A LAMBDA call would have taken the calls in progress past Excel's recursion budget
+    /// ([`RECURSION_BUDGET`]): the formula ends there, and its result is #NUM!. No function in it
+    /// sees an error to catch (Excel 16.0.20625, sweep280 money r9 REC2: with a LET-bound f that
+    /// passes itself, `=IFERROR(f(f,5000),7)`, `=ISERROR(f(f,5000))` and `=ERROR.TYPE(f(f,5000))`
+    /// are #NUM!, `=SWITCH(1,1,5,f(f,5000))` too, as SWITCH works out every argument, and MISC1:
+    /// `=LET(f,LAMBDA(g,n,SWITCH(n,0,1,n*g(g,n-1))),f(f,3))` is #NUM!, a recursion that never ends).
+    RecursionBudget,
 }
 
 /// The argument a lazy kernel receives after one of its arguments faulted. The call's result is
@@ -670,6 +677,7 @@ fn evaluate_slice(
     cursor.placed_result = placed && !reference_result && instance.plan.form == FormulaForm::Dynamic;
     let value = match run.block_slice(0, cursor, &mut remaining) {
         Ok(Some(value)) => Ok(value),
+        Err(EvalFault::RecursionBudget) => Ok(CalcValue::error(WorksheetErrorCode::Num)),
         Err(fault) => Err(fault),
         Ok(None) => {
             return EvalStep::Suspended(ContinuationProgress {
@@ -3350,9 +3358,7 @@ impl Run<'_, '_> {
                     .filter(|value| value.callable_value().is_some())
                     .count();
         if self.budget + cost > RECURSION_BUDGET {
-            return Ok(ClosureCall::Value(CalcValue::error(
-                WorksheetErrorCode::Num,
-            )));
+            return Err(EvalFault::RecursionBudget);
         }
         self.check_depth()?;
         let frame = self.locals.len();

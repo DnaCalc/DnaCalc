@@ -1459,6 +1459,20 @@ mod names {
                 book.name("CM", "LAMBDA(k,IF(k<=0,0,MAX(CM(k-1),0)))");
                 assert_eq!(book.dynamic("=CM(8190)"), n(0.0));
                 assert_eq!(book.dynamic("=CM(8191)"), CalcValue::error(W::Num));
+                // SWITCH and IFS work out every argument, so a recursion through them does not
+                // end and the budget gives #NUM!, while IF, CHOOSE and IFERROR stop (Excel
+                // 16.0.20625, sweep280 money r9 MISC1, REC1).
+                for (formula, want) in [
+                    ("=LET(f,LAMBDA(g,n,SWITCH(n,0,1,n*g(g,n-1))),f(f,3))", CalcValue::error(W::Num)),
+                    ("=LET(f,LAMBDA(g,n,IFS(n=0,1,TRUE,n*g(g,n-1))),f(f,3))", CalcValue::error(W::Num)),
+                    ("=LET(f,LAMBDA(g,n,SWITCH(n,0,2,1,3,n+g(g,n-1))),f(f,2))", CalcValue::error(W::Num)),
+                    ("=LET(f,LAMBDA(g,n,IF(n=0,1,n*g(g,n-1))),f(f,3))", n(6.0)),
+                    ("=LET(f,LAMBDA(g,n,CHOOSE(1+(n>0),1,n*g(g,n-1))),f(f,3))", n(6.0)),
+                    ("=LET(f,LAMBDA(g,n,IFERROR(IF(n<1,2,n+g(g,n-1)),0)),f(f,4))", n(12.0)),
+                    ("=LET(f,LAMBDA(g,n,IFS(n<1,2,TRUE,n)),f(f,4))", n(4.0)),
+                ] {
+                    assert_eq!(book.dynamic(formula), want, "{formula}");
+                }
             })
             .expect("a thread with a 1 GB stack");
         if let Err(panic) = thread.join() {
