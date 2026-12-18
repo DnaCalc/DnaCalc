@@ -2116,12 +2116,14 @@ impl FractionLayout {
         let rest = x - whole;
         let (mut numerator, denominator) = match self.denominator {
             DenominatorCalculation::Fixed(d) => {
-                // At the two inputs below 0.75, an exact epsilon leaves the second input
-                // below the midpoint for d=2. The relative correction is just above epsilon,
-                // and is added to the magnitude before multiplying by the denominator.
-                let bias = f64::EPSILON.next_up().next_up();
-                let magnitude = rest + rest * bias;
-                let product = magnitude * d as f64;
+                // The numerator is the fraction times 1 + DBL_EPSILON, then times the denominator,
+                // each product summed on the x87 and stored as a binary64, rounded half away from
+                // zero: a numerator just below a half rounds up within about 2^-52 of it, by the
+                // products' rounding rather than a fixed distance (Excel 16.0.20625, sweep280
+                // text/q/fracmid.txt and text/r8/fracwin.txt: 159 of 159, among them 2.96e-16 below
+                // a half rounding up for ?/2 and 2.89e-16 below one rounding down for ?/25).
+                let magnitude = crate::ported::excel_numeric::excel_x87_mul(rest, 1.0 + f64::EPSILON);
+                let product = crate::ported::excel_numeric::excel_x87_mul(magnitude, d as f64);
                 let n = if product.is_finite() { product.round() as u64 } else { 0 };
                 if !mixed && n > 32767 {
                     return Err(Failure::Value);

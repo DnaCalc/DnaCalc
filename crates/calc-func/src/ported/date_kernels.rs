@@ -153,13 +153,8 @@ pub(crate) fn time(hour: f64, minute: f64, second: f64) -> Result<f64, W> {
     if !hour.is_finite() || !minute.is_finite() || !second.is_finite() {
         return Err(W::Num);
     }
-    // Excel (live, dc-wzxr3): each argument is floored after the x87 sum x + 2^31 is stored as a
-    // binary64, so a value within about 2^-22 below a whole number counts as that number.
-    let whole = |x: f64| {
-        const OFFSET: f64 = 2_147_483_648.0;
-        crate::ported::excel_numeric::excel_x87_add(x, OFFSET).floor() - OFFSET
-    };
-    let (hour, minute, second) = (whole(hour), whole(minute), whole(second));
+    // Excel (live, dc-wzxr3): each argument is taken as a whole number by the x87 sum x + 2^31.
+    let (hour, minute, second) = (date_integer_floor(hour), date_integer_floor(minute), date_integer_floor(second));
     if !(-32768.0..=32767.0).contains(&hour)
         || !(-32768.0..=32767.0).contains(&minute)
         || !(-32768.0..=32767.0).contains(&second)

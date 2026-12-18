@@ -21,20 +21,16 @@ pub(crate) fn text_from_str(s: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(s.encode_utf16().collect())
 }
 
-/// Observed date-argument conversion (OxFunc date_fn.rs): the inclusive boundary is a two-step
-/// binary rounding rule. LEFT and RIGHT share it.
+/// The whole number Excel takes from a number argument: x + 2^31 summed as the x87 sums it and
+/// stored as a binary64, floored, less 2^31, so a value within about 2^-22 below a whole number
+/// counts as that number (Excel, dc-wzxr3: TIME's arguments; the dates', LEFT's, DOLLAR's places
+/// and every other caller's measured boundaries, 2^-22 + 2^-33 below a positive whole number and
+/// 2^-23 + 2^-34 below one at most 0, are this sum's rounding). It is one rule for every value:
+/// the two boundaries were a reading of it for -2^30 < x <= 2^31 (sweep280 text/r8: equal on
+/// 45,121 values at and around those boundaries).
 pub(crate) fn date_integer_floor(number: f64) -> f64 {
-    let upper = number.ceil();
-    let threshold = if upper > 0.0 {
-        2.0_f64.powi(-22) + 2.0_f64.powi(-33)
-    } else {
-        2.0_f64.powi(-23) + 2.0_f64.powi(-34)
-    };
-    if upper - number <= threshold {
-        upper
-    } else {
-        number.floor()
-    }
+    const OFFSET: f64 = 2_147_483_648.0;
+    crate::ported::excel_numeric::excel_x87_add(number, OFFSET).floor() - OFFSET
 }
 
 // --- slices (text_slice_family.rs) --------------------------------------------------------------
