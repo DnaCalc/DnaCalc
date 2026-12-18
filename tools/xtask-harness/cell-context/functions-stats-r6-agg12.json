@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r6-agg12":{"names":{},"sheets":[{"cells":{"B1":"=ROUND(8E+307*2,-308)","B2":"0x40d3880000000000","B3":"0x40dd4c0000000000","C1":"=ROUND(8E+307*2,-308)","C2":"0x4014000000000000","C3":"0x40dd4c0000000000","D1":"=ROUND(8E+307*2,-308)","D2":"0x40c3880000000000","D3":"0x40c3884000000000","D4":"0x4008000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=AGGREGATE(12,6,B1:B3)","function":"AGGREGATE","id":"stats-r6-agg12 0000","layout":"stats-r6-agg12","layout_sha":"7908cbc1b3ccc9dca575e5af366d41da60b20e6c80802a952d2e4d973918fbc4"},
+{"at":"D!AC1","formula":"=AGGREGATE(12,6,C1:C3)","function":"AGGREGATE","id":"stats-r6-agg12 0001","layout":"stats-r6-agg12","layout_sha":"d016e651e0a41a6f5a8398771ec1863219fdfe95b1b81bc14622922ffc305912"},
+{"at":"D!AC1","formula":"=AGGREGATE(12,6,D1:D4)","function":"AGGREGATE","id":"stats-r6-agg12 0002","layout":"stats-r6-agg12","layout_sha":"04e115b2cc98661a104666913c9ed5f6c6a579463b600906fd66d61baaf29974"},
+{"at":"D!AC1","formula":"=AGGREGATE(12,4,D1:D3)","function":"AGGREGATE","id":"stats-r6-agg12 0003","layout":"stats-r6-agg12","layout_sha":"e8b6726036c44c3789867191b5df06c02f780f8fe059cb2a242426ae23674093"},
+{"at":"D!AC1","formula":"=AGGREGATE(12,0,B1:B3,1)","function":"AGGREGATE","id":"stats-r6-agg12 0004","layout":"stats-r6-agg12","layout_sha":"1270da16461b464e1b3634a8a2c182e1b96450a323617ab98a2dd9d4cbd5d95b"},
+{"at":"D!AC1","formula":"=AGGREGATE(12,0,C1:C3,40000)","function":"AGGREGATE","id":"stats-r6-agg12 0005","layout":"stats-r6-agg12","layout_sha":"b1271353eb3e904af05c487ab515168c90e89517b86a6c8063cb2cd9c9a762d7"},
+{"at":"D!AC1","formula":"=MEDIAN(D1:D4)","function":"MEDIAN","id":"stats-r6-agg12 0006","layout":"stats-r6-agg12","layout_sha":"145114e1564278418d115e07dc58f2b0816b0913d22ce368d398880501387057"},
+{"at":"D!AC1","formula":"=MEDIAN(B1:B3)","function":"MEDIAN","id":"stats-r6-agg12 0007","layout":"stats-r6-agg12","layout_sha":"b068414f7e7d4148dc6f5cebce00b6e5ad6a69a625623bcd457c03ab5f7d4a94"}
+]}

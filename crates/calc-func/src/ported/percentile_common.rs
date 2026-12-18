@@ -40,6 +40,7 @@ fn interpolate_sorted(values: &[f64], rank: f64) -> Result<f64, WorksheetErrorCo
     {
         return Err(WorksheetErrorCode::Num);
     }
+    crate::ported::rank_common::chosen_place(values, lower_index - 1)?;
     let lower = values[lower_index - 1];
     let upper = values[upper_index - 1];
     // Two equal neighbours are that value, one past the double range too, which is no number to

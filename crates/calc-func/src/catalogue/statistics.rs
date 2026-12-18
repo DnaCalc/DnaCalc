@@ -19,7 +19,7 @@ use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
-use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
+use crate::ported::rank_common::{RankOrder, chosen_place, order_statistic_index, rank_avg, rank_eq};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::ported::{self as k};
 use crate::value::{CalcArray, CalcValue, CoreRef, ReferenceLike, WorksheetErrorCode};
@@ -58,6 +58,7 @@ fn order_values(
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<CalcValue>> {
     let mut found = Vec::new();
+    let mut held_array = false;
     values(site, a, index, index + 1, sv, &mut |held, value| {
         if !held {
             if value.is_excel_overflow() {
@@ -75,13 +76,18 @@ fn order_values(
                 ));
             }
             CoreRef::Error(code) => return fail(code),
-            CoreRef::Array(_) | CoreRef::Reference(_) => {
-                return Err(site.not_modelled(Some(index)));
-            }
+            // An array an array holds (a GROUPBY result's cell) is no number: #N/A once every value
+            // is read, an error read after it first, as the other readers give it
+            // ([`super::aggregate::held_arrays_last`]; Excel 16.0.20625, sweep280 stats r6 nested2, G =
+            // GROUPBY(F1:F4,G1:G4,LAMBDA(x,x),0,0): `=LARGE(G,1)`, `=LARGE(HSTACK(G,{1;2}),1)` and
+            // `=LARGE(G,0)` are #N/A, `=SMALL(VSTACK(G,HSTACK(1/0,1)),1)` #DIV/0!).
+            CoreRef::Array(_) => held_array = true,
+            CoreRef::Reference(_) => return Err(site.not_modelled(Some(index))),
             CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing => {}
         }
         Ok(())
     })?;
+    super::aggregate::held_arrays_last(held_array)?;
     Ok(found)
 }
 
@@ -106,6 +112,8 @@ fn nth(
             .expect("numeric order value")
             .total_cmp(&y.as_number().expect("numeric order value"))
     });
+    let sorted: Vec<f64> = values.iter().map(|v| v.as_number().expect("numeric order value")).collect();
+    chosen_place(&sorted, index).map_err(Exit::Error)?;
     let chosen = &values[index];
     if chosen.is_excel_overflow() {
         Ok(chosen.clone())
@@ -488,6 +496,7 @@ ported_shared_family! {
         // 2, `=MEDIAN(E3,E3)` and `=MEDIAN(B1,B1,1)` are B1, `=MEDIAN(B1,1)` and
         // `=MEDIAN(1,B1,B1,2)` #NUM!).
         let mid = values.len() / 2;
+        k::rank_common::chosen_place(&values, (values.len() - 1) / 2).map_err(Exit::Error)?;
         let (lower, upper) = (values[(values.len() - 1) / 2], values[mid]);
         if k::real_policy::value_order(lower, upper).is_eq() {
             return out_chosen(s, upper);
@@ -651,21 +660,38 @@ ported_shared_family! {
     }
     54 frequency |s, a, sv| {
         let mut data = Vec::new();
+        let mut held_array = false;
         values(s, a, 0, 1, sv, &mut |_, value| {
             match value.core_ref() {
                 CoreRef::Number(n) => data.push(n),
                 CoreRef::Error(code) => return fail(code),
+                // An array the data holds is #N/A once the data is read, an error first; the bins
+                // pass one over (Excel 16.0.20625, sweep280 stats r6 nested2, G =
+                // GROUPBY(F1:F4,G1:G4,LAMBDA(x,x),0,0): `=FREQUENCY(G,{1;2})` and
+                // `=FREQUENCY(HSTACK(G,{1;2}),2)` are #N/A, `=FREQUENCY(VSTACK(G,HSTACK(1/0,1)),2)`
+                // #DIV/0!, `=FREQUENCY(HSTACK(1,2),G)` {0;2}).
+                CoreRef::Array(_) => held_array = true,
                 _ => {},
             }
             Ok(())
         })?;
-        // FREQUENCY ignores nonnumeric data even when supplied directly. Its
-        // bins reader ignores nonnumbers (including errors); an empty numeric
-        // list supplies the zero bin rather than removing the first bucket.
+        super::aggregate::held_arrays_last(held_array)?;
+        // FREQUENCY ignores nonnumeric data even when supplied directly. Its bins reader passes
+        // over what the bins hold that is no number, an error included, but bins that are an
+        // error given directly are the answer; the bins end at the first array they hold, and an
+        // empty numeric list supplies the zero bin rather than removing the first bucket (Excel
+        // 16.0.20625, sweep280 stats r6 freqbins, nested4, nested5, C1:C2 = 2, =1/0, G =
+        // GROUPBY(H1:H3,J1:J3,LAMBDA(x,x),0,0): `=FREQUENCY({1;2;3},C1:C2)`, `..,{2;#DIV/0!})` and
+        // `..,IF({1;0},2,1/0))` are {2;1}, `..,C2)` {0;3}, `..,1/0)` #DIV/0! and `..,#N/A)` #N/A;
+        // `..,VSTACK(-1,G,5))` is {0;3}, `..,HSTACK({2;7},G))` {2;1} and `..,VSTACK(G,2))` {0;3}).
         let mut bins = Vec::new();
-        values(s, a, 1, 2, sv, &mut |_, value| {
-            if let Some(n) = value.as_number() {
-                bins.push(n);
+        let mut ended = false;
+        values(s, a, 1, 2, sv, &mut |held, value| {
+            match value.core_ref() {
+                CoreRef::Error(code) if !held => return fail(code),
+                CoreRef::Array(_) => ended = true,
+                _ if ended => {}
+                _ => bins.extend(value.as_number()),
             }
             Ok(())
         })?;
