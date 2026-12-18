@@ -112,11 +112,18 @@ pub(crate) enum Binding {
 /// cells is read from consecutive memory; every other anchor in a hash map. Built from the anchors
 /// when the state is made and after a structural edit; an anchor added later outside its sheet's
 /// grid goes to the map.
+///
+/// Beside them, every anchor in column order (sheet, column, row), so that the anchors inside a
+/// tall area are found by ranging over its columns alone ([`AnchorIndex::in_columns`]): ranging
+/// `by_anchor`, in row order, over a whole column met every anchor of every row it spans, and a
+/// formula reading a column beside n others' cost time growing with n (dc-f4ueu, `cargo xtask
+/// bench --growth`, shape column: n formulas `=ROW()+SUM($D:$D)` took n squared).
 #[derive(Debug, Default)]
 pub(crate) struct AnchorIndex {
     /// By the sheet's slot: the sheet and its grid.
     grids: Vec<Option<(SheetId, AnchorGrid)>>,
     other: HashMap<CellKey, NodeId, BuildHasherDefault<BlockHasher>>,
+    by_column: BTreeMap<(SheetId, u32, u32), NodeId>,
 }
 
 #[derive(Debug)]
@@ -179,6 +186,16 @@ impl AnchorIndex {
         index
     }
 
+    /// The nodes anchored inside `area`, column by column (each column's from top to bottom).
+    pub(crate) fn in_columns(&self, area: GridArea) -> impl Iterator<Item = NodeId> + '_ {
+        let (sheet, first, last) = (area.sheet(), area.first(), area.last());
+        (first.column()..=last.column()).flat_map(move |column| {
+            self.by_column
+                .range((sheet, column, first.row())..=(sheet, column, last.row()))
+                .map(|(_, node)| *node)
+        })
+    }
+
     fn grid(&self, sheet: SheetId) -> Option<&AnchorGrid> {
         match self.grids.get(sheet.slot() as usize) {
             Some(Some((held, grid))) if *held == sheet => Some(grid),
@@ -203,6 +220,8 @@ impl AnchorIndex {
     }
 
     pub(crate) fn insert(&mut self, at: CellKey, node: NodeId) {
+        self.by_column
+            .insert((at.sheet(), at.column(), at.row()), node);
         if let Some(grid) = self.grid_mut(at.sheet())
             && let Some(position) = grid.position(at)
         {
@@ -213,6 +232,7 @@ impl AnchorIndex {
     }
 
     pub(crate) fn remove(&mut self, at: CellKey) {
+        self.by_column.remove(&(at.sheet(), at.column(), at.row()));
         if let Some(grid) = self.grid_mut(at.sheet())
             && let Some(position) = grid.position(at)
         {
@@ -1756,6 +1776,21 @@ impl EngineState {
     /// Return statistics for the formula plan cache.
     pub fn plan_cache_stats(&self) -> calc_fml::PlanCacheStats {
         self.plans.stats()
+    }
+
+    /// The nodes anchored inside `area`, each once, in no particular order: for an area taller
+    /// than it is wide, found column by column ([`AnchorIndex::in_columns`]), otherwise by ranging
+    /// over the anchors in cell order between its corners.
+    pub(crate) fn nodes_anchored_in(&self, area: GridArea) -> Vec<NodeId> {
+        if area.row_count() > area.column_count() {
+            self.anchor_index.in_columns(area).collect()
+        } else {
+            self.by_anchor
+                .range(area.first()..=area.last())
+                .filter(|(at, _)| area.contains(**at))
+                .map(|(_, node)| *node)
+                .collect()
+        }
     }
 
     /// The anchors of the nodes inside `area`.

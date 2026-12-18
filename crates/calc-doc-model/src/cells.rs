@@ -70,6 +70,20 @@ impl Bounds {
         )
     }
 
+    /// The bounds' columns inside page column `page_column`, as a mask of column offsets.
+    fn column_mask(self, page_column: u32) -> u16 {
+        let first = page_column * PAGE_COLUMNS + 1;
+        let (left, right) = (
+            self.left.max(first),
+            self.right.min(first + PAGE_COLUMNS - 1),
+        );
+        if left > right {
+            return 0;
+        }
+        let bits = |offset: u32| -> u32 { (1u32 << offset) - 1 };
+        (bits(right - first + 1) & !bits(left - first)) as u16
+    }
+
     pub(crate) fn contains(self, row: u32, column: u32) -> bool {
         (self.top..=self.bottom).contains(&row) && (self.left..=self.right).contains(&column)
     }
@@ -86,6 +100,8 @@ pub struct CellPage {
     places: Box<[u16]>,
     /// The input of the cell at the same position of `places`.
     inputs: Box<[CellInput]>,
+    /// Bit `c` set when column offset `c` holds a cell: a walk over other columns skips the page.
+    columns: u16,
 }
 
 impl CellPage {
@@ -99,7 +115,11 @@ impl CellPage {
             return None;
         }
         let (places, inputs): (Vec<u16>, Vec<CellInput>) = cells.into_iter().unzip();
+        let columns = places.iter().fold(0u16, |mask, place| {
+            mask | 1 << (place % PAGE_COLUMNS as u16)
+        });
         Some(CellPage {
+            columns,
             page_row: u16::try_from(page_row).expect("a page row fits a u16"),
             page_column: u16::try_from(page_column).expect("a page column fits a u16"),
             places: places.into_boxed_slice(),
@@ -326,6 +346,12 @@ fn child_mut<U: Clone>(node: &mut Node<Arc<Node<U>>>, index: u32) -> &mut Node<U
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SheetPages {
     index: Option<Arc<SheetIndex>>,
+    /// By group of [`ROW_FANOUT`] page rows, then by page column: the union of its pages' column
+    /// masks ([`CellPage::columns`]), for the page columns holding a page. A walk over a few
+    /// columns skips the groups and pages holding none of them: reading `D:D` beside a full
+    /// column A met every page of A's block, and n formulas each reading it took time growing
+    /// with n squared (dc-f4ueu, `cargo xtask bench --growth`, shape column).
+    group_columns: BTreeMap<u32, Arc<BTreeMap<u32, u16>>>,
 }
 
 impl SheetPages {
@@ -356,7 +382,8 @@ impl SheetPages {
 
     /// The pages of one page row whose blocks meet page columns `first` to `last`, in page
     /// column order.
-    fn pages_of_row<'a>(row: &'a PageRow, first: u32, last: u32, out: &mut Vec<&'a CellPage>) {
+    fn pages_of_row<'a>(row: &'a PageRow, bounds: Bounds, out: &mut Vec<&'a CellPage>) {
+        let (first, last) = bounds.page_columns();
         let (first_group, last_group) = (first / COLUMN_FANOUT, last / COLUMN_FANOUT);
         for (group, columns) in row.range(first_group, last_group) {
             let from = if group == first_group {
@@ -369,7 +396,14 @@ impl SheetPages {
             } else {
                 COLUMN_FANOUT - 1
             };
-            out.extend(columns.range(from, to).map(|(_, page)| &**page));
+            out.extend(
+                columns
+                    .range(from, to)
+                    .map(|(_, page)| &**page)
+                    .filter(|page| {
+                        page.columns & bounds.column_mask(page.page_column_index()) != 0
+                    }),
+            );
         }
     }
 
@@ -390,6 +424,14 @@ impl SheetPages {
         }
         let (first_group, last_group) = (from / ROW_FANOUT, last / ROW_FANOUT);
         for (group, rows) in index.range(first_group, last_group) {
+            let meets = self.group_columns.get(&group).is_some_and(|columns| {
+                columns
+                    .range(first_column..=last_column)
+                    .any(|(page_column, mask)| mask & bounds.column_mask(*page_column) != 0)
+            });
+            if !meets {
+                continue;
+            }
             let low = if group == first_group {
                 from % ROW_FANOUT
             } else {
@@ -401,7 +443,7 @@ impl SheetPages {
                 ROW_FANOUT - 1
             };
             for (offset, row) in rows.range(low, high) {
-                Self::pages_of_row(row, first_column, last_column, out);
+                Self::pages_of_row(row, bounds, out);
                 if !out.is_empty() {
                     return Some(group * ROW_FANOUT + offset);
                 }
@@ -430,6 +472,26 @@ impl SheetPages {
         page_column: u32,
         page: Option<Arc<CellPage>>,
     ) {
+        self.place_page(page_row, page_column, page);
+        let group = page_row / ROW_FANOUT;
+        let mask = (group * ROW_FANOUT..(group + 1) * ROW_FANOUT)
+            .filter_map(|row| self.page(row, page_column))
+            .fold(0u16, |mask, page| mask | page.columns);
+        if mask == 0 {
+            if let Some(columns) = self.group_columns.get_mut(&group) {
+                Arc::make_mut(columns).remove(&page_column);
+                if columns.is_empty() {
+                    self.group_columns.remove(&group);
+                }
+            }
+        } else {
+            let columns = self.group_columns.entry(group).or_default();
+            Arc::make_mut(columns).insert(page_column, mask);
+        }
+    }
+
+    /// [`SheetPages::set_page`] but for the column summary.
+    fn place_page(&mut self, page_row: u32, page_column: u32, page: Option<Arc<CellPage>>) {
         let path = (
             page_row / ROW_FANOUT,
             page_row % ROW_FANOUT,

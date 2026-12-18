@@ -15780,6 +15780,82 @@ fn lookup_edges_rows(s: &mut TestSheet, quiet: bool) -> Rows {
     rows
 }
 
+/// The approximate lookups' bisection reads a worksheet line on demand (dc-f4ueu) and an array
+/// from all its held cells: over the same values both give the same answer, on unsorted lines with
+/// blanks and every kind of value, and over a sorted line of 1,024 numbers the reference is read in
+/// a few dozen cells, not all of them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+fn lookup_bisection_reads_a_reference_as_an_array() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = move |bound: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % bound
+    };
+    let fast = NumericMode::Fast;
+    let words = ["a", "b", "c", "d", "e"];
+    let mut compared = 0;
+    for _ in 0..3000 {
+        let len = 1 + next(24) as u32;
+        let mut sheet = TestSheet::new(&[]);
+        let mut column = Vec::new();
+        for row in 1..=len {
+            let value = match next(10) {
+                0 | 1 => CalcValue::empty(),
+                2 => text_value(words[next(5) as usize]),
+                3 => CalcValue::logical(next(2) == 1),
+                4 => CalcValue::error(WorksheetErrorCode::NA),
+                _ => CalcValue::number(next(8) as f64),
+            };
+            if !matches!(value.core_ref(), CoreRef::Empty) {
+                sheet.cells.insert((row, 1), value.clone());
+                sheet.cells.insert((row, 2), CalcValue::number(f64::from(row)));
+            }
+            column.push(value);
+        }
+        let array = CalcValue::array(
+            CalcArray::new(ArrayShape { rows: len as usize, cols: 1 }, column).expect("a column"),
+        );
+        let key = match next(4) {
+            0 => text_value(words[next(5) as usize]),
+            1 => CalcValue::logical(next(2) == 1),
+            _ => CalcValue::number(next(9) as f64 - 0.5 * next(2) as f64),
+        };
+        let area = format!("A1:A{len}");
+        for spelling in ["MATCH", "LOOKUP"] {
+            let target = surface(Notation::Call, spelling);
+            let read = invoke(
+                target,
+                &mut Recorded::new(vec![key.clone(), reference(&sheet, &[&area]).value, CalcValue::number(1.0)]),
+                &mut EvalServices::with_cells(&fast, &mut sheet),
+                &mut FunctionCallScratch::new(),
+            );
+            let held = run(target, &mut Recorded::new(vec![key.clone(), array.clone(), CalcValue::number(1.0)]), &fast);
+            assert_eq!(read, held, "{spelling}({key:?}, {area}) over {:?}", sheet.cells);
+            compared += 1;
+        }
+    }
+    let mut sheet = TestSheet::new(&[]);
+    for row in 1..=1024u32 {
+        sheet.cells.insert((row, 1), CalcValue::number(f64::from(2 * row)));
+    }
+    let target = surface(Notation::Call, "MATCH");
+    let found = invoke(
+        target,
+        &mut Recorded::new(vec![CalcValue::number(1001.0), reference(&sheet, &["A1:A1024"]).value, CalcValue::number(1.0)]),
+        &mut EvalServices::with_cells(&fast, &mut sheet),
+        &mut FunctionCallScratch::new(),
+    );
+    assert_eq!(found, Ok(CalcValue::number(500.0)));
+    assert!(sheet.visited <= 40, "MATCH visited {} cells of 1,024", sheet.visited);
+    note!(
+        "ACCEPT-NOTE: lookup_bisection_reads_a_reference_as_an_array: {compared} approximate MATCH and LOOKUP calls over random lines gave the same answer over a reference as over an array; over 1,024 sorted numbers the reference was read in {} cells",
+        sheet.visited
+    );
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
 fn cfunc_m3_6__lookup_edges() {
@@ -16161,7 +16237,9 @@ fn cfunc_m3_6__lookup_edges() {
     // ends the call in ReferenceUnreadable naming the argument.
     let lookups: [(&str, Vec<CalcValue>, usize); 5] = [
         // The exact searches stop at a match, so their lookup values match nothing and the walk
-        // meets every cell the reader visits; the approximate ones read the whole line.
+        // meets every cell the reader visits. The approximate ones read only the cells their
+        // bisection meets (dc-f4ueu), so theirs is TRUE over numbers: no midpoint holds a cell of
+        // its kind, and each scans the rest of its span, meeting the reader's breach.
         (
             "MATCH",
             vec![
@@ -16179,7 +16257,7 @@ fn cfunc_m3_6__lookup_edges() {
         (
             "VLOOKUP",
             vec![
-                CalcValue::number(2.0),
+                CalcValue::logical(true),
                 reference(s, &["A1:C6"]).value,
                 CalcValue::number(3.0),
             ],
@@ -16188,7 +16266,7 @@ fn cfunc_m3_6__lookup_edges() {
         (
             "LOOKUP",
             vec![
-                CalcValue::number(2.0),
+                CalcValue::logical(true),
                 reference(s, &["A1:A6"]).value,
                 reference(s, &["C1:C6"]).value,
             ],
