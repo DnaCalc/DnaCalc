@@ -967,7 +967,8 @@ mod tests {
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                "Start-Sleep -Seconds 120",
+                // Longer than every run below, the slowest timeout included.
+                "Start-Sleep -Seconds 600",
             ])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -1003,17 +1004,25 @@ mod tests {
             "the owner's stand-in was terminated"
         );
 
-        match run_isolated(&worker(true, Duration::from_secs(5))) {
-            Err(CaptureError::TimedOut(report)) => {
-                assert_eq!(report.excel_pid, Some(owner_pid));
-                assert!(
-                    matches!(report.excel, ReportedExcel::Refused(_)),
-                    "{report:?}"
-                );
-                assert!(report.worker_terminated);
+        // Under load PowerShell can take longer to start than the timeout, which then ends the run
+        // before the worker has reported the PID (the full Windows check of 2026-12-18): a longer
+        // timeout is tried then, so the case tested stays a PID reported before the timeout.
+        let mut timeouts = [5, 20, 60].into_iter().peekable();
+        let report = loop {
+            let seconds = timeouts.next().expect("a timeout left to try");
+            match run_isolated(&worker(true, Duration::from_secs(seconds))) {
+                Err(CaptureError::TimedOut(report))
+                    if report.excel_pid.is_none() && timeouts.peek().is_some() => {}
+                Err(CaptureError::TimedOut(report)) => break report,
+                other => panic!("a hanging worker must time out, got {other:?}"),
             }
-            other => panic!("a hanging worker must time out, got {other:?}"),
-        }
+        };
+        assert_eq!(report.excel_pid, Some(owner_pid));
+        assert!(
+            matches!(report.excel, ReportedExcel::Refused(_)),
+            "{report:?}"
+        );
+        assert!(report.worker_terminated);
         assert!(
             matches!(owner.try_wait(), Ok(None)),
             "the owner's stand-in was terminated"
