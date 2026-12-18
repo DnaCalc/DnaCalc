@@ -1,8 +1,11 @@
 use crate::value::WorksheetErrorCode;
 
-/// Exact W109 switch from the cubic body to the x87-spilled ratio
-/// body. The preceding positive input is observationally equal under both
-/// bodies; the negative input at this bit pattern selects the ratio route.
+/// Excel's switch from the cubic body to the x87-spilled ratio body: |x| below this takes the
+/// cubic, from it the ratio, for both signs alike (W109; sweep280 whole r4 atanh1, Excel 16.0.20625:
+/// x = (0x1af82b729c1d83 + k) * 2^-66 and -x for k = -40, -8, -3 to 3, 8, 40, all 22 the cubic's
+/// value for k < 0 and the ratio's from k = 0; on the positive side the two bodies differ from k = 1,
+/// on the negative side by 4,313 units). No short decimal, power of two or power of the bound (x^2,
+/// x^3, x^4, x^3/3, x^2/3, x^4/5) lies in its one-unit interval, so its origin is not known.
 const ATANH_RATIO_FLOOR: f64 = f64::from_bits(0x3f1a_f82b_729c_1d83);
 
 pub fn atanh_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {

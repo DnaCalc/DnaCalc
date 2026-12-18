@@ -275,6 +275,7 @@ pub(super) mod raw {
                 "fldcw word ptr [{cw}]",
                 "fld tbyte ptr [{x}]",
                 "fstp qword ptr [{res}]",
+                "fldcw word ptr [{save}]",
                 x = in(reg) x.0.as_ptr(),
                 res = in(reg) &mut result,
                 cw = in(reg) &cw,
@@ -681,5 +682,16 @@ mod tests {
         let _ = mul(10.0, 3.0);
         let b = atan(2.0);
         assert_eq!(a.to_bits(), b.to_bits());
+        // The store under round-toward-zero (round15's and the chopped exponentials' CHOP) leaves
+        // the thread's control word as it found it.
+        let control_word = || {
+            let mut word: u16 = 0;
+            // SAFETY: stores the control word to a local; no stack change.
+            unsafe { core::arch::asm!("fnstcw word ptr [{w}]", w = in(reg) &mut word) };
+            word
+        };
+        let before = control_word();
+        let _ = raw::ext_to_f64(&raw::ext_from_f64(1.0 / 3.0), raw::CW_PC64_RN | 0x0C00);
+        assert_eq!(control_word(), before);
     }
 }

@@ -165,54 +165,20 @@ fn operands(site: &Site<'_>, arguments: &[CalcValue]) -> Step<(f64, f64)> {
     Ok((a, b))
 }
 
-/// `x ^ y`. The cases decided without a power algorithm keep their measured rule: 0 to a
-/// negative power is #DIV/0! and 0 to the power 0 is #NUM!; the exponents 0, 1 and 2 and the
-/// bases 0 and 1 give their exact or singly rounded result. The negative unit base retains the
-/// kernel's exponent admission, with exact unit results. Every other power, a reciprocal or a
-/// negative base with a fractional exponent included, is OxFunc's Excel power kernel
-/// (ported/power_fn.rs, OxFunc 6fca3518): binary exponentiation with x87-staged products for an
-/// integer exponent, a decimal scale for a base of 10, `exp(y ln x)` on the x87 backend for a
-/// fractional one, and Excel's real-root rule for a negative base (accepted when `1/y`, read to
-/// 15 significant digits, is an odd integer; #NUM! otherwise). That kernel is an arithmetic site.
+/// `x ^ y`: Excel's power kernel (ported/power_fn.rs, OxFunc 6fca3518) for every pair: 0 to a
+/// negative power #DIV/0!, 0 to the power 0 and a positive subnormal below 2^-1026 to it #NUM!,
+/// binary exponentiation with stored x87 products for a whole exponent below 2^32 (a square too:
+/// sweep280 whole r4 pow2, 14 numbers whose binary64 square differs from the stored x87 one, x^2
+/// and POWER(x,2) the x87 one in all 28), a decimal scale for a base of 10, `exp(y ln x)` on the x87
+/// backend for a fractional exponent, and Excel's real-root rule for a negative base. A power whose
+/// kernel path rounds nothing (an exponent of 0 or 1, a base of 0 or 1, and -1 to a whole power)
+/// is decided under every numeric mode; any other is an arithmetic site.
 pub(super) fn raise(site: &Site<'_>, x: f64, y: f64) -> Step<f64> {
-    if y == 0.0 {
-        return if x == 0.0 || super::kit::excel_hi16_zero(x) {
-            Err(Exit::Error(WorksheetErrorCode::Num))
-        } else {
-            Ok(1.0)
-        };
+    let rounds_nothing =
+        y == 0.0 || y == 1.0 || x == 0.0 || x == 1.0 || x == -1.0 && y.fract() == 0.0;
+    if !rounds_nothing {
+        site.binary64()?;
     }
-    if x == 0.0 {
-        return if y < 0.0 {
-            Err(Exit::Error(WorksheetErrorCode::Div0))
-        } else {
-            Ok(0.0)
-        };
-    }
-    if x < 0.0 && y.fract() != 0.0 {
-        return power_algorithm(site, x, y);
-    }
-    if x == 1.0 {
-        Ok(1.0)
-    } else if y == 1.0 {
-        // Integer exponent 1 flushes a subnormal base to +0 (dc-qxb8i; Excel 16.0.20625.20142).
-        Ok(flushed(x))
-    } else if x == -1.0 {
-        // Unit results are exact, but the kernel still owns integer-width admission.
-        crate::ported::power_fn::power_kernel(x, y).map_err(Exit::Error)
-    } else if y == 2.0 {
-        // A square below the normal range is +0, as Excel gives it (1E-160^2 in the catalogue
-        // oracle's sheet f1_power), and as the power kernel flushes it.
-        let square = site.multiply(x, x)?;
-        Ok(if square.is_subnormal() { 0.0 } else { square })
-    } else {
-        power_algorithm(site, x, y)
-    }
-}
-
-/// The powers that need a power algorithm: OxFunc's Excel power kernel, at one arithmetic site.
-fn power_algorithm(site: &Site<'_>, x: f64, y: f64) -> Step<f64> {
-    site.binary64()?;
     crate::ported::power_fn::power_kernel(x, y).map_err(Exit::Error)
 }
 

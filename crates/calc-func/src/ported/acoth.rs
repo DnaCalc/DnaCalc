@@ -12,9 +12,10 @@ const ACOTH_SERIES_TERM_CAP: usize = 32;
 fn acoth_series_magnitude(a: f64) -> f64 {
     let reciprocal = crate::ported::excel_numeric::excel_x87_div(1.0, a);
 
-    // Excel flushes the reciprocal-to-series handoff when it is subnormal. In
-    // particular, both signs of a sufficiently large finite input publish +0.
-    if reciprocal < f64::MIN_POSITIVE {
+    // Excel stores the reciprocal handed to the series, 0 when it is no normal number: below the
+    // normal range (both signs of a sufficiently large finite input publish +0), or with no value
+    // (the number past the largest double handed on as its NaN: ACOTH(E1) and ACOTH(E2) are 0).
+    if !reciprocal.is_normal() {
         return 0.0;
     }
 

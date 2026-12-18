@@ -215,6 +215,8 @@ struct Sheet<'a> {
     /// inserting each cell into a map.
     formulas: Vec<((u32, u32), FormulaRecord)>,
     styles: Vec<((u32, u32), u32)>,
+    /// The code units of the formula text checked last and its measured entry refusal (dc-car9m.1).
+    checked: Option<(Vec<u16>, Option<calc_fml::Rejection>)>,
 }
 
 impl Sheet<'_> {
@@ -363,7 +365,26 @@ impl Sheet<'_> {
 
     /// A measured entry refusal for the spelling stored in the workbook. Parser diagnostics
     /// remain with the compiler.
-    fn rejection(text: &FormulaText) -> Option<calc_fml::Rejection> {
+    ///
+    /// The refusal depends on the text alone, so a cell whose text is the one checked last takes
+    /// that answer without a second parse (dc-car9m.1): a column of one formula written out in
+    /// full is checked once, as a shared formula is checked once at its master. Parsing every
+    /// such cell made a million-formula open spend half its time in glibc's allocator, which
+    /// slows as the parse temporaries fragment a heap that grows with the sheet (sumifs ladder,
+    /// `cargo xtask bench --growth`: open 14-fold per tenfold rung, 10-fold under jemalloc).
+    fn rejection(&mut self, text: &FormulaText) -> Option<calc_fml::Rejection> {
+        let units = text.text().utf16_code_units();
+        if let Some((last, rule)) = &self.checked
+            && last.as_slice() == units
+        {
+            return *rule;
+        }
+        let rule = Self::checked_rejection(text);
+        self.checked = Some((units.to_vec(), rule));
+        rule
+    }
+
+    fn checked_rejection(text: &FormulaText) -> Option<calc_fml::Rejection> {
         let tree = calc_fml::parse_formula(&text.text().to_string_lossy());
         let rule = calc_fml::check_entry(&tree, true).err()?.rule;
         rule.is_measured().then_some(rule)
@@ -801,7 +822,7 @@ impl Sheet<'_> {
                 };
                 let singleton = (top, left) == (bottom, right);
                 if (singleton || matches!(kind, ArrayKind::Legacy))
-                    && let Some(rule) = Self::rejection(&text)
+                    && let Some(rule) = self.rejection(&text)
                 {
                     self.repair_rejected(row, column, cache, rule);
                     if !singleton {
@@ -837,7 +858,7 @@ impl Sheet<'_> {
             None | Some("normal") => {
                 let input = Self::formula_input(&formula.text)?;
                 if let CellInput::Formula(text) = &input
-                    && let Some(rule) = Self::rejection(text)
+                    && let Some(rule) = self.rejection(text)
                 {
                     self.repair_rejected(row, column, cache, rule);
                     return Ok(());
@@ -880,7 +901,7 @@ impl Sheet<'_> {
                 let text = String::from_utf16(&units).ok();
                 let input = Self::formula_units(units)?;
                 let rejection = match &input {
-                    CellInput::Formula(text) => Self::rejection(text),
+                    CellInput::Formula(text) => self.rejection(text),
                     _ => unreachable!(),
                 };
                 let group = Group {
@@ -1244,6 +1265,7 @@ pub(super) fn load_sheet(
         members: Vec::new(),
         filled: Vec::new(),
         formulas: Vec::new(),
+        checked: None,
         styles: Vec::new(),
     };
     let mut sheet_data = false;

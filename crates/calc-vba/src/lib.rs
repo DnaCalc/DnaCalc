@@ -1,5 +1,6 @@
 //! VBA adapter outside calc-func and calc-fml. A loaded module retains one project session.
-//! Native builds prefer JIT; wasm and explicitly declined native modules use the interpreter.
+//! A load that names no backend uses the interpreter (VM3); the JIT runs only when a load
+//! names it, because it is slower than VM3 on every benchmark (dc-tey4.14).
 
 use calc_fml::CallableTable as UserFunctions;
 use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
@@ -180,28 +181,8 @@ fn prepare_project(
             .map(|f| (f.name.clone(), f.qualified_name.clone(), NEEDS_A_WORKBOOK)),
     );
     let values_only = profile == Profile::ValuesOnly;
-    let session = if let Some(backend) = backend {
-        prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?
-    } else {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            // Admission happens before any VBA code executes. A declined image is compiled
-            // afresh for the interpreter; runtime errors and exhausted budgets never retry.
-            match prepare_module(module.clone(), Backend::Jit, model.clone(), values_only) {
-                Ok(session) => session,
-                Err(runtime::Error::UnsupportedBackend(_) | runtime::Error::BackendUnavailable) => {
-                    prepare_module(module, Backend::Interpreter, model, values_only)
-                        .map_err(|e| e.to_string())?
-                }
-                Err(error) => return Err(error.to_string()),
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            prepare_module(module, Backend::Interpreter, model, values_only)
-                .map_err(|e| e.to_string())?
-        }
-    };
+    let backend = backend.unwrap_or(Backend::Interpreter);
+    let session = prepare_module(module, backend, model, values_only).map_err(|e| e.to_string())?;
     let session = Rc::new(session);
     let sheets = Rc::new(RefCell::new(Sheets(
         Vec::new(),
@@ -1037,9 +1018,6 @@ mod tests {
             load_module_with_backend("Fallback", source, 1000, Backend::Interpreter).unwrap();
         #[cfg(not(target_arch = "wasm32"))]
         let jit = load_module_with_backend("Fallback", source, 1000, Backend::Jit).unwrap();
-        #[cfg(not(target_arch = "wasm32"))]
-        assert!(format!("{selected:?}").contains("Jit"));
-        #[cfg(target_arch = "wasm32")]
         assert!(format!("{selected:?}").contains("Interpreter"));
         for n in 1..=2 {
             let expected = CalcValue::text(ExcelText::from_utf16_code_units(

@@ -38,12 +38,17 @@ pub fn ceiling_math_kernel(
     mode: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     let significance = significance.abs();
-    // A subnormal significance is a zero divisor to Excel's quotient (dc-hlpbw): the ceilings
-    // answer 0 for a zero number before they divide and #DIV/0! otherwise (Excel 16.0.20625,
-    // Touchstone 2026-12-12: CEILING.MATH, CEILING.PRECISE and ISO.CEILING of 0 with each of six
-    // computed subnormals, either sign, are 0; of 1.5, -8.1, 1e-300 or a subnormal, #DIV/0!).
+    // The ceilings answer 0 for a zero number before they divide, whatever the significance
+    // (Excel 16.0.20625, Touchstone 2026-12-12: CEILING.MATH, CEILING.PRECISE and ISO.CEILING of 0
+    // with each of six computed subnormals, either sign, are 0; sweep280 whole r4 fresh1:
+    // CEILING.MATH(0,G2) is 0, G2 = ROUND(2^1023*(2-2^-52),-307)). A subnormal significance is
+    // then a zero divisor to Excel's quotient (dc-hlpbw): of 1.5, -8.1, 1e-300 or a subnormal,
+    // #DIV/0!.
+    if number == 0.0 {
+        return Ok(0.0);
+    }
     if significance.is_subnormal() {
-        return if number == 0.0 { Ok(0.0) } else { Err(WorksheetErrorCode::Div0) };
+        return Err(WorksheetErrorCode::Div0);
     }
     if significance == 0.0 {
         return Ok(0.0);

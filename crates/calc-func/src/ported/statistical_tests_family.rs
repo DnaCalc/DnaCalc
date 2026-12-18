@@ -2,7 +2,7 @@ use crate::ported::chi_f_t_family::chisq_dist_rt_kernel;
 use crate::ported::excel_numeric::excel_sqrt_staged;
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::{excel_stored_or_zero, excel_underflow_to_zero};
-use crate::ported::special_math_common::bratio;
+use crate::ported::special_math_common::bratio_checked;
 use crate::value::WorksheetErrorCode;
 
 // One stored step of the statistic built from the samples' moments: an x87 result stored to
@@ -77,7 +77,7 @@ fn t_probability(abs_t: f64, df: f64, tails: i32) -> Result<f64, WorksheetErrorC
         return Err(WorksheetErrorCode::Num);
     }
     let z = div(df, den);
-    let two_tail = bratio(df / 2.0, 0.5, z, excel_x87_sub(1.0, z)).0;
+    let two_tail = bratio_checked(df / 2.0, 0.5, z, excel_x87_sub(1.0, z))?.0;
     // The probability is stored too: below the normal range it reads as 0 (Excel 16.0.20625,
     // sweep280 2026-12-17: T.TEST({0,1},{4E+153,4E+153},2,2), two tails of 1.5625E-308, and
     // T.TEST({0,1},{4E+153,4E+153},1,2) are 0; at 3E+153 two tails, 2.78E-308, and at 2E+153 one
@@ -138,7 +138,7 @@ pub(crate) fn f_test_kernel(array1: &[f64], array2: &[f64]) -> Result<f64, Works
     if small.is_subnormal() {
         return Ok(0.0);
     }
-    let p = bratio(df2 / 2.0, df1 / 2.0, small, excel_x87_div(num, den)).0;
+    let p = bratio_checked(df2 / 2.0, df1 / 2.0, small, excel_x87_div(num, den))?.0;
     // A subnormal tail is kept, but a two-tailed probability below the normal range is 0 (Excel
     // 16.0.20625, lane fxd1 2026-12-11: 2p = 1.0002 DBL_MIN is published, 0.996 DBL_MIN is 0).
     let two_tailed = 2.0 * p.min(1.0 - p);

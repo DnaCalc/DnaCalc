@@ -7,8 +7,9 @@
 # Formula2, workbook names added, the listed rows and columns hidden, then the case's formula entered in its cell by
 # Formula2 (a refused entry is answered "entry:refused"), a full calculation, and the cell read: its Value2 in the
 # witness form, and when the formula spills over more than one cell, every cell of the spill range. A case whose
-# constants do not read back as written is answered "unread:input-changed" without entering the formula. Each
-# workbook is closed unsaved. No setting of Excel is changed.
+# constants do not read back as written is answered "unread:input-changed" without entering the formula. A case whose
+# calculation Excel left pending after the full calculation is answered {"outcome": "not-calculated", ...}: its cell
+# holds no value Excel worked out. Each workbook is closed unsaved. No setting of Excel is changed.
 param($OwnedExcel, [string]$Cases, [string]$Result)
 $ErrorActionPreference = 'Stop'
 # PowerShell's COM binder caches the Value2 setter by member name: after a double was written, a later string
@@ -102,6 +103,16 @@ foreach ($case in $set.cases) {
             $clock = [Diagnostics.Stopwatch]::StartNew()
             $OwnedExcel.CalculateFull()
             $timing.calculate_seconds = $clock.Elapsed.TotalSeconds
+            # Excel can give a formula up and leave its calculation pending (xlPending, 2) after a full
+            # calculation: =SEQUENCE(1048576,16385), =EXPAND(1,1048576,16384) or =ROWS(MUNIT(1E+197)) entered at
+            # D!AC1 read 0, which Excel never worked out (dc-4pn60, 2026-12-18; circular, lazily read and volatile
+            # formulas end xlDone). Such a cell holds no answer of Excel's.
+            $state = [int]$OwnedExcel.CalculationState
+            if ($state -ne 0) {
+                $answer = [ordered]@{outcome = 'not-calculated'; calculation_state = $state; cell_read = (Form $target.Value2)}
+            }
+        }
+        if (-not $refused -and -not $answer.Contains('outcome')) {
             $answer.value = Form $target.Value2
             if ([bool]$target.HasSpill) {
                 $range = $target.SpillingToRange

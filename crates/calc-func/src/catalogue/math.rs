@@ -7,7 +7,7 @@
 //! POWER is the `^` operator's rule ([`super::arithmetic::raise`]).
 
 use super::kit::{
-    Grid, fail, given, grid, num, num_with_subnormal, out, out_matrix, out_text,
+    Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
     out_flushing_subnormal, out_with_subnormal, reject_logical, text, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
@@ -53,19 +53,40 @@ fn unary(
     out(site, kernel(x))
 }
 
-/// A reciprocal kernel (ACOT, COT, COTH, CSC, CSCH): it divides by its subnormal argument (or
-/// that argument's sine or tangent, equal to it), which Excel answers #DIV/0! for the least and
-/// largest subnormal of either sign (16.0.20625.20142, na5 sweep1; NUM.SUBNORMAL.DIVISOR).
+/// The argument of a reciprocal function (ACOT, ACOTH, COT, COTH, CSC, CSCH, SEC, SECH): Excel's
+/// number past the largest double is handed on to the kernel as the NaN it is stored as, which no
+/// comparison holds for. So the circular three's argument limit refuses it and ACOT's angle is no
+/// number (#NUM!), while COTH's saturated sign is neither 1 nor -1 and the stored reciprocals of
+/// CSCH, SECH and ACOTH are no normal number: each of those four is 0 (Excel 16.0.20625, sweep280
+/// money r5 OVR-TRIG and whole r4 hyp1, E1 = ROUND(8E+307*2,-308) and E2 its negative: COTH, CSCH,
+/// SECH and ACOTH of E1 and of E2 are 0, 1/SECH(E1) #DIV/0!, COT, CSC, SEC and ACOT #NUM!).
+fn reciprocal_argument(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    num_as_stored(site, a, 0)
+}
+
+/// A reciprocal kernel that divides by its argument (ACOT, COT, COTH, CSC, CSCH): a subnormal
+/// argument (or that argument's sine or tangent, equal to it) is a divisor Excel answers #DIV/0!
+/// for, the least and largest subnormal of either sign (16.0.20625.20142, na5 sweep1;
+/// NUM.SUBNORMAL.DIVISOR).
 fn reciprocal(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num(site, a, 0)?;
+    let x = reciprocal_argument(site, a)?;
     if x.is_subnormal() {
         return Err(Exit::Error(WorksheetErrorCode::Div0));
     }
     out(site, kernel(x))
+}
+
+/// A reciprocal kernel whose divisor is never its argument (ACOTH, SEC, SECH).
+fn reciprocal_of_function(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
+) -> Step<CalcValue> {
+    out(site, kernel(reciprocal_argument(site, a)?))
 }
 
 /// A two-argument kernel.
@@ -86,7 +107,7 @@ ported_shared_family! {
     1 acos |s, a, sv| { unary(s, a, k::acos::acos_kernel) }
     2 acosh |s, a, sv| { unary(s, a, k::acosh::acosh_kernel) }
     3 acot |s, a, sv| { reciprocal(s, a, k::acot::acot_kernel) }
-    4 acoth |s, a, sv| { unary(s, a, k::acoth::acoth_kernel) }
+    4 acoth |s, a, sv| { reciprocal_of_function(s, a, k::acoth::acoth_kernel) }
     5 asin |s, a, sv| { unary(s, a, k::asin::asin_kernel) }
     // Every subnormal rounds the ASINH identity to LN(1), hence positive zero.
     6 asinh |s, a, sv| { out(s, k::asinh::asinh_kernel(num_with_subnormal(s, a, 0)?)) }
@@ -117,8 +138,8 @@ ported_shared_family! {
     13 coth |s, a, sv| { reciprocal(s, a, k::coth::coth_kernel) }
     14 csc |s, a, sv| { reciprocal(s, a, k::csc::csc_kernel) }
     15 csch |s, a, sv| { reciprocal(s, a, k::csch::csch_kernel) }
-    16 sec |s, a, sv| { unary(s, a, k::sec::sec_kernel) }
-    17 sech |s, a, sv| { unary(s, a, k::sech::sech_kernel) }
+    16 sec |s, a, sv| { reciprocal_of_function(s, a, k::sec::sec_kernel) }
+    17 sech |s, a, sv| { reciprocal_of_function(s, a, k::sech::sech_kernel) }
     18 sin |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }
@@ -446,11 +467,10 @@ fn integer_groups(
     Ok(numbers.into_iter().map(|n| n.trunc() as i64).collect())
 }
 
-/// The three SUMX functions flush each subnormal square. Subtracting
-/// two normal squares can still give a subnormal result (dc-jkw0c).
+/// The three SUMX functions store each square as a product is stored, a subnormal one as +0.
+/// Subtracting two normal squares can still give a subnormal result (dc-jkw0c).
 fn stored_square(value: f64) -> f64 {
-    let square = k::excel_numeric::excel_x87_mul(value, value);
-    if square.is_subnormal() { 0.0 } else { square }
+    k::real_policy::excel_stored_mul(value, value)
 }
 
 /// SUMX2MY2, SUMX2PY2 and SUMXMY2: `term` summed over the positions where both arguments hold a
@@ -470,56 +490,71 @@ fn sum_pairwise(
     // a 2 by 2 range against a column of four).
     // The first argument is read before the second, which an error in it leaves unread
     // (CellReading::InTurn).
-    if super::kit::cell_count(site, a, 0)? != super::kit::cell_count(site, a, 1)? {
+    if super::kit::cell_count(a, 0)? != super::kit::cell_count(a, 1)? {
         return fail(WorksheetErrorCode::NA);
     }
-    let left = numbers(&grid(site, a, 0, services)?.cells).map_err(super::kit::paired_cell_error)?;
-    let right = numbers(&grid(site, a, 1, services)?.cells).map_err(super::kit::paired_cell_error)?;
-    if !left.iter().any(Option::is_some) || !right.iter().any(Option::is_some) {
+    let left = numbers(super::kit::held_cells(site, a, 0, services)?).map_err(super::kit::paired_cell_error)?;
+    let right = numbers(super::kit::held_cells(site, a, 1, services)?).map_err(super::kit::paired_cell_error)?;
+    if left.is_empty() || right.is_empty() {
         return fail(WorksheetErrorCode::Div0);
     }
+    // The places where both hold a number, in order.
+    let mut right = right.iter().peekable();
     let mut sum = 0.0;
-    for (x, y) in left.iter().zip(&right) {
-        if let (Some(x), Some(y)) = (x, y) {
+    for (at, x) in &left {
+        while right.next_if(|(place, _)| place < at).is_some() {}
+        if let Some((_, y)) = right.next_if(|(place, _)| place == at) {
             sum = k::excel_numeric::excel_x87_add(sum, term(*x, *y));
         }
     }
     out_with_subnormal(site, Ok(sum))
 }
 
-/// Per cell, its number (`None` for text, a logical or a blank); an error cell is the result.
-fn numbers(cells: &[CalcValue]) -> Step<Vec<Option<f64>>> {
-    cells
-        .iter()
-        .map(|cell| match cell.core_ref() {
-            CoreRef::Number(n) => Ok(Some(n)),
-            CoreRef::Error(code) => fail(code),
-            _ => Ok(None),
-        })
-        .collect()
+/// The numbers an argument's cells hold, each with its place (text, a logical or a blank cell
+/// holds none); an error cell is the result. A number past the double range is a number, whose
+/// term is none, so the sum is #NUM! when it pairs with a number (Excel 16.0.20625, stats r4
+/// neon-matrices, B1 = ROUND(2^1023*(2-2^-52),-308) and 1 in B2: `=SUMX2MY2(B1:B2,B5:B6)` over
+/// "x", 2 is -3, `=SUMX2MY2(B3:B4,B7:B8)` with B1's number and #DIV/0! in B3:B4 #DIV/0!).
+fn numbers(held: super::kit::HeldCells) -> Step<Vec<(u64, f64)>> {
+    let mut found = Vec::new();
+    for (at, cell) in held.cells {
+        match cell.core_ref() {
+            CoreRef::Number(n) => found.push((at, n)),
+            CoreRef::Error(code) => return fail(code),
+            _ => {}
+        }
+    }
+    Ok(found)
 }
 
-/// An argument as a matrix of numbers: every cell must hold a number (an error cell is the
-/// result, anything else #VALUE!); a single direct value must be a number.
+/// An argument as a matrix of numbers: every cell must hold a number, read row by row; the first
+/// that does not ends the reading (CellReading::InTurn) and is the result, an error as itself and
+/// anything else, a blank cell too, #VALUE!. A number past the double range is a number, which
+/// the kernel's arithmetic makes #NUM! (`=MMULT(TRANSPOSE(B1:B2),{0;1})` over it and 1 is #NUM!,
+/// `=MINVERSE(J1:K2)` over {it,1;0,1} #NUM!). A range costs only the cells it holds, so a whole
+/// column is #VALUE! at its first blank (Excel 16.0.20625, stats r4 wide.txt: `=MDETERM(AE:AU)`,
+/// `=MINVERSE(AE:AU)` and `=MMULT(AE:AU,AV:AV)` over three numbers are #VALUE!).
 fn matrix(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     services: &mut crate::call::EvalServices<'_>,
 ) -> Step<Vec<Vec<f64>>> {
-    // The reading ends at the first cell that holds no number (CellReading::InTurn).
-    let g = super::kit::grid_until(site, a, index, services, &mut |cell| !matches!(cell.core_ref(), CoreRef::Number(_)))?;
-    let mut rows = Vec::with_capacity(g.rows);
-    for r in 0..g.rows {
-        let mut row = Vec::with_capacity(g.cols);
-        for cell in &g.cells[r * g.cols..(r + 1) * g.cols] {
-            match cell.core_ref() {
-                CoreRef::Number(n) => row.push(n),
-                CoreRef::Error(code) => return fail(code),
-                _ => return fail(WorksheetErrorCode::Value),
-            }
+    let held = super::kit::held_until(site, a, index, services, &mut |cell| !matches!(cell.core_ref(), CoreRef::Number(_)))?;
+    let mut values = Vec::new();
+    for (at, cell) in held.cells {
+        // A place before this cell that holds none is blank.
+        if at != values.len() as u64 {
+            return fail(WorksheetErrorCode::Value);
         }
-        rows.push(row);
+        match cell.core_ref() {
+            CoreRef::Number(n) => values.push(n),
+            CoreRef::Error(code) => return fail(code),
+            _ => return fail(WorksheetErrorCode::Value),
+        }
     }
-    Ok(rows)
+    if values.len() as u64 != held.count {
+        return fail(WorksheetErrorCode::Value);
+    }
+    Ok(values.chunks(held.cols as usize).map(<[f64]>::to_vec).collect())
 }

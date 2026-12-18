@@ -2127,7 +2127,15 @@ impl Run<'_, '_> {
                 .first()
                 .and_then(CalcValue::as_array)
                 .map_or(0, CalcArray::cell_count);
-            let result = self.eager_given(target, given, synthetic, scratch, child, quantum)?;
+            let result = match self.eager_given(target, given, synthetic, scratch, child, quantum) {
+                // The kernel used an element not read yet (a search probed it): it is read as the
+                // plan's elements are, and the call planned again.
+                Err(fault) if asks_for_unread(&fault, &arguments) => {
+                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    continue;
+                }
+                result => result?,
+            };
             // An element-by-element result holds the elements not read yet where they were.
             if let (Some(value), Some(held)) = (&result, &held) {
                 let Some(array) = value.as_array().filter(|array| array.cell_count() == count)
@@ -2269,8 +2277,9 @@ impl Run<'_, '_> {
         };
         let result = result.map_err(|fault| self.function_fault(fault));
         // A call that waits runs again from its start: its events are shown when it completes,
-        // not on the attempt the wait ends (see [`ResumePoint`]).
-        if !matches!(&result, Err(fault) if self.would_wait(fault)) {
+        // not on the attempt the wait ends (see [`ResumePoint`]); so does one that used an element
+        // not read yet.
+        if !matches!(&result, Err(fault) if self.would_wait(fault) || asks_for_unread(fault, arguments)) {
             for area in text.map(|text| text.resolved).unwrap_or_default() {
                 self.show_resolved(target, area);
             }
@@ -3432,6 +3441,9 @@ impl Run<'_, '_> {
         let refusal = self.reader.take_refusal();
         match (&fault, refusal) {
             (FunctionFault::ReferenceUnreadable { .. }, Some(refusal)) => refusal.fault(),
+            // A search probed an element not read yet: its cell is read, and the call runs again
+            // once it is (dc-n15y2).
+            (FunctionFault::UnreadElement { cell }, _) => EvalFault::MissingInput { cell: *cell },
             (FunctionFault::NotImplemented { .. }, Some(ReadRefusal::RequiresWorkbook)) => {
                 ReadRefusal::RequiresWorkbook.fault()
             }
@@ -3628,6 +3640,20 @@ fn read_unread<'a>(values: impl IntoIterator<Item = &'a CalcValue>) -> Result<()
         Some(cell) => Err(EvalFault::MissingInput { cell }),
         None => Ok(()),
     }
+}
+
+/// Whether `fault` asks for the cell of an element of `values` not read yet: a kernel used it
+/// ([`calc_func::FunctionFault::UnreadElement`]).
+fn asks_for_unread(fault: &EvalFault, values: &[CalcValue]) -> bool {
+    let EvalFault::MissingInput { cell } = fault else {
+        return false;
+    };
+    values.iter().any(|value| match value.core_ref() {
+        CoreRef::Array(array) if value.callable_value().is_none() => {
+            array.iter_row_major().any(|element| element.unread_cell() == Some(*cell))
+        }
+        _ => value.unread_cell() == Some(*cell),
+    })
 }
 
 /// The cell of the first element of `value`, row by row, not read yet.
@@ -3898,6 +3924,39 @@ fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadP
         Some(search) if search == -1.0 => Some(true),
         _ => None,
     };
+    // A search that bisects or walks reads only the elements it probes (batch c12 of 2026-12-18:
+    // `=MATCH(3,B86:E86*1,-1)+B86` in E86 is 22, the walk stopping at the 3, and
+    // `=XMATCH(3,B78:E78*1,0,-2)+B78` in E78 is 22): MATCH with match_type 1 or -1, XMATCH and
+    // XLOOKUP with search_mode 2 or -2, VLOOKUP and HLOOKUP in approximate mode, and LOOKUP are
+    // given their arrays as they are, and the kernel asks for an element not read yet when it
+    // probes one (calc-func lookup.rs, FunctionFault::UnreadElement). A mode that is no plain
+    // number reads every element, as before.
+    let probes = match name {
+        "MATCH" => matches!(number(2, 1.0), Some(mode) if mode != 0.0),
+        "XMATCH" | "XLOOKUP" => {
+            let search = if name == "XMATCH" { 3 } else { 5 };
+            matches!(number(search, 1.0), Some(search) if search == 2.0 || search == -2.0)
+        }
+        "VLOOKUP" | "HLOOKUP" => matches!(number(3, 1.0), Some(mode) if mode != 0.0),
+        "LOOKUP" => true,
+        _ => false,
+    };
+    if probes {
+        let given = |index: usize| {
+            index == 1
+                || matches!(name, "XLOOKUP" | "LOOKUP")
+                    && index == 2
+                    && arguments[2].as_array().is_some()
+        };
+        read_unread(
+            arguments
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !given(*index))
+                .map(|(_, value)| value),
+        )?;
+        return Ok(Some(UnreadPlan::AsGiven));
+    }
     let reverse = match name {
         "MATCH" if arguments.len() == 3 && number(2, 1.0) == Some(0.0) => false,
         "XMATCH" | "XLOOKUP" => {

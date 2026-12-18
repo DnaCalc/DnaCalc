@@ -147,8 +147,15 @@ impl Item<'_> {
 }
 
 /// A held value as an item. A blank cell is Blank; an array or a reference held in a cell or an
-/// array, and a number that is not a worksheet number, are refused naming argument `index`.
+/// array, and a number that is not a worksheet number, are refused naming argument `index`. An
+/// element not read yet ([`CalcValue::unread`]) ends the call asking for its cell: every search
+/// takes its values here, so it reads only the elements it probes (dc-n15y2, Excel 16.0.20625,
+/// batch c12 of 2026-12-18: in E86, `=MATCH(3,B86:E86*1,-1)+B86` over 20, 3 and a blank is 22,
+/// the walk ending at the 3 before E86, and so is `=XMATCH(3,B78:E78*1,0,-2)+B78` in E78).
 fn item<'v>(site: &Site<'_>, index: usize, value: &'v CalcValue) -> Step<Item<'v>> {
+    if let Some(cell) = value.unread_cell() {
+        return Err(Exit::Fault(FunctionFault::UnreadElement { cell }));
+    }
     if let Some(name) = callable_name(value) {
         return Ok(Item::Callable(name));
     }
@@ -830,37 +837,43 @@ fn bisect_area(
 }
 
 /// MATCH's bisection (match_type 1, and VLOOKUP, HLOOKUP and LOOKUP in approximate mode): see the
-/// module documentation.
+/// module documentation. A held cell is looked at only when the bisection meets it, as
+/// [`bisect_area`] reads a worksheet area, so an element not read yet that it never meets stays
+/// unread ([`item`]).
 fn bisect(site: &Site<'_>, held: &Held, key: Item<'_>) -> Step<Option<u64>> {
-    let mut kind = Vec::new();
-    for (at, value) in &held.cells {
-        let cell = item(site, 1, value)?;
-        if cell.rank() == key.rank() && !too_long(cell) {
-            kind.push((*at, value));
+    // The first held cell of the key's kind at a position from `from` to `to`, with its position.
+    let of_kind = |from: i64, to: i64| -> Step<Option<(u64, &CalcValue)>> {
+        let start = held.cells.partition_point(|(at, _)| (*at as i64) < from);
+        for (at, value) in &held.cells[start..] {
+            if *at as i64 > to {
+                break;
+            }
+            let cell = item(site, 1, value)?;
+            if cell.rank() == key.rank() && !too_long(cell) {
+                return Ok(Some((*at, value)));
+            }
         }
-    }
+        Ok(None)
+    };
     let (mut lo, mut hi) = (0i64, held.len as i64 - 1);
     let mut best = None;
     while lo <= hi {
         let mid = (lo + hi) / 2;
-        let k = kind.partition_point(|(at, _)| (*at as i64) < mid);
-        let Some(&(at, value)) = kind.get(k).filter(|(at, _)| (*at as i64) <= hi) else {
+        let Some((at, value)) = of_kind(mid, hi)? else {
             hi = mid - 1;
             continue;
         };
         match order(site, item(site, 1, value)?, key)? {
             Ordering::Equal => {
-                let mut last = k;
-                while let Some(&(next, value)) = kind.get(last + 1) {
-                    if next != kind[last].0 + 1
-                        || (next as i64) > hi
-                        || !equal(site, item(site, 1, value)?, key)?
-                    {
-                        break;
+                // The last of the equal cells that follow without a gap, within the range.
+                let mut last = at;
+                while (last as i64) < hi {
+                    match of_kind(last as i64 + 1, last as i64 + 1)? {
+                        Some((next, value)) if equal(site, item(site, 1, value)?, key)? => last = next,
+                        _ => break,
                     }
-                    last += 1;
                 }
-                return Ok(Some(kind[last].0));
+                return Ok(Some(last));
             }
             Ordering::Less => {
                 best = Some(at);

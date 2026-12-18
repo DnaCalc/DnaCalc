@@ -1,7 +1,5 @@
 use crate::ported::special_dist_family::erfc_of_sqrt_half_x;
-use crate::ported::special_math_common::{
-    bisect_inverse, bratio_from_wrapper, regularized_gamma_q,
-};
+use crate::ported::special_math_common::bratio;
 use crate::value::WorksheetErrorCode;
 
 fn truncate_positive_integer(value: f64) -> Result<f64, WorksheetErrorCode> {
@@ -30,10 +28,6 @@ fn validate_nonnegative_x(x: f64) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
-fn density_flag(value: f64) -> bool {
-    value != 0.0
-}
-
 pub fn chisq_pdf_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     let x = validate_nonnegative_x(x)?;
     let k = truncate_positive_integer(deg_freedom)?;
@@ -60,17 +54,11 @@ pub fn chisq_dist_kernel(
     let x = validate_nonnegative_x(x)?;
     let k = truncate_positive_integer(deg_freedom)?;
     if cumulative {
-        // Inverse-problem identity, live Excel 16.0 b20228: CHISQ.DIST(x,1,TRUE)
-        // == ERF.PRECISE(SQRT(x/2)) == GAMMA.DIST(x,0.5,2,TRUE) on 154/154
-        // distinct x. Rival stagings SQRT(x)/SQRT(2) and SQRT(x)*(1/SQRT(2))
-        // fail the same bank.
-        // Inverse-problem identity, live Excel 16.0 b20228:
-        // CHISQ.DIST(x,df,TRUE) == GAMMA.DIST(x, df/2, 2, TRUE) on 88/88
-        // across df in {1,2,3,4,5,6,8,10}. 1-CHIDIST is not the CDF (49/88).
-        // Routes df=1/2 through the landed ERF/EXPON gamma specials.
-        let cdf = crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, true)?;
-        // Excel's CDF stores flush a subnormal probability before publication.
-        Ok(if cdf.is_subnormal() { 0.0 } else { cdf })
+        // CHISQ.DIST(x, df, TRUE) is GAMMA.DIST(x, df/2, 2, TRUE) (live Excel 16.0 b20228: 88 of 88
+        // across df in {1,2,3,4,5,6,8,10}; at df = 1 ERF.PRECISE(SQRT(x/2)) on 154 of 154, where the
+        // stagings SQRT(x)/SQRT(2) and SQRT(x)*(1/SQRT(2)) fail; 1 - CHIDIST is not the CDF, 49 of 88),
+        // a subnormal probability published as zero there.
+        crate::ported::beta_gamma_stats_family::gamma_dist_kernel(x, k / 2.0, 2.0, true)
     } else {
         chisq_pdf_kernel(x, k)
     }
@@ -88,24 +76,11 @@ pub fn chisq_dist_rt_kernel(x: f64, deg_freedom: f64) -> Result<f64, WorksheetEr
         // Excel also matches the public ERFC.PRECISE(SQRT(x/2)) at one degree of freedom.
         erfc_of_sqrt_half_x(x)?
     } else {
-        regularized_gamma_q(k / 2.0, x / 2.0)
+        // The upper ratio Q(k/2, x/2) of the incomplete gamma kernel, its errors Excel's.
+        crate::ported::special_math_common::gratio_checked(k / 2.0, x / 2.0)?.1
     };
     // The remaining branches publish subnormal upper tails as zero (dc-j9k.42).
     Ok(crate::ported::beta_gamma_stats_family::flush_subnormal(upper))
-}
-
-fn search_upper_bound<F>(target: f64, initial_hi: f64, f: F) -> f64
-where
-    F: Fn(f64) -> f64,
-{
-    let mut hi = initial_hi.max(1.0);
-    for _ in 0..1024 {
-        if f(hi) >= target || hi == f64::INFINITY {
-            return hi;
-        }
-        hi *= 2.0;
-    }
-    hi
 }
 
 pub fn chisq_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
@@ -117,12 +92,7 @@ pub fn chisq_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Works
     if !probability.is_finite() {
         return Err(WorksheetErrorCode::Num);
     }
-    crate::ported::beta_gamma_stats_family::gamma_inv_kernel(probability, k / 2.0, 2.0).map_err(
-        |e| match e {
-            code => code,
-            _ => WorksheetErrorCode::Value,
-        },
-    )
+    crate::ported::beta_gamma_stats_family::gamma_inv_kernel(probability, k / 2.0, 2.0)
 }
 
 pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
@@ -309,14 +279,14 @@ pub(crate) fn f_tails(f: f64, d1: f64, d2: f64) -> (f64, f64) {
         if small.is_subnormal() {
             return (0.0, 1.0);
         }
-        bratio_from_wrapper(d2 / 2.0, d1 / 2.0, small, large)
+        bratio(d2 / 2.0, d1 / 2.0, small, large)
     } else {
         // A stored beta argument below the normal range reads as zero (Excel 20625:
         // F.DIST(1e-305, 2, 2000, TRUE) and F.DIST(1e-307, 1, 10, TRUE) are 0, dc-j9k.505).
         if small.is_subnormal() {
             return (1.0, 0.0);
         }
-        let (left, right) = bratio_from_wrapper(d1 / 2.0, d2 / 2.0, small, large);
+        let (left, right) = bratio(d1 / 2.0, d2 / 2.0, small, large);
         (right, left)
     }
 }
@@ -385,9 +355,9 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
 ///
 /// A #NUM! of the beta quantile is the F quantile's answer (Excel 16.0.20625, dc-6wdee: F.INV(p, 1,
 /// 1e9) for p from DBL_MIN to 1e-287 is #NUM!, as BETAINV(p, 0.5, 5e8) is: 10 of 10 rows).
-fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, WorksheetErrorCode> {
+fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{
-        excel_exp_running_with_exp_correction, excel_log, excel_log1p_times, excel_x87_sub,
+        excel_exp_running, excel_log, excel_log1p_times, excel_x87_sub,
     };
     let (q, right) = if p > 0.5 {
         (1.0 - p, !right)
@@ -399,14 +369,7 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, 
     } else {
         (d1 / 2.0, d2 / 2.0)
     };
-    let z = match crate::ported::beta_gamma_stats_family::beta_inv_unit_root(q, a, b) {
-        Ok(z) => z,
-        Err(WorksheetErrorCode::Num) => return Err(WorksheetErrorCode::Num),
-        Err(_) => return Ok(None),
-    };
-    if !(z > 0.0 && z < 1.0) {
-        return Ok(None);
-    }
+    let z = crate::ported::beta_gamma_stats_family::beta_inv_unit_root(q, a, b)?;
     let y = excel_x87_sub(1.0, z);
     let lz = if y < 0.375 {
         excel_log1p_times(1.0, -y)
@@ -415,7 +378,7 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, 
     };
     let lc = excel_log1p_times(1.0, -z);
     let (ln_num, ln_den) = if right { (lc, lz) } else { (lz, lc) };
-    let f = excel_exp_running_with_exp_correction(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
+    let f = excel_exp_running(excel_log(d2), &[-ln_num, excel_log(d1), ln_den]);
     // An overflowing conversion of the beta root is #NUM!. The last
     // overflowing probability can be adjacent to one returning a finite F.
     if !f.is_finite() {
@@ -424,7 +387,7 @@ fn f_inverse_beta(p: f64, d1: f64, d2: f64, right: bool) -> Result<Option<f64>, 
     // Excel 16.0.20625 (dc-6wdee): the beta root is read unflushed, so with d1 = 2 and p next to
     // DBL_MIN the quantile is p less the chain's 36 to 655 ulp (F.INV(0x0010000000100000, 2, 100) =
     // 0x00100000000fffdc); a quantile that stores below the normal range is published as 0.
-    Ok(Some(crate::ported::beta_gamma_stats_family::flush_subnormal(f)))
+    Ok(crate::ported::beta_gamma_stats_family::flush_subnormal(f))
 }
 
 pub fn f_inv_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
@@ -438,12 +401,7 @@ pub fn f_inv_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, Works
     if p == 0.0 {
         return Ok(0.0);
     }
-    if let Some(f) = f_inverse_beta(p, d1, d2, false)? {
-        return Ok(f);
-    }
-    let fwd = move |x: f64| f_tails(x, d1, d2).1;
-    let hi = search_upper_bound(p, 1.0, fwd);
-    Ok(bisect_inverse(p, 0.0, hi, fwd))
+    f_inverse_beta(p, d1, d2, false)
 }
 
 pub fn f_inv_rt_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorCode> {
@@ -457,16 +415,7 @@ pub fn f_inv_rt_kernel(probability: f64, deg1: f64, deg2: f64) -> Result<f64, Wo
     if p == 1.0 {
         return Ok(0.0);
     }
-    if let Some(f) = f_inverse_beta(p, d1, d2, true)? {
-        return Ok(f);
-    }
-    // Invert the published right-tail surface (f_dist_rt's accurate complement
-    // form) directly at p, not the CDF at 1-p — same principle as CHIINV
-    // (W109 b14+b19: the complement staging carries a systematic small-p bias).
-    // The surface is decreasing in x, so invert the negated forward at -p.
-    let f = move |x: f64| -f_tails(x, d1, d2).0;
-    let hi = search_upper_bound(-p, 1.0, f);
-    Ok(bisect_inverse(-p, 0.0, hi, f))
+    f_inverse_beta(p, d1, d2, true)
 }
 
 fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
@@ -578,7 +527,7 @@ fn t_two_tail(x: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
     if z == 1.0 {
         return Ok(1.0);
     }
-    let tail = bratio_from_wrapper(v / 2.0, 0.5, z, excel_x87_div(t2, den)).0;
+    let tail = bratio(v / 2.0, 0.5, z, excel_x87_div(t2, den)).0;
     if tail.is_finite() {
         Ok(tail)
     } else {
@@ -646,6 +595,12 @@ pub fn tdist_kernel(x: f64, deg_freedom: f64, tails: f64) -> Result<f64, Workshe
     }
 }
 
+/// `T.INV(p, df)`: the left-tail quantile, `-t(p)` below one half and `t(1 - p)` above it, with
+/// `t` the quantile of the upper-tail probability ([`t_upper_quantile`]). Forming the smaller tail
+/// directly keeps a tiny p (Excel 20527: 524 of 524 signed one- and two-tail pairs). A computed
+/// subnormal p below 2^-1026 is zero to the test (Excel 16.0.20625.20174, dc-0nrwp); from 2^-1026
+/// it is kept, so T.INV(3*2^-1025, 1) is #DIV/0! (pi p is subnormal) and T.INV(2^-1023, 2) #NUM!
+/// (2p is) (sweep280 cfr2 T04).
 pub fn t_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     if !probability.is_finite() || probability < 0.0 || probability >= 1.0 {
         return Err(WorksheetErrorCode::Num);
@@ -654,75 +609,56 @@ pub fn t_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksheet
     if probability == 0.5 {
         return Ok(0.0);
     }
-    // A computed subnormal probability (Excel 16.0.20625.20174, dc-0nrwp): below 2^-1026 it is zero
-    // to the test; from there the two-tailed inverse takes 2p without the halving flush, #NUM! where
-    // 2p is itself subnormal and, at one degree of freedom, #DIV/0! where the stored pi p is.
-    if probability.is_subnormal() && !crate::catalogue::excel_hi16_zero(probability) {
-        if v != 1.0 && (2.0 * probability).is_subnormal() {
-            return Err(WorksheetErrorCode::Num);
-        }
-        return Ok(-t_inv_2t_core(2.0 * probability, v)?);
-    }
     let probability = if crate::catalogue::excel_hi16_zero(probability) { 0.0 } else { probability };
-    // Excel 20527: 524/524 signed one/two-tail pairs. Form the lower
-    // probability directly, so tiny p is never lost in 1 - (1 - p).
     if probability < 0.5 {
-        Ok(-t_inv_2t_kernel(2.0 * probability, v)?)
+        Ok(-t_upper_quantile(probability, v)?)
     } else {
-        t_inv_2t_kernel(2.0 * (1.0 - probability), v)
+        t_upper_quantile(1.0 - probability, v)
     }
 }
 
+/// `T.INV.2T(p, df)` and `TINV`: the quantile of the upper-tail probability p / 2, halved as the x87
+/// stores it, a subnormal half flushed to zero before any check of p's sign or range (Excel 20527,
+/// dc-j9k.286-288, dc-shqi1): every finite p with |p / 2| < DBL_MIN is #DIV/0! at one degree of
+/// freedom and #NUM! above it.
 pub fn t_inv_2t_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     let v = truncate_positive_integer(deg_freedom)?;
-    // Excel 20527 (dc-j9k.286-288, dc-shqi1): Excel halves p with subnormal flush to zero before
-    // the sign/domain check; any finite probability with |p / 2| < DBL_MIN (0, subnormals, and
-    // ±0x0010..0x001f..fffe) flushes to 0 -> #DIV/0! at df = 1 and #NUM! at df >= 2.
-    if probability.is_finite() && (probability / 2.0).abs() < f64::MIN_POSITIVE {
-        return Err(if v == 1.0 { WorksheetErrorCode::Div0 } else { WorksheetErrorCode::Num });
-    }
-    t_inv_2t_core(probability, v)
+    let half = crate::ported::beta_gamma_stats_family::flush_subnormal(probability / 2.0);
+    t_upper_quantile(half, v)
 }
 
-/// T.INV.2T after its halving flush, at `v` whole degrees of freedom.
-fn t_inv_2t_core(probability: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
-    if !probability.is_finite() || probability < 0.0 || probability >= 2.0 {
+/// The t quantile whose upper tail is `q`, at `v` whole degrees of freedom; above one half the
+/// quantile of `1 - q`, negated.
+fn t_upper_quantile(q: f64, v: f64) -> Result<f64, WorksheetErrorCode> {
+    if !q.is_finite() || q < 0.0 || q >= 1.0 {
         return Err(WorksheetErrorCode::Num);
     }
-    if probability == 1.0 {
+    if q == 0.5 {
         return Ok(0.0);
     }
-    let (p, sign) = if probability > 1.0 {
-        (2.0 - probability, -1.0)
-    } else {
-        (probability, 1.0)
-    };
+    // Reflect before forming the Cauchy cotangent; the stored angular argument above one half is
+    // not equivalent.
+    let (q, sign) = if q > 0.5 { (1.0 - q, -1.0) } else { (q, 1.0) };
     if v == 1.0 {
-        // Reflect before forming the Cauchy cotangent; the stored angular
-        // argument at p>1 is not equivalent. Its zero pole is #DIV/0!.
-        if p == 0.0 {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        if p == 0.5 {
+        if q == 0.25 {
             return Ok(sign);
         }
-        // Excel halves p first (flushing subnormal p/2 to 0, and rounding 0x001fffffffffffff/2 to
-        // DBL_MIN), then stores the pi product from x87 precision. For all p >= 2*DBL_MIN halving
-        // is exact in the exponent, so this matches both adjacent double-rounding controls and
-        // 0x001fffffffffffff bit-for-bit (0x7fb45f306dc9c883, dc-shqi1).
-        let arg = crate::ported::excel_numeric::excel_x87_mul(std::f64::consts::PI, p / 2.0);
-        // A subnormal stored angle (T.INV of a subnormal p) leaves a subnormal tangent, zero to the
-        // reciprocal's division (dc-0nrwp).
-        if arg.is_subnormal() {
+        // The cotangent of the stored pi q, from x87 precision (0x7fb45f306dc9c883 at 2^-1022 - 2^-1074,
+        // dc-shqi1). A zero or subnormal angle leaves a tangent that is zero to the reciprocal's
+        // division: the pole, #DIV/0! (dc-0nrwp).
+        let arg = crate::ported::excel_numeric::excel_x87_mul(std::f64::consts::PI, q);
+        if arg == 0.0 || arg.is_subnormal() {
             return Err(WorksheetErrorCode::Div0);
         }
         return Ok(sign * crate::ported::excel_numeric::excel_x87_recip(crate::ported::tan::tan_kernel(arg)));
     }
-    if p == 0.0 {
+    // Above one degree of freedom the beta quantile solves the two-tail probability 2q, #NUM! below
+    // the normal range. Excel 20527: the direct coordinate is used through 2q = 0.9, the
+    // complementary coordinate above it; the latter preserves tiny roots.
+    let p = 2.0 * q;
+    if p < f64::MIN_POSITIVE {
         return Err(WorksheetErrorCode::Num);
     }
-    // Excel 20527: the direct coordinate is used through p=0.9, the
-    // complementary coordinate above it. The latter preserves tiny roots.
     use crate::ported::excel_numeric::{
         excel_sqrt_staged, excel_x87_div, excel_x87_mul, excel_x87_sub,
     };

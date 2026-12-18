@@ -6,6 +6,7 @@
 #   -LimitSeconds  how long one case's job may run (workbook, entry, full calculation) before the host ends it.
 #   -FreshExcel    run every case in a new Excel process (the host's fresh-required jobs), to repeat a case alone:
 #                  without it the host reuses its Excel from case to case, so an earlier case's state can matter.
+#                  Each Excel process leaves ~64 MB of Office logs in %LOCALAPPDATA%\Temp\Diagnostics\EXCEL: repeat one case, not a set.
 # Each case runs cell-context-job.ps1 in the host's own Excel (tools/excel-session/README.md). A case whose job the
 # host stopped at its deadline (the host writes deadline-<job>.json, ends the Excel it owns and exits) is answered
 # {"outcome": "no-answer", "limit_seconds": N}, with the host's record beside it as excel_deadline. A case during
@@ -48,7 +49,7 @@ function Ask-One($Case, [string]$In, [string]$Out) {
     if ($null -eq $failure) {
         $got = Get-Content -LiteralPath $Out -Raw -Encoding utf8 | ConvertFrom-Json
         return @{kind = 'answered'; case = $got.cases[0]; provenance = $got.capture_provenance
-            text = "$($got.cases[0].answer.value) in $($got.cases[0].excel_timing.calculate_seconds) s"}
+            text = "$(if ($got.cases[0].answer.outcome) { $got.cases[0].answer.outcome } else { $got.cases[0].answer.value }) in $($got.cases[0].excel_timing.calculate_seconds) s"}
     }
     $id = if ($failure -match 'evidence retained: (\S+)') { $Matches[1] } else { $null }
     if (-not $id) {

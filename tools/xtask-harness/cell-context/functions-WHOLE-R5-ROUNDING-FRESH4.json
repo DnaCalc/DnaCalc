@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"WHOLE-R5-ROUNDING-FRESH4":{"names":{},"sheets":[{"cells":{"G2":"=ROUND(2^1023*(2-2^-52),-307)","G3":"=ROUND(-2^1023*(2-2^-52),-307)","S1":"=2^-1022*(1+2^-52)-2^-1022","S2":"=2^-1022-2^-1022*(1+2^-52)","S7":"=2^-1022*(1+2^-50)-2^-1022","S8":"=2^-1022-2^-1022*(1+2^-40)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ECMA.CEILING(G2,S2)","function":"ECMA.CEILING","id":"WHOLE-R5-ROUNDING-FRESH4 0000","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"7eec5413d8bd491832b19447ff716dc843a69c5975436df449201a6a7e29488a"},
+{"at":"D!AC1","formula":"=ECMA.CEILING(G3,S2)","function":"ECMA.CEILING","id":"WHOLE-R5-ROUNDING-FRESH4 0001","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"f20e67506959043306d37517d0e7152cb58d8f75b264c88972dd6e4e9d4828cd"},
+{"at":"D!AC1","formula":"=CEILING(G3,S1)","function":"CEILING","id":"WHOLE-R5-ROUNDING-FRESH4 0002","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"3e792e2567b4e9d856608dae5d77b1a1f744ef57e38425b6ecec827827f17015"},
+{"at":"D!AC1","formula":"=FLOOR(G2,S8)","function":"FLOOR","id":"WHOLE-R5-ROUNDING-FRESH4 0003","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"09d4553afe6861e18c61c78cccae3cd5df5f3c65d8ca928285e43fbc274f15d0"},
+{"at":"D!AC1","formula":"=FLOOR(G3,-1)","function":"FLOOR","id":"WHOLE-R5-ROUNDING-FRESH4 0004","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"a1dd872b1e86b81664a8ef366986b87bf27d47951d2d7310bcbc3a45264b0e4e"},
+{"at":"D!AC1","formula":"=FLOOR(G3,S7)","function":"FLOOR","id":"WHOLE-R5-ROUNDING-FRESH4 0005","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"b447a67470c96f6c89d116b508362f617832443e735af1f8bb7917cbc84811d2"},
+{"at":"D!AC1","formula":"=CEILING(G2,S8)","function":"CEILING","id":"WHOLE-R5-ROUNDING-FRESH4 0006","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"6f76aa7c6fbb17de3c2333bd96d2e602ef43b382db16f1433022c405418189b8"},
+{"at":"D!AC1","formula":"=CEILING(G3,S8)","function":"CEILING","id":"WHOLE-R5-ROUNDING-FRESH4 0007","layout":"WHOLE-R5-ROUNDING-FRESH4","layout_sha":"aec23e69730e1d6864d0510a41c328b306598c67b7c760f6076c5abde843ba23"}
+]}
