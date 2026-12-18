@@ -1150,7 +1150,10 @@ fn bratio_bgrat_checked(
     let q = if b == 0.5 {
         let root = crate::ported::excel_numeric::excel_sqrt_staged(z);
         if root <= 0.5 {
-            0.5 + (0.5 - crate::ported::normal_dist_common::erf_approx(root))
+            // The complement 0.5 + (0.5 - erf) on the x87, each step stored, as the other arms
+            // fold theirs. bratio's dispatch gives bgrat no z below 1/4 at b = 1/2 (its entries need
+            // b0 x0 > 0.49 or x0 >= 0.1), so no answer has shown this arm.
+            gratio_complement(crate::ported::normal_dist_common::erf_approx(root))
         } else {
             crate::ported::normal_dist_common::erfc_upper(root)
         }
@@ -3661,3 +3664,4 @@ mod tests {
         assert_eq!(got, 0x3987_e202_0ff2_1f6d);
     }
 }
+

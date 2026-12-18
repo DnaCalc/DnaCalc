@@ -1963,7 +1963,8 @@ const BGRAT_D: &[&[f64]] = &[
 ///
 /// The series orders are fixed across inputs. On 9,539 fresh Excel midpoint probes
 /// near a = 15 (dc-ua443), the nine even powers and sixteen inverse powers give
-/// every bit. Including the next even power alone changes 20 answers. Storing
+/// every bit, so the 17th and 18th inverse powers, which the ninth even power would
+/// also feed, are not in the sum. Including the next even power alone changes 20 answers. Storing
 /// 1/nu before Horner multiplication also matters, as does storing both operations
 /// in each of the shape, t^2 and inverse-nu polynomials.
 fn beta_bgrat_scaled_correction<F: Fpu>(a: f64, b: f64, nu: f64, lnx: f64, z: f64) -> Ext80 {
