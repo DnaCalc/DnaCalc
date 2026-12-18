@@ -461,8 +461,10 @@ fn range_top_tail(n: f64, q: f64) -> R {
 pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Option<f64>) -> R {
     use crate::ported::beta_gamma_stats_family::flush_subnormal;
     // With one count a computed probability below 2^-1026 is zero (dc-0nrwp), as in BINOM.DIST;
-    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal and 1 at
-    // 2^-1026 - 2^-1074, as the kernel answers (Excel 16.0.20625.20174).
+    // with two counts it is not: (60, p, 0, 2) is #NUM! where 60 p is subnormal (p = 2^-1074 and
+    // 2^-1054, the probes S!Z85 and S!Z86) and 1 where it is not (2^-1027, 2^-1026 - 2^-1074), as
+    // the kernel answers (Excel 16.0.20625.20174; money r8 BETA-FRESH). With one count it is still
+    // not BINOM.DIST: (5, 1, 0) is 0 where BINOM.DIST(0, 5, 1, FALSE) is #NUM! (sweep280 cfr2 T04).
     let p = if number_s2.is_none() && crate::catalogue::excel_hi16_zero(p) { 0.0 } else { p };
     if trials < 0.0 || number_s < 0.0 || number_s2.is_some_and(|value| value < 0.0) {
         return Err(NUM);
@@ -628,10 +630,7 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
     }
     // P(X <= x) = Q(x + 1, mean), the regularized upper incomplete gamma function (A&S 6.5.13,
     // 26.4.21): measured, Excel's POISSON.DIST(k, x/2, TRUE) equals its CHIDIST(x, 2(k+1)).
-    finite(crate::ported::special_math_common::regularized_gamma_q(
-        x + 1.0,
-        mean,
-    ))
+    finite(crate::ported::special_math_common::gratio_checked(excel_x87_add(x, 1.0), mean)?.1)
 }
 
 /// The hypergeometric mass: `s` successes in a sample of `n` from `big_n` holding `k` successes,
@@ -779,15 +778,10 @@ pub fn negbinom_dist_kernel(number_f: f64, number_s: f64, p: f64, cumulative: bo
     if !cumulative {
         return negbinom_mass(f, s, p);
     }
-    // Excel's cumulative is not the sum of its masses: at dyadic `p` it can sit on the exact dyadic
-    // sum (`fresh-negbinom.dist-00113`) where masses through EXP cannot, and at `p = 1/8` it stands
-    // 13 units off it. `I_p(s, f + 1)` holds the exact row and more of the 141 rows than the sum
-    // (73 against 70). The stages belong to the incomplete beta, still open.
-    finite(crate::ported::special_math_common::regularized_beta(
-        p,
-        s,
-        f + 1.0,
-    ))
+    // The cumulative is the incomplete beta I_p(s, f + 1), not the sum of the masses: at dyadic `p`
+    // it can sit on the exact dyadic sum (`fresh-negbinom.dist-00113`) where masses through EXP
+    // cannot. Its errors are the incomplete beta's.
+    finite(crate::ported::special_math_common::regularized_beta_checked(p, s, excel_x87_add(f, 1.0))?)
 }
 
 #[cfg(test)]

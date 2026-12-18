@@ -2,46 +2,6 @@ use crate::ported::excel_numeric::crt_log;
 use crate::ported::excel_numeric::crt_pow;
 use crate::ported::excel_numeric::crt_sin;
 use crate::value::WorksheetErrorCode;
-pub fn ln_gamma(z: f64) -> f64 {
-    const COEFFS: [f64; 9] = [
-        0.999_999_999_999_809_9,
-        676.520_368_121_885_1,
-        -1_259.139_216_722_402_8,
-        771.323_428_777_653_1,
-        -176.615_029_162_140_6,
-        12.507_343_278_686_905,
-        -0.138_571_095_265_720_12,
-        9.984_369_578_019_572e-6,
-        1.505_632_735_149_311_6e-7,
-    ];
-    const G: f64 = 7.0;
-
-    if z < 0.5 {
-        return crt_log(std::f64::consts::PI)
-            - crt_log(crt_sin(std::f64::consts::PI * z))
-            - ln_gamma(1.0 - z);
-    }
-
-    let x = COEFFS
-        .iter()
-        .enumerate()
-        .skip(1)
-        .fold(COEFFS[0], |acc, (i, coeff)| {
-            acc + coeff / (z - 1.0 + i as f64)
-        });
-    let t = z - 1.0 + G + 0.5;
-    0.5 * crt_log(2.0 * std::f64::consts::PI) + (z - 0.5) * crt_log(t) - t + crt_log(x)
-}
-
-pub fn gamma(z: f64) -> f64 {
-    if z.is_sign_negative() && z.fract() == 0.0 {
-        return f64::NAN;
-    }
-    if z < 0.5 {
-        return std::f64::consts::PI / (crt_sin(std::f64::consts::PI * z) * gamma(1.0 - z));
-    }
-    crate::ported::excel_numeric::excel_exp(ln_gamma(z))
-}
 
 // ---------------------------------------------------------------------------
 // SOURCE: A. R. DiDonato and A. H. Morris Jr., "Computation of the incomplete gamma function
@@ -80,7 +40,6 @@ pub fn gamma(z: f64) -> f64 {
 const GRATIO_INV_RTPI: f64 = f64::from_bits(0x3fe2_0dd7_5042_9b6d);
 // 1 / sqrt(2*pi) to binary64 for the Temme correction term.
 const TEMME_RT2PIN: f64 = f64::from_bits(0x3fd9_8845_33d4_3651);
-const GRATIO_SPMPAR3: f64 = 1.7976931348623157e308;
 
 // Temme's f_m (N. M. Temme, "A set of algorithms for the incomplete gamma functions", 1994):
 // eta / (lambda - 1) = sum f_m eta^m with eta^2 / 2 = lambda - 1 - ln(lambda). Each is the exact
@@ -177,18 +136,6 @@ fn gratio_half_integer_sum(ii: usize, x: f64) -> f64 {
     excel_x87_add(e0, excel_x87_mul(t, excel_x87_mul(x, polynomial)))
 }
 
-/// exparg(l) of exparg.f (specialized to this x86_64 host's double range).
-fn gratio_exparg(l: i32) -> f64 {
-    let lnb = 0.69314718055995;
-    if l != 0 {
-        let m = -1021 - 1;
-        0.99999 * (m as f64 * lnb)
-    } else {
-        let m = 1024;
-        0.99999 * (m as f64 * lnb)
-    }
-}
-
 /// gam1.f: computation of 1/gamma(a+1) - 1 for -0.5 <= a <= 1.5, with stored PC64
 /// `excel_x87_*` Horner and rational ops (cb11 / dc-j9k.67).
 fn gratio_gam1(a: f64) -> f64 {
@@ -280,112 +227,6 @@ fn gratio_gam1(a: f64) -> f64 {
 // b20 (fractional-a normalizer noise caps the held-out margin).
 // Implementation: the x87 exponential with a chopping binary64 store (`excel_exp_rz`) (dc-8dg:
 // one chain on every target; off x86_64 the software x87 runs it).
-
-/// gamma_fort.f (Morris's GAMMA): the un-normalized gamma used as the gratio
-/// normalizer via r = exp(a*ln x - x) / gamma(a).
-#[allow(dead_code)] // superseded by gratio_norm_gamma (identification: Excel != NSWC gamma)
-fn gratio_gamma_nswc(a: f64) -> f64 {
-    const PI: f64 = 3.1415926535898;
-    const D: f64 = 0.41893853320467274178;
-    const P: [f64; 7] = [
-        0.539637273585445e-03,
-        0.261939260042690e-02,
-        0.204493667594920e-01,
-        0.730981088720487e-01,
-        0.279648642639792e+00,
-        0.553413866010467e+00,
-        1.0,
-    ];
-    const Q: [f64; 7] = [
-        -0.832979206704073e-03,
-        0.470059485860584e-02,
-        0.225211131035340e-01,
-        -0.170458969313360e+00,
-        -0.567902761974940e-01,
-        0.113062953091122e+01,
-        1.0,
-    ];
-    const R1: f64 = 0.820756370353826e-03;
-    const R2: f64 = -0.595156336428591e-03;
-    const R3: f64 = 0.793650663183693e-03;
-    const R4: f64 = -0.277777777770481e-02;
-    const R5: f64 = 0.833333333333333e-01;
-    let mut x = a;
-    let mut s = 0.0;
-    if a.abs() < 15.0 {
-        let mut t = 1.0;
-        let m = (a as i64) - 1;
-        if m >= 0 {
-            for _ in 0..m {
-                x -= 1.0;
-                t = x * t;
-            }
-            x -= 1.0;
-        } else {
-            t = a;
-            if a <= 0.0 {
-                let mm = -m - 1;
-                for _ in 0..mm {
-                    x += 1.0;
-                    t = x * t;
-                }
-                x = (x + 0.5) + 0.5;
-                t = x * t;
-                if t == 0.0 {
-                    return 0.0;
-                }
-            }
-            if t.abs() < 1e-30 {
-                if t.abs() * GRATIO_SPMPAR3 <= 1.0001 {
-                    return 0.0;
-                }
-                return 1.0 / t;
-            }
-        }
-        let mut top = P[0];
-        let mut bot = Q[0];
-        for i in 1..7 {
-            top = P[i] + x * top;
-            bot = Q[i] + x * bot;
-        }
-        let g = top / bot;
-        return if a < 1.0 { g / t } else { g * t };
-    }
-    // |a| >= 15
-    if a.abs() >= 1e3 {
-        return 0.0;
-    }
-    if a <= 0.0 {
-        x = -a;
-        let n = x as i64;
-        let mut tt = x - n as f64;
-        if tt > 0.9 {
-            tt = 1.0 - tt;
-        }
-        s = crt_sin(PI * tt) / PI;
-        if n % 2 == 0 {
-            s = -s;
-        }
-        if s == 0.0 {
-            return 0.0;
-        }
-    }
-    let t = 1.0 / (x * x);
-    let mut g = ((((R1 * t + R2) * t + R3) * t + R4) * t + R5) / x;
-    let lnx = crt_log(x);
-    let z = x;
-    g = (D + g) + (z - 0.5) * (lnx - 1.0);
-    let w = g;
-    let tail = g - w;
-    if w > 0.99999 * gratio_exparg(0) {
-        return 0.0;
-    }
-    let mut gam = crate::ported::excel_numeric::excel_exp(w) * (1.0 + tail);
-    if a < 0.0 {
-        gam = (1.0 / (gam * s)) / x;
-    }
-    gam
-}
 
 /// The central expansion avoids the Poisson mass and its deviance denominator.
 pub(crate) fn gratio_uses_temme(a: f64, x: f64) -> bool {
@@ -777,26 +618,6 @@ fn gratio_temme(a: f64, x: f64) -> (f64, f64) {
         let q = excel_x87_add(0.5, excel_x87_sub(0.5, p));
         (p, q)
     }
-}
-
-pub fn regularized_gamma_p(a: f64, x: f64) -> f64 {
-    if !(a > 0.0) || !(x >= 0.0) || !a.is_finite() || !x.is_finite() {
-        return f64::NAN;
-    }
-    if x == 0.0 {
-        return 0.0;
-    }
-    gratio(a, x).0
-}
-
-pub fn regularized_gamma_q(a: f64, x: f64) -> f64 {
-    if !(a > 0.0) || !(x >= 0.0) || !a.is_finite() || !x.is_finite() {
-        return f64::NAN;
-    }
-    if x == 0.0 {
-        return 1.0;
-    }
-    gratio(a, x).1
 }
 
 // ---------------------------------------------------------------------------
@@ -1677,12 +1498,6 @@ pub fn bratio(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
     bratio_checked(a, b, x, y).unwrap_or((f64::NAN, f64::NAN))
 }
 
-/// [`bratio`] entry point retained for the F and t tail wrappers; `bratio_checked` itself
-/// forms `1 - x` in the `a == 1` unit-shape arm across all callers (`dc-6332.8`, `dc-j9k.641`).
-pub fn bratio_from_wrapper(a: f64, b: f64, x: f64, y: f64) -> (f64, f64) {
-    bratio(a, b, x, y)
-}
-
 pub(crate) fn regularized_beta_checked(
     x: f64,
     a: f64,
@@ -1710,55 +1525,6 @@ pub(crate) fn regularized_beta_checked(
 
 pub fn regularized_beta(x: f64, a: f64, b: f64) -> f64 {
     regularized_beta_checked(x, a, b).unwrap_or(f64::NAN)
-}
-
-pub fn bisect_inverse<F>(target: f64, lo: f64, hi: f64, f: F) -> f64
-where
-    F: Fn(f64) -> f64,
-{
-    // Excel publishes fully-converged roots of its own forward (W109 agent-C
-    // verdict; the early-stop 4*EPS relative cutoff produced up to +1.9M-ULP
-    // errors at small roots on the b14 corpora). Bisect on the float lattice
-    // until lo and hi are adjacent doubles, maintaining f(lo) < target <= f(hi),
-    // and publish hi.
-    let key = |x: f64| -> i64 {
-        let i = x.to_bits() as i64;
-        if i < 0 { i64::MIN.wrapping_sub(i) } else { i }
-    };
-    let unkey = |k: i64| -> f64 {
-        if k < 0 {
-            f64::from_bits(i64::MIN.wrapping_sub(k) as u64)
-        } else {
-            f64::from_bits(k as u64)
-        }
-    };
-    let mut lok = key(lo) as i128;
-    let mut hik = key(hi) as i128;
-    while hik - lok > 1 {
-        let midk = lok + (hik - lok) / 2;
-        if f(unkey(midk as i64)) >= target {
-            hik = midk;
-        } else {
-            lok = midk;
-        }
-    }
-    unkey(hik as i64)
-}
-
-/// Invert a forward surface on the float lattice, publishing the adjacent
-/// point with the smaller residual and keeping the upper point on a tie.
-/// The bracketing and calculation remain the existing inverse route.
-pub fn bisect_inverse_closest<F>(target: f64, lo: f64, hi: f64, f: F) -> f64
-where
-    F: Fn(f64) -> f64,
-{
-    let upper = bisect_inverse(target, lo, hi, &f);
-    let lower = upper.next_down();
-    if lower >= lo && (target - f(lower)).abs() < (f(upper) - target).abs() {
-        lower
-    } else {
-        upper
-    }
 }
 
 #[cfg(test)]
@@ -2209,8 +1975,7 @@ mod tests {
     /// - `basym` removed (large shapes near the mean routed through `bfrac`)
     /// - universal `bup` with `((x * y) / a) * density`, stored `exp(m * ln x)` for `b > 1`,
     ///   and extended-precision `x^m` / sum for `b <= 1`
-    /// - `bgrat` unified `0.99` `lnx` switch, seeded `b == 0.5` `erfc`, `b == 1` `exp(-z)`,
-    ///   and `z >= 1.1` `excel_gamma_fraction`.
+    /// - `bgrat` unified `0.99` `lnx` switch, seeded `b == 0.5` `erfc` and `b == 1` `exp(-z)`.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn cb5_beta_arms_match_frozen_excel_bits() {
@@ -2321,18 +2086,11 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn gamma_and_ln_gamma_match_known_values() {
-        assert!((gamma(5.0) - 24.0).abs() < 1e-10);
-        assert!((gamma(0.5) - std::f64::consts::PI.sqrt()).abs() < 1e-10);
-        assert!((ln_gamma(5.0) - crt_log(24.0_f64)).abs() < 1e-10);
-    }
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn regularized_gamma_matches_known_values() {
-        assert!(regularized_gamma_p(0.5, 0.5).is_finite());
-        assert!((regularized_gamma_p(2.0, 2.0) - 0.593_994_150_290_161_9).abs() < 1e-10);
-        assert!((regularized_gamma_q(2.0, 2.0) - 0.406_005_849_709_838_1).abs() < 1e-10);
+        assert!(gratio_checked(0.5, 0.5).unwrap().0.is_finite());
+        let (p, q) = gratio_checked(2.0, 2.0).unwrap();
+        assert!((p - 0.593_994_150_290_161_9).abs() < 1e-10);
+        assert!((q - 0.406_005_849_709_838_1).abs() < 1e-10);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -2376,21 +2134,6 @@ mod tests {
         // The returned (P, Q) pair is complementary to within rounding.
         assert!((p5 + q5 - 1.0).abs() < 1e-15);
         assert!((p1 + q1 - 1.0).abs() < 1e-15);
-    }
-
-    // The public wrappers must preserve the previous kernel's invalid-input and
-    // boundary contract (NAN for out-of-domain, 0/1 at x == 0).
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn regularized_gamma_domain_contract_preserved() {
-        assert!(regularized_gamma_p(-1.0, 1.0).is_nan());
-        assert!(regularized_gamma_q(-1.0, 1.0).is_nan());
-        assert!(regularized_gamma_p(1.0, -1.0).is_nan());
-        assert!(regularized_gamma_q(1.0, -1.0).is_nan());
-        assert!(regularized_gamma_p(f64::NAN, 1.0).is_nan());
-        assert!(regularized_gamma_q(1.0, f64::INFINITY).is_nan());
-        assert_eq!(regularized_gamma_p(2.5, 0.0), 0.0);
-        assert_eq!(regularized_gamma_q(2.5, 0.0), 1.0);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
