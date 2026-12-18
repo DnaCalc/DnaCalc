@@ -739,29 +739,30 @@ fn regression(
         return fail(code);
     }
     // A reference of several areas as the known values is #REF!, after known_ys left out; as new_xs
-    // it is #REF! once the line is fitted, and as const or stats #VALUE! (sweep280 misc1:
-    // `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
+    // it is #REF!, which new_xs, read once the line is fitted, gives then; as const or stats #VALUE!
+    // (sweep280 misc1: `=LINEST(,(A2,B1))` #VALUE!, `=GROWTH({-1;2;3},{1;2;3},(A2,B1))` #NUM!,
     // `=TREND({1;2;3},{1;2;3},,(A2,B1))` #VALUE!).
     let several = |index: usize| a.get(index).and_then(CalcValue::as_reference).is_some_and(|r| r.areas().len() > 1);
     if several(0) || several(1) {
         return fail(WorksheetErrorCode::Ref);
     }
-    let unplaced_new_x = several(2) && forecast;
     let mut read = Vec::with_capacity(a.len());
     for (index, argument) in a.iter().enumerate() {
         read.push(match argument.core_ref() {
-            _ if index == 2 && unplaced_new_x => CalcValue::missing(),
+            _ if index == 2 && forecast && several(2) => CalcValue::error(WorksheetErrorCode::Ref),
             _ if argument.callable_value().is_some() || several(index) => {
                 CalcValue::array(CalcArray::from_rows(vec![vec![CalcValue::error(WorksheetErrorCode::Value)]]).expect("one element"))
             }
             // const and stats read the first cell of a range, whatever its size (LINEST(y,x,F:J)
-            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17). A number past
-            // the double range is FALSE there, as given directly (the ported `flag`), except that
-            // LOGEST and GROWTH read it from a cell as #NUM! (Excel 16.0.20625, sweep280 stats
-            // overflow, B1 = ROUND(8E+307*2,-308): `=LOGEST({1;2;5},{1;2;3},B1)` and
-            // `=LOGEST({1;2;5},{1;2;3},TRUE,B1)` are #NUM!, `=LINEST({1;2;5},{1;2;3},B1)` and
-            // `=LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308))` fit without a constant,
-            // `=LOGEST({1;2;5},{1;2;3},HSTACK(B1,TRUE))` is the two fits' first values).
+            // over blank cells fits without a constant; Excel 16.0.20625, 2026-12-17). LOGEST and
+            // GROWTH read that cell as a number, as SUM reads one, where a number past the double
+            // range is #NUM!; LINEST and TREND, and every value that is no reference, as a logical
+            // (the ported `flag`), where it is FALSE as in IF (Excel 16.0.20625, sweep280 stats r4
+            // constcell, B1 = ROUND(8E+307*2,-308), E3 = ROUND(-8E+307*2,-308): LOGEST's const or
+            // stats B1, B1:B2, E3, INDEX(B1:B2,1), IF(TRUE,B1), OFFSET(B1,0,0) and GROWTH's const B1
+            // and E3 are #NUM!; LINEST's and TREND's const or stats B1 and E3, and LOGEST's and
+            // GROWTH's VSTACK(B1) and HSTACK(B1,TRUE), FALSE. The number given directly has no steady
+            // answer in LOGEST and GROWTH: the same formula is #NUM! in one calculation, a fit in another).
             CoreRef::Reference(reference) if flag(index) => {
                 let first = [CalcValue::reference(ReferenceLike::cell(reference.areas()[0].first()))];
                 let cell = grid(site, &first, 0, sv)?.cells.swap_remove(0);
@@ -782,9 +783,6 @@ fn regression(
         });
     }
     let result = evaluate(&read).map_err(Exit::Error)?;
-    if unplaced_new_x {
-        return fail(WorksheetErrorCode::Ref);
-    }
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
     // (dc-f41n9, dc-zis2b). GROWTH finishes with a stored product.

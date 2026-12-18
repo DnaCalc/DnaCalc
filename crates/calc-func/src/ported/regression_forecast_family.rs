@@ -164,12 +164,6 @@ fn shape_first_matrix(arg: &CalcValue) -> Result<ShapeFirst<NumericMatrix>, Work
     Ok(ShapeFirst { value, non_numeric })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RegressionInput {
-    Forecast,
-    Coefficients,
-}
-
 /// The most columns a fit takes, the constant's included ([`shape_first_inputs`]).
 const MAX_COLUMNS: usize = 65;
 
@@ -177,31 +171,11 @@ const MAX_COLUMNS: usize = 65;
 /// for a value that is not a number.
 fn shape_first_inputs(
     args: &[CalcValue],
-    input: RegressionInput,
     const_index: usize,
 ) -> Result<(NumericVector, PreparedPredictorInput), WorksheetErrorCode> {
     let x_argument = args
         .get(1)
         .filter(|arg| !matches!(arg.core_ref(), CoreRef::Missing));
-    if input == RegressionInput::Forecast && let Some(x) = x_argument {
-        let shape = |arg: &CalcValue| {
-            arg.as_array().map_or((1, 1), |array| {
-                let shape = array.shape();
-                (shape.rows, shape.cols)
-            })
-        };
-        let (y_rows, y_cols) = shape(&args[0]);
-        let (x_rows, x_cols) = shape(x);
-        let rectangular_y = y_rows > 1 && y_cols > 1;
-        let rectangular_x = x_rows > 1 && x_cols > 1;
-        if (rectangular_y && (y_rows, y_cols) != (x_rows, x_cols))
-            || ((y_rows, y_cols) == (1, 1)
-                && rectangular_x
-                && !matches!(args[0].core_ref(), CoreRef::Missing))
-        {
-            return Err(WorksheetErrorCode::Ref);
-        }
-    }
     let known_y = shape_first_matrix(&args[0])?;
     let y = known_y.value;
     let paired_matrix = y.rows > 1 && y.cols > 1;
@@ -234,7 +208,7 @@ fn shape_first_inputs(
     };
     let y = NumericVector { values: y.values, shape };
     let x_non_numeric = known_x_raw.as_ref().is_some_and(|x| x.non_numeric);
-    let known_x = predictor_input_from_optional(known_x_raw.map(|x| x.value), &y)?;
+    let known_x = predictor_input(known_x_raw.map(|x| x.value), &y)?;
     // At most 65 columns fit, the constant's column counted unless const reads FALSE; more are
     // #REF!, as shapes that do not agree are, before a value that is no number (Excel 16.0.20625,
     // sweep280 stats overflow: `=LINEST(SEQUENCE(66),SEQUENCE(66,65))`, `=LOGEST(..)`,
@@ -320,10 +294,11 @@ fn normalize_known_x_matrix(
     }
 }
 
-fn prepare_predictor_input(
+/// known_x as the predictors of the fit, one observation per row (left out, 1, 2, 3, ...), and the
+/// shape a prediction over it takes.
+fn predictor_input(
     raw: Option<NumericMatrix>,
     known_y: &NumericVector,
-    treat_single_predictor_cells_as_observations: bool,
 ) -> Result<PreparedPredictorInput, WorksheetErrorCode> {
     let observation_count = known_y.values.len();
     match raw {
@@ -333,29 +308,6 @@ fn prepare_predictor_input(
         }),
         Some(matrix) => {
             let normalized = normalize_known_x_matrix(matrix.clone(), observation_count)?;
-            if treat_single_predictor_cells_as_observations && normalized.cols == 1 {
-                let output_shape = if matrix.rows == 1 && matrix.cols == 1 {
-                    OutputShape::Scalar
-                } else if matrix.rows == 1 {
-                    OutputShape::Row(matrix.cols)
-                } else if matrix.cols == 1 {
-                    OutputShape::Column(matrix.rows)
-                } else {
-                    OutputShape::Matrix {
-                        rows: matrix.rows,
-                        cols: matrix.cols,
-                    }
-                };
-                return Ok(PreparedPredictorInput {
-                    predictors: NumericMatrix {
-                        rows: matrix.rows * matrix.cols,
-                        cols: 1,
-                        values: matrix.values,
-                    },
-                    output_shape,
-                });
-            }
-
             if normalized.cols == 1 {
                 let output_shape = if matrix.rows == 1 && matrix.cols == 1 {
                     OutputShape::Scalar
@@ -384,13 +336,6 @@ fn prepare_predictor_input(
             })
         }
     }
-}
-
-fn predictor_input_from_optional(
-    raw: Option<NumericMatrix>,
-    known_y: &NumericVector,
-) -> Result<PreparedPredictorInput, WorksheetErrorCode> {
-    prepare_predictor_input(raw, known_y, false)
 }
 
 fn prediction_input_from_optional(
@@ -578,23 +523,6 @@ fn least_squares(
     };
     let centred_y = target.clone();
     let p = matrix.len();
-    if n == 1 && use_const {
-        // One observation with a constant: every centred predictor is 0, so each coefficient is
-        // 0 and the intercept is the one y (Excel 16.0.20430, 2026-10-25, dc-6au:
-        // `=LINEST(1,{1;2;3})` 0,0,0,1, `=LINEST(5,2)` 0,5, `=TREND(1,{1;2;3})` 1).
-        return Ok(RegressionFit {
-            model: LinearRegressionModel {
-                coefficients: vec![0.0; columns.len()],
-                intercept: y_mean,
-            },
-            order: Vec::new(),
-            r: Vec::new(),
-            qty: Vec::new(),
-            means,
-            y: Vec::new(),
-            observations: n,
-        });
-    }
     // Uniform stored PC64 x87 sum of squares (Carbon cb12 / dc-j9k.69, Excel 16.0.20527).
     let squares_from = |values: &[f64], from: usize| {
         values[from..]
@@ -894,34 +822,6 @@ fn row_array(values: &[f64]) -> CalcValue {
     )
 }
 
-/// The statistics of a fit to one observation with a constant: the first row `first` (the
-/// coefficients, then the constant), every standard error 0, R squared 1 and its standard error
-/// 0, F #NUM! with 0 degrees of freedom, and both sums of squares 0, the cells beyond the second
-/// column of rows 3 to 5 #N/A (Excel 16.0.20430, 2026-10-25, dc-6au: `=LINEST(5,{1;2;3},TRUE,TRUE)`
-/// spills 0,0,0,5 / 0,0,0,0 / 1,0,#N/A,#N/A / #NUM!,0,#N/A,#N/A / 0,0,#N/A,#N/A, `=LINEST(5,2,TRUE,TRUE)`
-/// 0,5 / 0,0 / 1,0 / #NUM!,0 / 0,0, and LOGEST's the same below its first row).
-fn one_observation_statistics(first: Vec<f64>) -> CalcValue {
-    let cols = first.len();
-    let pad = |head: Vec<CalcValue>| {
-        let mut row = head;
-        while row.len() < cols {
-            row.push(CalcValue::error(WorksheetErrorCode::NA));
-        }
-        row
-    };
-    let n = CalcValue::number;
-    CalcValue::array(
-        CalcArray::from_rows(vec![
-            first.into_iter().map(n).collect(),
-            vec![n(0.0); cols],
-            pad(vec![n(1.0), n(0.0)]),
-            pad(vec![CalcValue::error(WorksheetErrorCode::Num), n(0.0)]),
-            pad(vec![n(0.0), n(0.0)]),
-        ])
-        .expect("five rows of one length"),
-    )
-}
-
 /// The statistics block of LINEST and LOGEST below the first row `first` (the coefficients in
 /// reverse predictor order, then the constant), from the fit's QR factors: the standard errors
 /// of the coefficients and of the constant (#N/A without one), R squared and the standard error
@@ -930,9 +830,6 @@ fn one_observation_statistics(first: Vec<f64>) -> CalcValue {
 fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> CalcValue {
     use excel_numeric::{excel_sqrt_staged, excel_x87_add as add, excel_x87_sub as sub};
 
-    if fit.observations == 1 && use_const {
-        return one_observation_statistics(first);
-    }
     let n = fit.observations;
     let p = fit.order.len();
     let predictors = p - usize::from(use_const);
@@ -1135,7 +1032,7 @@ fn evaluate_forecast_series(
         -> Result<LinearRegressionModel, WorksheetErrorCode>,
     predict: fn(&LinearRegressionModel, &[f64]) -> f64,
 ) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Forecast, 3)?;
+    let (known_y, known_x) = shape_first_inputs(args, 3)?;
     // Excel 16.0 b20625 (dc-j9k.582-.584): GROWTH and TREND validate `const` (an error held in
     // its cell is `#VALUE!`) and fit the model (checking non-positive `known_y` -> `#NUM!` for
     // GROWTH) before reading and shape-checking `new_x`.
@@ -1169,14 +1066,14 @@ fn evaluate_forecast_series(
 }
 
 pub(crate) fn eval_linest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients, 2)?;
+    let (known_y, known_x) = shape_first_inputs(args, 2)?;
     let use_const = flag(args.get(2), true)?;
     let stats = flag(args.get(3), false)?;
     linest_kernel(&known_y, &known_x, use_const, stats)
 }
 
 pub(crate) fn eval_logest_surface(args: &[CalcValue]) -> Result<CalcValue, WorksheetErrorCode> {
-    let (known_y, known_x) = shape_first_inputs(args, RegressionInput::Coefficients, 2)?;
+    let (known_y, known_x) = shape_first_inputs(args, 2)?;
     let use_const = flag(args.get(2), true)?;
     let stats = flag(args.get(3), false)?;
     logest_kernel(&known_y, &known_x, use_const, stats)
