@@ -1,8 +1,5 @@
 use crate::catalogue::excel_hi16_zero;
-use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
-use crate::ported::real_policy::excel_underflow_to_zero;
-use crate::value::WorksheetErrorCode;
-
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
 // Products and quotients are x87 operations stored to binary64, with a result below the normal
 // range stored as +0 (dc-tfjbx, Excel 16.0.20625.20174 through Touchstone, lane
 // fxo3, 2026-12-12: MMULT({1.2e-154,1.2e-154},{1e-154;1e-154}) is 0, not 2.4e-308, and
@@ -10,13 +7,8 @@ use crate::value::WorksheetErrorCode;
 // Sums and differences keep such a result (Excel 16.0.20625, lane cf-stats:
 // MMULT({1,1},{1.5;-1}*2^-1022) is 0x0008000000000000 and MMULT({1,1,1},{1.5;-1;1}*2^-1022)
 // 0x0018000000000000).
-fn mul(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_x87_mul(a, b))
-}
-
-fn div(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_x87_div(a, b))
-}
+use crate::ported::real_policy::{excel_stored_div as div, excel_stored_mul as mul};
+use crate::value::WorksheetErrorCode;
 
 
 /// A matrix function's answer is one #NUM! when any of its values overflows (dc-tfjbx: MMULT of
@@ -44,7 +36,10 @@ fn factor<T>(
         for row in (k + 1)..n {
             let candidate = a[row][k].abs();
             // Excel tests the increase by its high word. An increase of
-            // 2^-1026 changes the pivot, one binary64 step less keeps it. A number past the double
+            // 2^-1026 changes the pivot, one binary64 step less keeps it (Excel 16.0.20625, stats
+            // r4 neon-matrices: `=MINVERSE({q,1.95*2^1023;(1+2^-5)*q,0})` with q = 2^-1022 keeps
+            // the first row, whose multiplier 33/32 overflows, #NUM!, while (1+2^-4)*q swaps and
+            // gives {0,4.23E+307;0,0}... cell for cell as ours). A number past the double
             // range is larger than every other (`value_order`) and becomes the pivot (Excel
             // 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
             // `=MDETERM(VSTACK(HSTACK(0,1),HSTACK(B1,2)))` is #NUM!, not 0).
@@ -65,7 +60,10 @@ fn factor<T>(
         let pivot = a[k][k];
         for row in (k + 1)..n {
             // Test the signed entry before division. Even the least negative
-            // subnormal has a nonzero high word and can give a normal multiplier.
+            // subnormal has a nonzero high word and can give a normal multiplier. An entry whose
+            // high word is zero is eliminated as 0 (stats r4 neon-matrices: the 8 by 8 unit lower
+            // matrix with -1 below the diagonal and 2^-1027 at row 8, column 7 has a 0 at row 8,
+            // column 1 of its inverse, where keeping 2^-1027 would give -2^-1022).
             if excel_hi16_zero(a[row][k]) {
                 a[row][k] = 0.0;
                 continue;
