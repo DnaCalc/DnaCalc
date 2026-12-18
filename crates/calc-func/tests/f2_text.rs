@@ -1365,9 +1365,12 @@ fn tagged_date_names_follow_the_tag_lcid() {
     assert_eq!(dates, 2542 + 3444);
 }
 
-/// dc-zsn.4: under every LCID tag (primary languages 0x01 to 0xFF, sublanguages 1 to 16) and the BCP 47
-/// tags Excel names, the month and weekday names and the AM/PM designators are Excel's; an LCID Excel does
-/// not name writes the host's, as LCID 0 does (tests/fixtures/fn5_tagged_names/excel-lcids.tsv).
+/// dc-zsn.4: under every LCID tag (primary languages 0x01 to 0xFF with sublanguages 0 to 16 and 0x3E, the
+/// sublanguages 17 to 22, 0x1E and 0x1F of the languages 0x3E names, and the pseudo-locales) and the BCP 47 tags
+/// Excel names, the month and weekday names and the AM/PM
+/// designators are Excel's; an LCID Excel does not name writes the host's, as LCID 0 does
+/// (tests/fixtures/fn5_tagged_names/excel-lcids.tsv; sublanguages 0, 17 to 22, 0x1E, 0x1F, 0x3E and the names
+/// without a country merged from sweep280 text/r9).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn tagged_names_for_every_lcid_are_excels() {
@@ -1377,13 +1380,14 @@ fn tagged_names_for_every_lcid_are_excels() {
         ..CalcEnvironment::dates(DateSystem::System1900)
     };
     // 1 January 2023 is serial 44927, a Sunday.
+    // A tab in a name is written \t (Catalan's January under F803 is its whole genitive list).
     let check = |tag: &str, lists: &[&str]| {
         for (serial, expected) in [0.25, 0.75].iter().zip(lists[4].split('|')) {
             let format = format!("[$-{tag}]AM/PM");
-            text(call_in(&env, None, None, "TEXT", vec![n(*serial), t(&format)]), expected);
+            text(call_in(&env, None, None, "TEXT", vec![n(*serial), t(&format)]), &expected.replace("\\t", "\t"));
         }
         for (field, (code, names)) in ["mmmm", "mmm", "dddd", "ddd"].iter().zip(lists).enumerate() {
-            for (i, expected) in names.split('|').enumerate() {
+            for (i, expected) in names.split('|').map(|name| name.replace("\\t", "\t")).enumerate() {
                 let serial = if field < 2 {
                     [44927, 44958, 44986, 45017, 45047, 45078, 45108, 45139, 45170, 45200, 45231, 45261][i]
                 } else {
@@ -1392,7 +1396,7 @@ fn tagged_names_for_every_lcid_are_excels() {
                 let format = format!("[$-{tag}]{code}");
                 text(
                     call_in(&env, None, None, "TEXT", vec![n(f64::from(serial)), t(&format)]),
-                    expected,
+                    &expected,
                 );
             }
         }
@@ -1417,7 +1421,8 @@ fn tagged_names_for_every_lcid_are_excels() {
     for tag in &fallback {
         check(tag, &host);
     }
-    assert_eq!((named, fallback.len()), (1 + 246 + 176, 3834));
+    // LCID 0, the LCIDs Excel names, the names that write an LCID's lists and those with their own.
+    assert_eq!((named, fallback.len()), (1 + 559 + 338 + 6, 5109));
 }
 
 /// dc-zsn.4: aaa and AAA write the short weekday name, four or more the long one; aa, a and mixed-case

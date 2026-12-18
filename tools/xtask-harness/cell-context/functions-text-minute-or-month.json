@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-minute-or-month":{"names":{},"sheets":[{"cells":{"A4":"0x40e61d5ccccccccd"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0000","layout":"text-minute-or-month","layout_sha":"40e1c983e5ac1a2f4eaf090ee1669e0c821f969bade38d9087e02280cffb74d5"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm\")","function":"TEXT","id":"text-minute-or-month 0001","layout":"text-minute-or-month","layout_sha":"999042d49acbec4a84917f116fd6f9e3568104effcc3b1147a5a78d905c9dcdd"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0002","layout":"text-minute-or-month","layout_sha":"d7ca62545a7092f24e648ad051cdc5f63a6384786ca74b97aaae6a08d4cf7327"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0003","layout":"text-minute-or-month","layout_sha":"20627666839a9530d4b691b5e250e6bbfb75ff09e6e30623ed4799e2f1ce1575"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0004","layout":"text-minute-or-month","layout_sha":"97a7f5e1bf9bac2d8e98a03794cf39a6cb0a71c05b9dc3c9f5db66b2e7eeb65a"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"m AM/PM\")","function":"TEXT","id":"text-minute-or-month 0005","layout":"text-minute-or-month","layout_sha":"d759efffad46a907046309b41fda786572320d22015197f5160a9157c60cbdc0"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm h\")","function":"TEXT","id":"text-minute-or-month 0006","layout":"text-minute-or-month","layout_sha":"e19abf792a7835edac87dad85a63b7285a1e48b4d01660363cea182918b6790a"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"h mmmmm\")","function":"TEXT","id":"text-minute-or-month 0007","layout":"text-minute-or-month","layout_sha":"e2a45c6044b812a00a7049eb1ad1e426e989861156a20521b2dc5c8a2ccf5a3b"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0008","layout":"text-minute-or-month","layout_sha":"d27c6311cb851d022023300713e737d050c0299c0e628908ba79ded5faaedb8c"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"d, mmmmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0009","layout":"text-minute-or-month","layout_sha":"599ddd91f1b0aa6b917bbed670c073ad2797b274620b74fe2d03d7e950750462"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm A/P\")","function":"TEXT","id":"text-minute-or-month 0010","layout":"text-minute-or-month","layout_sha":"cfad696655bc74b596df1eab5a1c400840040da2d4e015d63052db622654f433"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm s\")","function":"TEXT","id":"text-minute-or-month 0011","layout":"text-minute-or-month","layout_sha":"2da81975573306c9b9e7e87c573b07becbfa3f11dff277273bd2d6fb0222f713"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"s mmmmm\")","function":"TEXT","id":"text-minute-or-month 0012","layout":"text-minute-or-month","layout_sha":"a6676e23226a28aa2cda1b00dbd8dca139e65dc76656d86a7bfe6b1cf874ab78"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmm h\")","function":"TEXT","id":"text-minute-or-month 0013","layout":"text-minute-or-month","layout_sha":"5ef7672568d8027d8dd5356db05d4585f3a45b7ded9f77fb313b464897c9a8ab"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmm h AM/PM\")","function":"TEXT","id":"text-minute-or-month 0014","layout":"text-minute-or-month","layout_sha":"b1c3aa327551719dfb7aba75e2f831f97e41259c74f82d79ad078616c76d0cc8"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"h mmmm\")","function":"TEXT","id":"text-minute-or-month 0015","layout":"text-minute-or-month","layout_sha":"546ef2b2e2286af8d1dcfd0e6253d99a81b42277e08182907685c84e28cceb42"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"h mmm\")","function":"TEXT","id":"text-minute-or-month 0016","layout":"text-minute-or-month","layout_sha":"6e1c3992b55f9faa047f867125b9b58c1c7ea3004c7b5bc2bb77687a40c2c786"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"h:mmmmm\")","function":"TEXT","id":"text-minute-or-month 0017","layout":"text-minute-or-month","layout_sha":"10f75b66ac2ded9e7e1c2289649cb3a70f9b2caba2fb19d3ecd1bdf4cbcb74d1"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"yyyy mmmmm AM/PM\")","function":"TEXT","id":"text-minute-or-month 0018","layout":"text-minute-or-month","layout_sha":"855f2c0275f283826608bc6c35ec9b0869b4afabecc955a6f62db5cddc42aa7b"},
+{"at":"D!AC1","formula":"=TEXT(A4,\"mmmmm am/pm\")","function":"TEXT","id":"text-minute-or-month 0019","layout":"text-minute-or-month","layout_sha":"2b8084ce11c0af0b5cc845b941392ca2dd228bacc6c95fb8f8a324c20410e51b"}
+]}
