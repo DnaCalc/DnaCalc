@@ -413,7 +413,8 @@ mod tests {
     }
 
     /// Excel 16.0.20625 (sweep280): a typed number is not always the nearest binary64.
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_number_literal_has_the_bits_of_excels_decimal_scaling() {
         for (text, bits) in [
             ("1E+126", 0x5a17_a2ec_c414_a040),
