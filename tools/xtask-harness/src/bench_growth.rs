@@ -1,6 +1,7 @@
 //! `cargo xtask bench --growth`: the growth ladders of docs/plan/EXCEL_PERFORMANCE.md (bead
 //! dc-f4ueu). For each shape and each rung (by default 1,000, 10,000, 100,000 and 1,000,000
-//! formulas) it writes our own workbook, then times DNA Calc on it `--runs` times (default 5), each
+//! formulas) it writes our own workbook, then times DNA Calc on it `--runs` times (default 5; more
+//! for the small rungs, see `runs_at`), each
 //! run in a new perf-profile xtask process (`bench --one-growth`), through the same product calls
 //! as `cargo xtask bench`: [`HostState::open`], the first recalculation, [`calculate_full`], and a
 //! one-cell edit by [`dispatch`] at the cell with the most dependents, with its recalculation.
@@ -15,7 +16,28 @@
 //! Each phase is timed in wall seconds and in the processor time of the whole process (every
 //! thread: `CLOCK_PROCESS_CPUTIME_ID` on Linux, `GetProcessTimes` on Windows). The report gives
 //! per shape and rung the median and the lowest and highest of the runs, and per shape the growth
-//! of each phase's median processor time from rung to rung (tenfold more formulas each).
+//! of each phase's median processor time from rung to rung (tenfold more formulas each). On
+//! Linux each run also records, per phase, its user and kernel seconds, page faults and context
+//! switches (`getrusage`).
+//!
+//! The clock (dc-9p0o6). Two complete runs of one build must give the same medians. Measured on
+//! the Linux host (a 16-processor virtual machine, koderbot, 2026-12-18), three things kept them
+//! apart, and the bench now answers each:
+//! - The host's speed comes and goes. In 300 back-to-back runs of one phase, the processor time
+//!   stays near its usual value, then rises about 20% for 10 to 30 seconds at a time, with no
+//!   change in page faults, kernel time or context switches: the virtual processor itself ran
+//!   slower. When a rung's runs came one after another, a slow spell could cover all of them.
+//!   The runs now go round by round: each round runs every shape and rung once, so a rung's runs
+//!   are minutes apart and a slow spell reaches only some of them, which the median then sets aside.
+//! - Eight threads fault in memory together. At 1,000,000 formulas a recalculation takes about
+//!   a million page faults; on eight threads they cost 5 to 10 kernel seconds, varying from run to
+//!   run, against 2.5 to 3 on one. The growth bench runs on one thread unless `--threads` says
+//!   otherwise; its processor time is then the work itself.
+//! - A phase of 10,000 formulas lasts milliseconds, so a single run of it varies by tens of
+//!   percent. Rungs up to 10,000 formulas get four times `--runs` runs, and up to 100,000 twice
+//!   as many (`runs_at`).
+//!
+//! Every run is kept: the median is of all of a rung's runs, and none is dropped.
 //!
 //! The shapes, each with an input `v` (1, edited to 2) at the cell with the most dependents:
 //!
@@ -504,22 +526,50 @@ fn process_cpu() -> f64 {
     (ticks(kernel) + ticks(user)) / 1e7
 }
 
-/// A phase's wall time and processor time.
+/// This process's user seconds, kernel seconds, minor and major page faults, and voluntary and
+/// involuntary context switches, from `getrusage`; zeros where there is none.
+#[cfg(unix)]
+fn usage() -> [f64; 6] {
+    // SAFETY: an all-zero rusage is a valid value for the call to fill.
+    let mut now: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `now` is a valid rusage for the call to fill.
+    unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut now) };
+    let seconds = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+    [
+        seconds(now.ru_utime),
+        seconds(now.ru_stime),
+        now.ru_minflt as f64,
+        now.ru_majflt as f64,
+        now.ru_nvcsw as f64,
+        now.ru_nivcsw as f64,
+    ]
+}
+
+#[cfg(windows)]
+fn usage() -> [f64; 6] {
+    [0.0; 6]
+}
+
+/// A phase's wall time and processor time, and its `usage` difference.
 struct Clock {
     wall: Instant,
     cpu: f64,
+    usage: [f64; 6],
 }
 
 impl Clock {
     fn start() -> Clock {
         Clock {
+            usage: usage(),
             wall: Instant::now(),
             cpu: process_cpu(),
         }
     }
 
-    fn stop(&self) -> (f64, f64) {
-        (self.wall.elapsed().as_secs_f64(), process_cpu() - self.cpu)
+    fn stop(&self) -> (f64, f64, [f64; 6]) {
+        let (wall, cpu) = (self.wall.elapsed().as_secs_f64(), process_cpu() - self.cpu);
+        let now = usage();
+        (wall, cpu, std::array::from_fn(|i| now[i] - self.usage[i]))
     }
 }
 
@@ -649,7 +699,7 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
     let edit = clock.stop();
     check(&host, EDITED, "edit")?;
 
-    Ok(json!({
+    let mut result = json!({
         "shape": shape.name(),
         "rung": n,
         "formulas": generated.formulas(),
@@ -661,13 +711,22 @@ fn run_one(fixture: &Path, shape: Shape, n: u32, threads: usize) -> Result<Value
         "edit_s": edit.0, "edit_cpu_s": edit.1, "edit_published": edit_published,
         "edit_cell": format!("{}!{}", generated.sheets[sheet].name, a1(row, column)),
         "peak_rss": super::resident("VmHWM:"),
-    }))
+    });
+    for (phase, clock) in PHASES.iter().zip([open, first, full, edit]) {
+        let names = ["user_s", "sys_s", "minflt", "majflt", "nvcsw", "nivcsw"];
+        for (name, value) in names.iter().zip(clock.2) {
+            result[format!("{phase}_{name}")] = json!(value);
+        }
+    }
+    Ok(result)
 }
 
-/// `bench --one-growth --fixture <xlsx> --shape <s> --rung <n> --threads <t>`: one run, printed
-/// on one line.
+/// `bench --one-growth --fixture <xlsx> --shape <s> --rung <n> --threads <t> [--repeat <k>]`: one
+/// run, printed on one line; with `--repeat`, `k` runs in this one process, a line each (for
+/// measuring the clock itself; the growth bench never passes it).
 pub(super) fn one(args: &[String]) -> u8 {
     let (mut fixture, mut shape, mut rung, mut threads) = (None, None, None, 1usize);
+    let mut repeat = 1u32;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
         let Some(value) = rest.next() else {
@@ -679,6 +738,7 @@ pub(super) fn one(args: &[String]) -> u8 {
             "--shape" => shape = Shape::parse(value),
             "--rung" => rung = value.parse::<u32>().ok(),
             "--threads" => threads = value.parse().unwrap_or(1),
+            "--repeat" => repeat = value.parse().unwrap_or(1),
             other => {
                 eprintln!("xtask bench: unknown argument {other:?}");
                 return EXIT_USAGE;
@@ -689,9 +749,11 @@ pub(super) fn one(args: &[String]) -> u8 {
         eprintln!("xtask bench: --one-growth needs --fixture, --shape and --rung");
         return EXIT_USAGE;
     };
-    let result = run_one(&fixture, shape, rung, threads.max(1))
-        .unwrap_or_else(|failed| json!({ "failed": failed }));
-    println!("{LINE}{result}");
+    for _ in 0..repeat.max(1) {
+        let result = run_one(&fixture, shape, rung, threads.max(1))
+            .unwrap_or_else(|failed| json!({ "failed": failed }));
+        println!("{LINE}{result}");
+    }
     0
 }
 
@@ -725,7 +787,8 @@ pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
         shapes: SHAPES.to_vec(),
         rungs: DEFAULT_RUNGS.to_vec(),
         runs: 5,
-        threads: calc_platform_desktop::default_threads(),
+        // One thread: see the module's account of the clock (dc-9p0o6).
+        threads: 1,
         out: PathBuf::from("target/bench/growth"),
         save: None,
         save_rungs: DEFAULT_SAVE_RUNGS.to_vec(),
@@ -779,6 +842,28 @@ pub(super) fn parse_args(args: &[String]) -> Result<Args, String> {
         }
     }
     Ok(parsed)
+}
+
+/// One shape's rung: its workbook and the runs taken of it so far.
+struct Line {
+    shape: Shape,
+    n: u32,
+    name: String,
+    fixture: PathBuf,
+    runs: Vec<Value>,
+    /// Why the rung is not run: a smaller rung of its shape failed.
+    skipped: Option<String>,
+}
+
+/// How many runs a rung of `n` formulas gets when `--runs` is `runs`: four times as many up to
+/// 10,000 formulas and twice as many up to 100,000, whose phases last milliseconds, so that a
+/// median of the short runs is as steady as one of the long runs (dc-9p0o6).
+fn runs_at(runs: u32, n: u32) -> u32 {
+    match n {
+        0..=10_000 => runs * 4,
+        10_001..=100_000 => runs * 2,
+        _ => runs,
+    }
 }
 
 /// One run in its own process, stopped after `timeout`.
@@ -953,17 +1038,11 @@ pub(super) fn run(args: &Args) -> u8 {
         }
     };
     let _copy = xtask::harness::CopyCleanup(program.clone());
-    let mut shapes = Vec::new();
+    // Every workbook is written first, so the runs can go round by round (see `runs_at`).
+    let mut lines: Vec<Line> = Vec::new();
     for &shape in &args.shapes {
-        let mut rungs = Vec::new();
-        let mut stopped: Option<String> = None;
         for &n in &args.rungs {
             let name = format!("{}-{n}", shape.name());
-            if let Some(reason) = &stopped {
-                println!("xtask bench: {name}: skipped ({reason})");
-                rungs.push(json!({ "rung": n, "failed": format!("skipped: {reason}") }));
-                continue;
-            }
             let generated = shape.generate(n);
             let bytes = generated.package();
             let fixture = args.out.join("workbooks").join(format!("{name}.xlsx"));
@@ -985,17 +1064,65 @@ pub(super) fn run(args: &Args) -> u8 {
                     return EXIT_FAILED;
                 }
             }
-            drop(generated);
-            let mut runs = Vec::new();
-            for _ in 0..args.runs {
-                let result = run_process(&program, &fixture, shape, n, args.threads, args.timeout);
-                let failed = result.get("failed").is_some();
-                runs.push(result);
-                if failed {
-                    break;
+            lines.push(Line {
+                shape,
+                n,
+                name,
+                fixture,
+                runs: Vec::new(),
+                skipped: None,
+            });
+        }
+    }
+    let rounds = args
+        .rungs
+        .iter()
+        .map(|&n| runs_at(args.runs, n))
+        .max()
+        .unwrap_or(0);
+    for round in 0..rounds {
+        println!("xtask bench: round {} of {rounds}", round + 1);
+        for index in 0..lines.len() {
+            let line = &lines[index];
+            let failed = line.runs.iter().any(|run| run.get("failed").is_some());
+            if round >= runs_at(args.runs, line.n) || failed || line.skipped.is_some() {
+                continue;
+            }
+            let result = run_process(
+                &program,
+                &line.fixture,
+                line.shape,
+                line.n,
+                args.threads,
+                args.timeout,
+            );
+            let failed = result.get("failed").is_some();
+            let (shape, n) = (line.shape, line.n);
+            let reason = if result["timed_out"].as_bool() == Some(true) {
+                format!("{} timed out", line.name)
+            } else {
+                format!("{} failed", shape.name())
+            };
+            lines[index].runs.push(result);
+            if failed {
+                // The larger rungs of a shape that failed are not run again, nor reported.
+                for later in lines.iter_mut().filter(|l| l.shape == shape && l.n > n) {
+                    later.skipped.get_or_insert_with(|| reason.clone());
                 }
             }
-            let _ = fs::remove_file(&fixture);
+        }
+    }
+    let mut shapes = Vec::new();
+    for &shape in &args.shapes {
+        let mut rungs = Vec::new();
+        for line in lines.iter().filter(|line| line.shape == shape) {
+            let _ = fs::remove_file(&line.fixture);
+            if let Some(reason) = &line.skipped {
+                println!("xtask bench: {}: skipped ({reason})", line.name);
+                rungs.push(json!({ "rung": line.n, "failed": format!("skipped: {reason}") }));
+                continue;
+            }
+            let runs = &line.runs;
             let failure = runs
                 .iter()
                 .find_map(|run| run["failed"].as_str().map(str::to_owned));
@@ -1011,18 +1138,10 @@ pub(super) fn run(args: &Args) -> u8 {
             }
             let stats = Value::Object(stats);
             match &failure {
-                Some(failed) => {
-                    println!("xtask bench: {name}: FAILED: {failed}");
-                    stopped = Some(format!("{} failed", shape.name()));
-                    if runs
-                        .iter()
-                        .any(|run| run["timed_out"].as_bool() == Some(true))
-                    {
-                        stopped = Some(format!("{name} timed out"));
-                    }
-                }
+                Some(failed) => println!("xtask bench: {}: FAILED: {failed}", line.name),
                 None => println!(
-                    "xtask bench: {name}: {} formulas; cpu s median (low–high): open {} first {} full {} edit {}",
+                    "xtask bench: {}: {} formulas; cpu s median (low–high): open {} first {} full {} edit {}",
+                    line.name,
                     runs[0]["formulas"],
                     spread(&stats["open_cpu_s"]),
                     spread(&stats["first_cpu_s"]),
@@ -1030,7 +1149,7 @@ pub(super) fn run(args: &Args) -> u8 {
                     spread(&stats["edit_cpu_s"]),
                 ),
             }
-            rungs.push(json!({ "rung": n, "failed": failure, "runs": runs, "stats": stats }));
+            rungs.push(json!({ "rung": line.n, "failed": failure, "runs": runs, "stats": stats }));
         }
         let complete: Vec<Value> = rungs
             .iter()
@@ -1121,6 +1240,14 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn small_rungs_get_more_runs() {
+        assert_eq!(
+            [1_000, 10_000, 10_001, 100_000, 1_000_000].map(|n| runs_at(5, n)),
+            [20, 20, 10, 10, 5]
+        );
     }
 
     #[test]
