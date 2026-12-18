@@ -75,7 +75,10 @@ const fn call(
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
 /// Worksheet declarations in this family's member order.
 pub const ENTRIES: &[WorksheetDeclaration] = &[
-    call(ABS, "ABS", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
+    // ABS keeps a computed subnormal (its own sign removed).
+    call(ABS, "ABS", 1, NUMBER)
+        .with_three_d(super::ThreeD::new(None, None, Some(&[])))
+        .with_traits(super::EntryTraits::NONE.retain_subnormal_output()),
     call(SIGN, "SIGN", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     call(INT, "INT", 1, NUMBER).with_three_d(super::ThreeD::new(None, None, Some(&[]))),
     // A computed subnormal argument reaches these entries as it is (Excel 16.0.20625.20142, na5
