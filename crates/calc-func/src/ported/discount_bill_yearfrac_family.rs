@@ -323,7 +323,10 @@ pub fn tbillprice_kernel(
     maturity: f64,
     discount: f64,
 ) -> Result<f64, DiscountBillYearfracEvalError> {
-    if !discount.is_finite() {
+    // An infinity is the number past the largest double the TBILL functions hand on
+    // ([`crate::ported::real_policy::beyond_every_number`]): the steps below take it to Excel's
+    // answer, TBILLPRICE 100, TBILLEQ and TBILLYIELD 0 (sweep280 money r5 OVR-FIN3).
+    if discount.is_nan() {
         return Err(DiscountBillYearfracEvalError::Domain(
             WorksheetErrorCode::Value,
         ));
@@ -354,7 +357,10 @@ pub fn tbillyield_kernel(
     maturity: f64,
     pr: f64,
 ) -> Result<f64, DiscountBillYearfracEvalError> {
-    if !pr.is_finite() {
+    // An infinity is the number past the largest double the TBILL functions hand on
+    // ([`crate::ported::real_policy::beyond_every_number`]): the steps below take it to Excel's
+    // answer, TBILLPRICE 100, TBILLEQ and TBILLYIELD 0 (sweep280 money r5 OVR-FIN3).
+    if pr.is_nan() {
         return Err(DiscountBillYearfracEvalError::Domain(
             WorksheetErrorCode::Value,
         ));
@@ -380,7 +386,10 @@ pub fn tbilleq_kernel(
     maturity: f64,
     discount: f64,
 ) -> Result<f64, DiscountBillYearfracEvalError> {
-    if !discount.is_finite() {
+    // An infinity is the number past the largest double the TBILL functions hand on
+    // ([`crate::ported::real_policy::beyond_every_number`]): the steps below take it to Excel's
+    // answer, TBILLPRICE 100, TBILLEQ and TBILLYIELD 0 (sweep280 money r5 OVR-FIN3).
+    if discount.is_nan() {
         return Err(DiscountBillYearfracEvalError::Domain(
             WorksheetErrorCode::Value,
         ));

@@ -124,8 +124,10 @@ fn dser_from_zero(v: f64) -> Result<i64, BondCoreEvalError> {
     }
     dser(v)
 }
+/// A positive amount. An infinity is the number past the largest double that PRICEMAT and YIELDMAT
+/// hand on ([`crate::ported::real_policy::beyond_every_number`]); every stored step it meets reads 0.
 fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
-    if !v.is_finite() {
+    if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
     } else if v <= 0.0 {
         Err(derr(WorksheetErrorCode::Num))
@@ -133,8 +135,9 @@ fn pos(v: f64) -> Result<f64, BondCoreEvalError> {
         Ok(v)
     }
 }
+/// A rate, not negative; an infinity as in [`pos`].
 fn rate(v: f64) -> Result<f64, BondCoreEvalError> {
-    if !v.is_finite() {
+    if v.is_nan() {
         Err(derr(WorksheetErrorCode::Value))
     } else if v < 0.0 {
         Err(derr(WorksheetErrorCode::Num))
@@ -335,8 +338,11 @@ fn pcomp_disc(rate: f64, yld: f64, red: f64, c: Ctx, p: Period) -> Result<f64, B
     // Every product and quotient is stored, +0 below the normal range; the sums keep a subnormal
     // (excel_stored_mul).
     let (mul, div) = (excel_stored_mul, excel_stored_div);
-    // Scale the coupon before a subnormal per-period rate loses bits.
-    let coup = mul(rate, 100.0 / f);
+    // Scale the coupon before a subnormal per-period rate loses bits. The coupon per period is
+    // stored as the odd-last bonds' steps are (excel_stored_or_zero): one past the largest double
+    // reads 0, so PRICE(DATE(2024,7,1),DATE(2025,1,1),1E+307,0,1E+308,1,0) is the redemption 1E+308
+    // (sweep280 cfr2 08b, Excel 16.0.20625). DURATION's coupon is not: it stays past the range.
+    let coup = excel_stored_or_zero(excel_x87_mul(rate, 100.0 / f));
     let accrued_fraction = div(a, e);
     if p.n == 1 {
         // The single-coupon path prorates the stored coupon (dc-bz31s). Its denominator is not
@@ -553,28 +559,20 @@ pub(super) fn yield_seed(yrs: f64, rate: f64, price: f64) -> f64 {
 /// The slope of YIELD's Newton step, shared with ODDFYIELD: minus the sum over the n coupons of
 /// `(off + k) * cp / (f * base^(off + k + 1))`, k from 0, and the redemption's
 /// `(off + n - 1) * red / (f * base^(off + n))`, each term divided by its own `f` times discount
-/// as it is added. A discount or `f` times a discount that overflows, or a coupon sum that does,
-/// has no slope (#NUM!). A redemption term that overflows is left out and reported, and the
-/// caller publishes the iterate only when the step is already within tolerance:
-/// `t_red = (rex_pv * red) / r_denom` overflowing (any frequency) leaves `slope = -t_cp`, and
-/// `|step| <= 1e-10` is checked first (cb26 Y2-B + nl27 live holdout/pz-Y3). When the term is
-/// finite, a sum `t_cp + t_red` that overflows is not rejected (slope -inf, step -0, the iterate).
-/// ODDFYIELD divided the sum by f once at the end, so a term that fits under f times its
-/// discount overflowed: ODDFYIELD(DATE(2024,11,15),DATE(2039,1,15),DATE(2024,10,1),
+/// as it is added, every product and quotient stored, +0 below the normal range (excel_stored_mul),
+/// as in PRICE. A discount or `f` times a discount that overflows, or a coupon sum that does, has
+/// no slope (#NUM!). A redemption term that overflows is left out and reported: the caller takes
+/// the step from the coupons' slope and publishes the iterate when that step is already within
+/// tolerance, and is #NUM! otherwise; it does not go on iterating (cb26 Y2-B + nl27 live
+/// holdout/pz-Y3; sweep280 cfr2 T08b, Excel 16.0.20625: YIELD(DATE(2024,1,1),DATE(2034,1,1),1E+305,
+/// 1E+307,1E+307,2,0) and (...,5E+306,...) are #NUM!, where iterating on gives 0.99999999998 and
+/// 2.0000019). When the term is finite, a sum `t_cp + t_red` that overflows is not rejected (slope
+/// -inf, step -0, the iterate). ODDFYIELD divided the sum by f once at the end, so a term that fits
+/// under f times its discount overflowed: ODDFYIELD(DATE(2024,11,15),DATE(2039,1,15),DATE(2024,10,1),
 /// DATE(2025,1,15),0.05,1E+10,1E+306,2,0) is 57.80476942617709 in Excel, and published its seed
 /// -0.136; with redemption 1E+307 and price 100 it is #NUM! (sweep280 money r4 ODDFY-OVF).
-/// YIELD forms its products and quotients unstored; ODDFYIELD stores them (+0 below the
-/// normal range), so the two operations are the caller's.
-pub(super) fn yield_slope(
-    base: f64,
-    off: f64,
-    n: i64,
-    cp: f64,
-    red: f64,
-    f: f64,
-    mul: fn(f64, f64) -> f64,
-    div: fn(f64, f64) -> f64,
-) -> Option<(f64, bool)> {
+pub(super) fn yield_slope(base: f64, off: f64, n: i64, cp: f64, red: f64, f: f64) -> Option<(f64, bool)> {
+    let (mul, div) = (excel_stored_mul, excel_stored_div);
     let mut t_cp = 0.0_f64;
     for k in 0..n {
         let disc1 = excel_bond_pow(base, excel_x87_add(off, (k + 1) as f64));
@@ -703,15 +701,23 @@ pub fn yield_kernel(
         // 100 stored as +0, are 0).
         let relative_gain = excel_stored_or_zero(div(excel_x87_sub(cash, dirty), dirty));
         let annualization = div(mul(f, e), dsc);
-        return Ok(mul(relative_gain, annualization));
+        // The yield itself is stored the same way: past the double range it is 0
+        // (sweep280 money r6 YIELD1, Excel 16.0.20625: YIELD(DATE(2024,12,30),DATE(2025,1,1),0,2E-305,
+        // 100,4,0) and (...,1E-304,...) are 0, (...,5E-304,...) 7.200000000000001E+307).
+        return Ok(excel_stored_or_zero(mul(relative_gain, annualization)));
     }
     // Multi-period solver (dc-j9k.98..101 / cb26, live Excel 16.0.20625.20108):
     // 1. Unified 5-basis par-100 x87 seed `y_0` (`whole_years + stub / year_days`,
     //    `d = price - 100.0` hardcoded, never `red`).
     // 2. 1-based all-x87 analytic Newton loop on PRICE's `excel_bond_pow` discount curve for up
     //    to 100 iterations, with `ACCRINT` accrual `100*(rate/f)*(a/e)`, `days_between_num` `a`,
-    //    separate `t_cp` / `(f != 1) t_red` finiteness, subnormal slope flush, and `cIter--`
-    //    `iter == 99 -> #NUM!`.
+    //    separate `t_cp` / `t_red` finiteness ([`yield_slope`]) and `cIter--` `iter == 99 -> #NUM!`.
+    //    Every product and quotient is stored, +0 below the normal range, as in PRICE and the seed:
+    //    the price's terms and the slope's too (sweep280 money r6 YIELD1, Excel 16.0.20625: 36 bonds
+    //    with rates, prices and redemptions near 1E-306, 34 of which the unstored loop missed, as it
+    //    missed YIELD(DATE(2024,1,1),DATE(2034,1,1),1E-306,5E-307,1E-305,2,0), 106.1761702358483).
+    //    The year fraction's quotients are x87 ones (a whole number of days over 360, 365 or 366
+    //    rounds the same either way).
     let f = c.frequency as f64;
     let (sy, sm, sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, c.settlement as f64)
         .ok_or(derr(WorksheetErrorCode::Value))?;
@@ -727,31 +733,31 @@ pub fn yield_kernel(
             if tracing {
                 crate::trace::hit(4);
             }
-            d360us(s_k, c.maturity)? / 360.0
+            excel_x87_div(d360us(s_k, c.maturity)?, 360.0)
         }
         DayCountBasis::European30_360 => {
             if tracing {
                 crate::trace::hit(4);
             }
-            d360eu(s_k, c.maturity)? / 360.0
+            excel_x87_div(d360eu(s_k, c.maturity)?, 360.0)
         }
         DayCountBasis::ActualActual => {
             if tracing {
                 crate::trace::hit(5);
             }
-            (c.maturity - s_k) as f64 / dyear(ey)
+            excel_x87_div((c.maturity - s_k) as f64, dyear(ey))
         }
         DayCountBasis::Actual360 => {
             if tracing {
                 crate::trace::hit(5);
             }
-            (c.maturity - s_k) as f64 / 360.0
+            excel_x87_div((c.maturity - s_k) as f64, 360.0)
         }
         DayCountBasis::Actual365 => {
             if tracing {
                 crate::trace::hit(5);
             }
-            (c.maturity - s_k) as f64 / 365.0
+            excel_x87_div((c.maturity - s_k) as f64, 365.0)
         }
     };
     let yrs = excel_x87_add(k_yr as f64, frac);
@@ -800,28 +806,26 @@ pub fn yield_kernel(
                 }
                 return Err(derr(WorksheetErrorCode::Num));
             }
-            pv = excel_x87_add(pv, excel_x87_div(cp, disc));
+            pv = excel_x87_add(pv, div(cp, disc));
         }
         let r_disc = excel_bond_pow(base, excel_x87_add(off, (p.n - 1) as f64));
         let slope = if r_disc.is_finite() {
-            pv = excel_x87_add(pv, excel_x87_div(red, r_disc));
-            yield_slope(base, off, p.n, cp, red, f, excel_x87_mul, excel_x87_div)
+            pv = excel_x87_add(pv, div(red, r_disc));
+            yield_slope(base, off, p.n, cp, red, f)
         } else {
             None
         };
-        let Some((mut slope, t_red_overflow)) = slope.filter(|_| pv.is_finite()) else {
+        let Some((slope, t_red_overflow)) = slope.filter(|_| pv.is_finite()) else {
             if tracing {
                 crate::trace::hit(9);
                 crate::trace::record_iterations(iter + 1);
             }
             return Err(derr(WorksheetErrorCode::Num));
         };
-        // An infinite correction publishes the last finite iterate on either
-        // side of -frequency. A normal slope can also overflow the quotient.
-        if slope.abs() < f64::MIN_POSITIVE {
-            slope = 0.0;
-        }
-        let step = excel_x87_div(excel_x87_sub(excel_x87_sub(pv, accr), price), slope);
+        // An infinite correction publishes the last finite iterate on either side of -frequency: a
+        // slope of 0 (its terms stored as +0 below the normal range) or a normal slope that
+        // overflows the quotient.
+        let step = div(excel_x87_sub(excel_x87_sub(pv, accr), price), slope);
         if !step.is_finite() {
             if step.is_infinite() {
                 if tracing {
@@ -913,7 +917,10 @@ pub fn duration_kernel(
     // controls identify stored-PC64 redemption quotients separately from the
     // unresolved off-coupon producer. In this kernel,
     // numerator and denominator discount the SAME cashflows with the SAME `off`.
-    let coup = excel_x87_div(excel_x87_mul(100.0, coupon), f);
+    // The coupon per period is formed in the register and stored once: at a coupon of 2.5E+306, whose
+    // 100-fold alone overflows, DURATION(DATE(2024,7,1),DATE(2025,7,1),2.5E+306,0.06,2,0) prices on to
+    // #NUM! as its sums overflow (sweep280 cfr2 08b, Excel 16.0.20625).
+    let coup = crate::ported::excel_numeric::excel_x87_mul_div(100.0, coupon, f);
     let e = dc(p.prev, p.next, c.basis, c.frequency)?;
     // The accrued span A is `CoupDaysBS` (F# `IDayCount.DaysBetween`, numerator
     // position): for US 30/360 this is `dateDiff360US ... ModifyStartDate`
@@ -942,10 +949,12 @@ pub fn duration_kernel(
         // Touchstone 2026-12-12: DURATION and MDURATION with coupon 1e-300 over 995 annual periods
         // at yield 0.9776, 3 of 792 rows 13 to 15 ulp off while every term below DBL_MIN was kept).
         let coupon_pv = crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(coup, disc));
-        num = excel_x87_add(
-            num,
-            excel_underflow_to_zero(excel_x87_mul(diff, coupon_pv)),
-        );
+        // A coupon paid at time 0 weighs nothing, also where its value is past the double range: a
+        // coupon of 1E+307 settled on the 30/360 coupon date has DURATION(DATE(2024,1,30),
+        // DATE(2024,1,31),1E+307,0.06,2,0) 0 (0 over an infinite sum) and MDURATION 0, while
+        // DURATION(45000,46000,1E+307,0.06,2,0) is #NUM! (sweep280 cfr2 08b and the saved DURATION 0131).
+        let weighted = if diff == 0.0 { 0.0 } else { excel_x87_mul(diff, coupon_pv) };
+        num = excel_x87_add(num, excel_underflow_to_zero(weighted));
         den = excel_x87_add(den, coupon_pv);
         if k + 1 == p.n {
             let redemption_time = excel_x87_sub(excel_x87_add(off, p.n as f64), 1.0);

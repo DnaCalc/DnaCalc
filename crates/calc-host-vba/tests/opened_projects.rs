@@ -2908,8 +2908,15 @@ fn events_off_admission_names_each_module_from_its_directory_entry_when_vb_name_
         (session, prepared)
     };
     // The class is ProbeEvents, so `New Renamed` names no project class.
-    let error = prepare(&renamed_class).1.err().expect("no class is named Renamed").to_string();
-    assert!(error.contains("New Renamed"), "{error}");
+    // Excel compiles Probe when it is called, so the workbook loads and Probe refuses (dc-711ye).
+    let (mut session, prepared) = prepare(&renamed_class);
+    let owner = match prepared {
+        Ok(Some(owner)) => owner,
+        other => panic!("{:?}", other.err()),
+    };
+    owner.clone().install(&mut session);
+    let refused = format!("{:?}", owner.run_procedure(&mut session, "OracleProbe.Probe", &[]));
+    assert!(refused.to_lowercase().contains("new renamed"), "{refused}");
     for (bytes, runs) in [
         (directory_class, vec![("OracleProbe.Probe", 42.0)]),
         (swapped, vec![("Module1.A", 1.0), ("PrivateModule.B", 2.0)]),

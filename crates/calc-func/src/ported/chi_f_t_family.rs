@@ -145,10 +145,12 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
     // value, which it returns while the density there underflows (CHIINV(0.5,2^999) and
     // CHIINV(2^-1023,1E+307) are 2^999 A0^3 and 1E+307 A0^3), and iterates otherwise (returning
     // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
+    // Degrees below one are #NUM! before the huge shapes are looked at: CHIINV(0.5,-6E+307) is
+    // #NUM!, where 2 pi times its shape overflows (sweep280 cfr2 05, Excel 16.0.20625).
+    let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if let Some(error) = huge_shape_inverse_error(n / 2.0, 2.0) {
         return Err(error);
     }
-    let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
     if k == 1.0 {
         // Excel 20527 (cb6, dc-j9k.60): df == 1 folds q via comp(q) = 0.5 + (0.5 - q),
         // rejects comp(q) >= 1.0 with #NUM!, and evaluates 2 * erfinv(comp(q))^2.
@@ -517,10 +519,13 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::discrete_dist::{deviance, stirling_error};
     // Subtract the defining Stirling expansions before exponentiating:
     // log(C_v * sqrt(2*pi)) = s(a+1/2) - s(a) - D(a,a+1/2), a=v/2.
-    // For x^2/v <= 1 (bisected on Excel 16.0.20527 to 1 ± 2^-52 at v=900, 961),
+    // For x^2/v < 1 (bisected on Excel 16.0.20527 to 1 ± 2^-52 at v=900, 961),
     // Excel evaluates -a * ln(1 + x^2/v) via Loader's deviance(a, a + x^2/2) - x^2/2
     // (dc-iuwct.65: shares the exact deviance rounding of POISSON.DIST).
-    // Above x^2/v = 1, base = 1 + x^2/v >= 2 has no cancellation and Excel uses a * LN(base).
+    // From x^2/v = 1, base = 1 + x^2/v >= 2 has no cancellation and Excel uses a * LN(base): where x^2
+    // is v exactly the density is 0 at the largest degrees, where the deviance's sum v + x^2 would be
+    // #NUM! (sweep280 money r5 TBIG2: T.DIST(1.1E+154,A1,FALSE) with A1 = 1.1E+154*1.1E+154 is 0, and
+    // #NUM! with x one unit lower).
     let a = v / 2.0;
     let b = (v + 1.0) / 2.0;
     let normalizer = excel_x87_sub(
@@ -529,9 +534,17 @@ fn t_pdf(x: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     );
     let ratio = excel_x87_div(x2, v);
     let base = excel_x87_add(1.0, ratio);
-    let exponent = if ratio <= 1.0 {
+    let exponent = if ratio < 1.0 {
         let half_x2 = excel_x87_mul(0.5, x2);
-        let np = excel_x87_add(a, half_x2);
+        // np is half the stored sum v + x^2, and a sum past the largest double is #NUM! (Excel
+        // 16.0.20625, sweep280 money r5 TBIG: T.DIST(9.5E+153,1E+308,FALSE) is #NUM! where 8E+153 is
+        // 0, and so is every x from 1E+150 at the largest double's degrees, while T.DIST(1,DBL_MAX,
+        // FALSE) computes; at x^2 > v the logarithm below takes no sum: 1E+154 at 1E+308 is 0).
+        let sum = excel_x87_add(v, x2);
+        if !sum.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
+        let np = excel_x87_mul(0.5, sum);
         let u = excel_x87_sub(half_x2, deviance(a, np));
         excel_x87_sub(normalizer, u)
     } else {

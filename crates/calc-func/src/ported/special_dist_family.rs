@@ -55,8 +55,10 @@ fn erf_interval(lower: f64, upper: f64) -> f64 {
     crate::ported::excel_numeric::excel_x87_sub(erf_approx(upper), erf_approx(lower))
 }
 
+/// The error function at its limits too: ERF of an infinity (Excel's number past the largest double,
+/// [`crate::ported::real_policy::beyond_every_number`]) is 1 with its sign, ERFC 0 or 2.
 pub fn erf_kernel(lower: f64, upper: Option<f64>) -> Result<f64, WorksheetErrorCode> {
-    if !lower.is_finite() || upper.is_some_and(|v| !v.is_finite()) {
+    if lower.is_nan() || upper.is_some_and(f64::is_nan) {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(match upper {
@@ -66,7 +68,7 @@ pub fn erf_kernel(lower: f64, upper: Option<f64>) -> Result<f64, WorksheetErrorC
 }
 
 pub fn erf_precise_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
-    if !x.is_finite() {
+    if x.is_nan() {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(erf_approx(x))
@@ -87,7 +89,7 @@ pub fn erfc_of_sqrt_half_x(x: f64) -> Result<f64, WorksheetErrorCode> {
 }
 
 pub fn erfc_kernel(x: f64) -> Result<f64, WorksheetErrorCode> {
-    if !x.is_finite() {
+    if x.is_nan() {
         return Err(WorksheetErrorCode::Num);
     }
     use crate::ported::excel_numeric::excel_x87_sub;

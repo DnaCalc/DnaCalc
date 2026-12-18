@@ -182,6 +182,25 @@ pub(crate) fn number(value: &CalcValue) -> Result<Numeric, Stop> {
     }
 }
 
+/// The most negative whole number: what a number past Excel's largest double, of either sign,
+/// becomes where a whole number is wanted ([`whole_number`]). It lies below every bound a
+/// reader checks, so each answers for it as it answers for -1E+300.
+pub(crate) const MOST_NEGATIVE_WHOLE: f64 = -2_147_483_648.0;
+
+/// The value as a number where a whole number is wanted (a position, a count, a size, a mode, a
+/// field): as [`number`] reads it, except that a number past Excel's largest double, of either
+/// sign, is [`MOST_NEGATIVE_WHOLE`]. Excel 16.0.20625 (sweep280 over-int1 to over-int3 and
+/// over-lookup, 363 formulas; whole/w1-text and w1-dates): with E1 = ROUND(8E+307*2,-308) and
+/// E2 = -E1, every such argument answers as -1E+300 does: INDEX, CHOOSE, CHOOSEROWS and the XMATCH
+/// and XLOOKUP modes #VALUE!, OFFSET #REF!, TAKE everything, DROP #CALC!, MID, REPLACE,
+/// SUBSTITUTE's instance, FIND's start, CHAR, UNICHAR, ROMAN and a D function's field #VALUE!.
+pub(crate) fn whole_number(value: &CalcValue) -> Result<Numeric, Stop> {
+    if value.is_excel_overflow() {
+        return Ok(Numeric::Number(MOST_NEGATIVE_WHOLE));
+    }
+    number(value)
+}
+
 /// A number as an operand. A non-finite number is not a worksheet value and is refused. A
 /// subnormal one is kept: Excel 16.0.20625 hands a computed subnormal to a function's argument
 /// unchanged (na5's catalogue sweep: 2,265 of 2,444 calls over 297 functions matched with it).
@@ -394,7 +413,8 @@ mod tests {
     }
 
     /// Excel 16.0.20625 (sweep280): a typed number is not always the nearest binary64.
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_number_literal_has_the_bits_of_excels_decimal_scaling() {
         for (text, bits) in [
             ("1E+126", 0x5a17_a2ec_c414_a040),

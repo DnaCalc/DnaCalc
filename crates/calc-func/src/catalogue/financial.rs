@@ -25,6 +25,7 @@ use crate::ported::cumulative_finance_family as cumulative;
 use crate::ported::depreciation_family as dep;
 use crate::ported::dollar_fraction_family as dollar;
 use crate::ported::financial_time_value_family::{self as tv, FinancialError, PaymentTiming};
+use crate::ported::real_policy::beyond_every_number;
 use crate::value::{CalcArray, CalcValue, CoreRef, WorksheetErrorCode};
 
 type W = WorksheetErrorCode;
@@ -82,9 +83,23 @@ fn balance_timing(site: &Site<'_>, a: &[CalcValue]) -> Step<PaymentTiming> {
     Ok(timing(crate::coerce::number_is_true(opt(site, a, 4, 0.0)?)))
 }
 
-/// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9).
+/// PMT, IPMT and PPMT compare type exactly with zero instead (dc-4zpv9), as it is stored: the number
+/// past the largest double is not zero, PMT(0.05,10,1000,0,E1) is the payment in advance (sweep280
+/// money r5 OVR-FIN1, Excel 16.0.20625), where PV and FV stop at it with #NUM!.
 fn payment_timing(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<PaymentTiming> {
-    Ok(timing(opt(site, a, index, 0.0)? != 0.0))
+    let timing_number = if index < a.len() { num_as_stored(site, a, index)? } else { 0.0 };
+    Ok(timing(timing_number != 0.0))
+}
+
+/// A rate or price the function hands on when it is Excel's number past the largest double, as the
+/// value past every finite number with its sign ([`beyond_every_number`]), for a kernel whose bounds
+/// and stored steps decide it: the third argument of the TBILL functions, PRICEMAT's rate and yield,
+/// YIELDMAT's rate and price (sweep280 money r5 OVR-FIN and FRESH5, Excel 16.0.20625:
+/// TBILLPRICE(45000,45100,E1) is 100, with -E1 #NUM!). NPV's rate and MIRR's reinvestment rate hand
+/// it on as the NaN it is stored as, a number with no value ([`num_as_stored`]). Every other argument
+/// of these functions stops at it with #NUM!.
+pub(super) fn handed_on(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
+    Ok(beyond_every_number(num_as_stored(site, a, index)?))
 }
 
 /// IPMT and PPMT: rate, per, nper and pv, then fv (0 when left out) and type, read in turn; a
@@ -193,6 +208,8 @@ fn amor_out(
     result: Result<f64, amor::AmorDepreciationEvalError>,
 ) -> Step<CalcValue> {
     match result {
+        // Only ROUND's publication of a charge past the largest double makes a NaN.
+        Ok(n) if n.is_nan() => Ok(CalcValue::excel_overflow_number(n).expect("a NaN")),
         Ok(n) => out_with_subnormal(site, Ok(n)),
         Err(amor::AmorDepreciationEvalError::Domain(code)) => fail(code),
         // A period between 0 and 1 reads a leftover of Excel's memory, different from call to
@@ -405,7 +422,7 @@ ported_shared_family! {
         out_with_subnormal(s, value.map_err(tv_error))
     }
     6 npv_fn |s, a, sv| {
-        let rate = num(s, a, 0)?;
+        let rate = num_as_stored(s, a, 0)?;
         let values = numbers(s, a, 1, a.len(), sv, Held::Numbers)?;
         tv_out(s, tv::npv(rate, &values))
     }
@@ -433,7 +450,7 @@ ported_shared_family! {
             CoreRef::Text(_) => Some(Vec::new()),
             _ => None,
         };
-        let (finance_rate, reinvest_rate) = (num(s, a, 1)?, num(s, a, 2)?);
+        let (finance_rate, reinvest_rate) = (num(s, a, 1)?, num_as_stored(s, a, 2)?);
         let values = match direct {
             Some(values) => values,
             None => numbers(s, a, 0, 1, sv, Held::Numbers)?,
@@ -450,7 +467,7 @@ ported_shared_family! {
         tv_out(s, tv::pduration(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
     }
     13 rri_fn |s, a, sv| {
-        tv_out(s, tv::rri_computed(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
+        tv_out(s, tv::rri(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
     }
     14 nominal_fn |s, a, sv| {
         tv_out(s, tv::nominal(required_num(s, a, 0)?, required_num(s, a, 1)?))

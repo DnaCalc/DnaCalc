@@ -13,8 +13,9 @@
 //! extend past the reference the formula gives: the call reads the cells past it through the
 //! cell reader, and the engine files every area an evaluation read beyond its placed references
 //! as a dynamic prerequisite (L2), so a change there recalculates the formula. Past the last row
-//! of the sheet it holds no cells (Excel: SUMIF(B3:B6,"a",A1048575) adds A1048576 alone); past
-//! the last column it is not modelled, since Excel's alignment of the cut rows is not measured.
+//! of the sheet it holds no cells (Excel: SUMIF(B3:B6,"a",A1048575) adds A1048576 alone), nor past
+//! the last column, each criteria cell pairing with the target cell at its own row and column
+//! (Excel: SUMIF(G1:I2,">0",XFC1) adds XFC1:XFD2).
 //!
 //! A criterion is read once, before any range. A reference criterion is dereferenced through the
 //! cell reader, a blank cell reading as Empty. A number, a logical, an error, or Empty or an
@@ -381,14 +382,20 @@ fn extreme(
 // ---------------------------------------------------------------------------------------------
 // What a call reads.
 
-/// A range argument: its argument index and its one area.
+/// A range argument: its argument index, its one area, and the columns its cells' offsets count
+/// in (the area's own, or for a target cut at the sheet's last column the criteria range's).
 #[derive(Clone, Copy)]
 struct Range {
     index: usize,
     area: GridArea,
+    width: u32,
 }
 
 impl Range {
+    fn of(index: usize, area: GridArea) -> Self {
+        Range { index, area, width: area.column_count() }
+    }
+
     fn shape(self) -> (u32, u32) {
         (self.area.row_count(), self.area.column_count())
     }
@@ -424,15 +431,18 @@ fn range(
         {
             Err(Exit::Error(WorksheetErrorCode::Value))
         }
-        [area] => Ok(Range { index, area: *area }),
+        [area] => Ok(Range::of(index, *area)),
         _ => Err(Exit::Error(WorksheetErrorCode::Value)),
     }
 }
 
 /// The plan of COUNTIF (no target), SUMIF and AVERAGEIF: the range, its criterion, and the
 /// target, which is the range when the third argument is omitted and otherwise the third
-/// argument's top-left cell extended to the range's size, cut at the sheet's last row; one cut at
-/// the last column is not modelled (see the module documentation).
+/// argument's top-left cell extended to the range's size, cut at the sheet's last row and last
+/// column. A criteria cell pairs with the target cell at its row and column; one past the cut has
+/// none (Excel 16.0.20625, sweep280 look.b and whole/w6-groupby, G1:I2 holding 1, 3, "t" over 10,
+/// 30, 99 and XFC1:XFD2 10, 20 over 100, 200: `=SUMIF(G1:I2,">0",XFC1)` is 330,
+/// `=SUMIF(G1:I2,">0",XFD1)` 220 and `=AVERAGEIF(G1:I2,">0",XFC1)` 82.5).
 fn single(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -444,18 +454,20 @@ fn single(
         (false, _) => None,
         (true, None) => Some(criteria_range),
         (true, Some(_)) => {
+            // The target takes the criteria range's shape from its first cell, cut at the sheet's
+            // last row and column; a criteria cell past the cut has no target cell (Excel
+            // 16.0.20625, sweep280 look.b: with 1, 3 and a text in G1:I1 and 10, 20 in XFC1:XFD1,
+            // `=SUMIF(G1:I1,">0",XFC1)` is 30, `=SUMIF(G1:I1,">0",XFD1)` 20 and
+            // `=AVERAGEIF(G1:I1,">0",XFC1)` 15).
             let given = range(site, services, arguments, 2)?;
             let (rows, columns) = criteria_range.shape();
             let first = given.area.first();
-            let last_column = u64::from(first.column()) + u64::from(columns) - 1;
-            if last_column > u64::from(MAX_COLUMNS) {
-                return Err(site.not_modelled(Some(2)));
-            }
+            let last_column = (u64::from(first.column()) + u64::from(columns) - 1).min(u64::from(MAX_COLUMNS));
             let last_row = (u64::from(first.row()) + u64::from(rows) - 1).min(u64::from(MAX_ROWS));
             let last = CellKey::new(first.sheet(), last_row as u32, last_column as u32)
                 .expect("a cell on the sheet");
             let area = GridArea::new(first, last).expect("an area from the given first cell");
-            Some(Range { index: 2, area })
+            Some(Range { index: 2, area, width: columns })
         }
     };
     let criterion = criterion(site, services, 1, &arguments[1])?;
@@ -598,7 +610,7 @@ impl Plan {
         }
         let used = match used {
             Some(used) => used,
-            None => target_cells(site, services, target)?,
+            None => target_cells(site, services, target, self.conditions[0].0.area.column_count())?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -696,10 +708,9 @@ fn count(site: &Site<'_>, conditions: &[Verdicts], size: u64) -> Step<CalcValue>
 }
 
 /// The row-major offset of `key` in `area`.
-fn offset(area: GridArea, key: CellKey) -> u64 {
+fn offset(area: GridArea, width: u32, key: CellKey) -> u64 {
     let first = area.first();
-    u64::from(key.row() - first.row()) * u64::from(area.column_count())
-        + u64::from(key.column() - first.column())
+    u64::from(key.row() - first.row()) * u64::from(width) + u64::from(key.column() - first.column())
 }
 
 /// Reads `range` through the cell reader, calling `visit` with the offset and value of each cell
@@ -723,7 +734,7 @@ fn read_range(
             if matches!(value.core_ref(), CoreRef::Empty | CoreRef::Missing) {
                 return Ok(());
             }
-            let at = offset(area, key);
+            let at = offset(area, range.width, key);
             if last.is_some_and(|last| last >= at) {
                 return Err(Exit::Fault(FunctionFault::ReferenceUnreadable {
                     id: site.id(),
@@ -767,11 +778,15 @@ fn target_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
+    columns: u32,
 ) -> Step<Vec<(u64, Used)>> {
+    // Each target cell's place among the criteria cells, `columns` to a row: a target cut at the
+    // sheet's last column is narrower than they are.
+    let width = u64::from(target.area.column_count());
     let mut kept = Vec::new();
     read_range(site, services, target, &mut |at, value| {
         if let Some(cell) = used(site, target.index, value)? {
-            kept.push((at, cell));
+            kept.push((at / width * u64::from(columns) + at % width, cell));
         }
         Ok(())
     })?;
@@ -959,7 +974,7 @@ fn criterion(
             read_range(
                 site,
                 services,
-                Range { index, area: *area },
+                Range::of(index, *area),
                 &mut |_, value| {
                     found = value.clone();
                     Ok(())

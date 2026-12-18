@@ -167,9 +167,7 @@ pub(crate) fn steyx_kernel(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCo
 }
 
 pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, WorksheetErrorCode> {
-    if !percent.is_finite() {
-        return Err(WorksheetErrorCode::Value);
-    }
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
     // A percent of 1 is #NUM! too, though Microsoft's page names only one above 1 (Excel
     // 16.0.20430, 2026-10-25, dc-6au: `=TRIMMEAN(A1:A3,1)` #NUM!, `=TRIMMEAN(A1:A3,0.9999999999)` 2).
     if !(0.0..1.0).contains(&percent) {
@@ -184,7 +182,9 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     let order = crate::ported::real_policy::value_order;
     let mut sorted = values.to_vec();
     sorted.sort_by(|a, b| order(*a, *b));
-    let to_trim = (percent * values.len() as f64).floor() as usize;
+    // The product is an x87 one, as every later step is (Excel 16.0.20625, sweep280 T14, 2026-12-17:
+    // of 8,191 values at a percent whose exact product is just below 3,072 Excel cuts 1,536 at each end).
+    let to_trim = excel_x87_mul(percent, values.len() as f64).floor() as usize;
     let each_side = to_trim / 2;
     if each_side * 2 >= values.len() {
         return Err(WorksheetErrorCode::Num);
@@ -198,8 +198,7 @@ pub(crate) fn trimmean_kernel(values: &mut [f64], percent: f64) -> Result<f64, W
     // with repeated values, where skipping one occurrence of each trimmed value read 2,634).
     // Unlike AVERAGE, the sum keeps a cancelled last addition: {2^53 - 1, -2^53} at 0 is -0.5
     // (1,500 cancellation-rich rows; AVERAGE's final adjustment read 1,479).
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
-    let (low, high) = (sorted[each_side], sorted[sorted.len() - 1 - each_side]);
+        let (low, high) = (sorted[each_side], sorted[sorted.len() - 1 - each_side]);
     let mut total = 0.0;
     for &value in values.iter() {
         if order(low, value).is_le() && order(value, high).is_le() {

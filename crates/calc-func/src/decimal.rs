@@ -496,7 +496,8 @@ impl ExactDecimal {
         } else {
             (fraction_bits | (1u64 << 52), biased - 1075)
         };
-        directed_fifteen_x87(x < 0.0, mantissa, exponent)
+        // The sign bit, so that Excel's number past the largest (a NaN's bits) keeps its sign.
+        directed_fifteen_x87(x.is_sign_negative() && x != 0.0, mantissa, exponent)
     }
 
     /// The digits under which the comparison operators and SWITCH take a normal number's magnitude

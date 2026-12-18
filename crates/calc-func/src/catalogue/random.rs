@@ -73,8 +73,8 @@ ported_shared_family! {
     }
     3 randarray |s, a, sv| {
         let floor = crate::ported::text_kernels::date_integer_floor;
-        let rows = if given(a, 0) { floor(num(s, a, 0)?) } else { 1.0 };
-        let cols = if given(a, 1) { floor(num(s, a, 1)?) } else { 1.0 };
+        let rows = if given(a, 0) { floor(s.whole_number_argument(0, &a[0])?) } else { 1.0 };
+        let cols = if given(a, 1) { floor(s.whole_number_argument(1, &a[1])?) } else { 1.0 };
         let min = if given(a, 2) { num(s, a, 2)? } else { 0.0 };
         let max = if given(a, 3) { num(s, a, 3)? } else { 1.0 };
         let whole = if given(a, 4) { opt_flag(s, a, 4, false)? } else { false };

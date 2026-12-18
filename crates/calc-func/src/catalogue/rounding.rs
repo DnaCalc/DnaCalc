@@ -131,6 +131,12 @@ fn numbers(
             if index == 0 && matches!(id, ROUNDUP | ROUNDDOWN | TRUNC) && argument.is_excel_overflow() {
                 return Ok(argument.as_number().expect("a stored number"));
             }
+            // MOD's divisor past the largest double divides as zero: MOD(5,E1) is #DIV/0!, where
+            // MOD(E1,3) and QUOTIENT(5,E1) stop at it with #NUM! (sweep280 money r5 OVR-RND, Excel
+            // 16.0.20625, E1 = ROUND(8E+307*2,-308)).
+            if index == 1 && id == MOD && argument.is_excel_overflow() {
+                return Ok(0.0);
+            }
             if (matches!(id, ABS | SIGN | EVEN | ODD)
                 || index == 0 && matches!(id, CEILING | FLOOR | QUOTIENT))
                 && argument.as_number().is_some_and(f64::is_subnormal)

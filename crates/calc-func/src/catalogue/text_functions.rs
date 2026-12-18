@@ -15,7 +15,7 @@
 //! CONCATENATE and TEXTJOIN (OxFunc's rule). The casing functions (UPPER, LOWER, PROPER) read
 //! characters, an unpaired surrogate passed through as it is.
 
-use super::kit::{HeldCells, fail, held_cells, num, num_without_logical, out, out_text, text_arg};
+use super::kit::{HeldCells, fail, held_cells, num, out, out_text, reject_logical, text_arg};
 use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
@@ -84,33 +84,49 @@ fn single_byte(site: &Site<'_>) -> Step<()> {
     }
 }
 
-/// The optional count of LEFT, RIGHT, LEFTB and RIGHTB: 1 when the call does not reach it.
-fn side_count(site: &Site<'_>, a: &[CalcValue]) -> Step<usize> {
+/// The optional count of LEFT, RIGHT, LEFTB and RIGHTB: 1 when the call does not reach it, and
+/// `None` for a number past Excel's largest, of either sign. No comparison holds for that number,
+/// so it passes the count's checks (below 0 is #VALUE!, the text's length or more takes the whole
+/// text) and only then becomes a whole number, the most negative one, which as a count is 2^31:
+/// LEFT takes that many characters from the start, so all of them, and RIGHT, which starts that
+/// many before the end, starts past the end and takes none (Excel 16.0.20625, sweep280
+/// whole/w1-text and w2-probe: `=LEFT("abc",E1)` and `=LEFTB("abc",E1)` are "abc",
+/// `=RIGHT("abc",E1)` and `=RIGHTB("abc",E2)` "", while `=LEFT("abc",-1E+300)` is #VALUE! and
+/// `=RIGHT("abc",2147483648)` "abc").
+fn side_count(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<usize>> {
     if a.len() < 2 {
-        return Ok(1);
+        return Ok(Some(1));
+    }
+    if a[1].is_excel_overflow() {
+        return Ok(None);
     }
     let n = num(site, a, 1)?;
-    k::nonnegative_count(n, true).map_err(Exit::Error)
+    k::nonnegative_count(n, true).map(Some).map_err(Exit::Error)
 }
+
+/// The count 2^31 that a number past Excel's largest becomes ([`side_count`]).
+const UNORDERED_COUNT: usize = 1 << 31;
 
 fn left(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    let count = side_count(site, a)?;
+    let count = side_count(site, a)?.unwrap_or(UNORDERED_COUNT);
     Ok(CalcValue::text(k::take_left(&text, count)))
 }
 
 fn right(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    let count = side_count(site, a)?;
-    Ok(CalcValue::text(k::take_right(&text, count)))
+    Ok(CalcValue::text(match side_count(site, a)? {
+        Some(count) => k::take_right(&text, count),
+        None => ExcelText::from_utf16_code_units(Vec::new()),
+    }))
 }
 
 /// Version 1 MID and every MIDB count UTF-16 units (dc-fl2 records individual surrogate halves).
 /// Version 2 MID counts each valid surrogate pair once.
 fn mid(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
-    let start = num(site, a, 1)?;
-    let count = num(site, a, 2)?;
+    let start = site.whole_number_argument(1, &a[1])?;
+    let count = site.whole_number_argument(2, &a[2])?;
     // MIDB admits a start only up to the signed 32-bit bound (live Excel, dc-j9k.362); MID reads one past it.
     if bytes && start >= 2147483648.0 {
         return Err(Exit::Error(WorksheetErrorCode::Value));
@@ -131,7 +147,7 @@ fn start(site: &Site<'_>, a: &[CalcValue]) -> Step<usize> {
     match a.get(2) {
         None => Ok(1),
         Some(_) => {
-            let n = num(site, a, 2)?;
+            let n = site.whole_number_argument(2, &a[2])?;
             k::positive(k::date_integer_floor(n)).map_err(Exit::Error)
         }
     }
@@ -167,8 +183,8 @@ fn search(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
 
 fn replace(site: &Site<'_>, a: &[CalcValue], bytes: bool) -> Step<CalcValue> {
     let old = text_arg(site, a, 0)?;
-    let start = num(site, a, 1)?;
-    let count = num(site, a, 2)?;
+    let start = site.whole_number_argument(1, &a[1])?;
+    let count = site.whole_number_argument(2, &a[2])?;
     let new = text_arg(site, a, 3)?;
     let start = k::positive(k::date_integer_floor(start)).map_err(Exit::Error)?;
     if start >= 32768 {
@@ -438,7 +454,7 @@ ported_shared_family! {
     code: CODE;
     declarations: DECLARATIONS;
     1 char_fn |s, a, sv| {
-        let n = num(s, a, 0)?;
+        let n = s.whole_number_argument(0, &a[0])?;
         out_text(k::char_from_number(n))
     }
     2 code_fn |s, a, sv| {
@@ -446,7 +462,7 @@ ported_shared_family! {
         out(s, k::code_of_text(&text))
     }
     3 unichar_fn |s, a, sv| {
-        let n = num(s, a, 0)?;
+        let n = s.whole_number_argument(0, &a[0])?;
         out_text(k::unichar(n))
     }
     4 unicode_fn |s, a, sv| {
@@ -513,7 +529,8 @@ ported_shared_family! {
             None => None,
             // Left empty it is 0, so #VALUE! (Excel 16.0.20625: `=SUBSTITUTE("aaa","a","b",)`).
             Some(_) => {
-                let n = num_without_logical(s, a, 3)?;
+                reject_logical(&a[3])?;
+                let n = s.whole_number_argument(3, &a[3])?;
                 // Excel rejects the 20 binary64 predecessors of i32::MAX as well as the limit.
                 const FIRST_INVALID_INSTANCE: f64 = f64::from_bits((i32::MAX as f64).to_bits() - 20);
                 if n >= FIRST_INVALID_INSTANCE {

@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num, num_with_subnormal, scalar_error, text_arg};
+use super::kit::{fail, flag, grid, num, num_as_stored, num_with_subnormal, scalar_error, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -250,16 +250,25 @@ fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
     if a.len() < 2 || a[1].is_missing() {
         return Ok(2.0);
     }
-    let number = num(site, a, 1)?;
+    // A number past Excel's largest is kept as it is stored, for [`checked_places`].
+    let number = num_as_stored(site, a, 1)?;
     // Excel 20527 uses the shared tolerant integer boundary on the magnitude.
     Ok(crate::ported::text_kernels::date_integer_floor(number.abs()).copysign(number))
 }
 
+/// The places as a whole number: above 127 #VALUE!, below -400 as -400. A number past Excel's
+/// largest passes both bounds, since no comparison holds for it, and only then becomes a whole
+/// number, the most negative one, which is no number of places: #VALUE! (Excel 16.0.20625,
+/// sweep280 whole/w1-text and w2-probe: `=FIXED(1234.5,E1)`, `=FIXED(0,E1)` and
+/// `=DOLLAR(0,E2)` are #VALUE!, while `=FIXED(1234.5,-2147483648)` and `=FIXED(1234.5,-1E+300)`
+/// are "0").
 fn checked_places(places: f64) -> Step<i32> {
-    if places > 127.0 {
-        return fail(WorksheetErrorCode::Value);
+    match places {
+        p if p > 127.0 => fail(WorksheetErrorCode::Value),
+        p if p < -400.0 => Ok(-400),
+        p if p >= -400.0 => Ok(p as i32),
+        _ => fail(WorksheetErrorCode::Value),
     }
-    Ok(places.max(-400.0) as i32)
 }
 
 /// The number FIXED, DOLLAR and USDOLLAR write: ROUND's overflow number, which a number argument
@@ -330,7 +339,7 @@ fn flag_number(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<f6
     if !given(a, index) {
         return Ok(None);
     }
-    num(site, a, index).map(Some)
+    site.whole_number_argument(index, &a[index]).map(Some)
 }
 
 /// A flag read by [`flag_number`]: false when not given, else 0 or 1 once truncated (or floored
@@ -422,7 +431,7 @@ fn text_delim(
     // several: -0.5 is -1 and 0.9999999999999999 is 1 (Excel 16.0, 2026-12-16, sweep280
     // text/textbefore.txt, with "-", a cell, {"-"}, {"-","b"} and a range).
     let instance = if given(a, 2) {
-        let n = num(site, a, 2)?;
+        let n = site.whole_number_argument(2, &a[2])?;
         tk::date_integer_floor(n) as isize
     } else {
         1
@@ -654,7 +663,7 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
             .any(|cell| cell.as_reference().is_some())
     }) {
         if given(a, 1) {
-            num(site, a, 1)?;
+            site.whole_number_argument(1, &a[1])?;
         }
         return fail(WorksheetErrorCode::Calc);
     }
@@ -941,7 +950,7 @@ fn regexextract(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let text = text_arg(site, a, 0)?;
     let pattern = text_arg(site, a, 1)?;
     let mode = if given(a, 2) {
-        num(site, a, 2)?.trunc()
+        site.whole_number_argument(2, &a[2])?.trunc()
     } else {
         0.0
     };
@@ -993,7 +1002,7 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let pattern = text_arg(site, a, 1)?;
     let replacement = text_arg(site, a, 2)?;
     let occurrence = if given(a, 3) {
-        num(site, a, 3)?.trunc()
+        site.whole_number_argument(3, &a[3])?.trunc()
     } else {
         0.0
     };
@@ -1076,7 +1085,8 @@ fn hyperlink(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         Some(value) if !value.is_missing() => match value.core_ref() {
             CoreRef::Empty => Ok(CalcValue::number(0.0)),
             CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(1))),
-            _ if value.callable_value().is_some() => Err(site.not_modelled(Some(1))),
+            // A LAMBDA is given back as it is, a function value that shows #CALC! (Excel 16.0.20625,
+            // sweep280 money r5 HYPL: ISERROR(HYPERLINK("http://x",LAMBDA(x,x))) is FALSE).
             _ => Ok(value.clone()),
         },
         _ => Ok(CalcValue::text(location)),

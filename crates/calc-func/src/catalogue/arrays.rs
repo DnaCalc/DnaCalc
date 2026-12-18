@@ -430,7 +430,7 @@ fn optional_number(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> 
     if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
         return fail(WorksheetErrorCode::Value);
     }
-    site.number_argument(index, value).map(Some)
+    site.whole_number_argument(index, value).map(Some)
 }
 
 /// Excel 16.0.20625 floors sort indices and orders with the same integer tolerance as date

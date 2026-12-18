@@ -61,6 +61,19 @@ pub trait ReferenceReader {
         sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
     );
 
+    /// [`ReferenceReader::read_area`] for an evaluation that works out an element of an array
+    /// only when a function uses it (dc-n15y2): a cell this read cannot supply yet is not yet one
+    /// the evaluation waits for. A reader that marks such a cell as waited for leaves no mark
+    /// here; the evaluation reads the cell again by itself if it uses it.
+    fn read_area_lazily(
+        &mut self,
+        request: ReadRequest,
+        area: GridArea,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        self.read_area(request, area, sink);
+    }
+
     /// The one cell `at`: what [`ReferenceReader::read_area`] of that cell's area reports, as
     /// one value (dc-dxm: a single-cell reference, the most common read, then passes through no
     /// run and no sink). The default reads it through `read_area` ([`read_cell_by_area`]); a
@@ -206,13 +219,24 @@ pub fn read_cells(
     area: GridArea,
     visit: &mut dyn FnMut(CellKey, CellRun<'_>) -> ControlFlow<()>,
 ) -> Result<(), ReadContractError> {
+    read_cells_with(reader, request, area, false, visit)
+}
+
+/// [`read_cells`], by [`ReferenceReader::read_area_lazily`] when `lazily`.
+pub fn read_cells_with(
+    reader: &mut dyn ReferenceReader,
+    request: ReadRequest,
+    area: GridArea,
+    lazily: bool,
+    visit: &mut dyn FnMut(CellKey, CellRun<'_>) -> ControlFlow<()>,
+) -> Result<(), ReadContractError> {
     let total = area.cell_count();
     let width = u64::from(area.column_count());
     let first = area.first();
     let mut covered = 0u64;
     let mut overrun = false;
     let mut stopped = false;
-    reader.read_area(request, area, &mut |run| {
+    let mut sink = |run: CellRun<'_>| {
         if stopped || overrun {
             return ControlFlow::Break(());
         }
@@ -238,7 +262,12 @@ pub fn read_cells(
             stopped = true;
         }
         flow
-    });
+    };
+    if lazily {
+        reader.read_area_lazily(request, area, &mut sink);
+    } else {
+        reader.read_area(request, area, &mut sink);
+    }
     if overrun || (!stopped && covered != total) {
         return Err(ReadContractError { area, covered });
     }

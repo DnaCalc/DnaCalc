@@ -117,7 +117,7 @@ pub fn pv(
     if zero_annuity_rate(periodic_rate)? {
         // At zero rate PV has FV's linear balance, including the product
         // store and the sign of a tiny residual after cancellation.
-        let result = -payment_balance(future_value, payment_value, None, periods);
+        let result = excel_negate(payment_balance(future_value, payment_value, None, periods));
         return if result.is_finite() { Ok(result) } else { Err(FinancialError::Num) };
     }
     // A normal rate whose stored growth base rounds to one has a zero annuity term.
@@ -173,12 +173,22 @@ pub fn fv(
     };
     // R31 public unit calls isolate both products from their growth and annuity
     // helpers. Separate nonzero pairs and addition ties identify the final store.
-    let result = -payment_balance(present_value, payment_value, factor, term);
+    let result = excel_negate(payment_balance(present_value, payment_value, factor, term));
     if result.is_finite() {
         Ok(result)
     } else {
         Err(FinancialError::Num)
     }
+}
+
+/// Excel's negation: a number whose high 16 bits are zero (+0 and the positives below 2^-1026,
+/// crate::catalogue::excel_hi16_zero) is left as it is, every other one changes sign, so a value
+/// below 2^-1026 of either sign comes out positive. FV and PV negate their balance with it, and RATE
+/// forms its next rate and tests its flat balance with the same high-word test (Excel 16.0.20625.20142,
+/// dc-j9k.97: FV keeps the magnitude of a subnormal balance below 2^-1026; RATE treats a fall of the
+/// balance below 2^-1026 as flat and keeps the magnitude of a tiny next rate).
+fn excel_negate(value: f64) -> f64 {
+    if crate::catalogue::excel_hi16_zero(value) { value } else { -value }
 }
 
 /// The balance `pv * factor + pmt * term`, each product stored as +0 below the normal range before
@@ -194,15 +204,8 @@ fn payment_balance(present_value: f64, payment_value: f64, factor: Option<f64>, 
         None => present_value,
     };
     let payment_component = excel_underflow_to_zero(excel_x87_mul(payment_value, term));
-    let balance = excel_x87_add(present_component, payment_component);
-    // Excel 16.0.20625.20142 (dc-j9k.97) keeps a subnormal left by the
-    // addition of normal products. Below 2^-1026 the balance takes the
-    // negative magnitude, which FV negates and RATE treats as a flat change.
-    if balance.abs() < f64::MIN_POSITIVE / 16.0 {
-        -balance.abs()
-    } else {
-        balance
-    }
+    // Excel 16.0.20625.20142 (dc-j9k.97) keeps a subnormal left by the addition of normal products.
+    excel_x87_add(present_component, payment_component)
 }
 
 /// The discount arm stores the total balance and its quotient from PC64.
@@ -463,9 +466,10 @@ fn rate_secant(
             }
             (Some(factor), excel_x87_mul(end_term, timing.factor(rate)), pos_overflow)
         };
-        let total = excel_x87_add(
-            payment_balance(present_value, payment_value, factor, term),
+        // fv less FV at the rate, FV negating the balance as Excel does (excel_negate).
+        let total = excel_x87_sub(
             future_value,
+            excel_negate(payment_balance(present_value, payment_value, factor, term)),
         );
         if total.is_finite() {
             Ok((total, pos_overflow))
@@ -487,9 +491,9 @@ fn rate_secant(
         }
         let end_term_inf = excel_underflow_to_zero(excel_x87_div(-1.0, current));
         let term_inf = excel_x87_mul(end_term_inf, timing.factor(current));
-        let limit = excel_x87_add(
-            payment_balance(present_value, payment_value, Some(0.0), term_inf),
+        let limit = excel_x87_sub(
             future_value,
+            excel_negate(payment_balance(present_value, payment_value, Some(0.0), term_inf)),
         );
         if tracing {
             crate::trace::observe_boundary("overflow_limit", limit.abs(), tolerance);
@@ -515,21 +519,21 @@ fn rate_secant(
     let mut current = excel_x87_add(before, offset);
     let (mut value, mut pos_ovf) = balance(current)?;
     let mut step = f64::INFINITY;
-    // Excel 20625 treats negative changes with magnitude less than MIN_NORMAL/16
-    // as flat. At the cutoff and on the positive subnormal side, the divisor
-    // still reaches the division's DAZ check. Later-step probes distinguish the
-    // flat-balance nudge from returning NUM as soon as the slope underflows.
-    let flat_change = |change: f64| change > -f64::MIN_POSITIVE / 16.0 && change <= 0.0;
+    // The secant divides by the fall of the balance, value_before - value, which is flat when its
+    // high word is zero (excel_hi16_zero: 0, or a fall below 2^-1026; Excel 20625, dc-j9k.97). A
+    // rise below 2^-1026 and a fall at the cutoff still reach the division's DAZ check. Later-step
+    // probes distinguish the flat-balance nudge from returning NUM as soon as the slope underflows.
+    let flat = |fall: f64| crate::catalogue::excel_hi16_zero(fall);
     for iter in 0..200u32 {
-        let mut change = excel_x87_sub(value, value_before);
+        let mut fall = excel_x87_sub(value_before, value);
         if tracing {
-            crate::trace::observe_boundary("flat_change_cutoff", change, -f64::MIN_POSITIVE / 16.0);
-            crate::trace::observe_boundary("change_daz_pos", change, f64::MIN_POSITIVE);
+            crate::trace::observe_boundary("flat_change_cutoff", -fall, -f64::MIN_POSITIVE / 16.0);
+            crate::trace::observe_boundary("change_daz_pos", -fall, f64::MIN_POSITIVE);
         }
-        if flat_change(change) {
+        if flat(fall) {
             if tracing {
                 crate::trace::hit(6);
-                if change < 0.0 {
+                if fall > 0.0 {
                     crate::trace::hit(7);
                 }
                 if current > before {
@@ -546,8 +550,8 @@ fn rate_secant(
             let nudge = if current >= before { 0.001 } else { -0.001 };
             before = excel_x87_add(before, nudge);
             (value_before, _) = balance(before)?;
-            change = excel_x87_sub(value, value_before);
-            if flat_change(change) {
+            fall = excel_x87_sub(value_before, value);
+            if flat(fall) {
                 if tracing {
                     crate::trace::hit(11);
                     crate::trace::record_iterations(iter + 1);
@@ -556,8 +560,8 @@ fn rate_secant(
                 return Err(FinancialError::Num);
             }
         }
-        // The flat-change comparison precedes the division's DAZ input stage.
-        let divisor = financial_daz(change);
+        // The flat test precedes the division's DAZ input stage.
+        let divisor = financial_daz(fall);
         if divisor == 0.0 {
             // When negative-period positive power overflowed to +inf before reciprocating
             // to 0, Excel applies the same asymptotic limit check on divisor == 0.0
@@ -571,7 +575,7 @@ fn rate_secant(
             }
             return Err(FinancialError::Div0);
         }
-        let raw_num = excel_x87_mul(value, excel_x87_sub(current, before));
+        let raw_num = excel_x87_mul(value, excel_x87_sub(before, current));
         let numerator = excel_underflow_to_zero(raw_num);
         if tracing && raw_num != 0.0 && numerator == 0.0 {
             crate::trace::hit(13);
@@ -593,11 +597,10 @@ fn rate_secant(
             (value_before, _) = balance(before)?;
             continue;
         }
-        let next = excel_x87_sub(current, quotient);
-        // Cancellation of two normal values can leave a subnormal rate.
-        // Excel keeps its magnitude when the high word of that magnitude
-        // is zero. The remainder can accumulate across subsequent steps.
-        let next = if crate::catalogue::excel_hi16_zero(next.abs()) { next.abs() } else { next };
+        // The next rate is the negated step from it, current - quotient, with Excel's negation
+        // (excel_negate): cancellation can leave a rate below 2^-1026, kept as its magnitude, and the
+        // remainder can accumulate across later steps.
+        let next = excel_negate(excel_x87_sub(quotient, current));
         if !next.is_finite() {
             if tracing {
                 crate::trace::hit(16);
@@ -780,11 +783,14 @@ fn discounted_npv(base: f64, cashflows: impl Iterator<Item = f64>) -> Result<f64
 }
 
 pub fn npv(periodic_rate: f64, cashflows: &[f64]) -> Result<f64, FinancialError> {
-    validate_finite(&[periodic_rate])?;
     // A cash flow past the double range (a NaN to the arithmetic) makes the total no number:
     // #NUM! (Excel 16.0.20625, sweep280 stats overflow: `=NPV(0.1,VSTACK(B1,1,2))` with B1 =
     // ROUND(8E+307*2,-308)).
-    // Time-zero stored discounts, followed by one division by the stored base.
+    // Time-zero stored discounts, followed by one division by the stored base. A rate past the
+    // double range (the NaN it is stored as) leaves the base with no value: the second flow's
+    // divisor is unusable (#DIV/0!), and with one flow the final quotient has no value (#NUM!)
+    // (Excel 16.0.20625, sweep280 money r5, E1 = ROUND(8E+307*2,-308): NPV(E1,100,200) is #DIV/0!,
+    // NPV(E1,-100) and NPV(-E1,100) #NUM!).
     discounted_npv(excel_x87_add(1.0, periodic_rate), cashflows.iter().copied())
 }
 
@@ -1072,7 +1078,7 @@ pub fn mirr(
     finance_rate: f64,
     reinvest_rate: f64,
 ) -> Result<f64, FinancialError> {
-    validate_finite(&[finance_rate, reinvest_rate])?;
+    validate_finite(&[finance_rate])?;
     // A cash flow past the double range (the only one not finite a reader hands on) is #NUM!
     // (Excel 16.0.20625, sweep280 stats overflow: `=MIRR(VSTACK(-5,B1,2),0.1,0.1)` with B1 =
     // ROUND(8E+307*2,-308)).
@@ -1094,6 +1100,9 @@ pub fn mirr(
     // computed with the x87 stores here). Neither stream's time-zero sum is divided by its base
     // on its own, so no overflow there is an error (MIRR({-1000;DBL_MIN;0.1;-1000;1e300;9e15},
     // 1e10,-0.99) is 1.0000000000000048e59).
+    // A reinvestment rate past the double range leaves its base with no value, as NPV's: the
+    // reinvested flows' divisors are unusable, MIRR({-100,50,60},0.05,E1) is #DIV/0! (sweep280 money
+    // r5 OVR-FIN5 and FRESH5, either sign).
     let reinvest_base = excel_x87_add(1.0, reinvest_rate);
     let finance_base = excel_x87_add(1.0, finance_rate);
     let (reinvest, finance_discount) = mirr_pass(cashflows, reinvest_base, finance_base)?;
@@ -1188,14 +1197,15 @@ pub fn pduration(
     }
 }
 
-/// RRI on worksheet arguments. A computed subnormal survives the sign
-/// checks, unlike one written to a cell. Excel 20625 (dc-hlpbw) handles
-/// a zero future value before either division, but does divide equal
-/// nonzero balances. A tiny numerator can yield a normal ratio.
-pub fn rri_computed(periods: f64, present: f64, future: f64) -> Result<f64, FinancialError> {
-    if !periods.is_subnormal() && !present.is_subnormal() && !future.is_subnormal() {
-        return rri(periods, present, future);
-    }
+/// RRI, `(fv / pv)^(1 / n) - 1`, with Excel's one guard order (dc-hlpbw, dc-ifc; Excel 16.0.20430
+/// and 16.0.20625): a period count of 0 or less is #NUM!; a future value of 0 is -1, or 0 when the
+/// present value is 0 too, before any division; a present value of 0 or values of opposite signs
+/// are #NUM! (two negative values have a positive ratio: RRI(1,-1,-3) is 2, RRI(2,-5,0) and
+/// RRI(2,5,0) -1, RRI(2,0,5), RRI(2,-5,5) and RRI(2,5,-5) #NUM!); a present value or period count
+/// below the normal range divides as zero, #DIV/0!, equal values included (sweep280 cfr2 T07, K2 =
+/// 2^-1074: RRI(K2,4,4) and RRI(2,K2,K2) are #DIV/0!, RRI(K2,0,0) 0, RRI(2,K2,0) -1, RRI(2,0,K2)
+/// #NUM!, RRI(1,2^-1022,2^-1023) -0.5).
+pub fn rri(periods: f64, present: f64, future: f64) -> Result<f64, FinancialError> {
     validate_finite(&[periods, present, future])?;
     if periods <= 0.0 {
         return Err(FinancialError::Num);
@@ -1206,39 +1216,10 @@ pub fn rri_computed(periods: f64, present: f64, future: f64) -> Result<f64, Fina
     if present == 0.0 || (present < 0.0) != (future < 0.0) {
         return Err(FinancialError::Num);
     }
-    if present.is_subnormal() || periods.is_subnormal() {
+    if present.abs() < f64::MIN_POSITIVE || periods < f64::MIN_POSITIVE {
         return Err(FinancialError::Div0);
     }
     rri_from_balances(periods, present, future)
-}
-
-pub fn rri(periods: f64, present_value: f64, future_value: f64) -> Result<f64, FinancialError> {
-    validate_finite(&[periods, present_value, future_value])?;
-    // W109's live edge-domain batteries pin the guard order as tightly as the
-    // positive-domain power graph. Positive subnormal periods are rejected
-    // before the equality shortcut, while MIN_POSITIVE is admitted.
-    if periods < f64::MIN_POSITIVE {
-        return Err(FinancialError::Num);
-    }
-
-    // This legacy financial body observes DAZ-normalized value inputs.
-    // Equality precedes the sign guards, so equal zeros/subnormals (and even
-    // equal negative normal values) publish +0.
-    let present_value = financial_daz(present_value);
-    let future_value = financial_daz(future_value);
-    if present_value == future_value {
-        return Ok(0.0);
-    }
-    // A present value of 0 and values of opposite signs are #NUM!; two negative values have a
-    // positive ratio and are computed like positive ones (dc-ifc, Excel 16.0.20430 on 2026-10-27:
-    // RRI(1,-1,-3) is 2, RRI(2,-4,-9) 0.5, RRI(2,-5,0) and RRI(2,5,0) -1, RRI(2,0,5),
-    // RRI(2,-5,5) and RRI(2,5,-5) #NUM!).
-    let opposite = (present_value < 0.0) != (future_value < 0.0) && future_value != 0.0;
-    if present_value == 0.0 || opposite {
-        return Err(FinancialError::Num);
-    }
-
-    rri_from_balances(periods, present_value, future_value)
 }
 
 fn rri_from_balances(periods: f64, present_value: f64, future_value: f64) -> Result<f64, FinancialError> {
@@ -1260,9 +1241,6 @@ fn rri_from_balances(periods: f64, present_value: f64, future_value: f64) -> Res
         return Err(FinancialError::Num);
     }
     let reciprocal = excel_x87_recip(periods);
-    if !reciprocal.is_finite() {
-        return Err(FinancialError::Num);
-    }
 
     // periods==1 is an exact identity route, not merely an exponent that
     // happens to equal one. Adjacent binary64 period values take the raw chain.
@@ -1291,19 +1269,22 @@ fn power(base: f64, exponent: f64) -> Result<f64, FinancialError> {
     power_kernel(base, exponent).map_err(|_| FinancialError::Num)
 }
 
-/// NOMINAL is `n * (POWER(1 + effect, 1/n) - 1)` over the truncated count n, with POWER's own
-/// routes: the identity at n = 1, the stored x87 square root at n = 2 (Excel 16.0.20625 through
-/// Touchstone, dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD
-/// model, and NOMINAL(DBL_MAX, 2)) and the stored log/product/exp chain above. The `1 + effect`
-/// base is an x87 add (targeted live discriminators 4/4); an omitted argument is #N/A.
+/// NOMINAL is `n * (POWER(1 + effect, 1/n) - 1)` over the truncated count n, every step an x87
+/// operation stored, as in EFFECT, with POWER's own routes: the identity at n = 1, the stored x87
+/// square root at n = 2 (Excel 16.0.20625 through Touchstone, dc-n7ifw: 344 of 344 rows where it
+/// and the FYL2X/F2XM1 power differ on the AMD model, and NOMINAL(DBL_MAX, 2)) and the stored
+/// log/product/exp chain above. The `1 + effect` base is an x87 add (targeted live discriminators
+/// 4/4), and so is the exponent 1/n: from n = 2731 on it can round twice (sweep280, Excel
+/// 16.0.20625: NOMINAL(DBL_MAX,2731) is 810.5564629491721 and NOMINAL(1E+295,2731)
+/// 771.1983637141929, a binary64 1/n gives ...715 and ...923). An omitted argument is #N/A.
 pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, FinancialError> {
     validate_finite(&[effect_rate, periods_per_year])?;
     let periods = periods_per_year.trunc();
     if effect_rate <= 0.0 || periods < 1.0 {
         return Err(FinancialError::Num);
     }
-    let powered = power(excel_x87_add(1.0, effect_rate), 1.0 / periods)?;
-    let result = periods * (powered - 1.0);
+    let powered = power(excel_x87_add(1.0, effect_rate), excel_x87_div(1.0, periods))?;
+    let result = excel_x87_mul(periods, excel_x87_sub(powered, 1.0));
     if result.is_finite() {
         Ok(result)
     } else {
@@ -2119,6 +2100,9 @@ mod tests {
         // disagreement, and six-row exact-period batteries. They pin the
         // subnormal-period cutoff, input/quotient DAZ, equality-before-sign
         // ordering, the zero-base -1 route, and the narrow periods==1 identity.
+        // Those values were written to cells, which hold a subnormal as 0 (a computed one keeps
+        // it: see rri), so each argument is read through that store.
+        let cell = |bits: u64| financial_daz(f64::from_bits(bits));
         const PZ: u64 = 0x0000_0000_0000_0000;
         const NZ: u64 = 0x8000_0000_0000_0000;
         const MIN_SUB: u64 = 0x0000_0000_0000_0001;
@@ -2160,11 +2144,7 @@ mod tests {
                 0x7fef_ffff_ffff_fb2a,
             ),
         ] {
-            let actual = rri(
-                f64::from_bits(periods_bits),
-                f64::from_bits(pv_bits),
-                f64::from_bits(fv_bits),
-            )
+            let actual = rri(cell(periods_bits), cell(pv_bits), cell(fv_bits))
             .expect("RRI edge-domain numeric witness");
             assert_eq!(actual.to_bits(), expected_bits);
         }
@@ -2176,11 +2156,7 @@ mod tests {
             (ONE, MIN_SUB, MAX_FINITE),
         ] {
             assert_eq!(
-                rri(
-                    f64::from_bits(periods_bits),
-                    f64::from_bits(pv_bits),
-                    f64::from_bits(fv_bits),
-                ),
+                rri(cell(periods_bits), cell(pv_bits), cell(fv_bits)),
                 Err(FinancialError::Num)
             );
         }

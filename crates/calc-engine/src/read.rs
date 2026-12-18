@@ -1403,6 +1403,10 @@ pub(crate) struct WorkbookReader<'a> {
     external: Cell<bool>,
     denial: Cell<Option<calc_fml::ReadDenial>>,
     pub(crate) spill_anchor_read: Option<&'a Cell<bool>>,
+    /// A read of several cells leaves the spill's own anchor unread rather than reading it as
+    /// zero (dc-n15y2): set where reading it makes the formula wait on itself, so that only an
+    /// element that uses it does ([`ReferenceReader::read_area_lazily`]).
+    pub(crate) lazy_anchor: bool,
     pub(crate) prior_blank_read: Option<&'a Cell<bool>>,
     pub(crate) manual_entry: bool,
     iterative: Option<&'a RefCell<crate::recalc::IterativeReads>>,
@@ -1420,6 +1424,7 @@ impl<'a> WorkbookReader<'a> {
             external: Cell::new(false),
             denial: Cell::new(None),
             spill_anchor_read: None,
+            lazy_anchor: false,
             prior_blank_read: None,
             manual_entry: false,
             iterative: None,
@@ -2216,6 +2221,34 @@ fn scope_denial() -> calc_fml::ReadDenial {
 }
 
 impl ReferenceReader for WorkbookReader<'_> {
+    // dc-n15y2: a cell met but not used leaves no wait and no read of a kept formula.
+    fn read_area_lazily(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        let uncomputed = self.uncomputed.get();
+        let kept = self.view.kept.map(|(_, read)| read.get());
+        // Where reading a spill's own anchor makes the formula wait on itself, the anchor is not
+        // read as zero here: it stays a cell not read yet, read alone if an element that holds it
+        // is used (`=INDEX(B2:E3*1,1,0)` in E3 spills B2:E2's values on a Manual calculation,
+        // batch c11 of 2026-12-17). On entry it reads as zero, as a used element would.
+        let anchor = if self.lazy_anchor {
+            self.spill_anchor_read.take()
+        } else {
+            None
+        };
+        self.read_area(request, area, sink);
+        if anchor.is_some() {
+            self.spill_anchor_read = anchor;
+        }
+        self.uncomputed.set(uncomputed);
+        if let (Some((_, read)), Some(kept)) = (self.view.kept, kept) {
+            read.set(kept);
+        }
+    }
+
     fn can_reuse_reads(&self) -> bool {
         true
     }

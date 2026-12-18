@@ -252,5 +252,6 @@ mod tests {
     /// matched, mismatched because of the instance's limits, refused as fractions (calc-func models
     /// them since dc-0f1k.6, so none), and not answered by Excel (it refuses the code or the
     /// value): as last measured.
-    const EXPECTED: (usize, usize, usize, usize) = (10199, 61, 0, 295);
+    /// 2026-12-18: 29 more match since a no-break group separator in the settings works as an ordinary space.
+    const EXPECTED: (usize, usize, usize, usize) = (10228, 32, 0, 295);
 }

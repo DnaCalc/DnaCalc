@@ -98,7 +98,18 @@ impl<'m> Site<'m> {
     /// VALUE reads it ([`crate::value_text`]) when the call's environment holds a locale profile,
     /// and refused as not modelled when it does not.
     pub(crate) fn number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
-        let numeric = match coerce::number(value) {
+        self.numeric_argument(index, value, coerce::number(value))
+    }
+
+    /// Argument `index` read where a whole number is wanted: as [`Self::number_argument`] reads
+    /// it, except that a number past Excel's largest is the most negative whole number
+    /// ([`coerce::whole_number`]).
+    pub(crate) fn whole_number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
+        self.numeric_argument(index, value, coerce::whole_number(value))
+    }
+
+    fn numeric_argument(&self, index: usize, value: &CalcValue, read: Result<Numeric, Stop>) -> Step<f64> {
+        let numeric = match read {
             Err(Stop::NotModelled) => {
                 return match self.coerced_text(index, value)? {
                     Some(n) => Ok(n),

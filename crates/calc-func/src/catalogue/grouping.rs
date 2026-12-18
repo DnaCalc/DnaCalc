@@ -93,22 +93,89 @@ fn table(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'
     })
 }
 
-/// The callables of the function argument: one function value or LAMBDA, or a row of them.
-fn functions(a: &[CalcValue], index: usize) -> Step<Vec<CalcValue>> {
+/// The function argument: its functions, the name each shows, whether they are laid down, and
+/// whether labels were given.
+struct Functions {
+    list: Vec<CalcValue>,
+    names: Vec<CalcValue>,
+    down: bool,
+    labelled: bool,
+}
+
+/// The function argument, one function value or LAMBDA or a small table of them. The functions are
+/// its first row, laid across (a value column each), or its first column, laid down (a row each,
+/// beside a column of their names), whichever holds only functions, the row when both do and it
+/// holds more than one or the table is one row. The row (across) or column (down) after them gives
+/// labels that replace their names; further rows or columns are not read. A name is the function's, and a LAMBDA's CUSTOM, numbered when there are several (Excel
+/// 16.0.20625, sweep280 filtlam and whole/w6-groupby: `HSTACK(SUM,LAMBDA(x,MAX(x)))` is headed SUM
+/// and CUSTOM, `HSTACK(LAMBDA(..),SUM,LAMBDA(..))` CUSTOM1, SUM and CUSTOM2; `VSTACK(SUM,MAX)` gives
+/// each group a SUM row and a MAX row; `HSTACK(SUM,1)` one row per group labelled 1,
+/// `VSTACK(SUM,1)` one column headed 1, and `HSTACK(1,SUM)` is #VALUE!).
+fn functions(a: &[CalcValue], index: usize) -> Step<Functions> {
     let value = &a[index];
-    if value.callable_value().is_some() {
-        return Ok(vec![value.clone()]);
-    }
-    if let CoreRef::Array(array) = value.core_ref() {
-        let all: Vec<CalcValue> = array.iter_row_major().cloned().collect();
-        if !all.is_empty() && all.iter().all(|f| f.callable_value().is_some()) {
-            return Ok(all);
+    let callable = |f: &CalcValue| f.callable_value().is_some();
+    let (list, labels, down) = match value.core_ref() {
+        _ if callable(value) => (vec![value.clone()], None, false),
+        CoreRef::Array(array) => {
+            let shape = array.shape();
+            let cell = |r: usize, c: usize| array.get(r, c).expect("a cell of the array").clone();
+            let row = |r: usize| (0..shape.cols).map(|c| cell(r, c)).collect::<Vec<_>>();
+            let column = |c: usize| (0..shape.rows).map(|r| cell(r, c)).collect::<Vec<_>>();
+            let across = row(0).iter().all(callable);
+            let down = column(0).iter().all(callable);
+            if across && (!down || shape.cols > 1 || shape.rows == 1) {
+                (row(0), (shape.rows > 1).then(|| row(1)), false)
+            } else if down {
+                (column(0), (shape.cols > 1).then(|| column(1)), true)
+            } else {
+                return fail(W::Value);
+            }
+        }
+        CoreRef::Error(code) => return fail(code),
+        _ => return fail(W::Value),
+    };
+    let lambdas = list.iter().filter(|f| is_lambda(f)).count();
+    let mut lambda = 0;
+    let names = match &labels {
+        Some(labels) => labels.clone(),
+        None => list
+            .iter()
+            .map(|f| match is_lambda(f) {
+                true if lambdas == 1 => text("CUSTOM"),
+                true => {
+                    lambda += 1;
+                    text(&format!("CUSTOM{lambda}"))
+                }
+                false => function_name(f),
+            })
+            .collect(),
+    };
+    Ok(Functions { list, names, down, labelled: labels.is_some() })
+}
+
+/// Whether a function value is a LAMBDA rather than a named function.
+fn is_lambda(f: &CalcValue) -> bool {
+    f.callable_value().is_some_and(|c| c.summary() == "LAMBDA")
+}
+
+/// The rows of a result whose functions are laid down: the first `headers` rows keep their `lead`
+/// label cells, a blank under the names, and the first cell of each run of `per` value cells; every
+/// other row becomes `per` rows, the `i`th with the row's labels, the name of pair `i` and the
+/// `i`th cell of each run.
+fn laid_down(rows: Vec<Vec<CalcValue>>, headers: usize, lead: usize, per: usize, names: &[CalcValue]) -> Vec<Vec<CalcValue>> {
+    let mut out = Vec::new();
+    for (at, row) in rows.into_iter().enumerate() {
+        let (labels, cells) = row.split_at(lead);
+        let pick = |i: usize| cells.chunks(per).map(move |run| run[i].clone());
+        if at < headers {
+            out.push(labels.iter().cloned().chain([text("")]).chain(pick(0)).collect());
+            continue;
+        }
+        for (i, name) in names.iter().enumerate().take(per) {
+            out.push(labels.iter().cloned().chain([name.clone()]).chain(pick(i)).collect());
         }
     }
-    match value.core_ref() {
-        CoreRef::Error(code) => fail(code),
-        _ => fail(W::Value),
-    }
+    out
 }
 
 /// An optional whole-number argument: `None` omitted, #VALUE! when not a whole number.
@@ -117,7 +184,7 @@ fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
         None => Ok(None),
         Some(value) if value.is_missing() || matches!(value.core_ref(), CoreRef::Empty) => Ok(None),
         Some(value) => {
-            let n = site.number_argument(index, value)?;
+            let n = site.whole_number_argument(index, value)?;
             if n.fract() != 0.0 || !n.is_finite() {
                 return fail(W::Value);
             }
@@ -126,8 +193,9 @@ fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
     }
 }
 
-/// The sort entries of argument `index`: whole, non-zero numbers.
-fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Vec<i64>> {
+/// The sort entries of argument `index` (one value, an array, or the cells of a reference): whole,
+/// non-zero numbers.
+fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Vec<i64>> {
     let Some(value) = a.get(index) else {
         return Ok(Vec::new());
     };
@@ -136,14 +204,15 @@ fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Vec<i64>
     }
     let cells: Vec<CalcValue> = match value.core_ref() {
         CoreRef::Array(array) => array.iter_row_major().cloned().collect(),
+        CoreRef::Reference(_) => grid(site, a, index, sv)?.cells,
         _ => vec![value.clone()],
     };
     let mut out = Vec::new();
     for cell in cells {
         let n = match cell.core_ref() {
-            CoreRef::Number(n) => n,
+            CoreRef::Number(n) if !cell.is_excel_overflow() => n,
             CoreRef::Error(code) => return fail(code),
-            _ => site.number_argument(index, &cell)?,
+            _ => site.whole_number_argument(index, &cell)?,
         };
         if n == 0.0 || n.fract() != 0.0 || !n.is_finite() {
             return fail(W::Value);
@@ -151,6 +220,23 @@ fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Vec<i64>
         out.push(n as i64);
     }
     Ok(out)
+}
+
+/// The columns a sort order names, by number from 1 (negative descending): the `fields` row (or
+/// column) fields, then the value columns, `width` in all. Each is named at most once, and a value
+/// column only alone; anything else is #VALUE! (Excel 16.0.20625, sweep280 whole/w4-shape and
+/// w5-sort, with one or two fields and one or two value columns: GROUPBY's `{2,-1}`, `{-1,2}` over
+/// two fields and `{-3}` are sorted, while `{1,-3}`, `{-2,-1,3}`, `{1,1}`, `{2,-2}` and `{1,2}` over one
+/// field are #VALUE!, as are PIVOTBY's `{-1;2}` and 3 with one field and one value column).
+fn named_columns(entries: &[i64], fields: usize, width: usize) -> Step<()> {
+    let named: Vec<usize> = entries.iter().map(|e| e.unsigned_abs() as usize).collect();
+    let beyond = named.iter().any(|&column| column > width);
+    let value_beside_other = named.len() > 1 && named.iter().any(|&column| column > fields);
+    let twice = (1..named.len()).any(|at| named[..at].contains(&named[at]));
+    if beyond || value_beside_other || twice {
+        return fail(W::Value);
+    }
+    Ok(())
 }
 
 /// The rows the filter keeps, of `count` data rows (`all` rows with the header row).
@@ -592,12 +678,13 @@ fn groupby(
     let fields = table(site, a, 0, sv)?;
     let values = table(site, a, 1, sv)?;
     let functions = functions(a, 2)?;
+    let down = functions.down;
     if fields.height() != values.height() {
         return fail(W::Value);
     }
     let (has_header, show) = headers(site, a, 3, &values)?;
     let depth = whole(site, a, 4)?.unwrap_or(1);
-    let entries = sort_entries(site, a, 5)?;
+    let entries = sort_entries(site, a, 5, sv)?;
     let tabular = match whole(site, a, 7)? {
         None | Some(0) => false,
         Some(1) => true,
@@ -607,13 +694,10 @@ fn groupby(
     if !(-2..=2).contains(&depth) || (depth.abs() == 2 && (k < 2 || tabular)) {
         return fail(W::Value);
     }
-    let pairs = pairs(&functions, values.cols)?;
-    if entries
-        .iter()
-        .any(|e| e.unsigned_abs() as usize > k + pairs.len())
-    {
-        return fail(W::Value);
-    }
+    let pairs = pairs(&functions.list, values.cols)?;
+    // Laid down, the functions share one value column.
+    let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
+    named_columns(&entries, k, k + if down { 1 } else { pairs.len() })?;
     let start = usize::from(has_header);
     if values.height() <= start {
         return fail(W::Value);
@@ -632,7 +716,7 @@ fn groupby(
                 site,
                 sv,
                 calls,
-                &functions[f],
+                &functions.list[f],
                 &values,
                 v,
                 &members,
@@ -644,9 +728,9 @@ fn groupby(
     sort_groups(site, &mut groups, k, &entries, tabular)?;
     let width = k + pairs.len();
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
-    if functions.len() > 1 {
+    if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); k];
-        header.extend(pairs.iter().map(|&(_, f)| function_name(&functions[f])));
+        header.extend(pair_names.iter().cloned());
         out.push(header);
     }
     if show {
@@ -681,7 +765,7 @@ fn groupby(
             None => row[0] = text(label),
         }
         for (at, &(v, f)) in pairs.iter().enumerate() {
-            row[k + at] = aggregate(site, sv, calls, &functions[f], &values, v, members, &rows)?;
+            row[k + at] = aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)?;
         }
         Ok(row)
     };
@@ -734,6 +818,9 @@ fn groupby(
     }
     if depth > 0 {
         out.push(totals(site, sv, calls, grand_label, None, &rows)?);
+    }
+    if down {
+        out = laid_down(out, usize::from(show), k, pairs.len(), &pair_names);
     }
     for row in &mut out {
         for cell in row.iter_mut() {
@@ -844,14 +931,15 @@ fn pivotby(
     let col_fields = table(site, a, 1, sv)?;
     let values = table(site, a, 2, sv)?;
     let functions = functions(a, 3)?;
+    let down = functions.down;
     if row_fields.height() != values.height() || col_fields.height() != values.height() {
         return fail(W::Value);
     }
     let (has_header, show) = headers(site, a, 4, &values)?;
     let row_depth = whole(site, a, 5)?.unwrap_or(1);
-    let row_entries = sort_entries(site, a, 6)?;
+    let row_entries = sort_entries(site, a, 6, sv)?;
     let col_depth = whole(site, a, 7)?.unwrap_or(1);
-    let col_entries = sort_entries(site, a, 8)?;
+    let col_entries = sort_entries(site, a, 8, sv)?;
     let relative_to = whole(site, a, 10)?.unwrap_or(0);
     let (kr, kc) = (row_fields.cols, col_fields.cols);
     for (depth, fields) in [(row_depth, kr), (col_depth, kc)] {
@@ -862,7 +950,7 @@ fn pivotby(
     if !(0..=4).contains(&relative_to) {
         return fail(W::Value);
     }
-    let pairs = pairs(&functions, values.cols)?;
+    let pairs = pairs(&functions.list, values.cols)?;
     let start = usize::from(has_header);
     if values.height() <= start {
         return fail(W::Value);
@@ -884,8 +972,6 @@ fn pivotby(
             .into_iter()
             .map(|(k, m)| (k, m, Vec::new()))
             .collect();
-    sort_groups(site, &mut row_groups, kr, &row_entries, false)?;
-    sort_groups(site, &mut col_groups, kc, &col_entries, false)?;
     let np = pairs.len();
     // The rows each cell of the result aggregates, and the rows its two-argument function is
     // relative to.
@@ -899,11 +985,29 @@ fn pivotby(
             _ => col_members.to_vec(),
         }
     };
+    // A value column a sort order names sorts the groups by their totals, the values of the
+    // Total column (row groups) or the Total row (column groups) (Excel 16.0.20625, sweep280
+    // whole/w5-sort: `=PIVOTBY(B1:B4,C1:C4,A1:A4,SUM,0,1,-2)` puts c (9) before a and b (5 each,
+    // kept in order), `=PIVOTBY(...,1,1,-2)` the columns x (10) before y (9)).
+    for (groups, entries, fields, across) in [(&mut row_groups, &row_entries, kr, true), (&mut col_groups, &col_entries, kc, false)] {
+        named_columns(entries, fields, fields + if down { 1 } else { np })?;
+        if entries.iter().any(|e| e.unsigned_abs() as usize > fields) {
+            for group in groups.iter_mut() {
+                let rel = if across { relative(&group.1, &rows) } else { relative(&rows, &group.1) };
+                for &(v, f) in &pairs {
+                    let total = aggregate(site, sv, calls, &functions.list[f], &values, v, &group.1, &rel)?;
+                    group.2.push(total);
+                }
+            }
+        }
+        sort_groups(site, groups, fields, entries, false)?;
+    }
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     // Column layout: the column lines, each with np value columns.
     let columns = lines(site, &col_groups, kc, col_depth, &rows)?;
     // With several value columns and one function, the total and subtotal columns are blank.
-    let blank_totals = values.cols > 1 && functions.len() == 1;
+    let blank_totals = values.cols > 1 && functions.list.len() == 1;
+    let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
     // Header rows.
     if show {
         for level in 0..kc {
@@ -947,8 +1051,8 @@ fn pivotby(
             .collect();
         for _ in &columns {
             for &(v, f) in &pairs {
-                header.push(if functions.len() > 1 {
-                    function_name(&functions[f])
+                header.push(if functions.list.len() > 1 {
+                    functions.names[f].clone()
                 } else if has_header {
                     values.rows[0][v].clone()
                 } else {
@@ -957,13 +1061,14 @@ fn pivotby(
             }
         }
         out.push(header);
-    } else if functions.len() > 1 {
+    } else if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); kr];
         for _ in &columns {
-            header.extend(pairs.iter().map(|&(_, f)| function_name(&functions[f])));
+            header.extend(pair_names.iter().cloned());
         }
         out.push(header);
     }
+    let headers = out.len();
     let body = |site: &Site<'_>,
                 sv: &mut EvalServices<'_>,
                 calls: &mut Calls,
@@ -988,7 +1093,7 @@ fn pivotby(
                     site,
                     sv,
                     calls,
-                    &functions[f],
+                    &functions.list[f],
                     &values,
                     v,
                     &members,
@@ -1000,6 +1105,9 @@ fn pivotby(
     };
     for line in lines(site, &row_groups, kr, row_depth, &rows)? {
         out.push(body(site, sv, calls, line.labels, &line.members)?);
+    }
+    if down {
+        out = laid_down(out, headers, kr, np, &pair_names);
     }
     for row in &mut out {
         for cell in row.iter_mut() {

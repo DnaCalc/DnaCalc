@@ -702,21 +702,6 @@ pub(crate) fn exp_portable(x: f64) -> f64 {
     scale + scale * tmp
 }
 
-/// Positive fractional power used by the depreciation kernels.
-///
-/// A half power is the x87 square root stored to binary64, as the worksheet SQRT
-/// ([`excel_sqrt_staged`]): DB(1, 0.2878322500000005, 2, 1, 12) is 0.464 in Excel 16.0.20625,
-/// from the double-rounded root 0.5365000000000004, and DB at salvage/cost near 1e172 needs a
-/// root, not the log/exp chain (lane fxc1, 2026-12-11). Worksheet POWER handles its half
-/// powers in the worksheet kernel. The distribution substrate uses the raw log/exp chain,
-/// including for half exponents.
-pub(crate) fn excel_pow_positive(base: f64, exp: f64) -> f64 {
-    if exp == 0.5 {
-        return excel_sqrt_staged(base);
-    }
-    excel_pow_chain(base, exp)
-}
-
 /// The raw CRT `pow` chain `exp(RN53(RN64(y · ln x)))` with NO special cases —
 /// the distribution-substrate pow (W109 lane 1). Site-proven: BINOM `q^n`
 /// (b24 11,045/11,045), WEIBULL cdf/pdf pow sites (b24+b27 all blocks 100%,
@@ -839,6 +824,14 @@ pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
 pub(crate) fn excel_x87_mul_add(a: f64, b: f64, c: f64) -> f64 {
     let product = Native::mul(&load(a), &load(b), CW);
     Native::store(&Native::add(&product, &load(c), CW), CW)
+}
+
+/// `RN53(RN64(RN64(a * b) / c))`: the product kept in the register for the quotient, one store,
+/// so a product past the double range whose quotient is in it stays finite (DURATION's coupon
+/// per period, `100 * coupon / frequency`).
+pub(crate) fn excel_x87_mul_div(a: f64, b: f64, c: f64) -> f64 {
+    let product = Native::mul(&load(a), &load(b), CW);
+    Native::store(&Native::div(&product, &load(c), CW), CW)
 }
 
 /// `floor(25 (max - min) / min)` with the difference, product and quotient kept in the x87

@@ -115,7 +115,7 @@ fn field(
                 .ok_or(Exit::Error(W::Value))
         }
         _ => {
-            let n = site.number_argument(1, value)?;
+            let n = site.whole_number_argument(1, value)?;
             // The column number is floored with the tolerance of the date arguments: 0.9999999 is
             // column 1 but 0.9999996 is 0, 2.9999999 is column 3 (Excel 20625, Touchstone 2026-11-26).
             let column = crate::ported::text_kernels::date_integer_floor(n);
