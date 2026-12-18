@@ -381,31 +381,26 @@ fn gather(set: &Set, members: &mut Members) -> bool {
     true
 }
 
-/// A listed character or range, with every other case of its characters when the class is
-/// caseless.
+/// A listed character or range, and when the class is caseless every other case of each of its
+/// characters that has one: the members of Unicode's case sets and, under Turkish casing, U+0130
+/// and U+0131, which pair with i and I there. A range holding none of them adds nothing, however
+/// wide (Excel, kept as functions-regex-caseless-range and -caseless-range-fresh: `(?i)[\x{3000}-\x{3400}]`
+/// 7 units and `(?i)[\x{4e00}-\x{9fff}]` 7, no map for i and I; `(*TURKISH_CASING)(?i)[\x{3000}-\x{3400}i]`
+/// 25, i bringing U+0130; `(?i)[\x{3000}-\x{3400}\x{130}]` 9, U+0130 alone outside Turkish casing).
 fn add_char(set: &Set, low: char, high: char, members: &mut Members) {
     let (low, high) = (u32::from(low), u32::from(high));
     members.add(low, high);
     if !set.caseless.on {
         return;
     }
-    let mut add_others = |ch: char| {
+    let turkish: &[u32] = if set.caseless.turkish { &[0x130, 0x131] } else { &[] };
+    let cased = super::tables::CASE_SETS.iter().map(|&(member, _)| member).chain(turkish.iter().copied());
+    for ch in cased.filter(|code| (low..=high).contains(code)).filter_map(char::from_u32) {
         for other in super::unicode::caseless_set(ch, set.caseless.turkish) {
             if other != ch && super::unicode::caseless_equal(ch, other, set.caseless) {
                 members.add(u32::from(other), u32::from(other));
             }
         }
-    };
-    if high - low < 0x400 {
-        (low..=high).filter_map(char::from_u32).for_each(&mut add_others);
-    } else {
-        super::tables::CASE_SETS
-            .iter()
-            .filter(|&&(member, _)| (low..=high).contains(&member))
-            .filter_map(|&(member, _)| char::from_u32(member))
-            .for_each(&mut add_others);
-        add_others('i');
-        add_others('I');
     }
 }
 
