@@ -1933,6 +1933,7 @@ impl Run<'_, '_> {
                 HeldReferences::ValueError => CalcValue::error(WorksheetErrorCode::Value),
                 HeldReferences::NumError => CalcValue::error(WorksheetErrorCode::Num),
                 HeldReferences::NaError => CalcValue::error(WorksheetErrorCode::NA),
+                HeldReferences::Kept => element.clone(),
                 HeldReferences::OneCell => match reference.areas() {
                     [area] if area.cell_count() == 1 => {
                         match self.reader.value_of(&ReferenceLike::cell(area.first()))? {

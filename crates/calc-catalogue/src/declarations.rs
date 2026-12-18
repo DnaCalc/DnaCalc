@@ -388,6 +388,12 @@ pub enum HeldReferences {
     /// `=XIRR({-5;3;4},OFFSET(J1,{0;1;2},0))` are 1.2147629141807559 as `=XIRR({-5;3;4},J1:J3)`
     /// is, `=XIRR(OFFSET(H1,{0;1;2},0,1,2),J1:J3)` #VALUE!).
     OneCell,
+    /// Each reference stays the reference it is, for the function to read the one it comes to
+    /// (LOOKUP's result vector and XLOOKUP's return array; Excel 16.0.20625, sweep280 money r9 LK1,
+    /// LK2, 11 to 55 in B1:B5: `=LOOKUP(2,{1;2;3},INDIRECT({"B1";"B2";"B3"}))` and the XLOOKUP
+    /// alike are 22, `...,OFFSET(B1,{0;1;2},0,2))` spills 22;33, `...,INDIRECT({"B1";"x";"B3"}))`
+    /// #REF!, `...,INDIRECT({"x";"B2";"B3"}))` 22).
+    Kept,
 }
 
 /// How a function reads the cells of the ranges it is given, where Excel's answers show it (Excel
@@ -951,6 +957,13 @@ impl Parameter {
     /// the entry reads elsewhere ([`Parameter::held_references`]).
     pub const fn first_cell_references(mut self) -> Self {
         self.held_references = Some(HeldReferences::FirstCell);
+        self
+    }
+
+    /// Have each reference an array of references holds here reach the entry as it is
+    /// ([`HeldReferences::Kept`]).
+    pub const fn kept_references(mut self) -> Self {
+        self.held_references = Some(HeldReferences::Kept);
         self
     }
 }

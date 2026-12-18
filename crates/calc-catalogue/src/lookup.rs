@@ -118,7 +118,9 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         &[
             Parameter::value("lookup_value"),
             Parameter::value_or_reference("lookup_array").legacy(super::LegacyPlace::ArrayAtRoot),
-            Parameter::value_or_reference("return_array").legacy(super::LegacyPlace::ArrayAtRoot),
+            Parameter::value_or_reference("return_array")
+                .legacy(super::LegacyPlace::ArrayAtRoot)
+                .kept_references(),
             Parameter::value_or_reference("if_not_found")
                 .legacy(super::LegacyPlace::AggregateAtRoot),
             Parameter::value("match_mode"),
@@ -170,7 +172,9 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         &[
             Parameter::value("lookup_value"),
             Parameter::value_or_reference("lookup_vector").legacy(super::LegacyPlace::ArrayAtRoot),
-            Parameter::value_or_reference("result_vector").legacy(super::LegacyPlace::ArrayAtRoot),
+            Parameter::value_or_reference("result_vector")
+                .legacy(super::LegacyPlace::ArrayAtRoot)
+                .kept_references(),
         ],
     )
     .with_context(&[super::ContextFacility::NumericMode, super::ContextFacility::Cells])
