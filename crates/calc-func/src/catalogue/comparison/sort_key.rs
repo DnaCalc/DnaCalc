@@ -36,10 +36,11 @@
 //! An ignorable unit adds no weight, and so does a supplementary variation selector (U+E0100 to
 //! U+E01EF, a surrogate pair). The Hangul syllables, compatibility jamo and conjoining jamo weigh
 //! on one scale of Windows primaries, and a run of conjoining jamo is weighed as Windows' keys write
-//! it ([`jamo_cluster`], dc-8wp). A text has incomplete weights here when it holds U+0000, an
+//! it ([`jamo_cluster`], dc-8wp). A text has incomplete weights here when it holds U+0000 or an
 //! isolated or medial form of Arabic marks (U+FC5E to U+FC63, U+FE71 and the like, into which the
-//! walk's runs are not modelled), or an iteration mark after a special other than the four
-//! iteration marks measured right after four punctuation units.
+//! walk's runs are not modelled); the comparison weighs the first without it and the second as its
+//! marks ([`super::collation`]). An iteration or prolonged-sound mark after a special takes the
+//! primary 06 and the special's first byte.
 //! After Han, the measured REPEAT primary is used instead of the character's own primary;
 //! fn1 confirms this rule with 時, 人 and 漢, their suffixes and lookup/sort controls.
 //!
@@ -819,51 +820,8 @@ pub(super) struct Parts {
     starts: Vec<u32>,
 }
 
-/// A known primary prefix, possibly ending at the measured group byte of an
-/// incomplete unit. A guaranteed further primary permits an earlier difference
-/// or completed prefix to decide without assigning the remaining unknown weight.
-pub(super) struct Unfinished {
-    primary: Vec<u8>,
-    continuation: Continuation,
-}
-
-enum Continuation {
-    /// The failed unit may change an earlier primary too.
-    Unknown,
-    /// More primary bytes must follow the known prefix.
-    More,
-}
-
-/// An order decided entirely before either unknown primary, or by a completed primary prefix.
-/// No diacritic, case or special level can reverse a strict primary order.
-pub(super) fn leading_order(
-    left: &Result<Parts, Unfinished>,
-    right: &Result<Parts, Unfinished>,
-) -> Option<Ordering> {
-    fn prefix(parts: &Result<Parts, Unfinished>) -> Option<(&[u8], bool, bool)> {
-        match parts {
-            Ok(parts) => Some((parts.primary.as_slice(), true, false)),
-            Err(rest) => match rest.continuation {
-                Continuation::More => Some((rest.primary.as_slice(), false, true)),
-                Continuation::Unknown => None,
-            },
-        }
-    }
-    let (a, a_complete, a_continues) = prefix(left)?;
-    let (b, b_complete, b_continues) = prefix(right)?;
-    let common = a.len().min(b.len());
-    let earlier = a[..common].cmp(&b[..common]);
-    if !earlier.is_eq() {
-        return Some(earlier);
-    }
-    if a_complete && (a.len() < b.len() || (a.len() == b.len() && b_continues)) {
-        Some(Ordering::Less)
-    } else if b_complete && (b.len() < a.len() || (a.len() == b.len() && a_continues)) {
-        Some(Ordering::Greater)
-    } else {
-        None
-    }
-}
+/// A text holding a unit whose weights are not built here ([`Weight::Refused`]).
+pub(super) struct Unfinished;
 
 /// What an iteration mark repeats: the last unit before it that is not a mark, an ignorable unit
 /// or another iteration mark.
@@ -873,12 +831,12 @@ enum Before {
     Nothing,
     /// A unit of one primary: the unit, its primary and its kana weights.
     One(u16, Slot, Option<[u8; 3]>),
-    /// The punctuation unit and its special bytes. Ignorable units, marks and iteration marks
+    /// A special: its special bytes. Ignorable units, marks and iteration marks
     /// between are passed here as after any unit (Excel 16.0.20625, 2026-12-17, sweep280 text/r6
     /// g3.txt and verify1.txt: é&"-"&U+00AD&U+30FC = é&"-"&U+30FC, é&"'"&U+00AD&U+30A0 =
     /// é&"'"&U+30A0, é&"-"&U+0301&U+30FC > é&"-"&U+30FC, é&"-"&U+0301&U+30A0 < é&"-"&U+0301&"a",
     /// é&"-"&U+00AD&U+3005&U+30A0 = é&"-"&U+3005&U+30A0).
-    Special(u16, [u8; 2]),
+    Special([u8; 2]),
     /// A conjoining jamo: the second byte of the 04xx primary an iteration mark takes after it.
     Jamo(u8),
 }
@@ -954,7 +912,7 @@ impl Gathered {
                 let position = 0xFFFF - (self.windows_length / 2) as u16;
                 self.special.extend_from_slice(&position.to_be_bytes());
                 self.special.extend_from_slice(&[w0, w1]);
-                *before = Before::Special(code, [w0, w1]);
+                *before = Before::Special([w0, w1]);
             }
             Weight::Expansion { at, len, whole } => {
                 let at = at as usize;
@@ -984,17 +942,17 @@ impl Gathered {
                         ((bytes, 2), None)
                     }
                     Before::Nothing => (table.no_repeat, None),
-                    Before::Special(punctuation, [weight, _]) => {
-                        // Fn7's native keys and Excel comparisons agree here: an
-                        // iteration after these punctuation units has primary
-                        // 06 followed by the punctuation's first special byte.
-                        // This is before every ordinary primary group. Keep the
-                        // position-dependent special itself in the final level.
-                        if !matches!(code, 0x3005 | 0x309D | 0x30FC | 0x30A0)
-                            || !matches!(punctuation, 0x0027 | 0x002D | 0x2010 | 0x2212)
-                        {
-                            return None;
-                        }
+                    Before::Special([weight, _]) => {
+                        // After a special, every iteration and prolonged-sound mark has the
+                        // primary 06 and the special's first byte, before every ordinary primary
+                        // group; the special itself keeps its place in the last level (fn7's
+                        // native keys; Excel 16.0.20625, 2026-12-18, sweep280 text/r9 coll1.txt and
+                        // coll2.txt, kept as functions-text-iteration-after-any-special: U+2010
+                        // then U+309E, U+3032, U+FF70 or U+3005 precedes U+2010 then a, and so
+                        // after U+2212, U+2011, U+FE63, U+FF0D, U+2013, U+2014, U+FE58, U+2012,
+                        // U+2015, U+FF07 and U+058A; "'"&U+309E < "-"&U+309E < U+2212&U+309E <
+                        // U+2010&U+309E < U+2011&U+309E by the first special byte, FE63&U+30FD =
+                        // "-"&U+30FD and FF0D&U+30FD > "-"&U+30FD by the second).
                         let mut bytes = [0; PRIMARY_BYTES];
                         bytes[0] = 0x06;
                         bytes[1] = weight;
@@ -1066,7 +1024,7 @@ impl Gathered {
     }
 }
 
-/// The collation weights of `text`, or the primary prefix before an unmodelled unit.
+/// The collation weights of `text`, or [`Unfinished`] when it holds a unit they are not built for.
 pub(super) fn parts(text: &[u16]) -> Result<Parts, Unfinished> {
     let table = table();
     let mut gathered = Gathered::default();
@@ -1100,21 +1058,8 @@ pub(super) fn parts(text: &[u16]) -> Result<Parts, Unfinished> {
             at += used;
             continue;
         }
-        let primaries = gathered.primary.len();
         if gathered.unit(table, code, &mut before).is_none() {
-            gathered.primary.truncate(primaries);
-            return Err(Unfinished {
-                primary: gathered.primary,
-                // An iteration failure after One or after a jamo (whose weight is measured, 04xx, not modelled) would still add a primary. After a special
-                // even a nonempty contribution has not been measured; leave it undecided.
-                continuation: if matches!(table.weights[usize::from(code)], Weight::Iteration(_))
-                    && matches!(before, Before::One(..))
-                {
-                    Continuation::More
-                } else {
-                    Continuation::Unknown
-                },
-            });
+            return Err(Unfinished);
         }
         gathered.mark_weights();
         at += 1;
@@ -1173,43 +1118,59 @@ pub(super) fn parts(text: &[u16]) -> Result<Parts, Unfinished> {
 
 /// The order of two texts' primary weights, which Windows compares one weight at a time. A
 /// conjoining jamo's extension bytes order two weights of one primary when both have them and
-/// both start at the same offset in their texts: that pair is compared once both weights have
-/// been reached. A text with fewer weights sorts first. (Measured: a syllable equals the leading
-/// and trailing consonants that spell it; the leading consonant sorts below its compatibility
-/// form; an ignorable unit before a vowel in one text only leaves it equal to another vowel,
-/// though two weights later at one offset in both are compared.)
+/// the walk reached them in step ([`in_step`]).
 pub(super) fn primary_order(left: &Parts, right: &Parts) -> Ordering {
     let slot = |parts: &Parts, i: usize| -> [u8; PRIMARY_BYTES] {
         parts.primary[i * PRIMARY_BYTES..(i + 1) * PRIMARY_BYTES]
             .try_into()
             .expect("primaries are whole weights")
     };
-    let extension = |x: usize, y: usize| -> Ordering {
-        match (left.ext[x], right.ext[y]) {
-            (Some(p), Some(q)) if left.at[x] == right.at[y] && slot(left, x) == slot(right, y) => {
-                p.cmp(&q)
-            }
-            _ => Ordering::Equal,
-        }
-    };
+    let together = in_step(left, right);
     let (a, b) = (left.ext.len(), right.ext.len());
     for i in 0..a.min(b) {
         let order = slot(left, i).cmp(&slot(right, i));
         if order.is_ne() {
             return order;
         }
-        let order = extension(i, i);
-        if order.is_ne() {
-            return order;
-        }
-        for x in 0..i {
-            let order = extension(x, i).then_with(|| extension(i, x));
+        if let (Some(p), Some(q)) = (left.ext[i], right.ext[i])
+            && together[i]
+        {
+            let order = p.cmp(&q);
             if order.is_ne() {
                 return order;
             }
         }
     }
     a.cmp(&b)
+}
+
+/// For each pair of primary weights of the same index, whether the walk reached them in step: it
+/// takes the two texts' weights in turn, and before each pair passes the units that add no
+/// primary weight (ignorable units, marks and specials) on each side; the pair is in step when it
+/// passed as many on one side as on the other (Windows' orders of 9,000 random jamo texts,
+/// hangul_pairs.tsv; Excel 16.0.20625, 2026-12-18, sweep280 text/r9 hang1.txt, kept as
+/// functions-text-jamo-in-step: U+034F U+D7B3 U+034F U+11A9 equals U+11A8 U+1175 and is less than
+/// U+11A8 U+034F U+1175, whose second weights both follow one U+034F; U+034F U+D7B3 equals U+11A8,
+/// while U+D7B3 alone is greater; U+034F U+11A8 U+115F U+1109 is less than U+1171 U+1176, by
+/// U+115F against U+1176).
+fn in_step(left: &Parts, right: &Parts) -> Vec<bool> {
+    // How many code units each side passes before each of its weights: those since the unit of
+    // the weight before that have steps of their own (the later units of a run of jamo have none).
+    let passed = |parts: &Parts| -> Vec<usize> {
+        let mut from = 0;
+        parts
+            .at
+            .iter()
+            .map(|&at| {
+                let at = at as usize;
+                let count = (from..at).filter(|&unit| parts.starts[unit] < parts.starts[unit + 1]).count();
+                from = from.max(at + 1);
+                count
+            })
+            .collect()
+    };
+    let (x, y) = (passed(left), passed(right));
+    x.iter().zip(&y).map(|(p, q)| p == q).collect()
 }
 
 /// The diacritic level of two texts whose primary weights are the same (see [`diacritics`]):

@@ -28,24 +28,22 @@
 //! and marks past one byte ([`super::sort_key::diacritic_order`]).
 //!
 //! The weights cover every UTF-16 code unit but a few (dc-zsn.2). A text holding one of those is
-//! not decided ([`Beyond`]) when the second pass needs its weights: U+0000, the isolated and medial
-//! forms of Arabic marks, and an iteration mark after a special other than the four iteration
-//! marks measured right after four punctuation units (see [`super::sort_key`]). The unassigned
+//! not decided ([`Beyond`]) when the second pass needs its weights; U+0000 weighs nothing there, and
+//! an isolated or medial form of Arabic marks weighs as its marks ([`weighed`]). The unassigned
 //! units of the Hangul jamo blocks (U+A97D to U+A97F, U+D7C7 to U+D7CA, U+D7FC to U+D7FF) are
 //! ignorable, as Excel compares them (3132 measured relations).
 //! The Hangul conjoining jamo are weighed as Windows' keys write them (dc-8wp): one primary and three
 //! extension bytes for a run of jamo, the Hangul syllables, compatibility jamo and jamo sharing one
 //! scale of primaries ([`super::hangul_collation`]). The comparison walks the weights in turn and
-//! compares the extension bytes of two weights at the same offset in their texts; a syllable equals
-//! the leading and trailing consonants that spell it, and Windows' order of two texts with an ignorable
-//! unit or mark leading both of them, followed by different jamo, is not modelled (a few in a
-//! thousand random texts).
+//! compares the extension bytes of two weights when it passed as many ignorable units, marks and
+//! specials before them on one side as on the other; a syllable equals the leading and trailing
+//! consonants that spell it.
 //! Iteration after Han uses the measured repeat primary,
 //! confirmed by fn1's comparison and ordering controls. Fn3's previously measured strict
 //! prefixes also follow from fn7's positive punctuation primary.
 
 use super::Beyond;
-use super::sort_key::{diacritic_order, leading_order, marks_expanded, parts, primary_order};
+use super::sort_key::{diacritic_order, marks_expanded, parts, primary_order};
 use std::cmp::Ordering;
 
 /// The last code unit the first pass reads itself.
@@ -89,42 +87,11 @@ pub(super) fn weighed(a: &[u16], b: &[u16]) -> Result<Ordering, Beyond> {
     if x.is_some() || y.is_some() {
         return weighed(x.as_deref().unwrap_or(a), y.as_deref().unwrap_or(b));
     }
-    let left = parts(a);
-    let right = parts(b);
-    if left.is_err() || right.is_err() {
-        return leading_order(&left, &right)
-            .or_else(|| match (left.is_ok(), right.is_ok()) {
-                (true, false) if measured_iteration_extension(a, b) => Some(Ordering::Less),
-                (false, true) if measured_iteration_extension(b, a) => Some(Ordering::Greater),
-                _ => None,
-            })
-            .ok_or(Beyond {
-                operand: usize::from(left.is_ok()),
-            });
-    }
-    let left = left.map_err(|_| Beyond { operand: 0 })?;
-    let right = right.map_err(|_| Beyond { operand: 1 })?;
+    let left = parts(a).map_err(|_| Beyond { operand: 0 })?;
+    let right = parts(b).map_err(|_| Beyond { operand: 1 })?;
     Ok(primary_order(&left, &right)
         .then_with(|| diacritic_order(a, &left, b, &right))
         .then_with(|| left.rest.cmp(&right.rest)))
-}
-
-/// Fn3 records a strict order against the exact bare prefix for these three marks immediately
-/// after these three specials. This does not assign a primary weight, or compare different
-/// prefixes with equal primaries. The two-unit suffix follows by transitivity: a completed
-/// prefix precedes that prefix plus its known special, which precedes the measured mark.
-/// A combining unit, another mark/special, or a tail beyond this suffix remains unmodelled.
-fn measured_iteration_extension(shorter: &[u16], longer: &[u16]) -> bool {
-    let Some(suffix) = longer.strip_prefix(shorter) else {
-        return false;
-    };
-    let special = |unit: u16| matches!(unit, 0x002D | 0x0027 | 0x2010);
-    let mark = |unit: u16| matches!(unit, 0x309D | 0x3005 | 0x30FC);
-    match suffix {
-        &[iteration] => mark(iteration) && shorter.last().is_some_and(|&unit| special(unit)),
-        &[punctuation, iteration] => special(punctuation) && mark(iteration),
-        _ => false,
-    }
 }
 
 #[cfg(test)]
@@ -184,12 +151,6 @@ mod tests {
             }
         }
         assert!(count >= 1000);
-        // Texts with an ignorable unit or mark at the start of both, and different jamo after
-        // them: Windows' order is not modelled for these (two of 6000 here, six of another 8000).
-        let unmodelled = [
-            "034F 00AD D7DD D7B9 against 11A8 00AD 1160 C0C3: Windows Less, here Ok(Greater)",
-            "034F D7B3 034F 11A9 against 11A8 1175: Windows Equal, here Ok(Less)",
-        ];
-        assert_eq!(wrong, unmodelled, "{} of {count}", wrong.len());
+        assert_eq!(wrong, Vec::<String>::new(), "{} of {count}", wrong.len());
     }
 }
