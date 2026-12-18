@@ -154,14 +154,6 @@ impl<'m> Site<'m> {
         let CoreRef::Text(text) = value.core_ref() else {
             return Ok(None);
         };
-        if self.environment.as_ref().and_then(|env| env.profile.as_ref()).is_none()
-            && self.number_separators().is_some_and(|(decimal, group)| {
-                value_text::rejected_comma_number(text.utf16_code_units(), decimal, group)
-                    || value_text::rejected_comparison_number(text.utf16_code_units(), decimal, group)
-            })
-        {
-            return Err(Exit::Error(WorksheetErrorCode::Value));
-        }
         let Some(environment) = self.environment.as_ref() else {
             return Ok(None);
         };
@@ -169,11 +161,7 @@ impl<'m> Site<'m> {
             return Ok(None);
         };
         self.rounding()?;
-        let context = value_text::ReadContext {
-            profile,
-            date_system: environment.date_system,
-            now: environment.now,
-        };
+        let context = value_text::ReadContext::new(profile, environment.date_system, environment.now);
         match value_text::read_argument(text.utf16_code_units(), &context) {
             Ok(reading) => Ok(Some(reading)),
             Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),

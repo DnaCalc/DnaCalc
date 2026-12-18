@@ -78,6 +78,9 @@ enum Frame {
     MarkSet { old: Option<usize> },
     /// One of PCRE2's frames, where the compiled program marks one.
     Depth,
+    /// Frames an atomic group or a positive assertion took and keeps once it has matched: PCRE2
+    /// holds them until backtracking passes it, though it no longer backtracks into them.
+    Held(usize),
     CallEnter,
     CallReturn(Box<CallContext>),
     LookLeft(usize),
@@ -91,6 +94,14 @@ impl Frame {
     /// back, and a backtracking verb.
     fn counted(&self) -> bool {
         matches!(self, Frame::Depth | Frame::Greedy { .. } | Frame::Lazy { .. } | Frame::Verb { .. } | Frame::SkipTo { .. } | Frame::Mark { .. })
+    }
+
+    /// How many of PCRE2's frames this one stands for.
+    fn frames(&self) -> usize {
+        match self {
+            Frame::Held(frames) => *frames,
+            frame => usize::from(frame.counted()),
+        }
     }
 
     /// Frames an atomic cut keeps: the changes backtracking must still undo.
@@ -364,9 +375,7 @@ impl<'a> Vm<'a> {
 
     fn pop(&mut self) -> Option<Frame> {
         let frame = self.stack.pop()?;
-        if frame.counted() {
-            self.depth -= 1;
-        }
+        self.depth -= frame.frames();
         Some(frame)
     }
 
@@ -411,20 +420,25 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// An atomic cut: drop the choices above `height`, keeping the changes to undo. PCRE2 lets go
-    /// of the frames inside the group.
-    fn cut(&mut self, height: usize) {
+    /// An atomic cut: drop the choices above `height`, keeping the changes to undo. With `hold`
+    /// PCRE2 keeps the frames inside on its heap (an atomic group or a positive assertion that
+    /// matched); otherwise it lets go of them.
+    fn cut(&mut self, height: usize, hold: bool) {
         let mut write = height;
+        let mut frames = 0;
         for read in height..self.stack.len() {
-            if self.stack[read].counted() {
-                self.depth -= 1;
-            }
+            frames += self.stack[read].frames();
             if self.stack[read].kept_by_cut() {
                 self.stack.swap(write, read);
                 write += 1;
             }
         }
         self.stack.truncate(write);
+        if hold && frames > 0 {
+            self.stack.push(Frame::Held(frames));
+        } else {
+            self.depth -= frames;
+        }
     }
 
     fn look_frame(&self, at: usize) -> (bool, bool, Option<usize>, usize, usize) {
@@ -488,7 +502,7 @@ impl<'a> Vm<'a> {
             // "(?(?!(a))x|\1b)") is "ab").
             return match cond_else {
                 Some(no) => {
-                    self.cut(at);
+                    self.cut(at, false);
                     self.contexts.pop();
                     Flow::Resume(no, saved)
                 }
@@ -499,7 +513,9 @@ impl<'a> Vm<'a> {
             };
         }
         if atomic || accept {
-            self.cut(at);
+            // A positive assertion that is not a condition keeps its frames (Excel: with 400 empty
+            // groups after them, REPT("(?=a?)a",2900) is #VALUE!).
+            self.cut(at, !accept && cond_else.is_none());
             self.contexts.pop();
         } else {
             self.contexts.pop();
@@ -544,7 +560,7 @@ impl<'a> Vm<'a> {
                         failed = true;
                     }
                 }
-                Inst::Run { single, min, max, greedy, possessive } => {
+                Inst::Run { single, min, max, greedy, possessive, class } => {
                     if *greedy {
                         let count = self.run_length(pc, single, pos, *max)?;
                         if count < *min {
@@ -552,6 +568,8 @@ impl<'a> Vm<'a> {
                         } else {
                             if !possessive && count > *min {
                                 self.push(Frame::Greedy { pc: pc + 1, start: pos, min: *min, current: count })?;
+                            } else if !possessive && *class {
+                                self.push(Frame::Depth)?;
                             }
                             pos += count;
                             pc += 1;
@@ -674,8 +692,8 @@ impl<'a> Vm<'a> {
                     self.regs[*reg] = self.stack.len();
                     pc += 1;
                 }
-                Inst::AtomicEnd(reg) => {
-                    self.cut(self.regs[*reg]);
+                Inst::AtomicEnd { reg, hold } => {
+                    self.cut(self.regs[*reg], *hold);
                     pc += 1;
                 }
                 Inst::LookStart { negate, atomic, cond_else, end } => {
@@ -822,7 +840,7 @@ impl<'a> Vm<'a> {
                                 // captures stay.
                                 match cond_else {
                                     Some(no) => {
-                                        self.cut(at);
+                                        self.cut(at, false);
                                         self.contexts.pop();
                                         pc = no;
                                         pos = saved;

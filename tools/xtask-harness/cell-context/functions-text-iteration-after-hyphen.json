@@ -1,0 +1,9 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-iteration-after-hyphen":{"names":{},"sheets":[{"cells":{"A1":"=\"é\"&UNICHAR(45)&UNICHAR(12446)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=A1>\"Amount\"","function":"?","id":"text-iteration-after-hyphen 0000","layout":"text-iteration-after-hyphen","layout_sha":"f00a81ba360514b9757fd2bb7e1526249ef84fef340cb9083833f91a2791f367"},
+{"at":"D!AC1","formula":"=A1>\"text\"","function":"?","id":"text-iteration-after-hyphen 0001","layout":"text-iteration-after-hyphen","layout_sha":"24c949a35be3e933eb8f04f1242a3822553e204d9d3d5d21febb7808655ec2ce"},
+{"at":"D!AC1","formula":"=A1>\"Low\"","function":"?","id":"text-iteration-after-hyphen 0002","layout":"text-iteration-after-hyphen","layout_sha":"198c6abb20e79552875856f718b81211e5e820a87ca95147d1df34c3f5ede27a"},
+{"at":"D!AC1","formula":"=A1>\"High\"","function":"?","id":"text-iteration-after-hyphen 0003","layout":"text-iteration-after-hyphen","layout_sha":"da0092efd9201435816e3978eed4788003863af92fbb1abe32b2966f5bc6a46b"},
+{"at":"D!AC1","formula":"=A1>\"Other\"","function":"?","id":"text-iteration-after-hyphen 0004","layout":"text-iteration-after-hyphen","layout_sha":"e7a6efd5d3e86ca8e5c06ef61c89f56c097efa36b682b5bbc275847026d5b588"},
+{"at":"D!AC1","formula":"=A1>\"East\"","function":"?","id":"text-iteration-after-hyphen 0005","layout":"text-iteration-after-hyphen","layout_sha":"1553b129e16ae7f887cbb25b1782bdcdc29a27b28d231e992ca187d17f6887be"},
+{"at":"D!AC1","formula":"=A1>\"Region\"","function":"?","id":"text-iteration-after-hyphen 0006","layout":"text-iteration-after-hyphen","layout_sha":"afa42f750d72f790135a6af99bca56532942636f4c2fa68ad6a5cf725b44ac63"}
+]}

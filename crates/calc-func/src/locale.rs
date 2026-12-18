@@ -1236,26 +1236,9 @@ impl FormatProfile {
     /// This profile with the decimal and thousands separators a host's settings name (Windows
     /// lets a user change both), or `None` for a separator outside the ones a profile holds.
     pub fn with_separators(self, decimal: &str, thousands: &str) -> Option<FormatProfile> {
-        fn known(text: &str) -> Option<&'static str> {
-            Some(match text {
-                "." => ".",
-                "," => ",",
-                " " => " ",
-                // Excel works with an ordinary space when the settings name a no-break one, though
-                // Application.International still reports the no-break space (Excel 16.0.20625,
-                // en-ZA, sweep280 usd1 and usd2, 2026-12-17: FIXED and DOLLAR write U+0020,
-                // `=TEXT(1234567.891,"# ##0")` is "1 234 568", a no-break space in the code is a
-                // literal, and VALUE reads "1 234" but not its no-break form).
-                "\u{00A0}" => " ",
-                "\u{202F}" => "\u{202F}",
-                "'" => "'",
-                "\u{2019}" => "\u{2019}",
-                _ => return None,
-            })
-        }
         // A format code reads the separators the host uses (Excel on this machine, en-ZA with a
         // space as the group separator, read `#,##0` with `,` as a literal).
-        let (decimal, thousands) = (known(decimal)?, known(thousands)?);
+        let (decimal, thousands) = (working_separator(decimal)?, working_separator(thousands)?);
         Some(FormatProfile {
             decimal_separator: decimal,
             thousands_separator: thousands,
@@ -1265,6 +1248,26 @@ impl FormatProfile {
             ..self
         })
     }
+}
+
+/// The separator Excel works with when a host's settings name `text`, or `None` for one outside
+/// those a profile holds.
+pub(crate) fn working_separator(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "." => ".",
+        "," => ",",
+        " " => " ",
+        // Excel works with an ordinary space when the settings name a no-break one, though
+        // Application.International still reports the no-break space (Excel 16.0.20625,
+        // en-ZA, sweep280 usd1 and usd2, 2026-12-17: FIXED and DOLLAR write U+0020,
+        // `=TEXT(1234567.891,"# ##0")` is "1 234 568", a no-break space in the code is a
+        // literal, and VALUE reads "1 234" but not its no-break form).
+        "\u{00A0}" => " ",
+        "\u{202F}" => "\u{202F}",
+        "'" => "'",
+        "\u{2019}" => "\u{2019}",
+        _ => return None,
+    })
 }
 
 /// What a calculation runs in besides its numeric mode: the workbook's date system, the host's

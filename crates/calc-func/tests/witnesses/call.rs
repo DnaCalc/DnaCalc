@@ -1550,6 +1550,8 @@ mod tests {
             ),
             "0x40934a0000000000"
         );
+        // Without a culture the separators alone read number text, as every profile with them
+        // does; a date, which needs the culture's order and a clock, is refused.
         assert_eq!(
             calculate(
                 "VALUE",
@@ -1558,6 +1560,10 @@ mod tests {
                 Some(&context),
                 true
             ),
+            "0x40934a0000000000"
+        );
+        assert_eq!(
+            calculate("VALUE", &[Value::String("1/3".into())], None, Some(&context), true),
             "fault:NotImplemented"
         );
         let known = WitnessInvocation {

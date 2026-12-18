@@ -1,0 +1,8 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-double-hyphen-after-e":{"names":{},"sheets":[{"cells":{"A1":"=\"é\"&UNICHAR(12448)","A2":"text:Amount"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=A1>A2","function":"?","id":"text-double-hyphen-after-e 0000","layout":"text-double-hyphen-after-e","layout_sha":"625eb99675e6c27e4805afd26d8bb7926b929cbbad1210b9d9ed204c5a2aa1d8"},
+{"at":"D!AC1","formula":"=A1<A2","function":"?","id":"text-double-hyphen-after-e 0001","layout":"text-double-hyphen-after-e","layout_sha":"113e8970c5c4152d034a6abbf9e3c0b063ea26e757a48a01a96033ff8b7364d0"},
+{"at":"D!AC1","formula":"=A1=A2","function":"?","id":"text-double-hyphen-after-e 0002","layout":"text-double-hyphen-after-e","layout_sha":"c3f5c895ec10b6d14ca1797ffb56b4e906ac846cfecf6800f04416a0f36bd128"},
+{"at":"D!AC1","formula":"=MATCH(A1,A1:A2,0)","function":"MATCH","id":"text-double-hyphen-after-e 0003","layout":"text-double-hyphen-after-e","layout_sha":"5a720196f0d914f0004a96e33166c6ff21644ab4c3f9bc60f109c25ef75e69b5"},
+{"at":"D!AC1","formula":"=XMATCH(A1,SORT(A1:A2))","function":"XMATCH","id":"text-double-hyphen-after-e 0004","layout":"text-double-hyphen-after-e","layout_sha":"c7c2c1583b15abbcab8f18f8f53015229ec2810a30cc7e89e1f7b95dcb94fa20"},
+{"at":"D!AC1","formula":"=INDEX(SORT(A1:A2),1)","function":"INDEX","id":"text-double-hyphen-after-e 0005","layout":"text-double-hyphen-after-e","layout_sha":"2581a6b89135ab487087450a731aa779de23703ba2b942d710a5fa4d7f2cba8e"}
+]}
