@@ -10,33 +10,3 @@ pub(crate) fn middle_pair_mean(lower: f64, upper: f64) -> f64 {
     let half = excel_x87_sub(upper, lower) / 2.0;
     excel_x87_add(lower, if half < f64::MIN_POSITIVE { 0.0 } else { half })
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AggregateOperation {
-    Average,
-    Count,
-    CountA,
-    Max,
-    Min,
-    Product,
-    StdevS,
-    StdevP,
-    Sum,
-    VarS,
-    VarP,
-    Median,
-    ModeSngl,
-    Large,
-    Small,
-    PercentileInc,
-    QuartileInc,
-    PercentileExc,
-    QuartileExc,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct AggregateFilterRules {
-    ignore_nested_aggregate: bool,
-    ignore_manual_hidden_rows: bool,
-    ignore_filtered_rows: bool,
-    ignore_errors: bool,
-}

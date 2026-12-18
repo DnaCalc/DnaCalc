@@ -524,12 +524,13 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
     Ok(flush(if number.is_sign_negative() { -magnitude } else { magnitude }))
 }
 
-/// A normal input whose initial15-digit reading falls below MIN_NORMAL returns before
-/// digit rounding in the directed functions. Excel20430 and20527 retain its sign and the
-/// normalized significand with exponent field zero, without shifting for a subnormal.
-/// Doubling the exact decimal gives a normal value; decrementing its encoded exponent
-/// reproduces that observed packing. This is an output model, not an internal-code claim.
-/// The other directed paths still flush final subnormal results; ROUND keeps its own policy.
+/// A normal input whose initial 15-digit reading falls below MIN_NORMAL is returned before digit
+/// rounding in the directed functions, packed as Excel packs a reading: its sign, its binary
+/// exponent in the exponent field and the 52 fraction bits of its normalized significand. In the
+/// binade below 2^-1022 the exponent field is 0 and the fraction is not shifted, so the result is
+/// 0.f x 2^-1022 where the reading is 1.f x 2^-1023 (Excel 16.0.20430 and 16.0.20527). The doubled
+/// reading is 1.f x 2^-1022, whose field is 1; one less in that field is the packing. The other
+/// directed paths still flush final subnormal results; ROUND keeps its own policy.
 fn directed_initial_underflow(
     site: &Site<'_>,
     number: f64,

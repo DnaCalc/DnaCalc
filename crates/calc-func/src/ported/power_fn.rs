@@ -178,9 +178,9 @@ pub(crate) fn power_kernel_with_pos_overflow(
     let p = if magnitude == 0.5 {
         excel_sqrt_staged(base)
     } else {
-        // Excel 16.0.20625 (dc-j9k.637, IMPOWER sweep 00003021): when `|y| * ln(|x|)` overflows
-        // binary64 (even to `-inf` for `0 < |x| < 1`), the positive power overflows to `+inf`
-        // rather than underflowing to 0, giving `#NUM!` for `y > 0` and `1/+inf = 0` for `y < 0`.
+        // The product |y| ln|x| is stored; one past the double range, of either sign, is an
+        // overflowed power: #NUM! for y > 0 and 1/+inf = 0 for y < 0 (Excel 16.0.20625, dc-j9k.637,
+        // IMPOWER sweep 00003021; cfr2 ask/10: POWER(2^-1022,1E+307) #NUM!, POWER(2^-1022,-1E+307) 0).
         let t = excel_x87_mul(magnitude, excel_log(base));
         if !t.is_finite() {
             f64::INFINITY
@@ -206,12 +206,10 @@ pub(crate) fn power_kernel_with_pos_overflow(
     if p.is_infinite() {
         return Ok((0.0, true)); // 1 / inf
     }
-    let r = excel_x87_recip(p); // RN53(RN64(1/p))
+    // RN53(RN64(1/p)); p is at least the least normal number, so the reciprocal is at most 2^1022.
+    let r = excel_x87_recip(p);
     if r < f64::MIN_POSITIVE {
         return Ok((0.0, false)); // subnormal quotient flushes to +0
-    }
-    if r.is_infinite() {
-        return Err(WorksheetErrorCode::Num);
     }
     Ok((sign * r, false))
 }
