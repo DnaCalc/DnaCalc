@@ -506,28 +506,19 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
         // zero (dc-j9k.763, both edges bisected at a million trials for s2 = 3 and s2 = n).
         return Err(WorksheetErrorCode::Div0);
     }
-    if s == 1.0 && lower > 0.9 {
-        // Excel 16.0.20625 (fz10, dc-j9k.763): with the lower tail one mass, q^n, near 1 the answer is
-        // -EXPM1(n * LN(q)) minus the upper tail, each step stored (the product and the difference x87-stored,
-        // the EXPM1 the spilled graph); it is not on the 2^-53 grid a difference of two stored tails gives.
-        // 4,000 fresh s = 1 rows: 1,485 differing -> 7; 6,000 random rows 25 -> 3.
-        use crate::ported::excel_numeric::{excel_expm1_spilled, excel_log};
-        let tail = if s2 >= n {
-            0.0
-        } else if n - s2 == 1.0 {
-            range_top_tail(n, q)?
-        } else {
-            crate::ported::beta_gamma_stats_family::beta_dist_kernel(p, s2 + 1.0, n - s2, true, 0.0, 1.0)?
-        };
-        let x = -excel_expm1_spilled(excel_x87_mul(n, excel_log(q)));
-        return finite(excel_x87_sub(x, tail));
-    }
     if lower > 0.9 {
-        // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails, each the public
-        // BETA.DIST(p, k + 1, n - k, TRUE) (Touchstone 20625: 1,253 of 1,253 rows).
+        // Beyond a cumulative of 0.9 at s - 1 Excel subtracts the two upper tails: above 0 the
+        // complement of the mass at zero, -EXPM1(n * LN(q)) with the product x87-stored and the spilled
+        // EXPM1 (fz10, dc-j9k.763: it is not on the 2^-53 grid a difference of two stored tails gives),
+        // above n - 1 the top tail, and between them the public BETA.DIST(p, k + 1, n - k, TRUE)
+        // (Touchstone 20625: 1,253 of 1,253 rows). Open: on fresh rows 7 of 4,000 with s = 1 and 3 of
+        // 6,000 random ones still differed when this was measured (fz10); their cause is not known.
+        use crate::ported::excel_numeric::{excel_expm1_spilled, excel_log};
         let up = |lo: f64| {
             if lo >= n {
                 Ok(0.0)
+            } else if lo == 0.0 {
+                Ok(-excel_expm1_spilled(excel_x87_mul(n, excel_log(q))))
             } else if n - lo == 1.0 {
                 range_top_tail(n, q)
             } else {
