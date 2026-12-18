@@ -487,10 +487,9 @@ ported_shared_family! {
         // and after it the guess's error, before any error or sign test of the values' cells
         // (sweep280 money r9 IRR1, Excel 16.0.20625: IRR(#DIV/0!,NA()) is #DIV/0!,
         // IRR({-1,#DIV/0!,3},NA()), IRR(A40:A42,NA()) with A41 =1/0 and IRR({1,2,3},NA()) #N/A,
-        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!). The values
-        // come first because that is the order in which Excel meets their cells: in E39,
-        // IRR(D39:E39,B39) reads B39 only after its own cell (reading-order-1 0018 is #N/A).
-        // Held cells keep the collector's held-value rule, even when the range is one cell, and
+        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!). Which of the
+        // two is read first shows in no answer of the function; the values are read in argument
+        // order. Held cells keep the collector's held-value rule, even when the range is one cell, and
         // direct text and logicals are ignored (fn7 IRR readings).
         let mut values = resolved(s, a, 0, sv)?;
         if let CoreRef::Error(code) = values.core_ref()
