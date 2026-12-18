@@ -167,11 +167,7 @@ pub fn read_number_text(
     environment: &locale::CalcEnvironment,
 ) -> Result<Option<f64>, ()> {
     let profile = environment.profile.as_ref().ok_or(())?;
-    let context = value_text::ReadContext {
-        profile,
-        date_system: environment.date_system,
-        now: environment.now,
-    };
+    let context = value_text::ReadContext::new(profile, environment.date_system, environment.now);
     match value_text::read(text, &context) {
         Ok(reading) => Ok(Some(reading.value())),
         Err(value_text::Unread::Rejected) => Ok(None),

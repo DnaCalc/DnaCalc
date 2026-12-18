@@ -372,10 +372,11 @@ fn date_years_do_not_wrap_or_clip_before_month_normalization() {
     exact(c(&host(), "DATE", vec![n(9999.0), n(1.0), n(1.0)]), 2958101.0);
 }
 
-/// Excel 20527 distinguishes numeric text, empty text, blank cells, and date strings.
+/// Excel 20527 distinguishes numeric text, empty text, blank cells, and date strings; without a
+/// locale profile a date string is not read.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn numeric_and_empty_date_text_needs_no_locale_profile() {
+fn numeric_and_empty_text_is_no_date_or_time() {
     use calc_func::value::NumericMode;
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
 
@@ -383,14 +384,15 @@ fn numeric_and_empty_date_text_needs_no_locale_profile() {
         let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
         for value in ["", "  ", "TRUE", "May", "abc def", "-0.97918323", "1e2", "+123.45"] {
             let mode = NumericMode::Fast;
-            let mut services = EvalServices::new(&mode).with_number_separators(".", "\u{a0}");
+            let env = host_with_group("\u{a0}");
+            let mut services = EvalServices::new(&mode).with_environment(&env);
             error(
                 invoke(target, &mut Given(vec![t(value)]), &mut services, &mut FunctionCallScratch::new()),
                 Value,
             );
         }
         let mode = NumericMode::Fast;
-        let mut services = EvalServices::new(&mode).with_number_separators(".", "\u{a0}");
+        let mut services = EvalServices::new(&mode);
         refused(invoke(
             target,
             &mut Given(vec![t("2024/01/05")]),
@@ -568,8 +570,8 @@ fn countif_numeric_criterion_rejects_non_numeric_labels() {
         .resolve_surface(Notation::Call, "COUNTIF")
         .unwrap();
     let mode = NumericMode::Fast;
-    let mut services =
-        EvalServices::with_cells(&mode, &mut sheet).with_number_separators(".", "\u{a0}");
+    let env = host_with_group("\u{a0}");
+    let mut services = EvalServices::with_cells(&mode, &mut sheet).with_environment(&env);
     exact(
         invoke(
             target,
@@ -585,8 +587,7 @@ fn countif_numeric_criterion_rejects_non_numeric_labels() {
     comma_sheet.column(1, 1, vec![t("1,234"), n(1234.0), t("12,345")]);
     let comma_area = comma_sheet.area(1, 1, 3, 1);
     for criterion in [t("1,234"), n(1234.0), t("12,345")] {
-        let mut services = EvalServices::with_cells(&mode, &mut comma_sheet)
-            .with_number_separators(".", "\u{a0}");
+        let mut services = EvalServices::with_cells(&mode, &mut comma_sheet).with_environment(&env);
         exact(
             invoke(target, &mut Given(vec![comma_area.clone(), criterion]), &mut services, &mut FunctionCallScratch::new()),
             1.0,
@@ -912,7 +913,7 @@ fn numbervalue_percent_underflow() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn numbervalue_prefix_percent_with_explicit_separators() {
-    let env = CalcEnvironment::dates(DateSystem::System1900);
+    let env = host();
     let read = |s: &str, dec: &str, group: &str| c(&env, "NUMBERVALUE", vec![t(s), t(dec), t(group)]);
     exact(read("%12e3", ".", ","), 120.0);
     exact(read("%12e3", "_", "e"), 1.23);
@@ -935,20 +936,76 @@ fn numbervalue_time_with_captured_separators() {
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
 
     let target = catalogue().resolve_surface(Notation::Call, "NUMBERVALUE").unwrap();
-    let env = CalcEnvironment::dates(DateSystem::System1900);
     for group in [",", "\u{a0}"] {
+        let env = host_with_group(group);
         let read = |args| {
-            let mut services = EvalServices::new(&NumericMode::Fast)
-                .with_environment(&env)
-                .with_number_separators(".", group);
+            let mut services = EvalServices::new(&NumericMode::Fast).with_environment(&env);
             invoke(target, &mut Given(args), &mut services, &mut FunctionCallScratch::new())
         };
         exact(read(vec![t("7:03")]), f64::from_bits(0x3fd2_cccc_cccc_cccd));
         exact(read(vec![t("05:47.007"), t("2"), t("5")]), f64::from_bits(0x3f41_d3ed_527e_5215));
         exact(read(vec![t("11:22:33.45%")]), f64::from_bits(0x3f73_6a3b_66ae_a29f));
         error(read(vec![t("7:8::0")]), Value);
-        refused(read(vec![t("1/3")]));
-        refused(read(vec![t("1/3 7:03")]));
+    }
+    // Without a locale profile a date is not read.
+    let partial = CalcEnvironment::dates(DateSystem::System1900);
+    refused(c(&partial, "NUMBERVALUE", vec![t("1/3"), t("."), t(",")]));
+    refused(c(&partial, "NUMBERVALUE", vec![t("1/3 7:03"), t("."), t(",")]));
+}
+
+/// Excel 16.0.20625.20232 under en-ZA with "." and U+00A0 (sweep280 text r7 time1, pct1 and
+/// verify1, 2026-12-18). A call that knows only the host's separators, as a reading that
+/// recorded no culture does, reads with the same grammar what needs no culture: number text, a
+/// percent sign before or after, and times. A date needs the culture's order and a clock, and a
+/// letter may be a name, a marker or a currency the culture gives (Excel: "3/7" 46088, "1 jan"
+/// 46023, "R5" 5, "7:45 pm" #VALUE!): all are refused.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn numbervalue_with_the_host_separators_alone_reads_what_needs_no_culture() {
+    use calc_func::value::NumericMode;
+    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
+
+    let target = catalogue().resolve_surface(Notation::Call, "NUMBERVALUE").unwrap();
+    let partial = CalcEnvironment::dates(DateSystem::System1900);
+    let read = |args: &[&str]| {
+        let mut services =
+            EvalServices::new(&NumericMode::Fast).with_environment(&partial).with_number_separators(".", "\u{a0}");
+        invoke(target, &mut Given(args.iter().map(|a| t(a)).collect()), &mut services, &mut FunctionCallScratch::new())
+    };
+    for (args, bits) in [
+        (&["7:45"][..], 0x3fd4_aaaa_aaaa_aaab_u64),
+        (&["23:59:59"], 0x3fef_ffe7_ba37_5f32),
+        (&["7:45:30.25"], 0x3fd4_b067_2894_ab6d),
+        (&[" 7 : 45 "], 0x3fd4_aaaa_aaaa_aaab),
+        (&["7:45", ":"], 0x401d_cccc_cccc_cccd),
+        (&["7:45", ".", ":"], 0x4087_4800_0000_0000),
+        (&["21:30", ".", "2"], 0x3fb0_0000_0000_0000),
+        (&["31:15", ".", "1"], 0x3fc0_71c7_1c71_c71c),
+        (&["12:30%"], 0x3f75_5555_5555_5556),
+        (&["2:59%"], 0x3f54_5dc0_bd53_834d),
+        (&["9:15:20x5", "x", "y"], 0x3fd8_ae8d_d7cc_6bb6),
+        (&["9:15:20,5", ".", ","], 0x3fd8_d18a_6dfc_3519),
+        (&["3:15:00,125", ",", "."], 0x3fc1_5561_7839_a5bc),
+        (&["%5"], 0x3fa9_9999_9999_999a),
+        (&["%5%"], 0x3f40_624d_d2f1_a9fc),
+        (&["-%5"], 0xbfa9_9999_9999_999a),
+        (&["%(5)"], 0xbfa9_9999_9999_999a),
+        (&["%1.5e2"], 0x3ff8_0000_0000_0000),
+        (&["%8.25"], 0x3fb5_1eb8_51eb_851f),
+        (&["%2e4", ".", "e"], 0x3fce_b851_eb85_1eb8),
+        (&["%2e4", "e"], 0x3f98_9374_bc6a_7efa),
+        (&["%4e2", ".", "e"], 0x3fda_e147_ae14_7ae1),
+        (&["%2e309"], 0x7fbc_7b1f_3cac_7433),
+        (&["5%%%"], 0x3ed4_f8b5_88e3_68f1),
+        (&["9 1.5", "."], 0x4056_e000_0000_0000),
+    ] {
+        exact(read(args), f64::from_bits(bits));
+    }
+    for args in [&["%%5"][..], &["%2e310"], &["%12:30"], &["1:30", ".", "1"], &["3:15:00.125", ",", "."]] {
+        error(read(args), Value);
+    }
+    for args in [&["3/7"][..], &["7:45 pm"], &["1 jan"], &["R5"]] {
+        refused(read(args));
     }
 }
 
@@ -1362,15 +1419,28 @@ fn value_datevalue_timevalue() {
     use calc_func::value::NumericMode;
     use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
     let partial = CalcEnvironment::dates(DateSystem::System1900);
+    let nbsp = host_with_group("\u{a0}");
     let mode = NumericMode::Fast;
     for name in ["VALUE", "DATEVALUE", "TIMEVALUE"] {
         let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
-        let mut services = EvalServices::new(&mode).with_environment(&partial)
-            .with_number_separators(".", "\u{a0}");
+        let mut services = EvalServices::new(&mode).with_environment(&nbsp);
         error(invoke(target, &mut Given(vec![t("1,234")]), &mut services, &mut FunctionCallScratch::new()), Value);
+        // Without a profile the host's separators alone are known: they read number text as
+        // every profile with them does, and what needs the culture (a date, a currency, a letter)
+        // is refused.
         let mut unknown = EvalServices::new(&mode).with_environment(&partial)
             .with_number_separators(".", ",");
-        refused(invoke(target, &mut Given(vec![t("1,234")]), &mut unknown, &mut FunctionCallScratch::new()));
+        let reads = invoke(target, &mut Given(vec![t("1,234")]), &mut unknown, &mut FunctionCallScratch::new());
+        if name == "VALUE" {
+            exact(reads, 1234.0);
+        } else {
+            error(reads, Value);
+        }
+        for text in ["2024/01/05", "R5", "5 jan"] {
+            let mut unknown = EvalServices::new(&mode).with_environment(&partial)
+                .with_number_separators(".", ",");
+            refused(invoke(target, &mut Given(vec![t(text)]), &mut unknown, &mut FunctionCallScratch::new()));
+        }
     }
     let dollar = catalogue().resolve_surface(Notation::Call, "DOLLAR").unwrap();
     for (args, expected) in [
@@ -1379,12 +1449,10 @@ fn value_datevalue_timevalue() {
         (vec![t("1,234"), f1_support::e(Num)], Value),
         (vec![n(1.0), f1_support::e(NA)], NA),
     ] {
-        let mut services = EvalServices::new(&mode).with_environment(&partial)
-            .with_number_separators(".", "\u{a0}");
+        let mut services = EvalServices::new(&mode).with_environment(&nbsp);
         error(invoke(dollar, &mut Given(args), &mut services, &mut FunctionCallScratch::new()), expected);
     }
-    let mut services = EvalServices::new(&mode).with_environment(&partial)
-        .with_number_separators(".", "\u{a0}");
+    let mut services = EvalServices::new(&mode).with_environment(&partial);
     refused(invoke(dollar, &mut Given(vec![n(1.0), n(2.0)]), &mut services, &mut FunctionCallScratch::new()));
 }
 

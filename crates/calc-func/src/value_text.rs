@@ -74,10 +74,49 @@ pub(crate) enum Unread {
 
 /// The context text is read in.
 pub(crate) struct ReadContext<'a> {
-    pub(crate) profile: &'a FormatProfile,
+    /// The host's locale profile: its currency, its short-date order and the forms measured under
+    /// it. `None` when the call knows only the host's separators: the reader then takes no
+    /// currency, and text whose reading needs the host's culture is not modelled (a date, a
+    /// letter, which may be a month name, an AM/PM marker or a currency, an ASCII symbol the
+    /// grammar has no place for, any character beyond ASCII). Number text and times read alike
+    /// under every culture the grammar holds.
+    pub(crate) profile: Option<&'a FormatProfile>,
+    /// The host's decimal and group separators, as it works with them.
+    pub(crate) decimal: &'a str,
+    pub(crate) group: &'a str,
     pub(crate) date_system: DateSystem,
     /// The calculation's clock, as a 1900-system serial, for dates without a year.
     pub(crate) now: Option<f64>,
+}
+
+impl<'a> ReadContext<'a> {
+    /// Reading under the host's locale profile.
+    pub(crate) fn new(profile: &'a FormatProfile, date_system: DateSystem, now: Option<f64>) -> Self {
+        ReadContext {
+            profile: Some(profile),
+            decimal: profile.decimal_separator,
+            group: profile.thousands_separator,
+            date_system,
+            now,
+        }
+    }
+
+    /// Reading where only the host's separators are known, as its settings name them; `None` for
+    /// a separator no profile holds.
+    pub(crate) fn separators(
+        decimal: &str,
+        group: &str,
+        date_system: DateSystem,
+        now: Option<f64>,
+    ) -> Option<ReadContext<'static>> {
+        Some(ReadContext {
+            profile: None,
+            decimal: crate::locale::working_separator(decimal)?,
+            group: crate::locale::working_separator(group)?,
+            date_system,
+            now,
+        })
+    }
 }
 
 impl Reading {
@@ -106,57 +145,6 @@ pub(crate) fn measured_space(ch: char, profile: &FormatProfile) -> bool {
         // quad through hair space, or the paragraph separator, can
         // replace an ASCII space in an amount, date or time.
         || (matches!(ch, '\u{2000}'..='\u{200a}' | '\u{2029}') && measured_host_reader(profile))
-}
-
-/// The separators of Excel 20527 under en-ZA on the measuring machine: "." decimal, with
-/// U+00A0 as Application.ThousandsSeparator reports it or U+0020 as International and the
-/// attested en-ZA profile (migration/evidence/dc-7ofm-touchstone-en-za.json) give it.
-pub(crate) fn measured_dot_space_separators(decimal: &str, group: &str) -> bool {
-    decimal == "." && matches!(group, "\u{00a0}" | " ")
-}
-
-/// A numeric-only comma followed by a three-digit number of at least 100 is neither a
-/// valid number under the recorded dot/NBSP separators nor a month, day, or Excel year.
-/// Excel 20527 controls cover several such forms; other punctuation stays undecided.
-pub(crate) fn rejected_comma_number(units: &[u16], decimal: &str, group: &str) -> bool {
-    if !measured_dot_space_separators(decimal, group) {
-        return false;
-    }
-    let Some(comma) = units.iter().position(|&u| u == u16::from(b',')) else {
-        return false;
-    };
-    comma > 0
-        && units.len() == comma + 4
-        && (u16::from(b'1')..=u16::from(b'9')).contains(&units[comma + 1])
-        && units[..comma].iter().chain(&units[comma + 1..]).all(|&u| (u16::from(b'0')..=u16::from(b'9')).contains(&u))
-}
-
-/// Comparison syntax followed by a plain ASCII number is not numeric text.
-/// Excel 20527 controls cover these operators with the recorded dot/NBSP separators.
-pub(crate) fn rejected_comparison_number(units: &[u16], decimal: &str, group: &str) -> bool {
-    if !measured_dot_space_separators(decimal, group) {
-        return false;
-    }
-    let mut chars = units
-        .iter()
-        .copied()
-        .skip_while(|&u| u == u16::from(b' '))
-        .peekable();
-    if !matches!(chars.next(), Some(0x3c | 0x3d | 0x3e)) {
-        return false;
-    }
-    if matches!(chars.peek(), Some(0x3c | 0x3d | 0x3e)) {
-        chars.next();
-    }
-    let mut digit = false;
-    for u in chars {
-        if (u16::from(b'0')..=u16::from(b'9')).contains(&u) {
-            digit = true;
-        } else if !matches!(u, 0x20 | 0x2b | 0x2d | 0x2e | 0x45 | 0x65) {
-            return false;
-        }
-    }
-    digit
 }
 
 /// Excel 20625 en-ZA (dc-3k5n). Of the non-ASCII numeric characters
@@ -197,27 +185,28 @@ pub(crate) fn read_argument(units: &[u16], context: &ReadContext<'_>) -> Result<
 fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Reading, Unread> {
     let units = until_nul(units);
     let mut text = String::with_capacity(units.len());
+    let culture = context.profile;
+    let host = culture.is_some_and(measured_host_reader);
     let ascii_profile = [
-        context.profile.decimal_separator,
-        context.profile.thousands_separator,
-        context.profile.currency_symbol,
+        context.decimal,
+        context.group,
+        culture.map_or("", |profile| profile.currency_symbol),
     ]
     .iter()
     .all(|s| s.is_ascii())
-        || measured_host_reader(context.profile);
+        || host;
     let measured_digits = ascii_profile
-        && matches!(
-            context.profile.id,
-            LocaleId::EnZa | LocaleId::CurrentExcelHost
-        );
+        && culture.is_some_and(|profile| matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost));
     let mut beyond = false;
     let mut has_measured_space = false;
     let mut has_ethiopic = false;
     for decoded in char::decode_utf16(units.iter().copied()) {
         match decoded {
             Ok(c) if c.is_ascii() => text.push(c),
-            Ok('€') if measured_host_reader(context.profile) => text.push('€'),
-            Ok(c) if measured_space(c, context.profile) => {
+            // Beyond ASCII lie the culture's currency, its digits and its spaces.
+            Ok(_) if culture.is_none() => return Err(Unread::NotModelled),
+            Ok('€') if host => text.push('€'),
+            Ok(c) if culture.is_some_and(|profile| measured_space(c, profile)) => {
                 text.push(c);
                 has_measured_space = true;
             }
@@ -271,8 +260,7 @@ fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Re
     } else {
         text
     };
-    let profile = context.profile;
-    if let Some(n) = number(numeric, profile)? {
+    if let Some(n) = number(numeric, context)? {
         if has_measured_space {
             return Err(Unread::NotModelled);
         }
@@ -283,20 +271,33 @@ fn read_text(units: &[u16], context: &ReadContext<'_>, blank: bool) -> Result<Re
     if has_measured_space {
         return Err(Unread::Rejected);
     }
+    // What is not number text and holds a letter or a symbol the grammar has no place for may
+    // be a month name, an AM/PM marker or a currency, which the culture gives.
+    if culture.is_none()
+        && text.chars().any(|c| {
+            c.is_ascii_alphabetic()
+                || !(c.is_ascii_digit()
+                    || " +-()%/:.,".contains(c)
+                    || context.decimal.contains(c)
+                    || context.group.contains(c))
+        })
+    {
+        return Err(Unread::NotModelled);
+    }
     date_time(text, context, blank, trailing_blank).map(Reading::DateTime)
 }
 
 // --- numbers ------------------------------------------------------------------------------------
 
 /// Number text, `None` when the text is not in the number form (it may be a date or a fraction).
-fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
+fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> {
     let bytes = text.as_bytes();
-    let currency = profile.currency_symbol.as_bytes();
-    let host = measured_host_reader(profile);
+    let currency = context.profile.map_or("", |profile| profile.currency_symbol).as_bytes();
+    let host = context.profile.is_some_and(measured_host_reader);
     // en-ZA (dc-agp44). Application reports NBSP for the system group
     // mark. Numeric input uses International's ASCII space, including
     // when splitting a mixed fraction. An NBSP in the text stays invalid.
-    let thousands = match profile.thousands_separator {
+    let thousands = match context.group {
         "\u{a0}" if host => " ",
         separator => separator,
     };
@@ -311,7 +312,7 @@ fn number(text: &str, profile: &FormatProfile) -> Result<Option<f64>, Unread> {
         }
     };
     let group = thousands.as_bytes();
-    let point = profile.decimal_separator.as_bytes();
+    let point = context.decimal.as_bytes();
     let mut at = 0;
     let (mut signed, mut negative, mut paren, mut has_currency, mut percent) =
         (false, false, false, false, false);
@@ -846,16 +847,6 @@ fn month_named(word: &str) -> Option<i64> {
         .map(|at| at as i64 + 1)
 }
 
-/// A compact numeric time under the measured dot-decimal separators.
-/// No profile is inferred for dates, month names or AM/PM markers.
-pub(crate) fn numeric_time(text: &str) -> Result<f64, Unread> {
-    if !text.contains(':') || !text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b':' | b'.')) {
-        return Err(Unread::NotModelled);
-    }
-    let parts = parts(fields(text, false, false)?)?;
-    parts.clock.filter(|_| parts.date.is_empty()).ok_or(Unread::Rejected)
-}
-
 /// A year field: at most four digits, stored in 16 bits, and with two of them 1930 to 2029.
 fn year_of(field: &Field) -> Result<i64, Unread> {
     if field.width > 4 {
@@ -902,7 +893,8 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
     let [a, b, c] = [values[0], values[1], values[2]];
     let named = fields.iter().any(|f| f.kind == Kind::Month);
     let comma = date.len() == 3 && gaps.contains(&',');
-    if context.profile.short_date_order != DateComponentOrder::Ymd {
+    let profile = context.profile.ok_or(Unread::NotModelled)?;
+    if profile.short_date_order != DateComponentOrder::Ymd {
         // Numbers alone follow the order of the locale's short date, measured for year, month, day.
         let first = &fields[date.start];
         let own = &fields[date.start + usize::from(first.kind == Kind::Blank && first.after == ' ')..date.end];
@@ -924,7 +916,7 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         if a.kind != Kind::Number || b.kind != Kind::Number || (three && c.kind != Kind::Number) {
             return Err(Unread::Rejected);
         }
-        let measured = matches!(context.profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
+        let measured = matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
         let short = |field: &Field| !measured || field.width <= 2;
         if three {
             if !short(&b) || !short(&c) {
@@ -1011,11 +1003,7 @@ mod tests {
     /// in 2026 as the ad hoc reads were.
     fn host(text: &str) -> Result<f64, Unread> {
         let profile = format_profile(LocaleId::CurrentExcelHost);
-        let context = ReadContext {
-            profile: &profile,
-            date_system: DateSystem::System1900,
-            now: Some(46318.6),
-        };
+        let context = ReadContext::new(&profile, DateSystem::System1900, Some(46318.6));
         read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value)
     }
 
@@ -1197,11 +1185,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_date_without_a_year_needs_a_clock() {
         let profile = format_profile(LocaleId::CurrentExcelHost);
-        let context = ReadContext {
-            profile: &profile,
-            date_system: DateSystem::System1900,
-            now: None,
-        };
+        let context = ReadContext::new(&profile, DateSystem::System1900, None);
         let read_text = |text: &str| {
             read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value)
         };
@@ -1222,11 +1206,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn unmeasured_unicode_number_forms_keep_their_refusal() {
         let profile = format_profile(LocaleId::EnZa);
-        let context = ReadContext {
-            profile: &profile,
-            date_system: DateSystem::System1900,
-            now: None,
-        };
+        let context = ReadContext::new(&profile, DateSystem::System1900, None);
         for text in ["1\u{00a0}234,5", "1\u{2009}234", "\u{0661}"] {
             assert_eq!(
                 read(&text.encode_utf16().collect::<Vec<_>>(), &context),

@@ -36,10 +36,10 @@
 //! An ignorable unit adds no weight, and so does a supplementary variation selector (U+E0100 to
 //! U+E01EF, a surrogate pair). The Hangul syllables, compatibility jamo and conjoining jamo weigh
 //! on one scale of Windows primaries, and a run of conjoining jamo is weighed as Windows' keys write
-//! it ([`jamo_cluster`], dc-8wp). A text has incomplete weights here when it holds U+0000, U+30A0
-//! outside a leading run of iteration marks, an isolated or medial form of Arabic marks
-//! (U+FC5E to U+FC63, U+FE71 and the like, into which the walk's runs are not modelled), or an
-//! iteration mark after a special outside fn7's three adjacent forms and four punctuation units.
+//! it ([`jamo_cluster`], dc-8wp). A text has incomplete weights here when it holds U+0000, an
+//! isolated or medial form of Arabic marks (U+FC5E to U+FC63, U+FE71 and the like, into which the
+//! walk's runs are not modelled), or an iteration mark after a special other than the four
+//! iteration marks measured right after four punctuation units.
 //! After Han, the measured REPEAT primary is used instead of the character's own primary;
 //! fn1 confirms this rule with 時, 人 and 漢, their suffixes and lookup/sort controls.
 //!
@@ -494,6 +494,18 @@ fn build() -> Table {
             table.marks_of.insert(code, marks.to_vec());
         }
     }
+    // U+30A0 (the double hyphen) is an iteration mark: it takes the primary of the unit before it
+    // as U+309D and U+30FD do (not its vowel), and its own diacritic entry is 0, below every
+    // other; with nothing before it, it is entry 2, as every iteration mark is (Excel 16.0.20625,
+    // 2026-12-17, sweep280 text/r6 g1.txt and g2.txt: ァ&G&"b" > ァァa and ァ&G&"a" < ァァb,
+    // カ&G > カ&ア, 漢&G < 漢々, é&G < é&"e", é&G&U+309A < é&"e"&U+3099 while é&G&U+3099 > é&"e",
+    // é&"'"&G < é&"'"&U+30FC, é&æ&G = é&æ&U+309D = é&æ&U+30FC, U+00AD&G = U+00AD&U+30FC).
+    table.weights[0x30A0] = Weight::Iteration(Iteration {
+        vowel: false,
+        diacritic: 0,
+        iteration: 4,
+        width: None,
+    });
     table
 }
 
@@ -861,18 +873,14 @@ enum Before {
     Nothing,
     /// A unit of one primary: the unit, its primary and its kana weights.
     One(u16, Slot, Option<[u8; 3]>),
-    /// The punctuation unit, its special bytes, and whether it is immediately before us.
-    Special(u16, [u8; 2], bool),
+    /// The punctuation unit and its special bytes. Ignorable units, marks and iteration marks
+    /// between are passed here as after any unit (Excel 16.0.20625, 2026-12-17, sweep280 text/r6
+    /// g3.txt and verify1.txt: é&"-"&U+00AD&U+30FC = é&"-"&U+30FC, é&"'"&U+00AD&U+30A0 =
+    /// é&"'"&U+30A0, é&"-"&U+0301&U+30FC > é&"-"&U+30FC, é&"-"&U+0301&U+30A0 < é&"-"&U+0301&"a",
+    /// é&"-"&U+00AD&U+3005&U+30A0 = é&"-"&U+3005&U+30A0).
+    Special(u16, [u8; 2]),
     /// A conjoining jamo: the second byte of the 04xx primary an iteration mark takes after it.
     Jamo(u8),
-}
-
-impl Before {
-    fn separate_special(&mut self) {
-        if let Self::Special(_, _, adjacent) = self {
-            *adjacent = false;
-        }
-    }
 }
 
 /// The weights of a text as they are gathered.
@@ -932,12 +940,6 @@ impl Gathered {
 
     /// Adds one code unit; `None` when it is refused.
     fn unit(&mut self, table: &Table, code: u16, before: &mut Before) -> Option<()> {
-        if matches!(
-            table.weights[usize::from(code)],
-            Weight::Ignorable | Weight::Mark(_)
-        ) {
-            before.separate_special();
-        }
         match table.weights[usize::from(code)] {
             Weight::Refused => return None,
             Weight::Jamo => {
@@ -952,7 +954,7 @@ impl Gathered {
                 let position = 0xFFFF - (self.windows_length / 2) as u16;
                 self.special.extend_from_slice(&position.to_be_bytes());
                 self.special.extend_from_slice(&[w0, w1]);
-                *before = Before::Special(code, [w0, w1], true);
+                *before = Before::Special(code, [w0, w1]);
             }
             Weight::Expansion { at, len, whole } => {
                 let at = at as usize;
@@ -982,14 +984,13 @@ impl Gathered {
                         ((bytes, 2), None)
                     }
                     Before::Nothing => (table.no_repeat, None),
-                    Before::Special(punctuation, [weight, _], adjacent) => {
+                    Before::Special(punctuation, [weight, _]) => {
                         // Fn7's native keys and Excel comparisons agree here: an
                         // iteration after these punctuation units has primary
                         // 06 followed by the punctuation's first special byte.
                         // This is before every ordinary primary group. Keep the
                         // position-dependent special itself in the final level.
-                        if !adjacent
-                            || !matches!(code, 0x3005 | 0x309D | 0x30FC)
+                        if !matches!(code, 0x3005 | 0x309D | 0x30FC | 0x30A0)
                             || !matches!(punctuation, 0x0027 | 0x002D | 0x2010 | 0x2212)
                         {
                             return None;
@@ -1026,7 +1027,6 @@ impl Gathered {
                 if let Some([small, kind, width]) = kana {
                     self.kana([small, kind, rule.width.unwrap_or(width)], rule.iteration);
                 }
-                before.separate_special();
             }
             Weight::Weighted {
                 primary: start,
@@ -1073,18 +1073,8 @@ pub(super) fn parts(text: &[u16]) -> Result<Parts, Unfinished> {
     let mut before = Before::Nothing;
     let mut starts: Vec<u32> = Vec::with_capacity(text.len() + 1);
     let mut at = 0;
-    let mut leading_iterations = true;
     while at < text.len() {
-        let mut code = text[at];
-        if leading_iterations {
-            // On this part of the text Excel has no preceding weight to repeat.
-            // U+30A0 shares the prolonged sound mark's weight in a leading
-            // iteration run (Excel 20527 en-ZA, dc-zsn.2).
-            if code == 0x30A0 {
-                code = 0x30FC;
-            }
-            leading_iterations = matches!(table.weights[usize::from(code)], Weight::Iteration(_));
-        }
+        let code = text[at];
         gathered.at = at as u32;
         starts.push(gathered.steps.len() as u32);
         if (0xD800..=0xDBFF).contains(&code)
@@ -1094,7 +1084,6 @@ pub(super) fn parts(text: &[u16]) -> Result<Parts, Unfinished> {
             let point = 0x10000 + ((u32::from(code) - 0xD800) << 10) + (u32::from(low) - 0xDC00);
             if (0xE0100..=0xE01EF).contains(&point) {
                 gathered.steps.push(Step::Ignorable);
-                before.separate_special();
                 starts.push(gathered.steps.len() as u32);
                 at += 2;
                 continue;
@@ -1426,7 +1415,10 @@ mod tests {
             assert_eq!(order(a, b), Some(expected), "{a:?} against {b:?}");
         }
         assert!(parts(&units("\u{1100}\u{1161}")).is_ok(), "conjoining jamo");
-        assert!(parts(&units("é\u{30a0}")).is_err(), "the contextual double hyphen");
+        // The double hyphen repeats the unit before it, with the lowest diacritic entry (Excel
+        // 16.0.20625, 2026-12-17, sweep280 text/r6 g1.txt: é&U+30A0 < é&"e", > é).
+        assert_eq!(order("é\u{30a0}", "ée"), Some(Ordering::Less));
+        assert_eq!(order("é\u{30a0}", "é"), Some(Ordering::Greater));
         // Excel fn1 D2, unlike a repetition of the Han character's own primary.
         assert_eq!(order("時々", "時時"), Some(Ordering::Less));
         assert!(

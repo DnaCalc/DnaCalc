@@ -763,15 +763,11 @@ fn convert(field: &str, environment: &CalcEnvironment) -> Result<CalcValue, Fail
         short_date_order: crate::locale::DateComponentOrder::Ymd,
         ..*profile
     };
-    let context = crate::value_text::ReadContext {
-        profile: if iso_date(trimmed) {
-            &year_first
-        } else {
-            profile
-        },
-        date_system: environment.date_system,
-        now: environment.now,
-    };
+    let context = crate::value_text::ReadContext::new(
+        if iso_date(trimmed) { &year_first } else { profile },
+        environment.date_system,
+        environment.now,
+    );
     match crate::value_text::read(&units, &context) {
         Ok(crate::value_text::Reading::DateTime(serial)) => Ok(CalcValue::number(serial)),
         Ok(crate::value_text::Reading::Number(_)) | Err(crate::value_text::Unread::Rejected) => {

@@ -320,14 +320,11 @@ fn fixed_and_dollar_use_tolerant_places_and_argument_order() {
     error(call_in(&env, None, None, "DOLLAR", vec![n(12.0), n(127.9999999)]), Value);
 }
 
-/// Excel 20527 rejects comparison-prefixed numbers as numeric arguments.
+/// Excel 20527 rejects comparison-prefixed numbers as numeric arguments (under en-ZA).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn comparison_text_is_not_numeric_under_recorded_separators() {
-    use calc_func::value::NumericMode;
-    use calc_func::{EvalServices, FunctionCallScratch, Notation, catalogue, invoke};
     for name in ["T.INV", "GAMMA.INV", "F.INV", "BETA.INV", "VALUE"] {
-        let target = catalogue().resolve_surface(Notation::Call, name).unwrap();
         for input in [
             ">1", "<=0", "<1", ">=1", "<>1", "=1", "  >1  ",
             ">1e3", "<=-0.5", ">+1", " < 3.5 ", "==1", "<> 123",
@@ -337,12 +334,7 @@ fn comparison_text_is_not_numeric_under_recorded_separators() {
                 "T.INV" => vec![n(0.5), t(input)],
                 _ => vec![n(0.5), n(2.0), t(input)],
             };
-            let mut services =
-                EvalServices::new(&NumericMode::Fast).with_number_separators(".", "\u{a0}");
-            error(
-                invoke(target, &mut Given(args), &mut services, &mut FunctionCallScratch::new()),
-                Value,
-            );
+            error(host_call(name, args, "\u{a0}"), Value);
         }
     }
     refused(call("VALUE", vec![t(">1")]));
@@ -863,14 +855,7 @@ fn text_without_locale_uses_only_known_format_facts() {
     // Excel 20527: an unrecognised comma in numeric-only text is not a number
     // when the recorded decimal and group separators are dot and NBSP.
     for value in ["1,234", "12,345", "123,456"] {
-        let mut services = EvalServices::new(&NumericMode::Fast)
-            .with_environment(&env)
-            .with_number_separators(".", "\u{00a0}");
-        let target = catalogue().resolve_surface(Notation::Call, "TEXT").unwrap();
-        text(
-            invoke(target, &mut Given(vec![t(value), n(0.0)]), &mut services, &mut FunctionCallScratch::new()),
-            value,
-        );
+        text(host_call("TEXT", vec![t(value), n(0.0)], "\u{00a0}"), value);
     }
     let mut comma_group = EvalServices::new(&NumericMode::Fast)
         .with_environment(&env)

@@ -39,32 +39,16 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             }) {
                 return fail(WorksheetErrorCode::Value);
             }
-            // With the captured dot/NBSP separators, the shared decimal grammar already
-            // identifies numeric-only text. DATEVALUE and TIMEVALUE reject that reading,
-            // without needing the unrecorded date ordering or currency symbol.
-            if site.environment().is_none_or(|env| env.profile.is_none())
-                && site.number_separators() == Some((".", "\u{a0}"))
-                && let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[index])
-            {
-                return Ok(Reading::Number(site.argument(index, decimal.nearest())?));
-            }
-            if site.environment().is_none_or(|env| env.profile.is_none())
-                && site.number_separators().is_some_and(|(decimal, group)| {
-                    value_text::rejected_comma_number(text.utf16_code_units(), decimal, group)
-                        || value_text::rejected_comparison_number(text.utf16_code_units(), decimal, group)
-                })
-            {
-                return fail(WorksheetErrorCode::Value);
-            }
+            // Without a locale profile the host's separators alone are known, and the reader
+            // refuses what needs its culture.
             let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
-            let profile = environment
-                .profile
-                .as_ref()
-                .ok_or_else(|| site.not_modelled(None))?;
-            let context = ReadContext {
-                profile,
-                date_system: environment.date_system,
-                now: environment.now,
+            let (date_system, now) = (environment.date_system, environment.now);
+            let context = match environment.profile.as_ref() {
+                Some(profile) => ReadContext::new(profile, date_system, now),
+                None => site
+                    .number_separators()
+                    .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
+                    .ok_or_else(|| site.not_modelled(None))?,
             };
             value_text::read(text.utf16_code_units(), &context).map_err(|unread| match unread {
                 Unread::Rejected => Exit::Error(WorksheetErrorCode::Value),
@@ -166,18 +150,15 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             }));
         }
     }
-    if let (CoreRef::Text(text), CoreRef::Number(code)) = (a[0].core_ref(), a[1].core_ref()) {
+    if let (CoreRef::Text(_), CoreRef::Number(code)) = (a[0].core_ref(), a[1].core_ref()) {
         // Numeric format arguments contain no text section. When the shared
         // coercion already decides that this text cannot be a number, Excel
         // returns the original text without needing a format profile.
         if code.is_finite()
-            && (matches!(
+            && matches!(
                 coerce::number(&a[0]),
                 Err(Stop::Error(WorksheetErrorCode::Value))
-            ) || (site.environment().is_some_and(|env| env.profile.is_none())
-                && site.number_separators().is_some_and(|(decimal, group)| {
-                    value_text::rejected_comma_number(text.utf16_code_units(), decimal, group)
-                })))
+            )
         {
             return Ok(a[0].clone());
         }
@@ -822,8 +803,12 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // The text VALUE reads: spaces taken out, the group separator removed before the first
     // decimal separator, each decimal separator written as the host's, and the trailing percent
     // signs taken off, each dividing by 100.
-    let settings = site.environment().and_then(|environment| environment.profile.as_ref());
-    let host_decimal = settings.map_or(".", |profile| profile.decimal_separator);
+    // The host's decimal: its profile's, else the one its settings name, which the reader then
+    // reads with them (`read_value`).
+    let host_decimal = match site.environment().and_then(|environment| environment.profile.as_ref()) {
+        Some(profile) => Some(profile.decimal_separator),
+        None => site.number_separators().and_then(|(decimal, _)| crate::locale::working_separator(decimal)),
+    };
     let units = text.utf16_code_units();
     let mut after_decimal = false;
     let mut read: Vec<u16> = Vec::with_capacity(units.len());
@@ -837,7 +822,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         if ch.is_some_and(k::numbervalue_ignores) {
         } else if Some(unit) == decimal {
             after_decimal = true;
-            read.extend(host_decimal.encode_utf16());
+            read.extend(host_decimal.unwrap_or(".").encode_utf16());
             at += 1;
             continue;
         } else if Some(unit) == group && !after_decimal {
@@ -858,54 +843,22 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         return site.number(0.0);
     }
     let value = CalcValue::text(ExcelText::from_utf16_code_units(base.to_vec()));
-    let lone_surrogate = char::decode_utf16(base.iter().copied()).any(|unit| unit.is_err());
-    let base = String::from_utf16_lossy(base);
-    let base = base.as_str();
-    let number = if settings.is_some() {
+    let number = if host_decimal.is_some() {
         read_value(site, &[value], 0)?.value()
     } else {
-        // Without regional settings only what reads no setting is read: a plain decimal number,
-        // its point written above and one percent sign before or after its sign moving the point
-        // two places (Excel 20625, dc-3k5n: ("%12e3", ".", ",") is 120, ("%2e309") 2E+307,
-        // ("%2e310") #VALUE!), and, once the call's own separators show a decimal point, a time
-        // of digits, colons and points. A lone surrogate is in no number form, as the reader
-        // with settings holds it.
-        if lone_surrogate {
+        // When the host's separators are unknown (both were given) only what reads no setting is
+        // read: a plain decimal number. A lone surrogate is in no number form, as the reader holds it.
+        if char::decode_utf16(base.iter().copied()).any(|unit| unit.is_err()) {
             return fail(WorksheetErrorCode::Value);
         }
-        let plain = prefix_percent(base).map(|shifted| super::kit::text_value(&shifted)).unwrap_or(value);
-        match coerce::number(&plain) {
+        match coerce::number(&value) {
             Ok(Numeric::Decimal(decimal)) => site.argument(0, decimal.nearest())?,
             Ok(Numeric::Number(number)) => number,
             Err(Stop::Error(code)) => return fail(code),
-            Err(Stop::NotModelled) if site.number_separators().is_some_and(|(point, _)| point == ".") => {
-                match value_text::numeric_time(base) {
-                    Ok(time) => time,
-                    Err(Unread::Rejected) => return fail(WorksheetErrorCode::Value),
-                    Err(Unread::NotModelled) => return Err(site.not_modelled(Some(0))),
-                }
-            }
             Err(Stop::NotModelled) => return Err(site.not_modelled(Some(0))),
         }
     };
     site.number(k::numbervalue_percent(number, percents))
-}
-
-/// Plain decimal text with one percent sign before or after its sign, written with the point
-/// moved two places instead (`%12e3` is `12e1`, `-%3.5` is `-3.5e-2`); `None` for other text.
-fn prefix_percent(text: &str) -> Option<String> {
-    let lead_end = text.find(|c| !matches!(c, '+' | '-' | '%')).unwrap_or(text.len());
-    let (lead, rest) = text.split_at(lead_end);
-    let signs = lead.chars().filter(|c| matches!(c, '+' | '-')).count();
-    if lead.matches('%').count() != 1 || signs > 1 {
-        return None;
-    }
-    let sign = lead.replace('%', "");
-    let (mantissa, exponent) = match rest.find(['e', 'E']) {
-        Some(at) => (&rest[..at], rest[at + 1..].parse::<i64>().ok()?),
-        None => (rest, 0),
-    };
-    Some(format!("{sign}{mantissa}e{}", exponent.checked_sub(2)?))
 }
 
 /// A Unicode format character (general category Cf) of the BMP.
@@ -1565,11 +1518,7 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
         .profile
         .as_ref()
         .ok_or_else(|| site.not_modelled(None))?;
-    let context = ReadContext {
-        profile,
-        date_system: environment.date_system,
-        now: environment.now,
-    };
+    let context = ReadContext::new(profile, environment.date_system, environment.now);
     let units: Vec<u16> = text.encode_utf16().collect();
     if units.len() > crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
         return fail(WorksheetErrorCode::Value);

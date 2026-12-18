@@ -558,6 +558,9 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Month => {
                         let (_, month, _) = date.ok_or(NotModelled)?;
+                        if width >= 3 && super::code::unmeasured_names(name_lcid) {
+                            return Err(NotModelled);
+                        }
                         if (packed_japanese && preceded_by_b2 && width >= 3)
                             || ((taiwan_b2 || gregorian_b2 || saka_b2) && width == 3)
                         {
@@ -650,6 +653,9 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
+                        if width >= 3 && super::code::unmeasured_names(name_lcid) {
+                            return Err(NotModelled);
+                        }
                         if hijri && width >= 3 {
                             if b2_name_selection == B2NameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
@@ -778,6 +784,9 @@ pub(super) fn render_with_datetime_tokens(
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
                     }
                     DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower => {
+                        if super::code::unmeasured_names(name_lcid) {
+                            return Err(NotModelled);
+                        }
                         let am = time.hour < 12;
                         let lcid = if packed_japanese && japanese_names {
                             Some(0x0411)
