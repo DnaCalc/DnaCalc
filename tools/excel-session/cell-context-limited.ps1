@@ -4,6 +4,8 @@
 #   -Cases   a case set (format dnacalc-cell-context/1); -Ids picks cases by id (default: all).
 #   -Result  the answered set this writes.
 #   -LimitSeconds  how long one case's job may run (workbook, entry, full calculation) before the host ends it.
+#   -FreshExcel    run every case in a new Excel process (the host's fresh-required jobs), to repeat a case alone:
+#                  without it the host reuses its Excel from case to case, so an earlier case's state can matter.
 # Each case runs cell-context-job.ps1 in the host's own Excel (tools/excel-session/README.md). A case whose job the
 # host stopped at its deadline (the host writes deadline-<job>.json, ends the Excel it owns and exits) is answered
 # {"outcome": "no-answer", "limit_seconds": N}, with the host's record beside it as excel_deadline. A case during
@@ -14,7 +16,7 @@
 # excel_timing (entry_seconds, calculate_seconds) beside its answer. Any other failure stops the run: it is not
 # evidence of what Excel does.
 param([Parameter(Mandatory)][string]$Cases, [Parameter(Mandatory)][string]$Result,
-    [ValidateRange(5, 600)][int]$LimitSeconds = 120, [string[]]$Ids, [string]$SessionDirectory)
+    [ValidateRange(5, 600)][int]$LimitSeconds = 120, [string[]]$Ids, [string]$SessionDirectory, [switch]$FreshExcel)
 $ErrorActionPreference = 'Stop'
 if (-not $SessionDirectory) { $SessionDirectory = Join-Path $PSScriptRoot '../../target/excel-session-limited' }
 $root = [IO.Path]::GetFullPath($SessionDirectory)
@@ -38,7 +40,10 @@ function Ask-One($Case, [string]$In, [string]$Out) {
     $failure = $null
     # submit.ps1 prints the receipt's path before it throws a failed job's own error, so keep what it printed.
     $printed = New-Object System.Collections.Generic.List[string]
-    try { & $submit -SessionDirectory $root -Script $job -Parameters $parameters -TimeoutSeconds $LimitSeconds | ForEach-Object { $printed.Add([string]$_) } }
+    try {
+        & $submit -SessionDirectory $root -Script $job -Parameters $parameters -TimeoutSeconds $LimitSeconds -FreshRequired:$FreshExcel |
+            ForEach-Object { $printed.Add([string]$_) }
+    }
     catch { $failure = $_.Exception.Message }
     if ($null -eq $failure) {
         $got = Get-Content -LiteralPath $Out -Raw -Encoding utf8 | ConvertFrom-Json
@@ -114,5 +119,5 @@ foreach ($case in $set.cases) {
 $recorded = [ordered]@{}
 if ($null -ne $provenance) { foreach ($p in $provenance.PSObject.Properties) { $recorded[$p.Name] = $p.Value } }
 $recorded.limited_route = [ordered]@{service = 'tools/excel-session/cell-context-limited.ps1'; limit_seconds = $LimitSeconds
-    one_case_per_job = $true; timestamp = [DateTime]::UtcNow.ToString('o')}
+    one_case_per_job = $true; fresh_excel_per_case = [bool]$FreshExcel; timestamp = [DateTime]::UtcNow.ToString('o')}
 Write-Set $Result ([ordered]@{format = $set.format; family = $set.family; layouts = $set.layouts; cases = $answered.ToArray(); capture_provenance = $recorded})
