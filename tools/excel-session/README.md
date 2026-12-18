@@ -14,8 +14,10 @@ with `submit.ps1 -Stop`; inspect it with `submit.ps1 -Status`.
 `cell-context-limited.ps1 -Cases <set> -Result <answered> -LimitSeconds N [-Ids ...]` asks chosen
 cell-context cases one per job, each job with its own deadline, so a formula Excel never finishes is
 told from a slow one (dc-4pn60). A case the host stopped at its deadline is answered
-`{"outcome": "no-answer", "limit_seconds": N}` with the host's deadline record beside it; `cells
-judge` counts it apart from matched, mismatched and refused. Every finished case carries
+`{"outcome": "no-answer", "limit_seconds": N}` with the host's deadline record beside it. A case
+during which Excel's process ended (a lost connection, and the exact owned process gone) is answered
+`{"outcome": "excel-ended", "detail": ...}` and the run goes on with a fresh Excel. `cells judge`
+counts both apart from matched, mismatched and refused. Every finished case carries
 `excel_timing` (the entry and the full calculation, each timed around its one call into Excel),
 which is never compared. It needs no broker: run it through `on-private-desktop.ps1` with its own
 `-SessionDirectory`.
