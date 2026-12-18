@@ -1136,11 +1136,18 @@ fn dc_711ye__an_error_outside_a_body_stops_the_project() {
             ("begin\nend.\n", "Invalid outside procedure"),
             ("Public Function Probe(String s)\nEnd Function\n", "Expected: "),
         ] {
-            let module = format!("Public Sub Ok()\nEnd Sub\n{text}");
+            // Before the first procedure (Excel 16.0.20625: no macro of the project runs).
+            let module = format!("{text}Public Sub Ok()\nEnd Sub\n");
             match try_project_sources(&module, "", calc_macro_security::VbaPolicy::Guarded, backend) {
                 Err(e) => assert!(e.to_string().contains(says), "{backend:?}: {e}"),
                 Ok(_) => panic!("{backend:?}: {text} loaded"),
             }
+        }
+        // After a procedure's end the line belongs to that procedure, and the workbook loads
+        // (a143eb2b..., Sheet1; Excel runs the other modules' UDFs and macros).
+        let module = "Public Sub Ok()\nEnd Sub\n    Range(\"B25\").Select\nbegin\nend.\n";
+        if let Err(e) = try_project_sources(module, "", calc_macro_security::VbaPolicy::Guarded, backend) {
+            panic!("{backend:?}: {e}");
         }
     }
 }
