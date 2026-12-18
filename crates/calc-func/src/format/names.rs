@@ -119,22 +119,49 @@ pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize, u
     LISTS[usize::from(lists[field as usize])][index]
 }
 
-/// The names Excel writes under a locale tag with this LCID (format/tagged_names.rs), or `None` when it
-/// writes the host's (an LCID Excel does not name).
-fn tagged_names(lcid: Option<u16>, field: Field) -> Option<&'static [&'static str]> {
-    use super::tagged_names::{BY_LCID, LISTS};
-    let lcid = lcid?;
-    let at = BY_LCID.binary_search_by_key(&lcid, |&(l, _, _)| l).ok()?;
-    Some(LISTS[usize::from(BY_LCID[at].1[field as usize])])
+/// Where a name-only locale's names stand among the keys of the tagged names: past every LCID.
+const OWN_KEY: u32 = 0x1_0000;
+
+/// The key of the names a locale tag that is a name writes (`[$-de]`, `[$-zh-Hans]`, any case): the
+/// LCID whose lists it writes, or its own row when they are no LCID's; `None` when it is no name
+/// Excel writes names for (format/tagged_names.rs, BY_TAG and OWN).
+pub(crate) fn named_locale(tag: &str) -> Option<u32> {
+    use super::tagged_names::{BY_TAG, OWN};
+    BY_TAG
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(tag))
+        .map(|&(_, lcid)| u32::from(lcid))
+        .or_else(|| {
+            let at = OWN.iter().position(|(name, _, _)| name.eq_ignore_ascii_case(tag))?;
+            Some(OWN_KEY + at as u32)
+        })
 }
 
-/// The AM or PM designator Excel writes under a locale tag with this LCID, or `None` when it writes
+/// The lists and designators of a names key, or `None` when the host's are written (a locale
+/// Excel does not name).
+fn tagged_entry(key: Option<u32>) -> Option<(&'static [u16; 4], &'static [&'static str; 2])> {
+    use super::tagged_names::{BY_LCID, OWN};
+    let key = key?;
+    if let Some(at) = key.checked_sub(OWN_KEY) {
+        let (_, lists, designators) = OWN.get(at as usize)?;
+        return Some((lists, designators));
+    }
+    let at = BY_LCID.binary_search_by_key(&key, |&(lcid, _, _)| u32::from(lcid)).ok()?;
+    Some((&BY_LCID[at].1, &BY_LCID[at].2))
+}
+
+/// The names Excel writes under a locale tag with this key (format/tagged_names.rs), or `None` when
+/// it writes the host's.
+fn tagged_names(key: Option<u32>, field: Field) -> Option<&'static [&'static str]> {
+    let (lists, _) = tagged_entry(key)?;
+    Some(super::tagged_names::LISTS[usize::from(lists[field as usize])])
+}
+
+/// The AM or PM designator Excel writes under a locale tag with this key, or `None` when it writes
 /// the host's.
-pub(crate) fn tagged_designator(lcid: Option<u16>, am: bool) -> Option<&'static str> {
-    use super::tagged_names::BY_LCID;
-    let lcid = lcid?;
-    let at = BY_LCID.binary_search_by_key(&lcid, |&(l, _, _)| l).ok()?;
-    Some(BY_LCID[at].2[usize::from(!am)])
+pub(crate) fn tagged_designator(key: Option<u32>, am: bool) -> Option<&'static str> {
+    let (_, designators) = tagged_entry(key)?;
+    Some(designators[usize::from(!am)])
 }
 
 pub(crate) fn month_name(
@@ -142,7 +169,7 @@ pub(crate) fn month_name(
     month: i64,
     abbreviated: bool,
     tagged: bool,
-    lcid: Option<u16>,
+    lcid: Option<u32>,
 ) -> String {
     let Ok(index) = usize::try_from(month - 1) else {
         return String::new();
@@ -200,7 +227,7 @@ pub(crate) fn weekday_name(
     index: usize,
     abbreviated: bool,
     tagged: bool,
-    lcid: Option<u16>,
+    lcid: Option<u32>,
 ) -> String {
     let field = if abbreviated { Field::WeekdaysShort } else { Field::WeekdaysLong };
     if let Some(names) = tagged_names(lcid, field) {

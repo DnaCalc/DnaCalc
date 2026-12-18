@@ -18,7 +18,11 @@ pub(crate) fn numbervalue_ignores(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\n' | '\r')
 }
 
-/// NUMBERVALUE's trailing percent signs, each dividing by 100.
+/// NUMBERVALUE's trailing percent signs, each dividing by 100 in turn, not once by 100 to their count
+/// (Excel 16.0.20625, 2026-12-18, sweep280 text/r9 pct1.txt, kept as functions-text-percent-division:
+/// 40 texts "x%%" whose x/10000 is another double, all (x/100)/100). A division by 100 gives the same
+/// double in binary64 and through the x87 (1/25 puts no quotient on a midpoint; none of 10^6 random
+/// doubles differs).
 pub(crate) fn numbervalue_percent(mut value: f64, percent_count: u32) -> f64 {
     for _ in 0..percent_count {
         value /= 100.0;

@@ -475,8 +475,12 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<f64>, Unread> 
     let scale = exponent - fraction_digits - if percent { 2 } else { 0 };
     let mut value = decimal(&digits, scale).ok_or(Unread::Rejected)?;
     if let Some((_, _, q)) = mixed {
-        // Scale the fraction separately. "12 7/32 %" differs by a bit
-        // from scaling the sum. The addition also rounds through x87.
+        // The fraction is the quotient of its two fields, then divided by 100 for a percent, and
+        // added to the whole part through the x87; scaling the sum ("12 7/32 %") or dividing by 100
+        // times the denominator gives other doubles (Excel 16.0.20625, 2026-12-18, sweep280 text/r9
+        // pct1.txt, kept as functions-text-percent-division: 60 texts "0 n/d%" whose n/(100 d) is
+        // another double, all (n/d)/100). Dividing by 100 gives one double in binary64 and through
+        // the x87 (1/25 puts no quotient on a midpoint).
         let part = if percent { q / 100.0 } else { q };
         value = crate::ported::excel_numeric::excel_x87_add(value, part);
     }

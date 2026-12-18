@@ -171,7 +171,7 @@ fn invalid_elapsed(parts: &[DateTimePart]) -> bool {
         return false;
     };
     let mut before = parts[..at].to_vec();
-    classify_minute_tokens(&mut before, false);
+    classify_minute_tokens(&mut before);
     before.iter().filter_map(token_kind).any(|kind| match kind {
         Hour => true,
         Minute => unit != Hour,
@@ -185,14 +185,14 @@ fn invalid_elapsed(parts: &[DateTimePart]) -> bool {
 /// section. For example, [ss]:ss writes total seconds twice and [ss]:hh
 /// writes ordinary seconds followed by elapsed hours. A short m following
 /// the bracket is a minute until consumed, and an hour starts it again.
-fn clock_fields(mut parts: Vec<DateTimePart>, keep_month_names: bool) -> Vec<DateTimePart> {
+fn clock_fields(mut parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
     use DateTimeTokenKind::*;
     let Some(at) = parts.iter().position(|part| token_kind(part).and_then(elapsed_unit).is_some()) else {
-        classify_minute_tokens(&mut parts, keep_month_names);
+        classify_minute_tokens(&mut parts);
         return parts;
     };
     let (before, after) = parts.split_at_mut(at);
-    classify_minute_tokens(before, keep_month_names);
+    classify_minute_tokens(before);
     let mut minute = true;
     for part in after {
         if let DateTimePart::Token { kind, width, .. } = part {
@@ -275,7 +275,7 @@ pub(super) fn render_with_datetime_tokens(
     value: f64,
     section: &str,
     name_locale: Option<LocaleId>,
-    name_lcid: Option<u16>,
+    name_lcid: Option<u32>,
     untagged_locale: bool,
     calendar: Option<Calendar>,
     numbering: Option<NumberingStyle>,
@@ -314,7 +314,6 @@ pub(super) fn render_with_datetime_tokens(
     let decimal = profile.format_code_decimal_token.chars().next().unwrap_or('.');
     let parts = clock_fields(
         tokenize_datetime_format(section, Some(profile), decimal, solar_tag.map(|tag| tag.position)).parts,
-        packed_hijri_b2,
     );
     if !parts
         .iter()
@@ -345,15 +344,28 @@ pub(super) fn render_with_datetime_tokens(
             }
         )
     });
-    let has_ampm = parts.iter().any(|part| {
-        matches!(
-            part,
-            DateTimePart::Token {
-                kind: DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower,
-                ..
+    // An hour writes twelve hours when an AM/PM follows it before the next hour, or when it is the
+    // last hour of a section that has one; any other hour writes twenty-four (Excel 16.0.20625,
+    // 2026-12-18, sweep280 text/r9 hours1.txt, kept as functions-text-hour-and-am-pm: "h h AM/PM"
+    // writes 21 9 pm, "AM/PM h h" pm 21 9, "h AM/PM h" 9 pm 9, "h s h AM/PM" 21 0 9 pm).
+    let mut twelve = vec![false; parts.len()];
+    let mut open_hour = None;
+    for (at, part) in parts.iter().enumerate() {
+        match token_kind(part) {
+            Some(DateTimeTokenKind::Hour) => open_hour = Some(at),
+            Some(DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower) => {
+                if let Some(hour) = open_hour.take() {
+                    twelve[hour] = true;
+                }
+                twelve[at] = true;
             }
-        )
-    });
+            _ => {}
+        }
+    }
+    let has_ampm = twelve.iter().any(|&marked| marked);
+    if let Some(hour) = open_hour.filter(|_| has_ampm) {
+        twelve[hour] = true;
+    }
     // The time is rounded to the places of a sub-second token, when the section has one (Excel
     // 16.0.20430, dc-uar: TEXT(9000.79348,"mm:ss.00") is 02:36.67).
     let places = parts
@@ -441,6 +453,8 @@ pub(super) fn render_with_datetime_tokens(
         ..*profile
     };
 
+    // The Hijri name tables are keyed by LCID; a name-only locale has none.
+    let hijri_lcid = name_lcid.and_then(|key| u16::try_from(key).ok());
     let japanese_names = matches!(name_lcid, Some(0x0011 | 0x0411));
     let calendar_lcid = packed_designator_lcid(name_lcid);
     let gregorian_lcid = if name_lcid == Some(0x0400) {
@@ -492,14 +506,14 @@ pub(super) fn render_with_datetime_tokens(
             first
         }
     };
-    let hijri_names = hijri.then(|| hijri_tagged_names(name_lcid)).flatten();
+    let hijri_names = hijri.then(|| hijri_tagged_names(hijri_lcid)).flatten();
     let mut b2_name_selection = B2NameSelection::FirstField;
     let mut era_field_seen = false;
     let mut rendered = String::new();
     let mut elapsed_value = value;
     let mut elapsed = time;
     let mut split = needs_date && parts.iter().filter_map(token_kind).any(|kind| elapsed_unit(kind).is_some());
-    for part in parts {
+    for (part_at, part) in parts.into_iter().enumerate() {
         match part {
             DateTimePart::Literal(text) => {
                 rendered.push_str(&render_datetime_literal(profile, &text))
@@ -558,9 +572,6 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Month => {
                         let (_, month, _) = date.ok_or(NotModelled)?;
-                        if width >= 3 && super::code::unmeasured_names(name_lcid) {
-                            return Err(NotModelled);
-                        }
                         if (packed_japanese && preceded_by_b2 && width >= 3)
                             || ((taiwan_b2 || gregorian_b2 || saka_b2) && width == 3)
                         {
@@ -589,7 +600,7 @@ pub(super) fn render_with_datetime_tokens(
                                     HIJRI_ARABIC.months[index]
                                 } else {
                                     let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
-                                    packed_hijri_name(name_lcid, field, index, um_al_qura)
+                                    packed_hijri_name(hijri_lcid, field, index, um_al_qura)
                                 }
                             } else if width == 3 {
                                 b2_name_selection = B2NameSelection::Month;
@@ -653,16 +664,13 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
-                        if width >= 3 && super::code::unmeasured_names(name_lcid) {
-                            return Err(NotModelled);
-                        }
                         if hijri && width >= 3 {
                             if b2_name_selection == B2NameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
                             } else if packed_hijri {
                                 let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
                                 let weekday = weekday_index.ok_or(NotModelled)?;
-                                rendered.push_str(packed_hijri_name(name_lcid, field, weekday, um_al_qura));
+                                rendered.push_str(packed_hijri_name(hijri_lcid, field, weekday, um_al_qura));
                             } else {
                                 let use_serial_weekday = hijri_names.is_some()
                                     || b2_name_selection == B2NameSelection::NumericField;
@@ -752,7 +760,7 @@ pub(super) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::Hour => {
-                        let hour = if has_ampm {
+                        let hour = if twelve[part_at] {
                             let hour = time.hour % 12;
                             if hour == 0 { 12 } else { hour }
                         } else {
@@ -784,9 +792,6 @@ pub(super) fn render_with_datetime_tokens(
                         format!("{}{:0width$}", profile.decimal_separator, time.subsecond)
                     }
                     DateTimeTokenKind::AmPmUpper | DateTimeTokenKind::AmPmLower => {
-                        if super::code::unmeasured_names(name_lcid) {
-                            return Err(NotModelled);
-                        }
                         let am = time.hour < 12;
                         let lcid = if packed_japanese && japanese_names {
                             Some(0x0411)
@@ -959,12 +964,12 @@ fn saka_date((mut year, month, day): (i64, i64, i64)) -> (i64, i64, i64) {
     (year - 78, month, day)
 }
 
-fn saka_uses_devanagari(lcid: u16) -> bool {
+fn saka_uses_devanagari(lcid: u32) -> bool {
     ((0x0401..=0x4001).contains(&lcid) && (lcid & 0x03ff) == 1)
         || matches!(lcid, 0x0439 | 0x0462 | 0x0861 | 0x180c | 0x1c0c | 0x200c | 0x280c | 0x340c)
 }
 
-fn packed_designator_lcid(lcid: Option<u16>) -> Option<u16> {
+fn packed_designator_lcid(lcid: Option<u32>) -> Option<u32> {
     match lcid {
         Some(0x0004 | 0x7c04) => Some(0x0404),
         Some(0x0009 | 0x007f) => Some(0x0409),
@@ -1211,34 +1216,42 @@ fn elapsed_token_at(chars: &[char], index: usize) -> Option<(DateTimeTokenKind, 
     Some((kind, lower.len(), close - index + 1))
 }
 
-fn classify_minute_tokens(parts: &mut [DateTimePart], keep_month_names: bool) {
-    let token_indexes: Vec<usize> = parts
-        .iter()
-        .enumerate()
-        .filter_map(|(index, part)| matches!(part, DateTimePart::Token { .. }).then_some(index))
-        .collect();
-
-    for (token_position, part_index) in token_indexes.iter().enumerate() {
-        let DateTimePart::Token { kind, width, position } = parts[*part_index].clone() else {
+/// Which `m` and `mm` are minutes, read left to right: an hour makes the next one a minute; a second
+/// or a fraction of a second makes the one just before it a minute (the token before it, whatever
+/// literals stand between) or, when the token before it is no `m`, the next one. Date tokens and
+/// AM/PM leave that waiting, and three or more `m` are always the month, which takes nothing (Excel
+/// 16.0.20625, 2026-12-18, sweep280 text/r9 mletter*.txt, kept as functions-text-minute-or-month:
+/// "h d m" and "h AM/PM m" write minutes, "m h" and "m AM/PM" the month, "m d s" the month, "s d m"
+/// minutes, "h m s m" and "hh:mm:ss m" a month last, "h mmm m" Dec and minutes, "h:mmm:ss" 21:Dec:00;
+/// TEXT(0.004,"m.0") is 5.6 and "yyyy.0 mm" 1900.6 05).
+fn classify_minute_tokens(parts: &mut [DateTimePart]) {
+    use DateTimeTokenKind::*;
+    let short_m = |part: &DateTimePart| matches!(part, DateTimePart::Token { kind: Month | Minute, width, .. } if *width <= 2);
+    let mut waiting = false;
+    let mut previous: Option<usize> = None;
+    for at in 0..parts.len() {
+        let DateTimePart::Token { kind, width, .. } = parts[at] else {
             continue;
         };
-        if kind != DateTimeTokenKind::Month || (keep_month_names && width >= 3) {
-            continue;
+        match kind {
+            Hour => waiting = true,
+            Second | SubSecond => match previous.filter(|&before| short_m(&parts[before])) {
+                Some(before) => {
+                    if let DateTimePart::Token { kind, .. } = &mut parts[before] {
+                        *kind = Minute;
+                    }
+                }
+                None => waiting = true,
+            },
+            Month if width <= 2 && waiting => {
+                if let DateTimePart::Token { kind, .. } = &mut parts[at] {
+                    *kind = Minute;
+                }
+                waiting = false;
+            }
+            _ => {}
         }
-        let previous_kind = token_position
-            .checked_sub(1)
-            .and_then(|previous| token_indexes.get(previous))
-            .and_then(|index| token_kind(&parts[*index]));
-        let next_kind = token_indexes
-            .get(token_position + 1)
-            .and_then(|index| token_kind(&parts[*index]));
-        if previous_kind.is_some_and(is_time_neighbor) || next_kind.is_some_and(is_time_neighbor) {
-            parts[*part_index] = DateTimePart::Token {
-                kind: DateTimeTokenKind::Minute,
-                width,
-                position,
-            };
-        }
+        previous = Some(at);
     }
 }
 
@@ -1247,21 +1260,6 @@ fn token_kind(part: &DateTimePart) -> Option<DateTimeTokenKind> {
         DateTimePart::Token { kind, .. } => Some(*kind),
         DateTimePart::Literal(_) => None,
     }
-}
-
-fn is_time_neighbor(kind: DateTimeTokenKind) -> bool {
-    // A month beside fractional seconds is a minute (Excel 16.0.20625 en-ZA: TEXT(0.004, "m.0")
-    // is 5.6, TEXT(0.004, "yyyy.0 mm") is "1900.6 05").
-    matches!(
-        kind,
-        DateTimeTokenKind::Hour
-            | DateTimeTokenKind::SubSecond
-            | DateTimeTokenKind::Second
-            | DateTimeTokenKind::ElapsedHour
-            | DateTimeTokenKind::ElapsedSecond
-            | DateTimeTokenKind::AmPmUpper
-            | DateTimeTokenKind::AmPmLower
-    )
 }
 
 fn push_literal(parts: &mut Vec<DateTimePart>, literal: &mut String) {

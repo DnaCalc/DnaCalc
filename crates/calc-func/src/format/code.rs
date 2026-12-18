@@ -39,7 +39,7 @@
 //! rejected.
 
 use super::numerals::NumberingStyle;
-use super::{Failure, FormatColor, tagged_names};
+use super::{Failure, FormatColor};
 use crate::locale::LocaleId;
 
 /// The kind a section takes from its first typed token.
@@ -191,7 +191,7 @@ pub(crate) struct Section {
     /// A section of colours, conditions and digit styles alone writes General.
     pub(crate) general: bool,
     pub(crate) name_locale: Option<LocaleId>,
-    pub(crate) name_lcid: Option<u16>,
+    pub(crate) name_lcid: Option<u32>,
     pub(crate) locale_declared: bool,
     pub(crate) packed_calendar: Option<u8>,
     pub(crate) locale_position: Option<usize>,
@@ -531,7 +531,7 @@ fn brackets(section: &str, decimal: char) -> Result<Section, Failure> {
 /// "[$-C04][DBNum2]" 壹仟零貳拾肆.伍 as "[$-22000411]", "[$-1004][DBNum2]" 壹仟零贰拾肆.伍,
 /// "[$-812][DBNum1]", "[$-409][DBNum1]" and "[DBNum1]" 1024.5). A tag of those languages not listed
 /// here is not measured.
-fn digit_numbering(lcid: Option<u16>, style: u8) -> Result<Option<NumberingStyle>, Failure> {
+fn digit_numbering(lcid: Option<u32>, style: u8) -> Result<Option<NumberingStyle>, Failure> {
     const FIRST: [(u16, Option<u8>); 13] = [
         (0x0011, Some(0x1b)),
         (0x0411, Some(0x1b)),
@@ -547,7 +547,7 @@ fn digit_numbering(lcid: Option<u16>, style: u8) -> Result<Option<NumberingStyle
         (0x1404, Some(0x21)),
         (0x7c04, Some(0x21)),
     ];
-    let Some(lcid) = lcid else { return Ok(None) };
+    let Some(lcid) = lcid.and_then(|key| u16::try_from(key).ok()) else { return Ok(None) };
     // A tag that names the language alone numbers as the language does (Excel 16.0.20625,
     // 2026-12-17, sweep280 text/r6 tags2.txt: "[$-F804][DBNum2]" writes 贰 as "[$-4]" does,
     // "[$-F404][DBNum2]" 貳 as "[$-404]").
@@ -565,41 +565,20 @@ fn digit_numbering(lcid: Option<u16>, style: u8) -> Result<Option<NumberingStyle
 const LANGUAGE: u16 = 0x3ff;
 const ALONE: u16 = 0x3e;
 
-/// The languages whose own country is not their first (sublanguage 2): Windows' default locales
-/// ga-IE, bn-BD, sd-Arab-PK, iu-Latn-CA and tzm-Latn-DZ.
-const SECOND_COUNTRY: [u16; 5] = [0x3c, 0x45, 0x59, 0x5d, 0x5f];
-
-/// The languages whose names alone are not any one country's (Windows writes them their own lists:
-/// genitive months for ca, ru, uk, be and lt, mixed lists for zh, es, nb, mn and others).
-const OWN_NAMES: [u16; 17] = [
-    0x03, 0x04, 0x0a, 0x14, 0x19, 0x22, 0x23, 0x27, 0x44, 0x48, 0x4b, 0x50, 0x67, 0x7f, 0x80, 0x84, 0x8c,
-];
-
-/// The locale whose names and designators a tag's locale number writes. The three highest
-/// sublanguages say which country of the language: 0x3D and 0x3F (`F4xx`, `FCxx`) its first, 0x3E
-/// (`F8xx`) the language alone, which writes its own country's names; an unknown country writes the
-/// host's, as any unknown locale does. The language 0 keeps its system tags (`F800`, `F400`) and
-/// writes the host's names under `FC00` (Excel 16.0.20625, 2026-12-17, sweep280 text/r6 tags*.txt
-/// and lang*.txt, the 255 languages under `F8xx`, probe*.txt the full lists of 120 of them:
-/// "[$-F801]dddd", "[$-F401]dddd" and "[$-FC01]dddd" write الأربعاء, "[$-F001]dddd" Wednesday;
-/// "[$-F45D]mmmm" writes the syllabic ᒫᑦᓯ, "[$-F85D]mmmm" Maatsi; "[$-F43C]mmmm" March,
-/// "[$-F83C]mmmm" Márta).
-fn country_of(lcid: u16) -> u16 {
+/// The key of the names a locale number writes ([`super::names`]): the LCID of the first country of
+/// its language for the sublanguages 0x3D and 0x3F (`[$-F4xx]`, `[$-FCxx]`), the number itself
+/// otherwise, whose lists the table holds as Excel wrote them (the language alone `[$-xx]` and
+/// `[$-F8xx]` among them) or does not hold when Excel writes the host's. Language 0 keeps its system
+/// tags (`F800`, `F400`) and writes the host's names under `FC00` (Excel 16.0.20625, 2026-12-17,
+/// sweep280 text/r6 tags*.txt: "[$-F401]dddd" and "[$-FC01]dddd" write الأربعاء, "[$-F43C]mmmm"
+/// March as "[$-43C]" does; r9 subs*.txt: "[$-FD01]mmmm" writes the pseudo-locale's [Μäŕςћ !!] as
+/// "[$-501]" does).
+fn country_of(lcid: u16) -> u32 {
     let language = lcid & LANGUAGE;
-    match lcid >> 10 {
-        _ if language == 0 => lcid,
-        0x3d | 0x3f => 0x400 | language,
-        ALONE if OWN_NAMES.contains(&language) => lcid,
-        ALONE if SECOND_COUNTRY.contains(&language) => 0x800 | language,
-        ALONE => 0x400 | language,
+    u32::from(match lcid >> 10 {
+        0x3d | 0x3f if language != 0 => 0x400 | language,
         _ => lcid,
-    }
-}
-
-/// Whether a tag's names are a language's own lists, which are not measured here: a name or
-/// designator under it is refused.
-pub(crate) fn unmeasured_names(lcid: Option<u16>) -> bool {
-    lcid.is_some_and(|lcid| lcid >> 10 == ALONE && OWN_NAMES.contains(&(lcid & LANGUAGE)))
+    })
 }
 
 /// A currency or locale tag's inside after `$`: a symbol, then `-` and the locale. The packed
@@ -629,19 +608,19 @@ fn locale_tag(out: &mut Section, body: &str) -> Result<(), Failure> {
         let packed = value.filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21 | 23));
         let default_calendar = value.filter(|value| value >> 24 != 0 && (value >> 16) & 0xff == 0);
         out.packed_calendar = packed.map(|value| (value >> 16) as u8);
-        out.name_lcid = packed
-            .or(default_calendar)
-            .map(|value| value as u16)
-            .or_else(|| u16::from_str_radix(locale, 16).ok())
-            .map(country_of)
-            .or_else(|| {
-                tagged_names::BY_TAG
-                    .iter()
-                    .find(|(tag, _)| tag.eq_ignore_ascii_case(locale))
-                    .map(|&(_, lcid)| lcid)
-            });
+        // A locale that is a name is read as the name, before it is read as a number: "[$-DE]mmmm"
+        // writes März and "[$-0DE]mmmm" March, the host's (Excel 16.0.20625, 2026-12-18, sweep280
+        // text/r9 bare*.txt and subs9.txt, kept as functions-text-tag-bare-*).
+        out.name_lcid = super::names::named_locale(locale).or_else(|| {
+            packed
+                .or(default_calendar)
+                .map(|value| value as u16)
+                .or_else(|| u16::from_str_radix(locale, 16).ok())
+                .map(country_of)
+        });
         out.name_locale = out
             .name_lcid
+            .and_then(|key| u16::try_from(key).ok())
             .and_then(LocaleId::from_excel_lcid)
             .or_else(|| LocaleId::from_bcp47_language_tag(locale));
     }

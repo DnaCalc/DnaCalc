@@ -3,6 +3,7 @@
 
   python3 tools/xtask-harness/scripts/tagged-names.py ask --out <readings.json>
   python3 tools/xtask-harness/scripts/tagged-names.py write <readings.json>
+  python3 tools/xtask-harness/scripts/tagged-names.py merge --out <readings.json> <answers.json>...  (then write it)
   python3 tools/xtask-harness/scripts/tagged-names.py write-hijri <witness.json> <positions.json>
 
 `ask` sends Touchstone sheet cases (tools/excel-service/touchstone/PROTOCOL.md), one per tag: the TEXT of
@@ -78,11 +79,103 @@ def rust_text(s):
     return json.dumps(s, ensure_ascii=False)
 
 
+def fixture_key(tag):
+    """A fixture line's key: a name has a hyphen or a lower-case letter, any other tag is an LCID (written())."""
+    return tag if '-' in tag or tag != tag.upper() else '%X' % int(tag, 16)
+
+
+def fixture_readings():
+    """The readings the fixture keeps: every tag it lists, and the fallback LCIDs with LCID 0's names."""
+    readings, fallen, head = {}, [], []
+    for line in FIXTURE.read_text(encoding='utf-8').splitlines():
+        if line.startswith('#'):
+            head.append(line)
+            continue
+        cols = line.split('\t')
+        if cols[0] == 'fallback':
+            fallen = [fixture_key(tag) for tag in cols[1].split(',') if tag]
+            continue
+        readings[fixture_key(cols[0])] = dict(zip(ALL, ([name.replace('\\t', '\t') for name in col.split('|')]
+                                                         for col in cols[1:])))
+    for tag in fallen:
+        readings[tag] = readings['0']
+    return readings, head
+
+
+def tag_key(tag):
+    """How Excel reads a tag's locale: a name when it is two or three letters, a language (`[$-DE]` is German, while `[$-0DE]`, the
+    number 0xDE, writes the host's names; r9 subs*.txt), otherwise a locale number; `None` for a packed calendar or
+    the system patterns, which are no name list."""
+    if tag.lower().startswith('x-'):
+        return None
+    if 2 <= len(tag) <= 3 and tag.isalpha() or not all(c in '0123456789abcdefABCDEF' for c in tag):
+        return tag if '-' in tag else tag.lower()
+    number = int(tag, 16)
+    return '%X' % number if number <= 0xFFFF and number & 0xFFFF not in (0xF800, 0xF400) else None
+
+
+def merge(paths, out):
+    """Adds Excel's answers to the probe (cells ask answers files: `=TEXTJOIN` of probe(tag)) to the fixture's
+    readings, writes them to `out` as a readings document for `write`, and names each source."""
+    readings, head = fixture_readings()
+    env = next((line.split('(env ')[1].split(',')[0] for line in head if '(env ' in line), 'unknown')
+    date = next((line.split('them, ')[1][:10] for line in head if 'them, ' in line), 'unknown')
+    sources = [line[len('# merged: '):] for line in head if line.startswith('# merged: ')]
+    added = 0
+    for path in paths:
+        doc = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+        build = doc.get('capture_provenance', {}).get('excel_build', 'unknown')
+        for case in doc['cases']:
+            formula = case['formula']
+            tag = formula.split('[$-', 1)[1].split(']', 1)[0] if formula.startswith('=TEXTJOIN') else None
+            # The probe, or the probe with more TEXT fields after it (r9 alone*.txt: `[$-F8xx]` and `[$-F4xx]` alone).
+            if tag is None or not (formula == probe(tag) or formula.startswith(probe(tag)[:-1] + ',')):
+                continue
+            key = tag_key(tag)
+            value = case['answer']['value']
+            if key is None:
+                continue
+            extra = formula[len(probe(tag)) - 1:].count('TEXT(')
+            if not value.startswith('text:') or len(value[5:].split('|')) != 40 + extra:
+                sys.exit('%s: %s is not a list of 40 names: %r' % (path, tag, value[:80]))
+            names = value[5:].split('|')[:40]
+            reading = {'mmmm': names[0:12], 'mmm': names[12:24], 'dddd': names[24:31], 'ddd': names[31:38],
+                       'AM/PM': names[38:40]}
+            if key in readings and readings[key] != reading:
+                sys.exit('%s: %s differs from the reading the fixture keeps' % (path, tag))
+            added += key not in readings
+            readings[key] = reading
+        sources.append('%s (Excel %s, %d cases)' % (pathlib.Path(path).name, build, len(doc['cases'])))
+    doc = {'service': 'touchstone/1', 'env_id': env, 'timestamp': date, 'merged': sources,
+           'script': 'tools/xtask-harness/scripts/tagged-names.py', 'readings': readings}
+    pathlib.Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=0) + '\n', encoding='utf-8')
+    print('%d readings, %d new, from %d files' % (len(readings), added, len(paths)))
+
+
+def written(lcid):
+    """An LCID as a tag writes it: hexadecimal, with a leading 0 when its digits are two or three letters alone, which
+    Excel would read as a name (tag_key)."""
+    tag = '%X' % lcid
+    return '0' + tag if 2 <= len(tag) <= 3 and tag.isalpha() else tag
+
+
+def is_number(tag):
+    """A reading's key is a locale number when it is written as one (`%X`); a name otherwise (see tag_key)."""
+    return tag == tag.upper() and all(c in '0123456789ABCDEF' for c in tag)
+
+
+def name_order(lcid):
+    """Which of several LCIDs with a name's lists the name is given: its first country, the other countries, the
+    sublanguages past 16, the language alone, then F8xx."""
+    sub = lcid >> 10
+    return (0 if sub == 1 else 1 if 2 <= sub <= 16 else 2 if 16 < sub < 0x3D else 3 if sub == 0 else 4, lcid)
+
+
 def write(path):
     doc = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
     readings = doc['readings']
     fallback = readings['0']
-    lcids = sorted(int(tag, 16) for tag in readings if '-' not in tag)
+    lcids = sorted(int(tag, 16) for tag in readings if is_number(tag))
     known = [lcid for lcid in lcids if lcid and readings['%X' % lcid] != fallback]
     fallen = [lcid for lcid in lcids if lcid and readings['%X' % lcid] == fallback]
     by_name = {}
@@ -90,18 +183,32 @@ def write(path):
         name = locale.windows_locale.get(lcid)
         if name and readings.get(name.replace('_', '-')) == readings['%X' % lcid]:
             by_name[name.replace('_', '-')] = lcid
+    # A name the readings hold is given the LCID whose lists it writes; a name that writes the host's names is not
+    # listed, and one that writes no LCID's lists has its own (OWN).
+    unlisted = []
+    for tag in sorted(t for t in readings if not is_number(t) and t not in by_name):
+        if readings[tag] == fallback:
+            continue
+        same = sorted((lcid for lcid in known if readings['%X' % lcid] == readings[tag]), key=name_order)
+        if same:
+            by_name[tag] = same[0]
+        else:
+            unlisted.append(tag)
     lists = {}
-    for lcid in known:
+    for tag in ['%X' % lcid for lcid in known] + unlisted:
         for field in FIELDS:
-            lists.setdefault(tuple(readings['%X' % lcid][field]), len(lists))
+            lists.setdefault(tuple(readings[tag][field]), len(lists))
     head = ['# dc-zsn.4: month and weekday names under [$-<tag>] as Excel writes them, %s (env %s, en-ZA host), read by' % (
                 doc['timestamp'][:10], doc['env_id']),
             '# tools/xtask-harness/scripts/tagged-names.py: TEXT of 1 Jan to 1 Dec 2023 (mmmm, mmm) and 1 to 7 Jan 2023',
             '# (dddd, ddd), 6 am and 6 pm (AM/PM). Lines: tag, then the five lists joined by |. The fallback line lists',
-            '# the LCIDs that write what LCID 0 writes (the host\'s names and designators).']
-    lines = head + ['fallback\t' + ','.join('%X' % lcid for lcid in fallen)]
-    for tag in ['0'] + ['%X' % lcid for lcid in known] + sorted(by_name):
-        lines.append('\t'.join([tag] + ['|'.join(readings[tag][field]) for field in ALL]))
+            '# the LCIDs that write what LCID 0 writes (the host\'s names and designators). A tab in a name is written \\t.']
+    head += ['# merged: ' + source for source in doc.get('merged', [])]
+    lines = head + ['fallback\t' + ','.join(written(lcid) for lcid in fallen)]
+    for tag in ['0'] + ['%X' % lcid for lcid in known] + sorted(set(by_name) | set(unlisted)):
+        shown = written(int(tag, 16)) if is_number(tag) else tag
+        # A tab in a name (Catalan's January under F803 is the whole genitive list joined by tabs) is written \t.
+        lines.append('\t'.join([shown] + ['|'.join(readings[tag][field]).replace('\t', '\\t') for field in ALL]))
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     rust = ['//! Month and weekday names under a number format\'s locale tag (`[$-407]mmmm`), as Excel 16.0.%s writes them' % '20527',
@@ -109,7 +216,9 @@ def write(path):
             '//! readings (env %s, %s), which tests/fixtures/fn5_tagged_names/excel-lcids.tsv keeps; do not edit by hand.' % (
                 doc['env_id'], doc['timestamp'][:10]),
             '//! An LCID that is not listed writes the host\'s names and designators (Excel\'s answer for the LCIDs it does not',
-            '//! know).',
+            '//! know).'] + (['//! Merged since (`merge`, the fixture names each file): Excel\'s answers to the same probe in %d files' % len(
+                doc['merged']), '//! of sweep280 text/r9: the languages alone (`[$-xx]`, `[$-F8xx]`), sublanguages 0x11 to 0x16, 0x1E and',
+                '//! 0x1F, the pseudo-locales and the BCP 47 names without a country.'] if doc.get('merged') else []) + [
             '',
             '/// The distinct lists of names.',
             '#[rustfmt::skip]',
@@ -132,8 +241,20 @@ def write(path):
     for tag in sorted(by_name):
         rust.append('    (%s, 0x%04X),' % (rust_text(tag), by_name[tag]))
     rust.append('];')
+    rust += ['',
+             '/// Names whose lists are no LCID\'s (`[$-aa]`, `[$-zgh]`): their long and short months, long and short weekdays',
+             '/// and designators, as in [`BY_LCID`]; in tag order.',
+             '#[rustfmt::skip]',
+             'pub(super) const OWN: [(&str, [u16; 4], [&str; 2]); %d] = [' % len(unlisted)]
+    for tag in unlisted:
+        r = readings[tag]
+        rust.append('    (%s, [%s], [%s]),' % (rust_text(tag), ', '.join(str(lists[tuple(r[f])]) for f in FIELDS),
+                                             ', '.join(rust_text(x) for x in r['AM/PM'])))
+    rust.append('];')
     TABLE.write_text('\n'.join(rust) + '\n', encoding='utf-8')
     print('%d LCIDs named, %d fall back, %d lists, %d BCP 47 tags' % (len(known), len(fallen), len(lists), len(by_name)))
+    if unlisted:
+        print('names whose lists are no LCID\'s (OWN):', ', '.join(unlisted))
 
 
 def write_hijri(path, positions_path):
@@ -241,6 +362,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     a = sub.add_parser('ask'); a.add_argument('--out', required=True)
     w = sub.add_parser('write'); w.add_argument('readings')
+    m = sub.add_parser('merge'); m.add_argument('--out', required=True); m.add_argument('answers', nargs='+')
     h = sub.add_parser('write-hijri')
     h.add_argument('witnesses')
     h.add_argument('positions')
@@ -249,6 +371,8 @@ def main():
         ask(args.out)
     elif args.command == 'write':
         write(args.readings)
+    elif args.command == 'merge':
+        merge(args.answers, args.out)
     else:
         write_hijri(args.witnesses, args.positions)
 
