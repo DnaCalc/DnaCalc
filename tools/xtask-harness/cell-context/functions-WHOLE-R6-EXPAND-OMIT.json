@@ -1,0 +1,8 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"WHOLE-R6-EXPAND-OMIT":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=EXPAND({1,2},2,,0)","function":"EXPAND","id":"WHOLE-R6-EXPAND-OMIT 0000","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"1a681d489a5abe3f590a5e448ce5d0ca63832d2a061c880d6b74c2b876378a82"},
+{"at":"D!AC1","formula":"=EXPAND({1,2},2,)","function":"EXPAND","id":"WHOLE-R6-EXPAND-OMIT 0001","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"ea8abb6e4e475d7df6d3b60d4f0427d2d93ca0c90d7487bd17c4b3da998492b3"},
+{"at":"D!AC1","formula":"=EXPAND({1;2},,2,0)","function":"EXPAND","id":"WHOLE-R6-EXPAND-OMIT 0002","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"797c74ab28b2ed80a8b6bc580e5962e5806c6a47e9f19a0f4d09546544ff2642"},
+{"at":"D!AC1","formula":"=ROWS(EXPAND({1,2},3,,0))","function":"ROWS","id":"WHOLE-R6-EXPAND-OMIT 0003","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"de89dde133921b8fe384a1ffbbf83c49b21c59fa0213000babfdd2227672763a"},
+{"at":"D!AC1","formula":"=COLUMNS(EXPAND({1,2},3,,0))","function":"COLUMNS","id":"WHOLE-R6-EXPAND-OMIT 0004","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"acd867e4d97cdb94eb43c01181094bdd5d9330114ef2235a1f3daa2093e3d491"},
+{"at":"D!AC1","formula":"=EXPAND({1,2},,,0)","function":"EXPAND","id":"WHOLE-R6-EXPAND-OMIT 0005","layout":"WHOLE-R6-EXPAND-OMIT","layout_sha":"b8a5931cb7ba389ccea1daf86e1bd00bbc4dcfb5ec3132759c73ff355617a4da"}
+]}
