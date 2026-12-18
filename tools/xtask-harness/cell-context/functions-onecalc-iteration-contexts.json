@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"onecalc-iteration-contexts":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=\"時-́ゝ\"<\"時-\"","function":"?","id":"onecalc-iteration-contexts 0000","layout":"onecalc-iteration-contexts","layout_sha":"b56f759dffe6963c914b6eb5c09d41e7ef96504def9b0401b08b06cd05b0cdb1"},
+{"at":"D!AC1","formula":"=\"時‐́ゝ\"<\"時‐\"","function":"?","id":"onecalc-iteration-contexts 0001","layout":"onecalc-iteration-contexts","layout_sha":"f244d4269c52f28909e4d5661c54345bcf24f114df608e73f3474d6cda372cb4"},
+{"at":"D!AC1","formula":"=\"時–ゝ\"<\"時–\"","function":"?","id":"onecalc-iteration-contexts 0002","layout":"onecalc-iteration-contexts","layout_sha":"a71d678104d7b3181280d9dcc0ba033f15627e20875559ddd11f2341bc93b982"},
+{"at":"D!AC1","formula":"=\"時-ゞ\"<\"時-\"","function":"?","id":"onecalc-iteration-contexts 0003","layout":"onecalc-iteration-contexts","layout_sha":"81bafa018199e02770b159cf8605d2f9e7a7779a34571c9b12662d24d31aeba1"},
+{"at":"D!AC1","formula":"=\"時-­ゝ\"<\"時-\"","function":"?","id":"onecalc-iteration-contexts 0004","layout":"onecalc-iteration-contexts","layout_sha":"fd7ddc1b30e9d97353bd5521a003a59c81bfae12310e20a0aa3e9184a12d863c"},
+{"at":"D!AC1","formula":"=\"時-ゝゝ\"<\"時-\"","function":"?","id":"onecalc-iteration-contexts 0005","layout":"onecalc-iteration-contexts","layout_sha":"de01575e51c6b6dcd32212365ecabb868cc1888bdc0a34ee76fe9944bc428874"},
+{"at":"D!AC1","formula":"=\"時-́ゝ\">\"時-\"","function":"?","id":"onecalc-iteration-contexts 0006","layout":"onecalc-iteration-contexts","layout_sha":"e608630d87d4e3b4893f3e6b62564eb710279457ac32ab52f80b258cf6325b9b"},
+{"at":"D!AC1","formula":"=\"時-­ゝ\">\"時-\"","function":"?","id":"onecalc-iteration-contexts 0007","layout":"onecalc-iteration-contexts","layout_sha":"d43ad5365705f846ed32bcfcaf0919d1f64bb12e7946ce9beee0563d723187bc"},
+{"at":"D!AC1","formula":"=\"時-́ゝ\"=\"時-\"","function":"?","id":"onecalc-iteration-contexts 0008","layout":"onecalc-iteration-contexts","layout_sha":"54f764c591be21546e7fbcdc508858f29be38d1d4a7a57832fd8cf8480bdfbeb"},
+{"at":"D!AC1","formula":"=\"時-­ゝ\"=\"時-\"","function":"?","id":"onecalc-iteration-contexts 0009","layout":"onecalc-iteration-contexts","layout_sha":"3fb3edc6d719195359ffb2800b7b5796f37a8a1e0ef34eba79af0eaaf14cc07a"}
+]}

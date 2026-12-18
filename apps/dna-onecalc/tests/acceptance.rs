@@ -953,6 +953,12 @@ fn measured_iteration_primary_and_unmeasured_contexts() {
         ("=\"時-'ゝ\"<\"時\"", false),
         // After a Hangul syllable, measured with the jamo weights (dc-8wp).
         ("=\"가-ゝ\"<\"가-\"", false),
+        // A mark or an ignorable between the punctuation and the iteration, and two iterations
+        // (Excel, kept as functions-onecalc-iteration-contexts; dc-zsn.2).
+        ("=\"時-́ゝ\"<\"時-\"", false),
+        ("=\"時‐́ゝ\"<\"時‐\"", false),
+        ("=\"時-­ゝ\"<\"時-\"", false),
+        ("=\"時-ゝゝ\"<\"時-\"", false),
     ] {
         session.set_formula(formula);
         let calculated = session.calculate();
@@ -968,12 +974,10 @@ fn measured_iteration_primary_and_unmeasured_contexts() {
         );
     }
     for formula in [
-        "=\"時-́ゝ\"<\"時-\"", // A mark separates punctuation and iteration.
-        "=\"時‐́ゝ\"<\"時‐\"",
+        // Still refused: Excel gives FALSE for both (functions-onecalc-iteration-contexts),
+        // known wrong answers of dc-zsn.2.
         "=\"時–ゝ\"<\"時–\"",   // Unmeasured punctuation.
         "=\"時-ゞ\"<\"時-\"",   // Unmeasured iteration after punctuation.
-        "=\"時-­ゝ\"<\"時-\"",   // An ignorable separates the two units.
-        "=\"時-ゝゝ\"<\"時-\"", // Two iterations after punctuation.
     ] {
         session.set_formula(formula);
         let calculated = session.calculate();
