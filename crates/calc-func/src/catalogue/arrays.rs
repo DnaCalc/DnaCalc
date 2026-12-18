@@ -266,18 +266,14 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
             result(site, k::filtered_array(rows.len(), cols.len(), cells))
         }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
-        // The fallback is given back as it came, but an array taken out of a group's cell is
-        // FILTER's own array then, which spills (Excel 16.0.20625, sweep280 money r9 FB3:
-        // `=FILTER({1;2},{0;0},INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2))` spills
-        // 7, 8). Whether INDEX spills a group's FILTER result follows its arguments (calc-fml):
-        // LAMBDA(x,FILTER(x,x<0,{7,8})) spills 7, 8 (dc-h9u.2), LAMBDA(x,FILTER({1,2},{0,0},
-        // {7,8})) and LAMBDA(x,FILTER({7,8},{1,1})) show 7 (GB3).
+        // An array here is FILTER's own result, not the typed or held array it was given
+        // (dc-h9u.2): =INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,FILTER(x,x<0,{7,8})),0,0),1,2)
+        // spills 7, 8 where LAMBDA(x,{7,8}) gives 7 (Excel 16.0.20625, 2026-12-17).
         None => {
             let fallback = kit::as_result(site, args, 2, services)?;
             Ok(match fallback.core_ref() {
-                CoreRef::Array(array) if array.is_boxed() && fallback.callable_value().is_none() => {
-                    let cells = array.iter_row_major().cloned().collect();
-                    CalcValue::array(CalcArray::new(array.shape(), cells).expect("the same shape"))
+                CoreRef::Array(array) if fallback.callable_value().is_none() => {
+                    CalcValue::array(array.clone().computed_for_group_index())
                 }
                 _ => fallback,
             })
