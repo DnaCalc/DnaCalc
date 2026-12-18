@@ -328,9 +328,7 @@ fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &
 fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
     use k::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     // Products and quotients below DBL_MIN are +0, as Excel's operators store them (dc-tq3mr).
-    let flush = k::real_policy::excel_underflow_to_zero;
-    let mul = |a: f64, b: f64| flush(k::excel_numeric::excel_x87_mul(a, b));
-    let div = |a: f64, b: f64| flush(k::excel_numeric::excel_x87_div(a, b));
+    use k::real_policy::{excel_stored_div as div, excel_stored_mul as mul};
     let n = pairs.len();
     if n == 0 {
         return fail(WorksheetErrorCode::Div0);

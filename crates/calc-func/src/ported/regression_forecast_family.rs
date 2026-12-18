@@ -3,7 +3,10 @@
 //! statistics family reads a reference argument into an array before the call.
 
 use crate::ported::excel_numeric;
-use crate::ported::real_policy::excel_underflow_to_zero;
+// Both the fit and its statistics store each product and quotient, flushing
+// subnormals. Differences (centred response, intercept and SSreg) can retain
+// cancellation below the normal range (dc-f41n9, dc-zis2b, Excel 16.0.20625).
+use crate::ported::real_policy::{excel_stored_div as div, excel_stored_mul as mul};
 use crate::value::{CalcArray, CalcValue, CoreRef, CoreValue, WorksheetErrorCode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,16 +457,6 @@ fn regression_intermediate(value: f64) -> f64 {
     if value.is_finite() { value } else { 0.0 }
 }
 
-// Both the fit and its statistics store each product and quotient, flushing
-// subnormals. Differences (centred response, intercept and SSreg) can retain
-// cancellation below the normal range (dc-f41n9, dc-zis2b, Excel 16.0.20625).
-fn mul(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b))
-}
-
-fn div(a: f64, b: f64) -> f64 {
-    excel_underflow_to_zero(excel_numeric::excel_x87_div(a, b))
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FitKind {
@@ -719,7 +712,7 @@ fn linear_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
         .coefficients
         .iter()
         .zip(x.iter())
-        .map(|(b, x)| excel_underflow_to_zero(excel_numeric::excel_x87_mul(*b, *x)));
+        .map(|(b, x)| mul(*b, *x));
     let first = terms.next().unwrap_or(0.0);
     excel_numeric::excel_x87_add(
         terms.fold(first, |sum, term| excel_numeric::excel_x87_add(sum, term)),
@@ -734,7 +727,6 @@ fn linear_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
 /// prediction is 2^-930 while at {-1030,100} it is 0, and with EXP(intercept) = 2^100 at
 /// {-600,-430} it is 0, at {-600,-400} 2^-900; dc-j9k.804's single predictor at -1030 is 0).
 fn exponential_prediction(model: &LinearRegressionModel, x: &[f64]) -> f64 {
-    let mul = |a: f64, b: f64| excel_underflow_to_zero(excel_numeric::excel_x87_mul(a, b));
     let product = model
         .coefficients
         .iter()
