@@ -90,11 +90,18 @@ foreach ($case in $set.cases) {
             $want = $_[1] -replace '^logical:true$', 'logical:True' -replace '^logical:false$', 'logical:False'
             $back -cne $want })
         if ($changed.Count -gt 0) { $refused = $true; $answer.value = 'unread:input-changed' }
+        # Excel's own seconds, beside the answer and never compared: the entry (which calculates in automatic
+        # mode) and the full calculation, each timed around its one call into Excel, so no queue wait enters.
+        $timing = [ordered]@{}
         if (-not $refused) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             try { $target.Formula2 = [string]$case.formula } catch { $refused = $true; $answer.value = 'entry:refused'; $answer.entry_error = $_.Exception.Message }
+            $timing.entry_seconds = $clock.Elapsed.TotalSeconds
         }
         if (-not $refused) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
             $OwnedExcel.CalculateFull()
+            $timing.calculate_seconds = $clock.Elapsed.TotalSeconds
             $answer.value = Form $target.Value2
             if ([bool]$target.HasSpill) {
                 $range = $target.SpillingToRange
@@ -111,6 +118,7 @@ foreach ($case in $set.cases) {
         $copy = [ordered]@{}
         foreach ($p in $case.PSObject.Properties) { $copy[$p.Name] = $p.Value }
         $copy.answer = $answer
+        if ($timing.Count -gt 0) { $copy.excel_timing = $timing }
         $answered.Add($copy)
     } finally {
         $book.Close($false)

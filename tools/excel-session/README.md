@@ -11,6 +11,15 @@ quit Excel or release its application RCW. They may close their own workbooks. T
 one owned process alive until shutdown, crash, baseline drift or a fresh-required job. Stop it
 with `submit.ps1 -Stop`; inspect it with `submit.ps1 -Status`.
 
+`cell-context-limited.ps1 -Cases <set> -Result <answered> -LimitSeconds N [-Ids ...]` asks chosen
+cell-context cases one per job, each job with its own deadline, so a formula Excel never finishes is
+told from a slow one (dc-4pn60). A case the host stopped at its deadline is answered
+`{"outcome": "no-answer", "limit_seconds": N}` with the host's deadline record beside it; `cells
+judge` counts it apart from matched, mismatched and refused. Every finished case carries
+`excel_timing` (the entry and the full calculation, each timed around its one call into Excel),
+which is never compared. It needs no broker: run it through `on-private-desktop.ps1` with its own
+`-SessionDirectory`.
+
 The file queue retains every request, worker log and receipt. Among waiting jobs, ordinary jobs
 run first, grouped by environment, then fresh-required jobs grouped the same way. Use
 `-FreshRequired` for process lifecycle, first-open, unmanaged registration and other jobs whose
