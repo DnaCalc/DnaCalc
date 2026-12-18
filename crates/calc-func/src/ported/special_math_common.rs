@@ -1164,25 +1164,20 @@ fn bratio_bgrat_checked(
     let r = if b * z == 0.0 {
         0.0
     } else {
-        let mut r0 =
-            b * (1.0 + bratio_gam1(b)) * crate::ported::excel_numeric::excel_exp(b * crt_log(z));
-        r0 = r0
-            * crate::ported::excel_numeric::excel_exp(a * lnx)
-            * crate::ported::excel_numeric::excel_exp(0.5 * bm1 * lnx);
-        if b < 1.0 {
+        let r0 = if b < 1.0 {
             // Excel 16.0.20625.20142 (dc-zcdae, lane fbl4): `exp(b ln z - z - GAMMALN(b))` with the
             // log-gamma stored; the flush edge in `b` sits on the stored logarithm's grid.
-            r0 = crate::ported::excel_numeric::excel_beta_bgrat_prefactor(
+            crate::ported::excel_numeric::excel_beta_bgrat_prefactor(
                 b,
                 z,
                 crate::ported::excel_numeric::gammaln_excel(b),
-            );
-        } else if let Ok(dens) =
+            )
+        } else {
+            // The unit shape: `z` times the gamma density at `b`. At a subnormal `z` the density's
+            // division by `z` fails, and the prefactor, below `z`, is zero.
             crate::ported::beta_gamma_stats_family::gamma_dist_kernel(z, b, 1.0, false)
-        {
-            // The unit shape: `z` times the gamma density at `b`.
-            r0 = z * dens;
-        }
+                .map_or(0.0, |dens| z * dens)
+        };
         // Excel stores a subnormal prefactor as zero (BETA.DIST at b = DBL_MIN, x > 0.95, 20625:
         // dc-j9k.782), at a subnormal shape b too (sweep280 2026-12-17: BETA.DIST(0.99,20,b,TRUE)
         // is 0 for b = 2^-1022, its predecessor and 2^-1023, #DIV/0! at 2^-1026).
