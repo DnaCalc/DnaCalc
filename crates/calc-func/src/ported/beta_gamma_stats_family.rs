@@ -1,5 +1,5 @@
 use crate::ported::special_math_common::{
-    bisect_inverse_closest, gratio_checked, ln_gamma, regularized_beta, regularized_beta_checked,
+    gratio_checked, regularized_beta_checked,
 };
 use crate::value::WorksheetErrorCode;
 
@@ -7,14 +7,6 @@ use crate::value::WorksheetErrorCode;
 /// `GAMMA.DIST`, `GAMMADIST`, `BETA.DIST`, `BETADIST`, `BETA.INV`, and `BETAINV` reject
 /// `alpha` or `beta` strictly below this bit pattern (`<= 0x0000_ffff_ffff_ffff`) with `#NUM!`.
 const EXCEL_SUBNORMAL_SHAPE_MIN: f64 = f64::from_bits(0x0001_0000_0000_0000);
-
-fn bool_flag(value: f64) -> bool {
-    value != 0.0
-}
-
-fn beta_log_norm(alpha: f64, beta: f64) -> f64 {
-    ln_gamma(alpha) + ln_gamma(beta) - ln_gamma(alpha + beta)
-}
 
 fn validate_beta_shape(
     alpha: f64,
@@ -135,12 +127,11 @@ fn beta_dist_at(
 }
 
 /// Lower-tail starting approximations from Abramowitz and Stegun 26.4.17 and
-/// 26.5.20. Keep the small-shape power proposal separate from a rounded upper
-/// endpoint: Excel's iteration treats them differently.
+/// 26.5.20: an interior start (the small-shape power proposal among them), or a start rounded to an
+/// endpoint, which the iteration moves 1e-6 inside.
 #[derive(Clone, Copy)]
 enum BetaStart {
     Interior(f64),
-    LowerPower(f64),
     UpperEndpoint,
     Failed,
     LowerEndpoint,
@@ -255,7 +246,7 @@ fn beta_inverse_start(p: f64, a: f64, b: f64) -> Option<BetaStart> {
         } else if x >= 1.0 {
             BetaStart::UpperEndpoint
         } else {
-            BetaStart::LowerPower(x)
+            BetaStart::Interior(x)
         });
     }
     if chi == 0.0 {
@@ -313,7 +304,7 @@ fn beta_correction_squared(residual: f64, density: f64) -> f64 {
 ///   search; the 700th is #NUM! unless the best residual is within 1e-12 of `p`. A step into the
 ///   cdf's cliff above x = 0.7 (cdf 1e-33 where the root needs 1e-260) costs 579 thirdings on the
 ///   way back, which is what turns such rows into #NUM!.
-fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErrorCode> {
+fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_pow_chain, excel_x87_div, excel_x87_mul, excel_x87_sub};
     const MAX_TRIALS: usize = 700;
     const STEP_LIMIT: usize = 500;
@@ -332,16 +323,12 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
     let tolerance_squared = excel_pow_chain(10.0, exponent.max(-300.0)).min(f64::EPSILON * f64::EPSILON);
 
     let mut iters = 0usize;
-    let Some(start) = beta_inverse_start(p, a, b) else {
-        return Ok(None);
-    };
-    let mut x = match start {
-        BetaStart::Failed => return Err(WorksheetErrorCode::Num),
-        BetaStart::Interior(x) => x,
-        BetaStart::LowerEndpoint => 1e-6,
-        BetaStart::LowerPower(x) if x > 0.0 && x < 1.0 => x,
-        BetaStart::LowerPower(_) => return Ok(None),
-        BetaStart::UpperEndpoint => 1.0 - 1e-6,
+    // A start that cannot be formed (NaN) is #NUM!, as the distribution at it would be.
+    let mut x = match beta_inverse_start(p, a, b) {
+        None | Some(BetaStart::Failed) => return Err(WorksheetErrorCode::Num),
+        Some(BetaStart::Interior(x)) => x,
+        Some(BetaStart::LowerEndpoint) => 1e-6,
+        Some(BetaStart::UpperEndpoint) => 1.0 - 1e-6,
     };
     let mut last_correction = 0.0;
     let mut last_adjustment: f64 = 1.0;
@@ -371,17 +358,17 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
         // rows 0 differ in answer-or-#NUM!, against 2 with the 700-trial cap alone).
         if iters >= STEP_LIMIT {
             return if best_err <= STEP_TOLERANCE * p {
-                Ok(Some(best_x))
+                Ok(best_x)
             } else {
                 Err(WorksheetErrorCode::Num)
             };
         }
         if err_df == 0.0 {
-            return Ok(Some(best_x));
+            return Ok(best_x);
         }
         let correction = excel_x87_div(df, density);
         if !correction.is_finite() || beta_correction_squared(df, density) <= tolerance_squared {
-            return Ok(Some(best_x));
+            return Ok(best_x);
         }
         // Test the residual against the previous Newton correction before dividing
         // this residual by the density. Their stored product can flush to zero even
@@ -402,7 +389,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                 }
                 // AS 109 tests both the full correction and the bound on the next step.
                 if excel_x87_mul(step_limit, step_limit) <= tolerance_squared {
-                    return Ok(Some(best_x));
+                    return Ok(best_x);
                 }
             }
         }
@@ -412,14 +399,14 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
             trials += 1;
             if trials >= MAX_TRIALS {
                 return if best_err <= 1e-12 * p {
-                    Ok(Some(best_x))
+                    Ok(best_x)
                 } else {
                     Err(WorksheetErrorCode::Num)
                 };
             }
             let scaled = flush_subnormal(excel_x87_mul(factor, df));
             if scaled == 0.0 {
-                return Ok(Some(best_x));
+                return Ok(best_x);
             }
             last_adjustment = excel_x87_div(scaled, density);
             let next = excel_x87_sub(x, last_adjustment);
@@ -429,7 +416,7 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<Option<f64>, WorksheetErr
                     // rounds back to x. The CDF can jump by more than p in
                     // one ulp of x. The residual test belongs to the step
                     // and trial limits above.
-                    return Ok(Some(best_x));
+                    return Ok(best_x);
                 }
                 x = next;
                 iters += 1;
@@ -483,9 +470,7 @@ pub(crate) fn beta_inv_unit_root(probability: f64, alpha: f64, beta: f64) -> Res
         (probability, alpha, beta, false)
     };
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
-    let z = beta_newton_lower(probability, alpha, beta)?.unwrap_or_else(|| {
-        bisect_inverse_closest(probability, 0.0, 1.0, |v| regularized_beta(v, alpha, beta))
-    });
+    let z = beta_newton_lower(probability, alpha, beta)?;
     Ok(if reflected {
         excel_x87_add(0.5, excel_x87_sub(0.5, z))
     } else {
@@ -626,7 +611,7 @@ pub fn gamma_dist_kernel(
         // for beta in {1,2,4} on 68/68 (and beta=2 on the earlier 154/154
         // bank). Staging is divide-then-sqrt, matching the df=1 chi route
         // when beta=2. Other shapes are not claimed.
-        if alpha == 0.5 && beta > 0.0 && beta.is_finite() {
+        if alpha == 0.5 {
             // The root is the worksheet's SQRT: x87, rounded to 64 bits, then stored (48 of 48
             // separating rows, Excel 16.0.20625).
             let root = crate::ported::excel_numeric::excel_sqrt_staged(y);
@@ -667,9 +652,9 @@ pub fn gamma_dist_kernel(
         // The density is the Poisson mass at `alpha` of mean `x/beta`, stored, times the stored
         // `alpha/x`: R30's scaled public calls read the ratio, and with this mass every one of
         // the 750 unit-shape rows of the bank agrees, where `exp(-x/beta)/beta` does not.
-        // Excel 16.0.20527.20196 (dc-ymjf.2.141): subnormal `y = x/beta` flushes to 0.0 (causing
-        // `poisson_mass(alpha, 0.0)` -> #NUM!), subnormal `poisson_mass` flushes to 0.0 before
-        // scaling, and subnormal final `pdf` flushes to 0.0.
+        // Excel 16.0.20527.20196 (dc-ymjf.2.141): subnormal `y = x/beta` flushes to 0.0 (the mass at
+        // mean 0 is #NUM!), subnormal `poisson_mass` flushes to 0.0 before scaling, and subnormal
+        // final `pdf` flushes to 0.0.
         use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
         // Excel 20625 reports #NUM! for overflow of alpha/x before the mass's #DIV/0!
         // normalizer error (dc-j9k.459).
@@ -721,85 +706,50 @@ pub(super) fn gamma_halley_unit(
     };
     const MAX_TRIALS: usize = 105;
 
-    let mut x = if !is_upper_q {
-        // The lower-tail power estimate is exact at the underflow scale.
-        // Excel 20527: 56 controls separate an estimate rounded to zero
-        // from a nonzero subnormal, which fails with #DIV/0! before scale is applied.
-        // AS 91 `exp(((ln(p) + gammaln(a)) + ln(a)) / a)` avoids `1 + a` absorption at
-        // small `a` and matches live Excel's addition order on `a ~ exp(-8)` probes (dc-iuwct.58).
-        let power_seed = || -> Result<f64, WorksheetErrorCode> {
-            let log_seed = excel_x87_div(
-                excel_x87_add(
-                    excel_x87_add(excel_log(prob), gammaln_excel(a)),
-                    excel_log(a),
-                ),
-                a,
-            );
-            // Excel 20527 (dc-j9k.284): a logarithm that overflows in the division by the shape
-            // is #NUM!, not an exponential that underflows to zero.
-            if !log_seed.is_finite() {
-                return Err(WorksheetErrorCode::Num);
-            }
-            Ok(excel_exp(log_seed))
-        };
-        let small_shape_seed = if a < 1.0 {
-            let seed = power_seed()?;
-            if seed == 0.0 {
-                return Ok(0.0);
-            }
-            if seed.is_subnormal() {
-                return Err(WorksheetErrorCode::Div0);
-            }
-            Some(seed)
-        } else {
-            None
-        };
-        if 2.0 * a < excel_x87_mul(-1.24, excel_log(prob)) {
-            let seed = match small_shape_seed {
-                Some(seed) => seed,
-                None => power_seed()?,
-            };
-            if seed == 0.0 {
-                return Ok(0.0);
-            }
-            if seed.is_subnormal() {
-                return Err(WorksheetErrorCode::Div0);
-            }
-            seed
-        } else if a > 1.0 {
-            let z = crate::ported::normal_log_family::norm_s_inv_kernel(prob)?;
-            goldstein_initial_unit(z, a).ok_or(WorksheetErrorCode::Num)?
-        } else {
-            let v = excel_x87_div(1.0, excel_x87_mul(9.0, a));
-            let z = crate::ported::normal_log_family::norm_s_inv_kernel(prob)?;
-            let c = excel_x87_add(
-                excel_x87_sub(1.0, v),
-                excel_x87_mul(z, excel_sqrt_staged(v)),
-            );
-            if !(c > 0.0) {
-                return Err(WorksheetErrorCode::Num);
-            }
-            excel_x87_mul(a, excel_exp(excel_x87_mul(3.0, excel_log(c))))
-        }
+    // The start reads the lower-tail probability: the right-tail chi-square callers fold theirs
+    // as 0.5 + (0.5 - q) and take z = -NORM.S.INV(q), so a tiny q survives without 1 - q.
+    let (lower_prob, z_of) = if is_upper_q {
+        (excel_x87_add(0.5, excel_x87_sub(0.5, prob)), -1.0)
     } else {
-        let p_comp = excel_x87_add(0.5, excel_x87_sub(0.5, prob));
-        if p_comp < 1.0 && 2.0 * a < excel_x87_mul(-1.24, excel_log(p_comp)) {
-            let log_seed = excel_x87_div(
-                excel_x87_add(
-                    excel_x87_add(excel_log(p_comp), gammaln_excel(a)),
-                    excel_log(a),
-                ),
-                a,
-            );
-            let seed = excel_exp(log_seed);
-            if seed == 0.0 || seed.is_subnormal() {
-                return Ok(0.0);
-            }
-            seed
-        } else {
-            let z = -crate::ported::normal_log_family::norm_s_inv_kernel(prob)?;
-            goldstein_initial_unit(z, a).ok_or(WorksheetErrorCode::Num)?
+        (prob, 1.0)
+    };
+    let normal_quantile = || -> Result<f64, WorksheetErrorCode> {
+        Ok(z_of * crate::ported::normal_log_family::norm_s_inv_kernel(prob)?)
+    };
+    let mut x = if 2.0 * a < excel_x87_mul(-1.24, excel_log(lower_prob)) {
+        // AS 91's power estimate `exp(((ln(p) + gammaln(a)) + ln(a)) / a)`, in that addition order
+        // (live Excel on a ~ exp(-8), dc-iuwct.58). A logarithm that overflows in the division by
+        // the shape is #NUM! (Excel 20527, dc-j9k.284); an estimate that rounds to zero is the
+        // answer 0, and a subnormal one fails with #DIV/0! before the scale is applied (Excel
+        // 20527: 56 controls).
+        let log_seed = excel_x87_div(
+            excel_x87_add(excel_x87_add(excel_log(lower_prob), gammaln_excel(a)), excel_log(a)),
+            a,
+        );
+        if !log_seed.is_finite() {
+            return Err(WorksheetErrorCode::Num);
         }
+        let seed = excel_exp(log_seed);
+        if seed == 0.0 {
+            return Ok(0.0);
+        }
+        if seed.is_subnormal() {
+            return Err(WorksheetErrorCode::Div0);
+        }
+        seed
+    } else if a > 1.0 {
+        goldstein_initial_unit(normal_quantile()?, a).ok_or(WorksheetErrorCode::Num)?
+    } else {
+        // Wilson-Hilferty's cube `a * exp(3 ln c)` (dc-j9k.64).
+        let v = excel_x87_div(1.0, excel_x87_mul(9.0, a));
+        let c = excel_x87_add(
+            excel_x87_sub(1.0, v),
+            excel_x87_mul(normal_quantile()?, excel_sqrt_staged(v)),
+        );
+        if !(c > 0.0) {
+            return Err(WorksheetErrorCode::Num);
+        }
+        excel_x87_mul(a, excel_exp(excel_x87_mul(3.0, excel_log(c))))
     };
 
     if x == 0.0 {
@@ -870,7 +820,7 @@ pub(super) fn gamma_halley_unit(
             return Ok(x);
         }
 
-        let log_slope = excel_x87_sub(excel_x87_div(a - 1.0, x), 1.0);
+        let log_slope = excel_x87_sub(excel_x87_div(excel_x87_sub(a, 1.0), x), 1.0);
         // The curvature product stores separately and flushes below the
         // normal range (Excel 16.0.20625.20142, dc-j9k.71).
         let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
@@ -910,9 +860,6 @@ pub(super) fn gamma_halley_unit(
             return Err(WorksheetErrorCode::Num);
         }
         trials += 1;
-        if next == x {
-            return Ok(best_x);
-        }
         x = next;
     }
 }
@@ -2524,9 +2471,6 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_j9k_732_beta_inv_reflected_unit_first_shape_with_a_huge_second_shape() {
         let f = f64::from_bits;
-        let (pp, aa) = (1.0 - f(0x3fe2f52ef79ac3f4), 1.0);
-        let st = beta_inverse_start(pp, aa, f(0x7fe04d51f1a5e2e4));
-        eprintln!("DBG {pp} {}", match st { Some(BetaStart::Failed)=>"failed".to_string(), Some(BetaStart::Interior(x))=>format!("int {x}"), Some(BetaStart::LowerPower(x))=>format!("lp {x}"), Some(BetaStart::LowerEndpoint)=>"le".into(), Some(BetaStart::UpperEndpoint)=>"ue".into(), None=>"none".into()});
         let got = beta_inv_kernel(f(0x3fe2f52ef79ac3f4), f(0x7fe04d51f1a5e2e4), 1.0, f(0x3e7ad7f29abcaf48), f(0x40ae57aaa058d6f7));
         assert_eq!(got.map(f64::to_bits), Ok(0x409e57aaa05c31f6));
     }
