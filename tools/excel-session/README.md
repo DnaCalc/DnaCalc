@@ -20,7 +20,10 @@ during which Excel's process ended (a lost connection, and the exact owned proce
 calculation Excel left pending after the full calculation (its cell reads 0, which Excel never
 worked out: `=SEQUENCE(1048576,16385)` at AC1) is answered `{"outcome": "not-calculated", ...}` by
 `cell-context-job.ps1` on any route. `cells judge` counts all three apart from matched, mismatched
-and refused. `-FreshExcel` runs every case in a new Excel. Every finished case carries
+and refused. `-FreshExcel` runs every case in a new Excel: use it only to repeat one case alone,
+since every Excel process leaves about 64 MB of Office diagnostic logs in
+`%LOCALAPPDATA%\Temp\Diagnostics\EXCEL` that nothing removes (140 fresh Excels in one hour took
+9 GB of C:, 2026-12-18). Every finished case carries
 `excel_timing` (the entry and the full calculation, each timed around its one call into Excel),
 which is never compared. It needs no broker: run it through `on-private-desktop.ps1` with its own
 `-SessionDirectory`.
