@@ -48,7 +48,7 @@ function Ask-One($Case, [string]$In, [string]$Out) {
     if ($null -eq $failure) {
         $got = Get-Content -LiteralPath $Out -Raw -Encoding utf8 | ConvertFrom-Json
         return @{kind = 'answered'; case = $got.cases[0]; provenance = $got.capture_provenance
-            text = "$($got.cases[0].answer.value) in $($got.cases[0].excel_timing.calculate_seconds) s"}
+            text = "$(if ($got.cases[0].answer.outcome) { $got.cases[0].answer.outcome } else { $got.cases[0].answer.value }) in $($got.cases[0].excel_timing.calculate_seconds) s"}
     }
     $id = if ($failure -match 'evidence retained: (\S+)') { $Matches[1] } else { $null }
     if (-not $id) {
