@@ -445,7 +445,9 @@ fn prediction_input_from_optional(
 /// The collinearity test's bound on a column's remaining over its initial sum of squares (5 above).
 const COLLINEAR_REMAINDER: f64 = 1.0 / (1u64 << 41) as f64;
 
-/// Excel 20625 substitutes zero for a stored regression intermediate that is no finite number:
+/// Excel 20625 substitutes zero for a stored regression intermediate that is no finite number
+/// (each site below where Excel stores one; the running sum of the constant's variance is not
+/// one, [`statistics_block`]):
 /// an overflow, or a step a number past the double range (a NaN to the arithmetic) entered. Each
 /// centred value is one such store, and so is each value of a fit without a constant, so the
 /// running sum of a mean starts again from 0 after that number and its centred value is 0 (Excel
@@ -916,7 +918,13 @@ fn statistics_block(fit: &RegressionFit, use_const: bool, first: Vec<f64>) -> Ca
             // constant's diagonal entry, adds active predictor diagonals in
             // unpermuted 0..k order, then row-major active predictor pairs
             // (p_i, p_j) for i < j, and finally the (p_i, const) pairs
-            // (Carbon cb12 / dc-j9k.69, Excel 16.0.20527).
+            // (Carbon cb12 / dc-j9k.69, Excel 16.0.20527). Each product is a stored step, 0 past
+            // the double range, but the running sum is not: a sum past the range is #NUM!
+            // (Excel 16.0.20625, stats r4 seb: the constant's standard error of
+            // LINEST(s*1E+151*{1;-1;2;-2;0.5},1E+150*(1+{0,3;1,1;2,4;3,1;4,5}/1024),TRUE,TRUE) is
+            // 8.106306616916322E+153 at s = 3, #NUM! at 4 and 5, 5.971947799751816E+153 at 6,
+            // where a weighted product passes the range and drops out, and 2.591193877977589E+151
+            // at 8).
             let weights: Vec<f64> = fit
                 .order
                 .iter()
