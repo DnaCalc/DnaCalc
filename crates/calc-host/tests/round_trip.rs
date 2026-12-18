@@ -30914,8 +30914,8 @@ fn dc_8wp_3__getpivotdata_handles_ambiguous_and_refuses_unmeasured_layouts() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
-    // The double hyphen U+30A0 after é is measured. Excel 16.0.20625 (firehorse
-    // /tmp/ask/u30a0-host.txt and u30a0-host.out, 2026-12-18), A1 = "é"&UNICHAR(12448),
+    // The double hyphen U+30A0 after é is measured. Excel 16.0.20625 (saved answers
+    // functions-text-double-hyphen-after-e, 2026-12-18), A1 = "é"&UNICHAR(12448),
     // A2 = "Amount": A1>A2 TRUE, A1<A2 FALSE, A1=A2 FALSE, MATCH(A1,A1:A2,0) 1,
     // XMATCH(A1,SORT(A1:A2)) 2, INDEX(SORT(A1:A2),1) "Amount".
     use calc_host::WorkbookCommand;
@@ -30939,7 +30939,8 @@ fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
     }));
     assert!(sorted.accepted(), "{sorted:?}");
     for (addr, text) in [("A1", "Amount"), ("A2", "é\u{30A0}")] {
-        assert_eq!(book.host().model().cell(at(s, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+        let expected = calc_host::interpret_entry(text).unwrap();
+        assert_eq!(book.host().model().cell(at(s, addr)), expected.as_ref());
     }
 }
 
@@ -30947,7 +30948,8 @@ fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_8wp_14__undecidable_lookup_text_refuses() {
     // The weight of an iteration mark after a special other than the four measured
-    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2).
+    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2). Excel orders it against each
+    // label these tests use (saved answers functions-text-iteration-after-hyphen, 2026-12-18).
     let undecidable = "é-\u{309E}";
     assert_eq!(
         calc_fml::text_order(
