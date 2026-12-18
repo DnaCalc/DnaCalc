@@ -305,6 +305,8 @@ pub fn lay_out(
     )
     .map_err(|e| format!("open: {e:?}"))?;
     session.set_clock(clock);
+    // Excel's side is a new workbook too, never saved, so CELL("filename") is empty text there.
+    session.set_file_location("Book1".to_owned());
     let sheets = case["sheets"].as_array().ok_or("case: sheets")?;
     let mut ids: BTreeMap<String, SheetId> = BTreeMap::new();
     for (i, sheet) in sheets.iter().enumerate() {

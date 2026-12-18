@@ -610,7 +610,7 @@ ported_shared_family! {
     // E1 #N/A).
     49 trimmean |s, a, sv| {
         direct_first(s, a)?;
-        let percent = num(s, a, 1)?;
+        let percent = num_as_stored(s, a, 1)?;
         let mut values = list(s, a, 0, sv)?;
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
     }

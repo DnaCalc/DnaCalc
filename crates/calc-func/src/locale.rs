@@ -1241,7 +1241,12 @@ impl FormatProfile {
                 "." => ".",
                 "," => ",",
                 " " => " ",
-                "\u{00A0}" => "\u{00A0}",
+                // Excel works with an ordinary space when the settings name a no-break one, though
+                // Application.International still reports the no-break space (Excel 16.0.20625,
+                // en-ZA, sweep280 usd1 and usd2, 2026-12-17: FIXED and DOLLAR write U+0020,
+                // `=TEXT(1234567.891,"# ##0")` is "1 234 568", a no-break space in the code is a
+                // literal, and VALUE reads "1 234" but not its no-break form).
+                "\u{00A0}" => " ",
                 "\u{202F}" => "\u{202F}",
                 "'" => "'",
                 "\u{2019}" => "\u{2019}",
