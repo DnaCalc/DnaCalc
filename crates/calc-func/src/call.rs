@@ -690,6 +690,14 @@ pub enum FunctionFault {
         /// Catalogue entry that reached the unavailable arithmetic site.
         id: FunctionId,
     },
+    /// The kernel used an element of an array argument that is not read yet
+    /// ([`CalcValue::unread`]): the caller reads that cell and calls again. A search uses only the
+    /// elements it probes, so a formula whose own cell sits where a search never looks calculates
+    /// as in Excel (dc-n15y2).
+    UnreadElement {
+        /// The cell the element comes from.
+        cell: CellKey,
+    },
 }
 
 /// The kernel of an eager entry: its arguments, all evaluated and admitted, and the services.
