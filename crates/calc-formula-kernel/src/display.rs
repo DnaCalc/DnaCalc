@@ -347,5 +347,8 @@ fn function_fault(fault: &FunctionFault) -> String {
             "function fault in {}: no Exact implementation",
             function_label(*id)
         ),
+        FunctionFault::UnreadElement { cell } => {
+            format!("function fault: an element from {cell:?} was used before it was read")
+        }
     }
 }
