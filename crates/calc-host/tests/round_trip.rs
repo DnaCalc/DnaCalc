@@ -15452,8 +15452,9 @@ fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_a
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_does_not_collate_hidden_merge_or_array_labels() {
-    // The collation of this label is deliberately unresolved (dc-zsn.2).
-    check_sort_with_hidden_labels("é゠", &[calc_host::SortOptions::default()]);
+    // The collation of this label is deliberately unresolved (dc-zsn.2): an iteration mark after a
+    // special other than the four measured (U+309E after a hyphen-minus).
+    check_sort_with_hidden_labels("é-\u{309E}", &[calc_host::SortOptions::default()]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -16757,8 +16758,9 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     let rev = book.host().revision().get();
     refuse(&mut book, 3, rev);
     refuse(&mut book, 1, rev - 1);
-    // The double hyphen's weight after a non-ASCII base remains unresolved (dc-zsn.2).
-    assert!(enter(&mut book, at(s, "A2"), "é゠").accepted());
+    // The weight of an iteration mark after a special other than the four measured
+    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2).
+    assert!(enter(&mut book, at(s, "A2"), "é-\u{309E}").accepted());
     assert!(enter(&mut book, at(s, "A1"), "text").accepted());
     let rev = book.host().revision().get();
     let r = refuse(&mut book, 1, rev);
@@ -30911,9 +30913,42 @@ fn dc_8wp_3__getpivotdata_handles_ambiguous_and_refuses_unmeasured_layouts() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
+    // The double hyphen U+30A0 after é is measured. Excel 16.0.20625 (firehorse
+    // /tmp/ask/u30a0-host.txt and u30a0-host.out, 2026-12-18), A1 = "é"&UNICHAR(12448),
+    // A2 = "Amount": A1>A2 TRUE, A1<A2 FALSE, A1=A2 FALSE, MATCH(A1,A1:A2,0) 1,
+    // XMATCH(A1,SORT(A1:A2)) 2, INDEX(SORT(A1:A2),1) "Amount".
+    use calc_host::WorkbookCommand;
+    assert_eq!(
+        calc_fml::text_order(
+            &"é\u{30A0}".encode_utf16().collect::<Vec<_>>(),
+            &"Amount".encode_utf16().collect::<Vec<_>>(),
+        ),
+        Some(std::cmp::Ordering::Greater)
+    );
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    assert!(enter(&mut book, at(s, "A1"), "é\u{30A0}").accepted());
+    assert!(enter(&mut book, at(s, "A2"), "Amount").accepted());
+    let revision = book.host().revision().get();
+    let sorted = book.dispatch(SkinIntent::Command(WorkbookCommand::SortRows {
+        area: GridArea::new(at(s, "A1"), at(s, "A2")).unwrap(),
+        keys: vec![calc_host::SortKey { column: 1, descending: false }],
+        header: false,
+        revision,
+    }));
+    assert!(sorted.accepted(), "{sorted:?}");
+    for (addr, text) in [("A1", "Amount"), ("A2", "é\u{30A0}")] {
+        assert_eq!(book.host().model().cell(at(s, addr)), calc_host::interpret_entry(text).unwrap().as_ref());
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_8wp_14__undecidable_lookup_text_refuses() {
-    // The leading double hyphen is measured. Its weight after é remains unresolved (dc-zsn.2).
-    let undecidable = "é゠";
+    // The weight of an iteration mark after a special other than the four measured
+    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2).
+    let undecidable = "é-\u{309E}";
     assert_eq!(
         calc_fml::text_order(
             &undecidable.encode_utf16().collect::<Vec<_>>(),
