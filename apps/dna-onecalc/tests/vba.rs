@@ -250,15 +250,9 @@ Public Function TypedLong(x As Long)
  TypedLong = x
 End Function
 "#;
-    // Verify admission of this exact host-object source: native results must exercise JIT,
-    // while the same portable cases exercise the interpreter in each browser.
+    // A load that names no engine uses the interpreter on every target (dc-tey4.14).
     let registrations = calc_vba::load_module("Grid", source, 1000).unwrap();
-    let selected = if cfg!(target_arch = "wasm32") {
-        "backend: Interpreter"
-    } else {
-        "backend: Jit"
-    };
-    assert!(format!("{registrations:?}").contains(selected));
+    assert!(format!("{registrations:?}").contains("backend: Interpreter"));
     s.load_vba_module("Grid", source, 1000).unwrap();
     assert_eq!(
         result(&mut s, "=CatchWorksheetError()"),
@@ -348,8 +342,9 @@ fn vba_warm_code_reloads_fresh_state_and_cache_clear_keeps_live_calls_valid() {
     assert_eq!(result(&mut s, "=WarmCounter()"), CalcValue::number(1.0));
     let warm = calc_vba::code_cache_stats();
     assert_eq!(warm.hits, before.hits + 1);
-    #[cfg(not(target_arch = "wasm32"))]
-    assert_eq!(warm.compilations, before.compilations + 1);
+    assert_eq!(warm.misses, before.misses + 1);
+    // Only JIT preparation counts as a compilation, and the default engine is VM3.
+    assert_eq!(warm.compilations, before.compilations);
     calc_vba::clear_code_cache();
     assert_eq!(result(&mut s, "=WarmCounter()"), CalcValue::number(2.0));
 }
