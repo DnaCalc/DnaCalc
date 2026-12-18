@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r6-VDB1":{"names":{},"sheets":[{"cells":{"B1":"=2^-1022","B3":"=2^-1023"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=VDB(0,1E-300,1,1,1,1E-10,FALSE)","function":"VDB","id":"money-r6-VDB1 0000","layout":"money-r6-VDB1","layout_sha":"7c3a2d4b4604de7adc791aadbc8fd309ccfe9f775a940c21b685cc81b2629a95"},
+{"at":"D!AC1","formula":"=VDB(0,1E-300,2,1,1,1E-10,FALSE)","function":"VDB","id":"money-r6-VDB1 0001","layout":"money-r6-VDB1","layout_sha":"19be3faec8895f7ecfa9ee302b4cd77657a6c3c5127b59e90ca7b946a4a22bf5"},
+{"at":"D!AC1","formula":"=VDB(0,1E-300,1,1,1,1E-5,FALSE)","function":"VDB","id":"money-r6-VDB1 0002","layout":"money-r6-VDB1","layout_sha":"2ddab0b0ecf4a30c93dab4f56f266444c4656cda367e980fd636cbc2b85e4ad4"},
+{"at":"D!AC1","formula":"=VDB(0,5,1,1,1,0.5,FALSE)","function":"VDB","id":"money-r6-VDB1 0003","layout":"money-r6-VDB1","layout_sha":"00344d9dbbc901cd50358c08cc3e4ace13d5fd01e646e06f6c1089dce38670d7"},
+{"at":"D!AC1","formula":"=VDB(0,5,2,1,1,0.5,FALSE)","function":"VDB","id":"money-r6-VDB1 0004","layout":"money-r6-VDB1","layout_sha":"792b98eb6bab20db5ac3532af14c63c6f0ae7ff0245b6f22f07b072ee1f5573b"},
+{"at":"D!AC1","formula":"=VDB(0,5,2,1,1,0,FALSE)","function":"VDB","id":"money-r6-VDB1 0005","layout":"money-r6-VDB1","layout_sha":"aed4e435a24b5e26e574965f1000bf7307eff0a111a289d85118ca3e610bebcf"},
+{"at":"D!AC1","formula":"=VDB(0,5,1,1,1,0,FALSE)","function":"VDB","id":"money-r6-VDB1 0006","layout":"money-r6-VDB1","layout_sha":"2175e1f02b9fe48716b936f92fc18c88ddbe799e9ce47b2b9eeaa6efbdfda0c4"},
+{"at":"D!AC1","formula":"=VDB(0,5,1.5,1,1,0,FALSE)","function":"VDB","id":"money-r6-VDB1 0007","layout":"money-r6-VDB1","layout_sha":"1a32ba35e29248c44a48c071cd8c6a97401176e5414e949ca42aacb6f393318a"},
+{"at":"D!AC1","formula":"=VDB(0,5,1.5,1.5,1.5,0,FALSE)","function":"VDB","id":"money-r6-VDB1 0008","layout":"money-r6-VDB1","layout_sha":"e34629550a6204a86d561f706959afd78b542af0aa4c20ba11ff34239e8445e6"},
+{"at":"D!AC1","formula":"=VDB(2,0,1,1,1,0,FALSE)","function":"VDB","id":"money-r6-VDB1 0009","layout":"money-r6-VDB1","layout_sha":"313d9d6ba675165f363ed92c5bc5600435a25ba81b2e38be1ef5e57cfe6be63b"},
+{"at":"D!AC1","formula":"=VDB(2,0,1,1,1,B1,FALSE)","function":"VDB","id":"money-r6-VDB1 0010","layout":"money-r6-VDB1","layout_sha":"ecd4946c6db04b6632a75c36356d12438e8363377b0d9e4e3c5c775e1b9edb24"},
+{"at":"D!AC1","formula":"=VDB(2,0,1,1,1,B3,FALSE)","function":"VDB","id":"money-r6-VDB1 0011","layout":"money-r6-VDB1","layout_sha":"55a259b28e772245f1ee059f7d56a32d6800daa979427755573ea03f2d78171e"},
+{"at":"D!AC1","formula":"=VDB(B1,0,1,1,1,0.5,FALSE)","function":"VDB","id":"money-r6-VDB1 0012","layout":"money-r6-VDB1","layout_sha":"bfdce3012a86732243e87ae9f55c92fcc5c1d987a6fd2b5fec442b9b86cb7acd"},
+{"at":"D!AC1","formula":"=VDB(B1,0,1,1,1,1,FALSE)","function":"VDB","id":"money-r6-VDB1 0013","layout":"money-r6-VDB1","layout_sha":"0c1730af764a4b1b32528611c4ce3673c67eaddfea807d1fa18ac6db741cd9de"}
+]}

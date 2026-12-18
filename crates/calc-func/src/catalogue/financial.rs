@@ -467,7 +467,7 @@ ported_shared_family! {
         tv_out(s, tv::pduration(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
     }
     13 rri_fn |s, a, sv| {
-        tv_out(s, tv::rri_computed(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
+        tv_out(s, tv::rri(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
     }
     14 nominal_fn |s, a, sv| {
         tv_out(s, tv::nominal(required_num(s, a, 0)?, required_num(s, a, 1)?))

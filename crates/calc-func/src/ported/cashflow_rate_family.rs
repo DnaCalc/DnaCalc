@@ -757,6 +757,10 @@ pub(crate) fn xirr_kernel(
         // the search runs out (dc-u6870, Excel 16.0.20625, Touchstone 2026-12-12: guesses
         // -9e-300, -1e-300 and -1e-307 are #NUM!; 56 of 240 fresh rows with guesses from -1e-307
         // to -1e-300, predicted #NUM! before asking, were #NUM!, and the other 184 unchanged).
+        // The bound is pinned by the bank (3,255 rows, all held): 1e-8 |v0| loses 16, 1e-6 |v0| 15,
+        // 1e-10 |v0| 38, the width tolerance itself 39, |v0| 23, and the same test on every midpoint
+        // 17 (sweep280 money r4, r6). A positive midpoint has 0 below it, whose net value was never
+        // evaluated as a bound either; it stops on the width alone.
         if w <= tol && (m > 0.0 || fm.abs() <= 2e-8 * values[0].abs()) {
             return Ok(m);
         }

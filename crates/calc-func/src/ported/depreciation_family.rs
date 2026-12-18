@@ -46,9 +46,10 @@ pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, W
     if salvage < 0.0
         || !positive_period(life)
         || !positive_period(per)
-        // A period past the life by a subnormal still counts unless the high word of the
-        // excess is zero, as for the periods themselves (sweep280, Excel 16.0.20625:
-        // SYD(100,0,2*DBL_MIN,2.5*DBL_MIN) is #NUM!).
+        // The period is past the life when the excess is a positive period, its high word
+        // nonzero, as for the periods themselves (sweep280 money r6 SYD2, Excel 16.0.20625, life
+        // 2^-1021, cost 2^-1000: a period 2^-1026 - 2^-1073 past it is admitted, 4194304, one
+        // 2^-1026 or 2^-1025 past it #NUM!, and so at life 3*2^-1022).
         || (per > life && positive_period(per - life))
     {
         return Err(WorksheetErrorCode::Num);
@@ -70,6 +71,8 @@ pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, W
     if denominator == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
+    // cost - salvage is published before it is used: below the normal range it is 0
+    // (SYD2: SYD(2^-1020*1.125,2^-1020,2^-1021,2^-1021) is 0, not 0.5).
     let basis = publish_depreciation(crate::ported::excel_numeric::excel_x87_sub(cost, salvage))?;
     let remaining = crate::ported::excel_numeric::excel_x87_sub(life_plus_one, per);
     let numerator = crate::ported::excel_numeric::excel_x87_mul(basis, remaining);
@@ -89,71 +92,55 @@ fn publish_depreciation(value: f64) -> Result<f64, WorksheetErrorCode> {
     }
 }
 
-/// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places, with Excel's answers at
-/// each step's overflow and underflow (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls):
-/// - a subnormal `1 / life` (life above 4.4945E+307) is 0: the power is 1 and the rate 0 for every
-///   finite ratio, 0 included, but #NUM! when `salvage / cost` overflowed (DB(1E-300,1E+10,4.5E+307,
-///   0.5,6));
-/// - otherwise a ratio that overflowed, is subnormal or is 0 has power 0 and rate 1;
-/// - a whole `1 / life` below 2^32 is repeated multiplication, an overflow reading back as 0;
-/// - else `exp(ln(ratio) / life)` on the x87, a product that overflows reading back as 0 (power 1,
-///   rate 0), and an exp that overflows #NUM!.
-/// No single stored-step rule gives all of these: the zero ratio needs its own power of 0, and an
-/// overflowed ratio is 0 everywhere but at a zero exponent.
-fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
-    let ratio = crate::ported::excel_numeric::excel_x87_div(salvage, cost);
-    let exponent = crate::ported::excel_numeric::excel_x87_div(1.0, life);
-    // A subnormal reciprocal stores as zero. The zero power gives rate
-    // zero even for a zero ratio, but a ratio overflow is still #NUM!.
-    if exponent.is_subnormal() {
-        return if ratio.is_finite() { Ok(0.0) } else { Err(WorksheetErrorCode::Num) };
+/// The power DB and DDB raise their base to: POWER's repeated stored products for a whole exponent
+/// below 2^32, otherwise the x87 chain `exp(y ln x)`, at y = 1/2 the x87 root stored as SQRT stores it
+/// (DB(1,0.2878322500000005,2,1,12) is 0.464, from the double-rounded root 0.5365000000000004; lane
+/// fxc1, 2026-12-11). Each product is stored, and
+/// one past the double range reads back as 0, so a whole power that overflows is 0 and a chain whose
+/// product overflows is 1 (Excel 16.0.20625: DDB(1000,0,DBL_MAX,DBL_MAX,0.9*DBL_MAX) is 900, 0.1 to
+/// the power DBL_MAX - 1 being 1, where 0.5*DBL_MAX, a finite product, gives 0 (sweep280 cfr2 T08a);
+/// DB(360,s,DBL_MIN,1,1) is 0 for s <= 6.59 and s >= 36000 and 302.5 at s = 6.6, lane fxc1). The
+/// logarithm of 0 is minus infinity, which is no overflow: the power of 0 is 0. An exponential past
+/// the double range stays infinite.
+fn depreciation_power(base: f64, exponent: f64) -> f64 {
+    use crate::ported::excel_numeric::{excel_exp, excel_log, excel_sqrt_staged, excel_x87_mul};
+    let read_back = |product: f64| if product.is_finite() { product } else { 0.0 };
+    if exponent.fract() == 0.0 && exponent < u32::MAX as f64 {
+        read_back(crate::ported::power_fn::binexp_positive(base, exponent as u64))
+    } else if base == 0.0 {
+        0.0
+    } else if exponent == 0.5 {
+        excel_sqrt_staged(base)
+    } else {
+        excel_exp(read_back(excel_x87_mul(exponent, excel_log(base))))
     }
-    // W111 ratio/power overflow and subnormal probes publish rate=1, rather
-    // than propagating an intermediate numeric error. This is internal DB
-    // arithmetic; the source Value2 inputs remain exactly as captured.
-    let ratio = if !ratio.is_finite() || ratio.abs() < f64::MIN_POSITIVE {
-        0.0
-    } else {
-        ratio
-    };
-    let integer_power = exponent.fract() == 0.0 && exponent < u32::MAX as f64;
-    let power = if integer_power {
-        // POWER's repeated products; DB's integer dispatch is narrower than the worksheet POWER
-        // wrapper (no decimal scale at ten: the 3-place rounding hides it either way).
-        let value = crate::ported::power_fn::binexp_positive(ratio, exponent as u64);
-        if value.is_finite() { value } else { 0.0 }
-    } else if ratio == 0.0 {
-        0.0
-    } else {
-        // Above the unsigned-count sentinel, even exact integer exponents use
-        // the positive power chain. Rate-half probes distinguish it from the
-        // worksheet wrapper's wider repeated-multiplication integer branch.
-        // A life of 2 is the x87 square root (excel_pow_positive). Otherwise, when life is tiny,
-        // the chain's stored product overflows (either sign) and reads back as 0, as the
-        // odd-last bond formulas' stored steps do: the power is 1 and the rate 0 (Excel
-        // 16.0.20625: DB(360, s, DBL_MIN, 1, 1) is 0 for s <= 6.59 and s >= 36000, 302.5 at
-        // s = 6.6, where the product is finite; lane fxc1, 2026-12-11).
-        let product = crate::ported::excel_numeric::excel_x87_mul(
-            exponent,
-            crate::ported::excel_numeric::excel_log(ratio),
-        );
-        if product.is_infinite() {
-            1.0
-        } else {
-            crate::ported::excel_numeric::excel_pow_positive(ratio, exponent)
-        }
-    };
+}
+
+/// DB's rate, `1 - (salvage / cost)^(1 / life)` rounded to three places. The ratio and the exponent
+/// are stored quotients, 0 below the normal range, the ratio 0 past the double range too; the power
+/// is [`depreciation_power`] (sweep280 DB2/DB3, Excel 16.0.20625, 78 calls: a ratio that overflowed,
+/// is subnormal or is 0 has power 0 and rate 1, DB(1E-300,1E+10,4.4E+307,0.5,6) and
+/// DB(1E+10,1E-300,4.4E+307,0.5,6)). One answer is not of that rule: with an exponent below the
+/// normal range (a life above 4.4945E+307) the power is 1 and the rate 0 for every finite ratio, 0
+/// included (DB(1000,0,4.5E+307,0.5,6) is 0), but a ratio past the double range is #NUM!
+/// (DB(1E-300,1E+10,4.5E+307,0.5,6)). never.py refuses DB with a number that large, so it was not
+/// asked further.
+fn db_rate(cost: f64, salvage: f64, life: f64) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
+    let stored = |value: f64| if value.abs() < f64::MIN_POSITIVE { 0.0 } else { value };
+    let ratio = stored(excel_x87_div(salvage, cost));
+    let exponent = stored(excel_x87_div(1.0, life));
+    if exponent == 0.0 && !ratio.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let ratio = if ratio.is_finite() { ratio } else { 0.0 };
+    let power = depreciation_power(ratio, exponent);
     if power.is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }
-    let power = if power.abs() < f64::MIN_POSITIVE {
-        0.0
-    } else {
-        power
-    };
     // DB uses Excel decimal ROUND, including its 15-significant-digit input
     // staging, not binary (rate*1000+0.5).floor()/1000.
-    Ok(round_to_3_places(crate::ported::excel_numeric::excel_x87_sub(1.0, power)))
+    Ok(round_to_3_places(excel_x87_sub(1.0, stored(power))))
 }
 
 pub fn db_kernel(
@@ -343,7 +330,9 @@ fn repeat_x87_add(mut total: f64, part: f64, mut count: u64) -> f64 {
         if pair % 2 != 0 {
             continue;
         }
-        let room = if pair > 0 { FRACTION as i64 - start } else { start };
+        // A falling total stops one unit above the binade's foot: the step that would land on
+        // it rounds in the finer binade below.
+        let room = if pair > 0 { FRACTION as i64 - start } else { start - 1 };
         let pairs = (room / pair.abs()).min((count / 2) as i64);
         if pairs < 2 {
             continue;
@@ -550,18 +539,10 @@ fn switched_interval_depreciation(
             }
             let declining = publish_depreciation(mul(book, rate))?;
             let available = sub(book, salvage);
-            let denominator = if declining > available {
-                remaining_life.max(1.0)
-            } else {
-                remaining_life
-            };
-            let straight = match straight_line {
-                Some(value) => value,
-                None => publish_depreciation(div(available, denominator))?,
-            };
             // Even clipping does not hide overflow of this remaining-life
             // division. A fixed straight-line amount does not waive it either.
-            publish_depreciation(div(available, remaining_life))?;
+            let quotient = publish_depreciation(div(available, remaining_life))?;
+            let straight = straight_line.unwrap_or(quotient);
             let amount = if straight_line.is_none() && declining > available {
                 available
             } else if switch_exceeds(straight, declining.min(available)) {
@@ -638,16 +619,23 @@ fn switched_interval_depreciation(
     };
     accumulate(start_period.floor(), false)?;
     if start_period == end_period {
-        // Excel 20625 still divides 0 / 0 with no life left when the book reaches
-        // zero (dc-j9k.613), or reaches salvage with a stored rate of zero
-        // (dc-j9k.764, dc-j9k.818). A factor that gives a subnormal rate also
-        // takes the zero-rate path, and so does a declining amount book x rate that stores below
-        // DBL_MIN (Excel 16.0.20625, lt2 dc-6hlvj: cost 0, salvage 0.5 with a factor below 2 DBL_MIN).
-        let declining_flushes = publish_depreciation(mul(book, rate))? == 0.0;
-        let exhausted = book == salvage && (salvage == 0.0 || rate == 0.0 || declining_flushes);
-        if straight_line.is_none() && exhausted && remaining_life == 0.0 {
+        // An empty interval makes the next period's choice and charges nothing. Before the switch, a
+        // declining amount book x rate that does not exceed what is available (one below the normal
+        // range is 0; one past the double range is no amount and does not clip) needs the straight
+        // line available / remaining life, and with no life left that divides by zero: #DIV/0!. A
+        // declining amount past the double range is then #NUM!. Excel 16.0.20625: the book at
+        // salvage 0 (dc-j9k.613) or a rate of 0 (dc-j9k.764, dc-j9k.818) or one that stores below
+        // DBL_MIN (dc-6hlvj) are #DIV/0!, as VDB(0,1E-300,1,1,1,1E-10,FALSE), VDB(B1,0,1,1,1,1,FALSE)
+        // and VDB(0,1E+300,1,1,1,1E+20,FALSE) are, while VDB(0,1E-300,1,1,1,1E-5,FALSE) clips and is 0
+        // and VDB(0,1E+300,2,1,1,1E+20,FALSE), with a period of life left, is #NUM! (sweep280 cfr2
+        // T08a, money r6 VDB1).
+        let declining = mul(book, rate);
+        let available = sub(book, salvage);
+        let clips = declining.is_finite() && publish_depreciation(declining)? > available;
+        if straight_line.is_none() && !clips && remaining_life == 0.0 {
             return Err(WorksheetErrorCode::Div0.into());
         }
+        publish_depreciation(declining)?;
         return Ok(0.0);
     }
     accumulate(end_period - start_period, true)
@@ -694,27 +682,12 @@ fn ddb_period_depreciation(
     factor: f64,
 ) -> Result<f64, WorksheetErrorCode> {
     let (rate, base) = ddb_rate_and_base(factor, life);
-    // The financial power dispatch shares POWER's bounded integer substrate,
-    // but its count sentinel is u32::MAX rather than the worksheet wrapper's
-    // wider integer range (W111 large-period discriminator).
+    // The base to the elapsed periods, below the normal range 0.
     let power = if period <= 1.0 {
         1.0
     } else {
-        let exponent = period - 1.0;
-        if exponent.fract() == 0.0 && exponent < u32::MAX as f64 {
-            // Each accumulator product is rounded through the x87 store. The
-            // ordinary POWER binary64 body differs on large integer periods.
-            let value = crate::ported::power_fn::binexp_positive(base, exponent as u64);
-            if value.abs() < f64::MIN_POSITIVE {
-                0.0
-            } else {
-                value
-            }
-        } else if exponent >= u32::MAX as f64 && base != 0.0 {
-            crate::ported::excel_numeric::excel_pow_positive(base, exponent)
-        } else {
-            crate::ported::power_fn::power_kernel(base, exponent)?
-        }
+        let power = depreciation_power(base, period - 1.0);
+        if power.abs() < f64::MIN_POSITIVE { 0.0 } else { power }
     };
     let book = crate::ported::excel_numeric::excel_x87_mul(cost, power);
     // The product underflows or overflows before salvage clipping. The
@@ -1063,8 +1036,10 @@ mod tests {
         let mut stream = Stream(0x9e37_79b9_7f4a_7c15);
         let ulp = f64::EPSILON;
         let mut cases = vec![];
-        for total in [0.0, 1.0, 1.5, 1.0 - ulp / 2.0, -3.0, 7.0e-300, 1e300] {
-            for part in [ulp, ulp / 2.0, ulp * 1.5, ulp * 0.75, ulp * 2.5, ulp / 4096.0 * 2049.0, -ulp * 1.5, 1e-5, -2.0, 3e-301] {
+        // A falling total that reaches its binade's foot (1 + 5 ulp less 1.375 ulp at a time) rounds
+        // in the finer binade below from there.
+        for total in [0.0, 1.0, 1.5, 1.0 - ulp / 2.0, -3.0, 7.0e-300, 1e300, 1.0 + 5.0 * ulp, -1.0 - 5.0 * ulp] {
+            for part in [ulp, ulp / 2.0, ulp * 1.5, ulp * 0.75, ulp * 2.5, ulp / 4096.0 * 2049.0, -ulp * 1.5, -ulp * 1.375, ulp * 1.375, 1e-5, -2.0, 3e-301] {
                 cases.push((total, part));
             }
         }
@@ -1149,7 +1124,7 @@ mod tests {
         assert!(vdb_kernel(0.000296, 1e-135, 1.2e240, 1.2e-11, 1e15, 2.0, false).is_ok());
         // A power of 1 is 1 on every path the no-switch charge takes, so its charge is constant.
         for exponent in [4294967295.0, 4294967296.0, 1e10, 1e15, 9007199254740991.0] {
-            assert_eq!(crate::ported::excel_numeric::excel_pow_positive(1.0, exponent), 1.0);
+            assert_eq!(depreciation_power(1.0, exponent), 1.0);
         }
     }
 

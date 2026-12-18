@@ -145,21 +145,6 @@ fn actual_days(start: i64, end: i64) -> f64 {
     (end - start) as f64
 }
 
-fn coupon_day_count(
-    start: i64,
-    end: i64,
-    basis: CouponBasis,
-    frequency: i64,
-) -> Result<f64, WorksheetErrorCode> {
-    match basis {
-        CouponBasis::Us30_360 => Ok(360.0 / frequency as f64),
-        CouponBasis::ActualActual => Ok(actual_days(start, end)),
-        CouponBasis::Actual360 => Ok(360.0 / frequency as f64),
-        CouponBasis::Actual365 => Ok(365.0 / frequency as f64),
-        CouponBasis::European30_360 => Ok(360.0 / frequency as f64),
-    }
-}
-
 fn accrued_or_remaining_days(
     start: i64,
     end: i64,
@@ -335,54 +320,45 @@ pub fn coupdays_kernel(
 ) -> Result<f64, WorksheetErrorCode> {
     let ctx = parse_coupon_context(settlement, maturity, frequency, basis)?;
     if ctx.basis == CouponBasis::ActualActual {
-        // COUPDAYS has its own recorded calendar interval. Walk backwards
-        // with ordinary clamped month shifts; a February visit can reduce
-        // the day used by every earlier step. At the next coupon, measure
-        // one period backwards with month-end preservation. Reusing the
-        // anchored COUPNCD/COUPPCD pair changes these integer day counts.
-        // Original Excel20131/20430 readings:965/965 Actual/Actual outcomes in the
-        // R24 finite Gregorian study. No numerical tolerance enters this rule.
-        // The fictitious 1900-02-29 steps back as 1900-03-01 (`=COUPDAYS(59,60,2,1)` is 181).
-        let mut next = ctx;
-        if next.maturity == 60 {
-            next.maturity = 61;
+        // On Actual/Actual COUPDAYS has its own schedule (Excel 20131/20430: 965 of 965 readings of
+        // the R24 Gregorian study; sweep280 money: 1,347 basis-1 calls, the square 0 <= s < m <= 800
+        // and 300 walks across the 1900 origin, all agree):
+        // 1. From maturity, step back one period at a time with the day clamped to the month (a
+        //    February visit shortens every later step), while the step lands after settlement.
+        // 2. From the date reached, the month-end schedule (a month end stays a month end) one and
+        //    two periods back: the period holding settlement is the later of the two whose start is
+        //    on or before it (dc-fmuo8: a month-end start past settlement leaves the period before;
+        //    dc-e5xly: COUPDAYS(1432147,1480724,4,1) is 92, Oct 31 5820 to Jan 31 5821).
+        // 3. Its days are the difference of its serials, counted on the true calendar when it starts
+        //    before 1900-01-01 (calendar_period_days).
+        // Excel's calendar origin adds three rules, each measured: the fictitious 1900-02-29 steps
+        // back as 1900-03-01 (=COUPDAYS(59,60,2,1) is 181); a coupon at serial 0 starts no period, so
+        // a settlement there belongs to the period ending at it (dc-j9k.750, dc-e5xly); and the
+        // earlier of the two periods, when it starts before serial 0, counts plain serials from 0
+        // (dc-fmuo8; counting it on the true calendar loses 2 of the 1,347 answers).
+        let mut walked = ctx;
+        if walked.maturity == 60 {
+            walked.maturity = 61;
         }
         loop {
             let previous =
-                coupon_date_before_maturity(next, 1, false).ok_or(WorksheetErrorCode::Num)?;
-            let start =
-                coupon_date_before_maturity(next, 1, true).ok_or(WorksheetErrorCode::Num)?;
-            // At the 1900 calendar origin, a settlement on a coupon at serial zero
-            // measures the period ending there (dc-j9k.750, dc-e5xly). Step from the
-            // same month-end anchor to keep 31 Dec 1899 distinct from day 0 of January.
-            // Ordinary coupon dates still measure the period starting at settlement.
-            if ctx.settlement == 0 && start == 0 {
-                let prior =
-                    coupon_date_before_maturity(next, 2, true).ok_or(WorksheetErrorCode::Num)?;
-                return Ok(calendar_period_days(prior, start));
-            }
-            // The period holds the settlement when its month-end start does: a settlement on
-            // the 30th before a 31st start belongs to the period before (Excel 16.0.20625,
-            // dc-e5xly: COUPDAYS(1432147, 1480724, 4, 1) is 92, Oct 31 5820 to Jan 31 5821).
-            if start <= ctx.settlement {
-                return Ok(calendar_period_days(start, next.maturity));
-            }
-            // dc-fmuo8: the ordinary walk has reached settlement, but the
-            // month-end adjustment moved the coupon past it. The period ends
-            // at that adjusted date. Use both month ends from the same anchor,
-            // clipping the earlier serial at zero as for a previous coupon.
-            // A further clamped step would lose days, e.g. Aug 31 becomes
-            // Aug 28 when stepping back from a non-leap February.
+                coupon_date_before_maturity(walked, 1, false).ok_or(WorksheetErrorCode::Num)?;
             if previous <= ctx.settlement {
-                let prior =
-                    coupon_date_before_maturity(next, 2, true).ok_or(WorksheetErrorCode::Num)?;
-                return Ok(actual_days(prior.max(0), start));
+                break;
             }
-            next.maturity = previous;
+            walked.maturity = previous;
         }
+        let start = coupon_date_before_maturity(walked, 1, true).ok_or(WorksheetErrorCode::Num)?;
+        let on_origin = ctx.settlement == 0 && start == 0;
+        if start <= ctx.settlement && !on_origin {
+            return Ok(calendar_period_days(start, walked.maturity));
+        }
+        let prior = coupon_date_before_maturity(walked, 2, true).ok_or(WorksheetErrorCode::Num)?;
+        return Ok(if on_origin { calendar_period_days(prior, start) } else { actual_days(prior.max(0), start) });
     }
-    let period = locate_coupon_period(ctx)?;
-    coupon_day_count(period.previous, period.next, ctx.basis, ctx.frequency)
+    // On every other basis a period is the year's days over the frequency, whatever its dates.
+    let year = if ctx.basis == CouponBasis::Actual365 { 365.0 } else { 360.0 };
+    Ok(year / ctx.frequency as f64)
 }
 
 pub fn coupdaysnc_kernel(
