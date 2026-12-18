@@ -75,6 +75,8 @@ struct Shape {
     vector: VectorShape,
     /// A function can return an array of values without lifting an argument.
     array_result: bool,
+    /// It is a reference to more than one cell, written as such (`B2:C2`, `Sheet2!B2:C2`).
+    range: bool,
 }
 
 /// A one-cell key array can select either axis in XLOOKUP.
@@ -111,6 +113,9 @@ struct Walk<'n, 'd> {
     /// Edits of the `=`-prefixed source, as (start, end, replacement) in UTF-16 code units.
     edits: Vec<(usize, usize, String)>,
     dynamic: bool,
+    /// A range meets an operator or a parameter that takes one value: a legacy formula would
+    /// intersect it with the formula's row or column there.
+    intersects: bool,
     /// The LET and LAMBDA parameters in scope, innermost last, with the shape of each value.
     scopes: Vec<BTreeMap<String, Shape>>,
 }
@@ -319,7 +324,12 @@ impl Walk<'_, '_> {
                     shape = self.walk(child, depth + 1)?;
                 }
                 // A qualified name or cell keeps its own shape.
-                Ok(Shape { multi: shape.multi, vector: shape.vector, ..Shape::default() })
+                Ok(Shape {
+                    multi: shape.multi,
+                    vector: shape.vector,
+                    range: shape.range,
+                    ..Shape::default()
+                })
             }
             SyntaxKind::RangeExpr | SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr => {
                 for child in node.child_nodes() {
@@ -330,7 +340,7 @@ impl Walk<'_, '_> {
                 } else {
                     VectorShape::default()
                 };
-                Ok(Shape { multi: true, vector, ..Shape::default() })
+                Ok(Shape { multi: true, vector, range: true, ..Shape::default() })
             }
             SyntaxKind::GroupingExpr => {
                 let mut shape = Shape::default();
@@ -353,10 +363,15 @@ impl Walk<'_, '_> {
                         None => break,
                     }
                 }
-                let mut any = current.kind() != SyntaxKind::BinaryExpr
-                    && self.walk(current, depth + 1)?.multi;
-                for right in rights.iter().rev() {
-                    any |= self.walk(right, depth + 1)?.multi;
+                let mut any = false;
+                for operand in (current.kind() != SyntaxKind::BinaryExpr)
+                    .then_some(&current)
+                    .into_iter()
+                    .chain(rights.iter().rev())
+                {
+                    let shape = self.walk(operand, depth + 1)?;
+                    any |= shape.multi;
+                    self.intersects |= shape.range;
                 }
                 if any {
                     self.dynamic = true;
@@ -384,6 +399,7 @@ impl Walk<'_, '_> {
                         if shape.multi {
                             self.dynamic = true;
                         }
+                        self.intersects |= shape.range;
                         multi(shape.multi)
                     }
                     (_, None) => multi(false),
@@ -410,6 +426,7 @@ impl Walk<'_, '_> {
                     return multi(true);
                 }
                 let shape = self.walk(operand, depth + 1)?;
+                self.intersects |= shape.range;
                 match operator {
                     _ => {
                         if shape.multi {
@@ -634,6 +651,7 @@ impl Walk<'_, '_> {
             if lifts_range || lifts_constant || lifts_after_ref1 || lifts_in_kernel {
                 // A range where the function takes one value: evaluated elementwise, which a
                 // legacy formula would intersect instead.
+                self.intersects |= lifts_range && shape.range;
                 self.dynamic = true;
                 multi = true;
             }
@@ -793,6 +811,7 @@ pub fn file_form_with_lookup<'d>(
         links: &links,
         edits: Vec::new(),
         dynamic: false,
+        intersects: false,
         scopes: Vec::new(),
     };
     let Some(expression) = tree.expression() else {
@@ -804,7 +823,8 @@ pub fn file_form_with_lookup<'d>(
     // (a range meeting an operator or a single-value argument): there @ takes the first element of
     // the computed array, not the intersection (Excel 16.0.20625, batch c12 of 2026-12-18:
     // `=@(B2:C2*1)` at AC1 is B2's value where legacy intersection gives #VALUE!, and in E110 over
-    // B110:E110 it is B110's).
+    // B110:E110 it is B110's). An operand that only may give an array (`@(AsyncEcho(A1)+2)`, a
+    // UDF's result) drops it: legacy evaluation and @ both take the first element there.
     let (expression, dropped) = match (expression.kind(), first_token(expression)) {
         (SyntaxKind::PrefixExpr, Some(token))
             if token.kind() == TokenKind::At
@@ -819,10 +839,11 @@ pub fn file_form_with_lookup<'d>(
                         links: &links,
                         edits: Vec::new(),
                         dynamic: false,
+                        intersects: false,
                         scopes: Vec::new(),
                     };
                     inside.walk(operand, 0)?;
-                    if inside.dynamic {
+                    if inside.intersects {
                         (expression, None)
                     } else {
                         (operand, Some(span))
