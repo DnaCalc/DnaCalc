@@ -622,12 +622,16 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
     {
         return Err(NUM);
     }
+    // Every failure of the mass or of the incomplete gamma is #NUM! here, also where GAMMA.DIST's
+    // own route shows the overflowing 2 pi a as #DIV/0!: POISSON.DIST(3E+307,10,TRUE) and
+    // POISSON.DIST(3E+307,10,FALSE) are #NUM! (Excel 16.0.20625, cell-context HUGE-SHAPES 0011, POISSON 0000).
     if !cumulative {
-        return finite(poisson_mass(x, mean));
+        return finite(poisson_mass_checked(x, mean).map_err(|_| NUM)?);
     }
     // P(X <= x) = Q(x + 1, mean), the regularized upper incomplete gamma function (A&S 6.5.13,
     // 26.4.21): measured, Excel's POISSON.DIST(k, x/2, TRUE) equals its CHIDIST(x, 2(k+1)).
-    finite(crate::ported::special_math_common::gratio_checked(excel_x87_add(x, 1.0), mean)?.1)
+    let upper = crate::ported::special_math_common::gratio_checked(excel_x87_add(x, 1.0), mean);
+    finite(upper.map_err(|_| NUM)?.1)
 }
 
 /// The hypergeometric mass: `s` successes in a sample of `n` from `big_n` holding `k` successes,
