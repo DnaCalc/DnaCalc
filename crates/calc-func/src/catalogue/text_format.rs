@@ -313,11 +313,15 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // No normal binary64 has a decimal point farther left than -307.
     if number < 0.0 && places < f64::from(i32::MIN) - f64::from(f64::MIN_10_EXP) {
         let fifteen = crate::number_text::decimal(number.abs());
-        let point = fifteen.magnitude() + 1;
         let position = (places as i32).max(-i32::MAX);
-        // The 15-digit reading of DBL_MIN itself falls below the normal range.
-        negative_places = position.checked_add(point).is_some()
-            || fifteen.text().parse::<f64>().unwrap_or(0.0) < f64::MIN_POSITIVE;
+        // The point is that of the 15 digits read back as a number reading stores them: below
+        // the normal range they read as zero, which has no point to overflow (DBL_MIN's digits,
+        // 2.22507385850720E-308, are below DBL_MIN; sweep280 text/r8 dollar-sign*.txt, kept as
+        // functions-text-dollar-sign and -sign2: at -2147483647 places -2^-1022 and
+        // -2.225073858507202E-308 write R0 as -5 does, -2.2250738585073E-308 and -0.001 -R0).
+        let digits = fifteen.coefficient.digits();
+        let read = crate::value_text::decimal(&digits, i64::from(fifteen.exponent));
+        negative_places = read == Some(0.0) || position.checked_add(fifteen.magnitude() + 1).is_some();
     }
     let places = checked_places(places)?;
     let (_, profile) = profile(site)?;
