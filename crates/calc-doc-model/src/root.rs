@@ -1589,6 +1589,23 @@ mod tests {
                     .map(|(at, input)| (at.row(), at.column(), input.clone()))
                     .collect();
                 assert_eq!(read, expected(&model, index, area));
+                // Whole columns, one to three wide: the walk skips the row groups and pages that
+                // hold none of their cells (dc-f4ueu).
+                for _ in 0..4 {
+                    let left = column(&mut rng).min(MAX_COLUMNS - 2);
+                    let right = left + rng.below(3) as u32;
+                    let area = GridArea::new(
+                        CellKey::new(*sheet, 1, left).unwrap(),
+                        CellKey::new(*sheet, MAX_ROWS, right).unwrap(),
+                    )
+                    .unwrap();
+                    let read: Vec<_> = next
+                        .cells(area)
+                        .unwrap()
+                        .map(|(at, input)| (at.row(), at.column(), input.clone()))
+                        .collect();
+                    assert_eq!(read, expected(&model, index, area), "columns {left} to {right}");
+                }
                 assert_eq!(
                     next.cell(a),
                     model.get(&(index, a.row(), a.column())),

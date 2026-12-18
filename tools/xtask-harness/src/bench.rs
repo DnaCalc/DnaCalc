@@ -92,6 +92,11 @@ const LINE: &str = "dnacalc-bench/1 ";
 #[path = "../../../crates/calc-host/tests/contract_support/mod.rs"]
 mod independent_workbooks;
 
+// The growth ladders (`cargo xtask bench --growth`, bead dc-f4ueu).
+#[path = "bench_growth.rs"]
+mod growth;
+pub use growth::USAGE as GROWTH_USAGE;
+
 #[derive(Debug, PartialEq)]
 struct Args {
     dir: PathBuf,
@@ -1276,6 +1281,21 @@ pub fn run(raw: &[String]) -> ExitCode {
         .map(|(first, rest)| (first.as_str(), rest))
     {
         return ExitCode::from(one(rest));
+    }
+    if let Some(("--one-growth", rest)) = raw
+        .split_first()
+        .map(|(first, rest)| (first.as_str(), rest))
+    {
+        return ExitCode::from(growth::one(rest));
+    }
+    if raw.iter().any(|arg| arg == "--growth") {
+        return match growth::parse_args(raw) {
+            Ok(args) => ExitCode::from(growth::run(&args)),
+            Err(e) => {
+                eprintln!("xtask bench: {e}\n{}", growth::USAGE);
+                ExitCode::from(EXIT_USAGE)
+            }
+        };
     }
     match parse_args(raw) {
         Ok(args) => ExitCode::from(run_bench(&args)),

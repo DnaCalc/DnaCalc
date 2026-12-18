@@ -62,6 +62,10 @@ calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 # cycles (QueryThreadCycleTime); `cargo xtask collation` asks Windows for sort keys (LCMapStringEx,
 # CompareStringEx) and the ICU Windows ships for the CLDR root collation. windows-sys is already in the workspace lock (calc-oracle-excel's
 # isolation uses it).
+# `cargo xtask bench --growth` reads its process's processor time (clock_gettime, already in the lock).
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
 [target.'cfg(windows)'.dependencies]
 calc-xll-host = { path = "../../crates/calc-xll-host" }
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }

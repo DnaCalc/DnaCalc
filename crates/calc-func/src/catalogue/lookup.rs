@@ -735,6 +735,100 @@ fn too_long(cell: Item<'_>) -> bool {
     matches!(cell, Item::Text(units) if units.len() > 255)
 }
 
+/// MATCH's bisection over `line` (match_type 1, and VLOOKUP, HLOOKUP and LOOKUP in approximate
+/// mode). Over a worksheet area it reads only the cells the bisection meets ([`bisect_area`]), so a
+/// lookup reads about log2 of its range's cells, not all of them: n lookups into an n-row table
+/// took time growing with n squared (dc-f4ueu, `cargo xtask bench --growth`, shape lookup). An
+/// array is bisected over its held cells ([`bisect`]).
+fn bisect_line(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    line: Line<'_>,
+    key: Item<'_>,
+) -> Step<Option<u64>> {
+    match line {
+        Line::Area { area, index } => bisect_area(site, services, area, index, key),
+        _ => bisect(site, &line.held(site, services)?, key),
+    }
+}
+
+/// [`bisect`] over a one-row or one-column area, reading its cells on demand: at each midpoint the
+/// first cell of the lookup value's kind at or after it, at most `hi`, decides, as [`bisect`]
+/// takes it from the held cells. The midpoint's own cell is read alone (the reader's one-cell
+/// read); only when it is not of the kind is the rest of the span scanned for the first that is.
+fn bisect_area(
+    site: &Site<'_>,
+    services: &mut EvalServices<'_>,
+    area: GridArea,
+    index: usize,
+    key: Item<'_>,
+) -> Step<Option<u64>> {
+    let along_row = area.row_count() == 1;
+    let first = area.first();
+    let len = area.cell_count();
+    // The sub-line of positions `from` to `to` (0-based, inclusive).
+    let part = |from: u64, to: u64| {
+        let at = |position: u64| {
+            if along_row {
+                (first.row(), first.column() + position as u32)
+            } else {
+                (first.row() + position as u32, first.column())
+            }
+        };
+        Line::Area {
+            area: span(area, at(from), at(to)),
+            index,
+        }
+    };
+    // The first cell of the key's kind in positions `from` to `to`, with its position.
+    let of_kind = |services: &mut EvalServices<'_>, from: u64, to: u64| -> Step<Option<(u64, CalcValue)>> {
+        let scan = |line: Line<'_>, offset: u64, services: &mut EvalServices<'_>| {
+            let mut found = None;
+            line.scan(site, services, &mut |at, value| {
+                let cell = item(site, 1, value)?;
+                if cell.rank() == key.rank() && !too_long(cell) {
+                    found = Some((offset + at, value.clone()));
+                    return Ok(ControlFlow::Break(()));
+                }
+                Ok(ControlFlow::Continue(()))
+            })?;
+            Ok::<_, Exit>(found)
+        };
+        match scan(part(from, from), from, services)? {
+            None if from < to => scan(part(from + 1, to), from + 1, services),
+            found => Ok(found),
+        }
+    };
+    let (mut lo, mut hi) = (0i64, len as i64 - 1);
+    let mut best = None;
+    while lo <= hi {
+        let mid = (lo + hi) / 2;
+        let Some((at, value)) = of_kind(services, mid as u64, hi as u64)? else {
+            hi = mid - 1;
+            continue;
+        };
+        match order(site, item(site, 1, &value)?, key)? {
+            Ordering::Equal => {
+                // The last of the equal cells that follow without a gap, within the range.
+                let mut last = at;
+                while (last as i64) < hi {
+                    match of_kind(services, last + 1, last + 1)? {
+                        Some((next, value)) if equal(site, item(site, 1, &value)?, key)? => last = next,
+                        _ => break,
+                    }
+                }
+                return Ok(Some(last));
+            }
+            Ordering::Less => {
+                best = Some(at);
+                lo = at as i64 + 1;
+            }
+            Ordering::Greater => hi = at as i64 - 1,
+        }
+    }
+    Ok(best)
+}
+
 /// MATCH's bisection (match_type 1, and VLOOKUP, HLOOKUP and LOOKUP in approximate mode): see the
 /// module documentation.
 fn bisect(site: &Site<'_>, held: &Held, key: Item<'_>) -> Step<Option<u64>> {
@@ -1176,7 +1270,7 @@ fn matched(
     // 16.0.20625, sweep280 over-int1: `=MATCH(9,{9;5;1},E1)` is 1 and `=MATCH(0,{1;5;9},E1)`
     // #N/A, E1 holding it or its negative).
     let found = if sign > 0.0 {
-        bisect(site, &line.held(site, services)?, key)?
+        bisect_line(site, services, line, key)?
     } else if sign < 0.0 {
         walk_descending(site, services, line, key)?
     } else {
@@ -1504,7 +1598,7 @@ fn table_lookup(
         grid.row_line(0)
     };
     let found = if approximate {
-        bisect(site, &line.held(site, services)?, key)?
+        bisect_line(site, services, line, key)?
     } else {
         first_hit(site, services, line, &Target::match_family(key))?
     };
@@ -1658,7 +1752,7 @@ fn looked_up(
     } else {
         grid.column_line(0)
     };
-    let Some(at) = bisect(site, &line.held(site, services)?, key)? else {
+    let Some(at) = bisect_line(site, services, line, key)? else {
         return Err(Exit::Error(WorksheetErrorCode::NA));
     };
     let Some(result) = result else {

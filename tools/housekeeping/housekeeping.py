@@ -121,15 +121,17 @@ if SWEEP:
         last = (open(D + 'run.log', errors='replace').read().rstrip().splitlines() or [''])[-1]
         wait = [last[26:].strip()] if ' waiting: ' in last and time.time() - mtime(D + 'run.log') > 3600 else []
         # 13 Dec: clusters from the stopped sweep aged into "probably fixed" while deep still found them
-        C = {}; L = {}
+        C = {}; L = {}; Q = {}
+        fortnight = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 14 * 86400))
         for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
             if int(r.get('differed') or 0): L[r['function']] = max(L.get(r['function'], ''), r.get('time') or '')
+            if int(r.get('confirmed') or 0) and (r.get('time') or '') >= fortnight: Q[r['function']] = max(Q.get(r['function'], ''), r['time'])
         if os.path.exists(D + 'found.tsv'):
             for r in csv.DictReader(open(D + 'found.tsv', errors='replace'), delimiter='\t'):
                 k = C.setdefault(r.get('bead') or '', ['', []]); t = r.get('time') or ''
                 k[0] = max(k[0], t, *(L.get(f.split(' ')[0], '') for f in (r.get('function') or '').split(',')))
                 if t[:10] not in k[1]: k[1].append(t[:10])
-        out['sweep'] = {'functions': F, 'clusters': C, 'newest': newest, 'stopped': wait}
+        out['sweep'] = {'functions': F, 'clusters': C, 'confirmed': Q, 'newest': newest, 'stopped': wait}
 print(json.dumps(out))
 '''
 
@@ -210,8 +212,9 @@ def check_stale(hosts, open_beads):
 
 
 def check_fuzz_bugs(hosts, open_beads):
-    """Bugs fixed but still open (53 of 88 on 10 December 2026), and bugs found again every day that
-    nobody looked into (NUMBERVALUE: 15 days, and it was our own test that was wrong)."""
+    """Bugs fixed but still open (53 of 88 on 10 December 2026), bugs found again every day that
+    nobody looked into (NUMBERVALUE: 15 days, and it was our own test that was wrong), and confirmed
+    differences that never got a bead."""
     clusters = next((h['sweep']['clusters'] for h in hosts.values() if h and h['sweep']), {})
     for b in open_beads:
         c = clusters.get(b['id'])  # deep's found.tsv names the bead; the old sweep's external_ref is not read
@@ -222,6 +225,14 @@ def check_fuzz_bugs(hosts, open_beads):
             yield age(c[0]), f'{b["id"]} {name}: not seen for {day(age(c[0]))}, probably fixed: re-test and close'
         elif len(c[1]) >= 5 and b['status'] == 'open':
             yield 10 + len(c[1]), f'{b["id"]} {name}: found again on {len(c[1])} days, nobody on it'
+    # 18 Dec: found.tsv had no line after 12 Dec while lanes filed beads by hand, so this check went quiet;
+    # T.INV.2T, IMSUB, F.INV, RATE, ZTEST and others were confirmed against Excel with no bead naming them.
+    confirmed = next((h['sweep'].get('confirmed') or {} for h in hosts.values() if h and h['sweep']), {})
+    texts = [((b.get('updated_at') or ''), json.dumps(b, ensure_ascii=False)) for b in beads()] if confirmed else []
+    for fn, t in confirmed.items():
+        pat = re.compile(r'(?<![A-Z.])' + re.escape(fn) + r'(?![A-Z.0-9])')
+        if age(t) > 2 and not any(u >= t[:10] and pat.search(x) for u, x in texts):
+            yield age(t), f'{fn}: Excel differences confirmed {day(age(t))} ago and no bead has named it since (deep/bank-rows)'
 
 
 def check_tracker(hosts, open_beads):

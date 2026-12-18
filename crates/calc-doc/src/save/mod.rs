@@ -920,8 +920,9 @@ fn end_record(count: u16, size: u32, offset: u32, comment: &[u8]) -> Vec<u8> {
 
 /// A new archive of `entries` (name, content), in order, each written as a save writes a part it
 /// adds ([`Written::added`]); `None` when an entry or the archive is too large for a ZIP without
-/// ZIP64 records. The package of a new workbook ([`crate::blank_package`]) is made with it.
-pub(crate) fn new_archive(entries: &[(&str, &[u8])]) -> Option<Vec<u8>> {
+/// ZIP64 records. The package of a new workbook ([`crate::blank_package`]) is made with it, and so
+/// are the generated workbooks of `cargo xtask bench --growth`.
+pub fn new_archive(entries: &[(&str, &[u8])]) -> Option<Vec<u8>> {
     let written: Vec<Written> = entries
         .iter()
         .map(|(name, content)| Written::added(name, content))

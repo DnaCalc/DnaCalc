@@ -34,7 +34,9 @@
 //!
 //! `cargo xtask cells predict [--family F]` prints DNA Calc's answers; `cargo xtask cells judge
 //! [--family F] [--report <json>]` compares them with every answered set and counts each case
-//! as matched, mismatched or refused (a refusal is a failure). `cargo xtask cells ask BATCH` puts
+//! as matched, mismatched or refused (a refusal is a failure), and apart from those a case Excel
+//! did not finish within the limit its route gave it (`{"outcome": "no-answer", ...}`, from
+//! tools/excel-session/cell-context-limited.ps1). `cargo xtask cells ask BATCH` puts
 //! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]).
 use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
@@ -1013,6 +1015,13 @@ fn refused_answer(answer: &Value) -> bool {
         .is_some_and(|v| v == "entry:refused" || v.starts_with("fault:"))
 }
 
+/// Excel did not finish the case within the limit its route gave it (an answered case
+/// `{"outcome": "no-answer", "limit_seconds": N}`, tools/excel-session/cell-context-limited.ps1).
+/// Neither a match nor a mismatch: it is counted on its own, with our answer beside it.
+fn no_answer(answer: &Value) -> bool {
+    answer["outcome"].as_str() == Some("no-answer")
+}
+
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
@@ -1045,8 +1054,8 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
         .join(ANSWERS);
     let cases = read_sets(&ws.root.join(CASES), family.as_deref())?;
     let answered = read_sets(&answers, family.as_deref())?;
-    // function -> (cases, matched, mismatched, refused, awaiting answer)
-    let mut counts: BTreeMap<String, [usize; 5]> = BTreeMap::new();
+    // function -> (cases, matched, mismatched, refused, awaiting answer, no answer from Excel)
+    let mut counts: BTreeMap<String, [usize; 6]> = BTreeMap::new();
     let mut differences = Vec::new();
     let mut by_id: BTreeMap<String, (Value, Option<calc_host::FormatProfile>, Option<f64>)> =
         BTreeMap::new();
@@ -1093,6 +1102,11 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             let ours = evaluate(excel, *locale, *clock)
                 .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
             let theirs = &excel["answer"];
+            if no_answer(theirs) {
+                entry[5] += 1;
+                differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
+                continue;
+            }
             let refused = refused_answer(&ours) || refused_answer(theirs);
             if !refused && ours == *theirs {
                 entry[1] += 1;
@@ -1102,27 +1116,28 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    let mut totals = [0usize; 5];
+    let mut totals = [0usize; 6];
     for (function, c) in &counts {
         println!(
-            "xtask cells: {function:<14} {:>6} cases {:>6} matched {:>5} mismatched {:>5} refused {:>6} awaiting an Excel answer",
-            c[0], c[1], c[2], c[3], c[4]
+            "xtask cells: {function:<14} {:>6} cases {:>6} matched {:>5} mismatched {:>5} refused {:>6} awaiting an Excel answer {:>4} no answer from Excel",
+            c[0], c[1], c[2], c[3], c[4], c[5]
         );
         for (t, v) in totals.iter_mut().zip(c) {
             *t += v;
         }
     }
     println!(
-        "xtask cells: {} of {} cases matched; failed {} (mismatched {}, refused {}, awaiting an Excel answer {})",
+        "xtask cells: {} of {} cases matched; failed {} (mismatched {}, refused {}, awaiting an Excel answer {}); no answer from Excel within its limit {}",
         totals[1],
         totals[0],
         totals[2] + totals[3] + totals[4],
         totals[2],
         totals[3],
-        totals[4]
+        totals[4],
+        totals[5]
     );
     if let Some(path) = report {
-        let functions: Vec<Value> = counts.iter().map(|(f, c)| json!({"function": f, "cases": c[0], "matched": c[1], "mismatched": c[2], "refused": c[3], "awaiting": c[4]})).collect();
+        let functions: Vec<Value> = counts.iter().map(|(f, c)| json!({"function": f, "cases": c[0], "matched": c[1], "mismatched": c[2], "refused": c[3], "awaiting": c[4], "no_answer": c[5]})).collect();
         let doc = json!({"format": "dnacalc-cell-context-report/1", "functions": functions, "differences": differences});
         std::fs::write(
             &path,
@@ -1147,6 +1162,15 @@ mod tests {
             address("'My Sheet'!C3"),
             Some(("My Sheet".to_owned(), (3, 3)))
         );
+    }
+
+    #[test]
+    fn an_excel_answer_that_did_not_come_is_neither_a_match_nor_a_refusal() {
+        let none = json!({"outcome": "no-answer", "limit_seconds": 120});
+        assert!(no_answer(&none));
+        assert!(!refused_answer(&none));
+        assert!(!no_answer(&json!({"value": "0x4008000000000000", "spill": null})));
+        assert!(!no_answer(&json!({"value": "entry:refused", "spill": null})));
     }
 
     #[test]

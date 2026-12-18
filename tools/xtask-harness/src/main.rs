@@ -282,6 +282,8 @@ fn main() -> ExitCode {
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(bench::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
+            usages.push(bench::GROWTH_USAGE);
+            #[cfg(not(target_arch = "wasm32"))]
             usages.push(fidelity::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(collation::USAGE);

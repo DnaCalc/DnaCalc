@@ -1129,12 +1129,7 @@ fn span_nodes_at(
             .into_iter()
             .chain(BTreeSet::new());
     }
-    let mut nodes: BTreeSet<_> = state
-        .by_anchor
-        .range(region.first()..=region.last())
-        .filter(|(at, _)| region.contains(**at))
-        .map(|(_, node)| *node)
-        .collect();
+    let mut nodes: BTreeSet<_> = state.nodes_anchored_in(region).into_iter().collect();
     for spill in state
         .spills
         .iter()
