@@ -335,10 +335,14 @@ fn coup_days(
 /// start, as in [`find_pcd_ncd`], not from the date before it (sweep280 neon, Excel 16.0.20625:
 /// settling on 29 Aug 2024 with the first coupon on 29 Aug 2025, semi-annual, the walk is 28 Feb
 /// 2025 then 29 Aug 2025, one period; chained, 28 Feb then 28 Aug counted two and priced 94.34 for
-/// 97.19). A first coupon on the 29th or 30th of a longer month steps by settlement's month end
-/// (as the F# library has it): without that, ODDFPRICE(45716,46171,45530,45806,0.05,0.06,100,4,4)
-/// is 97.2700155352266 where Excel gives 98.76698243492164, and
-/// ODDFYIELD(45716,46628,45348,45898,0.05,98,100,2,1) 0.0476 for 0.0581 (sweep280 ODDF-MONTHEND).
+/// 97.19). The steps keep a month end when the first coupon or settlement is on one: from a
+/// month-end settlement the steps land on month ends even when the first coupon is on the 29th or
+/// 30th of a longer month (ODDFPRICE(45716,46171,45530,45806,0.05,0.06,100,4,4) is 98.76698243492164
+/// in Excel, 97.2700155352266 with clamped steps; ODDFYIELD(45716,46628,45348,45898,0.05,98,100,2,1)
+/// 0.0581, not 0.0476; sweep280 ODDF-MONTHEND). This counts as the F# library's narrower test, a
+/// first coupon on the 29th or 30th: with one on the 28th or earlier no step from a month-end
+/// settlement falls on the other side of it. Counting back from the first coupon instead, as COUPNUM
+/// counts from maturity, loses 17 recorded answers (sweep280 money r6).
 fn whole_coupon_count(
     mat: i64,
     settl: i64,
@@ -346,12 +350,8 @@ fn whole_coupon_count(
 ) -> Result<f64, OddBondEvalError> {
     let (my, mm, md) = ymd(mat)?;
     let (sy, sm, sd) = ymd(settl)?;
-    let end_of_month_temp = last_day_of_month(my, mm, md);
-    let end_of_month = if !end_of_month_temp && mm != 2 && md > 28 && md < days_in_month(my, mm) {
-        last_day_of_month(sy, sm, sd)
-    } else {
-        end_of_month_temp
-    };
+    // The steps keep a month end when the first coupon or settlement is on one.
+    let end_of_month = last_day_of_month(my, mm, md) || last_day_of_month(sy, sm, sd);
     let start_date = change_month(settl, 0, end_of_month)?;
     let mut coupons = if settl < start_date { 1.0 } else { 0.0 };
     let mut steps = 1;
@@ -652,9 +652,13 @@ fn odd_last_sums(
         let end_date = maturity.min(late_coupon);
         let dsc = day_count_non_negative(start_date, end_date, basis)?;
         early_coupon = late_coupon;
-        dcnl += dci / nl;
-        anl += a / nl;
-        dscnl += dsc / nl;
+        // x87 steps, as in the callers and ODDFPRICE. Here they round as binary64 ones would: no
+        // quotient of two whole numbers up to 400 rounds twice, and each sum adds terms within
+        // 2^11 of each other, exact in 64 bits (sweep280 money r6: 400 bonds of 300 to 7,000
+        // years and the 9,626 bank rows give the same answers either way).
+        dcnl = excel_x87_add(dcnl, excel_x87_div(dci, nl));
+        anl = excel_x87_add(anl, excel_x87_div(a, nl));
+        dscnl = excel_x87_add(dscnl, excel_x87_div(dsc, nl));
     }
     Ok((dcnl, anl, dscnl))
 }
@@ -698,12 +702,9 @@ pub fn oddlprice_kernel(
     let term1 = st(excel_x87_add(st(excel_x87_mul(dcnl, x)), redemption));
     let term2 = st(excel_x87_add(st(excel_x87_div(st(excel_x87_mul(dscnl, yld)), f)), 1.0));
     let term3 = st(excel_x87_mul(anl, x));
-    let price = st(excel_x87_sub(st(excel_x87_div(term1, term2)), term3));
-    if price.is_finite() {
-        Ok(price)
-    } else {
-        Err(OddBondEvalError::Domain(WorksheetErrorCode::Num))
-    }
+    // Every step is stored, and one past the double range reads 0 (excel_stored_or_zero), so the
+    // price is always a number.
+    Ok(st(excel_x87_sub(st(excel_x87_div(term1, term2)), term3)))
 }
 
 fn oddfyield_years_to_maturity(
@@ -803,7 +804,7 @@ pub fn oddfyield_kernel(
 
     for iter in 0..100u32 {
         // The same x87 growth factor as the price (dc-rndzd).
-        let base = excel_x87_add(1.0, y / f);
+        let base = excel_x87_add(1.0, excel_x87_div(y, f));
         if !(base > 0.0) || !base.is_finite() {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
@@ -824,7 +825,7 @@ pub fn oddfyield_kernel(
         // is one ULP below off + 2, and that can persist through all 100 Newton updates.
         let num = || OddBondEvalError::Domain(WorksheetErrorCode::Num);
         let (slope, t_red_overflow) =
-            yield_slope(base, off, n_s, cp, redemption, f, mul, div).ok_or_else(num)?;
+            yield_slope(base, off, n_s, cp, redemption, f).ok_or_else(num)?;
         // A slope below the normal range is stored as 0, and the infinite correction publishes
         // the iterate reached (sweep280, Excel 16.0.20625:
         // ODDFYIELD(45850,47724,45800,45898,0,3E-308,3E-308,2,0) is the seed 0.4319136172765447,
