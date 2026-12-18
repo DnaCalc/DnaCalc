@@ -19,3 +19,5 @@ crates/calc-catalogue/tests/fixtures/** text eol=lf
 apps/dna-calc-worker/tests/fixtures/skin-projections.jsonl text eol=lf
 # Picture fixtures are compared byte for byte with media saved on Linux (dc-zjsg.3): keep their bytes exact.
 crates/calc-doc/tests/fixtures/drawing/pictures/** -text
+# calc-verdict writes the version 2 witness vector back byte for byte (portfolio.rs): LF in every checkout.
+tools/calc-verdict/tests/fixtures/portfolio/witness-set-2.vector.jsonl text eol=lf

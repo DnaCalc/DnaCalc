@@ -1088,18 +1088,66 @@ fn dc_711ye__excel_answers_for_a_missed_match_and_redim_as() {
 /// in a standard module is a compile error ("Invalid use of Me keyword"), not a run-time failure.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_711ye__name_local_compiles_and_me_in_a_standard_module_does_not() {
+fn dc_711ye__a_local_may_be_called_name() {
     for backend in backends() {
         let module = "Public Sub Probe()\n Dim Name As Integer\n Name = 42\n Range(\"A1\").Value2 = Name\nEnd Sub\n";
         let (mut session, owner) = project_with(module, calc_macro_security::VbaPolicy::Guarded, backend);
         let run = owner.run_procedure(&mut session, "Module1.Probe", &[]);
         assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {run:?}");
         assert!(matches!(cell(&session, 1, 1), Some(calc_host::CellInput::Number(n)) if n.get() == 42.0), "{backend:?}");
-        let me = "Public Sub Probe()\n Dim x As Object\n Set x = Me\nEnd Sub\n";
-        let policy = calc_macro_security::VbaPolicy::Guarded;
-        match try_project_sources(me, "", policy, backend) {
-            Err(e) => assert!(e.to_string().contains("Me"), "{backend:?}: {e}"),
-            Ok(_) => panic!("{backend:?}: Me in a standard module compiled"),
+    }
+}
+
+/// Excel compiles a procedure when its module is first called (smc4 step 1, Excel 16.0.20625):
+/// the workbook's other macros run, and the broken one changes nothing.
+#[test]
+fn dc_711ye__a_compile_error_in_one_body_leaves_the_other_macros_running() {
+    for backend in backends() {
+        for (body, says) in [
+            (" Dim x As Object\n Set x = Me", "Invalid use of Me keyword"),
+            (" Dim V As Variant\n NeedDouble V", "Type mismatch: array or user-defined type expected"),
+            (" Sheet1 = 42\n GoTo Nowhere", ""),
+            (" Dim a As Long\n Dim a As Long", "Duplicate declaration in current scope"),
+            (" x = = 1", "Syntax error"),
+            (" With Range(\"A3\")", "Expected End With"),
+        ] {
+            let module = format!(
+                "Public Sub Ok()\n Range(\"A1\").Value2 = 7\nEnd Sub\nPrivate Sub NeedDouble(x() As Double)\nEnd Sub\nPublic Sub Probe()\n Range(\"A2\").Value2 = 987\n{body}\nEnd Sub\n"
+            );
+            let (mut session, owner) = project_with(&module, calc_macro_security::VbaPolicy::Guarded, backend);
+            let before = cell(&session, 2, 1);
+            let broken = owner.run_procedure(&mut session, "Module1.Probe", &[]);
+            assert!(!matches!(broken.outcome, Outcome::Success(_)), "{backend:?} {body}: {broken:?}");
+            assert!(format!("{broken:?}").contains(says), "{backend:?} {body}: {broken:?}");
+            assert_eq!(cell(&session, 2, 1), before, "{backend:?} {body}: the broken macro wrote A2");
+            let run = owner.run_procedure(&mut session, "Module1.Ok", &[]);
+            assert_eq!(run.outcome, Outcome::Success(ProcedureResult::Empty), "{backend:?} {body}: {run:?}");
+            assert!(matches!(cell(&session, 1, 1), Some(calc_host::CellInput::Number(n)) if n.get() == 7.0), "{backend:?} {body}");
+        }
+    }
+}
+
+/// Excel runs no macro of a project with an error outside a procedure's body (smc4 cases d-func
+/// and d-begin).
+#[test]
+fn dc_711ye__an_error_outside_a_body_stops_the_project() {
+    for backend in backends() {
+        for (text, says) in [
+            ("begin\nend.\n", "Invalid outside procedure"),
+            ("Public Function Probe(String s)\nEnd Function\n", "Expected: "),
+        ] {
+            // Before the first procedure (Excel 16.0.20625: no macro of the project runs).
+            let module = format!("{text}Public Sub Ok()\nEnd Sub\n");
+            match try_project_sources(&module, "", calc_macro_security::VbaPolicy::Guarded, backend) {
+                Err(e) => assert!(e.to_string().contains(says), "{backend:?}: {e}"),
+                Ok(_) => panic!("{backend:?}: {text} loaded"),
+            }
+        }
+        // After a procedure's end the line belongs to that procedure, and the workbook loads
+        // (a143eb2b..., Sheet1; Excel runs the other modules' UDFs and macros).
+        let module = "Public Sub Ok()\nEnd Sub\n    Range(\"B25\").Select\nbegin\nend.\n";
+        if let Err(e) = try_project_sources(module, "", calc_macro_security::VbaPolicy::Guarded, backend) {
+            panic!("{backend:?}: {e}");
         }
     }
 }

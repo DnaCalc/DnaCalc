@@ -205,6 +205,16 @@ impl CalcArray {
         })
     }
 
+    /// The array with `cells` in place of its own, its shape and exposure kept; `None` when the
+    /// count differs.
+    pub fn with_cells(&self, cells: Vec<CalcValue>) -> Option<Self> {
+        (cells.len() == self.cells.len()).then(|| CalcArray {
+            shape: self.shape,
+            cells: cells.into(),
+            exposure: self.exposure,
+        })
+    }
+
     /// The 1-by-1 array holding `value`.
     pub fn from_scalar(value: CalcValue) -> Self {
         CalcArray {
@@ -712,6 +722,7 @@ enum ValueMetadata {
     Image(ImageValue),
     Cube(CubeValue),
     SheetNamedReference,
+    Unread(CellKey),
 }
 
 impl fmt::Debug for CalcValue {
@@ -730,6 +741,9 @@ impl fmt::Debug for CalcValue {
         }
         if self.is_sheet_named_reference() {
             out.field("sheet_named", &true);
+        }
+        if let Some(cell) = self.unread_cell() {
+            out.field("unread", &cell);
         }
         out.finish()
     }
@@ -818,6 +832,27 @@ impl CalcValue {
     /// ([`Self::sheet_named_reference`]).
     pub fn is_sheet_named_reference(&self) -> bool {
         matches!(self.metadata.as_deref(), Some(ValueMetadata::SheetNamedReference))
+    }
+
+    /// An element of a computed array whose cell could not be read yet: its own formula's cell,
+    /// one in a circle with it, or one not calculated yet. Excel works out an element only when a
+    /// function uses it (dc-n15y2), so the evaluator carries this one until then and reads the
+    /// cell only if it is used. Only a function that moves elements without using them (INDEX,
+    /// TRANSPOSE, SORT outside its key, ...) is given it, and passes it on; its worksheet-visible
+    /// core is `#CALC!` only so that it is no number, text or logical anywhere.
+    pub fn unread(cell: CellKey) -> Self {
+        CalcValue {
+            core: CoreValue::Error(WorksheetErrorCode::Calc),
+            metadata: Some(Arc::new(ValueMetadata::Unread(cell))),
+        }
+    }
+
+    /// The cell of an element not read yet ([`Self::unread`]).
+    pub fn unread_cell(&self) -> Option<CellKey> {
+        match self.metadata.as_deref() {
+            Some(ValueMetadata::Unread(cell)) => Some(*cell),
+            _ => None,
+        }
     }
 
     /// Wraps the supplied worksheet text without further truncation.
@@ -966,7 +1001,8 @@ impl CalcValue {
                 ValueMetadata::ExcelOverflow
                 | ValueMetadata::Image(_)
                 | ValueMetadata::Cube(_)
-                | ValueMetadata::SheetNamedReference,
+                | ValueMetadata::SheetNamedReference
+                | ValueMetadata::Unread(_),
             )
             | None => None,
         }
@@ -1034,6 +1070,7 @@ impl CalcValue {
             }
             (Some(ValueMetadata::Image(left)), Some(ValueMetadata::Image(right))) => left == right,
             (Some(ValueMetadata::Cube(left)), Some(ValueMetadata::Cube(right))) => left == right,
+            (Some(ValueMetadata::Unread(left)), Some(ValueMetadata::Unread(right))) => left == right,
             _ => false,
         };
         same_qualification

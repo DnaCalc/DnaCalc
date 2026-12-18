@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"LAZY-ELEMENTS-A":{"names":{},"sheets":[{"cells":{"CB2":"=OFFSET(Kind,1,0)=2","CH2":"={0,1}","CI2":"=\"\"","CJ2":"=1/0","CM2":"=T=2"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=CH2","function":"?","id":"LAZY-ELEMENTS-A 0000","layout":"LAZY-ELEMENTS-A","layout_sha":"7c71f3e2c84277f7c26a7f2db78d78f6d5aa7c9fb956dfe05e6e9e6739b204b2"}
+]}
