@@ -390,6 +390,28 @@ pub enum HeldReferences {
     OneCell,
 }
 
+/// How a function reads the cells of the ranges it is given, where Excel's answers show it (Excel
+/// 16.0.20625, sweep280 engine-faults c1, c4, c5 and stats r3 order1 to order3, 2026-12-17). A
+/// function reads a cell only when it comes to it, so a cell after the one that decides the answer
+/// is never read: a formula there that is not calculated yet, or the formula's own cell, decides
+/// nothing. With #N/A in B2 and 3 in C2, `=GCD(B2:E2)`, `=CONCAT(B2:E2)`, `=MMULT(B2:E2,{1;1;1;1})`
+/// and `=CORREL(B2:E2,B2:E2)` in E2 are #N/A, where a reading that came to E2 would be circular.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CellReading {
+    /// Not measured: the kernel reads every cell of a range before it works.
+    #[default]
+    Whole,
+    /// Argument after argument, each range row by row; the first error read ends the reading (a
+    /// function that refuses other cells too, as GCD refuses a logical, ends it there as well).
+    /// `=GCD(B2:C2,D2:E2)` in E2 is B2's #N/A; over 3, E2, #N/A, 4 in D2:E3, `=GCD(D2:E3)` in E2
+    /// reads E2 (row by row) and is circular.
+    InTurn,
+    /// Two ranges position by position, the first's cell before the second's; the first error
+    /// read ends the reading. With 1 and #N/A in B2:C2 and 5 in F2, `=CORREL(B2:C2,E2:F2)` in E2
+    /// reads E2 before C2 and is circular; `=SUMXMY2(B2:C2,E2:F2)`, which reads in turn, is #N/A.
+    InPairs,
+}
+
 /// Measured behavior of a catalogue entry that is independent of its parameter classes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EntryTraits {
@@ -439,6 +461,8 @@ pub struct EntryTraits {
     pub strict_number_arguments: bool,
     /// Admission and error rules for 3-D references.
     pub three_d: ThreeD,
+    /// How the cells of a range argument are read.
+    pub reading: CellReading,
 }
 
 impl EntryTraits {
@@ -488,6 +512,7 @@ impl EntryTraits {
         retain_subnormal_output: false,
         strict_number_arguments: false,
         three_d: ThreeD::NONE,
+        reading: CellReading::Whole,
     };
 
     /// Enable intersection of the result at a legacy scalar position.
@@ -545,6 +570,16 @@ impl EntryTraits {
     /// Pass a reference array as a whole operand.
     pub const fn take_reference_array(mut self) -> Self {
         self.take_reference_array = true;
+        self
+    }
+    /// Read the cells of range arguments in turn ([`CellReading::InTurn`]).
+    pub const fn reads_in_turn(mut self) -> Self {
+        self.reading = CellReading::InTurn;
+        self
+    }
+    /// Read the cells of two range arguments in pairs ([`CellReading::InPairs`]).
+    pub const fn reads_in_pairs(mut self) -> Self {
+        self.reading = CellReading::InPairs;
         self
     }
     /// Have each held reference supply its first cell.

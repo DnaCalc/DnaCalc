@@ -618,9 +618,31 @@ fn products(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
-    let mut factors = Vec::with_capacity(arguments.len());
+    // The arguments are read in turn (CellReading::InTurn): once a range has given an error, which
+    // is the answer, no later range is read (Excel 16.0.20625, sweep280 stats r3 order1, 2026-12-17:
+    // with 1 and #N/A in B2:C2 and 5 in F2, `=SUMPRODUCT(B2:C2,E2:F2)` in E2 is #N/A, where reading
+    // E2 would be circular). A later value given directly is still taken, before that answer.
+    let in_turn = super::kit::reading(site) == calc_catalogue::CellReading::InTurn;
+    let mut factors: Vec<Factor> = Vec::with_capacity(arguments.len());
     for (index, argument) in arguments.iter().enumerate() {
-        factors.push(factor(site, index, argument, services)?);
+        let unread = match argument.core_ref() {
+            CoreRef::Reference(reference) if in_turn && factors.iter().any(|f| f.held_error.is_some()) => {
+                match reference.areas() {
+                    [area] if area.cell_count() > 1 => Some(*area),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        factors.push(match unread {
+            Some(area) => Factor {
+                rows: u64::from(area.row_count()),
+                columns: u64::from(area.column_count()),
+                numbers: Vec::new(),
+                held_error: None,
+            },
+            None => factor(site, index, argument, services)?,
+        });
     }
     if let Some(code) = factors.iter().find_map(|factor| factor.held_error) {
         return Err(Exit::Error(code));

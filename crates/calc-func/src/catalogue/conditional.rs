@@ -454,6 +454,11 @@ fn single(
         (false, _) => None,
         (true, None) => Some(criteria_range),
         (true, Some(_)) => {
+            // The target takes the criteria range's shape from its first cell, cut at the sheet's
+            // last row and column; a criteria cell past the cut has no target cell (Excel
+            // 16.0.20625, sweep280 look.b: with 1, 3 and a text in G1:I1 and 10, 20 in XFC1:XFD1,
+            // `=SUMIF(G1:I1,">0",XFC1)` is 30, `=SUMIF(G1:I1,">0",XFD1)` 20 and
+            // `=AVERAGEIF(G1:I1,">0",XFC1)` 15).
             let given = range(site, services, arguments, 2)?;
             let (rows, columns) = criteria_range.shape();
             let first = given.area.first();
@@ -605,7 +610,7 @@ impl Plan {
         }
         let used = match used {
             Some(used) => used,
-            None => target_cells(site, services, target)?,
+            None => target_cells(site, services, target, self.conditions[0].0.area.column_count())?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -773,11 +778,15 @@ fn target_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
+    columns: u32,
 ) -> Step<Vec<(u64, Used)>> {
+    // Each target cell's place among the criteria cells, `columns` to a row: a target cut at the
+    // sheet's last column is narrower than they are.
+    let width = u64::from(target.area.column_count());
     let mut kept = Vec::new();
     read_range(site, services, target, &mut |at, value| {
         if let Some(cell) = used(site, target.index, value)? {
-            kept.push((at, cell));
+            kept.push((at / width * u64::from(columns) + at % width, cell));
         }
         Ok(())
     })?;

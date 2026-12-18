@@ -280,7 +280,10 @@ ported_shared_family! {
         // text included, is #VALUE! (Excel 16.0.20625, sweep280: with B2 blank, SERIESSUM(2,0,1,B1:B3)
         // is B1 + 2 B3; SERIESSUM(2,0,1,{1,"5",3}) and {"5"} are #VALUE!; an error is its own).
         let one_cell = matches!(a[3].core_ref(), CoreRef::Reference(r) if matches!(r.areas(), [area] if area.cell_count() == 1));
-        let coefficients = grid(s, a, 3, sv)?;
+        // The reading ends at the first coefficient that is no number (CellReading::InTurn).
+        let coefficients = super::kit::grid_until(s, a, 3, sv, &mut |cell| {
+            !one_cell && !matches!(cell.core_ref(), CoreRef::Number(_) | CoreRef::Empty)
+        })?;
         let held = coefficients.held && !one_cell;
         let mut sum = 0.0;
         for cell in &coefficients.cells {
@@ -408,7 +411,12 @@ fn integer_groups(
     let mut numbers = Vec::new();
     let mut any = false;
     for index in 0..a.len() {
-        let Grid { cells, .. } = grid(site, a, index, services)?;
+        // The reading ends at the first cell that is no number, as below (CellReading::InTurn).
+        let Grid { cells, .. } = super::kit::grid_until(site, a, index, services, &mut |cell| {
+            matches!(cell.core_ref(), CoreRef::Logical(_))
+                || !matches!(cell.core_ref(), CoreRef::Empty | CoreRef::Missing)
+                    && super::kit::value_as_stored(site, index, cell).is_err()
+        })?;
         let multi = cells.len() > 1;
         for cell in &cells {
             match cell.core_ref() {
@@ -460,12 +468,13 @@ fn sum_pairwise(
     // `=SUMX2MY2({#NUM!;1},{1;2;3})` and `=SUMXMY2({#DIV/0!;1},{1;2;3})` are #N/A). The shapes
     // may differ: the cells pair in row-major order when the counts agree (dc-j9k.313, .328, .331:
     // a 2 by 2 range against a column of four).
-    let (left, right) = (grid(site, a, 0, services)?, grid(site, a, 1, services)?);
-    if left.cells.len() != right.cells.len() {
+    // The first argument is read before the second, which an error in it leaves unread
+    // (CellReading::InTurn).
+    if super::kit::cell_count(site, a, 0)? != super::kit::cell_count(site, a, 1)? {
         return fail(WorksheetErrorCode::NA);
     }
-    let left = numbers(&left.cells).map_err(super::kit::paired_cell_error)?;
-    let right = numbers(&right.cells).map_err(super::kit::paired_cell_error)?;
+    let left = numbers(&grid(site, a, 0, services)?.cells).map_err(super::kit::paired_cell_error)?;
+    let right = numbers(&grid(site, a, 1, services)?.cells).map_err(super::kit::paired_cell_error)?;
     if !left.iter().any(Option::is_some) || !right.iter().any(Option::is_some) {
         return fail(WorksheetErrorCode::Div0);
     }
@@ -498,7 +507,8 @@ fn matrix(
     index: usize,
     services: &mut crate::call::EvalServices<'_>,
 ) -> Step<Vec<Vec<f64>>> {
-    let g = grid(site, a, index, services)?;
+    // The reading ends at the first cell that holds no number (CellReading::InTurn).
+    let g = super::kit::grid_until(site, a, index, services, &mut |cell| !matches!(cell.core_ref(), CoreRef::Number(_)))?;
     let mut rows = Vec::with_capacity(g.rows);
     for r in 0..g.rows {
         let mut row = Vec::with_capacity(g.cols);

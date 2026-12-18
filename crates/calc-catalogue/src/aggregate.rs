@@ -103,7 +103,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         .with_traits(super::EntryTraits::NONE.first_cell_references()),
     aggregate(SUMPRODUCT, "SUMPRODUCT", ARRAYS)
         .with_three_d(super::ThreeD::new(None, None, Some(&[])))
-        .with_traits(super::EntryTraits::NONE.no_number_references()),
+        .with_traits(super::EntryTraits::NONE.no_number_references().reads_in_turn()),
     aggregate(COUNT, "COUNT", COUNT_VALUES)
         .with_three_d(super::ThreeD::new(Some(&[]), None, None))
         .with_traits(super::EntryTraits::NONE.take_reference_array()),

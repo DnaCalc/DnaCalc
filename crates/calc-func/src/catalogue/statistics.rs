@@ -85,15 +85,21 @@ fn order_values(
     Ok(found)
 }
 
-/// The k-th largest (`largest`) or smallest number of argument 0.
+/// The k-th largest (`largest`) or smallest number of argument 0. k is read before the array's
+/// values, as every selector of an order statistic is, and its domain checked after them (Excel
+/// 16.0.20625, sweep280 stats r3 order2, order3, 2026-12-17: `=LARGE({1,#DIV/0!,3},NA())`,
+/// `=SMALL(A1:A3,NA())` over 1, #DIV/0!, 3 and `=PERCENTILE.EXC({1,#DIV/0!,3},NA())` are #N/A; with
+/// #N/A in B2 and 4 in D2, `=LARGE(D2:E2,B2)` in E2 is #N/A without reading E2). A k past the
+/// double range is out of the domain, which comes after the values' errors, as QUARTILE's does
+/// (sweep280 stats overflow: `=LARGE(VSTACK(1,NA()),B1)` is #N/A).
 fn nth(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     largest: bool,
 ) -> Step<CalcValue> {
+    let k = num_as_stored(site, a, 1)?;
     let mut values = order_values(site, a, 0, sv)?;
-    let k = num(site, a, 1)?;
     let index = order_statistic_index(values.len(), k, largest).map_err(Exit::Error)?;
     values.sort_by(|x, y| {
         x.as_number()
@@ -173,8 +179,12 @@ fn percentile(
     sv: &mut EvalServices<'_>,
     exclusive: bool,
 ) -> Step<CalcValue> {
+    // p is read before the values, and its domain checked after them, as LARGE's k is ([`nth`]).
+    let p = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
-    let p = num(site, a, 1)?;
+    if p.is_nan() {
+        return fail(WorksheetErrorCode::Num);
+    }
     // A subnormal interpolated value is published (Excel 16.0.20625, lane fxd1 2026-12-11).
     order_statistic(
         site,
