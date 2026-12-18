@@ -1297,19 +1297,22 @@ fn power(base: f64, exponent: f64) -> Result<f64, FinancialError> {
     power_kernel(base, exponent).map_err(|_| FinancialError::Num)
 }
 
-/// NOMINAL is `n * (POWER(1 + effect, 1/n) - 1)` over the truncated count n, with POWER's own
-/// routes: the identity at n = 1, the stored x87 square root at n = 2 (Excel 16.0.20625 through
-/// Touchstone, dc-n7ifw: 344 of 344 rows where it and the FYL2X/F2XM1 power differ on the AMD
-/// model, and NOMINAL(DBL_MAX, 2)) and the stored log/product/exp chain above. The `1 + effect`
-/// base is an x87 add (targeted live discriminators 4/4); an omitted argument is #N/A.
+/// NOMINAL is `n * (POWER(1 + effect, 1/n) - 1)` over the truncated count n, every step an x87
+/// operation stored, as in EFFECT, with POWER's own routes: the identity at n = 1, the stored x87
+/// square root at n = 2 (Excel 16.0.20625 through Touchstone, dc-n7ifw: 344 of 344 rows where it
+/// and the FYL2X/F2XM1 power differ on the AMD model, and NOMINAL(DBL_MAX, 2)) and the stored
+/// log/product/exp chain above. The `1 + effect` base is an x87 add (targeted live discriminators
+/// 4/4), and so is the exponent 1/n: from n = 2731 on it can round twice (sweep280, Excel
+/// 16.0.20625: NOMINAL(DBL_MAX,2731) is 810.5564629491721 and NOMINAL(1E+295,2731)
+/// 771.1983637141929, a binary64 1/n gives ...715 and ...923). An omitted argument is #N/A.
 pub fn nominal(effect_rate: f64, periods_per_year: f64) -> Result<f64, FinancialError> {
     validate_finite(&[effect_rate, periods_per_year])?;
     let periods = periods_per_year.trunc();
     if effect_rate <= 0.0 || periods < 1.0 {
         return Err(FinancialError::Num);
     }
-    let powered = power(excel_x87_add(1.0, effect_rate), 1.0 / periods)?;
-    let result = periods * (powered - 1.0);
+    let powered = power(excel_x87_add(1.0, effect_rate), excel_x87_div(1.0, periods))?;
+    let result = excel_x87_mul(periods, excel_x87_sub(powered, 1.0));
     if result.is_finite() {
         Ok(result)
     } else {
