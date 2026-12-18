@@ -39,15 +39,16 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             }) {
                 return fail(WorksheetErrorCode::Value);
             }
+            // Without a locale profile the host's separators alone are known, and the reader
+            // refuses what needs its culture.
             let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
-            let profile = environment
-                .profile
-                .as_ref()
-                .ok_or_else(|| site.not_modelled(None))?;
-            let context = ReadContext {
-                profile,
-                date_system: environment.date_system,
-                now: environment.now,
+            let (date_system, now) = (environment.date_system, environment.now);
+            let context = match environment.profile.as_ref() {
+                Some(profile) => ReadContext::new(profile, date_system, now),
+                None => site
+                    .number_separators()
+                    .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
+                    .ok_or_else(|| site.not_modelled(None))?,
             };
             value_text::read(text.utf16_code_units(), &context).map_err(|unread| match unread {
                 Unread::Rejected => Exit::Error(WorksheetErrorCode::Value),
@@ -802,8 +803,12 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // The text VALUE reads: spaces taken out, the group separator removed before the first
     // decimal separator, each decimal separator written as the host's, and the trailing percent
     // signs taken off, each dividing by 100.
-    let settings = site.environment().and_then(|environment| environment.profile.as_ref());
-    let host_decimal = settings.map_or(".", |profile| profile.decimal_separator);
+    // The host's decimal: its profile's, else the one its settings name, which the reader then
+    // reads with them (`read_value`).
+    let host_decimal = match site.environment().and_then(|environment| environment.profile.as_ref()) {
+        Some(profile) => Some(profile.decimal_separator),
+        None => site.number_separators().and_then(|(decimal, _)| crate::locale::working_separator(decimal)),
+    };
     let units = text.utf16_code_units();
     let mut after_decimal = false;
     let mut read: Vec<u16> = Vec::with_capacity(units.len());
@@ -817,7 +822,7 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         if ch.is_some_and(k::numbervalue_ignores) {
         } else if Some(unit) == decimal {
             after_decimal = true;
-            read.extend(host_decimal.encode_utf16());
+            read.extend(host_decimal.unwrap_or(".").encode_utf16());
             at += 1;
             continue;
         } else if Some(unit) == group && !after_decimal {
@@ -838,11 +843,11 @@ fn numbervalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         return site.number(0.0);
     }
     let value = CalcValue::text(ExcelText::from_utf16_code_units(base.to_vec()));
-    let number = if settings.is_some() {
+    let number = if host_decimal.is_some() {
         read_value(site, &[value], 0)?.value()
     } else {
-        // Without regional settings only what reads no setting is read: a plain decimal number.
-        // A lone surrogate is in no number form, as the reader with settings holds it.
+        // When the host's separators are unknown (both were given) only what reads no setting is
+        // read: a plain decimal number. A lone surrogate is in no number form, as the reader holds it.
         if char::decode_utf16(base.iter().copied()).any(|unit| unit.is_err()) {
             return fail(WorksheetErrorCode::Value);
         }
@@ -1513,11 +1518,7 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
         .profile
         .as_ref()
         .ok_or_else(|| site.not_modelled(None))?;
-    let context = ReadContext {
-        profile,
-        date_system: environment.date_system,
-        now: environment.now,
-    };
+    let context = ReadContext::new(profile, environment.date_system, environment.now);
     let units: Vec<u16> = text.encode_utf16().collect();
     if units.len() > crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
         return fail(WorksheetErrorCode::Value);

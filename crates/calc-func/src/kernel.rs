@@ -161,11 +161,7 @@ impl<'m> Site<'m> {
             return Ok(None);
         };
         self.rounding()?;
-        let context = value_text::ReadContext {
-            profile,
-            date_system: environment.date_system,
-            now: environment.now,
-        };
+        let context = value_text::ReadContext::new(profile, environment.date_system, environment.now);
         match value_text::read_argument(text.utf16_code_units(), &context) {
             Ok(reading) => Ok(Some(reading)),
             Err(value_text::Unread::Rejected) => Err(Exit::Error(WorksheetErrorCode::Value)),
