@@ -6949,7 +6949,10 @@ fn moments_and_transforms() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn prob_and_frequency() {
     // Excel 20527: direct text/logicals are ignored, and a nonnumeric bins
-    // argument supplies the zero bin, including a referenced error.
+    // argument supplies the zero bin. An error given directly as the bins is the answer; a
+    // referenced one is passed over as the zero bin (Excel 16.0.20625, sweep280 stats r6
+    // freqbins: `=FREQUENCY({1;2;3},#N/A)` is #N/A, `=FREQUENCY({1;2;3},1/0)` #DIV/0!, and
+    // `=FREQUENCY({1;2;3},C2)` with C2 = 1/0 is {0;3}).
     for datum in [t("-1.25"), CalcValue::logical(true), CalcValue::empty()] {
         let (_, _, counts) = array(call(
             "FREQUENCY",
@@ -6957,13 +6960,14 @@ fn prob_and_frequency() {
         ));
         assert_eq!(counts, vec![0.0; 5]);
     }
-    for bins in [t("2"), t("hello"), CalcValue::error(NA), CalcValue::empty()] {
+    for bins in [t("2"), t("hello"), CalcValue::empty()] {
         let (_, _, counts) = array(call(
             "FREQUENCY",
             vec![arr(vec![vec![-1.0, 0.0, 1.0, 2.0]]), bins],
         ));
         assert_eq!(counts, vec![2.0, 2.0]);
     }
+    error(call("FREQUENCY", vec![arr(vec![vec![-1.0, 0.0, 1.0, 2.0]]), CalcValue::error(NA)]), NA);
 
     let xs = arr(vec![vec![0.0, 1.0, 2.0, 3.0]]);
     let ps = arr(vec![vec![0.2, 0.3, 0.1, 0.4]]);

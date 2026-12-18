@@ -149,15 +149,22 @@ fn held_values(
 /// The numbers among held values; the first error is the result.
 fn numbers_of(values: &[CalcValue]) -> Step<Vec<f64>> {
     let mut found = Vec::new();
+    let mut held_array = false;
     for value in values {
         match value.core_ref() {
             // A LAMBDA an array holds (Excel 16.0.20625, sweep280 heldlam: AGGREGATE(14,0,..)).
             _ if value.callable_value().is_some() => return fail(WorksheetErrorCode::Value),
             CoreRef::Number(n) => found.push(n),
             CoreRef::Error(code) => return fail(code),
+            // An array an array holds is #N/A after the values, an error first, also where the
+            // options pass errors over (Excel 16.0.20625, sweep280 stats r6 nested2, G =
+            // GROUPBY(F1:F4,G1:G4,LAMBDA(x,x),0,0): `=AGGREGATE(14,6,G,1)`, `=AGGREGATE(15,4,G,1)` and
+            // `=AGGREGATE(16,6,G,0.5)` are #N/A, `=AGGREGATE(14,4,VSTACK(G,HSTACK(1/0,1)),1)` #DIV/0!).
+            CoreRef::Array(_) => held_array = true,
             _ => {}
         }
     }
+    super::aggregate::held_arrays_last(held_array)?;
     Ok(found)
 }
 

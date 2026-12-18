@@ -1042,7 +1042,7 @@ fn is_held_array(origin: Origin, value: &CalcValue) -> bool {
 /// `=MIN(VSTACK(1,1/0),G)`, `=PRODUCT(1/0,G)`, `=MAX(G,1/0)`, `=AVERAGE(1/0,G)` and
 /// `=VAR(G,VSTACK(1,1/0))` are #DIV/0!, `=AVERAGEA(G,"x")` #VALUE!; `=KURT(G)`, `=NPV(0.1,G)`,
 /// `=Z.TEST(G,1)`, `=STDEVP(G)` and `=MODE(G)` #N/A).
-fn held_arrays_last(held_array: bool) -> Step<()> {
+pub(super) fn held_arrays_last(held_array: bool) -> Step<()> {
     if held_array {
         Err(Exit::Error(WorksheetErrorCode::NA))
     } else {
