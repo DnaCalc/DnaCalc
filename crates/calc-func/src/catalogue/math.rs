@@ -7,7 +7,7 @@
 //! POWER is the `^` operator's rule ([`super::arithmetic::raise`]).
 
 use super::kit::{
-    Grid, fail, given, grid, num, num_with_subnormal, out, out_matrix, out_text,
+    Grid, fail, given, grid, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
     out_flushing_subnormal, out_with_subnormal, reject_logical, text, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
@@ -53,19 +53,40 @@ fn unary(
     out(site, kernel(x))
 }
 
-/// A reciprocal kernel (ACOT, COT, COTH, CSC, CSCH): it divides by its subnormal argument (or
-/// that argument's sine or tangent, equal to it), which Excel answers #DIV/0! for the least and
-/// largest subnormal of either sign (16.0.20625.20142, na5 sweep1; NUM.SUBNORMAL.DIVISOR).
+/// The argument of a reciprocal function (ACOT, ACOTH, COT, COTH, CSC, CSCH, SEC, SECH): Excel's
+/// number past the largest double is handed on to the kernel as the NaN it is stored as, which no
+/// comparison holds for. So the circular three's argument limit refuses it and ACOT's angle is no
+/// number (#NUM!), while COTH's saturated sign is neither 1 nor -1 and the stored reciprocals of
+/// CSCH, SECH and ACOTH are no normal number: each of those four is 0 (Excel 16.0.20625, sweep280
+/// money r5 OVR-TRIG and whole r4 hyp1, E1 = ROUND(8E+307*2,-308) and E2 its negative: COTH, CSCH,
+/// SECH and ACOTH of E1 and of E2 are 0, 1/SECH(E1) #DIV/0!, COT, CSC, SEC and ACOT #NUM!).
+fn reciprocal_argument(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    num_as_stored(site, a, 0)
+}
+
+/// A reciprocal kernel that divides by its argument (ACOT, COT, COTH, CSC, CSCH): a subnormal
+/// argument (or that argument's sine or tangent, equal to it) is a divisor Excel answers #DIV/0!
+/// for, the least and largest subnormal of either sign (16.0.20625.20142, na5 sweep1;
+/// NUM.SUBNORMAL.DIVISOR).
 fn reciprocal(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num(site, a, 0)?;
+    let x = reciprocal_argument(site, a)?;
     if x.is_subnormal() {
         return Err(Exit::Error(WorksheetErrorCode::Div0));
     }
     out(site, kernel(x))
+}
+
+/// A reciprocal kernel whose divisor is never its argument (ACOTH, SEC, SECH).
+fn reciprocal_of_function(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    kernel: fn(f64) -> Result<f64, WorksheetErrorCode>,
+) -> Step<CalcValue> {
+    out(site, kernel(reciprocal_argument(site, a)?))
 }
 
 /// A two-argument kernel.
@@ -86,7 +107,7 @@ ported_shared_family! {
     1 acos |s, a, sv| { unary(s, a, k::acos::acos_kernel) }
     2 acosh |s, a, sv| { unary(s, a, k::acosh::acosh_kernel) }
     3 acot |s, a, sv| { reciprocal(s, a, k::acot::acot_kernel) }
-    4 acoth |s, a, sv| { unary(s, a, k::acoth::acoth_kernel) }
+    4 acoth |s, a, sv| { reciprocal_of_function(s, a, k::acoth::acoth_kernel) }
     5 asin |s, a, sv| { unary(s, a, k::asin::asin_kernel) }
     // Every subnormal rounds the ASINH identity to LN(1), hence positive zero.
     6 asinh |s, a, sv| { out(s, k::asinh::asinh_kernel(num_with_subnormal(s, a, 0)?)) }
@@ -117,8 +138,8 @@ ported_shared_family! {
     13 coth |s, a, sv| { reciprocal(s, a, k::coth::coth_kernel) }
     14 csc |s, a, sv| { reciprocal(s, a, k::csc::csc_kernel) }
     15 csch |s, a, sv| { reciprocal(s, a, k::csch::csch_kernel) }
-    16 sec |s, a, sv| { unary(s, a, k::sec::sec_kernel) }
-    17 sech |s, a, sv| { unary(s, a, k::sech::sech_kernel) }
+    16 sec |s, a, sv| { reciprocal_of_function(s, a, k::sec::sec_kernel) }
+    17 sech |s, a, sv| { reciprocal_of_function(s, a, k::sech::sech_kernel) }
     18 sin |s, a, sv| {
         raw_with_subnormal_identity(s, a, ExcelRealPolicy::CIRCULAR_TRIG, k::sin::sin_kernel)
     }

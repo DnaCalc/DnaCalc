@@ -52,6 +52,20 @@ pub(crate) fn beyond_every_number(n: f64) -> f64 {
     if n.is_nan() { f64::INFINITY.copysign(n) } else { n }
 }
 
+/// The sign of `n` as comparisons with zero give it: 1 above, -1 below, 0 otherwise, which is 0 for
+/// a NaN, which no comparison holds for (Excel 16.0.20625, sweep280 whole r4 hyp1, E1 =
+/// ROUND(8E+307*2,-308) and E2 its negative: COTH(E1) and COTH(E2) are 0, SIGN(COTH(E2)) 0,
+/// while COTH(-2^1023*(2-2^-52)) is -1).
+pub(crate) fn compared_sign(n: f64) -> f64 {
+    if n > 0.0 {
+        1.0
+    } else if n < 0.0 {
+        -1.0
+    } else {
+        0.0
+    }
+}
+
 /// Argument-domain pre-check applied before a real kernel runs. Named after the Excel
 /// behaviour it encodes rather than carrying a free numeric limit, so the policy stays a
 /// fully comparable (`Eq`) value and the magic threshold lives in one place (`check_arg`).
@@ -71,7 +85,9 @@ pub enum NonFinite {
     Allow,
     /// Overflow / `NaN` → `#NUM!` (EXP, SINH, COSH, FACT, FACTDOUBLE, DEGREES, PERMUTATIONA).
     Num,
-    /// Overflow → saturate to `sign(arg)` i.e. `±1` (COTH).
+    /// Overflow → saturate to the sign of `arg`, ±1, taken by comparing it with zero, so that an
+    /// argument with no value (Excel's number past the largest double, handed on as its NaN) is
+    /// neither above nor below zero and saturates to 0 (COTH, TANH).
     SaturateSign,
 }
 
@@ -140,7 +156,7 @@ impl ExcelRealPolicy {
         match self.non_finite {
             NonFinite::Allow => Ok(raw),
             NonFinite::Num => Err(WorksheetErrorCode::Num),
-            NonFinite::SaturateSign => Ok(arg.signum()),
+            NonFinite::SaturateSign => Ok(compared_sign(arg)),
         }
     }
 

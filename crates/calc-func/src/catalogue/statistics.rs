@@ -635,7 +635,11 @@ ported_shared_family! {
         out(s, k::fisher_fn::fisher_kernel(num(s, a, 0)?))
     }
     52 fisherinv |s, a, sv| {
-        out(s, k::fisherinv_fn::fisherinv_kernel(num(s, a, 0)?))
+        // Excel's number past the largest double is handed on as the value past every finite one
+        // with its sign ([`crate::ported::real_policy::beyond_every_number`]), whose limits the
+        // kernel gives: FISHERINV(E1) is 1, FISHERINV(E2) #NUM! (Excel 16.0.20625, sweep280 money r5
+        // OVR-DIST and whole r4 hyp1, E1 = ROUND(8E+307*2,-308), E2 its negative).
+        out(s, k::fisherinv_fn::fisherinv_kernel(crate::ported::real_policy::beyond_every_number(num_as_stored(s, a, 0)?)))
     }
     53 prob |s, a, sv| {
         if prob_nonnumeric_singletons(s, a, sv)? {
