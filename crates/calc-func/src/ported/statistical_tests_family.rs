@@ -188,21 +188,39 @@ pub(crate) fn t_test_paired_kernel(
     t_probability(excel_x87_div(mean, se).abs(), (xs.len() - 1) as f64, tails)
 }
 
+/// The two independent samples' means and variances, in the order Excel checks them: a sample of
+/// no number is #DIV/0!, then the moments of both samples are formed and one past the double range
+/// is #NUM!, and only then is a sample of one number #DIV/0! (its moments, the number itself and a
+/// zero sum of squares, are always finite). Excel 16.0.20625, sweep280 stats r6 ttest1, ttest2
+/// (2026-12-18): with A1:A2 = 1E+308, -1E+308 and A5 = 1, `=T.TEST(A5,A1:A2,2,2)`,
+/// `=T.TEST(A1:A2,A5,2,3)`, `=T.TEST({1},{1E+154,-1E+154},2,2)` and the sum's overflow
+/// `=T.TEST(A5,B1:B2,2,3)` (B1:B2 = 1E+308, 1E+308) are #NUM!; with "a" in A4, `=T.TEST(A4,A1:A2,2,2)`
+/// and `=T.TEST(A1:A2,A4,2,3)` are #DIV/0!, as is `=TTEST({-1E+15},{-1E+154,-8.34},2,3)` (no overflow).
+fn independent_moments(array1: &[f64], array2: &[f64]) -> Result<[(f64, f64); 2], WorksheetErrorCode> {
+    if array1.is_empty() || array2.is_empty() {
+        return Err(WorksheetErrorCode::Div0);
+    }
+    let mut moments = [(0.0, 0.0); 2];
+    for (slot, values) in moments.iter_mut().zip([array1, array2]) {
+        let mean = sample_mean(values)?;
+        let variance = if values.len() < 2 { 0.0 } else { sample_variance(values)? };
+        if !(mean.is_finite() && variance.is_finite()) {
+            return Err(WorksheetErrorCode::Num);
+        }
+        *slot = (mean, variance);
+    }
+    if array1.len() < 2 || array2.len() < 2 {
+        return Err(WorksheetErrorCode::Div0);
+    }
+    Ok(moments)
+}
+
 pub(crate) fn t_test_equal_variance_kernel(
     array1: &[f64],
     array2: &[f64],
     tails: i32,
 ) -> Result<f64, WorksheetErrorCode> {
-    if array1.len() < 2 || array2.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    let mean1 = sample_mean(array1)?;
-    let mean2 = sample_mean(array2)?;
-    let var1 = sample_variance(array1)?;
-    let var2 = sample_variance(array2)?;
-    if !(mean1.is_finite() && mean2.is_finite() && var1.is_finite() && var2.is_finite()) {
-        return Err(WorksheetErrorCode::Num);
-    }
+    let [(mean1, var1), (mean2, var2)] = independent_moments(array1, array2)?;
     let df = (array1.len() + array2.len() - 2) as f64;
     let (n1, n2) = (array1.len() as f64, array2.len() as f64);
     let pooled = div(add(mul(n1 - 1.0, var1), mul(n2 - 1.0, var2)), df);
@@ -218,16 +236,7 @@ pub(crate) fn t_test_unequal_variance_kernel(
     array2: &[f64],
     tails: i32,
 ) -> Result<f64, WorksheetErrorCode> {
-    if array1.len() < 2 || array2.len() < 2 {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    let mean1 = sample_mean(array1)?;
-    let mean2 = sample_mean(array2)?;
-    let var1 = sample_variance(array1)?;
-    let var2 = sample_variance(array2)?;
-    if !(mean1.is_finite() && mean2.is_finite() && var1.is_finite() && var2.is_finite()) {
-        return Err(WorksheetErrorCode::Num);
-    }
+    let [(mean1, var1), (mean2, var2)] = independent_moments(array1, array2)?;
     let term1 = div(var1, array1.len() as f64);
     let term2 = div(var2, array2.len() as f64);
     let sum = add(term1, term2);
