@@ -388,6 +388,17 @@ pub enum HeldReferences {
     /// `=XIRR({-5;3;4},OFFSET(J1,{0;1;2},0))` are 1.2147629141807559 as `=XIRR({-5;3;4},J1:J3)`
     /// is, `=XIRR(OFFSET(H1,{0;1;2},0,1,2),J1:J3)` #VALUE!).
     OneCell,
+    /// Each reference stays in the array as the reference it is: the function moves, picks or
+    /// orders the elements it is given without reading them, so its result is an array of
+    /// references again, which its consumer reads as it reads OFFSET's own (Excel 16.0.20625,
+    /// sweep280 whole r6 ref1 to ref3, 1, 10 and 100 in K1:K3: `=SUM(VSTACK(OFFSET(K1,{0;1},0),1000))`
+    /// is 1011 as `=SUM(OFFSET(K1,{0;1},0))` is 11, `=SUMPRODUCT(VSTACK(..),{1;1;1})` 1000 as
+    /// `=SUMPRODUCT(OFFSET(K1,{0;1},0),{1;1})` is 0, `=N(TAKE(OFFSET(K1,{0;1},0),2))` spills 1|10
+    /// and `=ROW(TAKE(..))` 1|2; the same through HSTACK, TAKE, DROP, CHOOSEROWS, CHOOSECOLS,
+    /// TOCOL, TOROW, WRAPROWS, WRAPCOLS, EXPAND, TRANSPOSE, FILTER, SORT, SORTBY, UNIQUE and the
+    /// result arrays of XLOOKUP, LOOKUP, VLOOKUP and HLOOKUP: `=SUM(XLOOKUP(2,{1;2},OFFSET(K1,{0;1},0)))`
+    /// is 10).
+    Kept,
 }
 
 /// How a function reads the cells of the ranges it is given, where Excel's answers show it (Excel
@@ -951,6 +962,13 @@ impl Parameter {
     /// the entry reads elsewhere ([`Parameter::held_references`]).
     pub const fn first_cell_references(mut self) -> Self {
         self.held_references = Some(HeldReferences::FirstCell);
+        self
+    }
+
+    /// Keep each reference an array of references holds here as it is ([`HeldReferences::Kept`]),
+    /// whatever the entry reads elsewhere.
+    pub const fn kept_references(mut self) -> Self {
+        self.held_references = Some(HeldReferences::Kept);
         self
     }
 }
