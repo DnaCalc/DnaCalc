@@ -166,9 +166,13 @@ fn item<'v>(site: &Site<'_>, index: usize, value: &'v CalcValue) -> Step<Item<'v
         CoreRef::Logical(b) => Item::Logical(b),
         CoreRef::Error(code) => Item::Error(code),
         CoreRef::Empty | CoreRef::Missing => Item::Blank,
-        CoreRef::Array(_) | CoreRef::Reference(_) => {
-            return Err(site.not_modelled(Some(index)));
-        }
+        // A reference an array of references holds is searched as the #VALUE! it shows, while the
+        // result keeps it (calc_catalogue::HeldReferences::Kept; Excel 16.0.20625, sweep280 whole
+        // r6 ref4, 1 and 10 in K1:K2: `=VLOOKUP(10,HSTACK(OFFSET(K1,{0;1},0),{5;6}),2,FALSE)` and
+        // `..,TRUE)` are #N/A, `=HLOOKUP(10,VSTACK(OFFSET(K1,{0,1},0),{5,6}),2,FALSE)` and
+        // `=LOOKUP(10,OFFSET(K1,{0;1},0),{5;6})` #N/A, `=VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),2,TRUE)` 10).
+        CoreRef::Reference(_) => Item::Error(WorksheetErrorCode::Value),
+        CoreRef::Array(_) => return Err(site.not_modelled(Some(index))),
     })
 }
 
@@ -1560,7 +1564,8 @@ fn vlookup(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(VLOOKUP, services);
-    Site::finish(table_lookup(&site, arguments, services, true))
+    let found = table_lookup(&site, arguments, services, true);
+    Site::finish(found.and_then(|value| held_cells(&site, services, value)))
 }
 
 fn hlookup(
@@ -1568,7 +1573,39 @@ fn hlookup(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(HLOOKUP, services);
-    Site::finish(table_lookup(&site, arguments, services, false))
+    let found = table_lookup(&site, arguments, services, false);
+    Site::finish(found.and_then(|value| held_cells(&site, services, value)))
+}
+
+/// The answer of a function whose result is a value (VLOOKUP, HLOOKUP, LOOKUP) when what it picked
+/// is a reference an array of references holds: the referenced cells' values, one cell's alone, a
+/// blank one blank, where INDEX and XLOOKUP, whose result may be a reference, give the reference
+/// (Excel 16.0.20625, sweep280 whole r6 ref8, 1, 1000 over 10, 10000 in K1:L2:
+/// `=VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0,1,2)),2,FALSE)` spills 10|10000 and
+/// `=TYPE(VLOOKUP(2,HSTACK({1;2},OFFSET(K1,{0;1},0)),2,FALSE))` is 1, `=ISREF(..)` FALSE,
+/// `=LOOKUP(9,{1;5},OFFSET(K1,{0;1},0,1,2))` spills 10|10000, `=ISBLANK(VLOOKUP(2,HSTACK({1;2},
+/// OFFSET(K8,{0;1},0)),2,FALSE))` TRUE, while `=ISREF(XLOOKUP(2,{1;2},OFFSET(K1,{0;1},0,1,2)))` and
+/// `=ISREF(INDEX(HSTACK({1;2},OFFSET(K1,{0;1},0)),2,2))` are TRUE).
+fn held_cells(site: &Site<'_>, services: &mut EvalServices<'_>, value: CalcValue) -> Step<CalcValue> {
+    let CoreRef::Reference(reference) = value.core_ref() else {
+        return Ok(value);
+    };
+    let [area] = reference.areas() else {
+        return Err(site.not_modelled(None));
+    };
+    let grid = Grid::Area { area: *area, index: 1 };
+    if area.cell_count() == 1 {
+        return grid.value(site, services, 0, 0);
+    }
+    let (rows, columns) = (grid.rows(), grid.columns());
+    let mut cells = Vec::with_capacity((rows * columns) as usize);
+    for row in 0..rows {
+        for column in 0..columns {
+            cells.push(grid.value(site, services, row, column)?);
+        }
+    }
+    let shape = ArrayShape { rows: rows as usize, cols: columns as usize };
+    Ok(CalcValue::array(CalcArray::new(shape, cells).expect("one cell per place")))
 }
 
 fn table_lookup(
@@ -1732,7 +1769,8 @@ fn lookup(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(LOOKUP, services);
-    Site::finish(looked_up(&site, arguments, services))
+    let found = looked_up(&site, arguments, services);
+    Site::finish(found.and_then(|value| held_cells(&site, services, value)))
 }
 
 fn looked_up(

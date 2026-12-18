@@ -610,7 +610,7 @@ impl Plan {
         }
         let used = match used {
             Some(used) => used,
-            None => target_cells(site, services, target, self.conditions[0].0.area.column_count())?,
+            None => target_cells(site, services, target)?,
         };
         self.observe(site, services, &conditions)?;
         let mut cursors = vec![0usize; conditions.len()];
@@ -773,20 +773,18 @@ fn verdicts(
     })
 }
 
-/// Reads the target range: the cells a matched row would use, by offset.
+/// Reads the target range: the cells a matched row would use, by offset. A target cut at the
+/// sheet's last column counts its offsets in the criteria range's columns ([`Range::width`]), so
+/// each cell keeps its place among the criteria cells.
 fn target_cells(
     site: &Site<'_>,
     services: &mut EvalServices<'_>,
     target: Range,
-    columns: u32,
 ) -> Step<Vec<(u64, Used)>> {
-    // Each target cell's place among the criteria cells, `columns` to a row: a target cut at the
-    // sheet's last column is narrower than they are.
-    let width = u64::from(target.area.column_count());
     let mut kept = Vec::new();
     read_range(site, services, target, &mut |at, value| {
         if let Some(cell) = used(site, target.index, value)? {
-            kept.push((at / width * u64::from(columns) + at % width, cell));
+            kept.push((at, cell));
         }
         Ok(())
     })?;

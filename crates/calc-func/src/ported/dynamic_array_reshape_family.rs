@@ -357,13 +357,22 @@ fn expand_dimension(raw: f64) -> Result<usize, DynamicArrayReshapeEvalError> {
     Ok(raw.trunc() as usize)
 }
 
+/// EXPAND(array, rows, [columns], [pad_with]). A dimension left out, rows as well as columns, is
+/// the array's own (Excel 16.0.20625, sweep280 expand-omit: `=EXPAND({1;2},,2,0)` spills 1, 0 over
+/// 2, 0, `=EXPAND({1,2},2,,0)` 1, 2 over 0, 0, `=EXPAND({1,2},,,0)` is {1,2} and
+/// `=EXPAND(A1:A3,,VSTACK(E1,1))` #VALUE! over A1:A3's first cell).
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
     // Coercion errors from either dimension precede range validation of the numeric counts.
-    let rows = coerce_prepared_to_whole(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    let cols = args.get(2).map(coerce_prepared_to_whole).transpose()
-        .map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    let target_rows = expand_dimension(rows)?;
+    let given = |index: usize| {
+        args.get(index)
+            .filter(|value| !value.is_missing())
+            .map(coerce_prepared_to_whole)
+            .transpose()
+            .map_err(DynamicArrayReshapeEvalError::Preparation)
+    };
+    let (rows, cols) = (given(1)?, given(2)?);
+    let target_rows = rows.map(expand_dimension).transpose()?.unwrap_or(array.shape().rows);
     let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(array.shape().cols);
     if target_rows < array.shape().rows || target_cols < array.shape().cols {
         return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);

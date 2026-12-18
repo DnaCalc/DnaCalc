@@ -122,7 +122,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
                 .legacy(super::LegacyPlace::ArrayAtRoot)
                 .kept_references(),
             Parameter::value_or_reference("if_not_found")
-                .legacy(super::LegacyPlace::AggregateAtRoot),
+                .legacy(super::LegacyPlace::AggregateAtRoot)
+                .kept_references(),
             Parameter::value("match_mode"),
             Parameter::value("search_mode"),
         ],
@@ -142,7 +143,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         &[
             Parameter::value("lookup_value"),
             Parameter::value_or_reference("table_array")
-                .legacy(super::LegacyPlace::AggregateAtRoot),
+                .legacy(super::LegacyPlace::AggregateAtRoot)
+                .kept_references(),
             Parameter::value_or_reference("col_index_num"),
             Parameter::value("range_lookup"),
         ],
@@ -157,7 +159,8 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         &[
             Parameter::value("lookup_value"),
             Parameter::value_or_reference("table_array")
-                .legacy(super::LegacyPlace::AggregateAtRoot),
+                .legacy(super::LegacyPlace::AggregateAtRoot)
+                .kept_references(),
             Parameter::value_or_reference("row_index_num"),
             Parameter::value("range_lookup"),
         ],
@@ -171,7 +174,9 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         CallableArityShape::range(2, 3),
         &[
             Parameter::value("lookup_value"),
-            Parameter::value_or_reference("lookup_vector").legacy(super::LegacyPlace::ArrayAtRoot),
+            Parameter::value_or_reference("lookup_vector")
+                .legacy(super::LegacyPlace::ArrayAtRoot)
+                .kept_references(),
             Parameter::value_or_reference("result_vector")
                 .legacy(super::LegacyPlace::ArrayAtRoot)
                 .kept_references(),

@@ -406,6 +406,15 @@ ported_shared_family! {
         };
         let values = match a[2].core_ref() {
             CoreRef::Reference(_) => held_values(s, &a[..3], 2, sv, rule, false, !rule.errors)?,
+            // An array of references (OFFSET lifted over an array, or one that VSTACK, TAKE and
+            // the like pass on) is no array of values: #VALUE!, whatever the options leave out
+            // (Excel 16.0.20625, sweep280 whole r6 ref2/ref3, 1 and 10 in K1:K2:
+            // `=AGGREGATE(14,6,OFFSET(K1,{0;1},0),1)`, `=AGGREGATE(16,6,OFFSET(K1,{0;1},0),0.5)`,
+            // `=AGGREGATE(14,6,VSTACK(OFFSET(K1,{0;1},0),1000),1)` and
+            // `=AGGREGATE(14,6,HSTACK(5,OFFSET(K1,{0,1},0)),1)` are #VALUE!).
+            CoreRef::Array(array) if array.iter_row_major().any(|v| v.as_reference().is_some()) => {
+                return fail(WorksheetErrorCode::Value);
+            }
             CoreRef::Array(array) => array
                 .iter_row_major()
                 .filter(|v| !(rule.errors && matches!(v.core_ref(), CoreRef::Error(_))))

@@ -454,7 +454,8 @@ fn descending(site: &Site<'_>, index: usize, value: Option<&CalcValue>) -> Step<
 
 /// The rank of a value's kind in the sort order: a function value after text and before the
 /// logicals, as XMATCH orders it (Excel 16.0.20625, 2026-12-16: `=SORTBY({1;2},VSTACK(LAMBDA(x,x),"a"))`
-/// gives 2;1, `VSTACK(TRUE,LAMBDA(x,x))` 2;1, `VSTACK(ABS,FALSE)` 1;2).
+/// gives 2;1, `VSTACK(TRUE,LAMBDA(x,x))` 2;1, `VSTACK(ABS,FALSE)` 1;2). A reference an array of
+/// references holds is of the errors' kind ([`error_kind_key`]).
 fn kind(value: &CalcValue) -> u8 {
     if value.callable_value().is_some() {
         return 3;
@@ -464,8 +465,35 @@ fn kind(value: &CalcValue) -> u8 {
         CoreRef::Number(_) => 1,
         CoreRef::Text(_) => 2,
         CoreRef::Logical(_) => 4,
-        CoreRef::Error(_) => 5,
-        CoreRef::Array(_) | CoreRef::Reference(_) => 6,
+        CoreRef::Error(_) | CoreRef::Reference(_) => 5,
+        CoreRef::Array(_) => 6,
+    }
+}
+
+/// The place of an error or a held reference among the errors' kind: an error by its code in the
+/// XLL SDK (xlcall.h: #NULL! 0, #DIV/0! 7, #VALUE! 15, #REF! 23, #NAME? 29, #NUM! 36, #N/A 42,
+/// #GETTING_DATA 43), a reference by its top row counted from 0, so that equal numbers tie and keep
+/// their places (Excel 16.0.20625, sweep280 whole r6 ref3 to ref5, 68 orders, and ref6, 32 orders
+/// predicted before they were asked, all as this key gives: references K1 and L1 tie with #NULL!
+/// and K2 sorts between #NULL! and #DIV/0!; `=INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)`
+/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). `None`
+/// for the errors that have no such code.
+fn error_kind_key(value: &CalcValue) -> Option<u32> {
+    use WorksheetErrorCode::*;
+    match value.core_ref() {
+        CoreRef::Reference(reference) => Some(reference.areas()[0].first().row() - 1),
+        CoreRef::Error(code) => match code {
+            Null => Some(0),
+            Div0 => Some(7),
+            Value => Some(15),
+            Ref => Some(23),
+            Name => Some(29),
+            Num => Some(36),
+            NA => Some(42),
+            GettingData => Some(43),
+            Spill | Field | Calc | Busy | Blocked | Connect => None,
+        },
+        _ => None,
     }
 }
 
@@ -505,8 +533,13 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
             (Some(a), Some(b)) => Ok(a.cmp(&b)),
             _ => Err(site.not_modelled(None)),
         },
-        (CoreRef::Array(_) | CoreRef::Reference(_), _)
-        | (_, CoreRef::Array(_) | CoreRef::Reference(_)) => Err(site.not_modelled(None)),
+        (CoreRef::Error(_) | CoreRef::Reference(_), CoreRef::Error(_) | CoreRef::Reference(_)) => {
+            match (error_kind_key(x), error_kind_key(y)) {
+                (Some(a), Some(b)) => Ok(a.cmp(&b)),
+                _ => Err(site.not_modelled(None)),
+            }
+        }
+        (CoreRef::Array(_), _) | (_, CoreRef::Array(_)) => Err(site.not_modelled(None)),
         _ => Ok(kind(x).cmp(&kind(y))),
     }
 }
@@ -806,8 +839,9 @@ fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
 }
 
 /// For UNIQUE given an array of references (OFFSET or INDIRECT lifted over an array, dc-b1l): each
-/// line's key per cell, `None` for a value, and each held reference replaced by #VALUE!, the
-/// value Excel shows for it. Excel 16.0.20527 through Touchstone sheet cases (2026-11-17,
+/// line's key per cell, `None` for a value. The references stay in the result as references
+/// ([`calc_catalogue::HeldReferences::Kept`]; Excel 16.0.20625, sweep280 whole r6 ref2, 1 in K1
+/// and K9: `=SUM(UNIQUE(OFFSET(K1,{0;8},0)))` is 2). Excel 16.0.20527 through Touchstone sheet cases (2026-11-17,
 /// family reference-arrays): two references on the formula's own sheet are the same when their
 /// top rows are (`=UNIQUE(INDIRECT({"A1";"B1"}))`, `{"A1";"A1:B2"}`, `{"A1:A2";"B1:B2"}` and
 /// `{"A1";"XFD1"}` keep one, `{"A1";"A2"}` and `{"A1";"B2"}` two, by row and by column alike); a
@@ -818,7 +852,7 @@ fn bucket(cells: &[CalcValue], references: &[Option<u64>]) -> Option<String> {
 /// ([`CalcValue::is_sheet_named_reference`], dc-7nl19).
 fn held_reference_keys(
     site: &Site<'_>,
-    lines: &mut [Vec<CalcValue>],
+    lines: &[Vec<CalcValue>],
     sv: &mut EvalServices<'_>,
 ) -> Step<Vec<Vec<Option<u64>>>> {
     let holds = lines
@@ -834,9 +868,9 @@ fn held_reference_keys(
         .ok_or_else(|| site.not_modelled(None))?;
     let mut other_sheet = 0u64;
     let mut keys = Vec::with_capacity(lines.len());
-    for line in lines.iter_mut() {
+    for line in lines {
         let mut line_keys = Vec::with_capacity(line.len());
-        for cell in line.iter_mut() {
+        for cell in line {
             let Some(reference) = cell.as_reference() else {
                 line_keys.push(None);
                 continue;
@@ -853,7 +887,6 @@ fn held_reference_keys(
                     (1 << 40) + other_sheet
                 },
             ));
-            *cell = CalcValue::error(WorksheetErrorCode::Value);
         }
         keys.push(line_keys);
     }
@@ -893,8 +926,8 @@ fn unique(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<C
     };
     let ArrayShape { rows, cols } = array.shape();
     let len = if by_col { cols } else { rows };
-    let mut lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();
-    let references = held_reference_keys(site, &mut lines, sv)?;
+    let lines: Vec<Vec<CalcValue>> = (0..len).map(|i| line(&array, i, by_col)).collect();
+    let references = held_reference_keys(site, &lines, sv)?;
     // Each line's group: the first earlier line equal to it, or itself.
     let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
     let mut group = vec![0usize; len];

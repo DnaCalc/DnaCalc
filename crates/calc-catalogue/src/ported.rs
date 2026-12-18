@@ -392,7 +392,7 @@ pub mod host_facts {
     // Keep references intact there. Field names still take values.
     7 "GETPIVOTDATA" (2, 254) [R "data_field", R "pivot_table", V "field1", V "item1"] groups (2, 2, 0);
         traits lift_computed_array, take_reference_array; context [NumericMode, Host]; ;
-    8 "TRANSPOSE" (1, 1) [R "array" ~ AggregateAlwaysIntersectReference] traits value_error_references; three_d (None, None, Some(&[])); context [Cells]; ;
+    8 "TRANSPOSE" (1, 1) [R "array" ~ AggregateAlwaysIntersectReference + kept_references] traits value_error_references; three_d (None, None, Some(&[])); context [Cells]; ;
     9 "FIELDVALUE" (2, 2) [V "value" ~ SingleValue, V "field_name" ~ SingleValue] ;
     }
 }
@@ -605,22 +605,22 @@ pub mod arrays {
     data_family! {
         code: CODE;
     1 "SEQUENCE" (1, 4) [V "rows", V "columns", V "start", V "step"] three_d (None, None, Some(&[]));  ;
-    2 "FILTER" (2, 3) [R "array" ~ ArrayAtRoot, R "include" ~ ArrayAtRoot, R "if_empty" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0, 1]), Some(&[2])); ;
-    3 "SORT" (1, 4) [R "array" ~ ArrayAtRoot, R "sort_index" ~ ArrayAtRoot, R "sort_order", V "by_col"] traits value_error_references; three_d (None, None, Some(&[])); ;
-    4 "SORTBY" (2, 255) [R "array" ~ ArrayAtRoot, R "by_array1" ~ ArrayAtRoot, V "sort_order1" ~ AggregateAtRoot] groups (1, 2, 0); traits value_error_references; three_d (None, None, Some(&[])); ;
-    5 "UNIQUE" (1, 3) [R "array" ~ ArrayAtRoot, V "by_col", V "exactly_once"] traits take_reference_array; three_d (None, None, Some(&[]));
+    2 "FILTER" (2, 3) [R "array" ~ ArrayAtRoot + kept_references, R "include" ~ ArrayAtRoot, R "if_empty" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0, 1]), Some(&[2])); ;
+    3 "SORT" (1, 4) [R "array" ~ ArrayAtRoot + kept_references, R "sort_index" ~ ArrayAtRoot, R "sort_order", V "by_col"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    4 "SORTBY" (2, 255) [R "array" ~ ArrayAtRoot + kept_references, R "by_array1" ~ ArrayAtRoot + kept_references, V "sort_order1" ~ AggregateAtRoot] groups (1, 2, 0); traits value_error_references; three_d (None, None, Some(&[])); ;
+    5 "UNIQUE" (1, 3) [R "array" ~ ArrayAtRoot + kept_references, V "by_col", V "exactly_once"] three_d (None, None, Some(&[]));
         context [NumericMode, Cells, Host]; ;
-    6 "TAKE" (2, 3) [R "array" ~ ArrayAtRoot, V "rows", V "columns"] result MayBeReference; traits value_error_references; three_d (None, Some(&[0]), Some(&[1, 2])); ;
-    7 "DROP" (2, 3) [R "array" ~ ArrayAtRoot, V "rows", V "columns"] result MayBeReference; traits value_error_references; three_d (None, Some(&[0]), Some(&[1, 2])); ;
-    8 "CHOOSEROWS" (2, 255) [R "array" ~ ArrayAtRoot, R "row_num1" ~ AggregateAtRoot, R "row_num2" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0]), Some(&[1, usize::MAX])); ;
-    9 "CHOOSECOLS" (2, 255) [R "array" ~ ArrayAtRoot, R "col_num1" ~ AggregateAtRoot, R "col_num2" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0]), Some(&[1, usize::MAX])); ;
-    10 "VSTACK" (1, 254) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
-    11 "HSTACK" (1, 254) [R "array1" ~ ArrayAtRoot, R "array2" ~ ArrayAtRootRepeated] traits value_error_references; three_d (Some(&[]), None, None); ;
-    12 "TOCOL" (1, 3) [R "array" ~ ArrayAtRoot, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    13 "TOROW" (1, 3) [R "array" ~ ArrayAtRoot, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
-    14 "WRAPROWS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
-    15 "WRAPCOLS" (2, 3) [R "vector" ~ ArrayAtRoot, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
-    16 "EXPAND" (2, 4) [R "array" ~ ArrayAtRoot, V "rows", V "columns", R "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    6 "TAKE" (2, 3) [R "array" ~ ArrayAtRoot + kept_references, V "rows", V "columns"] result MayBeReference; traits value_error_references; three_d (None, Some(&[0]), Some(&[1, 2])); ;
+    7 "DROP" (2, 3) [R "array" ~ ArrayAtRoot + kept_references, V "rows", V "columns"] result MayBeReference; traits value_error_references; three_d (None, Some(&[0]), Some(&[1, 2])); ;
+    8 "CHOOSEROWS" (2, 255) [R "array" ~ ArrayAtRoot + kept_references, R "row_num1" ~ AggregateAtRoot, R "row_num2" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0]), Some(&[1, usize::MAX])); ;
+    9 "CHOOSECOLS" (2, 255) [R "array" ~ ArrayAtRoot + kept_references, R "col_num1" ~ AggregateAtRoot, R "col_num2" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0]), Some(&[1, usize::MAX])); ;
+    10 "VSTACK" (1, 254) [R "array1" ~ ArrayAtRoot + kept_references, R "array2" ~ ArrayAtRootRepeated + kept_references] traits value_error_references; three_d (Some(&[]), None, None); ;
+    11 "HSTACK" (1, 254) [R "array1" ~ ArrayAtRoot + kept_references, R "array2" ~ ArrayAtRootRepeated + kept_references] traits value_error_references; three_d (Some(&[]), None, None); ;
+    12 "TOCOL" (1, 3) [R "array" ~ ArrayAtRoot + kept_references, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    13 "TOROW" (1, 3) [R "array" ~ ArrayAtRoot + kept_references, V "ignore", V "scan_by_column"] traits value_error_references; three_d (Some(&[0]), None, Some(&[1, 2])); ;
+    14 "WRAPROWS" (2, 3) [R "vector" ~ ArrayAtRoot + kept_references, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    15 "WRAPCOLS" (2, 3) [R "vector" ~ ArrayAtRoot + kept_references, V "wrap_count", V "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
+    16 "EXPAND" (2, 4) [R "array" ~ ArrayAtRoot + kept_references, V "rows", V "columns", R "pad_with"] traits value_error_references; three_d (None, None, Some(&[])); ;
     }
 }
 
@@ -636,7 +636,7 @@ pub mod subtotal {
     data_family! {
         code: CODE;
     1 "SUBTOTAL" (2, 255) [V "function_num" + number, F "ref1" @Reference ~ ArrayAlwaysLiftReferences, F "ref2" @Reference ~ ArrayAlwaysLiftReferencesRepeated] traits skip_nested_subtotals, lift_dynamic_references; three_d (None, Some(&[1, usize::MAX]), Some(&[0])); context [NumericMode, Cells]; ;
-    2 "AGGREGATE" (3, 253) [V "function_num" + number, V "options" + number, R "ref1" ~ ArrayAtRoot, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells]; ;
+    2 "AGGREGATE" (3, 253) [V "function_num" + number, V "options" + number, R "ref1" ~ ArrayAtRoot + kept_references, R "ref2" ~ AggregateAtRoot, R "ref3" @Reference] traits skip_nested_subtotals, value_error_references, lift_references_after_ref1; three_d (None, Some(&[2, usize::MAX]), Some(&[0, 1])); context [NumericMode, Cells]; ;
     }
 }
 
