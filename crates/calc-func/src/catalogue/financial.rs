@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, flag, given, grid, num, num_as_stored, num_with_subnormal, numbers, opt, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
+use super::kit::{fail, given, grid, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -483,27 +483,32 @@ ported_shared_family! {
         out_flushing_subnormal(s, value.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
     }
     18 irr_fn |s, a, sv| {
+        // The values are read first, then the guess; an error given as the values is the answer,
+        // and after it the guess's error, before any error or sign test of the values' cells
+        // (sweep280 money r9 IRR1, Excel 16.0.20625: IRR(#DIV/0!,NA()) is #DIV/0!,
+        // IRR({-1,#DIV/0!,3},NA()), IRR(A40:A42,NA()) with A41 =1/0 and IRR({1,2,3},NA()) #N/A,
+        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!). Which of the
+        // two is read first shows in no answer of the function; the values are read in argument
+        // order. Held cells keep the collector's held-value rule, even when the range is one cell, and
+        // direct text and logicals are ignored (fn7 IRR readings).
         let mut values = resolved(s, a, 0, sv)?;
-        // Fn7 scalar readings: held cells keep the collector's held-value rule,
-        // even when the range is one cell. Direct text and logicals are ignored
-        // too. Admit the guess before these scalar collections; a direct error
-        // and larger arrays retain their existing validation order.
-        let scalar = values.callable_value().is_none()
+        if let CoreRef::Error(code) = values.core_ref()
+            && !matches!(a[0].core_ref(), CoreRef::Reference(_))
+        {
+            return fail(code);
+        }
+        let g = guess(s, a, 1, sv, false)?;
+        if values.callable_value().is_none()
             && (matches!(a[0].core_ref(), CoreRef::Reference(_))
                 && !matches!(values.core_ref(), CoreRef::Array(_))
-                || matches!(values.core_ref(), CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty));
-        let mut g = None;
-        if scalar {
-            g = guess(s, a, 1, sv, false)?;
+                || matches!(values.core_ref(), CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty))
+        {
             values = CalcValue::array(CalcArray::from_scalar(values));
         }
         let cashflows = match cash::collect_irr_values_from_eval(&values) {
             Ok(cashflows) => cashflows,
             Err(error) => return cash_err(error),
         };
-        if !scalar {
-            g = guess(s, a, 1, sv, false)?;
-        }
         out(s, cash::irr_kernel(&cashflows, g))
     }
     19 xnpv_fn |s, a, sv| {
@@ -511,7 +516,7 @@ ported_shared_family! {
         // flows are walked (sweep280, Excel 16.0.20625: XNPV(0,#DIV/0!,45000) is #DIV/0!,
         // XNPV(0,100,"x") #VALUE!, XNPV(0,{"a",2},{45000,45001}) and XNPV(0,B2:B3,C2:C3) #NUM!).
         required_number(&a[0])?;
-        let rate = num_with_subnormal(s, a, 0)?;
+        let rate = num(s, a, 0)?;
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
         if rate <= 0.0 { return fail(W::Num); }
@@ -561,15 +566,10 @@ ported_shared_family! {
         // W111 typed and padding controls read the required arguments, then factor,
         // then no_switch. An explicit empty factor slot coerces to zero; only an
         // absent trailing factor takes the default of two.
-        let (cost, salvage, life, start, end) = (
-            num_with_subnormal(s, a, 0)?,
-            num_with_subnormal(s, a, 1)?,
-            num_with_subnormal(s, a, 2)?,
-            num_with_subnormal(s, a, 3)?,
-            num_with_subnormal(s, a, 4)?,
-        );
-        let factor = if a.len() > 5 { num_with_subnormal(s, a, 5)? } else { 2.0 };
-        let no_switch = if given(a, 6) && !a[6].is_empty() { flag(s, a, 6)? } else { false };
+        let (cost, salvage, life, start, end) =
+            (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, num(s, a, 4)?);
+        let factor = if a.len() > 5 { num(s, a, 5)? } else { 2.0 };
+        let no_switch = opt_flag(s, a, 6, false)?;
         match dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch) {
             // A walk Excel does not finish either (dc-y4ahp).
             Err(dep::VdbStop::Endless { argument }) => Err(s.not_modelled(Some(argument))),

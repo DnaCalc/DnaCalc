@@ -1,0 +1,11 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r9-rec2":{"names":{},"sheets":[{"cells":{"B1":"0x4024000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,4000))","function":"LET","id":"money-r9-rec2 0000","layout":"money-r9-rec2","layout_sha":"eda3e6a4c872437eeedb01ad4bf73a087b0f6daff5f379ec2beca55192bdb52d"},
+{"at":"D!AC1","formula":"=IFERROR(LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,5000)),7)","function":"IFERROR","id":"money-r9-rec2 0001","layout":"money-r9-rec2","layout_sha":"48b9e5cf8358c36f85b970d0e222c98fd768707191bf6b43f46e1254b9f41a47"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),ISERROR(f(f,5000)))","function":"LET","id":"money-r9-rec2 0002","layout":"money-r9-rec2","layout_sha":"d6c695d9bf724169cf7501beabd17de4d4cc51b8e5d576465e20386eb380f173"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IF(FALSE,f(f,5000),3))","function":"LET","id":"money-r9-rec2 0003","layout":"money-r9-rec2","layout_sha":"103db18feee3ae310c317cd04a108c3c0fab02e16cd0f1fb2c5f868a34d5aaac"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IFERROR(f(f,5000),f(f,10)))","function":"LET","id":"money-r9-rec2 0004","layout":"money-r9-rec2","layout_sha":"38743df977f21e0057d2a613481322a9b9705d02f4db7eb28da1f59bb29b4328"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),CHOOSE(1,5,f(f,5000)))","function":"LET","id":"money-r9-rec2 0005","layout":"money-r9-rec2","layout_sha":"5921567fc6b2e035c0f159903584f2567e716b09a629e2a7d43fd7c76f868e3c"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),SWITCH(1,1,5,f(f,5000)))","function":"LET","id":"money-r9-rec2 0006","layout":"money-r9-rec2","layout_sha":"08b74d9afd20bb12fb316c68d14e0aabe572fe1897e7de26ba62af60a4da503f"},
+{"at":"D!AC1","formula":"=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),ERROR.TYPE(f(f,5000)))","function":"LET","id":"money-r9-rec2 0007","layout":"money-r9-rec2","layout_sha":"99502af01fac22b9fde5b08b0407aa4da9b8f1130861e5cd9393cd8f69ff4c84"},
+{"at":"D!AC1","formula":"=B1+1","function":"?","id":"money-r9-rec2 0008","layout":"money-r9-rec2","layout_sha":"725a4ea9952bfcf0e2efbca08c96623c8c25c95816d19ebf84d84c7118fa103c"}
+]}

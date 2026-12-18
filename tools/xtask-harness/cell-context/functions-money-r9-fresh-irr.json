@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r9-fresh-irr":{"names":{},"sheets":[{"cells":{"H1":"0xc014000000000000","H2":"=NA()","H3":"0x4018000000000000","J1":"0xc014000000000000","J2":"0x4018000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IRR({-5,#N/A,6},#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0000","layout":"money-r9-fresh-irr","layout_sha":"04949aebbb5215b3cccb74a32e44940b59e63c94d9fae058c78a7d356bd77642"},
+{"at":"D!AC1","formula":"=IRR({-5,\"t\",6},#NUM!)","function":"IRR","id":"money-r9-fresh-irr 0001","layout":"money-r9-fresh-irr","layout_sha":"bbfdc2946a1942650d24ae912ac5dc0028c7265927ad976a6d42129d2089e0b9"},
+{"at":"D!AC1","formula":"=IRR(H1:H3,#NULL!)","function":"IRR","id":"money-r9-fresh-irr 0002","layout":"money-r9-fresh-irr","layout_sha":"9e530c9fb3c6dfeb6c51ca5be13e5bebab2a879973e82af205d2135ebd88f52c"},
+{"at":"D!AC1","formula":"=IRR({2,3},#N/A)","function":"IRR","id":"money-r9-fresh-irr 0003","layout":"money-r9-fresh-irr","layout_sha":"b77af54c5efed1f04a158ea125567f589d5292c21d9bef2df9fa1fff20e6f102"},
+{"at":"D!AC1","formula":"=IRR({-2,-3},#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0004","layout":"money-r9-fresh-irr","layout_sha":"bd7406e546dd686a47292565d6ecfe9b50330e1a299be472bdaf51b6314760f1"},
+{"at":"D!AC1","formula":"=IRR(H1:H3,\"0.1\")","function":"IRR","id":"money-r9-fresh-irr 0005","layout":"money-r9-fresh-irr","layout_sha":"0c7ef291ffb608def8fb8df9486a40a2f2aa98c5bf378a4f71ae5812a1783e34"},
+{"at":"D!AC1","formula":"=IRR(H1:H3,0.1)","function":"IRR","id":"money-r9-fresh-irr 0006","layout":"money-r9-fresh-irr","layout_sha":"6cd728e46f252880d93738aa454c82c8f73e13a9425f737d4bccabec01f1deec"},
+{"at":"D!AC1","formula":"=IRR(#N/A,#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0007","layout":"money-r9-fresh-irr","layout_sha":"a78f633d1cd65f5e68c3a3f28c0e48ffa8c9ecd495072a774895c1374dc1a9ec"},
+{"at":"D!AC1","formula":"=IRR(1/0,NA())","function":"IRR","id":"money-r9-fresh-irr 0008","layout":"money-r9-fresh-irr","layout_sha":"a0b1329283429a844a1f4ee31cc837ac4e3d6c18fa36a744516e557721e3b7a7"},
+{"at":"D!AC1","formula":"=IRR(H2,#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0009","layout":"money-r9-fresh-irr","layout_sha":"7b46c37e259b810563686be81bab4d356fe995d35f1e64a1b1f5b951cccbd249"},
+{"at":"D!AC1","formula":"=IRR(H5:H6,#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0010","layout":"money-r9-fresh-irr","layout_sha":"555022d2fb3d5b89401503901c743e02e95f479e79f34108e106c39171cf2c32"},
+{"at":"D!AC1","formula":"=IRR({-5,6},#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0011","layout":"money-r9-fresh-irr","layout_sha":"3796a25346279ce82f2d7fc087e8d3efee5441852d0eec52587b6e5a2e5db137"},
+{"at":"D!AC1","formula":"=IRR(J1:J2,#REF!)","function":"IRR","id":"money-r9-fresh-irr 0012","layout":"money-r9-fresh-irr","layout_sha":"81243d31e99ab4cc3e8fec125885f61f2428245673b4b6513f31228dc1394789"},
+{"at":"D!AC1","formula":"=IRR(-5,NA())","function":"IRR","id":"money-r9-fresh-irr 0013","layout":"money-r9-fresh-irr","layout_sha":"8ae7c677587287b995b2c92275815015ee6a7e1b37f131e2c709c2a847a4dc54"},
+{"at":"D!AC1","formula":"=IRR(\"t\",#DIV/0!)","function":"IRR","id":"money-r9-fresh-irr 0014","layout":"money-r9-fresh-irr","layout_sha":"44d7e0406dd20bf33965a2eda85b7891c9b117283ec7267316629dabc51cd083"},
+{"at":"D!AC1","formula":"=IRR(J1:J2*1,#NUM!)","function":"IRR","id":"money-r9-fresh-irr 0015","layout":"money-r9-fresh-irr","layout_sha":"c8a5554d1edc6f28f3d027d25e89282887fa5eb7615f71c7fc692dc3d404ef29"},
+{"at":"D!AC1","formula":"=IRR(H1:H3*1,#NUM!)","function":"IRR","id":"money-r9-fresh-irr 0016","layout":"money-r9-fresh-irr","layout_sha":"417b91339158adbc9e059417135e8b67115641331064ff35f9f794ff0c6f88f9"},
+{"at":"D!AC1","formula":"=IRR({-5,6},-1.5)","function":"IRR","id":"money-r9-fresh-irr 0017","layout":"money-r9-fresh-irr","layout_sha":"efa52e723cd56b6ac1b66f06b448c7163f2cdb6c9b21a216dd13fcf8d4e15ff4"},
+{"at":"D!AC1","formula":"=IRR(H1:H3,-1.5)","function":"IRR","id":"money-r9-fresh-irr 0018","layout":"money-r9-fresh-irr","layout_sha":"c4a65c3bc7ec4541e1f16cc17e8128765e3b26103c940fe143d9815d46223e9b"},
+{"at":"D!AC1","formula":"=IRR(VSTACK(-5,6),H2)","function":"IRR","id":"money-r9-fresh-irr 0019","layout":"money-r9-fresh-irr","layout_sha":"52d3a4cc8018f6d8519581fd1867ebc2337ed2bdb3d24bc5282e4b08142e816f"}
+]}

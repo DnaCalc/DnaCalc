@@ -1810,10 +1810,20 @@ fn looked_up(
             Grid::Array(_) | Grid::One(_) => Err(Exit::Error(WorksheetErrorCode::NA)),
         };
     }
-    if along_row {
-        result.value(site, services, 0, at)
+    let found = if along_row {
+        result.value(site, services, 0, at)?
     } else {
-        result.value(site, services, at, 0)
+        result.value(site, services, at, 0)?
+    };
+    // An array of references keeps them ([`calc_catalogue::HeldReferences::Kept`]): the one found
+    // is read, a range of several cells as its array (Excel 16.0.20625, sweep280 money r9 LK1:
+    // `=LOOKUP(2,{1;2;3},OFFSET(B1,{0;1;2},0,2))` spills B2:B3).
+    match found.core_ref() {
+        CoreRef::Reference(reference) if found.callable_value().is_none() => match reference.areas() {
+            [area] if area.cell_count() == 1 => cell_value(site, services, 2, area.first()),
+            _ => kit::as_result(site, std::slice::from_ref(&found), 0, services),
+        },
+        _ => Ok(found),
     }
 }
 

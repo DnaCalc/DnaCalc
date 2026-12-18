@@ -631,9 +631,7 @@ pub fn filtered_array(
     cols: usize,
     cells: Vec<CalcValue>,
 ) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
-    build_calc_array(rows, cols, cells)
-        .map(CalcArray::computed_for_group_index)
-        .map(CalcValue::array)
+    build_calc_array(rows, cols, cells).map(CalcValue::array)
 }
 
 pub fn map_dynamic_array_reshape_error_to_ws(

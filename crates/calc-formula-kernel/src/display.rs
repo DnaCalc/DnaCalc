@@ -277,6 +277,9 @@ pub fn eval_fault(names: &(impl SheetNames + ?Sized), fault: &EvalFault) -> Stri
         EvalFault::NearZeroFinalSum { result } => format!(
             "near-zero sum: the final + or - gave {result}, a result Excel adjusts by a rule not modelled yet (bead dc-b1l)"
         ),
+        EvalFault::RecursionBudget => {
+            "recursion budget: the LAMBDA calls in progress went past Excel's budget, which makes the formula #NUM!".to_owned()
+        }
     }
 }
 

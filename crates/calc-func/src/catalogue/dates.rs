@@ -13,7 +13,7 @@
 //! argument. Fn7 measures #N/A for omitted required WORKDAY and NETWORKDAYS arguments too;
 //! a blank reference supplies serial zero. A holiday list reads the numbers its cells hold.
 
-use super::kit::{fail, num, opt_flag, out, reject_logical, text_arg, values};
+use super::kit::{fail, num, num_as_stored, opt_flag, out, reject_logical, text_arg, values};
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::{CalcEnvironment, DateSystem};
@@ -344,9 +344,17 @@ ported_shared_family! {
         if let Some(code) = a.iter().find_map(CalcValue::as_error) {
             return fail(code);
         }
-        let start = date_arg(s, a, 0)?;
-        let end = date_arg(s, a, 1)?;
+        // The three arguments are read, then a number past Excel's largest in any of them, the
+        // method too, is #NUM! (sweep280 money r9 D360, Excel 16.0.20625, E1 =ROUND(8E+307*2,-308):
+        // DAYS360(45306,45382,E1) and with -E1 are #NUM!, DAYS360(45306,E1,"x") #VALUE!, while
+        // the largest double as method is TRUE).
+        let system = system(s)?;
+        let start = to_1900(system, num_as_stored(s, a, 0)?);
+        let end = to_1900(system, num_as_stored(s, a, 1)?);
         let european = opt_flag(s, a, 2, false)?;
+        if a.iter().any(CalcValue::is_excel_overflow) {
+            return fail(W::Num);
+        }
         out(s, k::days360(start, end, european))
     }
     11 datedif_fn |s, a, sv| {
