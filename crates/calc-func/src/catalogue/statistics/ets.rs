@@ -12,7 +12,9 @@
 use super::super::kit::{Grid, fail, grid, num, opt, out_with_subnormal};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
-use crate::ported::excel_numeric::excel_x87_mul;
+// cos and sin are Excel's own x87 ones (excel_cos, excel_sin): the platform's differ in the last bit and decide near-ties (f1_stats
+// ets_seasonality_keeps_the_sample_index_in_whole_cycle_power gave 3 on Windows, 5 in Excel and on Linux).
+use crate::ported::excel_numeric::{excel_cos, excel_sin, excel_x87_mul};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -3528,8 +3530,8 @@ fn fundamental_amplitude(y: &[f64], period: usize) -> f64 {
     let (mut re, mut im) = (0.0, 0.0);
     for (t, &v) in seg.iter().enumerate() {
         let angle = 2.0 * std::f64::consts::PI * t as f64 / period as f64;
-        re += excel_x87_mul(v, angle.cos());
-        im += excel_x87_mul(v, angle.sin());
+        re += excel_x87_mul(v, excel_cos(angle));
+        im += excel_x87_mul(v, excel_sin(angle));
     }
     spectral_power(re, im).sqrt() / m as f64
 }
@@ -3630,7 +3632,7 @@ fn periodograms(samples: &[f64], deviation: f64) -> Periodograms {
         let (mut paired_re, mut paired_im) = (scaled[0], 0.0);
         for (t, &v) in samples.iter().enumerate() {
             let angle = -2.0 * std::f64::consts::PI * ((k * t) % n) as f64 / n as f64;
-            let (cos, sin) = (angle.cos(), angle.sin());
+            let (cos, sin) = (excel_cos(angle), excel_sin(angle));
             re += v * cos;
             im += v * sin;
             scaled_re += scaled[t] * cos;
@@ -3812,7 +3814,7 @@ fn detect_period(y: &[f64]) -> usize {
                     // stored pi/2 the weight rounds just below 0.5. Using
                     // exactly half moves the spectral z-score above 2.5
                     // on fb1 det12c0 row 41 (Excel 20625 keeps five).
-                    0.5 * (1.0 - (std::f64::consts::PI * (j as f64 + 0.5) / ends as f64).cos())
+                    0.5 * (1.0 - excel_cos(std::f64::consts::PI * (j as f64 + 0.5) / ends as f64))
                 };
                 e[t] * w
             })
@@ -3843,7 +3845,7 @@ fn detect_period(y: &[f64]) -> usize {
         let r = |k| lag_product(&d, k) / denominator;
         let c1 = r(1) + r(4);
         let c2 = r(2) + r(3);
-        let (w1, w2) = ((2.0 * std::f64::consts::PI / 5.0).cos(), (4.0 * std::f64::consts::PI / 5.0).cos());
+        let (w1, w2) = (excel_cos(2.0 * std::f64::consts::PI / 5.0), excel_cos(4.0 * std::f64::consts::PI / 5.0));
         let p1 = 1.0 + 2.0 * c1 * w1 + 2.0 * c2 * w2;
         let p2 = 1.0 + 2.0 * c1 * w2 + 2.0 * c2 * w1;
         return if p2 > 1.4 * p1 { 2 } else { 0 };
