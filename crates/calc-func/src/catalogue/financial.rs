@@ -15,7 +15,7 @@
 //! modelled.
 
 use super::aggregate::Held;
-use super::kit::{fail, flag, given, grid, num, num_as_stored, num_with_subnormal, numbers, opt, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
+use super::kit::{fail, given, grid, num, num_as_stored, numbers, opt, opt_flag, out, out_flushing_subnormal, out_with_subnormal, reject_logical};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::DateSystem;
@@ -517,7 +517,7 @@ ported_shared_family! {
         // flows are walked (sweep280, Excel 16.0.20625: XNPV(0,#DIV/0!,45000) is #DIV/0!,
         // XNPV(0,100,"x") #VALUE!, XNPV(0,{"a",2},{45000,45001}) and XNPV(0,B2:B3,C2:C3) #NUM!).
         required_number(&a[0])?;
-        let rate = num_with_subnormal(s, a, 0)?;
+        let rate = num(s, a, 0)?;
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
         if rate <= 0.0 { return fail(W::Num); }
@@ -567,15 +567,10 @@ ported_shared_family! {
         // W111 typed and padding controls read the required arguments, then factor,
         // then no_switch. An explicit empty factor slot coerces to zero; only an
         // absent trailing factor takes the default of two.
-        let (cost, salvage, life, start, end) = (
-            num_with_subnormal(s, a, 0)?,
-            num_with_subnormal(s, a, 1)?,
-            num_with_subnormal(s, a, 2)?,
-            num_with_subnormal(s, a, 3)?,
-            num_with_subnormal(s, a, 4)?,
-        );
-        let factor = if a.len() > 5 { num_with_subnormal(s, a, 5)? } else { 2.0 };
-        let no_switch = if given(a, 6) && !a[6].is_empty() { flag(s, a, 6)? } else { false };
+        let (cost, salvage, life, start, end) =
+            (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?, num(s, a, 3)?, num(s, a, 4)?);
+        let factor = if a.len() > 5 { num(s, a, 5)? } else { 2.0 };
+        let no_switch = opt_flag(s, a, 6, false)?;
         match dep::vdb_kernel(cost, salvage, life, start, end, factor, no_switch) {
             // A walk Excel does not finish either (dc-y4ahp).
             Err(dep::VdbStop::Endless { argument }) => Err(s.not_modelled(Some(argument))),

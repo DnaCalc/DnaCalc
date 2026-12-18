@@ -394,6 +394,9 @@ fn repeated_whole_years(year: f64, end_period: f64) -> Option<u64> {
     Some(leading((TWO_53 - year) as u64, |k| (year + k as f64) + 1.0 < end_period))
 }
 
+/// VDB's walk over the periods from `start_period` to `end_period`. With `skip`, the periods that
+/// repeat one charge are added at once, exactly as one at a time (dc-y4ahp); without it every
+/// period is walked, which the tests compare with.
 fn declining_interval_depreciation(
     cost: f64,
     salvage: f64,
@@ -402,6 +405,7 @@ fn declining_interval_depreciation(
     end_period: f64,
     factor: f64,
     no_switch: bool,
+    skip: bool,
 ) -> Result<f64, VdbStop> {
     validate_finite(&[cost, salvage, life, start_period, end_period, factor])?;
     if cost < 0.0 || salvage < 0.0 || factor < 0.0 {
@@ -459,7 +463,7 @@ fn declining_interval_depreciation(
             // repeats in every later year adds the same part until the year before the end; those
             // years are added at once, exactly as one at a time.
             let mut jumped = false;
-            if constant_charge && whole_year && year >= start_period {
+            if skip && constant_charge && whole_year && year >= start_period {
                 match repeated_whole_years(year, end_period) {
                     Some(0) => {}
                     Some(years) => {
@@ -485,7 +489,7 @@ fn declining_interval_depreciation(
             Err(WorksheetErrorCode::Num.into())
         };
     }
-    switched_interval_depreciation(cost, salvage, life, start_period, end_period, factor)
+    switched_interval_depreciation(cost, salvage, life, start_period, end_period, factor, skip)
 }
 
 // W111 frozen switched-VDB graph: absolute stored period cursor and
@@ -500,6 +504,7 @@ fn switched_interval_depreciation(
     start_period: f64,
     end_period: f64,
     factor: f64,
+    skip: bool,
 ) -> Result<f64, VdbStop> {
     use crate::ported::excel_numeric::{
         excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
@@ -584,7 +589,7 @@ fn switched_interval_depreciation(
             // switches, reaches the end or meets the life's last two periods; those are walked at
             // once, exactly as one at a time.
             let mut jumped = false;
-            if take == 1.0 && book.to_bits() == previous_book.to_bits() {
+            if skip && take == 1.0 && book.to_bits() == previous_book.to_bits() {
                 // Only the straight-line amount changes, with the remaining life.
                 let switches = |remaining_life: f64| {
                     declining <= available
@@ -718,6 +723,7 @@ pub fn vdb_kernel(
         end_period,
         factor,
         no_switch,
+        true,
     )
 }
 
@@ -818,197 +824,6 @@ mod tests {
         }
     }
 
-    /// The VDB walk as it was before dc-y4ahp: every period one at a time, with no budget.
-    fn plain_walk(
-        cost: f64,
-        salvage: f64,
-        life: f64,
-        start_period: f64,
-        end_period: f64,
-        factor: f64,
-        no_switch: bool,
-    ) -> Result<f64, WorksheetErrorCode> {
-        validate_finite(&[cost, salvage, life, start_period, end_period, factor])?;
-        if cost < 0.0 || salvage < 0.0 || factor < 0.0 {
-            return Err(WorksheetErrorCode::Num);
-        }
-        // Excel 16.0.20625 (dc-j9k.527): a zero life with both periods zero divides by zero;
-        // every other zero or negative life is #NUM!.
-        if life == 0.0 && start_period == 0.0 && end_period == 0.0 {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        if life <= 0.0 {
-            return Err(WorksheetErrorCode::Num);
-        }
-        if start_period < 0.0 || end_period < start_period || end_period > life {
-            return Err(WorksheetErrorCode::Num);
-        }
-        if no_switch {
-            let mut year = start_period.floor();
-            let mut total = 0.0;
-            loop {
-                let dep = ddb_period_depreciation(cost, salvage, life, year + 1.0, factor)?;
-                // Excel evaluates the first annual charge for an empty interval. Equal
-                // fractional endpoints proceed through the separate partial products.
-                if year == end_period {
-                    break;
-                }
-                // Excel rounds these partial products separately, even when both
-                // bounds lie in the same year. The final fraction is formed by
-                // subtracting the unused tail from one; end-year loses observed
-                // cancellation, including tiny negative intervals. The final year uses the same
-                // annual amount, without rescaling it by the remaining year length.
-                let final_fraction = 1.0 - ((year + 1.0) - end_period).max(0.0);
-                // Both products pass through an extended-precision store. Their
-                // separate rounding is visible when adjacent endpoints cancel.
-                let final_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
-                    dep,
-                    final_fraction,
-                ))?;
-                let initial_part = publish_depreciation(crate::ported::excel_numeric::excel_x87_mul(
-                    dep,
-                    (start_period - year).max(0.0),
-                ))?;
-                total = crate::ported::excel_numeric::excel_x87_add(total, crate::ported::excel_numeric::excel_x87_sub(final_part, initial_part));
-                year += 1.0;
-                if dep == 0.0 || year >= end_period {
-                    break;
-                }
-            }
-            // The partial products publish subnormals as zero, but subtraction
-            // of two normal products may return a nonzero subnormal Value2.
-            return if total.is_finite() {
-                Ok(total)
-            } else {
-                Err(WorksheetErrorCode::Num)
-            };
-        }
-        plain_switched(cost, salvage, life, start_period, end_period, factor)
-    }
-
-    // W111 frozen switched-VDB graph: absolute stored period cursor and
-    // operation-specific numeric publication.
-    // The bounded evidence is retained in VDB_SWITCHED_GRAPH_RESEARCH.md. Large
-    // period progress remains a separate open lane; no iteration cap or invented
-    // worksheet error is imposed here.
-    fn plain_switched(
-        cost: f64,
-        salvage: f64,
-        life: f64,
-        start_period: f64,
-        end_period: f64,
-        factor: f64,
-    ) -> Result<f64, WorksheetErrorCode> {
-        use crate::ported::excel_numeric::{
-            excel_x87_add as add, excel_x87_div as div, excel_x87_mul as mul, excel_x87_sub as sub,
-        };
-        // Exact neighboring probes pin an inclusive absolute 2^-1026 boundary.
-        // This is a VDB switch rule, not a general numeric comparison policy.
-        let switch_exceeds = |straight: f64, declining: f64| {
-            straight > declining && straight - declining >= f64::MIN_POSITIVE / 16.0
-        };
-        let rate = publish_depreciation(div(factor, life))?;
-        let initial_declining = publish_depreciation(mul(cost, rate))?;
-        let initial_straight = publish_depreciation(div(cost - salvage, life))?;
-        if cost >= salvage && switch_exceeds(initial_straight, initial_declining.min(cost - salvage)) {
-            return publish_depreciation(mul(initial_straight, end_period - start_period));
-        }
-        let fraction = start_period - start_period.floor();
-        let initial_amount = initial_declining.min(cost - salvage).max(0.0);
-        let initial_part = publish_depreciation(mul(initial_amount, fraction))?;
-        let mut book = sub(cost, initial_part);
-        let mut remaining_life = life - fraction;
-        let mut straight_line = None;
-        let mut accumulate = |duration: f64, requested: bool| -> Result<f64, WorksheetErrorCode> {
-            let mut total = 0.0;
-            let mut cursor = start_period;
-            let mut year = 0.0;
-            loop {
-                if if requested {
-                    cursor >= end_period
-                } else {
-                    year >= duration
-                } {
-                    break;
-                }
-                let declining = publish_depreciation(mul(book, rate))?;
-                let available = book - salvage;
-                let denominator = if declining > available {
-                    remaining_life.max(1.0)
-                } else {
-                    remaining_life
-                };
-                let straight = match straight_line {
-                    Some(value) => value,
-                    None => publish_depreciation(div(available, denominator))?,
-                };
-                // Even clipping does not hide overflow of this remaining-life
-                // division. A fixed straight-line amount does not waive it either.
-                publish_depreciation(div(available, remaining_life))?;
-                let amount = if straight_line.is_none() && declining > available {
-                    available
-                } else if switch_exceeds(straight, declining.min(available)) {
-                    straight_line = Some(straight);
-                    straight
-                } else {
-                    declining.min(available)
-                };
-                let remaining = if requested {
-                    end_period - cursor
-                } else {
-                    duration - year
-                };
-                let take = if straight_line.is_some() {
-                    remaining
-                } else {
-                    remaining.min(1.0)
-                };
-                // A whole clipped year preserves a subnormal amount. Fractional
-                // products publish separately, so a blanket final flush is wrong.
-                let part = if take == 1.0 {
-                    amount
-                } else {
-                    publish_depreciation(mul(amount, take))?
-                };
-                total = add(total, part);
-                // Excel 20625 stores the book subtraction through x87 in both
-                // passes. A binary64 subtraction drifts over long intervals.
-                book = sub(book, part);
-                remaining_life -= take;
-                // Use the already stored remaining length: cursor+1 can round
-                // below end even when this subtraction has rounded to exactly one.
-                if requested && remaining <= 1.0 {
-                    break;
-                }
-                cursor += 1.0;
-                if straight_line.is_some() {
-                    break;
-                }
-                year += 1.0;
-            }
-            if !total.is_finite() {
-                Err(WorksheetErrorCode::Num)
-            } else {
-                Ok(if total == 0.0 { 0.0 } else { total })
-            }
-        };
-        accumulate(start_period.floor(), false)?;
-        if start_period == end_period {
-            // Excel 20625 still divides 0 / 0 with no life left when the book reaches
-            // zero (dc-j9k.613), or reaches salvage with a stored rate of zero
-            // (dc-j9k.764, dc-j9k.818). A factor that gives a subnormal rate also
-            // takes the zero-rate path, and so does a declining amount book x rate that stores below
-            // DBL_MIN (Excel 16.0.20625, lt2 dc-6hlvj: cost 0, salvage 0.5 with a factor below 2 DBL_MIN).
-            let declining_flushes = publish_depreciation(mul(book, rate))? == 0.0;
-            let exhausted = book == salvage && (salvage == 0.0 || rate == 0.0 || declining_flushes);
-            if straight_line.is_none() && exhausted && remaining_life == 0.0 {
-                return Err(WorksheetErrorCode::Div0);
-            }
-            return Ok(0.0);
-        }
-        accumulate(end_period - start_period, true)
-    }
-
     /// A small deterministic stream for the walk comparisons.
     struct Stream(u64);
 
@@ -1060,12 +875,12 @@ mod tests {
         }
     }
 
-    /// dc-y4ahp: the VDB walk that skips over repeated periods gives the answer of the plain walk, bit
-    /// for bit and error for error, over huge lives (tiny rates), exhausted books, a zero factor and
+    /// dc-y4ahp: the VDB walk that skips over repeated periods gives the answer of the same walk taken
+    /// one period at a time, bit for bit and error for error, over huge lives (tiny rates), exhausted books, a zero factor and
     /// ordinary schedules, in both walks.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn vdb_skipping_repeated_periods_matches_the_plain_walk() {
+    fn vdb_skipping_repeated_periods_matches_walking_each_period() {
         let mut stream = Stream(0x2545_f491_4f6c_dd1d);
         let mut skipped = 0;
         for case in 0..1500 {
@@ -1090,10 +905,11 @@ mod tests {
             let factor = stream.pick(&[2.0, 0.0, 1.5, 30.0, 1e-5, 1e5, 2.5, 1e-300]);
             let no_switch = stream.next() % 3 == 0;
             let got = vdb_kernel(cost, salvage, life, start, end, factor, no_switch);
-            let want = plain_walk(cost, salvage, life, start, end, factor, no_switch);
+            let want =
+                declining_interval_depreciation(cost, salvage, life, start, end, factor, no_switch, false);
             match (got, want) {
                 (Ok(a), Ok(b)) => assert_eq!(a.to_bits(), b.to_bits(), "{case}: {:?}", (cost, salvage, life, start, end, factor, no_switch)),
-                (Err(VdbStop::Error(a)), Err(b)) => assert_eq!(a, b, "{case}"),
+                (Err(VdbStop::Error(a)), Err(VdbStop::Error(b))) => assert_eq!(a, b, "{case}"),
                 other => panic!("{case}: {other:?} {:?}", (cost, salvage, life, start, end, factor, no_switch)),
             }
             skipped += usize::from(huge && end - start > 4.0);
