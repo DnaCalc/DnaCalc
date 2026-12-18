@@ -298,6 +298,12 @@ pub(crate) fn poisson_mass_checked(x: f64, lambda: f64) -> R {
     if x == 0.0 {
         return Ok(excel_exp(-lambda));
     }
+    // A count above zero at mean zero takes the logarithm of zero: #NUM! (Excel 16.0.20625: the
+    // gamma density GAMMADIST(1E-200,2,1E+200,FALSE), whose stored x / beta is subnormal, read as 0;
+    // sweep280 cfr2 T05).
+    if lambda == 0.0 {
+        return Err(NUM);
+    }
     let raw = if x <= 1.1 || lambda <= 1.1 {
         let t = excel_x87_mul(x, excel_log(lambda));
         // dc-r5av2: the gamma density and the incomplete beta tail pass

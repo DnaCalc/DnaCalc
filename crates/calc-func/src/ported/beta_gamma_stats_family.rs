@@ -652,9 +652,9 @@ pub fn gamma_dist_kernel(
         // The density is the Poisson mass at `alpha` of mean `x/beta`, stored, times the stored
         // `alpha/x`: R30's scaled public calls read the ratio, and with this mass every one of
         // the 750 unit-shape rows of the bank agrees, where `exp(-x/beta)/beta` does not.
-        // Excel 16.0.20527.20196 (dc-ymjf.2.141): subnormal `y = x/beta` flushes to 0.0 (causing
-        // `poisson_mass(alpha, 0.0)` -> #NUM!), subnormal `poisson_mass` flushes to 0.0 before
-        // scaling, and subnormal final `pdf` flushes to 0.0.
+        // Excel 16.0.20527.20196 (dc-ymjf.2.141): subnormal `y = x/beta` flushes to 0.0 (the mass at
+        // mean 0 is #NUM!), subnormal `poisson_mass` flushes to 0.0 before scaling, and subnormal
+        // final `pdf` flushes to 0.0.
         use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
         // Excel 20625 reports #NUM! for overflow of alpha/x before the mass's #DIV/0!
         // normalizer error (dc-j9k.459).
