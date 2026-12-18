@@ -59,7 +59,8 @@
 //!
 //! With `--save <dir>`, the rungs named by `--save-rungs` (default 1,000 and 10,000) are also
 //! written there with, beside each, `<name>.expected.tsv` (sheet, cell, closed-form value of every
-//! checked cell) for checking Excel's values on Windows.
+//! checked cell) and `<name>.edited.tsv` (the same with the edit's input), for checking Excel's
+//! values, and what Excel saves after the edit, on Windows.
 
 use super::{EXIT_FAILED, EXIT_USAGE};
 use calc_host::value::{CalcValue, CellKey, SheetId};
@@ -411,12 +412,12 @@ impl Generated {
         calc_doc::new_archive(&entries).expect("a generated workbook fits in a ZIP archive")
     }
 
-    /// `<sheet>\t<cell>\t<value>` per checked cell, with the input at its package value.
-    fn expected_tsv(&self, shape: Shape, n: u32) -> String {
+    /// `<sheet>\t<cell>\t<value>` per checked cell, with the input at `v`.
+    fn expected_tsv(&self, shape: Shape, n: u32, v: f64) -> String {
         let mut out = String::from("sheet\tcell\tvalue\n");
         for (sheet, row, column) in self.checked() {
             let value = shape
-                .expected(n, sheet, row, column, INPUT)
+                .expected(n, sheet, row, column, v)
                 .unwrap_or(f64::NAN);
             let _ = writeln!(
                 out,
@@ -1146,7 +1147,13 @@ pub(super) fn run(args: &Args) -> u8 {
                     .and_then(|()| {
                         fs::write(
                             dir.join(format!("{name}.expected.tsv")),
-                            generated.expected_tsv(shape, n),
+                            generated.expected_tsv(shape, n, INPUT),
+                        )
+                    })
+                    .and_then(|()| {
+                        fs::write(
+                            dir.join(format!("{name}.edited.tsv")),
+                            generated.expected_tsv(shape, n, EDITED),
                         )
                     });
                 if let Err(e) = written {
