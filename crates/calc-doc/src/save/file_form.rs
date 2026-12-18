@@ -800,6 +800,11 @@ pub fn file_form_with_lookup<'d>(
     };
     // A top-level @ can be dropped when choosing legacy intersection. An explicitly
     // dynamic formula retains SINGLE: removing it would change the expression into a spill.
+    // So does one whose operand holds a place where a legacy formula would intersect a range
+    // (a range meeting an operator or a single-value argument): there @ takes the first element of
+    // the computed array, not the intersection (Excel 16.0.20625, batch c12 of 2026-12-18:
+    // `=@(B2:C2*1)` at AC1 is B2's value where legacy intersection gives #VALUE!, and in E110 over
+    // B110:E110 it is B110's).
     let (expression, dropped) = match (expression.kind(), first_token(expression)) {
         (SyntaxKind::PrefixExpr, Some(token))
             if token.kind() == TokenKind::At
@@ -808,7 +813,21 @@ pub fn file_form_with_lookup<'d>(
         {
             let span = token.span();
             match expression.child_nodes().next() {
-                Some(operand) => (operand, Some(span)),
+                Some(operand) => {
+                    let mut inside = Walk {
+                        name_formula,
+                        links: &links,
+                        edits: Vec::new(),
+                        dynamic: false,
+                        scopes: Vec::new(),
+                    };
+                    inside.walk(operand, 0)?;
+                    if inside.dynamic {
+                        (expression, None)
+                    } else {
+                        (operand, Some(span))
+                    }
+                }
                 None => (expression, None),
             }
         }

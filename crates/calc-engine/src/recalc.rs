@@ -6547,6 +6547,169 @@ impl Observed<'_, '_> {
             push(rows, rows, rest - 1);
         }
     }
+
+    /// Records the cells of `area` from `from` to before `to`, row by row, as read.
+    fn read_span(&self, request: calc_fml::ReadRequest, area: GridArea, from: u64, to: u64) {
+        if from >= to {
+            return;
+        }
+        let width = u64::from(area.column_count());
+        let first = area.first();
+        let cell = |at: u64| {
+            CellKey::new(
+                first.sheet(),
+                first.row() + u32::try_from(at / width).expect("a row of the area"),
+                first.column() + u32::try_from(at % width).expect("a column of the area"),
+            )
+            .expect("a cell of the area")
+        };
+        let mut reads = self.value_reads.borrow_mut();
+        let mut part = |from: u64, to: u64| {
+            let part = GridArea::new(cell(from), cell(to - 1)).expect("a part of the area");
+            reads.push((request, part));
+        };
+        // A part is a rectangle: one row, or whole rows.
+        let (top, bottom) = (from / width, (to - 1) / width);
+        if top == bottom {
+            part(from, to);
+            return;
+        }
+        let mut start = from;
+        if from % width != 0 {
+            start = (top + 1) * width;
+            part(from, start);
+        }
+        let whole = if to % width == 0 { to } else { bottom * width };
+        if whole > start {
+            part(start, whole);
+        }
+        if to % width != 0 {
+            part((bottom * width).max(start), to);
+        }
+    }
+}
+
+impl Observed<'_, '_> {
+    /// [`ReferenceReader::read_area`], or with `lazily` [`ReferenceReader::read_area_lazily`].
+    fn read_area_by(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        lazily: bool,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        let total = area.cell_count();
+        if self.stopped.is_some() {
+            let _ = sink(CellRun::Missing(total));
+            return;
+        }
+        self.footprint.borrow_mut().push(area);
+        let before_blanks = self.blanks.borrow().len();
+        let mut missing = false;
+        if self.silent {
+            let blanks = &self.blanks;
+            let mut offset = 0;
+            let mut spans = Vec::new();
+            self.cells.read_area_by(request, area, lazily, &mut |run| {
+                missing |= matches!(run, CellRun::Missing(_));
+                if !matches!(run, CellRun::Missing(_)) {
+                    spans.push((offset, offset + run.len()));
+                }
+                if matches!(run, CellRun::Blank(_)) {
+                    blanks.borrow_mut().push((
+                        area,
+                        BlankRun {
+                            offset,
+                            len: run.len(),
+                        },
+                    ));
+                }
+                offset += run.len();
+                sink(run)
+            });
+            if missing {
+                // An evaluation that goes on without the cells the reader cannot supply has read
+                // the others (dc-n15y2); one that needs them fails and runs again.
+                for (from, to) in spans {
+                    self.read_span(request, area, from, to);
+                }
+            } else {
+                self.read_values(request, area, offset);
+            }
+            return;
+        }
+        let mut observer = self.observer.borrow_mut();
+        let formula = self.formula;
+        let mut offset = 0u64;
+        let mut stopped = false;
+        let mut spans = Vec::new();
+        self.cells.read_area_by(request, area, lazily, &mut |run| {
+            missing |= matches!(run, CellRun::Missing(_));
+            if matches!(run, CellRun::Blank(_)) {
+                self.blanks.borrow_mut().push((
+                    area,
+                    BlankRun {
+                        offset,
+                        len: run.len(),
+                    },
+                ));
+            }
+            let len = run.len();
+            let read = !matches!(run, CellRun::Missing(_));
+            if observer.observe(formula, area, offset, run).is_break() {
+                stopped = true;
+                return ControlFlow::Break(());
+            }
+            if read {
+                spans.push((offset, offset + len));
+            }
+            offset += len;
+            sink(run)
+        });
+        drop(observer);
+        if stopped {
+            self.blanks.borrow_mut().truncate(before_blanks);
+        } else if missing {
+            for (from, to) in spans {
+                self.read_span(request, area, from, to);
+            }
+        } else {
+            self.read_values(request, area, offset);
+        }
+        if stopped {
+            // The withheld run and the rest of the area reach the evaluation as cells the reader
+            // cannot supply, so it reads no value the engine's reader did not report; the
+            // recalculation fails whatever the evaluation returns.
+            self.stopped = Some(area);
+            let _ = sink(CellRun::Missing(total - offset));
+        }
+    }
+}
+
+trait AreaBy {
+    fn read_area_by(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        lazily: bool,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    );
+}
+
+impl<T: ReferenceReader + ?Sized> AreaBy for T {
+    fn read_area_by(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        lazily: bool,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        if lazily {
+            self.read_area_lazily(request, area, sink);
+        } else {
+            self.read_area(request, area, sink);
+        }
+    }
 }
 
 impl ReferenceReader for Observed<'_, '_> {
@@ -6620,73 +6783,16 @@ impl ReferenceReader for Observed<'_, '_> {
         area: GridArea,
         sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
     ) {
-        let total = area.cell_count();
-        if self.stopped.is_some() {
-            let _ = sink(CellRun::Missing(total));
-            return;
-        }
-        self.footprint.borrow_mut().push(area);
-        let before_blanks = self.blanks.borrow().len();
-        let mut missing = false;
-        if self.silent {
-            let blanks = &self.blanks;
-            let mut offset = 0;
-            self.cells.read_area(request, area, &mut |run| {
-                missing |= matches!(run, CellRun::Missing(_));
-                if matches!(run, CellRun::Blank(_)) {
-                    blanks.borrow_mut().push((
-                        area,
-                        BlankRun {
-                            offset,
-                            len: run.len(),
-                        },
-                    ));
-                }
-                offset += run.len();
-                sink(run)
-            });
-            if missing {
-                self.blanks.borrow_mut().truncate(before_blanks);
-            } else {
-                self.read_values(request, area, offset);
-            }
-            return;
-        }
-        let mut observer = self.observer.borrow_mut();
-        let formula = self.formula;
-        let mut offset = 0u64;
-        let mut stopped = false;
-        self.cells.read_area(request, area, &mut |run| {
-            missing |= matches!(run, CellRun::Missing(_));
-            if matches!(run, CellRun::Blank(_)) {
-                self.blanks.borrow_mut().push((
-                    area,
-                    BlankRun {
-                        offset,
-                        len: run.len(),
-                    },
-                ));
-            }
-            if observer.observe(formula, area, offset, run).is_break() {
-                stopped = true;
-                return ControlFlow::Break(());
-            }
-            offset += run.len();
-            sink(run)
-        });
-        drop(observer);
-        if missing || stopped {
-            self.blanks.borrow_mut().truncate(before_blanks);
-        } else {
-            self.read_values(request, area, offset);
-        }
-        if stopped {
-            // The withheld run and the rest of the area reach the evaluation as cells the reader
-            // cannot supply, so it reads no value the engine's reader did not report; the
-            // recalculation fails whatever the evaluation returns.
-            self.stopped = Some(area);
-            let _ = sink(CellRun::Missing(total - offset));
-        }
+        self.read_area_by(request, area, false, sink);
+    }
+
+    fn read_area_lazily(
+        &mut self,
+        request: calc_fml::ReadRequest,
+        area: GridArea,
+        sink: &mut dyn FnMut(CellRun<'_>) -> ControlFlow<()>,
+    ) {
+        self.read_area_by(request, area, true, sink);
     }
 
     fn is_dynamic_array(&self, anchor: CellKey) -> Option<bool> {
@@ -7490,6 +7596,12 @@ fn evaluate_unstamped(
     {
         cells.spill_anchor_read = Some(&local.spill_anchor_read);
         cells.manual_entry = manual_entry;
+        // The placement check below waits on itself once this formula reads its own anchor.
+        cells.lazy_anchor = role == ArrayRole::Spill
+            && !manual_entry
+            && !state.entered.contains(&node)
+            && shared.manual_workbook()
+            && state.spills.get(formula).is_some();
     }
     let catalog = SnapshotCatalog::traced(inputs, &name_reads);
     let silent = observer.is_silent();

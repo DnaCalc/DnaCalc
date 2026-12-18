@@ -715,6 +715,18 @@ fn evaluate_slice(
             value
         })
     });
+    // An element not read yet that is in the result is read now (dc-n15y2).
+    let outcome = outcome.and_then(|mut value| loop {
+        match read_unread([&value]) {
+            Ok(()) => break Ok(value),
+            Err(fault) => {
+                value = reader
+                    .supplied(std::slice::from_ref(&value), fault)?
+                    .pop()
+                    .expect("one value");
+            }
+        }
+    });
     if let Err(EvalFault::MissingInput { cell }) = &outcome
         && reader.pending_producer(*cell)
     {
@@ -1646,7 +1658,7 @@ impl Run<'_, '_> {
                     return self.reader.value_of(reference);
                 }
                 match admission {
-                    Admission::Lift => self.reader.values_of(reference),
+                    Admission::Lift => self.reader.values_of_lazily(reference),
                     Admission::IntersectAll | Admission::IntersectReferences => {
                         match refops::intersect_cell(reference, self.instance.anchor.cell()) {
                             Some(cell) => self.reader.value_of(&ReferenceLike::cell(cell)),
@@ -2095,6 +2107,104 @@ impl Run<'_, '_> {
         child: &mut Option<Box<PendingBlock>>,
         quantum: usize,
     ) -> Result<Option<CalcValue>, EvalFault> {
+        let mut arguments: std::borrow::Cow<'_, [CalcValue]> =
+            match self.lazy_reference(target, arguments)? {
+                Some(converted) => std::borrow::Cow::Owned(converted),
+                None => std::borrow::Cow::Borrowed(arguments),
+            };
+        // Each element the call turns out to use is worked out, and the call planned again.
+        loop {
+            let (planned, search, held) = match unread_plan(target, &arguments) {
+                Ok(UnreadPlan::AsGiven) => (None, None, None),
+                Ok(UnreadPlan::Run { arguments, search, held }) => (Some(arguments), search, held),
+                Err(fault) => {
+                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    continue;
+                }
+            };
+            let given = planned.as_deref().unwrap_or(&arguments);
+            let count = given
+                .first()
+                .and_then(CalcValue::as_array)
+                .map_or(0, CalcArray::cell_count);
+            let result = self.eager_given(target, given, synthetic, scratch, child, quantum)?;
+            // An element-by-element result holds the elements not read yet where they were.
+            if let (Some(value), Some(held)) = (&result, &held) {
+                let Some(array) = value.as_array().filter(|array| array.cell_count() == count)
+                else {
+                    let fault = EvalFault::MissingInput { cell: held[0].1 };
+                    arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                    continue;
+                };
+                let mut cells: Vec<CalcValue> = array.iter_row_major().cloned().collect();
+                for (at, cell) in held {
+                    cells[*at] = CalcValue::unread(*cell);
+                }
+                return Ok(Some(CalcValue::array(
+                    array.with_cells(cells).expect("the same cells"),
+                )));
+            }
+            // A search that found nothing before the element not read yet goes on to it.
+            if let (Some(value), Some((cell, not_found))) = (&result, &search)
+                && value.representation_eq(not_found)
+            {
+                let fault = EvalFault::MissingInput { cell: *cell };
+                arguments = std::borrow::Cow::Owned(self.reader.supplied(&arguments, fault)?);
+                continue;
+            }
+            return Ok(result);
+        }
+    }
+
+    /// A range given to SORTBY, FILTER, TRANSPOSE, CHOOSECOLS, WRAPROWS, EXPAND, SORT or UNIQUE as
+    /// the data they move or compare ([`compared_plan`]) that holds the formula's own cell, read as
+    /// its values when that cell is not read yet (dc-n15y2, batches c6, c11 and c12 of
+    /// 2026-12-17/18: `=INDEX(SORTBY(B2:E2,{1,2,3,4}),1,1)` is B2 and
+    /// `=SUM(CHOOSECOLS(B2:E2,1,2))` B2+C2 where E2 is the formula's cell); otherwise the function
+    /// is given the range, and reads it itself.
+    fn lazy_reference(
+        &self,
+        target: Target,
+        arguments: &[CalcValue],
+    ) -> Result<Option<Vec<CalcValue>>, EvalFault> {
+        if !matches!(
+            target.0.spelling(),
+            "SORTBY" | "FILTER" | "TRANSPOSE" | "CHOOSECOLS" | "WRAPROWS" | "EXPAND" | "SORT"
+                | "UNIQUE"
+        ) {
+            return Ok(None);
+        }
+        let Some(reference) = arguments.first().and_then(CalcValue::as_reference) else {
+            return Ok(None);
+        };
+        let [area] = reference.areas() else {
+            return Ok(None);
+        };
+        if area.cell_count() < 2 || !area.contains(self.instance.anchor.cell()) {
+            return Ok(None);
+        }
+        // A range too large to read as values is given as it is.
+        let Ok(values) = self.reader.values_of_lazily(reference) else {
+            return Ok(None);
+        };
+        if first_unread(&values).is_none() {
+            return Ok(None);
+        }
+        let mut given = arguments.to_vec();
+        given[0] = values;
+        Ok(Some(given))
+    }
+
+    /// [`Self::eager_chunk`] on arguments whose elements not read yet the call may be given.
+    fn eager_given(
+        &mut self,
+        target: Target,
+        arguments: &[CalcValue],
+        synthetic: bool,
+        scratch: &mut FunctionCallScratch,
+        child: &mut Option<Box<PendingBlock>>,
+        quantum: usize,
+    ) -> Result<Option<CalcValue>, EvalFault> {
         // A LAMBDA or function value, or an array of them (`HSTACK(SUM,MAX)`, dc-h9u).
         let callable = |value: &CalcValue| {
             value.callable_value().is_some()
@@ -2407,6 +2517,25 @@ impl Run<'_, '_> {
             use calc_catalogue::ported::arrays::{SORT, SORTBY, UNIQUE};
             [SORT, SORTBY, UNIQUE].contains(&target.0.id())
         };
+        // dc-n15y2: an element is worked out only where it is used. An element of the result
+        // whose arguments hold one not read yet is not worked out (Excel 16.0.20625: with E2 the
+        // formula's own cell, `=INDEX(B2:E2*1,1,1)` is B2), so it holds that element in its turn;
+        // an argument given whole is read, unless the function only moves its elements. SORT,
+        // SORTBY and UNIQUE lifted over their options use their arguments up in order, so they
+        // read every element.
+        let mut supplied = std::borrow::Cow::Borrowed(arguments);
+        while let Err(fault) = read_unread(
+            supplied
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    sorts || !lifted.contains(index) && !passes_unread(target, &supplied, *index)
+                })
+                .map(|(_, value)| value),
+        ) {
+            supplied = std::borrow::Cow::Owned(self.reader.supplied(&supplied, fault)?);
+        }
+        let arguments: &[CalcValue] = &supplied;
         for row in 0..shape.rows {
             for col in 0..shape.cols {
                 let mut short = None;
@@ -2462,6 +2591,10 @@ impl Run<'_, '_> {
                             short.get_or_insert(*index);
                         }
                     }
+                }
+                if let Some(cell) = lifted.iter().find_map(|index| element[*index].unread_cell()) {
+                    cells.push(CalcValue::unread(cell));
+                    continue;
                 }
                 if let Some(index) = short {
                     // W111's independent depreciation controls: a formed earlier error
@@ -2559,6 +2692,12 @@ impl Run<'_, '_> {
         target: Target,
         arguments: &[CalcValue],
     ) -> Result<CalcValue, EvalFault> {
+        // The kernel only selects among the others (dc-n15y2).
+        let mut supplied = std::borrow::Cow::Borrowed(arguments);
+        while let Err(fault) = read_unread(supplied.first()) {
+            supplied = std::borrow::Cow::Owned(self.reader.supplied(&supplied, fault)?);
+        }
+        let arguments: &[CalcValue] = &supplied;
         let mut scratch = self.calls.pop().unwrap_or_default();
         self.reader.clear_refusal();
         let result = {
@@ -2662,6 +2801,19 @@ impl Run<'_, '_> {
         lifted_admission: Admission,
         call: &mut PendingLazy,
     ) -> Result<LazyNext, EvalFault> {
+        // IF, CHOOSE, IFERROR and IFNA use their first argument and pass on the one they select
+        // (dc-n15y2): only a single first argument not read yet is read here, an array's elements
+        // each as it is lifted.
+        while let Err(fault) = read_unread(
+            call.values
+                .first()
+                .and_then(Option::as_ref)
+                .filter(|value| value.as_array().is_none()),
+        ) {
+            let first = call.values[0].as_ref().expect("first argument");
+            let supplied = self.reader.supplied(std::slice::from_ref(first), fault)?;
+            call.values[0] = supplied.into_iter().next();
+        }
         let lifted = is_lifted(
             target,
             self.instance.plan.form,
@@ -2748,7 +2900,7 @@ impl Run<'_, '_> {
                     return self.reader.value_of(reference);
                 }
                 match admission {
-                    Admission::Lift => self.reader.values_of(reference),
+                    Admission::Lift => self.reader.values_of_lazily(reference),
                     _ => Err(EvalFault::AreaAsValue {
                         area: reference.areas()[0],
                     }),
@@ -2815,6 +2967,14 @@ impl Run<'_, '_> {
                             None => element[index] = CalcValue::error(WorksheetErrorCode::NA),
                         }
                     }
+                }
+                // An element is worked out with all its arguments, both choices included (dc-n15y2,
+                // Excel 16.0.20625, batch c6 of 2026-12-17: with E2 the formula's cell,
+                // `=SUM(IF({1,0,0,0},B2:E2,0))` reads E2, `=INDEX(IF({1,1,1,0},B2:E2,0),1,1)` does
+                // not): one that holds an element not read yet is not worked out.
+                if let Some(cell) = element.iter().find_map(CalcValue::unread_cell) {
+                    cells.push(CalcValue::unread(cell));
+                    continue;
                 }
                 let value = self.lazy_once(target, &element)?;
                 // dc-b1l: an element's result that is a reference it took from an array of
@@ -3414,6 +3574,396 @@ fn rejects_multi_cell_reference(target: Target, index: usize) -> bool {
     target.0.traits().reject_multi_cell_reference
         || calc_catalogue::declaration(target.0.id())
             .is_some_and(|entry| calc_catalogue::rejects_multi_cell_reference(entry, index))
+}
+
+/// Whether `target` passes the elements of its argument `index`, an array, on without using them
+/// (dc-n15y2, Excel 16.0.20625, batches c4-c6 and c11 of 2026-12-17): it moves or picks them
+/// (`=INDEX(B2:E2*1,1,1)` is B2 where E2 is the formula's cell, as are TAKE, DROP, CHOOSECOLS,
+/// CHOOSEROWS, EXPAND, WRAPROWS, WRAPCOLS, TRANSPOSE, FILTER's and SORTBY's data, TOCOL and TOROW
+/// keeping every element, and every argument of VSTACK and HSTACK: batch c12 of 2026-12-18,
+/// `=INDEX(VSTACK(B2:E2*1,1),2,1)` is 1), or it reads only the array's size (ROWS, COLUMNS, TYPE,
+/// AREAS and ISREF: `=TYPE(B2:E2*1)` is 64). A single value is always read.
+fn passes_unread(target: Target, arguments: &[CalcValue], index: usize) -> bool {
+    let value = &arguments[index];
+    if value.as_array().is_none() || value.callable_value().is_some() {
+        return false;
+    }
+    let name = target.0.spelling();
+    if matches!(name, "VSTACK" | "HSTACK") {
+        return true;
+    }
+    if index != 0 {
+        return false;
+    }
+    if matches!(name, "TOCOL" | "TOROW") {
+        return arguments
+            .get(1)
+            .is_none_or(|ignore| ignore.is_missing() || ignore.as_number() == Some(0.0));
+    }
+    matches!(
+        name,
+        "INDEX"
+            | "TAKE"
+            | "DROP"
+            | "CHOOSECOLS"
+            | "CHOOSEROWS"
+            | "EXPAND"
+            | "WRAPROWS"
+            | "WRAPCOLS"
+            | "TRANSPOSE"
+            | "FILTER"
+            | "SORTBY"
+            | "ROWS"
+            | "COLUMNS"
+            | "TYPE"
+            | "AREAS"
+            | "ISREF"
+    )
+}
+
+/// Reads the first element of `values`, row by row, that was not read yet ([`CalcValue::unread`]):
+/// a function that is given one uses it, and fails as the read of its cell does (dc-n15y2).
+fn read_unread<'a>(values: impl IntoIterator<Item = &'a CalcValue>) -> Result<(), EvalFault> {
+    match values.into_iter().find_map(first_unread) {
+        Some(cell) => Err(EvalFault::MissingInput { cell }),
+        None => Ok(()),
+    }
+}
+
+/// The cell of the first element of `value`, row by row, not read yet.
+fn first_unread(value: &CalcValue) -> Option<CellKey> {
+    match value.core_ref() {
+        CoreRef::Array(array) if value.callable_value().is_none() => {
+            array.iter_row_major().find_map(CalcValue::unread_cell)
+        }
+        _ => value.unread_cell(),
+    }
+}
+
+/// How an eager call goes on when its arguments hold elements not read yet (dc-n15y2).
+enum UnreadPlan {
+    /// As the arguments are: none is held back, or the call passes those it is given on.
+    AsGiven,
+    /// On these arguments instead; with `search`, a result equal to its value (nothing found)
+    /// reads its cell.
+    Run {
+        arguments: Vec<CalcValue>,
+        search: Option<(CellKey, CalcValue)>,
+        /// The positions of a result element by element that hold the elements not read yet.
+        held: Option<Vec<(usize, CellKey)>>,
+    },
+}
+
+/// The functions that read their arguments in order, each array row by row, and stop at the
+/// first error, which is their result (Excel 16.0.20625, batch c11 of 2026-12-17: with B2 #N/A and
+/// E2 the formula's cell, `=AVERAGE(B2:E2*1)`, `=SUMPRODUCT({1,0,0,0},B2:E2*1)` and
+/// `=TEXTJOIN(",",TRUE,B2:E2&"")` are #N/A, where `=COUNT(B2:E2*1)` reads every element).
+/// Batch c12 of 2026-12-18 adds the others measured: with B2 #N/A, `=MIN(B2:E2*1)`,
+/// `=VAR.S(B2:E2*1)`, `=PERCENTILE(B2:E2*1,0.5)` and `=NPV(0.1,B2:E2*1)` are #N/A and
+/// `=IRR(B2:E2*1-5)` #VALUE!.
+const STOP_AT_FIRST_ERROR: &[&str] = &[
+    "SUM", "AVERAGE", "MAX", "PRODUCT", "AND", "OR", "XOR", "LARGE", "SMALL", "MEDIAN", "STDEV",
+    "SUMPRODUCT", "TEXTJOIN", "CONCAT", "MMULT", "MIN", "MAXA", "MINA", "AVERAGEA", "VAR",
+    "VAR.S", "VARP", "STDEV.S", "STDEV.P", "STDEVA", "GEOMEAN", "HARMEAN", "DEVSQ", "AVEDEV",
+    "KURT", "SKEW", "SUMSQ", "PERCENTILE", "QUARTILE", "MODE", "NPV", "IRR",
+];
+
+/// The functions whose kernel works out each element of an array on its own (`=T(B2:E2&"")`
+/// spills, and `=INDEX(T(B2:E2&""),1,1)` is B2's text where E2 is the formula's cell, batch c12 of
+/// 2026-12-18): an element not read yet stays one in the result.
+const ELEMENT_BY_ELEMENT: &[&str] = &["N", "T"];
+
+fn unread_plan(target: Target, arguments: &[CalcValue]) -> Result<UnreadPlan, EvalFault> {
+    if arguments.iter().all(|value| first_unread(value).is_none()) {
+        return Ok(UnreadPlan::AsGiven);
+    }
+    if STOP_AT_FIRST_ERROR.contains(&target.0.spelling())
+        && let Some(plan) = first_error_plan(arguments)?
+    {
+        return Ok(plan);
+    }
+    if let Some(plan) = search_plan(target, arguments)? {
+        return Ok(plan);
+    }
+    if ELEMENT_BY_ELEMENT.contains(&target.0.spelling())
+        && let [value] = arguments
+        && let Some(array) = value.as_array().filter(|_| value.callable_value().is_none())
+    {
+        let held: Vec<(usize, CellKey)> = array
+            .iter_row_major()
+            .enumerate()
+            .filter_map(|(at, element)| element.unread_cell().map(|cell| (at, cell)))
+            .collect();
+        let cells = array
+            .iter_row_major()
+            .map(|element| match element.unread_cell() {
+                Some(_) => CalcValue::empty(),
+                None => element.clone(),
+            })
+            .collect();
+        let given = CalcValue::array(array.with_cells(cells).expect("the same cells"));
+        return Ok(UnreadPlan::Run { arguments: vec![given], search: None, held: Some(held) });
+    }
+    if let Some(plan) = compared_plan(target, arguments) {
+        return plan;
+    }
+    read_unread(
+        arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !passes_unread(target, arguments, *index))
+            .map(|(_, value)| value),
+    )?;
+    Ok(UnreadPlan::AsGiven)
+}
+
+/// SORT with one sort index, and UNIQUE, given an array holding elements not read yet: the call
+/// is given those its comparisons do not reach, and the first one they may reach is read
+/// (dc-n15y2, batches c6 and c11 of 2026-12-17: `=INDEX(SORT(B2:E2),1,1)` and
+/// `=INDEX(UNIQUE(B2:E2),1,1)` are B2 where E2 is the formula's cell, one row having nothing to be
+/// compared with, and so is `=INDEX(UNIQUE(B2:C3),1,1)` in C3 where B2 and B3 differ). UNIQUE
+/// compares two lines element by element up to the first difference; a pair of elements whose
+/// difference is not certain ([`clearly_different`]) reads on. `None` when the call is neither, or
+/// an option is not a plain number: then every element is read.
+fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<UnreadPlan, EvalFault>> {
+    let name = target.0.spelling();
+    if !matches!(name, "SORT" | "UNIQUE") {
+        return None;
+    }
+    let first = arguments.first()?;
+    let array = first.as_array().filter(|_| first.callable_value().is_none())?;
+    let number = |index: usize| -> Option<Option<f64>> {
+        match arguments.get(index) {
+            None => Some(None),
+            Some(value) if value.is_missing() => Some(None),
+            Some(value) => value
+                .as_number()
+                .or_else(|| value.as_logical().map(f64::from))
+                .map(Some),
+        }
+    };
+    if let Err(fault) = read_unread(&arguments[1..]) {
+        return Some(Err(fault));
+    }
+    let by_col = number(if name == "SORT" { 3 } else { 1 })?.is_some_and(|flag| flag != 0.0);
+    let shape = array.shape();
+    let (len, width) = if by_col {
+        (shape.cols, shape.rows)
+    } else {
+        (shape.rows, shape.cols)
+    };
+    let at = |line: usize, position: usize| {
+        let (row, col) = if by_col {
+            (position, line)
+        } else {
+            (line, position)
+        };
+        array.get(row, col).expect("a cell of the array")
+    };
+    let needed = if len < 2 {
+        None
+    } else if name == "SORT" {
+        let key = number(1)?.unwrap_or(1.0);
+        if key.fract() != 0.0 || key < 1.0 || key > width as f64 {
+            return None;
+        }
+        let column = key as usize - 1;
+        (0..len).find_map(|line| at(line, column).unread_cell())
+    } else {
+        let mut needed = None;
+        'pairs: for i in 1..len {
+            for j in 0..i {
+                for k in 0..width {
+                    let (x, y) = (at(j, k), at(i, k));
+                    if let Some(cell) = x.unread_cell().or_else(|| y.unread_cell()) {
+                        needed = Some(cell);
+                        break 'pairs;
+                    }
+                    if clearly_different(x, y) {
+                        break;
+                    }
+                }
+            }
+        }
+        needed
+    };
+    Some(match needed {
+        Some(cell) => Err(EvalFault::MissingInput { cell }),
+        None => Ok(UnreadPlan::AsGiven),
+    })
+}
+
+/// Whether UNIQUE certainly finds two elements different: two finite numbers, two logicals or two
+/// errors that are not equal, or two of a number, a text, a logical and an error (batch c11 of
+/// 2026-12-17: `=INDEX(UNIQUE(B2:C3),1,1)` in C3 is B2's #N/A where B3 is 5). Two texts may be
+/// equal under its collation, and an empty cell or a callable is left to the comparison.
+fn clearly_different(x: &CalcValue, y: &CalcValue) -> bool {
+    if x.callable_value().is_some() || y.callable_value().is_some() {
+        return false;
+    }
+    match (x.core_ref(), y.core_ref()) {
+        (CoreRef::Number(a), CoreRef::Number(b)) => {
+            a.is_finite()
+                && b.is_finite()
+                && !x.is_excel_overflow()
+                && !y.is_excel_overflow()
+                && a != b
+        }
+        (CoreRef::Logical(a), CoreRef::Logical(b)) => a != b,
+        (CoreRef::Error(a), CoreRef::Error(b)) => a != b,
+        (CoreRef::Number(_), CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Error(_))
+        | (CoreRef::Text(_), CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Error(_))
+        | (CoreRef::Logical(_), CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Error(_))
+        | (CoreRef::Error(_), CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_)) => true,
+        _ => false,
+    }
+}
+
+/// A function that stops at the first error: when an error comes before every element not read
+/// yet, the call runs with that error in their place, and it is the result; otherwise the first of
+/// them is read.
+fn first_error_plan(arguments: &[CalcValue]) -> Result<Option<UnreadPlan>, EvalFault> {
+    let elements = |value: &CalcValue| -> Vec<CalcValue> {
+        match value.core_ref() {
+            CoreRef::Array(array) if value.callable_value().is_none() => {
+                array.iter_row_major().cloned().collect()
+            }
+            _ => vec![value.clone()],
+        }
+    };
+    let mut first = None;
+    'scan: for value in arguments {
+        for element in elements(value) {
+            if let Some(cell) = element.unread_cell() {
+                return Err(EvalFault::MissingInput { cell });
+            }
+            let error = matches!(element.core_ref(), CoreRef::Error(_));
+            if element.callable_value().is_none() && error {
+                first = Some(element);
+                break 'scan;
+            }
+        }
+    }
+    let Some(error) = first else {
+        return Ok(None);
+    };
+    let replaced = arguments
+        .iter()
+        .map(|value| match value.core_ref() {
+            CoreRef::Array(array)
+                if value.callable_value().is_none() && first_unread(value).is_some() =>
+            {
+                let cells = array
+                    .iter_row_major()
+                    .map(|element| match element.unread_cell() {
+                        Some(_) => error.clone(),
+                        None => element.clone(),
+                    })
+                    .collect();
+                CalcValue::array(array.with_cells(cells).expect("the same cells"))
+            }
+            _ if value.unread_cell().is_some() => error.clone(),
+            _ => value.clone(),
+        })
+        .collect();
+    Ok(Some(UnreadPlan::Run { arguments: replaced, search: None, held: None }))
+}
+
+/// An exact search (MATCH 0, XMATCH and XLOOKUP exact or by wildcard, first or last to the other
+/// end, VLOOKUP and HLOOKUP FALSE) stops at its match (Excel 16.0.20625, batch c11 of 2026-12-17:
+/// with E2 the formula's cell, `=MATCH(3,B2:E2*1,0)` is 2 and `=HLOOKUP(20,B2:E2*1,1,FALSE)` 20).
+/// The elements of its search line from the first not read yet on are given as values nothing
+/// matches; a result that is "not found" then reads that element. The other elements of a table
+/// and XLOOKUP's results are passed on; every other argument is read.
+fn search_plan(target: Target, arguments: &[CalcValue]) -> Result<Option<UnreadPlan>, EvalFault> {
+    let name = target.0.spelling();
+    let number = |index: usize, default: f64| match arguments.get(index) {
+        None => Some(default),
+        Some(value) => value
+            .as_number()
+            .or_else(|| value.as_logical().map(|logical| if logical { 1.0 } else { 0.0 })),
+    };
+    let exact = |mode: Option<f64>| matches!(mode, Some(mode) if mode == 0.0 || mode == 2.0);
+    // The next smaller or larger stops at an exact match (batch c12 of 2026-12-18:
+    // `=XMATCH(3,B2:E2*1,-1)` is 2 where E2 is the formula's cell): the call is asked for one, and
+    // finding none it reads on.
+    let nearest = |mode: Option<f64>| matches!(mode, Some(mode) if mode == -1.0 || mode == 1.0);
+    let mode_at = match name {
+        "XMATCH" => Some(2),
+        "XLOOKUP" => Some(4),
+        _ => None,
+    };
+    let ends = |search: Option<f64>| match search {
+        Some(search) if search == 1.0 => Some(false),
+        Some(search) if search == -1.0 => Some(true),
+        _ => None,
+    };
+    let reverse = match name {
+        "MATCH" if arguments.len() == 3 && number(2, 1.0) == Some(0.0) => false,
+        "XMATCH" | "XLOOKUP" => {
+            // match_mode and search_mode: XMATCH's third and fourth, XLOOKUP's fifth and sixth.
+            let (mode, search) = if name == "XMATCH" { (2, 3) } else { (4, 5) };
+            if !(exact(number(mode, 0.0)) || nearest(number(mode, 0.0))) {
+                return Ok(None);
+            }
+            match ends(number(search, 1.0)) {
+                Some(reverse) => reverse,
+                None => return Ok(None),
+            }
+        }
+        "VLOOKUP" | "HLOOKUP" if arguments.len() == 4 && number(3, 1.0) == Some(0.0) => false,
+        _ => return Ok(None),
+    };
+    let Some(table) = arguments.get(1).filter(|value| value.callable_value().is_none()) else {
+        return Ok(None);
+    };
+    let passed = |index: usize| {
+        index == 1 || name == "XLOOKUP" && index == 2 && arguments[2].as_array().is_some()
+    };
+    read_unread(
+        arguments
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !passed(*index))
+            .map(|(_, value)| value),
+    )?;
+    let Some(array) = table.as_array() else {
+        return Ok(Some(UnreadPlan::AsGiven));
+    };
+    let shape = array.shape();
+    let mut line: Vec<usize> = match name {
+        "VLOOKUP" => (0..shape.rows).map(|row| row * shape.cols).collect(),
+        "HLOOKUP" => (0..shape.cols).collect(),
+        _ if shape.rows == 1 || shape.cols == 1 => (0..shape.rows * shape.cols).collect(),
+        _ => {
+            read_unread([table])?;
+            return Ok(Some(UnreadPlan::AsGiven));
+        }
+    };
+    if reverse {
+        line.reverse();
+    }
+    let cells: Vec<CalcValue> = array.iter_row_major().cloned().collect();
+    let Some(first) = line.iter().position(|at| cells[*at].unread_cell().is_some()) else {
+        return Ok(Some(UnreadPlan::AsGiven));
+    };
+    let cell = cells[line[first]].unread_cell().expect("an element not read yet");
+    let mut held = cells;
+    for at in &line[first..] {
+        held[*at] = CalcValue::unread(cell);
+    }
+    let mut given = arguments.to_vec();
+    given[1] = CalcValue::array(array.with_cells(held).expect("the same cells"));
+    if let Some(at) = mode_at
+        && nearest(number(at, 0.0))
+    {
+        given[at] = CalcValue::number(0.0);
+    }
+    let not_found = match arguments.get(3) {
+        Some(fallback) if name == "XLOOKUP" && !fallback.is_missing() => fallback.clone(),
+        _ => CalcValue::error(WorksheetErrorCode::NA),
+    };
+    Ok(Some(UnreadPlan::Run { arguments: given, search: Some((cell, not_found)), held: None }))
 }
 
 /// Whether `target` runs once per reference of an array of references in a formula of `form`.

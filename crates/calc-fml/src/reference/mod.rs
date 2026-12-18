@@ -43,7 +43,7 @@ pub(crate) use bind::{external_name_parts, external_operand, qualified_call, qua
 pub use calc_func::TextReference;
 pub use read::{
     CellRead, CellRun, ReadContractError, ReferenceReader, SpillExtent, read_cell_by_area,
-    read_cells,
+    read_cells, read_cells_with,
 };
 pub use structured::{
     TableColumnContext, TableInfo, TableLookup, quote_table_column, rename_table_column,

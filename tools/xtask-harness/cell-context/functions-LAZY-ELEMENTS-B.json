@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"LAZY-ELEMENTS-B":{"names":{},"sheets":[{"cells":{"AV2":"=ERROR.TYPE(SUM(D2:D3))=4","BE2":"=SUM(2:2)=2","BF2":"=SUM($2:$2)>0"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SUM($2:$2)","function":"SUM","id":"LAZY-ELEMENTS-B 0000","layout":"LAZY-ELEMENTS-B","layout_sha":"9ca7f4453a5991779a73a89ae3488b8aabb39f70f0a97a8753f61eb3c1489bc2"}
+]}

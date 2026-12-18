@@ -8,6 +8,7 @@
 use super::run::EvalFault;
 use crate::reference::{
     CellRead, CellRun, ReadContractError, ReferenceReader, SpillExtent, read_cells,
+    read_cells_with,
 };
 use calc_func::locale::CalcEnvironment;
 use calc_func::value::{
@@ -232,6 +233,132 @@ impl<'r> SharedReader<'r> {
                     owner: denial.owner,
                 },
                 None => EvalFault::MissingInput { cell },
+            });
+        }
+        let shape = ArrayShape {
+            rows: area.row_count() as usize,
+            cols: area.column_count() as usize,
+        };
+        Ok(CalcValue::array(
+            CalcArray::new(shape, cells).expect("one value per cell of the area"),
+        ))
+    }
+
+    /// `values` with the element not read yet that `fault` names worked out (dc-n15y2): its cell
+    /// is read now, as a cell, so that the reader knows the evaluation uses it, and its value is
+    /// put in each place the element holds. Any other fault is the evaluation's.
+    ///
+    /// Such a cell gives the reader's fault (the formula waits for it, or meets the circle), with
+    /// one exception: a spill's own anchor, which the engine leaves unread only where reading it
+    /// makes the formula wait on itself and keep its old value. An element worked out from the
+    /// anchor (`E3*1`) is then given the anchor's value; that result is never kept.
+    pub(super) fn supplied(
+        &self,
+        values: &[CalcValue],
+        fault: EvalFault,
+    ) -> Result<Vec<CalcValue>, EvalFault> {
+        let EvalFault::MissingInput { cell } = fault else {
+            return Err(fault);
+        };
+        let value = self.value_of(&ReferenceLike::cell(cell))?;
+        let mut replaced = false;
+        let values: Vec<CalcValue> = values
+            .iter()
+            .map(|held| {
+                if held.unread_cell() == Some(cell) {
+                    replaced = true;
+                    return value.clone();
+                }
+                match held.as_array() {
+                    Some(array)
+                        if held.callable_value().is_none()
+                            && array.iter_row_major().any(|e| e.unread_cell() == Some(cell)) =>
+                    {
+                        replaced = true;
+                        let cells = array
+                            .iter_row_major()
+                            .map(|e| {
+                                if e.unread_cell() == Some(cell) {
+                                    value.clone()
+                                } else {
+                                    e.clone()
+                                }
+                            })
+                            .collect();
+                        CalcValue::array(array.with_cells(cells).expect("the same cells"))
+                    }
+                    _ => held.clone(),
+                }
+            })
+            .collect();
+        if replaced {
+            Ok(values)
+        } else {
+            Err(EvalFault::MissingInput { cell })
+        }
+    }
+
+    /// [`Self::values_of`] for an operand lifted over its elements, where Excel works out an
+    /// element only when a function uses it (dc-n15y2): a cell the reader cannot supply yet (the
+    /// formula's own, one in a circle, one not calculated) is the element [`CalcValue::unread`],
+    /// and the cells after it are read as well. The evaluator reads such a cell only where it is
+    /// used.
+    pub(super) fn values_of_lazily(
+        &self,
+        reference: &ReferenceLike,
+    ) -> Result<CalcValue, EvalFault> {
+        let area = match reference.areas() {
+            [area] if area.cell_count() == 1 => return self.value_of(reference),
+            [area] => *area,
+            _ => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
+        };
+        if area.cell_count() > MAX_LIFTED_CELLS {
+            return Err(EvalFault::NotModelled {
+                construct: "a range of more than 2^24 cells lifted as an array",
+                owner: "dc-b1l",
+            });
+        }
+        let total = area.cell_count() as usize;
+        let mut cells = vec![CalcValue::empty(); total];
+        let width = u64::from(area.column_count());
+        let first = area.first();
+        let mut missing = None;
+        let mut reader = self.reader.borrow_mut();
+        let read = read_cells_with(&mut **reader, self.request, area, true, &mut |start, run| {
+            let offset = u64::from(start.row() - first.row()) * width
+                + u64::from(start.column() - first.column());
+            match run {
+                CellRun::Values(values) => {
+                    for (index, value) in values.iter().enumerate() {
+                        cells[offset as usize + index] = value.clone();
+                    }
+                    ControlFlow::Continue(())
+                }
+                CellRun::Blank(_) => ControlFlow::Continue(()),
+                CellRun::Missing(count) => {
+                    missing.get_or_insert(start);
+                    for index in 0..count {
+                        let at = offset + index;
+                        let row = u32::try_from(at / width).expect("a row of the area");
+                        let column = u32::try_from(at % width).expect("a column of the area");
+                        let cell = CellKey::new(first.sheet(), first.row() + row, first.column() + column)
+                        .expect("a cell of the area");
+                        cells[at as usize] = CalcValue::unread(cell);
+                    }
+                    ControlFlow::Continue(())
+                }
+            }
+        });
+        drop(reader);
+        if let Err(error) = read {
+            return Err(EvalFault::ReadContract(error));
+        }
+        if missing.is_some()
+            && let Some(denial) = self.reader.borrow().read_denial()
+        {
+            return Err(EvalFault::NotModelled {
+                construct: denial.construct,
+                owner: denial.owner,
             });
         }
         let shape = ArrayShape {
