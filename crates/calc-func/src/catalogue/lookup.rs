@@ -319,7 +319,7 @@ impl<'k> Target<'k> {
     }
 
     fn regex(site: &Site<'_>, key: Item<'_>) -> Step<Self> {
-        parse_regex_pattern(&regex_text(site, 0, key)?)
+        parse_regex_pattern(&regex_text(site, 0, key)?, true)
             .map(Target::Regex)
             .map_err(|error| regex_error(site, error))
     }
@@ -336,7 +336,7 @@ impl<'k> Target<'k> {
             // `=XMATCH(".*",LAMBDA(x,x),3)` is #N/A, `=XMATCH(".*",HSTACK(SUM,"a"),3)` 2).
             (Target::Regex(_), Item::Error(_) | Item::Callable(_)) => Ok(false),
             (Target::Regex(pattern), cell) => pattern
-                .matches(&regex_text(site, 1, cell)?, true, Some(1))
+                .matches(&regex_text(site, 1, cell)?, Some(1))
                 .map(|matched| !matched.found.is_empty())
                 .map_err(|error| regex_error(site, error)),
         }

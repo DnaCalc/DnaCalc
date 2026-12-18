@@ -555,84 +555,89 @@ impl Compiler<'_> {
         Ok(())
     }
 
-    /// The fewest and most characters a node matches (`None` when unbounded), for lookbehinds.
+    /// The fewest and most characters a node matches, for lookbehinds: [`width`].
     fn width(&self, node: &Node, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
-        if depth > 1000 {
-            return Err(Invalid);
-        }
-        Ok(match node {
-            Node::Empty | Node::Assert(_) | Node::Look { .. } | Node::Verb { .. } | Node::Keep => (0, Some(0)),
-            Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline => (1, Some(1)),
-            Node::Linebreak { .. } => (1, Some(2)),
-            Node::Grapheme => (1, None),
-            Node::Seq(items) => {
-                let mut total = (0usize, Some(0usize));
-                for item in items {
-                    // A branch ends at (*ACCEPT) (Excel: "(?<=a(*ACCEPT)x)bc" finds "bc" in "abc").
-                    if matches!(item, Node::Verb { verb: Verb::Accept(_), .. }) {
-                        break;
-                    }
-                    let (low, high) = self.width(item, depth + 1)?;
-                    total = (total.0 + low, total.1.zip(high).map(|(a, b)| a + b));
-                }
-                total
-            }
-            Node::Alt(items) => {
-                let mut range = (usize::MAX, Some(0usize));
-                for item in items {
-                    let (low, high) = self.width(item, depth + 1)?;
-                    range = (range.0.min(low), range.1.zip(high).map(|(a, b)| a.max(b)));
-                }
-                range
-            }
-            Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => self.width(body, depth + 1)?,
-            Node::Scan { .. } => (0, Some(0)),
-            Node::Repeat { body, min, max, .. } => {
-                let (low, high) = self.width(body, depth + 1)?;
-                let high = match (high, max) {
-                    (Some(0), _) => Some(0),
-                    (Some(high), Some(max)) => Some(high.saturating_mul(*max as usize)),
-                    _ => None,
-                };
-                (low.saturating_mul(*min as usize), high)
-            }
-            Node::Backref { target, .. } => {
-                let mut range: Option<(usize, Option<usize>)> = None;
-                for &group in target.groups() {
-                    let width = self.group_width(group, depth)?;
-                    range = Some(match range {
-                        None => width,
-                        Some(r) => (r.0.min(width.0), r.1.zip(width.1).map(|(a, b)| a.max(b))),
-                    });
-                }
-                let range = range.unwrap_or((0, Some(0)));
-                // A reference in a lookbehind must have a fixed length.
-                if Some(range.0) != range.1 {
-                    return Err(Invalid);
-                }
-                range
-            }
-            Node::Call(target) => self.group_width(target.groups()[0], depth)?,
-            Node::Cond { yes, no, .. } => {
-                let (a, b) = (self.width(yes, depth + 1)?, self.width(no, depth + 1)?);
-                (a.0.min(b.0), a.1.zip(b.1).map(|(x, y)| x.max(y)))
-            }
-        })
+        width(&self.parsed.root, node, depth)
     }
+}
 
-    /// The width of a group, for a call or reference in a lookbehind. A number given to more
-    /// than one group by `(?|...)` does not compile there (Excel: "(?|(a)|(b))(?<=\1)x" is
-    /// #VALUE!).
-    fn group_width(&self, group: usize, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
-        if group == 0 {
-            return Err(Invalid);
+/// The fewest and most characters a node matches (`None` when unbounded), for lookbehinds.
+pub(super) fn width(root: &Node, node: &Node, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
+    if depth > 1000 {
+        return Err(Invalid);
+    }
+    Ok(match node {
+        Node::Empty | Node::Assert(_) | Node::Look { .. } | Node::Verb { .. } | Node::Keep => (0, Some(0)),
+        Node::Char { .. } | Node::Set(_) | Node::AnyChar | Node::NotNewline => (1, Some(1)),
+        Node::Linebreak { .. } => (1, Some(2)),
+        Node::Grapheme => (1, None),
+        Node::Seq(items) => {
+            let mut total = (0usize, Some(0usize));
+            for item in items {
+                // A branch ends at (*ACCEPT) (Excel: "(?<=a(*ACCEPT)x)bc" finds "bc" in "abc").
+                if matches!(item, Node::Verb { verb: Verb::Accept(_), .. }) {
+                    break;
+                }
+                let (low, high) = width(root, item, depth + 1)?;
+                total = (total.0 + low, total.1.zip(high).map(|(a, b)| a + b));
+            }
+            total
         }
-        let mut bodies = Vec::new();
-        find_groups(&self.parsed.root, group, &mut bodies);
-        match bodies.as_slice() {
-            [body] => self.width(body, depth + 1),
-            _ => Err(Invalid),
+        Node::Alt(items) => {
+            let mut range = (usize::MAX, Some(0usize));
+            for item in items {
+                let (low, high) = width(root, item, depth + 1)?;
+                range = (range.0.min(low), range.1.zip(high).map(|(a, b)| a.max(b)));
+            }
+            range
         }
+        Node::Capture { body, .. } | Node::Atomic(body) | Node::ScriptRun { body, .. } => width(root, body, depth + 1)?,
+        Node::Scan { .. } => (0, Some(0)),
+        Node::Repeat { body, min, max, .. } => {
+            let (low, high) = width(root, body, depth + 1)?;
+            let high = match (high, max) {
+                (Some(0), _) => Some(0),
+                (Some(high), Some(max)) => Some(high.saturating_mul(*max as usize)),
+                _ => None,
+            };
+            (low.saturating_mul(*min as usize), high)
+        }
+        Node::Backref { target, .. } => {
+            let mut range: Option<(usize, Option<usize>)> = None;
+            for &group in target.groups() {
+                let width = group_width(root, group, depth)?;
+                range = Some(match range {
+                    None => width,
+                    Some(r) => (r.0.min(width.0), r.1.zip(width.1).map(|(a, b)| a.max(b))),
+                });
+            }
+            let range = range.unwrap_or((0, Some(0)));
+            // A reference in a lookbehind must have a fixed length.
+            if Some(range.0) != range.1 {
+                return Err(Invalid);
+            }
+            range
+        }
+        Node::Call(target) => group_width(root, target.groups()[0], depth)?,
+        Node::Cond { yes, no, .. } => {
+            let (a, b) = (width(root, yes, depth + 1)?, width(root, no, depth + 1)?);
+            (a.0.min(b.0), a.1.zip(b.1).map(|(x, y)| x.max(y)))
+        }
+    })
+}
+
+/// The width of a group, for a call or reference in a lookbehind. A number given to more
+/// than one group by `(?|...)` does not compile there (Excel: "(?|(a)|(b))(?<=\1)x" is
+/// #VALUE!).
+fn group_width(root: &Node, group: usize, depth: usize) -> Result<(usize, Option<usize>), PatternError> {
+    if group == 0 {
+        return Err(Invalid);
+    }
+    let mut bodies = Vec::new();
+    find_groups(root, group, &mut bodies);
+    match bodies.as_slice() {
+        [body] => width(root, body, depth + 1),
+        _ => Err(Invalid),
     }
 }
 
@@ -750,7 +755,48 @@ fn startline(node: &Node) -> bool {
     }
 }
 
-pub(super) fn compile(parsed: &Parsed) -> Result<Program, PatternError> {
+/// The pattern as it is matched: a repeated assertion is never tried with a maximum of 0, may be
+/// skipped with a minimum of 0, and is tried once otherwise (Excel: REGEXEXTRACT("ab","(?=(a)){0}\1")
+/// is #N/A, "(?=(a)){2}a" captures "a"); a repeated (*ACCEPT) is taken at most once.
+fn as_matched(node: &Node) -> Node {
+    let each = |items: &[Node]| items.iter().map(as_matched).collect();
+    let boxed = |body: &Node| Box::new(as_matched(body));
+    match node {
+        Node::Repeat { body, min, max, greedy, possessive } => {
+            let (greedy, possessive) = (*greedy, *possessive);
+            match &**body {
+                Node::Look { .. } => match (*min, *max) {
+                    (_, Some(0)) => Node::Repeat { body: boxed(body), min: 0, max: Some(0), greedy, possessive },
+                    (0, _) => Node::Repeat { body: boxed(body), min: 0, max: Some(1), greedy, possessive },
+                    _ => as_matched(body),
+                },
+                Node::Verb { verb: Verb::Accept(_), .. } => {
+                    Node::Repeat { body: boxed(body), min: *min, max: max.map(|m| m.min(1)), greedy, possessive }
+                }
+                _ => Node::Repeat { body: boxed(body), min: *min, max: *max, greedy, possessive },
+            }
+        }
+        Node::Seq(items) => Node::Seq(each(items)),
+        Node::Alt(items) => Node::Alt(each(items)),
+        Node::Capture { index, body } => Node::Capture { index: *index, body: boxed(body) },
+        Node::Atomic(body) => Node::Atomic(boxed(body)),
+        Node::Look { behind, negate, atomic, body } => Node::Look { behind: *behind, negate: *negate, atomic: *atomic, body: boxed(body) },
+        Node::Cond { cond, yes, no } => {
+            let cond = match cond {
+                Cond::Assert { behind, negate, body } => Cond::Assert { behind: *behind, negate: *negate, body: boxed(body) },
+                cond => cond.clone(),
+            };
+            Node::Cond { cond, yes: boxed(yes), no: boxed(no) }
+        }
+        Node::ScriptRun { atomic, body } => Node::ScriptRun { atomic: *atomic, body: boxed(body) },
+        Node::Scan { groups, body } => Node::Scan { groups: groups.clone(), body: boxed(body) },
+        leaf => leaf.clone(),
+    }
+}
+
+pub(super) fn compile(written: &Parsed) -> Result<Program, PatternError> {
+    let matched = Parsed { root: as_matched(&written.root), groups: written.groups, group_names: written.group_names.clone(), settings: written.settings };
+    let parsed = &matched;
     let mut compiler = Compiler {
         insts: Vec::new(),
         registers: parsed.groups + 1,

@@ -87,12 +87,12 @@ fn long_texts_match_without_deep_recursion() {
 fn deep_calls_end_within_a_step_budget() {
     let text: Vec<char> = "a".repeat(32_767).chars().collect();
     let budget = 40 * text.len();
-    let plain = parse_regex_pattern("^(a(?1)?)$").unwrap();
-    assert_eq!(find_within(&plain.exact, &text, Some(1), budget).map(|found| found[0].whole), Ok((0, 32_767)));
-    let wide = parse_regex_pattern(&format!("^(a(?1)?)${}", "()".repeat(900))).unwrap();
-    assert_eq!(find_within(&wide.exact, &text, Some(1), budget).map(|found| found.len()), Err(Invalid));
+    let plain = parse_regex_pattern("^(a(?1)?)$", true).unwrap();
+    assert_eq!(find_within(&plain.program, &text, Some(1), budget).map(|found| found[0].whole), Ok((0, 32_767)));
+    let wide = parse_regex_pattern(&format!("^(a(?1)?)${}", "()".repeat(900)), true).unwrap();
+    assert_eq!(find_within(&wide.program, &text, Some(1), budget).map(|found| found.len()), Err(Invalid));
     let short: Vec<char> = "a".repeat(100).chars().collect();
-    assert_eq!(find_within(&wide.exact, &short, Some(1), budget).map(|found| found.len()), Ok(1));
+    assert_eq!(find_within(&wide.program, &short, Some(1), budget).map(|found| found.len()), Ok(1));
 }
 
 /// PCRE2's frames: 136 bytes and 16 a group each, 32,000 KiB in all (Excel 16.0.20625,
@@ -148,11 +148,10 @@ fn random_patterns_and_replacements_never_panic() {
         let (pattern, replacement) = (text(), text());
         let subject = "aAb1 é\u{1F600}\r\nab-ab";
         let outcome = std::panic::catch_unwind(|| {
-            let parsed = parse_regex_pattern(&pattern)?;
             for case_sensitive in [true, false] {
                 let chars: Vec<char> = subject.chars().collect();
-                let program = program(&parsed.pattern, !case_sensitive)?.0;
-                let _ = find_within(&program, &chars, None, 20_000);
+                let parsed = parse_regex_pattern(&pattern, case_sensitive)?;
+                let _ = find_within(&parsed.program, &chars, None, 20_000);
             }
             let _ = parse_replacement(&replacement);
             Ok::<(), PatternError>(())

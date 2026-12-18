@@ -1,8 +1,7 @@
 //! The pattern parser: PCRE2's pattern syntax (pcre2pattern, pcre2syntax) read into a tree, with
-//! UTF and UCP set as Excel sets them. A pattern PCRE2 does not compile is [`Invalid`]; the few
-//! constructs whose matching this engine does not model are [`Unsupported`].
+//! UTF and UCP set as Excel sets them. A pattern PCRE2 does not compile is [`Invalid`].
 
-use super::PatternError::{self, Invalid, Unsupported};
+use super::PatternError::{self, Invalid};
 use super::class::{AsciiClass, Caseless, Class, Item, Set, SetOp};
 use super::unicode;
 
@@ -560,19 +559,11 @@ impl<'a> Parser<'a> {
             }
             _ => {}
         }
+        // The quantifier is kept as written, which the compiled length counts; how a repeated
+        // assertion or (*ACCEPT) matches is `compile::as_matched`.
         let node = match node {
-            // A repeated assertion is never tried with a maximum of 0, may be skipped with a
-            // minimum of 0, and is tried once otherwise (Excel: REGEXEXTRACT("ab","(?=(a)){0}\1")
-            // is #N/A, "(?=(a)){2}a" captures "a").
-            Node::Look { .. } => match (min, max) {
-                (_, Some(0)) => Node::Repeat { body: Box::new(node), min: 0, max: Some(0), greedy, possessive },
-                (0, _) => Node::Repeat { body: Box::new(node), min: 0, max: Some(1), greedy, possessive },
-                _ => node,
-            },
             Node::Assert(_) | Node::Keep | Node::Empty => return Err(Invalid),
-            Node::Verb { verb: Verb::Accept(_), .. } => {
-                Node::Repeat { body: Box::new(node), min, max: max.map(|m| m.min(1)), greedy, possessive }
-            }
+            Node::Verb { verb: Verb::Accept(_), .. } => Node::Repeat { body: Box::new(node), min, max, greedy, possessive },
             Node::Verb { .. } => return Err(Invalid),
             node => Node::Repeat { body: Box::new(node), min, max, greedy, possessive },
         };
@@ -1088,7 +1079,7 @@ impl<'a> Parser<'a> {
             if ch == '\\' {
                 self.i += 1;
                 match self.escape(opts, true)? {
-                    Escape::Char(c) => self.class_char(c, &mut items, &mut last_char, opts, true)?,
+                    Escape::Char(c) => quoting = self.class_char(c, &mut items, &mut last_char, opts, true)?,
                     Escape::Class(class, negated) => {
                         if self.peek() == Some('-') && !matches!(self.peek_at(1), Some(']') | None) && self.set_operator().is_none() {
                             return Err(Invalid);
@@ -1103,13 +1094,13 @@ impl<'a> Parser<'a> {
                 continue;
             }
             self.i += 1;
-            self.class_char(ch, &mut items, &mut last_char, opts, false)?;
+            quoting = self.class_char(ch, &mut items, &mut last_char, opts, false)?;
         }
         if op.is_some() && items.is_empty() {
             return Err(Invalid);
         }
         operands.push(items);
-        Ok(Set { bracketed: true, negated, operands, op: op.unwrap_or(SetOp::Union), caseless: opts.caseless() })
+        Ok(Set { bracketed: true, negated, operands, op: op.unwrap_or(SetOp::Union), caseless: opts.caseless(), extended: false })
     }
 
     /// A Perl extended class after its `(?[`, through its `])`: bracketed classes, escapes such as
@@ -1168,7 +1159,7 @@ impl<'a> Parser<'a> {
             Some('!') => {
                 self.i += 1;
                 let inner = self.perl_factor(opts)?;
-                Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless() })
+                Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless(), extended: false })
             }
             Some('(') => {
                 self.i += 1;
@@ -1182,7 +1173,7 @@ impl<'a> Parser<'a> {
             Some('[') => {
                 if matches!(self.peek_at(1), Some(':')) && self.posix_closes() {
                     let item = self.posix(opts)?;
-                    return Ok(Set { bracketed: true, negated: false, operands: vec![vec![item]], op: SetOp::Union, caseless: opts.caseless() });
+                    return Ok(Set { bracketed: true, negated: false, operands: vec![vec![item]], op: SetOp::Union, caseless: opts.caseless(), extended: false });
                 }
                 self.i += 1;
                 self.class_body(opts)
@@ -1190,7 +1181,7 @@ impl<'a> Parser<'a> {
             Some('\\') => {
                 self.i += 1;
                 match self.escape(opts, true)? {
-                    Escape::Class(class, negated) => Ok(Set { bracketed: true, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: opts.caseless() }),
+                    Escape::Class(class, negated) => Ok(Set { bracketed: true, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: opts.caseless(), extended: false }),
                     _ => Err(Invalid),
                 }
             }
@@ -1215,9 +1206,16 @@ impl<'a> Parser<'a> {
     }
 
     /// One character of a class: alone, or the end of a range begun by the one before and a dash.
-    fn class_char(&mut self, ch: char, items: &mut Vec<Item>, last_char: &mut Option<char>, opts: &Options, literal: bool) -> Parse<()> {
+    /// One character of a class, or the end of a range it starts. True when the range's end was
+    /// quoted and the quote goes on.
+    fn class_char(&mut self, ch: char, items: &mut Vec<Item>, last_char: &mut Option<char>, opts: &Options, literal: bool) -> Parse<bool> {
         if ch == '-' && !literal {
             if let Some(start) = *last_char {
+                // An empty quote after the dash is nothing (Excel: "[a-\Q\Ez]" holds m, "[a-\Q\E]"
+                // holds a and -).
+                while self.rest_starts("\\Q\\E") {
+                    self.i += 4;
+                }
                 // A range, unless the dash ends the class (white space before the `]` aside in
                 // `(?xx)`), starts an operator or comes before a nested class (Excel: "[A-[z]]"
                 // holds A, - and z, "(?xx)[A- ]" holds A and -).
@@ -1227,24 +1225,27 @@ impl<'a> Parser<'a> {
                 }
                 let nested = self.peek() == Some('[') && !(matches!(self.peek_at(1), Some(':' | '.' | '=')) && self.posix_closes());
                 if !matches!(self.p.get(next), Some(']' | '-')) && !nested {
-                    let end = self.range_end(opts)?;
+                    let (end, quoted) = self.range_end(opts)?;
                     if end < start {
                         return Err(Invalid);
                     }
                     items.pop();
                     items.push(Item::Range(start, end));
                     *last_char = None;
-                    return Ok(());
+                    return Ok(quoted);
                 }
             }
         }
         items.push(Item::Char(ch));
         *last_char = Some(ch);
-        Ok(())
+        Ok(false)
     }
 
-    /// The character that ends a range, after its dash.
-    fn range_end(&mut self, opts: &Options) -> Parse<char> {
+    /// The character that ends a range, after its dash, and whether it opened a quote that goes
+    /// on: a quote's first character ends the range as written, white space too (Excel:
+    /// "[a-\Qzy\E]" holds m and y, "[a-\Q\x{7a}\E]" and "(?x)[a-\Q z\E]" are #VALUE!, as their
+    /// ends come before a).
+    fn range_end(&mut self, opts: &Options) -> Parse<(char, bool)> {
         if opts.extended_more {
             while matches!(self.peek(), Some(' ' | '\t')) {
                 self.i += 1;
@@ -1257,13 +1258,16 @@ impl<'a> Parser<'a> {
         self.i += 1;
         if ch == '\\' {
             return match self.escape(opts, true)? {
-                Escape::Char(c) => Ok(c),
-                // A quoted character ending a range is not modelled.
-                Escape::Quote => Err(Unsupported),
+                Escape::Char(c) => Ok((c, false)),
+                Escape::Quote => {
+                    let Some(quoted) = self.peek() else { return Err(Invalid) };
+                    self.i += 1;
+                    Ok((quoted, true))
+                }
                 _ => Err(Invalid),
             };
         }
-        Ok(ch)
+        Ok((ch, false))
     }
 
     /// A POSIX class `[:name:]` or `[:^name:]`, at its `[`.
@@ -1385,7 +1389,7 @@ impl<'a> Parser<'a> {
             }
             '[' => {
                 self.i += 1;
-                Node::Set(Box::new(self.perl_class(opts)?))
+                Node::Set(Box::new(Set { extended: true, ..self.perl_class(opts)? }))
             }
             ':' => {
                 self.i += 1;
@@ -1695,7 +1699,8 @@ impl<'a> Parser<'a> {
             self.i += 1;
             match self.starred(opts)? {
                 Atom::Node(Node::Look { behind, negate, atomic: true, body }) => Cond::Assert { behind, negate, body },
-                Atom::Node(Node::Look { .. }) => return Err(Unsupported),
+                // A non-atomic assertion is no condition (Excel: "(?(*napla:a)ab|c)" is #VALUE!).
+                Atom::Node(Node::Look { .. }) => return Err(Invalid),
                 _ => return Err(Invalid),
             }
         } else if self.rest_starts("?C") {
