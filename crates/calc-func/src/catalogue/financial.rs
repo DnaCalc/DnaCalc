@@ -483,27 +483,33 @@ ported_shared_family! {
         out_flushing_subnormal(s, value.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
     }
     18 irr_fn |s, a, sv| {
+        // The values are read first, then the guess; an error given as the values is the answer,
+        // and after it the guess's error, before any error or sign test of the values' cells
+        // (sweep280 money r9 IRR1, Excel 16.0.20625: IRR(#DIV/0!,NA()) is #DIV/0!,
+        // IRR({-1,#DIV/0!,3},NA()), IRR(A40:A42,NA()) with A41 =1/0 and IRR({1,2,3},NA()) #N/A,
+        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!). The values
+        // come first because that is the order in which Excel meets their cells: in E39,
+        // IRR(D39:E39,B39) reads B39 only after its own cell (reading-order-1 0018 is #N/A).
+        // Held cells keep the collector's held-value rule, even when the range is one cell, and
+        // direct text and logicals are ignored (fn7 IRR readings).
         let mut values = resolved(s, a, 0, sv)?;
-        // Fn7 scalar readings: held cells keep the collector's held-value rule,
-        // even when the range is one cell. Direct text and logicals are ignored
-        // too. Admit the guess before these scalar collections; a direct error
-        // and larger arrays retain their existing validation order.
-        let scalar = values.callable_value().is_none()
+        if let CoreRef::Error(code) = values.core_ref()
+            && !matches!(a[0].core_ref(), CoreRef::Reference(_))
+        {
+            return fail(code);
+        }
+        let g = guess(s, a, 1, sv, false)?;
+        if values.callable_value().is_none()
             && (matches!(a[0].core_ref(), CoreRef::Reference(_))
                 && !matches!(values.core_ref(), CoreRef::Array(_))
-                || matches!(values.core_ref(), CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty));
-        let mut g = None;
-        if scalar {
-            g = guess(s, a, 1, sv, false)?;
+                || matches!(values.core_ref(), CoreRef::Text(_) | CoreRef::Logical(_) | CoreRef::Empty))
+        {
             values = CalcValue::array(CalcArray::from_scalar(values));
         }
         let cashflows = match cash::collect_irr_values_from_eval(&values) {
             Ok(cashflows) => cashflows,
             Err(error) => return cash_err(error),
         };
-        if !scalar {
-            g = guess(s, a, 1, sv, false)?;
-        }
         out(s, cash::irr_kernel(&cashflows, g))
     }
     19 xnpv_fn |s, a, sv| {
