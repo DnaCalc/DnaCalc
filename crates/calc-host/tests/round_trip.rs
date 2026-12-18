@@ -15451,14 +15451,6 @@ fn dc_971p_64__sort_options_only_compare_visible_keys_around_hidden_merges_and_a
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_64__sort_does_not_collate_hidden_merge_or_array_labels() {
-    // The collation of this label is deliberately unresolved (dc-zsn.2): an iteration mark after a
-    // special other than the four measured (U+309E after a hyphen-minus).
-    check_sort_with_hidden_labels("é-\u{309E}", &[calc_host::SortOptions::default()]);
-}
-
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_64__sort_around_a_large_hidden_text_spill() {
     // Listing the hidden positions individually would exceed the formula limit.
     check_sort_around_hidden_spill(2100, r#"=IF(SEQUENCE(2100)=1,"é゠","Other")"#, false);
@@ -16758,13 +16750,6 @@ fn dc_971p__numeric_sort_refusals_preserve_inputs_styles_and_revision() {
     let rev = book.host().revision().get();
     refuse(&mut book, 3, rev);
     refuse(&mut book, 1, rev - 1);
-    // The weight of an iteration mark after a special other than the four measured
-    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2).
-    assert!(enter(&mut book, at(s, "A2"), "é-\u{309E}").accepted());
-    assert!(enter(&mut book, at(s, "A1"), "text").accepted());
-    let rev = book.host().revision().get();
-    let r = refuse(&mut book, 1, rev);
-    assert!(r.error.unwrap().to_string().contains("row order"));
     assert!(enter(&mut book, at(s, "A1"), "3").accepted());
     assert!(enter(&mut book, at(s, "A2"), "1").accepted());
     assert!(enter(&mut book, at(s, "A1"), "=SEQUENCE(2,2)").accepted());
@@ -30946,33 +30931,29 @@ fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_8wp_14__undecidable_lookup_text_refuses() {
-    // The weight of an iteration mark after a special other than the four measured
-    // (U+309E after a hyphen-minus) is still unresolved (dc-zsn.2). Excel orders it against each
-    // label these tests use (saved answers functions-text-iteration-after-hyphen, 2026-12-18).
-    let undecidable = "é-\u{309E}";
-    assert_eq!(
-        calc_fml::text_order(
-            &undecidable.encode_utf16().collect::<Vec<_>>(),
-            &"Amount".encode_utf16().collect::<Vec<_>>(),
-        ),
-        None
-    );
-    let bytes = include_bytes!("../../calc-doc/tests/fixtures/cdoc_m1_1/pivot-saved.xlsx");
-    let mut book = session(bytes);
-    let sheet = book.host().sheets()[0].id();
-    for formula in [
-        format!(r#"=GETPIVOTDATA("{undecidable}",D3)"#),
-        format!(r#"=GETPIVOTDATA("Amount",D3,"{undecidable}","East")"#),
-        format!(r#"=GETPIVOTDATA("Amount",D3,"Region","{undecidable}","Region","East")"#),
+fn dc_8wp_14__iteration_after_hyphen_orders_as_excel() {
+    // An iteration mark after a special takes the primary 06 and the special's first byte
+    // (dc-zsn.2). Excel orders this label against each label these tests use (Excel 16.0.20625,
+    // 2026-12-18, saved answers functions-text-iteration-after-hyphen: A1>"Amount" TRUE, A1>"text",
+    // "Low", "High", "Other", "East" and "Region" FALSE).
+    use std::cmp::Ordering::{Greater, Less};
+    let label = "\u{e9}-\u{309E}";
+    for (other, expected) in [
+        ("Amount", Greater),
+        ("text", Less),
+        ("Low", Less),
+        ("High", Less),
+        ("Other", Less),
+        ("East", Less),
+        ("Region", Less),
     ] {
-        assert!(enter(&mut book, at(sheet, "J1"), &formula).accepted());
-        assert!(
-            matches!(
-                session_value(&book, at(sheet, "J1")),
-                ProjectedValue::NotModeled { .. }
+        assert_eq!(
+            calc_fml::text_order(
+                &label.encode_utf16().collect::<Vec<_>>(),
+                &other.encode_utf16().collect::<Vec<_>>(),
             ),
-            "{formula}"
+            Some(expected),
+            "{other}"
         );
     }
 }

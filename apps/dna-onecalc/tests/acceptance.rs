@@ -953,12 +953,15 @@ fn measured_iteration_primary_and_unmeasured_contexts() {
         ("=\"時-'ゝ\"<\"時\"", false),
         // After a Hangul syllable, measured with the jamo weights (dc-8wp).
         ("=\"가-ゝ\"<\"가-\"", false),
-        // A mark or an ignorable between the punctuation and the iteration, and two iterations
-        // (Excel, kept as functions-onecalc-iteration-contexts; dc-zsn.2).
+        // A mark or an ignorable between the punctuation and the iteration, two iterations, an en
+        // dash, and a voiced iteration mark (Excel, kept as functions-onecalc-iteration-contexts;
+        // dc-zsn.2: after any special an iteration mark has the primary 06 and its first byte).
         ("=\"時-́ゝ\"<\"時-\"", false),
         ("=\"時‐́ゝ\"<\"時‐\"", false),
         ("=\"時-­ゝ\"<\"時-\"", false),
         ("=\"時-ゝゝ\"<\"時-\"", false),
+        ("=\"時–ゝ\"<\"時–\"", false),
+        ("=\"時-ゞ\"<\"時-\"", false),
     ] {
         session.set_formula(formula);
         let calculated = session.calculate();
@@ -969,28 +972,6 @@ fn measured_iteration_primary_and_unmeasured_contexts() {
         );
         assert!(
             calculated.diagnostics.is_empty(),
-            "{formula}: {:?}",
-            calculated.diagnostics
-        );
-    }
-    for formula in [
-        // Still refused: Excel gives FALSE for both (functions-onecalc-iteration-contexts),
-        // known wrong answers of dc-zsn.2.
-        "=\"時–ゝ\"<\"時–\"",   // Unmeasured punctuation.
-        "=\"時-ゞ\"<\"時-\"",   // Unmeasured iteration after punctuation.
-    ] {
-        session.set_formula(formula);
-        let calculated = session.calculate();
-        assert!(
-            calculated.result.is_none(),
-            "{formula}: {:?}",
-            calculated.result
-        );
-        assert!(
-            calculated.diagnostics.iter().any(|diagnostic| matches!(
-                diagnostic,
-                Diagnostic::Eval(EvalFault::Function(FunctionFault::NotImplemented { .. }))
-            )),
             "{formula}: {:?}",
             calculated.diagnostics
         );
