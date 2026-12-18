@@ -19,7 +19,7 @@ use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
-use crate::ported::rank_common::{RankOrder, order_statistic_index, rank_avg, rank_eq};
+use crate::ported::rank_common::{RankOrder, chosen_place, order_statistic_index, rank_avg, rank_eq};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::ported::{self as k};
 use crate::value::{CalcArray, CalcValue, CoreRef, ReferenceLike, WorksheetErrorCode};
@@ -106,6 +106,8 @@ fn nth(
             .expect("numeric order value")
             .total_cmp(&y.as_number().expect("numeric order value"))
     });
+    let sorted: Vec<f64> = values.iter().map(|v| v.as_number().expect("numeric order value")).collect();
+    chosen_place(&sorted, index).map_err(Exit::Error)?;
     let chosen = &values[index];
     if chosen.is_excel_overflow() {
         Ok(chosen.clone())
@@ -488,6 +490,7 @@ ported_shared_family! {
         // 2, `=MEDIAN(E3,E3)` and `=MEDIAN(B1,B1,1)` are B1, `=MEDIAN(B1,1)` and
         // `=MEDIAN(1,B1,B1,2)` #NUM!).
         let mid = values.len() / 2;
+        k::rank_common::chosen_place(&values, (values.len() - 1) / 2).map_err(Exit::Error)?;
         let (lower, upper) = (values[(values.len() - 1) / 2], values[mid]);
         if k::real_policy::value_order(lower, upper).is_eq() {
             return out_chosen(s, upper);

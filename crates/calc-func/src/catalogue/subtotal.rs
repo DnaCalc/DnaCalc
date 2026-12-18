@@ -259,6 +259,7 @@ fn compute(site: &Site<'_>, number: i64, values: &[CalcValue]) -> Step<CalcValue
                 return fail(WorksheetErrorCode::Num);
             }
             let mid = sorted.len() / 2;
+            crate::ported::rank_common::chosen_place(&sorted, (sorted.len() - 1) / 2).map_err(Exit::Error)?;
             if sorted.len() % 2 == 1 {
                 sorted[mid]
             } else {
@@ -410,6 +411,7 @@ ported_shared_family! {
             14 | 15 => {
                 let index = order_statistic_index(numbers.len(), k, function == 14).map_err(Exit::Error)?;
                 numbers.sort_by(f64::total_cmp);
+                crate::ported::rank_common::chosen_place(&numbers, index).map_err(Exit::Error)?;
                 return selected(s, numbers[index]);
             }
             16 => percentile_inc_kernel(&mut numbers, k),
