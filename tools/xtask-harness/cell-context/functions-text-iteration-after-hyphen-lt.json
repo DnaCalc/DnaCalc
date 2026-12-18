@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text-iteration-after-hyphen-lt":{"names":{},"sheets":[{"cells":{"A1":"=\"é\"&UNICHAR(45)&UNICHAR(12446)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=A1<\"Amount\"","function":"?","id":"text-iteration-after-hyphen-lt 0000","layout":"text-iteration-after-hyphen-lt","layout_sha":"cd8656490545bb440faa0b1bd07af8c1ef98fc3758c8aba97f4ff737b356bbd5"},
+{"at":"D!AC1","formula":"=A1=\"Amount\"","function":"?","id":"text-iteration-after-hyphen-lt 0001","layout":"text-iteration-after-hyphen-lt","layout_sha":"9578efc345ca8eeb757d72ce71ec102f09a9b5a6546863871ab5f05d15748451"},
+{"at":"D!AC1","formula":"=A1<\"text\"","function":"?","id":"text-iteration-after-hyphen-lt 0002","layout":"text-iteration-after-hyphen-lt","layout_sha":"ff0ced720a57bfe70d35c5746f57f4d8c4256fbf4f8f59aab940bd81da979e11"},
+{"at":"D!AC1","formula":"=A1=\"text\"","function":"?","id":"text-iteration-after-hyphen-lt 0003","layout":"text-iteration-after-hyphen-lt","layout_sha":"fca9fd3a8c5a0c6f0bd5e429787e12995358bc55b11e438b11efdc513ea36405"},
+{"at":"D!AC1","formula":"=A1<\"Low\"","function":"?","id":"text-iteration-after-hyphen-lt 0004","layout":"text-iteration-after-hyphen-lt","layout_sha":"860281b14347dd496c2e442d99dfc361361397c56363ed928b614f0a7e55176c"},
+{"at":"D!AC1","formula":"=A1=\"Low\"","function":"?","id":"text-iteration-after-hyphen-lt 0005","layout":"text-iteration-after-hyphen-lt","layout_sha":"4a9b87363db492d4c1741e3092341877dc52c0d7ba8be411f4455041f3e8ac3b"},
+{"at":"D!AC1","formula":"=A1<\"High\"","function":"?","id":"text-iteration-after-hyphen-lt 0006","layout":"text-iteration-after-hyphen-lt","layout_sha":"4817859678ef9a19b78e8d5f6f0c0e8130a21e9aafff427530fe8bba6bc656ff"},
+{"at":"D!AC1","formula":"=A1=\"High\"","function":"?","id":"text-iteration-after-hyphen-lt 0007","layout":"text-iteration-after-hyphen-lt","layout_sha":"0a47e6581d2a51625fac9ada39d99e1fddbdb6461dce3749a8e3c502fc9319ab"},
+{"at":"D!AC1","formula":"=A1<\"Other\"","function":"?","id":"text-iteration-after-hyphen-lt 0008","layout":"text-iteration-after-hyphen-lt","layout_sha":"8ad907392a84f01f80c53f1b34b33e685f9680ced9712165f6969bddadc61e57"},
+{"at":"D!AC1","formula":"=A1=\"Other\"","function":"?","id":"text-iteration-after-hyphen-lt 0009","layout":"text-iteration-after-hyphen-lt","layout_sha":"2752af8e65d895821257aa1caa342c9c5f2e0332126f40dd61fb35601e32b028"},
+{"at":"D!AC1","formula":"=A1<\"East\"","function":"?","id":"text-iteration-after-hyphen-lt 0010","layout":"text-iteration-after-hyphen-lt","layout_sha":"ffc60f8669cd99c5dfc21ae54dde7884ad529676cfc74078dc870fedce29c5ab"},
+{"at":"D!AC1","formula":"=A1=\"East\"","function":"?","id":"text-iteration-after-hyphen-lt 0011","layout":"text-iteration-after-hyphen-lt","layout_sha":"81b853718ad5b26b502eb04dfada8854c2dac8cc0ddf4fb774f0a2daecb4e209"},
+{"at":"D!AC1","formula":"=A1<\"Region\"","function":"?","id":"text-iteration-after-hyphen-lt 0012","layout":"text-iteration-after-hyphen-lt","layout_sha":"17aab3206a720132028f6c2795716a205ce8f3c776ffc423c260ca44163e2ead"},
+{"at":"D!AC1","formula":"=A1=\"Region\"","function":"?","id":"text-iteration-after-hyphen-lt 0013","layout":"text-iteration-after-hyphen-lt","layout_sha":"bbfd7aa7357728b0c6b6748d42605411a0a6c7811d5705135b010eca81db8be2"}
+]}

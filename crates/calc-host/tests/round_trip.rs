@@ -30934,8 +30934,9 @@ fn dc_zsn_2__double_hyphen_after_e_sorts_as_excel() {
 fn dc_8wp_14__iteration_after_hyphen_orders_as_excel() {
     // An iteration mark after a special takes the primary 06 and the special's first byte
     // (dc-zsn.2). Excel orders this label against each label these tests use (Excel 16.0.20625,
-    // 2026-12-18, saved answers functions-text-iteration-after-hyphen: A1>"Amount" TRUE, A1>"text",
-    // "Low", "High", "Other", "East" and "Region" FALSE).
+    // 2026-12-18, saved answers functions-text-iteration-after-hyphen: A1>"Amount" TRUE, and
+    // functions-text-iteration-after-hyphen-lt: A1<"text", "Low", "High", "Other", "East" and
+    // "Region" TRUE, A1="Amount" and the six FALSE).
     use std::cmp::Ordering::{Greater, Less};
     let label = "\u{e9}-\u{309E}";
     for (other, expected) in [
@@ -30954,6 +30955,25 @@ fn dc_8wp_14__iteration_after_hyphen_orders_as_excel() {
             ),
             Some(expected),
             "{other}"
+        );
+    }
+    // The label is no field or item of the pivot, so each lookup is #REF! (Excel 16.0.20625,
+    // 2026-12-18, on the same pivot as pivot-saved.xlsx's Summary at D3, Region rows and Sum of
+    // Amount: GETPIVOTDATA("Amount",D3) 24, with "Region","East" 16, and these three #REF!;
+    // codex-runs/pivot-ask/answers.json).
+    let bytes = include_bytes!("../../calc-doc/tests/fixtures/cdoc_m1_1/pivot-saved.xlsx");
+    let mut book = session(bytes);
+    let sheet = book.host().sheets()[0].id();
+    for formula in [
+        format!(r#"=GETPIVOTDATA("{label}",D3)"#),
+        format!(r#"=GETPIVOTDATA("Amount",D3,"{label}","East")"#),
+        format!(r#"=GETPIVOTDATA("Amount",D3,"Region","{label}","Region","East")"#),
+    ] {
+        assert!(enter(&mut book, at(sheet, "J1"), &formula).accepted());
+        assert_eq!(
+            session_calculated(&book, at(sheet, "J1")),
+            Some(CalcValue::error(calc_value::WorksheetErrorCode::Ref)),
+            "{formula}"
         );
     }
 }
