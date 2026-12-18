@@ -46,9 +46,10 @@ pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, W
     if salvage < 0.0
         || !positive_period(life)
         || !positive_period(per)
-        // A period past the life by a subnormal still counts unless the high word of the
-        // excess is zero, as for the periods themselves (sweep280, Excel 16.0.20625:
-        // SYD(100,0,2*DBL_MIN,2.5*DBL_MIN) is #NUM!).
+        // The period is past the life when the excess is a positive period, its high word
+        // nonzero, as for the periods themselves (sweep280 money r6 SYD2, Excel 16.0.20625, life
+        // 2^-1021, cost 2^-1000: a period 2^-1026 - 2^-1073 past it is admitted, 4194304, one
+        // 2^-1026 or 2^-1025 past it #NUM!, and so at life 3*2^-1022).
         || (per > life && positive_period(per - life))
     {
         return Err(WorksheetErrorCode::Num);
@@ -70,6 +71,8 @@ pub fn syd_kernel(cost: f64, salvage: f64, life: f64, per: f64) -> Result<f64, W
     if denominator == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
+    // cost - salvage is published before it is used: below the normal range it is 0
+    // (SYD2: SYD(2^-1020*1.125,2^-1020,2^-1021,2^-1021) is 0, not 0.5).
     let basis = publish_depreciation(crate::ported::excel_numeric::excel_x87_sub(cost, salvage))?;
     let remaining = crate::ported::excel_numeric::excel_x87_sub(life_plus_one, per);
     let numerator = crate::ported::excel_numeric::excel_x87_mul(basis, remaining);
