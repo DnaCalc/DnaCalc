@@ -1,0 +1,20 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"WHOLE-R5-ROUNDING-ZEROS":{"names":{},"sheets":[{"cells":{"G2":"=ROUND(2^1023*(2-2^-52),-307)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=TRUNC(2^-1074)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0000","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"d3f17c68f2db7e7877dda8c00c2eb6bfcbff1eec3bef4b70473731b916b6f8e2"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1027)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0001","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"d12a4fd6714cf328a807cce4416712bb1e6564f6c949e2c2d6e48760c074afd2"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1026)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0002","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"8842a1d0c610b12c643fb4df6e49819fd1e07f508aed99fc5e0740b744fcddb9"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1023)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0003","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"87eb89494c56dd36ae9c305268e16e3980926b7d049fff65922e60c1f4b10866"},
+{"at":"D!AC1","formula":"=TRUNC(0-2^-1074)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0004","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"5f4d7221911f904137c846407ff11bea7221b5def8612f90c86986643e182874"},
+{"at":"D!AC1","formula":"=TRUNC(0-2^-1023)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0005","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"6eb8b40fc31f6c3a8c16ded9eeabc09562b89a5129f87e270905c4715b25f706"},
+{"at":"D!AC1","formula":"=ROUNDDOWN(2^-1027,G2)","function":"ROUNDDOWN","id":"WHOLE-R5-ROUNDING-ZEROS 0006","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"cd767a12013d300f782abd2823af942571d8483396851e30ccecf26e4991c4ef"},
+{"at":"D!AC1","formula":"=ROUNDDOWN(2^-1026,G2)","function":"ROUNDDOWN","id":"WHOLE-R5-ROUNDING-ZEROS 0007","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"3eaa737539203ace3328e3a02c981e05a5cf3275eb648d1b2c0aa25716f456af"},
+{"at":"D!AC1","formula":"=ROUNDDOWN(2^-1023,G2)","function":"ROUNDDOWN","id":"WHOLE-R5-ROUNDING-ZEROS 0008","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"750ec0b3a41e380b2bd2715ca4a12bec09cc2e0feca091f76f026408464e79ca"},
+{"at":"D!AC1","formula":"=ROUNDDOWN(0-2^-1074,G2)","function":"ROUNDDOWN","id":"WHOLE-R5-ROUNDING-ZEROS 0009","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"29ceeb6bf1bed43488bb33b63ca929b52b725099d8a3ffbccfccf546d88ca734"},
+{"at":"D!AC1","formula":"=ROUNDUP(2^-1074,2)","function":"ROUNDUP","id":"WHOLE-R5-ROUNDING-ZEROS 0010","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"7065ff93bfdde66c82b80e59d60625126d479cbd39207a578594b8cfa7762aa8"},
+{"at":"D!AC1","formula":"=ROUNDUP(2^-1023,-5)","function":"ROUNDUP","id":"WHOLE-R5-ROUNDING-ZEROS 0011","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"c23370dbc93fe1d39a596bdc57b814846edd6dbf1d209f8ac82d4710bca857f7"},
+{"at":"D!AC1","formula":"=ROUNDUP(0-2^-1074,G2)","function":"ROUNDUP","id":"WHOLE-R5-ROUNDING-ZEROS 0012","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"d4e6a009490364ce12e53f4e19e43fc7aafe34bc0a10040ebb87adc9300ac9a9"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1023,G2)","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0013","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"f1b4517131912b854275cc8289791dc529fcab6be4ada2e256ede46da0398c3a"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1074,\"x\")","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0014","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"ca7c9904402d33d37bb953470d22881b6d738eac602056f5d0f2fb7baeb55964"},
+{"at":"D!AC1","formula":"=ROUNDUP(2^-1074,NA())","function":"ROUNDUP","id":"WHOLE-R5-ROUNDING-ZEROS 0015","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"fe266c266ac1ba58ee472b4bfc81bbfe62b4923d7e1950626070b319db6525de"},
+{"at":"D!AC1","formula":"=TRUNC(2^-1074,0)*2^1074","function":"TRUNC","id":"WHOLE-R5-ROUNDING-ZEROS 0016","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"a04417e5e85bfdf7f740c7c35647eca07cb767c89210611359bc5195af9a28a3"},
+{"at":"D!AC1","formula":"=ROUNDDOWN(2^-1060,310)*2^1060","function":"ROUNDDOWN","id":"WHOLE-R5-ROUNDING-ZEROS 0017","layout":"WHOLE-R5-ROUNDING-ZEROS","layout_sha":"2f5723d22d8b8b2cdbd8e6325bd7aeb0c9d2e8e175280a22fdd54eab66096ad6"}
+]}

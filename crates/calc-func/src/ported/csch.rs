@@ -5,13 +5,12 @@ pub fn csch_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
     if sinh == 0.0 {
         return Err(WorksheetErrorCode::Div0);
     }
-    // Live Excel 16.0 b20326: CSCH(x)=1/SINH(x) 5/5; follows the SINH kernel.
-    let value = crate::ported::excel_numeric::excel_x87_recip(sinh);
-    Ok(if value.abs() < f64::MIN_POSITIVE {
-        0.0
-    } else {
-        value
-    })
+    // Live Excel 16.0 b20326: CSCH(x)=1/SINH(x) 5/5; follows the SINH kernel. The reciprocal is
+    // stored, 0 when it is no normal number: below the normal range, or with no value, from the
+    // number past the largest double handed on as its NaN (CSCH(E1) and CSCH(E2) are 0).
+    Ok(crate::ported::real_policy::excel_stored_or_zero(
+        crate::ported::excel_numeric::excel_x87_recip(sinh),
+    ))
 }
 
 #[cfg(test)]

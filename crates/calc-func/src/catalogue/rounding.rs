@@ -4,7 +4,10 @@
 //! Every parameter takes a single value: the caller dereferences a reference first, and an array
 //! argument, over which Excel lifts the function, is refused as not modelled before any argument
 //! is read. The arguments are read left to right through worksheet number coercion, so the first
-//! argument's error, or its coercion error, is the result before any domain rule applies.
+//! argument's error, or its coercion error, is the result before any domain rule applies. Excel's
+//! number past the largest double is read as well, as the NaN it is stored as; each kernel's tests
+//! of a zero argument come first, and arithmetic on it is #NUM! (`numbers`, `valued`). The directed
+//! functions read it as the value its bits hold, 2^1024 times the significand.
 //!
 //! ABS, SIGN, EVEN and ODD act on the binary64 itself. INT also reads large values directly,
 //! with a binary64 adjustment for negative fractions. TRUNC, ROUND, ROUNDUP and ROUNDDOWN round to a decimal position; they read
@@ -49,6 +52,7 @@ use super::FunctionId;
 use crate::call::{EvalServices, FunctionFault};
 use crate::decimal::{self, Direction, ExactDecimal};
 use crate::kernel::{Exit, Site, Step};
+use crate::ported::real_policy::beyond_every_number;
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 use calc_catalogue::rounding::{
@@ -87,14 +91,13 @@ fn numeric(
         .resolve(id)
         .expect("declared rounding entry")
         .traits();
-    Site::finish(numbers(&site, arguments, traits, id).and_then(|read| {
+    Site::finish(numbers(&site, arguments, traits).and_then(|read| {
         let result = compute(&site, &read)?;
         // Only `stored` makes a NaN here: Excel's own bit pattern for a result past DBL_MAX,
         // which the worksheet holds as a number.
         if result.is_nan() && traits.retain_overflow_number {
             Ok(CalcValue::excel_overflow_number(result).expect("the stored rounding result"))
-        } else if result.is_subnormal() && (traits.retain_subnormal_output || id == ABS) {
-            // ABS and the measured initial-reading returns retain subnormal results.
+        } else if result.is_subnormal() && traits.retain_subnormal_output {
             super::kit::out_with_subnormal(&site, Ok(result))
         } else {
             site.number(result)
@@ -102,14 +105,13 @@ fn numeric(
     }))
 }
 
-/// The arguments as numbers: an array argument is refused first, then each argument is read in
-/// order, so the first one's error is the result.
-fn numbers(
-    site: &Site<'_>,
-    arguments: &[CalcValue],
-    traits: super::EntryTraits,
-    id: FunctionId,
-) -> Step<Vec<f64>> {
+/// The arguments as numbers: an array argument is refused first, then every argument is read in
+/// order, so the first one's error is the result. Excel's number past the largest double is read
+/// too, as the NaN it is stored as: each kernel's checks of a zero argument come before it, and
+/// [`valued`] then stops at it (Excel 16.0.20625, sweep280 whole r4 rnd1 and mod1, E1 =
+/// ROUND(8E+307*2,-308): ROUND(E1,NA()) and CEILING(E1,NA()) are #N/A, QUOTIENT(E1,"x") #VALUE!,
+/// CEILING(E1,0) 0, FLOOR(E1,0) and QUOTIENT(E1,0) #DIV/0!, ROUND(E1,0) and ROUND(1,E1) #NUM!).
+fn numbers(site: &Site<'_>, arguments: &[CalcValue], traits: super::EntryTraits) -> Step<Vec<f64>> {
     site.scalar_operands(arguments)?;
     arguments
         .iter()
@@ -124,33 +126,20 @@ fn numbers(
                     _ => {}
                 }
             }
-            // The directed functions read Excel's overflow number as the value its bits hold,
-            // 2^1024 times the significand (sweep280, Excel 16.0.20625, G2 =
-            // ROUND(2^1023*(2-2^-52),-307), 1.8E+308: TRUNC(G2) and ROUNDDOWN(G2,15) are G2,
-            // ROUNDDOWN(G2,-308) 1E+308, TRUNC(G2,-309) 0, ROUNDUP(G2,1) #NUM!).
-            if index == 0 && matches!(id, ROUNDUP | ROUNDDOWN | TRUNC) && argument.is_excel_overflow() {
-                return Ok(argument.as_number().expect("a stored number"));
-            }
-            // MOD's divisor past the largest double divides as zero: MOD(5,E1) is #DIV/0!, where
-            // MOD(E1,3) and QUOTIENT(5,E1) stop at it with #NUM! (sweep280 money r5 OVR-RND, Excel
-            // 16.0.20625, E1 = ROUND(8E+307*2,-308)).
-            if index == 1 && id == MOD && argument.is_excel_overflow() {
-                return Ok(0.0);
-            }
-            if (matches!(id, ABS | SIGN | EVEN | ODD)
-                || index == 0 && matches!(id, CEILING | FLOOR | QUOTIENT))
-                && argument.as_number().is_some_and(f64::is_subnormal)
-            {
-                Ok(argument.as_number().expect("number checked"))
-            } else if traits.flush_subnormal_inputs
-                && argument.as_number().is_some_and(f64::is_subnormal)
-            {
-                Ok(0.0)
-            } else {
-                site.number_argument(index, argument)
-            }
+            super::kit::value_as_stored(site, index, argument)
         })
         .collect()
+}
+
+/// Arithmetic on Excel's number past the largest double, which [`numbers`] hands on as its NaN, is
+/// #NUM!: the kernels call this where their arithmetic starts, after their checks of a zero
+/// argument.
+fn valued(numbers: &[f64]) -> Step<()> {
+    if numbers.iter().any(|n| n.is_nan()) {
+        Err(Exit::Error(WorksheetErrorCode::Num))
+    } else {
+        Ok(())
+    }
 }
 
 /// ABS: the number without its sign.
@@ -177,6 +166,7 @@ fn sign(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     numeric(SIGN, arguments, services, |_, n| {
+        valued(n)?;
         Ok(if n[0] < 0.0 {
             -1.0
         } else if n[0] == 0.0 || super::kit::excel_hi16_zero(n[0]) {
@@ -208,6 +198,7 @@ fn int(
         return Ok(CalcValue::number(if low { 0.0 } else { -1.0 }));
     }
     numeric(INT, arguments, services, |site, n| {
+        valued(n)?;
         let x = n[0];
         if x.abs() >= 1e15 {
             let whole = decimal::truncate(x);
@@ -256,10 +247,18 @@ fn round(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     numeric(ROUND, arguments, services, |site, n| {
-        // A computed subnormal, at any num_digits: kept when its top 16 bits are zero (positive,
-        // below 2^-1026), otherwise +0 (Excel 16.0.20625.20142, na5 rounding1 and rounding2).
+        // ROUND tests its number for zero, on its top 16 bits, before it reads num_digits: such a
+        // number (0, or a computed subnormal below 2^-1026) is returned as it is, where any other
+        // meets Excel's number past the largest double as num_digits with #NUM! ([`valued`]), and a
+        // larger subnormal rounds to +0 at any num_digits (Excel 16.0.20625.20142, na5 rounding1 and
+        // rounding2; sweep280 whole r4 fresh1 and sub2, G2 = ROUND(2^1023*(2-2^-52),-307):
+        // ROUND(0,G2) 0, of a computed 2^-1074 that number, of a computed 2^-1023 and of 1 #NUM!).
+        if n[0] == 0.0 || super::kit::excel_hi16_zero(n[0]) {
+            return Ok(n[0]);
+        }
+        valued(n)?;
         if n[0].is_subnormal() {
-            return Ok(if super::kit::excel_hi16_zero(n[0]) { n[0] } else { 0.0 });
+            return Ok(0.0);
         }
         nearest_digits(site, n[0], n[1])
     })
@@ -451,14 +450,20 @@ fn directed_places(places: f64) -> (i32, bool) {
 /// num_digits out of range ROUNDUP adds no unit for a positive count and is #NUM! for a negative
 /// one whenever a digit is dropped.
 fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> Step<f64> {
-    // A computed subnormal is returned as it is, at any num_digits (Excel 16.0.20625.20142, na5
-    // rounding1: TRUNC, ROUNDUP and ROUNDDOWN at 0, 2, -1, 310 and -308).
-    if number.is_subnormal() {
-        return Ok(number);
-    }
+    // The number is looked at before num_digits: 0 is 0 and a computed subnormal is returned as it
+    // is, at any num_digits (Excel 16.0.20625.20142, na5 rounding1: TRUNC, ROUNDUP and ROUNDDOWN at
+    // 0, 2, -1, 310 and -308), Excel's number past the largest double among them, which a normal
+    // number meets as #NUM! ([`valued`]; sweep280 whole r4 fresh2 and sub2, G2 =
+    // ROUND(2^1023*(2-2^-52),-307) and G3 its negative: TRUNC(0,G2) and ROUNDUP(0,G2) are 0,
+    // TRUNC of a computed 2^-1074 at G2 that number, ROUNDDOWN of a computed -2^-1023 at G3 that
+    // number, ROUNDDOWN(1,G3) #NUM!).
     if number == 0.0 {
         return Ok(0.0);
     }
+    if number.is_subnormal() {
+        return Ok(number);
+    }
+    valued(&[places])?;
     let (places, in_range) = directed_places(places);
     let position = (-places).clamp(-PLACES, PLACES);
     let (reading, wide) = ExactDecimal::directed_reading(number);
@@ -516,15 +521,16 @@ fn directed(site: &Site<'_>, number: f64, places: f64, direction: Direction) -> 
         return Ok(flush(lower));
     }
     let magnitude = site.add(lower.abs(), unit)?;
-    Ok(flush(if number < 0.0 { -magnitude } else { magnitude }))
+    Ok(flush(if number.is_sign_negative() { -magnitude } else { magnitude }))
 }
 
-/// A normal input whose initial15-digit reading falls below MIN_NORMAL returns before
-/// digit rounding in the directed functions. Excel20430 and20527 retain its sign and the
-/// normalized significand with exponent field zero, without shifting for a subnormal.
-/// Doubling the exact decimal gives a normal value; decrementing its encoded exponent
-/// reproduces that observed packing. This is an output model, not an internal-code claim.
-/// The other directed paths still flush final subnormal results; ROUND keeps its own policy.
+/// A normal input whose initial 15-digit reading falls below MIN_NORMAL is returned before digit
+/// rounding in the directed functions, packed as Excel packs a reading: its sign, its binary
+/// exponent in the exponent field and the 52 fraction bits of its normalized significand. In the
+/// binade below 2^-1022 the exponent field is 0 and the fraction is not shifted, so the result is
+/// 0.f x 2^-1022 where the reading is 1.f x 2^-1023 (Excel 16.0.20430 and 16.0.20527). The doubled
+/// reading is 1.f x 2^-1022, whose field is 1; one less in that field is the packing. The other
+/// directed paths still flush final subnormal results; ROUND keeps its own policy.
 fn directed_initial_underflow(
     site: &Site<'_>,
     number: f64,
@@ -562,11 +568,15 @@ fn mround(
 ) -> Result<CalcValue, FunctionFault> {
     numeric(MROUND, arguments, services, |site, n| {
         let (number, multiple) = (n[0], n[1]);
-        // A subnormal multiple is #NUM! for every tested number, 0 included (na5 rounding2-3).
-        if multiple.is_subnormal() {
+        // A multiple that is neither 0 nor a normal number, a subnormal or Excel's number past the
+        // largest double, is #NUM! for every number, 0 included (na5 rounding2-3; sweep280 whole r4
+        // fresh1: MROUND(0,G2) #NUM!, MROUND(G3,0) 0).
+        if multiple != 0.0 && !multiple.is_normal() {
             Err(Exit::Error(WorksheetErrorCode::Num))
         } else if multiple == 0.0 || number == 0.0 {
             Ok(0.0)
+        } else if let Err(stop) = valued(n) {
+            Err(stop)
         } else if (number < 0.0) != (multiple < 0.0) {
             Err(Exit::Error(WorksheetErrorCode::Num))
         } else {
@@ -633,12 +643,15 @@ fn ceiling_for(
         let (number, significance) = (n[0], n[1]);
         if significance == 0.0 || number == 0.0 {
             Ok(0.0)
-        } else if number > 0.0 && significance < 0.0 {
+        } else if opposed(number, significance) {
             Err(Exit::Error(WorksheetErrorCode::Num))
         } else if significance.is_subnormal() {
             // Dividing by a subnormal significance is #DIV/0!, as for the operator (na5
-            // rounding1-3, NUM.SUBNORMAL.DIVISOR).
+            // rounding1-3, NUM.SUBNORMAL.DIVISOR), Excel's number past the largest double as the
+            // number too (sweep280 whole r4 sub2: CEILING(G2,2^-1023) #DIV/0!).
             Err(Exit::Error(WorksheetErrorCode::Div0))
+        } else if let Err(stop) = valued(n) {
+            Err(stop)
         } else {
             to_multiple(site, number, significance, Toward::Up)
         }
@@ -655,10 +668,14 @@ fn floor(
 ) -> Result<CalcValue, FunctionFault> {
     numeric(FLOOR, arguments, services, |site, n| {
         let (number, significance) = (n[0], n[1]);
-        if significance.is_subnormal() {
-            // Excel divides by it even for a zero number: #DIV/0!, or #NUM! for a positive number
-            // and a negative significance (na5 rounding1-3, NUM.SUBNORMAL.DIVISOR).
-            if number > 0.0 && significance < 0.0 {
+        let opposed = opposed(number, significance);
+        // A significance that is neither 0 nor a normal number is divided by even for a zero
+        // number: a subnormal is #DIV/0! unless the signs are opposed, and Excel's number past the
+        // largest double gives a quotient with no value, #NUM! (na5 rounding1-3,
+        // NUM.SUBNORMAL.DIVISOR; sweep280 whole r4 fresh1, sub2 and fresh3: FLOOR(0,G2) #NUM!,
+        // FLOOR(G2,2^-1023) #DIV/0!, FLOOR(G2,-2^-1023) #NUM!, FLOOR(G3,-2^-1023) #DIV/0!).
+        if significance != 0.0 && !significance.is_normal() {
+            if significance.is_nan() || opposed {
                 Err(Exit::Error(WorksheetErrorCode::Num))
             } else {
                 Err(Exit::Error(WorksheetErrorCode::Div0))
@@ -667,12 +684,23 @@ fn floor(
             Ok(0.0)
         } else if significance == 0.0 {
             Err(Exit::Error(WorksheetErrorCode::Div0))
-        } else if number > 0.0 && significance < 0.0 {
+        } else if let Err(stop) = valued(n) {
+            Err(stop)
+        } else if opposed {
             Err(Exit::Error(WorksheetErrorCode::Num))
         } else {
             to_multiple(site, number, significance, Toward::Down)
         }
     })
+}
+
+/// Whether CEILING and FLOOR refuse the signs: a positive number with a negative significance.
+/// Excel's number past the largest double counts as the value past every finite number with its
+/// sign ([`beyond_every_number`]) here (sweep280 whole r4 sub2 and fresh3, G2 =
+/// ROUND(2^1023*(2-2^-52),-307) and G3 its negative: CEILING(G2,-2^-1023) and FLOOR(G2,-2^-1023)
+/// #NUM!, CEILING(G3,-2^-1023) and FLOOR(G3,-2^-1023) #DIV/0!, the subnormal divisor's answer).
+fn opposed(number: f64, significance: f64) -> bool {
+    beyond_every_number(number) > 0.0 && significance < 0.0
 }
 
 /// The multiple of `significance` that `toward` chooses for `number`, both non-zero, in binary64:
@@ -708,7 +736,11 @@ fn modulo(
 ) -> Result<CalcValue, FunctionFault> {
     numeric(MOD, arguments, services, |site, n| {
         let (number, divisor) = (n[0], n[1]);
-        if divisor == 0.0 {
+        // The divisor is tested for zero as the x87 unit compares it: a NaN, Excel's number past
+        // the largest double, compares unordered, which reads as equal, so MOD(5,E1), MOD(0,E1)
+        // and MOD(E1,E1) are #DIV/0! where QUOTIENT(5,E1) is #NUM! (Excel 16.0.20625, sweep280
+        // money r5 OVR-RND and whole r4 mod1, E1 = ROUND(8E+307*2,-308)).
+        if divisor == 0.0 || divisor.is_nan() {
             return Err(Exit::Error(WorksheetErrorCode::Div0));
         }
         // A computed subnormal (Excel 16.0.20625.20142, na5 rounding1-3). As the divisor: zero
@@ -725,6 +757,7 @@ fn modulo(
         if number == 0.0 {
             return Ok(0.0);
         }
+        valued(n)?;
         // As the number: of the divisor's sign it is the remainder, which is subnormal, so #NUM!.
         // Of the other sign it is moved to the divisor as a tiny remainder is: below 2^-1026 its
         // magnitude is added to the divisor's ([`tiny_remainder`]), from there it is taken from
@@ -819,10 +852,13 @@ fn quotient(
         if denominator == 0.0 {
             return Err(Exit::Error(WorksheetErrorCode::Div0));
         }
-        // A subnormal denominator is #NUM! for every tested numerator, 0 included (na5 rounding2-3).
-        if denominator.is_subnormal() {
+        // A denominator that is no normal number, a subnormal or Excel's number past the largest
+        // double, is #NUM! for every numerator, 0 included (na5 rounding2-3; sweep280 whole r4 mod1:
+        // QUOTIENT(0,E1) #NUM!, QUOTIENT(E1,0) #DIV/0!).
+        if !denominator.is_normal() {
             return Err(Exit::Error(WorksheetErrorCode::Num));
         }
+        valued(n)?;
         if numerator == 0.0 {
             return Ok(0.0);
         }
@@ -839,6 +875,7 @@ fn even(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     numeric(EVEN, arguments, services, |site, n| {
+        valued(n)?;
         to_parity(site, n[0], false)
     })
 }
@@ -849,6 +886,7 @@ fn odd(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     numeric(ODD, arguments, services, |site, n| {
+        valued(n)?;
         to_parity(site, n[0], true)
     })
 }

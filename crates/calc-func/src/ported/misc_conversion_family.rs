@@ -248,12 +248,6 @@ fn convert_direct_linear_unit(unit: &str) -> Option<LinearUnit> {
             prefix_exponent: 0,
             binary_exponent: 0,
         }),
-        "atm" => Some(LinearUnit {
-            category: ConvertCategory::Pressure,
-            factor_to_base: 101_325.0,
-            prefix_exponent: 0,
-            binary_exponent: 0,
-        }),
         "psi" => Some(LinearUnit {
             category: ConvertCategory::Pressure,
             // Reciprocal of the public units-per-pascal table entry
@@ -563,10 +557,15 @@ fn convert_decimal_power10(exponent: i32) -> f64 {
     crate::ported::excel_numeric::excel_x87_decimal_scale(1.0, exponent)
 }
 
-/// The temperature scales (C, F, K, Rank, Reau; "cel", "fah" and "kel" spell the first three), each
-/// pair by the operation sequence Excel 20625 answers it with, every operation an x87 operation
-/// followed by a binary64 store: found by searching operation chains against 7,500 Touchstone calls
-/// (300 random numbers per ordered pair; ~/codex-runs/fc3/probes/temp.json, tfit.py), all matched.
+/// The temperature scales (C, F, K, Rank, Reau; "cel", "fah" and "kel" spell the first three). Each
+/// ordered pair is its own conversion formula as it is usually written, with the factors 1.8 and 0.8
+/// and the offsets 32, 273.15 and 459.67: through Celsius where the two scales share neither zero nor
+/// degree (F to K is (v - 32) / 1.8 + 273.15), directly where they share one (F and Rank by 459.67,
+/// K and Rank by 1.8), and F with Reaumur as (v - 32) x 0.8 / 1.8 and v x 1.8 / 0.8 + 32. Every
+/// operation is an x87 operation followed by a binary64 store. Found by searching operation chains
+/// against 7,500 Touchstone calls (300 random numbers per ordered pair; ~/codex-runs/fc3/probes/temp.json,
+/// tfit.py), all matched; sweep280 whole r4 cv1 (Excel 16.0.20625): CONVERT(9.99999999999999E+307,"F","Reau")
+/// 4.44444444444444E+307 and (..,"Reau","F") #NUM!, as these orders give.
 fn convert_temperature(value: f64, from: &str, to: &str) -> Option<f64> {
     let short = |unit| match unit {
         "cel" => "C",
@@ -650,10 +649,12 @@ fn convert_value(number: f64, from: &str, to: &str) -> Result<f64, WorksheetErro
     if let Some(converted) = convert_temperature(number, from, to) {
         return Ok(converted);
     }
-    // Only the kelvin takes a prefix among the temperature scales (Excel 20625, 209 Touchstone calls
-    // with kK, mK and MK, all matched): the prefix scales the number before the conversion and
-    // divides the result after it, except that Excel leaves it out of a prefixed kelvin converted to
-    // Rank or Reaumur and out of a Reaumur number converted to a prefixed kelvin.
+    // Only the kelvin takes a prefix among the temperature scales: the prefix scales the number before
+    // the conversion and divides the result after it, but a conversion to Rankine and any conversion
+    // with Reaumur take the number and give the result as they are, without the prefix (Excel 20625,
+    // 209 Touchstone calls with kK, mK and MK; sweep280 whole r4 cv1, 39 calls: CONVERT(100,"kK","Rank")
+    // 180 and (100,"Rank","kK") 0.0555..., (100,"kK","Reau") -138.52 and (100,"Reau","kK") 398.15, with
+    // C, F, K and the spelled scales the prefix applies both ways).
     let (from_k, from_exp) = convert_prefixed_kelvin(from);
     let (to_k, to_exp) = convert_prefixed_kelvin(to);
     if from_exp != 0 || to_exp != 0 {
