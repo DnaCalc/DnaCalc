@@ -40,8 +40,6 @@ mod tables;
 mod unicode;
 mod vm;
 
-use std::sync::OnceLock;
-
 use compile::Program;
 pub(crate) use replace::{BadReplacement, Replacement, parse_replacement, substitute};
 use vm::{Outcome, Vm};
@@ -79,32 +77,28 @@ pub(crate) struct RegexMatches {
 /// limit with an error; where Excel's limit falls is not measured).
 const STEP_BUDGET: usize = 50_000_000;
 
-/// A compiled pattern: case-sensitive, with the caseless form compiled when a call needs it.
+/// A compiled pattern, case-sensitive or caseless as the call asks.
 pub(crate) struct RegexPattern {
-    pattern: Vec<char>,
-    exact: Program,
-    caseless: OnceLock<Result<Program, PatternError>>,
+    program: Program,
     group_count: usize,
     group_names: Vec<Option<String>>,
 }
 
-fn program(pattern: &[char], caseless: bool) -> Result<(Program, usize, Vec<Option<String>>), PatternError> {
-    let parsed = parse::parse(pattern, caseless)?;
+/// The pattern compiled as one call reads it: only the form the call uses is compiled, so its
+/// length is the one PCRE2 checks.
+pub(crate) fn parse_regex_pattern(pattern: &str, case_sensitive: bool) -> Result<RegexPattern, PatternError> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let parsed = parse::parse(&chars, !case_sensitive)?;
     let units = size::pattern(&parsed.root);
     if units.low > size::LIMIT {
         return Err(Invalid);
     }
+    // Only a Perl extended class has a length not measured as a rule.
     if units.high > size::LIMIT {
         return Err(PatternError::Unsupported);
     }
     let program = compile::compile(&parsed)?;
-    Ok((program, parsed.groups, parsed.group_names))
-}
-
-pub(crate) fn parse_regex_pattern(pattern: &str) -> Result<RegexPattern, PatternError> {
-    let chars: Vec<char> = pattern.chars().collect();
-    let (exact, group_count, group_names) = program(&chars, false)?;
-    Ok(RegexPattern { pattern: chars, exact, caseless: OnceLock::new(), group_count, group_names })
+    Ok(RegexPattern { program, group_count: parsed.groups, group_names: parsed.group_names })
 }
 
 /// The character positions of whole matches and their numbered capture groups.
@@ -124,7 +118,7 @@ pub(crate) fn regex_matches_up_to(
     case_sensitive: bool,
     limit: Option<usize>,
 ) -> Result<RegexMatches, PatternError> {
-    parse_regex_pattern(pattern)?.matches(text, case_sensitive, limit)
+    parse_regex_pattern(pattern, case_sensitive)?.matches(text, limit)
 }
 
 /// One `pcre2_match` call: the first match at or after `from`, bumping along one character at a
@@ -198,17 +192,9 @@ fn search(
 }
 
 impl RegexPattern {
-    pub(crate) fn matches(&self, text: &str, case_sensitive: bool, limit: Option<usize>) -> Result<RegexMatches, PatternError> {
-        let program = if case_sensitive {
-            &self.exact
-        } else {
-            match self.caseless.get_or_init(|| program(&self.pattern, true).map(|(program, ..)| program)) {
-                Ok(program) => program,
-                Err(error) => return Err(*error),
-            }
-        };
+    pub(crate) fn matches(&self, text: &str, limit: Option<usize>) -> Result<RegexMatches, PatternError> {
         let chars: Vec<char> = text.chars().collect();
-        let found = find(program, &chars, limit)?;
+        let found = find(&self.program, &chars, limit)?;
         Ok(RegexMatches { chars, found, group_count: self.group_count, group_names: self.group_names.clone() })
     }
 }

@@ -189,15 +189,17 @@ pub(super) struct Set {
     pub(super) operands: Vec<Vec<Item>>,
     pub(super) op: SetOp,
     pub(super) caseless: Caseless,
+    /// A Perl extended class `(?[...])`, which PCRE2 compiles as an expression of classes.
+    pub(super) extended: bool,
 }
 
 impl Set {
     pub(super) fn of(class: Class, negated: bool) -> Set {
-        Set { bracketed: false, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: Caseless::default() }
+        Set { bracketed: false, negated: false, operands: vec![vec![Item::Class { class, negated }]], op: SetOp::Union, caseless: Caseless::default(), extended: false }
     }
 
     pub(super) fn combine(op: SetOp, left: Set, right: Set, caseless: Caseless) -> Set {
-        Set { bracketed: true, negated: false, operands: vec![vec![Item::Nested(Box::new(left))], vec![Item::Nested(Box::new(right))]], op, caseless }
+        Set { bracketed: true, negated: false, operands: vec![vec![Item::Nested(Box::new(left))], vec![Item::Nested(Box::new(right))]], op, caseless, extended: false }
     }
 
     /// Caseless matching adds every character's other cases to the listed characters and ranges;
