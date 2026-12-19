@@ -1476,6 +1476,30 @@ mod names {
                 ] {
                     assert_eq!(book.dynamic(&formula), want, "{formula}");
                 }
+                // The edges of the tail call of 2 to 6 arguments and of `1+g(g,n-1,a)`: a call
+                // begins only while its arguments fit once more beside its cost (Excel 16.0.20625,
+                // session Excel, sweep280 money r7rec, r8rec, 2026-12-19).
+                let tail2 = "LET(f,LAMBDA(g,n,IF(n<=0,n,g(g,n-1))),";
+                let tail4 = "LET(f,LAMBDA(g,n,a,b,IF(n<=0,a,g(g,n-1,a+1,b))),";
+                let tail5 = "LET(f,LAMBDA(g,n,a,b,c,IF(n<=0,a,g(g,n-1,a+1,b,c))),";
+                let tail6 = "LET(f,LAMBDA(g,n,a,b,c,d,IF(n<=0,a,g(g,n-1,a+1,b,c,d))),";
+                let wait3 = "LET(f,LAMBDA(g,n,a,IF(n<=0,a,1+g(g,n-1,a))),";
+                for (formula, want) in [
+                    (format!("={tail2}f(f,5459))"), n(0.0)),
+                    (format!("={tail2}f(f,5460))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,4094,0))"), n(4094.0)),
+                    (format!("={tail}f(f,4095,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail4}f(f,3274,0,0))"), n(3274.0)),
+                    (format!("={tail4}f(f,3275,0,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail5}f(f,2728,0,0,0))"), n(2728.0)),
+                    (format!("={tail5}f(f,2729,0,0,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail6}f(f,2338,0,0,0,0))"), n(2338.0)),
+                    (format!("={tail6}f(f,2339,0,0,0,0))"), CalcValue::error(W::Num)),
+                    (format!("={wait3}f(f,3275,0))"), n(3275.0)),
+                    (format!("={wait3}f(f,3276,0))"), CalcValue::error(W::Num)),
+                ] {
+                    assert_eq!(book.dynamic(&formula), want, "{formula}");
+                }
                 // The Touchstone rows: other shapes of the same budget.
                 book.name("CA", "LAMBDA(k,IF(k<=0,0,CA(k-1)))");
                 assert_eq!(book.dynamic("=CA(8190)"), n(0.0));

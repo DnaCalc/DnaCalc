@@ -196,15 +196,17 @@ pub fn set_call_depth_limit(limit: usize) {
 
 /// Excel's budget for nested LAMBDA calls (OxFml `eval/mod.rs`,
 /// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`): each call in progress costs [`CALL_COST`] unit, one
-/// for each argument it is given and one for each evaluated operand waiting in the calling block;
-/// a call that would take the calls in progress past the budget is #NUM!. A named LAMBDA of one
-/// argument calling itself as a tail call reaches 8,190 calls (2 units each), as
-/// `IF(n<=0,0,1+f(n-1))` 5,460, as `1+(1+f(n-1))` 4,095 (Touchstone, build 20625, 2026-12-02);
-/// a LET-bound one passed itself, `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls (`f(f,4094)` answers,
-/// `f(f,4095)` is #NUM!), and the tail call of three arguments `g(g,n-1,a+1)`, 4 units a call,
-/// answers `f(f,4000,0)` and is #NUM! for `f(f,5000,0)` (Excel 16.0.20625 session, sweep280
-/// money rec2, 2026-12-19), where 2 units a call and 1 for each LAMBDA argument would reach 5,460.
-const RECURSION_BUDGET: usize = 16_382;
+/// for each argument it is given and one for each evaluated operand waiting in the calling block,
+/// and a call begins only when the calls in progress, its own cost and its arguments once more
+/// (the evaluated arguments, still held while they are bound) fit the budget; past it the
+/// formula is #NUM!. So a tail call of k arguments reaches the largest N calls with
+/// (N - 1)(1 + k) + (1 + k) + k <= 16,383. Excel's edges: a named LAMBDA of one argument as a
+/// tail call 8,191 calls (`CA(8190)`), as `IF(n<=0,0,1+f(n-1))` 5,461, as `1+(1+f(n-1))` 4,096,
+/// `MAX(f(n-1),0)` 8,191 (Touchstone, build 20625, 2026-12-02); a LET-bound LAMBDA passed itself,
+/// `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls, and the tail call `g(g,n-1,...)` of 2, 3, 4, 5 and 6
+/// arguments 5,460, 4,095, 3,275, 2,729 and 2,339 calls, `1+g(g,n-1,a)` 3,276 (Excel 16.0.20625
+/// session, sweep280 money rec1, rec2, r7rec, r8rec, 2026-12-19).
+const RECURSION_BUDGET: usize = 16_383;
 const CALL_COST: usize = 1;
 
 /// A bounded handoff from the root instruction stream or a cooperative eager kernel.
@@ -3354,10 +3356,11 @@ impl Run<'_, '_> {
             )));
         }
         // Excel's budget counts the call, its arguments and the evaluated operands waiting in the
-        // calling block (the `1` of `1+f(n-1)`, a LET value) ([`RECURSION_BUDGET`]).
+        // calling block (the `1` of `1+f(n-1)`, a LET value); the call begins only if its
+        // arguments also fit a second time, as they are bound ([`RECURSION_BUDGET`]).
         let waiting = self.stack.len().saturating_sub(self.block_base);
         let cost = CALL_COST + argc + waiting;
-        if self.budget + cost > RECURSION_BUDGET {
+        if self.budget + cost + argc > RECURSION_BUDGET {
             return Err(EvalFault::RecursionBudget);
         }
         self.check_depth()?;
