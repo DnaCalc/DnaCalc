@@ -3,7 +3,7 @@
 //! areas become before its kernel runs (calc-func's `call` module applies them).
 
 /// Whether `spelling` reads its arguments as the Analysis ToolPak's functions do (they, and
-/// NETWORKDAYS.INTL and WORKDAY.INTL): an argument left out at a required position is #N/A, read
+/// NETWORKDAYS.INTL, WORKDAY.INTL, ERF.PRECISE and ERFC.PRECISE): an argument left out at a required position is #N/A, read
 /// as that argument's value in the function's own order, where every other function reads it as
 /// 0, as an operator would; and a reference of several areas is #VALUE! (`=IMSUM((A1:A2,B1:B3),"4-i")`,
 /// `=MULTINOMIAL(2,(A1:A2,B1:B3),1)` and `=XIRR((A1:A2,B1:B3),C2:C3)` are #VALUE! in the grid
@@ -26,7 +26,11 @@
 /// MULTINOMIAL is passed over (`=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4,
 /// `=MULTINOMIAL(2,)` 1). A function of one argument is written without it only through an
 /// optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC, BIN2DEC and
-/// FACTDOUBLE are there (sweep280 misc1).
+/// FACTDOUBLE are there (sweep280 misc1). ERF.PRECISE and ERFC.PRECISE read their argument as ERF
+/// and ERFC do (sweep280 money r10 L2, L3: `=LAMBDA([x],ERF.PRECISE(x))()`, `=LAMBDA([x],
+/// ERFC.PRECISE(x))()` and `=ERF.PRECISE(IF(TRUE,))` are #N/A, as `=LAMBDA([x],ERF(x))()` is, while
+/// `=LAMBDA([x],ERF.PRECISE(x+0))()` is 0 and GAMMALN.PRECISE, CEILING.PRECISE and FLOOR.PRECISE
+/// read it as 0; `=ERF.PRECISE(TRUE)` is #VALUE! as `=ERF(TRUE)` is).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
@@ -88,7 +92,7 @@ const TOOLPAK: &[&str] = &[
     "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC",
     "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC", "DEC2BIN", "DEC2HEX", "DEC2OCT",
     "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION", "EDATE", "EFFECT", "EOMONTH", "ERF",
-    "ERFC", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS",
+    "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS",
     "IMAGINARY", "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH",
     "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSEC",
     "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN", "INTRATE", "ISEVEN", "ISODD",

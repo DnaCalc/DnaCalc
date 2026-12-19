@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r10-l4":{"names":{},"sheets":[{"cells":{"A3":"text:0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ERF(A3)","function":"ERF","id":"money-r10-l4 0000","layout":"money-r10-l4","layout_sha":"4b029659eb772ace7f839b0038aa30eeddb760695692086804bd10f44cef6390"},
+{"at":"D!AC1","formula":"=ERF(A3&\"\")","function":"ERF","id":"money-r10-l4 0001","layout":"money-r10-l4","layout_sha":"88971a08abce8b3757990db9a3129afe449c9445dc61926cff6669f92c4cd1b5"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(A3)","function":"ERF.PRECISE","id":"money-r10-l4 0002","layout":"money-r10-l4","layout_sha":"d62b6780bbbf3f4f129e1c0d26678db5ecb3378b74d774bf06adc44410820265"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(A3&\"\")","function":"ERF.PRECISE","id":"money-r10-l4 0003","layout":"money-r10-l4","layout_sha":"ad2b46b69f39aa8e5fe6f34605bb806015a6d32c5e70dd3c0938f95ced08a78d"},
+{"at":"D!AC1","formula":"=ERFC.PRECISE(A3&\"\")","function":"ERFC.PRECISE","id":"money-r10-l4 0004","layout":"money-r10-l4","layout_sha":"d058db534a08bc245f33aa60c4cd7dd425f6d58385dfb0462e33fab46660be3f"},
+{"at":"D!AC1","formula":"=ERFC.PRECISE(A3)","function":"ERFC.PRECISE","id":"money-r10-l4 0005","layout":"money-r10-l4","layout_sha":"43ffdd2e30119e213c4d4ec88d8e4eb77975b1e341f64d14e213728a2feb171a"},
+{"at":"D!AC1","formula":"=ABS(A3&\"\")","function":"ABS","id":"money-r10-l4 0006","layout":"money-r10-l4","layout_sha":"039369011d6ea762582066e64daab5a6a3a37d37e176ca83582db7577fc726c7"},
+{"at":"D!AC1","formula":"=LEN(A3)","function":"LEN","id":"money-r10-l4 0007","layout":"money-r10-l4","layout_sha":"3fb17500b4b175f0461d6156a6725431484f25110c43495df87f163aeb11afc7"},
+{"at":"D!AC1","formula":"=ERF.PRECISE(MID(A3,2,255))","function":"ERF.PRECISE","id":"money-r10-l4 0008","layout":"money-r10-l4","layout_sha":"411bb4a9da8b7f78098064557898e7a7ce3329ad3c92f6960e41dff40be39b43"},
+{"at":"D!AC1","formula":"=ERF(MID(A3,2,255))","function":"ERF","id":"money-r10-l4 0009","layout":"money-r10-l4","layout_sha":"ac7aea46ded673d84293b066a941be246a99125a5df52125e2912dd817cd65b8"}
+]}
