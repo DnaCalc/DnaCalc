@@ -377,6 +377,15 @@ ported_shared_family! {
     }
     49 mdeterm |s, a, sv| {
         arrays_first(s, a, &[0], sv)?;
+        // A number past the double range given as the matrix itself, not read from a cell, is
+        // #NUM!, as MINVERSE and MMULT answer it (Excel 16.0.20625, sweep280 stats r4 negov,
+        // negov2 and r8 mem1, mem2, E1 = ROUND(8E+307*2,-308), E3 = ROUND(-8E+307*2,-308):
+        // `=MDETERM(-E1)` and `=MDETERM(-E3)` are #NUM! in every asking). Read from a cell
+        // (`=MDETERM(E1)`) Excel answered the number in some askings and #NUM! in others
+        // (ELSEWHERE-4 and -8 of that lane); ours gives the number.
+        if matches!(a[0].core_ref(), CoreRef::Number(_)) && a[0].is_excel_overflow() {
+            return fail(WorksheetErrorCode::Num);
+        }
         let m = matrix(s, a, 0, sv)?;
         // A determinant that is no number is the one cell of a 1 by 1 matrix as it is: every
         // product of pivots that is not finite is #NUM! in the kernel.
