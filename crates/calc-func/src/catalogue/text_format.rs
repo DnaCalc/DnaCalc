@@ -1109,12 +1109,15 @@ fn phonetic(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step
     fail(WorksheetErrorCode::NA)
 }
 
-/// HYPERLINK: the friendly name as it is, or the link location.
+/// HYPERLINK: the friendly name as it is, or the link location when the call has no second
+/// argument. A friendly name written but left empty is blank, as a blank cell is, and shows 0
+/// (Excel 16.0.20625, sweep280 lookup r9 Q1: `=HYPERLINK("x",)` and `=HYPERLINK("x",G20)` over a
+/// blank G20 are 0, TYPE 1).
 fn hyperlink(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let location = text_arg(site, a, 0)?;
     match a.get(1) {
-        Some(value) if !value.is_missing() => match value.core_ref() {
-            CoreRef::Empty => Ok(CalcValue::number(0.0)),
+        Some(value) => match value.core_ref() {
+            CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
             CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(1))),
             // A LAMBDA is given back as it is, a function value that shows #CALC! (Excel 16.0.20625,
             // sweep280 money r5 HYPL: ISERROR(HYPERLINK("http://x",LAMBDA(x,x))) is FALSE).

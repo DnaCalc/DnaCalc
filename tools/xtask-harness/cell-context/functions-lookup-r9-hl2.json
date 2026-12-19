@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"lookup-r9-hl2":{"names":{},"sheets":[{"cells":{"B1":"text:http://b","G1":"=\"\""},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=HYPERLINK(\"http://a\",)&\"z\"","function":"HYPERLINK","id":"lookup-r9-hl2 0000","layout":"lookup-r9-hl2","layout_sha":"56a33f77eafc9fb89dce5154639759795f1c1a9b446172b0f990f156acaa505a"},
+{"at":"D!AC1","formula":"=ISBLANK(HYPERLINK(\"x\",))","function":"ISBLANK","id":"lookup-r9-hl2 0001","layout":"lookup-r9-hl2","layout_sha":"93a4e33afd03525e992559ef99da69a2d289eddd269feb948d1d249056e51899"},
+{"at":"D!AC1","formula":"=ISNUMBER(HYPERLINK(\"x\",))","function":"ISNUMBER","id":"lookup-r9-hl2 0002","layout":"lookup-r9-hl2","layout_sha":"60663662a1d3daedde103acf407e91602dadaba73d29f533639e0505d0c3a9fb"},
+{"at":"D!AC1","formula":"=LEN(HYPERLINK(\"abc\",))","function":"LEN","id":"lookup-r9-hl2 0003","layout":"lookup-r9-hl2","layout_sha":"a1567ea0634eff58185e665528862e69529f3a9e01aee661e5579704f3436a3d"},
+{"at":"D!AC1","formula":"=HYPERLINK(B1,)","function":"HYPERLINK","id":"lookup-r9-hl2 0004","layout":"lookup-r9-hl2","layout_sha":"8e55c90c521cd4cad6ff528287b34651aa041e3ce708fc8b60789543ea0f6927"},
+{"at":"D!AC1","formula":"=HYPERLINK(B1)","function":"HYPERLINK","id":"lookup-r9-hl2 0005","layout":"lookup-r9-hl2","layout_sha":"b49f1d3bb5f9e1ce7e99d32bb9f57960742ca54acb43f8b6dc201f9d075996a8"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"x\",G9)&\"z\"","function":"HYPERLINK","id":"lookup-r9-hl2 0006","layout":"lookup-r9-hl2","layout_sha":"209622b3ace275a53bc22e95b9f64b71b0d452bd762eef19c44a1ba7c1c4ced9"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"x\",\"\")&\"z\"","function":"HYPERLINK","id":"lookup-r9-hl2 0007","layout":"lookup-r9-hl2","layout_sha":"c587fdf2ba6763fd68b6d60dd9f565cc885020510ddfe16103c3f257a6705605"},
+{"at":"D!AC1","formula":"=TYPE(HYPERLINK(\"x\",\"\"))","function":"TYPE","id":"lookup-r9-hl2 0008","layout":"lookup-r9-hl2","layout_sha":"b1b839772740705c295c199d1ed4cd5dcac26c3c72885c38d022ee4970f4683d"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"x\",G1)&\"z\"","function":"HYPERLINK","id":"lookup-r9-hl2 0009","layout":"lookup-r9-hl2","layout_sha":"0b2b1f7630631b82ff1a45d6a19eb51f0b649d53d3797f7a880e8b1afa8241a1"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"abc\")&\"|\"","function":"HYPERLINK","id":"lookup-r9-hl2 0010","layout":"lookup-r9-hl2","layout_sha":"8675351ff6081e49494e02b186a961fe1c14b7b9b709eaf16d0e34aec1c9ebc9"},
+{"at":"D!AC1","formula":"=TYPE(HYPERLINK(\"abc\"))","function":"TYPE","id":"lookup-r9-hl2 0011","layout":"lookup-r9-hl2","layout_sha":"0360cd54ca515702afa588eee78a0ce3c91d4e60491b2aee7dec9c2fec0c4c90"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"x\",IF(TRUE,))","function":"HYPERLINK","id":"lookup-r9-hl2 0012","layout":"lookup-r9-hl2","layout_sha":"a335f3d10dd128f384c5ae62993490dc5ed1aec67f22e095d73d4d293b5c4c40"},
+{"at":"D!AC1","formula":"=HYPERLINK(\"x\",{1,2})","function":"HYPERLINK","id":"lookup-r9-hl2 0013","layout":"lookup-r9-hl2","layout_sha":"dfe788d310783a3d4b5698fe3f8bcbf97dbba5d0ca2e17785fd105f766678be4"},
+{"at":"D!AC1","formula":"=HYPERLINK(,)","function":"HYPERLINK","id":"lookup-r9-hl2 0014","layout":"lookup-r9-hl2","layout_sha":"cd7ce5d9f9a2a2a8a9d6046c44bfc70b6fa8d650aedae3126acb7d583527b76a"},
+{"at":"D!AC1","formula":"=ISBLANK(HYPERLINK(\"x\",G9))","function":"ISBLANK","id":"lookup-r9-hl2 0015","layout":"lookup-r9-hl2","layout_sha":"3ece63685c064c7c59abe022e222036d94634af7df6204d8659d4adb06ea3ad8"}
+]}

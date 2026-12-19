@@ -13,9 +13,10 @@
 //!
 //! SORT and SORTBY compare as the catalogue's comparison operators do ([`super::comparison`]),
 //! except that numbers are ordered by their exact binary64 values: text ignoring case under Excel's collation, FALSE before
-//! TRUE; UNIQUE takes text equal under the same collation and numbers equal as binary64. OxFunc orders kinds as blank, numbers, text, logicals, errors,
-//! and two errors as XMATCH orders them; this fragment keeps that order. A comparison the operators refuse
-//! is refused here too.
+//! TRUE; UNIQUE takes text equal under the same collation and numbers equal as binary64. Kinds are ordered numbers, text,
+//! logicals, errors (two errors as XMATCH orders them), reversed by a descending sort, and a blank key comes last in
+//! either direction (sweep280 lookup r9 Q1: over 3, blank, x, 1, #N/A, `=SORT(A1:A5)` spills 1, 3, x, #N/A, 0 and
+//! `=SORT(A1:A5,,-1)` #N/A, x, 3, 1, 0). A comparison the operators refuse is refused here too.
 
 use super::aggregate;
 use super::comparison::{self, Want};

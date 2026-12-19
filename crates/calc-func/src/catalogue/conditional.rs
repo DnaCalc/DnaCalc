@@ -29,7 +29,8 @@
 //! coercion finds is no number, is text). An array criterion, or a reference of several cells, is
 //! answered element by element ([`lift`]). An operand that coercion refuses (number text by locale
 //! rules) is not modelled. Only the seven error literals up to #N/A and #GETTING_DATA name errors:
-//! #SPILL!, #CALC! and the other errors Excel added after #N/A are text in a criterion.
+//! a criterion spelling #SPILL!, #CALC! or another error Excel added after #N/A meets no cell, and
+//! with <> every cell ([`Criterion::Unwritten`]).
 //!
 //! A cell meets a criterion by kind. A number criterion compares numbers; text meets it under =
 //! when the text reads as that number, never under <, <=, > or >=, and always under <>. A text

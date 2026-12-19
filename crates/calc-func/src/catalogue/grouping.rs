@@ -518,8 +518,8 @@ fn column(values: Vec<CalcValue>) -> CalcValue {
 }
 
 /// One aggregate: `f` called with the values of `column_index` of `rows`, and, when `f` takes two
-/// arguments, those of `relative`; an array result is kept as the cell's value, a reference
-/// result is #VALUE!.
+/// arguments, those of `relative`; an array result is kept as the cell's value, and so is a
+/// reference result ([`CalcValue::group_cell_reference`]).
 #[allow(clippy::too_many_arguments)]
 fn aggregate(
     site: &Site<'_>,
