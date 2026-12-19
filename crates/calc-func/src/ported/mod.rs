@@ -68,7 +68,6 @@ pub(crate) mod lcm_fn;
 pub(crate) mod ln_fn;
 pub(crate) mod log10_fn;
 pub(crate) mod log_fn;
-pub(crate) mod lookup_prob_frequency_family;
 pub(crate) mod matrix_family;
 pub(crate) mod misc_conversion_family;
 pub(crate) mod moment_stats_family;
