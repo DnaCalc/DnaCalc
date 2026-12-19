@@ -2114,7 +2114,11 @@ impl Run<'_, '_> {
             *self.arguments = arguments;
             return Ok(true);
         }
-        if !lifted && !wholes.is_empty() && calc_catalogue::arguments::returns_array(target.0.spelling()) {
+        if !lifted
+            && !wholes.is_empty()
+            && (calc_catalogue::arguments::returns_array(target.0.spelling())
+                || index_picks_row_or_column(target, &arguments))
+        {
             let value = self.over_whole_and_one_value(target, &arguments, wholes, synthetic);
             let completed = value.map(|value| self.complete_call(start, retain, &arguments, value));
             arguments.clear();
@@ -4289,6 +4293,19 @@ fn one_value_admitted(
         }
         _ => (value, None),
     }
+}
+
+/// Whether `target` is INDEX picking a whole row or column of its array: given a row number only, or
+/// a 0 for the row or the column number. Such an INDEX is worked out over the whole array and over
+/// the one value as a function that returns an array is ([`Run::over_whole_and_one_value`]):
+/// Excel 16.0.20625, sweep280 whole r11 ix1, with t the one-value column 6;2;9;4:
+/// `=INDEX(t,4)` is 4, `=INDEX(t,0,1)` and `=INDEX(t,0)` spill 6;2;9;4, `=INDEX(t,2,0)` is 2 and
+/// `=INDEX(HSTACK(t,1),3)` spills 9 | #N/A, while `=SUM(INDEX(t,2))` and `=ROWS(INDEX(t,3))` are
+/// #REF! (the one value read at 2 and 3) and `=INDEX(t,2,1)`, one element, #REF!.
+fn index_picks_row_or_column(target: Target, arguments: &[CalcValue]) -> bool {
+    let zero = |index: usize| arguments.get(index).and_then(CalcValue::as_number) == Some(0.0);
+    let column_left_out = arguments.get(2).is_none_or(|value| matches!(value.core_ref(), CoreRef::Missing));
+    target.0.spelling() == "INDEX" && (column_left_out || zero(1) || zero(2))
 }
 
 /// Whether `value` is an array an operator or a lifted call worked out element by element
