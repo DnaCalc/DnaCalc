@@ -617,7 +617,9 @@ fn wraprows_and_wrapcols_count_and_argument_order() {
             error(call(rows_name, vec![column(), n(bad)]), Num);
             error(call(rows_name, vec![n(5.0), n(bad)]), Num);
         }
-        assert_eq!(call(rows_name, vec![n(5.0), n(1.5)]), Ok(n(5.0)));
+        // A single value is a vector of one cell: the result is an array (Excel 16.0.20625, sweep280
+        // cfr2 N11 and whole r7 arr1: TYPE(WRAPROWS(5,2,#DIV/0!)) and TYPE(WRAPCOLS(5,1)) are 64).
+        assert_eq!(array(call(rows_name, vec![n(5.0), n(1.5)])), (1, 1, vec![5.0]));
         error(call(rows_name, vec![square(), n(0.0)]), Value);
         error(call(rows_name, vec![square(), e(NA)]), NA);
         error(call(rows_name, vec![e(NA), n(-1.0)]), NA);

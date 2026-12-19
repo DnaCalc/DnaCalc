@@ -496,7 +496,10 @@ mod arrays {
     }
 
     /// W111 typed cases 00766-00770: scalar WRAPCOLS vectors retain their value
-    /// and do not acquire the padding rows that an actual array acquires.
+    /// and do not acquire the padding rows that an actual array acquires; the value is a vector of
+    /// one cell, so the result is a one-cell array (Excel 16.0.20625, sweep280 cfr2 N11 and whole r7
+    /// arr1 and fresh1: TYPE(WRAPCOLS(5,1)), TYPE(WRAPROWS("a",3,0)) and TYPE(WRAPROWS(TRUE,1)) are
+    /// 64), while an error vector is the error.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn wrapcols_preserves_scalar_vectors() {
@@ -505,9 +508,9 @@ mod arrays {
         for (value, expected) in [
             ("#N/A", e(W::NA)),
             ("#VALUE!", e(W::Value)),
-            ("\"\"", t("")),
-            ("\"2\"", t("2")),
-            ("TRUE", CalcValue::logical(true)),
+            ("\"\"", rows(&[&[t("")]])),
+            ("\"2\"", rows(&[&[t("2")]])),
+            ("TRUE", rows(&[&[CalcValue::logical(true)]])),
         ] {
             let formula = format!("=WRAPCOLS({value},A100,\"pad\")");
             assert_eq!(book.dynamic(&formula), expected, "{formula}");

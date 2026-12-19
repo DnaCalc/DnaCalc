@@ -355,12 +355,11 @@ fn info(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
 }
 
 /// FIELDVALUE: #FIELD!, since no value the model holds is a linked data type (see the module
-/// documentation), or the error given as the field name. An omitted argument is refused: Excel's
-/// result for one is not measured.
-fn fieldvalue(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    if a.iter().any(CalcValue::is_missing) {
-        return Err(site.not_modelled(None));
-    }
+/// documentation), or the error given as the field name: the value is not read, an error there
+/// too, and an omitted value or field is no field (Excel 16.0.20625, sweep280 cfr2 N11 and whole
+/// r7 arr1: `=FIELDVALUE(1/0,"price")`, `=FIELDVALUE(,"price")`, `=FIELDVALUE(3,)` and
+/// `=FIELDVALUE(,)` are #FIELD!, `=FIELDVALUE(#N/A,#DIV/0!)` #DIV/0!).
+fn fieldvalue(a: &[CalcValue]) -> Step<CalcValue> {
     match a[1].core_ref() {
         CoreRef::Error(code) => fail(code),
         _ => fail(WorksheetErrorCode::Field),
@@ -653,7 +652,7 @@ ported_shared_family! {
     // dc-b1l, Excel 16.0.20430, 2026-10-27: ROWS(FIELDVALUE({1,2;3,4},"x"))
     // is read back with @ before the array, as is a range at the same place;
     // ROWS(A1:A3*1) lifts the range instead.
-    9 fieldvalue_fn |s, a, sv| { fieldvalue(s, a) }
+    9 fieldvalue_fn |s, a, sv| { fieldvalue(a) }
 }
 
 #[cfg(test)]
