@@ -1448,6 +1448,11 @@ impl Run<'_, '_> {
                         });
                         Ok(())
                     }
+                    Instruction::NewArray => {
+                        let value = self.stack.pop().expect("TRANSPOSE's result");
+                        self.stack.push(new_array(value));
+                        Ok(())
+                    }
                     Instruction::FormulaTextSource => {
                         // Excel 20625 (dc-mlhgn): even #N/A for a missing
                         // formula is an element. A failed reference instead
@@ -4120,8 +4125,13 @@ fn chooses(target: Target) -> bool {
 /// the fallback given whole (Excel 16.0.20625, sweep280 money r9 GB4: INDEX of a group's cell
 /// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
 fn own_array(target: Target, value: CalcValue) -> CalcValue {
+    if chooses(target) { value } else { new_array(value) }
+}
+
+/// `value`, an array (not a LAMBDA value) marked as worked out element by element.
+fn new_array(value: CalcValue) -> CalcValue {
     match value.as_array() {
-        Some(array) if value.callable_value().is_none() && !chooses(target) => {
+        Some(array) if value.callable_value().is_none() => {
             CalcValue::array(array.clone().computed_for_group_index())
         }
         _ => value,

@@ -37,7 +37,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("height"),
             Parameter::value("width"),
         ],
-        result: super::ResultForm::MayBeReference,
+        result: super::ResultForm::Reference,
         demand: ArgumentDemand::Eager,
         traits: super::EntryTraits::NONE.volatile().lift_dynamic_references(),
     }
@@ -75,7 +75,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value("trim_rows"),
             Parameter::value("trim_cols"),
         ],
-        result: super::ResultForm::MayBeReference,
+        result: super::ResultForm::Reference,
         demand: ArgumentDemand::Eager,
         traits: super::EntryTraits::NONE.value_error_references(),
     }

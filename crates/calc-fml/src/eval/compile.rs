@@ -1422,6 +1422,14 @@ impl<'c> Lowering<'c> {
                 .flatten()
                 .map(|instructions| instructions.len() - 1)
                 .sum();
+            if target.0.id() == calc_catalogue::ported::host_facts::TRANSPOSE
+                && forms.first().is_some_and(|form| form.is_reference_operand())
+            {
+                tasks.push(Task::Emit {
+                    block,
+                    instruction: Instruction::NewArray,
+                });
+            }
             tasks.push(Task::Emit {
                 block,
                 instruction: Instruction::Call {

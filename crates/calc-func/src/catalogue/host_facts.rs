@@ -562,15 +562,12 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     let transposed = (0..shape.cols)
         .map(|c| (0..shape.rows).map(|r| array.get(r, c).expect("a cell").clone()).collect())
         .collect();
-    // The cells read from a reference are worked out as GROUPBY's own array is, so INDEX spills
-    // them out of a group's cell; an array given is passed on as it came (calc-fml marks the
-    // result of a call given a lifted array). Excel 16.0.20625, sweep280 money r9 GB2, GB3:
-    // `=INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,TRANSPOSE(B1:C1)),0,0),1,2)` spills 1;2 and
-    // with TRANSPOSE(A1:A2+0) or TRANSPOSE(x*{7;8}) it spills, with TRANSPOSE({7;8}),
-    // TRANSPOSE(TRANSPOSE({7,8})) or TRANSPOSE(SORT(A1:A2)) it shows 7.
-    let read = matches!(a[0].core_ref(), CoreRef::Reference(_));
+    // Whether INDEX spills the result out of a GROUPBY cell is decided by the operand the formula
+    // writes, not by the value: calc-fml marks the array built from a reference operand
+    // (`Instruction::NewArray`) and passes on the mark of an array given. TRANSPOSE called as a
+    // function value marks nothing (Excel 16.0.20625, sweep280 money r10 X6:
+    // `LAMBDA(x,LET(f,TRANSPOSE,f(A1:A2)))` shows 5 where `LAMBDA(x,TRANSPOSE(A1:A2))` spills).
     CalcArray::from_rows(transposed)
-        .map(|array| if read { array.computed_for_group_index() } else { array })
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
 }

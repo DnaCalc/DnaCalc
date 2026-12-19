@@ -379,6 +379,8 @@ pub mod host_facts {
     pub const ADDRESS: FunctionId = FunctionId::new(CODE, 6);
     /// Stable ID for `GETPIVOTDATA`.
     pub const GETPIVOTDATA: FunctionId = FunctionId::new(CODE, 7);
+    /// Stable ID for `TRANSPOSE`.
+    pub const TRANSPOSE: FunctionId = FunctionId::new(CODE, 8);
     data_family! {
         code: CODE;
     1 "CELL" (1, 2) [V "info_type", F "reference" @Reference] traits lift_dynamic_references; volatile true; three_d (None, Some(&[1]), Some(&[0])); context [NumericMode, Host, Environment]; ;

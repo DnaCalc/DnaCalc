@@ -22,7 +22,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[WorksheetDeclaration {
     parameters: &[Parameter::value("ref_text"), Parameter::value("a1")],
     // A call may give a reference (dc-mx3x, Excel 16.0.20527, 2026-11-07):
     // `=COUNTBLANK(INDIRECT("A1"))` enters, and so does `=INDIRECT("A1")(3)` (#REF!).
-    result: super::ResultForm::MayBeReference,
+    result: super::ResultForm::Reference,
     demand: super::ArgumentDemand::Eager,
     traits: super::EntryTraits::NONE.volatile(),
 }

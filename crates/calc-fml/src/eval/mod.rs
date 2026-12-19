@@ -275,6 +275,7 @@ impl CompiledPlan {
                     | Instruction::Implicit
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitResult
+                    | Instruction::NewArray
                     | Instruction::FormulaTextSource
                     | Instruction::Copy(_)
                     | Instruction::NearZeroGuard { .. }
@@ -859,6 +860,17 @@ enum Instruction {
     /// belongs, has no `@` and stays in its array (Excel 16.0.20625, sweep280 onecell3, 2026-12-17:
     /// `=TYPE(ROW(INDEX({1;2;3},1)))` is 64, `=TYPE(@ROW(INDEX({1;2;3},1)))` 16).
     ImplicitResult,
+    /// Pops TRANSPOSE's result and pushes it, an array marked as worked out element by element
+    /// ([`CalcArray::computed_for_group_index`]), so that INDEX spills it out of a GROUPBY cell:
+    /// TRANSPOSE builds a new array from a reference operand
+    /// ([`calc_func::OperandForm::is_reference_operand`]) and turns any other array in place,
+    /// which keeps the mark it has (Excel 16.0.20625, sweep280 money r10 X1 to X6: in a group
+    /// LAMBDA `TRANSPOSE(x)`, `TRANSPOSE(IF(TRUE,{7;8}))`, `TRANSPOSE(LET(y,0,{7;8}))`,
+    /// `TRANSPOSE(LAMBDA(y,{7;8})(0))`, `TRANSPOSE(INDEX({7;8},0,1))` and
+    /// `TRANSPOSE(TRIMRANGE({5;6}))` spill; `TRANSPOSE({7;8})`, `TRANSPOSE(SORT(x))`,
+    /// `TRANSPOSE(IFS(TRUE,x))`, `TRANSPOSE(TAKE(A1:B2,1))` and `TRANSPOSE(XLOOKUP(5,A1:A2,A1:B2))`
+    /// show their first element).
+    NewArray,
     /// Replace FORMULATEXT's retained operand and result by the INDEX
     /// source, preserving the shape of a valid one-cell reference.
     FormulaTextSource,

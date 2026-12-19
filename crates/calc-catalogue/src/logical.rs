@@ -87,7 +87,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value_or_reference("value_if_true"),
             Parameter::value_or_reference("value_if_false"),
         ],
-        result: ResultForm::MayBeEither,
+        result: ResultForm::Chosen,
         demand: ArgumentDemand::BranchOnCondition,
         // W111: IF materializes selected array blanks and lifted blanks as zero.
         traits: super::EntryTraits::NONE.if_blanks(),
