@@ -189,9 +189,10 @@ fn ifs(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    // Testing Excel's number past the largest as a condition raises the floating-point status of
-    // a D function's criterion, as IF's test does ([`crate::float_status`]; sweep280 lookup r10
-    // SC: `=IF(A2=1,ISERROR(IFS($Z$1,1))*0,ISERROR(ROUND(5,0)))` over three records is 3). The
+    // Testing Excel's number past the largest as a condition raises the floating-point status, as
+    // IF's test does ([`crate::float_status`]; sweep280 lookup r10 SC:
+    // `=IF(A2=1,ISERROR(IFS($Z$1,1))*0,ISERROR(ROUND(5,0)))` over three records is 3, r11 P1:
+    // `=IFS($Z$1,1,TRUE,2)*0+ISERROR(ROUND(5,0))` is 1). The
     // conditions are tested in turn up to the first that holds.
     for condition in arguments.iter().step_by(2) {
         crate::float_status::tested(services, condition);

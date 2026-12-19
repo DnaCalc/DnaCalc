@@ -462,6 +462,7 @@ impl EvalContinuation {
     pub fn new(instance: &FormulaInstance, mut scratch: super::EvalScratch) -> Self {
         scratch.stack.clear();
         scratch.locals.clear();
+        scratch.float_status.take();
         Self {
             instance: instance.clone(),
             scratch,
@@ -693,7 +694,7 @@ fn evaluate_slice(
         held: None,
         element_read: Cell::new(false),
         criterion: false,
-        float_status: None,
+        float_status: Some(&scratch.float_status),
         current_name: None,
         name_blocks: Vec::new(),
         random: random.as_ref(),
@@ -861,8 +862,8 @@ struct Run<'a, 'r> {
     held: Option<Vec<Held>>,
     /// Whether this runs the formula of a D function's criterion ([`Run::criterion`]).
     criterion: bool,
-    /// The floating-point status of the D function whose criterion this runs
-    /// ([`calc_func::FloatStatus`]); `None` outside a criterion.
+    /// The floating-point status the operations meet ([`calc_func::FloatStatus`]): the formula's
+    /// evaluation's, or in a criterion the D function's call's.
     float_status: Option<&'a calc_func::FloatStatus>,
 }
 

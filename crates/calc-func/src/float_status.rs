@@ -1,66 +1,105 @@
-//! Excel's floating-point status inside a D function's call (Excel 16.0.20625, sweep280 lookup r9
-//! DBX1-DBX6 and r10 S1-S5, SC, P1, P2: about 900 answers).
+//! Excel's floating-point status (Excel 16.0.20625, sweep280 lookup r9 DBX1-DBX6, r10 S1-S5, SC,
+//! P1, P2, F1, F2 and r11 C1, C2, T1-T6, R1: about 1,900 answers).
 //!
-//! A D function's call starts with its status clear. Testing whether a value holds raises it when
-//! the value is Excel's number past the largest ([`CalcValue::is_excel_overflow`]): the D
-//! function's test of each criterion's result, IF's and IFS's test of a condition; so do the
-//! negation of that number and its text (`-x`, `x&""`). Every operation worked out in a criterion
-//! then meets the status in one of three ways, each a fact of the operation: it is passed over (the
-//! operators but `/` and `^`, IF, IFS, CHOOSE, SWITCH, IFERROR, IFNA, the IS functions but ISEVEN
-//! and ISODD, CELL, INFO, ERROR.TYPE, INDIRECT, HYPERLINK, a LAMBDA's or LET's own call); the
-//! operation clears it as it works and gives its own result (most text, lookup, reference and
-//! logical functions, and some numeric ones: COUNT, GCD, COT, TANH, F.INV, DB, ...); or the
-//! operation is checked after it works, and a raised status makes its result #NUM! and is lowered
-//! (ROUND, `/`, `^`, SUM, SQRT and most numeric functions); an error it gives stays that error.
-//! MOD clears it only when it divides, its number's size above the divisor's: `MOD(5,3)` clears
-//! it, `MOD(2,3)` and `MOD(3,3)` are checked. An operation that clears it clears it as it starts,
-//! before a LAMBDA it calls runs, and again as it ends. At the end
-//! of the call a raised status makes the D function's result #NUM!, unless the result was decided
-//! before any arithmetic ([`crate::catalogue::database`]).
+//! A formula's evaluation has a status, and so does each D function's call, whose criteria work
+//! in it. Each starts clear: a formula's status reaches no other formula, and a D function's call
+//! starts clear in a formula whose status is raised. Testing whether a value holds raises it when
+//! the value is Excel's number past the largest ([`CalcValue::is_excel_overflow`]): IF's and IFS's
+//! test of a condition, and in a D function's call its test of each criterion's result; so do the
+//! negation of that number and its text by `&` (`-x`, `x&""`). Comparing it, reading it, and
+//! arithmetic on it do not raise it.
 //!
-//! So `=IF(A2>2,ROUND(8E+307*2,-308),TRUE)` over four records (K 1..4) raises the status at
-//! record 3, whose ROUND gives the number, and record 4's ROUND, worked out while it is raised, is
-//! #NUM! and lowers it: DSUM gives the sum of records 1 and 2; over three records it is #NUM!.
+//! Every operation then meets the status in one of three ways, each a fact of the operation and of
+//! the place: it is passed over; the operation clears it as it starts, before a LAMBDA it calls
+//! runs, and again as it ends; or the operation is checked after it works, and a raised status
+//! makes its result #NUM! (an error it gives stays that error) and is lowered. The two places do
+//! not meet it alike, and Excel shows the place, not what runs between the operations, decides: in
+//! one record's criterion, raised and met in the same formula, the criterion's table holds
+//! (r11 C1), and in a formula the formula's table holds within a LAMBDA, MAP, LET, SUMPRODUCT, an
+//! array IF or a lifted call (r11 C2, T6). In a criterion the numeric functions are checked
+//! (`SIGN`, `DEGREES`, the distributions, the financial functions, MAX, AVERAGE), most text and
+//! lookup functions clear it, and the IS functions pass it over; in a formula the list statistics
+//! (MAX, MIN, AVERAGE, STDEV, SUMIF ...) and the IS functions clear it, and the distributions, the
+//! financial functions and most text and lookup functions pass it over. In a criterion MOD clears
+//! it only when it divides, its number's size above the divisor's (`MOD(5,3)` clears it,
+//! `MOD(2,3)` and `MOD(3,3)` are checked); in a formula MOD passes it over. A formula's status
+//! still raised at its end changes nothing (`=IF($Z$1,1,2)` is 2); a D function's call's makes
+//! the result #NUM!, unless the result was decided before any arithmetic
+//! ([`crate::catalogue::database`]). In a formula DSUM clears the formula's status and the other
+//! D functions pass it over (r11 R1).
 //!
-//! Outside a D function's call the status is not modelled: Excel's IF test raises it there too,
-//! but the operations meet it otherwise (PI and ISERROR clear it, `MOD(1,3)` and N pass it over;
-//! ELSEWHERE-10). An operation not measured inside a criterion is refused while the status is
-//! raised.
+//! So `=IF($Z$1,1,2)*0+ROUND(5,0)` is #NUM! where Z1 holds the number, `=IF($Z$1,1,2)*0+PI()*0+
+//! ROUND(5,0)` is 5, and `=IF(A2>2,ROUND(8E+307*2,-308),TRUE)` as a criterion over four records
+//! (K 1..4) raises the D call's status at record 3, whose ROUND gives the number, and record 4's
+//! ROUND, worked out while it is raised, is #NUM! and lowers it: DSUM gives the sum of records 1
+//! and 2; over three records it is #NUM!.
+//!
+//! An operation that was not measured in the place is refused while the status is raised there.
 
 use crate::call::{EvalServices, FunctionFault};
 use crate::catalogue::FunctionId;
+use crate::kernel::{Exit, Step};
 use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 use std::cell::Cell;
 
-/// A D function's floating-point status: whether a test of Excel's number past the largest has
-/// raised it since an operation last lowered it.
-#[derive(Debug, Default)]
-pub struct FloatStatus(Cell<bool>);
+/// Where a status belongs: one formula's evaluation, or one D function's call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Formula,
+    Criterion,
+}
+
+/// A floating-point status: whether a test of Excel's number past the largest has raised it since
+/// an operation last lowered it, and the place it belongs to.
+#[derive(Debug)]
+pub struct FloatStatus {
+    raised: Cell<bool>,
+    place: Place,
+}
+
+impl Default for FloatStatus {
+    fn default() -> Self {
+        Self::formula()
+    }
+}
 
 impl FloatStatus {
-    /// A clear status, as a D function's call starts.
-    pub fn new() -> Self {
-        Self::default()
+    /// A clear status, as a formula's evaluation starts.
+    pub fn formula() -> Self {
+        Self { raised: Cell::new(false), place: Place::Formula }
+    }
+
+    /// A clear status, as a D function's call starts; its criteria work in it.
+    pub fn criterion() -> Self {
+        Self { raised: Cell::new(false), place: Place::Criterion }
     }
 
     /// Raises the status.
     pub fn raise(&self) {
-        self.0.set(true);
+        self.raised.set(true);
     }
 
     /// Lowers the status and says whether it was raised.
     pub fn take(&self) -> bool {
-        self.0.replace(false)
+        self.raised.replace(false)
     }
 
     /// Whether the status is raised.
     pub fn is_raised(&self) -> bool {
-        self.0.get()
+        self.raised.get()
+    }
+
+    /// The operations that pass it over, clear it and are checked, in its place.
+    fn table(&self) -> [&'static [&'static str]; 3] {
+        match self.place {
+            Place::Formula => [FORMULA_PASSES, FORMULA_CLEARS, FORMULA_CHECKS],
+            Place::Criterion => [CRITERION_PASSES, CRITERION_CLEARS, CRITERION_CHECKS],
+        }
     }
 }
 
-/// Raises the status of the D function whose criterion `services` work in, when `value` is Excel's
-/// number past the largest: a test of whether it holds, its negation or its text.
+/// Raises the status `services` work in when `value` is Excel's number past the largest: a test
+/// of whether it holds, its negation or its text.
 pub(crate) fn tested(services: &EvalServices<'_>, value: &CalcValue) {
     if value.is_excel_overflow()
         && let Some(status) = services.float_status()
@@ -69,19 +108,68 @@ pub(crate) fn tested(services: &EvalServices<'_>, value: &CalcValue) {
     }
 }
 
-/// Lowers the status of the D function whose criterion `services` work in (MOD's division).
-pub(crate) fn clear(services: &EvalServices<'_>) {
-    if let Some(status) = services.float_status() {
+/// Lowers a D function's call's status, leaving a formula's: MOD's division there.
+pub(crate) fn lowered_in_criterion(services: &EvalServices<'_>) {
+    if let Some(status) = services.float_status().filter(|status| status.place == Place::Criterion) {
         status.take();
     }
 }
 
+/// `x^y` with the `exponent` it read (`None` when an operand stopped it) and its `result`: the
+/// operator meets the status by its exponent, alike in a formula and in a criterion. An exponent
+/// of 2 passes it over, a negative one has met it already ([`negative_power`]), and any other is
+/// checked (Excel 16.0.20625, sweep280 lookup r11 P3, P4: while it is raised `3^2`, `0^2`,
+/// `(-2)^2` and `2^(1+1)` pass it over, `2^1`, `2^3`, `3^0`, `1^5`, `4^0.5` and `2^2.0000001` are
+/// #NUM!; inside a criterion `7^2` passes it and `2^4` is checked).
+pub(crate) fn raised_to(
+    services: &EvalServices<'_>,
+    exponent: Option<f64>,
+    result: Result<CalcValue, FunctionFault>,
+) -> Result<CalcValue, FunctionFault> {
+    match services.float_status().filter(|status| status.is_raised()) {
+        Some(status) if !exponent.is_some_and(|y| y < 0.0 || y == 2.0) => checked(status, result),
+        _ => result,
+    }
+}
+
+/// A negative power `value` (`x^y` with `y` below 0; POWER's only in a criterion, where POWER is
+/// numeric): while the status is raised it lowers it and the power is 0, the #DIV/0! of a power of
+/// 0 too; the #NUM! of a negative base's fractional root stays (Excel 16.0.20625, sweep280 lookup
+/// r11 P5-P7: while it is raised `3^-1`, `0.5^-1`, `2^-0.5`, `(-8)^-3`, `0^-1` and `1E-300^-2`
+/// are 0, `(-0.5)^-0.5` #NUM!, `2^-1+2^-1` 0.5, `{2,4}^-1` {0,0.25}; inside a criterion
+/// `POWER(2,-1)` and `POWER(0,-1)` are 0; in a formula `POWER(2,-1)` is 0.5 and passes it over).
+pub(crate) fn negative_power(services: &EvalServices<'_>, operator: bool, value: Step<CalcValue>) -> Step<CalcValue> {
+    let Some(status) = services
+        .float_status()
+        .filter(|status| status.is_raised() && (operator || status.place == Place::Criterion))
+    else {
+        return value;
+    };
+    status.take();
+    match value {
+        Err(Exit::Error(WorksheetErrorCode::Num)) => value,
+        Err(Exit::Fault(fault)) => Err(Exit::Fault(fault)),
+        _ => Ok(CalcValue::number(0.0)),
+    }
+}
+
+/// A checked operation's `result` while `status` is raised: #NUM! unless it is an error already,
+/// and the status lowered.
+fn checked(status: &FloatStatus, result: Result<CalcValue, FunctionFault>) -> Result<CalcValue, FunctionFault> {
+    status.take();
+    result.map(|value| match value.core_ref() {
+        CoreRef::Error(_) if value.callable_value().is_none() => value,
+        _ => CalcValue::error(WorksheetErrorCode::Num),
+    })
+}
+
 /// The call of `spelling` as it starts: an operation that clears the status clears it before it
 /// works, so a LAMBDA it calls meets a clear status (sweep280 lookup r10 F1:
-/// `ISERROR(MAP(4,LAMBDA(v,SQRT(v))))` is FALSE while it is raised).
+/// `ISERROR(MAP(4,LAMBDA(v,SQRT(v))))` is FALSE while a criterion's is raised; r11 T6:
+/// `=IF($Z$1,1,2)*0+SUM(MAP({1},LAMBDA(v,IFERROR(ROUND(5,0)*0,1))))` is 0).
 pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
-    if let Some(status) = services.float_status()
-        && CLEARS.binary_search(&spelling).is_ok()
+    if let Some(status) = services.float_status().filter(|status| status.is_raised())
+        && status.table()[1].binary_search(&spelling).is_ok()
     {
         status.take();
     }
@@ -90,8 +178,8 @@ pub(crate) fn starting(spelling: &str, services: &EvalServices<'_>) {
 /// The call of `spelling` (the entry `id`) that gave `result`, after it meets the status. An
 /// operation that clears it clears it again as it ends (its own work may have raised it:
 /// `LEN($Z$1)` leaves it clear where `$Z$1&""` raises it). A checked one lowers it, and its result
-/// is #NUM! unless it is an error already (F1: `ERROR.TYPE(ROUND(#N/A,0))` is 7 and
-/// `ERROR.TYPE(1/0)` 2 while it is raised, and it is lowered after either).
+/// is #NUM! unless it is an error already (r10 F1: `ERROR.TYPE(ROUND(#N/A,0))` is 7 and
+/// `ERROR.TYPE(1/0)` 2 while a criterion's is raised, and it is lowered after either).
 pub(crate) fn met(
     id: FunctionId,
     spelling: &str,
@@ -101,18 +189,15 @@ pub(crate) fn met(
     let Some(status) = services.float_status().filter(|status| status.is_raised()) else {
         return result;
     };
+    let [passes, clears, checks] = status.table();
     let known = |names: &[&str]| names.binary_search(&spelling).is_ok();
-    if known(PASSES) {
+    if known(passes) {
         result
-    } else if known(CLEARS) {
+    } else if known(clears) {
         status.take();
         result
-    } else if known(CHECKS) {
-        status.take();
-        result.map(|value| match value.core_ref() {
-            CoreRef::Error(_) if value.callable_value().is_none() => value,
-            _ => CalcValue::error(WorksheetErrorCode::Num),
-        })
+    } else if known(checks) {
+        checked(status, result)
     } else {
         Err(FunctionFault::NotImplemented { id, argument: None })
     }
@@ -122,13 +207,13 @@ pub(crate) fn met(
 // status: `=IF(A2=1,ROUND(8E+307*2,-308),IF(A2=2,ISERROR(f),ISERROR(ROUND(1,0))))` over three
 // records is 3 when f is checked, 0 when it clears, 5 when it is passed over (sweep280 lookup r10
 // S1-S5, kept as lookup-r10-s1 .. -s5).
-const PASSES: &[&str] = &[
+const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
-    "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISREF", "ISTEXT", "SWITCH",
+    "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISREF", "ISTEXT", "SWITCH", "^",
 ];
 
-const CLEARS: &[&str] = &[
+const CRITERION_CLEARS: &[&str] = &[
     "ACCRINTM", "ADDRESS", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "ASC", "BAHTTEXT", "BETA.INV",
     "BETAINV", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "BYCOL", "BYROW", "CHAR",
     "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
@@ -150,7 +235,7 @@ const CLEARS: &[&str] = &[
     "WRAPCOLS", "XLOOKUP", "XMATCH", "XOR",
 ];
 
-const CHECKS: &[&str] = &[
+const CRITERION_CHECKS: &[&str] = &[
     "/", "ABS", "ACCRINT", "ACOS", "ACOSH", "ACOT", "ACOTH", "AGGREGATE", "AMORDEGRC", "AMORLINC",
     "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH", "AVEDEV", "AVERAGE", "AVERAGEA", "AVERAGEIF",
     "AVERAGEIFS", "BASE", "BESSELI", "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST",
@@ -171,23 +256,85 @@ const CHECKS: &[&str] = &[
     "IMSINH", "IMSQRT", "IMSUM", "IMTAN", "INT", "INTERCEPT", "INTRATE", "IPMT", "IRR",
     "ISO.CEILING", "ISOWEEKNUM", "ISPMT", "KURT", "LARGE", "LCM", "LN", "LOG", "LOG10", "LOGEST",
     "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "MAX", "MAXA", "MAXIFS", "MDETERM",
-    "MEDIAN", "MIN", "MINA", "MINIFS", "MINUTE", "MINVERSE", "MIRR", "MMULT", "MOD", "MODE", "MODE.MULT",
-    "MODE.SNGL", "MONTH", "MROUND", "MULTINOMIAL", "NEGBINOM.DIST", "NEGBINOMDIST", "NOMINAL",
-    "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST",
-    "NORMSINV", "NOW", "NPER", "NPV", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODD", "ODDFPRICE",
-    "ODDFYIELD", "ODDLPRICE", "ODDLYIELD", "PDURATION", "PEARSON", "PERCENTILE", "PERCENTILE.EXC",
-    "PERCENTILE.INC", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PERMUT", "PERMUTATIONA",
-    "PHI", "PHONETIC", "PI", "PMT", "POISSON", "POISSON.DIST", "POWER", "PPMT", "PRICE",
-    "PRICEDISC", "PRICEMAT", "PROB", "PRODUCT", "PV", "QUARTILE", "QUARTILE.EXC", "QUARTILE.INC",
-    "QUOTIENT", "RADIANS", "RANDBETWEEN", "RANK", "RANK.AVG", "RANK.EQ", "RATE", "RECEIVED",
-    "ROUND", "ROUNDDOWN", "ROUNDUP", "RRI", "RSQ", "SECOND", "SERIESSUM", "SIGN", "SIN", "SINH",
-    "SKEW", "SKEW.P", "SLN", "SLOPE", "SMALL", "SQRT", "SQRTPI", "STANDARDIZE", "STDEV", "STDEV.P",
-    "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUM", "SUMIF", "SUMIFS",
-    "SUMPRODUCT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "SYD", "T.DIST", "T.DIST.2T",
-    "T.DIST.RT", "T.INV", "T.TEST", "TAN", "TBILLEQ", "TBILLPRICE", "TBILLYIELD", "TDIST", "TIME",
-    "TODAY", "TRIMMEAN", "TRUNC", "TTEST", "VAR", "VAR.P", "VAR.S", "VARA", "VARP", "VARPA", "VDB",
-    "WEEKDAY", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XIRR", "XNPV", "YEAR", "YEARFRAC", "YIELD",
-    "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
+    "MEDIAN", "MIN", "MINA", "MINIFS", "MINUTE", "MINVERSE", "MIRR", "MMULT", "MOD", "MODE",
+    "MODE.MULT", "MODE.SNGL", "MONTH", "MROUND", "MULTINOMIAL", "NEGBINOM.DIST", "NEGBINOMDIST",
+    "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST", "NORM.S.INV", "NORMDIST", "NORMINV",
+    "NORMSDIST", "NORMSINV", "NOW", "NPER", "NPV", "OCT2BIN", "OCT2DEC", "OCT2HEX", "ODD",
+    "ODDFPRICE", "ODDFYIELD", "ODDLPRICE", "ODDLYIELD", "PDURATION", "PEARSON", "PERCENTILE",
+    "PERCENTILE.EXC", "PERCENTILE.INC", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC",
+    "PERMUT", "PERMUTATIONA", "PHI", "PHONETIC", "PI", "PMT", "POISSON", "POISSON.DIST", "POWER",
+    "PPMT", "PRICE", "PRICEDISC", "PRICEMAT", "PROB", "PRODUCT", "PV", "QUARTILE", "QUARTILE.EXC",
+    "QUARTILE.INC", "QUOTIENT", "RADIANS", "RANDBETWEEN", "RANK", "RANK.AVG", "RANK.EQ", "RATE",
+    "RECEIVED", "ROUND", "ROUNDDOWN", "ROUNDUP", "RRI", "RSQ", "SECOND", "SERIESSUM", "SIGN", "SIN",
+    "SINH", "SKEW", "SKEW.P", "SLN", "SLOPE", "SMALL", "SQRT", "SQRTPI", "STANDARDIZE", "STDEV",
+    "STDEV.P", "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUM", "SUMIF",
+    "SUMIFS", "SUMPRODUCT", "SUMSQ", "SUMX2MY2", "SUMX2PY2", "SUMXMY2", "SYD", "T.DIST",
+    "T.DIST.2T", "T.DIST.RT", "T.INV", "T.TEST", "TAN", "TBILLEQ", "TBILLPRICE", "TBILLYIELD",
+    "TDIST", "TIME", "TODAY", "TRIMMEAN", "TRUNC", "TTEST", "VAR", "VAR.P", "VAR.S", "VARA", "VARP",
+    "VARPA", "VDB", "WEEKDAY", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XIRR", "XNPV", "YEAR",
+    "YEARFRAC", "YIELD", "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST",
+];
+
+// Each operation as Excel showed it in a formula, after IF's test raised the status:
+// `=IF(ROUND(8E+307*2,-308),1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 10 when f is
+// checked, 0 when it clears, 1 when it is passed over (sweep280 lookup r11 T1-T6, the D functions
+// R1, the operators and lazy functions C1 and P2; kept as lookup-r11-t1 .. -t6, -r1, -c1, -c2).
+const FORMULA_PASSES: &[&str] = &[
+    "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
+    "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
+    "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
+    "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
+    "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
+    "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
+    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.TEST", "FILTER",
+    "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
+    "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
+    "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
+    "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
+    "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
+    "MATCH", "MIDB", "MIRR", "MOD", "N", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST",
+    "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET",
+    "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PMT", "POWER", "PPMT",
+    "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ",
+    "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SIGN", "SKEW", "SKEW.P", "SLN",
+    "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ", "SWITCH", "SYD", "T",
+    "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.TEST", "TDIST", "TEXT", "TEXTSPLIT", "TRANSPOSE",
+    "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM",
+    "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC", "YIELDDISC", "YIELDMAT",
+    "Z.TEST", "ZTEST", "^",
+];
+
+const FORMULA_CLEARS: &[&str] = &[
+    "AGGREGATE", "AND", "ARABIC", "AREAS", "ARRAYTOTEXT", "AVERAGE", "AVERAGEA", "AVERAGEIF",
+    "AVERAGEIFS", "BAHTTEXT", "BYCOL", "BYROW", "COLUMN", "COLUMNS", "COMPLEX", "CONCAT",
+    "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
+    "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "DATEVALUE", "DROP", "DSUM",
+    "EXACT", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
+    "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
+    "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",
+    "ISTEXT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "MAP", "MAX", "MAXA", "MAXIFS", "MEDIAN",
+    "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "NOT", "OR", "PEARSON",
+    "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PROB", "PRODUCT", "QUARTILE",
+    "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS",
+    "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
+    "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUMIF", "SUMIFS", "SUMX2MY2",
+    "SUMX2PY2", "SUMXMY2", "TAKE", "TANH", "TEXTJOIN", "TIMEVALUE", "TOCOL", "TOROW", "TRIM",
+    "TRIMMEAN", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "VALUETOTEXT", "VAR", "VAR.P",
+    "VAR.S", "VARA", "VARP", "VARPA", "XOR",
+];
+
+const FORMULA_CHECKS: &[&str] = &[
+    "/", "ABS", "ACOS", "ACOSH", "ACOT", "ACOTH", "ASIN", "ASINH", "ATAN", "ATAN2", "ATANH",
+    "BIN2DEC", "BIN2HEX", "BIN2OCT", "CEILING", "CEILING.MATH", "CEILING.PRECISE", "COS", "COSH",
+    "DATE", "DAY", "DAYS360", "DEC2BIN", "DEC2HEX", "DEC2OCT", "ECMA.CEILING", "ERF", "EVEN", "EXP",
+    "FLOOR", "FLOOR.MATH", "FLOOR.PRECISE", "HEX2BIN", "HEX2DEC", "HEX2OCT", "HOUR", "IMARGUMENT",
+    "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH", "IMDIV", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER",
+    "IMSEC", "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMTAN", "INT", "ISO.CEILING", "LN", "LOG",
+    "LOG10", "MDETERM", "MINUTE", "MINVERSE", "MMULT", "MONTH", "MROUND", "NOW", "OCT2BIN",
+    "OCT2DEC", "OCT2HEX", "PERCENTOF", "PERMUT", "PERMUTATIONA", "RANDBETWEEN", "ROUND",
+    "ROUNDDOWN", "ROUNDUP", "SECOND", "SIN", "SINH", "SQRT", "SUM", "SUMPRODUCT", "TAN", "TIME",
+    "TODAY", "TRUNC", "WEEKDAY", "YEAR",
 ];
 
 #[cfg(test)]
@@ -197,14 +344,16 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_tables_are_sorted_and_apart() {
-        for names in [PASSES, CLEARS, CHECKS] {
-            assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
-        }
-        for name in PASSES.iter().chain(CLEARS) {
-            assert!(CHECKS.binary_search(name).is_err(), "{name}");
-        }
-        for name in PASSES {
-            assert!(CLEARS.binary_search(name).is_err(), "{name}");
+        for [passes, clears, checks] in [FloatStatus::formula().table(), FloatStatus::criterion().table()] {
+            for names in [passes, clears, checks] {
+                assert!(names.windows(2).all(|pair| pair[0] < pair[1]));
+            }
+            for name in passes.iter().chain(clears) {
+                assert!(checks.binary_search(name).is_err(), "{name}");
+            }
+            for name in passes {
+                assert!(clears.binary_search(name).is_err(), "{name}");
+            }
         }
     }
 }

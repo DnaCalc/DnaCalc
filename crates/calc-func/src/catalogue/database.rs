@@ -419,7 +419,7 @@ pub fn records_meeting(
             Some(criteria_area),
             Some(list_area),
             true,
-            &FloatStatus::new(),
+            &FloatStatus::criterion(),
             sv,
         )?;
         if !blanks_apart && blank_records.is_some() && records.last() == Some(&(database.rows - 2)) {
@@ -516,7 +516,7 @@ fn database(
     let each_blank = column.is_none() && blank_records.is_some();
     // The call's floating-point status ([`crate::float_status`]) starts clear; its criteria raise
     // it and the operations they work out meet it.
-    let status = FloatStatus::new();
+    let status = FloatStatus::criterion();
     let Matching { records, blanks_apart } = matching(
         site, &database, &headers, &criteria, criteria_area, list_area, each_blank, &status, sv,
     )?;

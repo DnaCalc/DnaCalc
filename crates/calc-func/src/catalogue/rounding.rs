@@ -743,7 +743,9 @@ fn modulo(
     // number's size is above the divisor's; otherwise the call is checked (Excel 16.0.20625,
     // sweep280 lookup r10 P2, F1: after a raised status `ISERROR(MOD(5,3))`, `MOD(5.5,3)`,
     // `MOD(70000,3)`, `MOD(-7,3)` and `MOD(7,-3)` are FALSE and lower it, `MOD(2,3)`, `MOD(-2,3)`,
-    // `MOD(0.5,3)` and `MOD(3,3)` are TRUE; [`crate::float_status`]).
+    // `MOD(0.5,3)` and `MOD(3,3)` are TRUE; [`crate::float_status`]). A formula's status MOD
+    // passes over, whatever it divides (r11 T1, P2: `=IF($Z$1,1,2)*0+MOD(5,3)*0+ISERROR(ROUND(5,0))`
+    // and `..MOD(A2,3)*0+ROUND(5,0)` with A2 1 are 1 and #NUM!).
     let divides = std::cell::Cell::new(false);
     let result = numeric(MOD, arguments, services, |site, n| {
         let (number, divisor) = (n[0], n[1]);
@@ -812,7 +814,7 @@ fn modulo(
         }
     });
     if divides.get() {
-        crate::float_status::clear(services);
+        crate::float_status::lowered_in_criterion(services);
     }
     result
 }

@@ -76,9 +76,10 @@ fn if_selected(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(IF, services);
     let condition = arguments.argument(0)?;
-    // Testing Excel's number past the largest raises the floating-point status of a D function's
-    // criterion ([`crate::float_status`]; sweep280 lookup r10 SC:
-    // `=IF(A2=1,IF($Z$1,FALSE,FALSE),ISERROR(ROUND(5,0)))` over three records is 3), before the
+    // Testing Excel's number past the largest raises the floating-point status, the formula's or
+    // the criterion's ([`crate::float_status`]; sweep280 lookup r10 SC:
+    // `=IF(A2=1,IF($Z$1,FALSE,FALSE),ISERROR(ROUND(5,0)))` over three records is 3, r11 R1:
+    // `=IFERROR((IF($Z$1,FALSE,FALSE)="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1), before the
     // branch is worked out: an entry that finds the branch it asked for has tested it already.
     let branch = match logical_in(&condition, services.lotus_evaluation()) {
         Ok(true) => 1,

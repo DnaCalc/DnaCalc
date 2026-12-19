@@ -1505,6 +1505,9 @@ pub struct EvalScratch {
     locals: Vec<CalcValue>,
     /// The argument storage eager calls reuse (dc-dxm: kept between evaluations).
     arguments: Vec<CalcValue>,
+    /// The evaluation's floating-point status ([`calc_func::FloatStatus`]): clear as it starts,
+    /// kept while it is suspended, reaching no other evaluation.
+    float_status: calc_func::FloatStatus,
 }
 
 impl EvalScratch {
@@ -1527,6 +1530,7 @@ impl<'a> EvalFrame<'a> {
     pub fn new(instance: &'a FormulaInstance, scratch: &'a mut EvalScratch) -> Self {
         scratch.stack.clear();
         scratch.locals.clear();
+        scratch.float_status.take();
         EvalFrame { instance, scratch }
     }
 }
