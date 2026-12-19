@@ -1108,14 +1108,27 @@ impl<'a> Parser<'a> {
     /// `^` (left to right), with parentheses; white space is ignored (Excel: "(?[ [a] + [b] & [b]
     /// ])" holds a, "(?[ [a] - [b] - [a] ])" does not, "(?[ \w & ! \d ])" holds a and not 1, "(?[ a
     /// ])" and "(?[ [a] [b] ])" are #VALUE!).
+    ///
+    /// The result is marked as PCRE2 compiles it: a root with the expression as its one operand,
+    /// whose operators and `!` are sets marked extended over their operands, and whose operands
+    /// are plain classes. One escape or POSIX class standing alone (`(?[\d])`, `(?[\v])`,
+    /// `(?[ [:digit:] ])`) is that class in brackets, no extended class (Excel: `(?[\d])` and
+    /// `(?[[:alpha:]])` compile to 7 units, `(?[(\d)])` and `(?[[\d]])` to 10; sweep280 text/r10
+    /// ecl/posix1.txt).
     fn perl_class(&mut self, opts: &Options) -> Parse<Set> {
         let inner = Options { extended_more: true, ..*opts };
+        self.skip_perl_space();
+        let lone_escape = self.peek() == Some('\\')
+            || (self.peek() == Some('[') && self.peek_at(1) == Some(':') && self.posix_closes());
         let set = self.perl_union(&inner)?;
         self.skip_perl_space();
         if !self.eat_str("])") {
             return Err(Invalid);
         }
-        Ok(set)
+        if lone_escape && !set.extended {
+            return Ok(set);
+        }
+        Ok(Set { bracketed: true, negated: false, operands: vec![vec![Item::Nested(Box::new(set))]], op: SetOp::Union, caseless: opts.caseless(), extended: true })
     }
 
     fn skip_perl_space(&mut self) {
@@ -1159,7 +1172,7 @@ impl<'a> Parser<'a> {
             Some('!') => {
                 self.i += 1;
                 let inner = self.perl_factor(opts)?;
-                Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless(), extended: false })
+                Ok(Set { bracketed: true, negated: true, operands: vec![vec![Item::Nested(Box::new(inner))]], op: SetOp::Union, caseless: opts.caseless(), extended: true })
             }
             Some('(') => {
                 self.i += 1;
@@ -1389,7 +1402,7 @@ impl<'a> Parser<'a> {
             }
             '[' => {
                 self.i += 1;
-                Node::Set(Box::new(Set { extended: true, ..self.perl_class(opts)? }))
+                Node::Set(Box::new(self.perl_class(opts)?))
             }
             ':' => {
                 self.i += 1;

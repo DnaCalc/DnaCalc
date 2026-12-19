@@ -23,15 +23,16 @@
 //! - A script run 4 and its body, an atomic one 8; `(*scan_substring:...)` 4 and 2 per group.
 //! - Classes and repeats: [`class`] and [`repeat`].
 
-use super::class::{Class, Item, Set};
+use super::class::{Class, Item, Set, SetOp};
 use super::compile::width;
 use super::parse::{Cond, Node, Verb};
 
 /// The longest compiled pattern, in code units.
 pub(super) const LIMIT: u64 = 65_536;
 
-/// The fewest and the most code units a piece compiles to: one number but for a Perl extended
-/// class, whose length is not measured (see [`class`]).
+/// The fewest and the most code units a piece compiles to: one number but for a class that is not
+/// gathered as a plain class's characters and properties (a nested negated class, or such an operand
+/// of a Perl extended class), whose length is not measured (see [`class`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Units {
     pub(super) low: u64,
@@ -417,9 +418,7 @@ fn add_char(set: &Set, low: char, high: char, members: &mut Members) {
 /// - Anything else is an extended class: 4 (its opcode, link, flags and end), the 256-bit map, 16,
 ///   when a character below U+0100 is in it, 3 for each property test, and its characters from
 ///   U+0100 up ([`high_part`]).
-/// - A Perl extended class `(?[...])` is an expression of classes whose length is not measured as
-///   a rule (Excel: `(?[[b]])` 20, `(?[[b]+[c]])` 37, `(?[\d+\w])` 18, `(?[\h+\v])` 40): it is
-///   given a range, and a pattern whose range straddles the limit is not modelled.
+/// - A Perl extended class `(?[...])` is an expression of classes ([`perl_class`]).
 fn class(set: &Set) -> Single {
     compiled(set).0
 }
@@ -441,6 +440,11 @@ fn compiled(set: &Set) -> (Single, u64) {
     }
     if let Some(single) = written_character(set) {
         return (single, 0);
+    }
+    if set.extended
+        && let Some((units, list)) = perl_class(set)
+    {
+        return (Single::Class(exact(units)), list);
     }
     let mut members = Members::default();
     if set.extended || !gather(set, &mut members) {
@@ -542,8 +546,206 @@ fn high_part(ranges: &[(u32, u32)]) -> (u64, u64) {
     (2, list - 2)
 }
 
-/// The range given to a Perl extended class: from 1 to its operands' lengths with a map and an
-/// opcode each.
+/// A Perl extended class `(?[...])`: an expression of plain classes, its operators written after
+/// their operands. PCRE2 10.46 (pcre2_compile_class.c, `compile_class_nested`, `compile_class_operand`,
+/// `fold_binary`, `fold_negation`; BSD licence, read for its compiled form) reports the larger of
+/// what its length pass reserves and the item it writes:
+///
+/// - Reserved: 3 (the opcode, the link and the flags) and each operand: a class of characters below
+///   U+0100 only, 17 (its opcode and its map, kept while the operands are combined), any other class
+///   its length without a map; and 1 for each operator that is written (and each negated `^`).
+/// - Written: the characters below U+0100 are one 256-bit map of the whole class, 16, when an
+///   operand holds such a character (an operand of them only, negated or not, or a class with one).
+///   Above U+00FF, an operand of low characters only is nothing (or everything when negated), and an
+///   operator with such a side is folded away (x + nothing is x, x & everything is x, x ^ everything
+///   is !x); a `!` takes no unit, but a `^` it reaches one ([`Expression::not`]). What is left of one operand is that class
+///   (an empty one or everything above U+00FF 17, all characters 1, otherwise its length and the map);
+///   of more, 3, the map, the operands and the operators. `-` is `&` and `!` of its right side.
+///
+/// Excel 16.0.20625, sweep280 text/r10 ecl (38 pieces bisected) and r8 (45): `(?[[b]])` 20,
+/// `(?[[b]+[c]])` 37 (reserved), `(?[[\x{100}]+[\x{200}]])` 16, `(?[[b\x{100}]])` 22 and
+/// `(?[[b\x{100}]+[c\x{200}]])` 32 (written), `(?[[b]+\d+\w])` 35. `None` for an operand that is not a
+/// plain class of characters and properties.
+fn perl_class(root: &Set) -> Option<(u64, u64)> {
+    let [Item::Nested(expression)] = root.operands.first()?.as_slice() else { return None };
+    let mut walk = Expression::default();
+    let value = walk.node(expression)?;
+    let reserved = 3 + walk.reserved + value.xors().1;
+    let map = if walk.map { 16 } else { 0 };
+    let written = match value {
+        Value::Nothing | Value::Everything => {
+            // Everything below U+0100 too is a single opcode; the reservation is reported.
+            if value == Value::Everything && (0..0x100).filter_map(char::from_u32).all(|ch| root.matches(ch)) {
+                return Some((reserved, walk.lists));
+            }
+            17
+        }
+        Value::Class(n) => n + map,
+        Value::Compound(_) => 3 + map + value.length(),
+    };
+    Some((reserved.max(written), walk.lists))
+}
+
+/// What part of an extended class gives above U+00FF once folded: no character, every character,
+/// one class of the given length, or an expression.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Value {
+    Nothing,
+    Everything,
+    Class(u64),
+    Compound(Compound),
+}
+
+/// An expression of classes: its operands' and operators' units, and its `^` operators, those a
+/// `!` reaches and the others.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Compound {
+    units: u64,
+    xors: u64,
+    negated_xors: u64,
+}
+
+impl Value {
+    /// The units written: a negated `^` takes one more.
+    fn length(self) -> u64 {
+        match self {
+            Value::Class(n) => n,
+            Value::Compound(c) => c.units + c.negated_xors,
+            Value::Nothing | Value::Everything => 0,
+        }
+    }
+
+    /// The `^` operators a `!` has reached, and the others, of a part.
+    fn xors(self) -> (u64, u64) {
+        match self {
+            Value::Compound(c) => (c.xors, c.negated_xors),
+            _ => (0, 0),
+        }
+    }
+}
+
+/// The walk over an extended class: what its length pass reserves (operands and operators), whether
+/// it needs the map of characters below U+0100, and the units its operands' lists of characters
+/// hold ([`pattern`]).
+#[derive(Default)]
+struct Expression {
+    reserved: u64,
+    map: bool,
+    lists: u64,
+}
+
+impl Expression {
+    fn node(&mut self, set: &Set) -> Option<Value> {
+        if !set.extended {
+            return self.operand(set);
+        }
+        let mut sides = set.operands.iter().map(|items| match items.as_slice() {
+            [Item::Nested(inner)] => Some(inner),
+            _ => None,
+        });
+        let first = self.node(sides.next()??)?;
+        if set.negated {
+            return Some(Self::not(first));
+        }
+        let second = self.node(sides.next()??)?;
+        Some(match set.op {
+            SetOp::Union => self.or(first, second),
+            SetOp::Intersection => self.and(first, second),
+            SetOp::Difference => self.and(first, Self::not(second)),
+            SetOp::SymmetricDifference => self.xor(first, second),
+        })
+    }
+
+    /// One plain class: how it is reserved and what it gives above U+00FF.
+    fn operand(&mut self, set: &Set) -> Option<Value> {
+        let mut members = Members::default();
+        if !gather(set, &mut members) {
+            return None;
+        }
+        let Members { ranges, properties } = members.merged();
+        let low = |code: u32| code < 0x100;
+        let listed_low = ranges.first().is_some_and(|&(start, _)| low(start));
+        let all_high = ranges.iter().any(|&(start, end)| start <= 0x100 && end == MAX);
+        let high_listed = ranges.iter().any(|&(_, end)| !low(end));
+        let every = if set.negated { ranges.is_empty() && properties == 0 } else { ranges.as_slice() == [(0, MAX)] };
+        if every {
+            // Every character: one opcode.
+            self.reserved += 1;
+            return Some(Value::Everything);
+        }
+        if all_high || (properties == 0 && !high_listed) {
+            // A map class: what it holds above U+00FF is all or nothing. One that holds everything
+            // above, or a character below U+0100, needs the map.
+            self.reserved += 17;
+            let above = all_high != set.negated;
+            self.map |= above || (0..0x100).filter_map(char::from_u32).any(|ch| set.matches(ch));
+            return Some(if above { Value::Everything } else { Value::Nothing });
+        }
+        let high: Vec<(u32, u32)> = ranges.iter().filter(|&&(_, end)| !low(end)).map(|&(start, end)| (start.max(0x100), end)).collect();
+        let (code, list) = high_part(&high);
+        let length = 3 + code + 3 * properties;
+        self.reserved += length;
+        self.lists += list;
+        self.map |= listed_low;
+        Some(Value::Class(length))
+    }
+
+    /// An operator written over two parts: one unit, and one more `^` when it is one.
+    fn compound(&mut self, first: Value, second: Value, xor: bool) -> Value {
+        self.reserved += 1;
+        let units = |value: Value| match value {
+            Value::Compound(c) => c.units,
+            other => other.length(),
+        };
+        let ((a, na), (b, nb)) = (first.xors(), second.xors());
+        Value::Compound(Compound {
+            units: units(first) + units(second) + 1,
+            xors: a + b + u64::from(xor),
+            negated_xors: na + nb,
+        })
+    }
+
+    /// `!` takes no unit: it is a class's own negation, and over `&` and `|` it reaches their
+    /// operands; each `^` it reaches takes a unit more while it is negated, and a second `!` takes
+    /// it back (Excel, sweep280 text/r10 ecl/e4 and e5: `(?[!(\d+\w)])` 18 as `(?[\d+\w])`,
+    /// `(?[!(\d^\w)])` 19, `(?[!!(\d^\w)])` 18, `(?[!(\d^\w^\s)])` 28, `(?[!((\d^\w)&(\s^\p{Lu}))])`
+    /// 36, `(?[\s-(\d^\w)])` 27).
+    fn not(value: Value) -> Value {
+        match value {
+            Value::Nothing => Value::Everything,
+            Value::Everything => Value::Nothing,
+            Value::Class(n) => Value::Class(n),
+            Value::Compound(c) => Value::Compound(Compound { xors: c.negated_xors, negated_xors: c.xors, ..c }),
+        }
+    }
+
+    fn or(&mut self, first: Value, second: Value) -> Value {
+        match (first, second) {
+            (Value::Nothing, other) | (other, Value::Nothing) => other,
+            (Value::Everything, _) | (_, Value::Everything) => Value::Everything,
+            _ => self.compound(first, second, false),
+        }
+    }
+
+    fn and(&mut self, first: Value, second: Value) -> Value {
+        match (first, second) {
+            (Value::Everything, other) | (other, Value::Everything) => other,
+            (Value::Nothing, _) | (_, Value::Nothing) => Value::Nothing,
+            _ => self.compound(first, second, false),
+        }
+    }
+
+    fn xor(&mut self, first: Value, second: Value) -> Value {
+        match (first, second) {
+            (Value::Nothing, other) | (other, Value::Nothing) => other,
+            (Value::Everything, other) | (other, Value::Everything) => Self::not(other),
+            _ => self.compound(first, second, true),
+        }
+    }
+}
+
+/// The range given to a class [`perl_class`] and [`gather`] do not measure: from 1 to its operands'
+/// lengths with a map and an opcode each.
 fn extended_range(set: &Set) -> Units {
     fn operands(set: &Set) -> u64 {
         let mut members = Members::default();
