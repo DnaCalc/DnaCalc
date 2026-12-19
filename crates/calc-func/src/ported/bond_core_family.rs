@@ -673,15 +673,9 @@ pub fn yield_kernel(
             _ => act(p.prev, p.next),
         };
         let a = days_between_num(p.prev, c.settlement, c.basis)?;
+        // A positive calendar interval can have zero remaining 30/360 days; the annualization
+        // over them is then past the double range, and the yield, stored, is 0 (below).
         let dsc = days_between_num(c.settlement, p.next, c.basis)?;
-        // A positive calendar interval can have zero remaining 30/360 days.
-        // Original last-day controls across prices/rates publish zero there.
-        if dsc == 0.0 {
-            if tracing {
-                crate::trace::hit(2);
-            }
-            return Ok(0.0);
-        }
         // Each named arithmetic result stores RN53(RN64(operation)). The
         // division ties distinguish this word from strict binary64; the
         // fixed ordinary, month-end and fresh redemption cohorts all agree.
