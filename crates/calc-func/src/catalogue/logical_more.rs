@@ -44,7 +44,7 @@ pub(super) fn selects_whole_result(
             let before_error = arguments
                 .iter()
                 .step_by(2)
-                .position(is_error)
+                .position(ends_ifs)
                 .map_or(arguments.len(), |pair| 2 * pair);
             ifs_index(&site, &arguments[..before_error]).is_ok()
         }
@@ -122,7 +122,9 @@ pub(super) fn selector_says(
 ) -> Selection {
     let services = EvalServices::new(numeric);
     let chosen = CalcValue::number(0.0);
-    if is_error(selector) {
+    if is_error(selector)
+        || (policy == super::WholeResultPolicy::Conditions && ends_ifs(selector))
+    {
         return Selection::Decided;
     }
     let found = match policy {
@@ -144,6 +146,15 @@ pub(super) fn selector_says(
 
 fn is_error(value: &CalcValue) -> bool {
     value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Error(_))
+}
+
+/// Whether IFS's condition `value` ends the call with its error: an error, or a LAMBDA or function
+/// value, which is #VALUE! as a condition, before an array condition after it can lift the call
+/// (Excel 16.0.20625, sweep280 money r10 L1: `=IFS(LAMBDA(x,x),1,TRUE,A1:A3)`,
+/// `=IFS(FALSE,1,LAMBDA(x,x),2,{1;0;1},4)` and `=IFS(RATE,1,{1;0},2)` are one #VALUE!, while
+/// `=IFS({1;0;1},4,LAMBDA(x,x),1)` spills 4, #VALUE!, 4 and `=IFS("x",1,TRUE,A1:A2)` two #VALUE!).
+fn ends_ifs(value: &CalcValue) -> bool {
+    value.callable_value().is_some() || is_error(value)
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
