@@ -538,9 +538,6 @@ impl ParsedComplex {
         } else {
             (excel_x87_mul(cosh, cos), excel_x87_mul(sinh, sin), cos)
         };
-        // Each square drops below 2^-1024 before the sum (dc-j9k.399: IMCSCH("7.45E-155+7.45E-155i")
-        // is #NUM!, "7.47E-155+7.47E-155i" 6.69344042838019E+153-6.69344042838019E+153i), the tiny
-        // squares kept at binary64 precision through a power-of-two scale.
         // Each square is formed doubled, (2v)^2, an x87 product stored, 0 below the normal range, and
         // the numerators are 4 times theirs: a part below 2^-512 then drops out of the sum, and (2 sinh x)^2
         // overflows just past x = 354.5, the limit above (dc-j9k.399: IMCSCH("7.45E-155+7.45E-155i") is

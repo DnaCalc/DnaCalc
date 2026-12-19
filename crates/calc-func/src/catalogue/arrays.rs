@@ -203,7 +203,10 @@ fn run(
 /// reference its value and a one-element array an array (`=FILTER(A1:B4,{1;0;0;0},(E1,E2))` keeps
 /// the first row, `{0;0;0;0}` gives #VALUE!; lookup r3b, 2026-12-17: `=FILTER(A1:B3,{1;0;0},A:Z)`
 /// keeps row 1, `=TYPE(FILTER(A1:B3,{0;0;0},B2))` is 1, `=ISBLANK(FILTER(A1:B3,{0;0;0},VSTACK(D1)))`
-/// TRUE, `=FILTER(A1:B3,{0;0;0},)` and `=FILTER(A1:B3,{0;0;0},IF(TRUE,))` #CALC!).
+/// TRUE, `=FILTER(A1:B3,{0;0;0},)` and `=FILTER(A1:B3,{0;0;0},IF(TRUE,))` #CALC!). A one-cell
+/// fallback's blank shows as 0 and a larger one's blank cells stay blank (2026-12-16:
+/// `=FILTER(A1:B4,{0;0;0;0},E1)` over a blank E1 is 0, `E1:E3` over 7, blank, 9 keeps its blank,
+/// `=ISBLANK(INDEX(FILTER(A1:B4,{0;0;0;0},A3:B3),1,1))` is TRUE).
 fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) -> Step<CalcValue> {
     let several_areas = |arg: &CalcValue| arg.as_reference().is_some_and(|r| r.areas().len() > 1);
     for arg in &args[..2] {
