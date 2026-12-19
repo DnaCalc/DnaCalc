@@ -1,0 +1,15 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r12-accr":{"names":{},"sheets":[{"cells":{"B1":"=2^1023*(2-2^-52)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,2,B1,4,0)","function":"ACCRINT","id":"money-r12-accr 0000","layout":"money-r12-accr","layout_sha":"bfb1cd0dc38f53d3611fc797b44d55dd0d9717c1a26972c1f2cc010d5701b123"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,1.5,B1/2,2,0)","function":"ACCRINT","id":"money-r12-accr 0001","layout":"money-r12-accr","layout_sha":"c3db15d376921b72012f020aec7035d817359db8ef1e3610db9119b422d8a6ef"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,4,B1,4,0)","function":"ACCRINT","id":"money-r12-accr 0002","layout":"money-r12-accr","layout_sha":"1e21cd1b900c1b0edee413c2e31c0b1899b13f8ebddead0685b791a47e39e0ce"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,1,B1,1,0)","function":"ACCRINT","id":"money-r12-accr 0003","layout":"money-r12-accr","layout_sha":"efdb54563fe06d2ad7fed9c68cc0e6e783034dbb6f27721cdb1f0e218bc45a57"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,3,B1,2,1)","function":"ACCRINT","id":"money-r12-accr 0004","layout":"money-r12-accr","layout_sha":"abd9a598d94c2a06e22e90c37862d07cf2a672abc6a5f25b2f98737a69741445"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45400,45300,2,B1,4,0)","function":"ACCRINT","id":"money-r12-accr 0005","layout":"money-r12-accr","layout_sha":"1b441c34141feb166d4417014360ed0ffc8a01cb46d7508ef5b81de7322c2288"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45400,45300,2,B1,4,0,FALSE)","function":"ACCRINT","id":"money-r12-accr 0006","layout":"money-r12-accr","layout_sha":"3eee809a02ad4d310c60ba85e4890942b4b8624c5412f405f08d09a3d5349a73"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,0.5,B1,1,3)","function":"ACCRINT","id":"money-r12-accr 0007","layout":"money-r12-accr","layout_sha":"860501963a1f191c8d9980cea7c612a252a4d7d07406aa92fda66eba84712b6f"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45100,8,B1,4,0)","function":"ACCRINT","id":"money-r12-accr 0008","layout":"money-r12-accr","layout_sha":"c0b4b6b6a93814ccb30b64edec0dbf630cdeb1f78863f0ae8e9ad360eed5e14e"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45170,1.9,B1,2,0)","function":"ACCRINT","id":"money-r12-accr 0009","layout":"money-r12-accr","layout_sha":"fbceafe298023d9668d136bf5b6ed0758a26bc87a71ff701acacfa53c6d04cd3"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45000,45001,2,B1,4,3)","function":"ACCRINT","id":"money-r12-accr 0010","layout":"money-r12-accr","layout_sha":"2200525dd01e9c87b2d6e2d8771f51c3e9f93c98f16e03884b0c73cf538528c5"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45000,45001,2,B1,4,0)","function":"ACCRINT","id":"money-r12-accr 0011","layout":"money-r12-accr","layout_sha":"785e902077a7634110707b8aaa11386b9ecc4fdc50f591235ddf3424657153df"},
+{"at":"D!AC1","formula":"=ACCRINT(45000,45180,45001,2,B1,4,3)","function":"ACCRINT","id":"money-r12-accr 0012","layout":"money-r12-accr","layout_sha":"7f36f3ef2314d095896c2b402ca83e7195724e727b8e603f29cfc34996df3b4f"}
+]}

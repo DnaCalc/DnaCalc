@@ -724,7 +724,6 @@ fn accrint_stores_the_period_rate_coupon_and_accrual() {
         (48650.0, 0.5, min, 1.0),
         (48650.0, min, 1000.0, 2.0),
         (45001.0, 1.0, min, 1.0),
-        (45001.0, 2.0, f64::MAX, 4.0),
         (45366.0, 1.0, f64::MAX, 1.0),
         (45365.0, f64::from_bits(1), f64::MAX, 1.0),
     ] {
@@ -734,6 +733,13 @@ fn accrint_stores_the_period_rate_coupon_and_accrual() {
             exact(dated("ACCRINT", args), 0.0);
         }
     }
+
+    // The coupon is par times the period rate: with par the largest number, rate 2 and frequency
+    // 4 it is half of it, though par * rate is past it (Excel 16.0.20625, sweep280 money r12 ACCR,
+    // B1 = 2^1023*(2-2^-52): `=ACCRINT(45000,45000,45001,2,B1,4,3)` is 9.850373341711319E+305;
+    // this row was 0 here before, from no recorded Excel cell).
+    exact(dated("ACCRINT", [45000.0, 45000.0, 45001.0, 2.0, f64::MAX, 4.0, 3.0].map(n).to_vec()),
+        f64::from_bits(0x7f76_719f_3601_6719));
 
     // At this boundary rate / 4 rounds up to the smallest normal number.
     let mut args = [781739.0, 1652431.0, 1568168.0, (4.0 * min).next_down(),
