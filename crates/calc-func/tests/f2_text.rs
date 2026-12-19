@@ -1803,7 +1803,8 @@ fn text_renders_the_packed_calendar_name_lists() {
 /// text/r11, r12): the arithmetic Hebrew calendar to 2238 and its 654-year repetition after (2300
 /// counts a 29 February; 5999's Heshvan is 5345's; no month name in a Hebrew year from 8263, or in
 /// Hebrew in 6000), the Persian new year at the first apparent noon at 52.5 degrees east after the
-/// equinox, and lunar 1960 to 2049.
+/// equinox, and the lunisolar table of 1960 to 2050 and its 91-year repetition after (the month
+/// before a new year counts through the year before; 2051 and 2233 begin on the 19th of month 12).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn text_writes_hebrew_persian_and_lunisolar_dates() {
@@ -1832,6 +1833,11 @@ fn text_writes_hebrew_persian_and_lunisolar_dates() {
         (69_842.0, "[$-160409]yyyy-mm-dd", "1469-12-30"),
         (69_843.0, "[$-160409]yyyy-mm-dd", "1470-01-01"),
         (2_958_465.0, "[$-160429]yyyy-mm-dd", "9378-10-13"),
+        (31.0, "[$-F0409]yyyy-mm-dd", "1899-13-16"),
+        (55_154.0, "[$-F0409]yyyy-mm-dd", "2051-12-19"),
+        (55_519.0, "[$-F0409]yyyy-mm-dd", "2051-12-14"),
+        (121_628.0, "[$-E0409]yyyy-mm-dd", "2233-12-19"),
+        (2_333_580.0, "[$-E0409]yyyy-mm-dd", "8288-14-01"),
         (45017.0, "[$-E0411]yyyy-mm-dd mmmm", "2023-03-11 三月"),
         (45017.0, "[$-140412]dddd yyyy-mm-dd mmmm", "토요일 2023-04-01 사월"),
         (45000.875, "[$-14040D]yyyy-mm-dd mmmm", "2023-03-15 삼월"),

@@ -9,9 +9,10 @@
 //! fit them all lie between about 52.36 and 52.52 degrees).
 //!
 //! The lunisolar calendars read their months from two tables, read through TEXT from Excel for the
-//! lunar years 1960 to 2049 (sweep280 text/r11 ls2..ls7). The China-time table is the Chinese
-//! calendar: the Hong Kong Observatory's published conversion tables give the same 61 month starts
-//! for 1966, 1985, 2023, 2033 and 2049.
+//! lunar years 1960 to 2050 (sweep280 text/r11 ls2..ls7, r12 ld1). The China-time table is the
+//! Chinese calendar: the Hong Kong Observatory's published conversion tables give the same 61
+//! month starts for 1966, 1985, 2023, 2033 and 2049. Both tables repeat outside their years, the
+//! Hebrew one every 654 years and the lunisolar ones every 91.
 
 /// The Rata Die of the Gregorian date (day 1 is 1 January of year 1).
 fn gregorian_leap_year(year: i64) -> bool {
@@ -273,237 +274,270 @@ pub(super) fn persian(fixed: i64) -> (i64, i64, i64) {
 
 const FIRST_LUNAR_YEAR: i64 = 1960;
 
-// Each entry gives the Excel 1900 serial of the lunar year's first day, its number of months and a
-// bit for each 30-day month, starting with the first month in the least significant bit. The
-// calendars 15 and 17 take their new moons at China's time (UTC+8), 14, 18 and 19 at Japan's and
-// Korea's (UTC+9): 36 months of 1960 to 2049 begin a day later there (sweep280 text/r11 ls5..ls7),
-// the new year of 1966 among them (21 January in China, 22 January in Japan).
+// Each entry gives the Excel 1900 serial of the lunar year's first day and a bit for each 30-day
+// month, starting with the first month in the least significant bit; a month past the year's 12 or
+// 13 has 29 days. The calendars 15 and 17 take their new moons at China's time (UTC+8), 14, 18 and
+// 19 at Japan's and Korea's (UTC+9): 36 months of 1960 to 2049 begin a day later there (sweep280
+// text/r11 ls5..ls7), the new year of 1966 among them (21 January in China, 22 January in Japan).
+// Lunar 2050 is read from Gregorian 2050 (text/r12 ld1); its 13th month is seen only up to the
+// seam, 15 days, and is given the published 29.
 #[rustfmt::skip]
-const CHINA_TIME: [(u16, u8, u16); 90] = [
+const CHINA_TIME: [(u16, u16); 91] = [
     // 1960
-    (21943, 13, 0x0ab5),
-    (22327, 12, 0x0ad5),
-    (22682, 12, 0x06d2),
-    (23036, 13, 0x0ea5),
-    (23420, 12, 0x0ea5),
-    (23775, 12, 0x064a),
-    (24128, 13, 0x0c97),
-    (24512, 12, 0x0a9b),
-    (24867, 13, 0x155a),
-    (25251, 12, 0x056a),
+    (21943, 0x0ab5),
+    (22327, 0x0ad5),
+    (22682, 0x06d2),
+    (23036, 0x0ea5),
+    (23420, 0x0ea5),
+    (23775, 0x064a),
+    (24128, 0x0c97),
+    (24512, 0x0a9b),
+    (24867, 0x155a),
+    (25251, 0x056a),
     // 1970
-    (25605, 12, 0x0b69),
-    (25960, 13, 0x1752),
-    (26344, 12, 0x0b52),
-    (26698, 12, 0x0b25),
-    (27052, 13, 0x164b),
-    (27436, 12, 0x0a4b),
-    (27790, 13, 0x14ab),
-    (28174, 12, 0x02ad),
-    (28528, 12, 0x056d),
-    (28883, 13, 0x0b69),
+    (25605, 0x0b69),
+    (25960, 0x1752),
+    (26344, 0x0b52),
+    (26698, 0x0b25),
+    (27052, 0x164b),
+    (27436, 0x0a4b),
+    (27790, 0x14ab),
+    (28174, 0x02ad),
+    (28528, 0x056d),
+    (28883, 0x0b69),
     // 1980
-    (29267, 12, 0x0da9),
-    (29622, 12, 0x0d92),
-    (29976, 13, 0x1d25),
-    (30360, 12, 0x0d25),
-    (30714, 13, 0x1a4d),
-    (31098, 12, 0x0a56),
-    (31452, 12, 0x02b6),
-    (31806, 13, 0x05b5),
-    (32190, 12, 0x06d5),
-    (32545, 12, 0x0ec9),
+    (29267, 0x0da9),
+    (29622, 0x0d92),
+    (29976, 0x1d25),
+    (30360, 0x0d25),
+    (30714, 0x1a4d),
+    (31098, 0x0a56),
+    (31452, 0x02b6),
+    (31806, 0x05b5),
+    (32190, 0x06d5),
+    (32545, 0x0ec9),
     // 1990
-    (32900, 13, 0x1e92),
-    (33284, 12, 0x0e92),
-    (33638, 12, 0x0d26),
-    (33992, 13, 0x0a56),
-    (34375, 12, 0x0a57),
-    (34730, 13, 0x14d6),
-    (35114, 12, 0x035a),
-    (35468, 12, 0x06d5),
-    (35823, 13, 0x16c9),
-    (36207, 12, 0x0749),
+    (32900, 0x1e92),
+    (33284, 0x0e92),
+    (33638, 0x0d26),
+    (33992, 0x0a56),
+    (34375, 0x0a57),
+    (34730, 0x14d6),
+    (35114, 0x035a),
+    (35468, 0x06d5),
+    (35823, 0x16c9),
+    (36207, 0x0749),
     // 2000
-    (36561, 12, 0x0693),
-    (36915, 13, 0x152b),
-    (37299, 12, 0x052b),
-    (37653, 12, 0x0a5b),
-    (38008, 13, 0x155a),
-    (38392, 12, 0x056a),
-    (38746, 13, 0x1b55),
-    (39131, 12, 0x0ba4),
-    (39485, 12, 0x0b49),
-    (39839, 13, 0x1a93),
+    (36561, 0x0693),
+    (36915, 0x152b),
+    (37299, 0x052b),
+    (37653, 0x0a5b),
+    (38008, 0x155a),
+    (38392, 0x056a),
+    (38746, 0x1b55),
+    (39131, 0x0ba4),
+    (39485, 0x0b49),
+    (39839, 0x1a93),
     // 2010
-    (40223, 12, 0x0a95),
-    (40577, 12, 0x052d),
-    (40931, 13, 0x0aad),
-    (41315, 12, 0x0ab5),
-    (41670, 13, 0x15aa),
-    (42054, 12, 0x05d2),
-    (42408, 12, 0x0da5),
-    (42763, 13, 0x1d4a),
-    (43147, 12, 0x0d4a),
-    (43501, 12, 0x0c95),
+    (40223, 0x0a95),
+    (40577, 0x052d),
+    (40931, 0x0aad),
+    (41315, 0x0ab5),
+    (41670, 0x15aa),
+    (42054, 0x05d2),
+    (42408, 0x0da5),
+    (42763, 0x1d4a),
+    (43147, 0x0d4a),
+    (43501, 0x0c95),
     // 2020
-    (43855, 13, 0x152e),
-    (44239, 12, 0x0556),
-    (44593, 12, 0x0ab5),
-    (44948, 13, 0x15b2),
-    (45332, 12, 0x06d2),
-    (45686, 13, 0x0ea5),
-    (46070, 12, 0x0725),
-    (46424, 12, 0x064b),
-    (46778, 13, 0x0c97),
-    (47162, 12, 0x0cab),
+    (43855, 0x152e),
+    (44239, 0x0556),
+    (44593, 0x0ab5),
+    (44948, 0x15b2),
+    (45332, 0x06d2),
+    (45686, 0x0ea5),
+    (46070, 0x0725),
+    (46424, 0x064b),
+    (46778, 0x0c97),
+    (47162, 0x0cab),
     // 2030
-    (47517, 12, 0x055a),
-    (47871, 13, 0x0ad6),
-    (48255, 12, 0x0b69),
-    (48610, 13, 0x1752),
-    (48994, 12, 0x0b52),
-    (49348, 12, 0x0b25),
-    (49702, 13, 0x1a4b),
-    (50086, 12, 0x0a4b),
-    (50440, 12, 0x04ab),
-    (50794, 13, 0x055b),
+    (47517, 0x055a),
+    (47871, 0x0ad6),
+    (48255, 0x0b69),
+    (48610, 0x1752),
+    (48994, 0x0b52),
+    (49348, 0x0b25),
+    (49702, 0x1a4b),
+    (50086, 0x0a4b),
+    (50440, 0x04ab),
+    (50794, 0x055b),
     // 2040
-    (51178, 12, 0x05ad),
-    (51533, 12, 0x0b6a),
-    (51888, 13, 0x1b52),
-    (52272, 12, 0x0d92),
-    (52626, 13, 0x1d25),
-    (53010, 12, 0x0d25),
-    (53364, 12, 0x0a55),
-    (53718, 13, 0x14ad),
-    (54102, 12, 0x04b6),
-    (54456, 12, 0x05b5),
+    (51178, 0x05ad),
+    (51533, 0x0b6a),
+    (51888, 0x1b52),
+    (52272, 0x0d92),
+    (52626, 0x1d25),
+    (53010, 0x0d25),
+    (53364, 0x0a55),
+    (53718, 0x14ad),
+    (54102, 0x04b6),
+    (54456, 0x05b5),
+    // 2050
+    (54811, 0x0daa),
 ];
 #[rustfmt::skip]
-const JAPAN_TIME: [(u16, u8, u16); 90] = [
+const JAPAN_TIME: [(u16, u16); 91] = [
     // 1960
-    (21943, 13, 0x0ab5),
-    (22327, 12, 0x0ad5),
-    (22682, 12, 0x06d2),
-    (23036, 13, 0x0ea5),
-    (23420, 12, 0x0ea5),
-    (23775, 12, 0x0e4a),
-    (24129, 13, 0x0c96),
-    (24512, 12, 0x0a9b),
-    (24867, 13, 0x1556),
-    (25251, 12, 0x056a),
+    (21943, 0x0ab5),
+    (22327, 0x0ad5),
+    (22682, 0x06d2),
+    (23036, 0x0ea5),
+    (23420, 0x0ea5),
+    (23775, 0x0e4a),
+    (24129, 0x0c96),
+    (24512, 0x0a9b),
+    (24867, 0x1556),
+    (25251, 0x056a),
     // 1970
-    (25605, 12, 0x0b59),
-    (25960, 13, 0x1752),
-    (26344, 12, 0x0752),
-    (26698, 12, 0x0725),
-    (27052, 13, 0x164b),
-    (27436, 12, 0x0a4b),
-    (27790, 13, 0x12ab),
-    (28174, 12, 0x02ad),
-    (28528, 12, 0x056b),
-    (28883, 13, 0x0b69),
+    (25605, 0x0b59),
+    (25960, 0x1752),
+    (26344, 0x0752),
+    (26698, 0x0725),
+    (27052, 0x164b),
+    (27436, 0x0a4b),
+    (27790, 0x12ab),
+    (28174, 0x02ad),
+    (28528, 0x056b),
+    (28883, 0x0b69),
     // 1980
-    (29267, 12, 0x0da9),
-    (29622, 12, 0x0d92),
-    (29976, 13, 0x1b25),
-    (30360, 12, 0x0d25),
-    (30714, 13, 0x1a4d),
-    (31098, 12, 0x0a56),
-    (31452, 12, 0x02b6),
-    (31806, 13, 0x15ad),
-    (32191, 12, 0x06d4),
-    (32545, 12, 0x0da9),
+    (29267, 0x0da9),
+    (29622, 0x0d92),
+    (29976, 0x1b25),
+    (30360, 0x0d25),
+    (30714, 0x1a4d),
+    (31098, 0x0a56),
+    (31452, 0x02b6),
+    (31806, 0x15ad),
+    (32191, 0x06d4),
+    (32545, 0x0da9),
     // 1990
-    (32900, 13, 0x1d92),
-    (33284, 12, 0x0e92),
-    (33638, 12, 0x0d26),
-    (33992, 13, 0x0a56),
-    (34375, 12, 0x0a57),
-    (34730, 13, 0x12b6),
-    (35114, 12, 0x0b5a),
-    (35469, 12, 0x06d4),
-    (35823, 13, 0x0ec9),
-    (36207, 12, 0x0749),
+    (32900, 0x1d92),
+    (33284, 0x0e92),
+    (33638, 0x0d26),
+    (33992, 0x0a56),
+    (34375, 0x0a57),
+    (34730, 0x12b6),
+    (35114, 0x0b5a),
+    (35469, 0x06d4),
+    (35823, 0x0ec9),
+    (36207, 0x0749),
     // 2000
-    (36561, 12, 0x0693),
-    (36915, 13, 0x1527),
-    (37299, 12, 0x052b),
-    (37653, 12, 0x0a5b),
-    (38008, 13, 0x155a),
-    (38392, 12, 0x036a),
-    (38746, 13, 0x1b55),
-    (39131, 12, 0x0ba4),
-    (39485, 12, 0x0b49),
-    (39839, 13, 0x1a93),
+    (36561, 0x0693),
+    (36915, 0x1527),
+    (37299, 0x052b),
+    (37653, 0x0a5b),
+    (38008, 0x155a),
+    (38392, 0x036a),
+    (38746, 0x1b55),
+    (39131, 0x0ba4),
+    (39485, 0x0b49),
+    (39839, 0x1a93),
     // 2010
-    (40223, 12, 0x0a95),
-    (40577, 12, 0x052d),
-    (40931, 13, 0x0a5d),
-    (41315, 12, 0x0aad),
-    (41670, 13, 0x15aa),
-    (42054, 12, 0x05d2),
-    (42408, 12, 0x0da5),
-    (42763, 13, 0x1d4a),
-    (43147, 12, 0x0d4a),
-    (43501, 12, 0x0a95),
+    (40223, 0x0a95),
+    (40577, 0x052d),
+    (40931, 0x0a5d),
+    (41315, 0x0aad),
+    (41670, 0x15aa),
+    (42054, 0x05d2),
+    (42408, 0x0da5),
+    (42763, 0x1d4a),
+    (43147, 0x0d4a),
+    (43501, 0x0a95),
     // 2020
-    (43855, 13, 0x152d),
-    (44239, 12, 0x0556),
-    (44593, 12, 0x0ab5),
-    (44948, 13, 0x15aa),
-    (45332, 12, 0x06d2),
-    (45686, 13, 0x0ea5),
-    (46070, 12, 0x0ea5),
-    (46425, 12, 0x0e4a),
-    (46779, 13, 0x0c96),
-    (47162, 12, 0x0c9b),
+    (43855, 0x152d),
+    (44239, 0x0556),
+    (44593, 0x0ab5),
+    (44948, 0x15aa),
+    (45332, 0x06d2),
+    (45686, 0x0ea5),
+    (46070, 0x0ea5),
+    (46425, 0x0e4a),
+    (46779, 0x0c96),
+    (47162, 0x0c9b),
     // 2030
-    (47517, 12, 0x055a),
-    (47871, 13, 0x0ad5),
-    (48255, 12, 0x0b69),
-    (48610, 13, 0x1752),
-    (48994, 12, 0x0752),
-    (49348, 12, 0x0b25),
-    (49702, 13, 0x164b),
-    (50086, 12, 0x0a4b),
-    (50440, 12, 0x04ab),
-    (50794, 13, 0x055b),
+    (47517, 0x055a),
+    (47871, 0x0ad5),
+    (48255, 0x0b69),
+    (48610, 0x1752),
+    (48994, 0x0752),
+    (49348, 0x0b25),
+    (49702, 0x164b),
+    (50086, 0x0a4b),
+    (50440, 0x04ab),
+    (50794, 0x055b),
     // 2040
-    (51178, 12, 0x056d),
-    (51533, 12, 0x0b69),
-    (51888, 13, 0x1b52),
-    (52272, 12, 0x0d92),
-    (52626, 13, 0x1d25),
-    (53010, 12, 0x0d25),
-    (53364, 12, 0x0a4d),
-    (53718, 13, 0x14ad),
-    (54102, 12, 0x02b6),
-    (54456, 12, 0x05b5),
+    (51178, 0x056d),
+    (51533, 0x0b69),
+    (51888, 0x1b52),
+    (52272, 0x0d92),
+    (52626, 0x1d25),
+    (53010, 0x0d25),
+    (53364, 0x0a4d),
+    (53718, 0x14ad),
+    (54102, 0x02b6),
+    (54456, 0x05b5),
+    // 2050
+    (54811, 0x0da9),
 ];
-/// The first day of lunar 2050, where both measured tables end.
-const LUNAR_END: u16 = 54811;
+/// Excel's lunisolar calendars are a table of the Gregorian years 1960 to 2050. A Gregorian year
+/// outside reads the entry 91k years away, as the Hebrew calendar reads its table, and its dates
+/// keep their own year. A date before its entry's new year is counted on from the new year of the
+/// entry before, through the real length of the Gregorian year before, and its year is that one;
+/// a month past the entry's own months goes on (8289-02-12 is 8288-14-01 at Japan's time). Before
+/// 1960's new year the entry before is the table's last, 2050, counted to 1 January within 2050
+/// itself (343 days), under the Gregorian year's number: 1 January of 1960, 2051, 2233, ... is
+/// always the 19th of month 12 (Excel 16.0.20625, 2026-12-19, sweep280 text/r12 ld1, lj1..lj3:
+/// every 1 and 20 January from 1900 to 9999; text/r11 ls2..ls7).
+const LUNAR_TABLE_YEARS: i64 = 91;
 
-/// The lunar year, month (1 to 13, a leap month numbered after its month) and day of an Excel 1900
-/// serial from 28 January 1960 to 22 January 2050. Outside, Excel's table wraps around with its
-/// labels and month lengths torn at the seam (sweep280 text/r11 ls2..ls4: 1900-01-31 is 1899-13-16,
-/// 1960-01-26 is 1960-13-14); those dates are not built.
-pub(super) fn lunisolar(serial_1900: i64, japan_time: bool) -> Option<(i64, i64, i64)> {
-    let serial = u16::try_from(serial_1900).ok().filter(|&serial| serial < LUNAR_END)?;
+/// The lunar year, month (from 1, a leap month numbered after its month) and day of a Rata Die.
+pub(super) fn lunisolar(fixed: i64, japan_time: bool) -> (i64, i64, i64) {
     let years = if japan_time { &JAPAN_TIME } else { &CHINA_TIME };
-    let next_year = years.partition_point(|&(start, _, _)| start <= serial);
-    let year_index = next_year.checked_sub(1)?;
-    let (start, months, long_months) = years[year_index];
-    let mut day = serial - start;
-    for month in 1..=i64::from(months) {
-        let length = 29 + ((long_months >> (month - 1)) & 1);
+    // The entry's new year as a day of its own Gregorian year.
+    let new_year = |index: usize| {
+        let table_year = FIRST_LUNAR_YEAR + index as i64;
+        693_594 + i64::from(years[index].0) - fixed_from_gregorian(table_year, 1, 1)
+    };
+    let year = gregorian_year(fixed);
+    let january = fixed_from_gregorian(year, 1, 1);
+    let day_of_year = fixed - january;
+    let index = (year - FIRST_LUNAR_YEAR).rem_euclid(LUNAR_TABLE_YEARS) as usize;
+    if day_of_year >= new_year(index) {
+        let (month, day) = lunar_month_day(years[index].1, day_of_year - new_year(index));
+        return (year, month, day);
+    }
+    let (previous, previous_year_days, lunar_year) = match index.checked_sub(1) {
+        Some(previous) => (previous, january - fixed_from_gregorian(year - 1, 1, 1), year - 1),
+        None => {
+            let last = years.len() - 1;
+            let last_year = FIRST_LUNAR_YEAR + last as i64;
+            (last, fixed_from_gregorian(last_year + 1, 1, 1) - fixed_from_gregorian(last_year, 1, 1), year)
+        }
+    };
+    let (month, day) = lunar_month_day(years[previous].1, day_of_year + previous_year_days - new_year(previous));
+    (lunar_year, month, day)
+}
+
+fn lunar_month_day(long_months: u16, mut day: i64) -> (i64, i64) {
+    let mut month = 1;
+    loop {
+        let length = 29 + i64::from(long_months.checked_shr(month as u32 - 1).unwrap_or(0) & 1);
         if day < length {
-            return Some((FIRST_LUNAR_YEAR + year_index as i64, month, i64::from(day) + 1));
+            return (month, day + 1);
         }
         day -= length;
+        month += 1;
     }
-    unreachable!("year starts and month lengths describe the same calendar")
 }
 
 #[cfg(test)]

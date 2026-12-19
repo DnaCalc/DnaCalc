@@ -981,7 +981,7 @@ fn own_date(id: u8, serial: i64, serial_1900: i64, date_system: WorkbookDateSyst
         8 => Some(super::calendars::hebrew(fixed)),
         22 => Some(super::calendars::persian(fixed)),
         20 => ymd_from_excel_serial(date_system, serial as f64),
-        _ => super::calendars::lunisolar(serial_1900, matches!(id, 14 | 18 | 19)),
+        _ => Some(super::calendars::lunisolar(fixed, matches!(id, 14 | 18 | 19))),
     }
 }
 
