@@ -34,6 +34,21 @@ argument that is itself a LAMBDA value. A call that would take the total past th
 A single measurement misleads here. 5,460 alone reads as "16,383 units at 3 per call"; only the
 tail-call and doubly nested shapes separate the cost of the call from the cost of what waits.
 
+## Excel bug (provisional, 2026-12-19)
+
+In Excel 16.0.20625 for Windows, reaching the budget does more than answer `#NUM!`. The same Excel
+process then answers some unrelated formulas wrongly, in new workbooks too, until the process is
+replaced. Seen so far: LOOKUP over INDIRECT of an array of addresses answers `#NUM!`, and MEDIAN,
+SMALL and AGGREGATE over some inputs are left uncalculated. The state builds up: one recursion at
+`f(f,5000)` left nothing visible, five did. One SWITCH or IFS recursion that never stops was enough.
+
+DNA Calc does not copy this; its answers never depend on formulas calculated earlier. When asking
+Excel, never send a recursion that may reach the budget to an Excel that answers other questions.
+Also measured there: IFERROR, ISERROR and ERROR.TYPE do not catch the budget's `#NUM!`, and SWITCH
+and IFS evaluate values they do not choose, so their recursions never stop. Versions, the
+reproduction, the evidence and the open questions are in
+[excel-lambda-damage-2026-12-19.md](../../research/excel-lambda-damage-2026-12-19.md) (dc-2g7y8).
+
 ## Source
 
 Commit eb4c90277 (dc-gvau3, lane fc37); test `a_named_recursion_reaches_excels_depth_on_a_deep_stack`

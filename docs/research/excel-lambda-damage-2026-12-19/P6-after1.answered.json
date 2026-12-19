@@ -1,0 +1,366 @@
+{
+  "format": "dnacalc-cell-context/1",
+  "family": "hangs",
+  "layouts": {
+    "lk": {
+      "names": {},
+      "sheets": [
+        {
+          "cells": {
+            "B1": "0x4026000000000000",
+            "B2": "0x4036000000000000",
+            "B3": "0x4040800000000000",
+            "B4": "0x4046000000000000",
+            "B5": "0x404b800000000000",
+            "D1": "0x3ff0000000000000",
+            "D2": "0x4000000000000000",
+            "D3": "0x4008000000000000",
+            "D4": "0x4010000000000000"
+          },
+          "name": "D"
+        }
+      ]
+    },
+    "dv": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {
+            "A1": "text:Name",
+            "B1": "text:Age",
+            "C1": "text:Tree",
+            "D1": "text:Yield",
+            "A2": "0x3fd3333333333333",
+            "B2": "0xc058a66666666666",
+            "C2": "0x409378b851eb851f",
+            "D2": "text:Cherry",
+            "A3": "=#REF!",
+            "B3": "logical:true",
+            "C3": "0xc079fe8f5c28f5c3",
+            "D3": "text:B",
+            "A4": "0x3edd7705d7df30a5",
+            "B4": "logical:false",
+            "C4": "0x40a9032e147ae148",
+            "A5": "logical:false",
+            "B5": "0x3ffef5c28f5c28f6",
+            "C5": "0xc07bfb851eb851ec",
+            "D5": "text:Pear",
+            "A6": "0xc0008f5c28f5c28f",
+            "B6": "0x40f0f76400000000",
+            "C6": "0x40c33c2000000000",
+            "D6": "text:Pear*",
+            "A7": "0xc029b33333333333",
+            "B7": "text: 3",
+            "C7": "0x40bd4b947ae147ae",
+            "D7": "text:B",
+            "F1": "text:Name",
+            "G1": "text:Age",
+            "F2": "0x4340000000000000",
+            "G2": "0x4032000000000000",
+            "F3": "text:FALSE",
+            "G3": "0x405659999999999a"
+          }
+        }
+      ]
+    },
+    "e": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {}
+        }
+      ]
+    },
+    "n10": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {
+            "A1": "0x3ff0000000000000",
+            "A2": "0x0000000000000000",
+            "A3": "logical:true",
+            "A4": "logical:false",
+            "A5": "text:text",
+            "A6": "text:",
+            "A7": "text:TRUE",
+            "A8": "text: TRUE ",
+            "B1": "=1/0",
+            "B2": "=NA()",
+            "B3": "=#REF!",
+            "B4": "=FILTER(1,FALSE)",
+            "B5": "=FIELDVALUE(1,\"a\")",
+            "B6": "=IMAGE(\"http://example.com/a.png\")",
+            "B7": "={1;2}",
+            "B8": "0x4058c00000000000",
+            "C1": "=2^1023*(2-2^-52)",
+            "C2": "=ROUND(8E+307*2,-308)",
+            "C3": "=-C2",
+            "C4": "=2^-1022*(1+2^-4)-2^-1022",
+            "C5": "=2^-1022*(1+2^-5)-2^-1022",
+            "C6": "=2^-1022-2^-1022*(1+2^-5)"
+          }
+        }
+      ]
+    },
+    "ov": {
+      "names": {},
+      "sheets": [
+        {
+          "cells": {
+            "B1": "=ROUND(8E+307*2,-308)",
+            "B2": "=ROUND(2^1023*(2-2^-52),-307)"
+          },
+          "name": "D"
+        }
+      ]
+    },
+    "ag": {
+      "names": {},
+      "sheets": [
+        {
+          "cells": {
+            "B1": "=ROUND(8E+307*2,-308)",
+            "B2": "0x40d3880000000000",
+            "B3": "0x40dd4c0000000000",
+            "C1": "=ROUND(8E+307*2,-308)",
+            "C2": "0x4014000000000000",
+            "C3": "0x40dd4c0000000000",
+            "D1": "=ROUND(8E+307*2,-308)",
+            "D2": "0x40c3880000000000",
+            "D3": "0x40c3884000000000",
+            "D4": "0x4008000000000000"
+          },
+          "name": "D"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "P6b 00",
+      "function": "?",
+      "layout": "lk",
+      "at": "D!AC1",
+      "formula": "=LOOKUP(3,{1;3;5},INDIRECT({\"B1\";\"B2\";\"B4\"}))",
+      "answer": {
+        "value": "0x4036000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0020271,
+        "calculate_seconds": 0.0007622
+      }
+    },
+    {
+      "id": "P6b 01",
+      "function": "?",
+      "layout": "lk",
+      "at": "D!AC1",
+      "formula": "=LOOKUP(3,{1;3;5},INDIRECT({\"B5\";\"B3\";\"B1\"}))",
+      "answer": {
+        "value": "0x4040800000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0031639,
+        "calculate_seconds": 0.0008311
+      }
+    },
+    {
+      "id": "P6b 02",
+      "function": "?",
+      "layout": "lk",
+      "at": "D!AC1",
+      "formula": "=LOOKUP(2,{1;2;3;4},INDIRECT({\"B1\";\"B2\";\"B3\";\"B4\"}))",
+      "answer": {
+        "value": "0x4036000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0011065,
+        "calculate_seconds": 0.0006368
+      }
+    },
+    {
+      "id": "P6b 03",
+      "function": "?",
+      "layout": "dv",
+      "at": "D!AC1",
+      "formula": "=DAVERAGE(A1:D7,1,F1:G4)",
+      "answer": {
+        "value": "error:Ref",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0009834,
+        "calculate_seconds": 0.0006002
+      }
+    },
+    {
+      "id": "P6b 04",
+      "function": "?",
+      "layout": "e",
+      "at": "D!AC1",
+      "formula": "=TEXT(4435/88-2*2^-47,\"# ?/44\")",
+      "answer": {
+        "value": "text:50 17/44",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.002963,
+        "calculate_seconds": 0.00109
+      }
+    },
+    {
+      "id": "P6b 05",
+      "function": "?",
+      "layout": "e",
+      "at": "D!AC1",
+      "formula": "=TEXT(15713/8-2*2^-42,\"# ?/4\")",
+      "answer": {
+        "value": "text:1964    ",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0018597,
+        "calculate_seconds": 0.0010166
+      }
+    },
+    {
+      "id": "P6b 06",
+      "function": "?",
+      "layout": "e",
+      "at": "D!AC1",
+      "formula": "=1+1",
+      "answer": {
+        "value": "0x4000000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0022591,
+        "calculate_seconds": 0.0008899
+      }
+    },
+    {
+      "id": "P6b 07",
+      "function": "?",
+      "layout": "n10",
+      "at": "D!AC1",
+      "formula": "=N(C5)*2^1022",
+      "answer": {
+        "outcome": "not-calculated",
+        "calculation_state": 2,
+        "cell_read": "0x3fa0000000000000"
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0013524,
+        "calculate_seconds": 0.0012594
+      }
+    },
+    {
+      "id": "P6b 08",
+      "function": "?",
+      "layout": "n10",
+      "at": "D!AC1",
+      "formula": "=N(C6)*2^1022",
+      "answer": {
+        "value": "0xbfa0000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0009093,
+        "calculate_seconds": 0.0008248
+      }
+    },
+    {
+      "id": "P6b 09",
+      "function": "?",
+      "layout": "ov",
+      "at": "D!AC1",
+      "formula": "=MEDIAN(5,B1,B1)",
+      "answer": {
+        "value": "0x7ff1ccf385ebc8a0",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0044302,
+        "calculate_seconds": 0.0008412
+      }
+    },
+    {
+      "id": "P6b 10",
+      "function": "?",
+      "layout": "ov",
+      "at": "D!AC1",
+      "formula": "=SMALL(VSTACK(1,B1,B1,B1),2)",
+      "answer": {
+        "value": "0x7ff1ccf385ebc8a0",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0018531,
+        "calculate_seconds": 0.0006591
+      }
+    },
+    {
+      "id": "P6b 11",
+      "function": "?",
+      "layout": "ag",
+      "at": "D!AC1",
+      "formula": "=AGGREGATE(12,6,C1:C3)",
+      "answer": {
+        "value": "0x40dd4c0000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0010313,
+        "calculate_seconds": 0.0005692
+      }
+    },
+    {
+      "id": "P6b 12",
+      "function": "?",
+      "layout": "ag",
+      "at": "D!AC1",
+      "formula": "=MEDIAN(D1:D4)",
+      "answer": {
+        "value": "0x40c3882000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0009004,
+        "calculate_seconds": 0.0005051
+      }
+    }
+  ],
+  "capture_provenance": {
+    "environment": {
+      "excel_build": "20625",
+      "excel_version": "16.0",
+      "platform": "Windows",
+      "os": "Microsoft Windows NT 10.0.26300.0",
+      "cpu": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+    },
+    "calculation_settings": {
+      "user_culture": "en-ZA",
+      "international_decimal_separator": ".",
+      "international_thousands_separator": ",",
+      "UseSystemSeparators": false,
+      "calculation_clock": "40e6a4e1d9ecdae1",
+      "calculation_clock_after": "40e6a4e1da123c1b"
+    },
+    "addins_open": [],
+    "service": "tools/excel-session/cell-context-job.ps1",
+    "timestamp": "2026-12-18T23:23:20.0077892Z",
+    "limited_route": {
+      "service": "tools/excel-session/cell-context-limited.ps1",
+      "limit_seconds": 30,
+      "one_case_per_job": true,
+      "fresh_excel_per_case": false,
+      "timestamp": "2026-12-18T23:23:47.9585547Z"
+    }
+  }
+}

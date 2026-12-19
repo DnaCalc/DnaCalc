@@ -1,0 +1,82 @@
+{
+  "format": "dnacalc-cell-context/1",
+  "family": "hangs",
+  "layouts": {
+    "t": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {
+            "A1": "0x3ff0000000000000",
+            "A2": "0x0000000000000000",
+            "A3": "logical:true",
+            "A4": "logical:false",
+            "A5": "text:text",
+            "A6": "text:",
+            "A7": "text:TRUE",
+            "A8": "text: TRUE ",
+            "B1": "=1/0",
+            "B2": "=NA()",
+            "B3": "=#REF!",
+            "B4": "=FILTER(1,FALSE)",
+            "B5": "=FIELDVALUE(1,\"a\")",
+            "B6": "=IMAGE(\"http://example.com/a.png\")",
+            "B7": "={1;2}",
+            "B8": "0x4058c00000000000",
+            "C1": "=2^1023*(2-2^-52)",
+            "C2": "=ROUND(8E+307*2,-308)",
+            "C3": "=-C2",
+            "C4": "=2^-1022*(1+2^-4)-2^-1022",
+            "C5": "=2^-1022*(1+2^-5)-2^-1022",
+            "C6": "=2^-1022-2^-1022*(1+2^-5)"
+          }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "T5-ifs 00",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IFS(n<=0,1,TRUE,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0107276,
+        "calculate_seconds": 0.0107518
+      }
+    }
+  ],
+  "capture_provenance": {
+    "environment": {
+      "excel_build": "20625",
+      "excel_version": "16.0",
+      "platform": "Windows",
+      "os": "Microsoft Windows NT 10.0.26300.0",
+      "cpu": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+    },
+    "calculation_settings": {
+      "user_culture": "en-ZA",
+      "international_decimal_separator": ".",
+      "international_thousands_separator": ",",
+      "UseSystemSeparators": false,
+      "calculation_clock": "40e6a4e1d250022f",
+      "calculation_clock_after": "40e6a4e1d27a3e2b"
+    },
+    "addins_open": [],
+    "service": "tools/excel-session/cell-context-job.ps1",
+    "timestamp": "2026-12-18T23:21:59.920263Z",
+    "limited_route": {
+      "service": "tools/excel-session/cell-context-limited.ps1",
+      "limit_seconds": 30,
+      "one_case_per_job": true,
+      "fresh_excel_per_case": false,
+      "timestamp": "2026-12-18T23:22:00.6575831Z"
+    }
+  }
+}
