@@ -222,8 +222,10 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
         excel_log1p_times(0.5, excel_x87_div(lo, hi)),
     );
     // The stored exponent joins last: with it first, 4,131 of 5,020 rows away from x = 1 matched
-    // the exact model, with it last 4,995 (64 pairs of adjacent x 1,759 of 1,760, large degrees of
-    // freedom 980 of 980).
+    // the exact model then, with it last 4,995 (64 pairs of adjacent x 1,759 of 1,760, large degrees
+    // of freedom 980 of 980). The later correction factor (`excel_exp_running_over`) closed the rest:
+    // bank F.DIST 5,764 of 5,764, and fresh calls 110 of 110 (sweep280 stats r7 fdist1) and 24 densities
+    // of 24 (dist r9 FD9).
     let density = excel_exp_running_over(
         0.0,
         &[
@@ -589,9 +591,6 @@ pub fn t_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Worksheet
         return Err(WorksheetErrorCode::Num);
     }
     let v = truncate_positive_integer(deg_freedom)?;
-    if probability == 0.5 {
-        return Ok(0.0);
-    }
     let probability = if crate::catalogue::excel_hi16_zero(probability) { 0.0 } else { probability };
     if probability < 0.5 {
         Ok(-t_upper_quantile(probability, v)?)
