@@ -5,6 +5,7 @@
   python3 tools/xtask-harness/scripts/tagged-names.py write <readings.json>
   python3 tools/xtask-harness/scripts/tagged-names.py merge --out <readings.json> <answers.json>...  (then write it)
   python3 tools/xtask-harness/scripts/tagged-names.py write-hijri <witness.json> <positions.json>
+  python3 tools/xtask-harness/scripts/tagged-names.py merge-hijri <answers.json>...
 
 `ask` sends Touchstone sheet cases (tools/excel-service/touchstone/PROTOCOL.md), one per tag: the TEXT of
 the first of each month of 2023 and of 1 to 7 January 2023 (a Sunday first) under `[$-<tag>]mmmm`, `mmm`,
@@ -22,6 +23,10 @@ then writes the host's names as well. A BCP 47 tag is listed when its names are 
 The positions file gives the `months` and `weekdays` serials in calendar order and the sampled
 `lcids` and an optional `calendar` ID (defaults to 6). The output is the shared
 name table and the readbacks for both packed calendars.
+
+`merge-hijri` adds the LCIDs excel-packed-hijri.tsv does not hold, from `cells ask` answers to one
+question per LCID and calendar (hijri_merge_probe: the twelve month and seven weekday serials of the
+fixture's section under `[$-6<lcid>]` or `[$-17<lcid>]`), and writes tagged_hijri_names.rs again.
 """
 import argparse, json, locale, pathlib, struct, sys, time
 
@@ -312,7 +317,61 @@ def write_hijri(path, positions_path):
     else:
         raise ValueError('write packed calendar 06 before adding calendar 17')
     fixture_path.write_text(base + (separator + um_al_qura if um_al_qura else '') + '\n', encoding='utf-8')
+    write_hijri_table(base, um_al_qura, builds)
 
+
+def hijri_merge_probe(calendar, lcid, months, weekdays):
+    """One question for an LCID's names under packed calendar 06 or 17 (Um al-Qura): the twelve months
+    as mmm|mmmm and the seven weekdays as ddd|dddd at the section's serials, joined by ~."""
+    text = lambda serial, code: 'TEXT(%d,"[$-%X%04X]%s")' % (serial, calendar, lcid, code)
+    parts = [text(s, 'mmm""|""mmmm') for s in months] + [text(s, 'ddd""|""dddd') for s in weekdays]
+    return '=' + '&"~"&'.join(parts)
+
+
+def merge_hijri(paths):
+    """Adds to excel-packed-hijri.tsv the LCIDs a section (calendar 06, or 17 after `calendar 17`) does
+    not hold, from `cells ask` answers to [`hijri_merge_probe`] questions, and writes the table again.
+    An LCID a section holds keeps its row."""
+    fixture_path = FIXTURE.with_name('excel-packed-hijri.tsv')
+    separator = '\ncalendar\t17\n'
+    base, _, um_al_qura = fixture_path.read_text(encoding='utf-8').rstrip('\n').partition(separator)
+    sections = {6: base.splitlines(), 0x17: um_al_qura.splitlines()}
+    serials = {
+        calendar: ([int(x) for x in lines[2].split('\t')[1].split(',')], [int(x) for x in lines[3].split('\t')[1].split(',')])
+        for calendar, lines in sections.items()
+    }
+    held = {calendar: {int(line.split('\t')[0], 16) for line in lines[4:]} for calendar, lines in sections.items()}
+    rows, builds = {6: {}, 0x17: {}}, set()
+    for path in paths:
+        doc = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+        builds.add(doc['capture_provenance']['excel_build'])
+        for case in doc['cases']:
+            formula, value = case['formula'], case['answer']['value']
+            tag = int(formula.split('[$-', 1)[1].split(']', 1)[0], 16)
+            calendar, lcid = tag >> 16, tag & 0xFFFF
+            if calendar not in sections or formula != hijri_merge_probe(calendar, lcid, *serials[calendar]) or not value.startswith('text:'):
+                raise ValueError(f'{path}: {formula[:60]} is no packed Hijri name question with a text answer')
+            parts = [part.split('|') for part in value[5:].split('~')]
+            if len(parts) != 19 or any(len(part) != 2 for part in parts):
+                raise ValueError(f'{path}: {lcid:X} has no 19 name pairs')
+            month, day = parts[:12], parts[12:]
+            if lcid not in held[calendar]:
+                rows[calendar][lcid] = [[p[1] for p in month], [p[0] for p in month], [p[1] for p in day], [p[0] for p in day]]
+    note = '; LCIDs it did not hold added from Excel ' + ', '.join(sorted(builds)) + ' (merge-hijri).'
+    for calendar, lines in sections.items():
+        if not rows[calendar]:
+            continue
+        added = ['\t'.join([f'{lcid:X}'] + ['|'.join(names) for names in fields]) for lcid, fields in rows[calendar].items()]
+        lines[4:] = sorted(lines[4:] + added, key=lambda line: int(line.split('\t')[0], 16))
+        if not lines[0].endswith('(merge-hijri).'):
+            lines[0] = lines[0].rstrip('.') + note
+        print(f'calendar {calendar:X}: {len(added)} LCIDs added')
+    base, um_al_qura = '\n'.join(sections[6]), '\n'.join(sections[0x17])
+    fixture_path.write_text(base + (separator + um_al_qura if um_al_qura else '') + '\n', encoding='utf-8')
+    write_hijri_table(base, um_al_qura, ', '.join(sorted(builds)))
+
+
+def write_hijri_table(base, um_al_qura, builds):
     def index_section(section, lists):
         tables = {}
         for line in section.splitlines()[4:]:
@@ -366,6 +425,7 @@ def main():
     h = sub.add_parser('write-hijri')
     h.add_argument('witnesses')
     h.add_argument('positions')
+    mh = sub.add_parser('merge-hijri'); mh.add_argument('answers', nargs='+')
     args = parser.parse_args()
     if args.command == 'ask':
         ask(args.out)
@@ -373,6 +433,8 @@ def main():
         write(args.readings)
     elif args.command == 'merge':
         merge(args.answers, args.out)
+    elif args.command == 'merge-hijri':
+        merge_hijri(args.answers)
     else:
         write_hijri(args.witnesses, args.positions)
 
