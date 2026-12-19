@@ -266,6 +266,32 @@ fn index_of_an_array_can_return_a_row_with_a_literal_selector() {
     }
 }
 
+/// Excel 16.0.20625 (sweep280 money r13 IX2, IX2B, through the cells service). With a row number
+/// alone, INDEX of an array of more than one row and one column gives that row, an array of one
+/// element (`=TYPE(INDEX({3;2},2))` 64), and a value parameter runs over it: WEEKNUM's week type
+/// read so leaves a later WEEKNUM no week start (#NUM!), as `{2}` does. Over a row, a single
+/// element, or with both numbers, INDEX gives the element (TYPE 1, the later WEEKNUM 12). Alone the
+/// one-element row shows its value, so the formula keeps the legacy form there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_of_a_column_array_gives_a_one_element_row() {
+    for (entered, dynamic) in [
+        ("0*WEEKNUM(45000,1)+0*WEEKNUM(45000,INDEX({3;2},2))+WEEKNUM(45000,99)", true),
+        ("WEEKNUM(45000,INDEX({2;3},1.5))", true),
+        ("WEEKNUM(45000,INDEX(LET(m,{3;2},m),2))", true),
+        ("WEEKNUM(INDEX({45000;45001},1),2)", true),
+        ("INDEX({3;2},2)+0", true),
+        ("WEEKNUM(45000,INDEX({2,3},1))", false),
+        ("WEEKNUM(45000,INDEX({2},1))", false),
+        ("WEEKNUM(45000,INDEX({3;2},2,1))", false),
+        ("WEEKNUM(45000,INDEX(INDEX({3;2},2),1))", false),
+        ("WEEKNUM(45000,@INDEX({3;2},2))", false),
+        ("INDEX({3;2},2)", false),
+    ] {
+        assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
+    }
+}
+
 /// Excel 20625 (dc-mlhgn, Touchstone). A fractional INDEX selector
 /// can select a whole row or column even when both arguments are present.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
