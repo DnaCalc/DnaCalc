@@ -114,12 +114,10 @@ fn nth(
     });
     let sorted: Vec<f64> = values.iter().map(|v| v.as_number().expect("numeric order value")).collect();
     chosen_place(&sorted, index).map_err(Exit::Error)?;
-    let chosen = &values[index];
-    if chosen.is_excel_overflow() {
-        Ok(chosen.clone())
-    } else {
-        site.number(chosen.as_number().expect("numeric order value"))
-    }
+    // The chosen number is published as it was read, a subnormal and a number past the double
+    // range included, as MEDIAN's (Excel 16.0.20625, sweep280 stats r8 item4a, C1 =
+    // 1.5*2^-1022-2^-1022: `=SMALL(C1:C2,1)` and `=LARGE(VSTACK(C1,-C1,1),2)` are C1).
+    out_chosen(site, sorted[index])
 }
 
 fn rank(
