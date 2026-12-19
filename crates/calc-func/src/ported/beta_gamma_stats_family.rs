@@ -692,9 +692,6 @@ pub fn gamma_dist_kernel(
 ///   (dc-j9k.157), `105`-step cap returning `best_x` iff `best_err <= 1e-12 * target` else `#NUM!` (dc-iuwct.58),
 ///   `|next - x| <= f64::EPSILON * x` relative-step stop returning `best_x` without evaluating
 ///   `next`, and strict-minimum residual `best_x` publication.
-/// Half of DBL_MIN: the gamma inverse's stored residual below it is zero.
-const GAMMA_RESIDUAL_FLUSH: f64 = f64::MIN_POSITIVE / 2.0;
-
 pub(super) fn gamma_halley_unit(
     prob: f64,
     a: f64,
@@ -782,14 +779,7 @@ pub(super) fn gamma_halley_unit(
         }
     };
 
-    let eval_df = |x_val: f64| -> Result<f64, WorksheetErrorCode> {
-        // Excel 16.0.20625 (fc5, dc-j9k.671; fc7, dc-v8jcp): the stored residual flushes to zero below
-        // 2^-1023 (half of DBL_MIN), as the beta inverse's does when subnormal (dc-ufazo), so a tiny
-        // probability stops once |Q - p| is that small. 500 fresh GAMMA.INV rows with p in
-        // 1e-308..1e-299: 482 of 482 answers match at 2^-1023 (456 with the DBL_MIN threshold); the
-        // plateau runs from 1.1e-308 to 1.15e-308.
-        eval_df_raw(x_val).map(|d| if d.abs() < GAMMA_RESIDUAL_FLUSH { 0.0 } else { d })
-    };
+    let eval_df = eval_df_raw;
 
     let mut best_x = x;
     let mut best_err = f64::INFINITY;
@@ -825,10 +815,16 @@ pub(super) fn gamma_halley_unit(
         // normal range (Excel 16.0.20625.20142, dc-j9k.71).
         let curvature = flush_subnormal(excel_x87_mul(df, log_slope));
         let denom = excel_x87_sub(2.0 * pdf, curvature);
+        // Halley's numerator 2 df is stored, and below the normal range it reads as zero, so the
+        // step is zero and the search ends: a tiny probability stops once |Q - p| is below 2^-1023
+        // (Excel 16.0.20625, fc5, dc-j9k.671; fc7, dc-v8jcp: 500 fresh GAMMA.INV rows with p in
+        // 1e-308..1e-299, 482 of 482 answers at that edge, 456 with DBL_MIN; the plateau runs
+        // from 1.1e-308 to 1.15e-308; sweep280 dist r9 GHALF9).
+        let numerator = crate::ported::real_policy::excel_underflow_to_zero(2.0 * df);
         let corr = if denom == 0.0 || !denom.is_finite() {
             excel_x87_div(df, pdf)
         } else {
-            excel_x87_div(2.0 * df, denom)
+            excel_x87_div(numerator, denom)
         };
         // Excel 16.0.20625.20142 (dc-j9k.71) stops when the stored Halley
         // correction is subnormal, including when the initial seed is normal.
