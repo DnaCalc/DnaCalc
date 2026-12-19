@@ -11,8 +11,8 @@
 //! CHOOSEROWS' and CHOOSECOLS' selectors may be arrays, read in row-major
 //! order. A result with no cell is #CALC!.
 //!
-//! SORT and SORTBY compare as the catalogue's comparison operators do ([`super::comparison`]):
-//! numbers by Excel's 15-digit rule, text ignoring case under Excel's collation, FALSE before
+//! SORT and SORTBY compare as the catalogue's comparison operators do ([`super::comparison`]),
+//! except that numbers are ordered by their exact binary64 values: text ignoring case under Excel's collation, FALSE before
 //! TRUE; UNIQUE takes text equal under the same collation and numbers equal as binary64. OxFunc orders kinds as blank, numbers, text, logicals, errors,
 //! and two errors as XMATCH orders them; this fragment keeps that order. A comparison the operators refuse
 //! is refused here too.

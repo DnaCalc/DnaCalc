@@ -1202,9 +1202,10 @@ pub fn pduration(
 /// present value is 0 too, before any division; a present value of 0 or values of opposite signs
 /// are #NUM! (two negative values have a positive ratio: RRI(1,-1,-3) is 2, RRI(2,-5,0) and
 /// RRI(2,5,0) -1, RRI(2,0,5), RRI(2,-5,5) and RRI(2,5,-5) #NUM!); a present value or period count
-/// below the normal range divides as zero, #DIV/0!, equal values included (sweep280 cfr2 T07, K2 =
-/// 2^-1074: RRI(K2,4,4) and RRI(2,K2,K2) are #DIV/0!, RRI(K2,0,0) 0, RRI(2,K2,0) -1, RRI(2,0,K2)
-/// #NUM!, RRI(1,2^-1022,2^-1023) -0.5).
+/// below the normal range divides as zero, #DIV/0!, equal values included (sweep280 money r6 RRI1,
+/// K3 = 2^-1023 reached by subtraction, K4 = -K3: RRI(K3,1,1), RRI(K3,2,8), RRI(4,K3,1),
+/// RRI(3,K4,-5) and RRI(3,K4,K4) are #DIV/0!, RRI(3,K4,0) -1, RRI(2,-2^-1022,-K3)
+/// -0.2928932188134524).
 pub fn rri(periods: f64, present: f64, future: f64) -> Result<f64, FinancialError> {
     validate_finite(&[periods, present, future])?;
     if periods <= 0.0 {

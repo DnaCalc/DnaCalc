@@ -147,6 +147,8 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
     // Without a reference, the active cell. A value given for it, an omitted one a formula gives
     // included, never reaches here (`crate::call`'s not_a_reference; `=CELL("row",)` cannot be
     // entered, Excel 16.0.20625, lookup r3b/DEAD).
+    // The argument whose facts a refusal names: the reference, or none for the active cell.
+    let place = (a.len() >= 2).then_some(1);
     let at = if a.len() < 2 {
         facts(site, sv, None)?
             .active_cell()
@@ -163,16 +165,16 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
         at
     };
     let format = |site: &Site<'_>, sv: &mut EvalServices<'_>| -> Step<CellFormatFacts> {
-        facts(site, sv, Some(1))?
+        facts(site, sv, place)?
             .cell_format(at)
-            .ok_or_else(|| site.not_modelled(Some(1)))
+            .ok_or_else(|| site.not_modelled(place))
     };
     let class = |site: &Site<'_>, sv: &mut EvalServices<'_>| -> Step<cell_info::FormatClass> {
         let facts = format(site, sv)?;
         let profile = sv
             .environment()
             .and_then(|environment| environment.profile)
-            .ok_or_else(|| site.not_modelled(Some(1)))?;
+            .ok_or_else(|| site.not_modelled(place))?;
         Ok(cell_info::classify(
             &facts.number_format,
             facts.builtin,
@@ -215,25 +217,25 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             match caller {
                 Some(caller) if caller.sheet() == at.sheet() => Ok(text(&local)),
                 // Another sheet's union is not measured.
-                Some(_) if areas.len() > 1 => Err(site.not_modelled(Some(1))),
+                Some(_) if areas.len() > 1 => Err(site.not_modelled(place)),
                 Some(_) => {
                     let sheet = qualified_sheet(site, at.sheet(), sv, 1)?;
                     Ok(text(&format!("{sheet}!{local}")))
                 }
-                None => Err(site.not_modelled(Some(1))),
+                None => Err(site.not_modelled(place)),
             }
         }
         "filename" => {
-            let file = facts(site, sv, Some(1))?
+            let file = facts(site, sv, place)?
                 .file()
-                .ok_or_else(|| site.not_modelled(Some(1)))?;
+                .ok_or_else(|| site.not_modelled(place))?;
             let Some(folder) = file.folder else {
                 return Ok(text(""));
             };
             let name = sv
                 .host()
                 .and_then(|host| host.sheet_name(at.sheet()))
-                .ok_or_else(|| site.not_modelled(Some(1)))?;
+                .ok_or_else(|| site.not_modelled(place))?;
             Ok(text(&format!("{folder}[{}]{name}", file.name)))
         }
         "contents" => cell_value(site, at, 1, sv),
@@ -261,7 +263,7 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             let formula = sv
                 .host()
                 .and_then(|host| host.is_formula(at))
-                .ok_or_else(|| site.not_modelled(Some(1)))?;
+                .ok_or_else(|| site.not_modelled(place))?;
             let value = cell_value(site, at, 1, sv)?;
             if formula || !matches!(value.core_ref(), CoreRef::Text(_)) {
                 return Ok(text(""));
@@ -275,9 +277,9 @@ fn cell(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Cal
             Ok(text(prefix))
         }
         "width" => {
-            let width = facts(site, sv, Some(1))?
+            let width = facts(site, sv, place)?
                 .column_width(at.sheet(), at.column())
-                .ok_or_else(|| site.not_modelled(Some(1)))?;
+                .ok_or_else(|| site.not_modelled(place))?;
             let rounded = (width.characters + 0.5).floor();
             CalcArray::from_rows(vec![vec![
                 CalcValue::number(rounded),
@@ -400,7 +402,8 @@ fn sheet(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<Ca
     let index = sheet.and_then(|sheet| sv.host().and_then(|host| host.sheet_index(sheet)));
     match index {
         Some(index) => site.number(f64::from(index)),
-        None => Err(site.not_modelled(Some(0))),
+        // What is not known is the caller's sheet when no argument is given, else the argument's.
+        None => Err(site.not_modelled((!a.is_empty()).then_some(0))),
     }
 }
 
@@ -492,29 +495,17 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let row = if a[0].is_missing() {
         0
     } else {
-        let n = site.whole_number_argument(0, &a[0])?;
-        if !n.is_finite() {
-            return fail(WorksheetErrorCode::Value);
-        }
-        address::address_integer(n)
+        address::address_integer(site.whole_number_argument(0, &a[0])?)
     };
     // An omitted column is #VALUE!, but only after the later arguments' errors (Excel 16.0.20625,
     // 2026-12-16: `=ADDRESS(1,,#DIV/0!)` is #DIV/0!, `=ADDRESS(1,,4,FALSE)` #VALUE!).
     let col = if a[1].is_missing() {
         None
     } else {
-        let n = site.whole_number_argument(1, &a[1])?;
-        if !n.is_finite() {
-            return fail(WorksheetErrorCode::Value);
-        }
-        Some(address::address_integer(n))
+        Some(address::address_integer(site.whole_number_argument(1, &a[1])?))
     };
     let abs = if given(2) {
-        let n = site.whole_number_argument(2, &a[2])?;
-        if !n.is_finite() {
-            return fail(WorksheetErrorCode::Value);
-        }
-        address::address_integer(n)
+        address::address_integer(site.whole_number_argument(2, &a[2])?)
     } else {
         1
     };

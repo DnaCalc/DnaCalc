@@ -1520,9 +1520,10 @@ mod tests {
     }
 
     /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11; fuzz seed 20261211 had 4,924 of
-    /// 31,863 ODDLYIELD rows apart). The coupon count steps from date to date and lands on month
-    /// ends only when last_interest is one (day on or past the true month's last, so serials 59 and
-    /// 60 both are); a zero DSCnl prices at the redemption and yields 0.
+    /// 31,863 ODDLYIELD rows apart). The number of periods is COUPNUM's count back from maturity;
+    /// the accrual dates step forward from last_interest, and land on month ends only when
+    /// last_interest is one (day on or past the true month's last, so serials 59 and 60 both are);
+    /// a zero DSCnl prices at the redemption and yields 0.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn odd_last_count_aligns_only_from_a_month_end_last_interest() {
