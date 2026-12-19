@@ -444,14 +444,10 @@ mod tests {
         );
     }
 
-    // Historical exact-bit Excel witnesses not matched by the generic kernel.
-    // The remaining residual is chaotic at the ULP level — no smoothly
-    // representable polynomial correction reproduces these. Kept as
-    // #[ignore]d sentinels; enable via `cargo test -- --ignored` when a
-    // kernel candidate targeting them is in flight.
+    // Exact-bit Excel witnesses the earlier ERFC tables missed; the current tables give every one,
+    // and Excel 16.0.20625 still answers them so (sweep280 dist r9 ERFCW9, 28 of 28).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[ignore = "Existing unresolved Excel body witnesses; dc-j9k owns their identification"]
     fn erfc_remaining_blocked_excel_witnesses() {
         let cases: &[(f64, f64)] = &[
             (1.6, 0.023651616655355978),

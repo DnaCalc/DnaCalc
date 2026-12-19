@@ -558,8 +558,8 @@ mod tests {
         // the ERFC body.
         let ns_neg1 = identified_std_normal_cdf(-1.0);
         assert!(
-            ns_neg1.to_bits().abs_diff(0x3fc44ed0bb7cb209) <= 1,
-            "G-F3 should not add error beyond the ERFC body; got {:#x}",
+            ns_neg1.to_bits().abs_diff(0x3fc44ed0bb7cb209) == 0,
+            "Excel 16.0.20625 NORMSDIST(-1) (sweep280 dist r9 N1-9); got {:#x}",
             ns_neg1.to_bits()
         );
         let q = crate::ported::special_dist_family::erfc_precise_kernel(

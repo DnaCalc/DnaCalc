@@ -1,0 +1,7 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"dist-r9-n1-9":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=GAUSS(-1)","function":"GAUSS","id":"dist-r9-n1-9 0000","layout":"dist-r9-n1-9","layout_sha":"8f7dc32bef35bfe884fbf15995b11625b477c997dd814d4928b7bbd3b4e9804f"},
+{"at":"D!AC1","formula":"=GAUSS(1)","function":"GAUSS","id":"dist-r9-n1-9 0001","layout":"dist-r9-n1-9","layout_sha":"ac9eb1f9d9880a5c32401b7ffa6acaf2cfe3e9e2b1561e10da569dc3457300b0"},
+{"at":"D!AC1","formula":"=NORMSDIST(-1)","function":"NORMSDIST","id":"dist-r9-n1-9 0002","layout":"dist-r9-n1-9","layout_sha":"417bd71966dfda4797255eaa03021b2ad0b0283171f1f6aa9835b36cfb80afda"},
+{"at":"D!AC1","formula":"=NORM.S.DIST(-1,TRUE)","function":"NORM.S.DIST","id":"dist-r9-n1-9 0003","layout":"dist-r9-n1-9","layout_sha":"e48581a59150fd63a6c3f8b310bfb2b3afcc1f1a4c4a25a568ed6685df478ca0"},
+{"at":"D!AC1","formula":"=NORM.DIST(-1,0,1,TRUE)","function":"NORM.DIST","id":"dist-r9-n1-9 0004","layout":"dist-r9-n1-9","layout_sha":"cf02ea3a6aebf26a8c1114b1030f2fd5ba6160128daa4ce21bb857d9fe15193d"}
+]}

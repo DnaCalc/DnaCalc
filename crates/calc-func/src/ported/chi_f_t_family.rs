@@ -1314,9 +1314,8 @@ mod tests {
         }
 
         // holdout_bfrac_signed_lam (sm + lg = 1 + 2^-52; baseline before dc-j9k.83 off 20..40 ULP).
-        // Under Excel's Eq. (2.8) Modified-Lentz bfrac (cb18 / dc-j9k.89), these rows retain
-        // the unmasked upstream f_tails/beta_density_at prefactor residual (+1, +3, -5 ULP across
-        // the 0.5 binade; owned by dc-j9k.44 / dc-j9k.55).
+        // Under Excel's Eq. (2.8) Modified-Lentz bfrac (cb18 / dc-j9k.89). These rows were 1, 3 and
+        // 5 ULP off when the prefactor was still open (dc-j9k.44 / dc-j9k.55); they are exact now.
         let got_sl1 = f_dist_kernel(
             f64::from_bits(0x3ff0000000000001),
             f64::from_bits(0x4064c00000000000),
@@ -1326,7 +1325,7 @@ mod tests {
         .unwrap()
         .to_bits();
         assert!(
-            got_sl1.abs_diff(0x3fe00ddf7fa2d126) <= 3,
+            got_sl1.abs_diff(0x3fe00ddf7fa2d126) == 0,
             "holdout_bfrac_signed_lam #1: got {got_sl1:#018x}, expected 0x3fe00ddf7fa2d126"
         );
         let got_sl2 = f_dist_kernel(
@@ -1338,7 +1337,7 @@ mod tests {
         .unwrap()
         .to_bits();
         assert!(
-            got_sl2.abs_diff(0x3fe0033aa6341574) <= 3,
+            got_sl2.abs_diff(0x3fe0033aa6341574) == 0,
             "holdout_bfrac_signed_lam #2: got {got_sl2:#018x}, expected 0x3fe0033aa6341574"
         );
         let got_sl3 = f_dist_rt_kernel(
@@ -1349,7 +1348,7 @@ mod tests {
         .unwrap()
         .to_bits();
         assert!(
-            got_sl3.abs_diff(0x3fdff98ab397d517) <= 6,
+            got_sl3.abs_diff(0x3fdff98ab397d517) == 0,
             "holdout_bfrac_signed_lam #3: got {got_sl3:#018x}, expected 0x3fdff98ab397d517"
         );
     }
@@ -1386,7 +1385,7 @@ mod tests {
             .expect("finite F.DIST PDF");
             let diff = got.to_bits().abs_diff(excel);
             assert!(
-                diff <= 7,
+                diff == 0,
                 "F.DIST({x_bits:#018x}, {d1_bits:#018x}, {d2_bits:#018x}, FALSE) got {:#018x}, Excel {excel:#018x} ({diff} ULP)",
                 got.to_bits()
             );
@@ -1494,7 +1493,7 @@ mod tests {
                 .unwrap()
                 .to_bits();
             assert!(
-                got_nz_2t != 0 && got_nz_2t.abs_diff(exp_nz_2t) <= 2,
+                got_nz_2t != 0 && got_nz_2t.abs_diff(exp_nz_2t) == 0,
                 "TDIST({x_nz:#018x}, {df}, 2) [{label}] got {got_nz_2t:#018x}, expected {exp_nz_2t:#018x}"
             );
             let got_zr_1t = tdist_kernel(f64::from_bits(x_zr), df, 1.0)
@@ -1605,8 +1604,8 @@ mod tests {
                 "bup_160 BETADIST({x_bits:#018x}, {a}, {b}) [{label}] got {got:#018x}, expected {expected:#018x}"
             );
         }
-        // When bpser's scaled term is subnormal inside bup_160, retaining the subnormal series
-        // stays within ~151 ULP of Excel (flushing would lose ~1.7e10 ULP).
+        // When bpser's scaled term is subnormal inside bup_160, the subnormal series is retained
+        // (flushing it would lose ~1.7e10 ULP); the answer is Excel's exactly.
         let sub_bup160 = beta_dist_kernel(
             f64::from_bits(0x3fdd3fd2ea0810a8),
             900.5,
@@ -1618,8 +1617,8 @@ mod tests {
         .unwrap()
         .to_bits();
         assert!(
-            sub_bup160.abs_diff(0x012a7e15d83900e8) <= 200,
-            "bup_160 subnormal bpser kept within 200 ULP, got {sub_bup160:#018x}"
+            sub_bup160.abs_diff(0x012a7e15d83900e8) == 0,
+            "bup_160 subnormal bpser, Excel 0x012a7e15d83900e8, got {sub_bup160:#018x}"
         );
     }
 

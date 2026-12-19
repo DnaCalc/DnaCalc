@@ -1438,7 +1438,7 @@ mod tests {
         .to_bits();
         let exp_239 = 0x3e870a244375fef5_u64;
         assert!(
-            got_239.abs_diff(exp_239) <= 2,
+            got_239.abs_diff(exp_239) == 0,
             "$[239] got {got_239:#018x}, expected {exp_239:#018x} ({} ULP)",
             got_239.abs_diff(exp_239)
         );
@@ -1478,11 +1478,11 @@ mod tests {
             .unwrap()
             .to_bits();
         assert!(
-            at_10k.abs_diff(0x3f7464f2c23df2c5) <= 6,
+            at_10k.abs_diff(0x3f7464f2c23df2c5) == 0,
             "at_10k got {at_10k:#018x}, expected ~0x3f7464f2c23df2c5 ({} ULP)",
             at_10k.abs_diff(0x3f7464f2c23df2c5)
         );
-        assert!(above_10k.abs_diff(0x3f7464f2c23df585) <= 2);
+        assert!(above_10k.abs_diff(0x3f7464f2c23df585) == 0);
 
         // $[368] (ww2 dc-iuwct.52-current-BINOMDIST.json & BINOM.DIST.json): reflected mass & CDF.
         let got_368_pmf = binom_dist_kernel(
@@ -1495,7 +1495,7 @@ mod tests {
         .to_bits();
         let exp_368_pmf = 0x241a688b62963e03_u64;
         assert!(
-            got_368_pmf.abs_diff(exp_368_pmf) <= 2,
+            got_368_pmf.abs_diff(exp_368_pmf) == 0,
             "$[368] PMF got {got_368_pmf:#018x}, expected {exp_368_pmf:#018x} ({} ULP)",
             got_368_pmf.abs_diff(exp_368_pmf)
         );
@@ -1509,7 +1509,7 @@ mod tests {
         .to_bits();
         let exp_368_cdf = 0x2420acf3c222a627_u64;
         assert!(
-            got_368_cdf.abs_diff(exp_368_cdf) <= 2,
+            got_368_cdf.abs_diff(exp_368_cdf) == 0,
             "$[368] CDF got {got_368_cdf:#018x}, expected {exp_368_cdf:#018x} ({} ULP)",
             got_368_cdf.abs_diff(exp_368_cdf)
         );
@@ -1579,14 +1579,14 @@ mod tests {
             .unwrap()
             .to_bits();
         assert!(
-            got_f13.abs_diff(0x05ec703f7dba5b13) <= 4,
+            got_f13.abs_diff(0x05ec703f7dba5b13) == 0,
             "45000-706-13 got {got_f13:#018x}, expected 0x05ec703f7dba5b13"
         );
         let got_933_f1 = negbinom_dist_kernel(1.0, 933.0, f64::from_bits(0x3fddc2cf0abec727), true)
             .unwrap()
             .to_bits();
         assert!(
-            got_933_f1 != 0 && got_933_f1.abs_diff(0x001413c2eb41cb11) <= 300,
+            got_933_f1 != 0 && got_933_f1.abs_diff(0x001413c2eb41cb11) == 0,
             "933-714.38-1 got {got_933_f1:#018x}, expected 0x001413c2eb41cb11"
         );
 
@@ -1600,7 +1600,7 @@ mod tests {
             .unwrap()
             .to_bits();
         assert!(
-            got_bup_nz != 0 && got_bup_nz.abs_diff(0x05b1c25ea3ebd38b) <= 64,
+            got_bup_nz != 0 && got_bup_nz.abs_diff(0x05b1c25ea3ebd38b) == 0,
             "BETA.DIST(exp(-709/45000), 45000, 14.1, TRUE) got {got_bup_nz:#018x}"
         );
         assert_eq!(got_bup_zr, 0, "BETA.DIST(exp(-709.5/45000), 45000, 14.1, TRUE)");
@@ -1861,9 +1861,9 @@ mod tests {
         )
         .unwrap()
         .to_bits();
-        assert!(sep_5.abs_diff(0x3f383d4ea9547de6) <= 2);
+        assert!(sep_5.abs_diff(0x3f383d4ea9547de6) == 0);
 
-        // Remaining ax2 BINOMDIST basym rows ($[335] was -4 ULP, $[166] was +15 ULP; now <= 2 ULP).
+        // Remaining ax2 BINOMDIST basym rows ($[335] was -4 ULP, $[166] was +15 ULP; now exact).
         let bounded_binom_rows: &[(u64, u64, u64, u64)] = &[
             (0x40c6a58000000000, 0x40e5f90000000000, 0x3fd0dd22c5403d7d, 0x3f646a26aecb7f68), // $[335]
             (0x40d3fa4000000000, 0x40e5f90000000000, 0x3fddf0e8aecfe47e, 0x3e442976df952601), // $[166]
@@ -1878,7 +1878,7 @@ mod tests {
             .unwrap()
             .to_bits();
             assert!(
-                got.abs_diff(exp) <= 2,
+                got.abs_diff(exp) == 0,
                 "BINOMDIST({kb:#018x}, {nb:#018x}, {pb:#018x}, TRUE) got {got:#018x}, expected {exp:#018x} ({} ULP)",
                 got.abs_diff(exp)
             );
