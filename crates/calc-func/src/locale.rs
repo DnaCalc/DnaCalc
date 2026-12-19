@@ -157,6 +157,44 @@ impl LocaleId {
         }
     }
 
+    /// The Excel locale identifier of the profile's locale (the first of those
+    /// [`Self::from_excel_lcid`] maps to it); `None` for the current Excel host.
+    pub const fn excel_lcid(self) -> Option<u16> {
+        Some(match self {
+            LocaleId::EnUs => 0x0409,
+            LocaleId::EnGb => 0x0809,
+            LocaleId::EnIe => 0x1809,
+            LocaleId::EnAu => 0x0C09,
+            LocaleId::EnNz => 0x1409,
+            LocaleId::EnZa => 0x1C09,
+            LocaleId::EnIn => 0x4009,
+            LocaleId::EnCa => 0x1009,
+            LocaleId::EnPh => 0x3409,
+            LocaleId::DeDe => 0x0407,
+            LocaleId::RuRu => 0x0419,
+            LocaleId::FiFi => 0x040B,
+            LocaleId::EtEe => 0x0425,
+            LocaleId::LvLv => 0x0426,
+            LocaleId::LtLt => 0x0427,
+            LocaleId::SkSk => 0x041B,
+            LocaleId::CsCz => 0x0405,
+            LocaleId::NbNo => 0x0414,
+            LocaleId::NnNo => 0x0814,
+            LocaleId::FrFr => 0x040C,
+            LocaleId::EsEs => 0x040A,
+            LocaleId::PtPt => 0x0816,
+            LocaleId::ItIt => 0x0410,
+            LocaleId::NlNl => 0x0413,
+            LocaleId::PlPl => 0x0415,
+            LocaleId::PtBr => 0x0416,
+            LocaleId::JaJp => 0x0411,
+            LocaleId::KoKr => 0x0412,
+            LocaleId::ZhCn => 0x0804,
+            LocaleId::HuHu => 0x040E,
+            LocaleId::CurrentExcelHost => return None,
+        })
+    }
+
     /// Map a supported Excel locale identifier to its profile identity.
     pub const fn from_excel_lcid(lcid: u16) -> Option<Self> {
         match lcid {
