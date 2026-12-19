@@ -82,9 +82,12 @@ fn fallback_selected(
 }
 
 /// Arrays need the evaluator's lifting route. A callable is one value and keeps
-/// its identity through fallback selection (fn5 selection005/006).
+/// its identity through fallback selection (fn5 selection005/006), and so is an array given on as
+/// one value, which comes back as it is (`CalcArray::given_as_one_value`; Excel 16.0.20625,
+/// sweep280 money r11 OV2: `=ROWS(IFERROR(t,0))` is 1 for such a t of three rows).
 fn not_scalar(value: &CalcValue) -> bool {
-    value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Array(_))
+    value.callable_value().is_none()
+        && matches!(value.core_ref(), CoreRef::Array(array) if !array.is_one_value())
 }
 
 /// IFERROR and IFNA through `invoke` on arguments that record what the call interface asks for.

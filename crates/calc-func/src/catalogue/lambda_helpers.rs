@@ -273,6 +273,7 @@ fn reduce_task(
         at,
         arguments: None,
         cells,
+        read: false,
     };
     Ok(Box::new(task))
 }
@@ -436,6 +437,8 @@ struct HelperTask {
     at: usize,
     arguments: Option<Vec<CalcValue>>,
     cells: Vec<CalcValue>,
+    /// A call read an element where one value is taken ([`crate::call::CallableInvoker::took_element_value`]).
+    read: bool,
 }
 
 fn helper(
@@ -454,6 +457,7 @@ fn helper(
         at: 0,
         arguments: None,
         cells: Vec::new(),
+        read: false,
     })
 }
 
@@ -481,6 +485,10 @@ impl KernelTask for HelperTask {
                 }
             }
             let (shape_cols, at) = (self.shape.cols, self.at);
+            // A new call: what was read before it is not this call's.
+            if self.arguments.is_none() {
+                sv.callables().ok_or_else(refused)?.took_element_value();
+            }
             let args = self.arguments.get_or_insert_with(|| match &self.input {
                 HelperInput::Map(sources) => sources
                     .iter()
@@ -531,15 +539,21 @@ impl KernelTask for HelperTask {
                     CalcValue::number((self.at % self.shape.cols + 1) as f64),
                 ],
             });
-            let value = match sv
-                .callables()
-                .ok_or_else(refused)?
-                .call_slice_keeping_reference(&self.callee, args)
-            {
-                Ok(Some(value)) => value,
+            // The elements MAP, BYROW, BYCOL and SCAN give are marked, so that the evaluator notes
+            // a LAMBDA reading one where one value is taken ([`Self::read`]).
+            if !matches!(self.input, HelperInput::MakeArray) {
+                let element = usize::from(matches!(self.input, HelperInput::Reduce { .. }));
+                for argument in args.iter_mut().skip(element) {
+                    *argument = std::mem::replace(argument, CalcValue::empty()).helper_element();
+                }
+            }
+            let invoker = sv.callables().ok_or_else(refused)?;
+            let value = match invoker.call_slice_keeping_reference(&self.callee, args) {
+                Ok(Some(value)) => value.without_helper_mark(),
                 Ok(None) => return Ok(None),
                 Err(CallAbandoned) => return Err(refused()),
             };
+            self.read |= invoker.took_element_value();
             let keep = if let HelperInput::Reduce {
                 accumulator, scan, ..
             } = &mut self.input
@@ -554,7 +568,7 @@ impl KernelTask for HelperTask {
                 let Some(value) = cell(value) else {
                     return Ok(Some(CalcValue::error(W::Calc)));
                 };
-                self.cells.push(value);
+                self.cells.push(value.without_helper_mark());
             }
             self.arguments = None;
             self.at += 1;
@@ -568,6 +582,17 @@ impl KernelTask for HelperTask {
                 scan: false,
                 ..
             } => accumulator.clone(),
+            // A LAMBDA that read an element where one value is taken worked its result out element
+            // by element: INDEX spills it out of a group's cell (Excel 16.0.20625, sweep280 money
+            // r10 X7-X9, r11 X10: in a GROUPBY LAMBDA, `MAP({5;6},LAMBDA(v,v+0))`, `ISNUMBER(v)`,
+            // `LEN(v)`, `T(v)`, `TYPE(v)`, `TRANSPOSE(v)`, `IF(v,v,v)` and `MATCH(v,{5;6},0)` spill,
+            // while `v`, `SUM(v)`, `COUNT(v)`, `INDEX(v,1)`, `VSTACK(v)`, `CHOOSE(1,v)` and
+            // `LAMBDA(a,a)(v)` show the first element).
+            _ if self.read => CalcValue::array(
+                CalcArray::new(self.shape, std::mem::take(&mut self.cells))
+                    .expect("one cell per item of the shape")
+                    .computed_for_group_index(),
+            ),
             _ => array(self.shape, std::mem::take(&mut self.cells)),
         }))
     }

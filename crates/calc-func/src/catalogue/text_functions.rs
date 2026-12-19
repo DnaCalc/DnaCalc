@@ -290,6 +290,12 @@ fn t_of(
             let first = crate::value::GridArea::cell(reference.areas()[0].first());
             (super::information::referenced(site, first, services)?, true)
         }
+        // An element that holds an array (a GROUPBY cell holding its LAMBDA's array) is read at
+        // its first element, as N reads it (Excel 16.0.20625, sweep280 money r11 OV1:
+        // `=T(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0))` spills a, x; b, z).
+        CoreRef::Array(array) if argument.callable_value().is_none() => {
+            return t_of(site, array.get(0, 0).expect("an array has a first element"), services);
+        }
         _ => (argument.clone(), false),
     };
     match value.core_ref() {

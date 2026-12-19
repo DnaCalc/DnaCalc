@@ -394,6 +394,12 @@ pub trait CallableInvoker {
         self.call_slice(callable, arguments)
     }
 
+    /// Whether a LAMBDA called since the last ask read an element marked
+    /// [`CalcValue::helper_element`] where one value is taken; asking clears it.
+    fn took_element_value(&mut self) -> bool {
+        false
+    }
+
     /// The value of the formula in `cell`, a criterion of a D function under a heading that names
     /// no field, for the record `record` (from 0) of `records`, the list's rows below its labels
     /// down to the sheet's last used row. Excel reads the formula as written for the first record:

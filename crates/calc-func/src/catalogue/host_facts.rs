@@ -566,7 +566,13 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
     // (`Instruction::NewArray`) and passes on the mark of an array given. TRANSPOSE called as a
     // function value marks nothing (Excel 16.0.20625, sweep280 money r10 X6:
     // `LAMBDA(x,LET(f,TRANSPOSE,f(A1:A2)))` shows 5 where `LAMBDA(x,TRANSPOSE(A1:A2))` spills).
+    // An array taken out of a group's cell is turned and given on as one value, as FILTER gives
+    // it back ([`CalcArray::given_as_one_value`]; Excel 16.0.20625, sweep280 money r9 FB3: with b
+    // INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2), `=TRANSPOSE(b)` spills 7;8 and
+    // `=ROWS(TRANSPOSE(b))` is 1).
+    let boxed = array.is_boxed();
     CalcArray::from_rows(transposed)
+        .map(|turned| if boxed { turned.given_as_one_value() } else { turned })
         .map(CalcValue::array)
         .ok_or_else(|| site.not_modelled(None))
 }

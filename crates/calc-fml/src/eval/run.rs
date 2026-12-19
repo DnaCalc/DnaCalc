@@ -683,6 +683,7 @@ fn evaluate_slice(
     });
     let mut run = Run {
         held: None,
+        element_read: Cell::new(false),
         criterion: false,
         current_name: None,
         name_blocks: Vec::new(),
@@ -736,8 +737,11 @@ fn evaluate_slice(
         if reference_result {
             return Ok(value);
         }
+        // A legacy formula's reference result, and a reference held in a group's cell
+        // ([`CalcValue::group_cell_reference`]), give their implicit intersection with the cell.
+        let intersects = instance.plan.form == FormulaForm::Legacy || value.is_group_cell_reference();
         let value = match (instance.plan.form, value.core_ref()) {
-            (FormulaForm::Legacy, CoreRef::Reference(reference)) => {
+            (_, CoreRef::Reference(reference)) if intersects => {
                 match refops::intersect_cell(reference, at) {
                     Some(cell) => reader.value_of(&ReferenceLike::cell(cell))?,
                     None => CalcValue::error(WorksheetErrorCode::Value),
@@ -801,6 +805,9 @@ fn evaluate_slice(
 }
 
 struct Run<'a, 'r> {
+    /// A value marked [`CalcValue::helper_element`] was read where one value is taken since a
+    /// helper last asked ([`calc_func::CallableInvoker::took_element_value`]).
+    element_read: Cell<bool>,
     current_name: Option<Arc<ActiveName>>,
     /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
     /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
@@ -1658,6 +1665,39 @@ impl Run<'_, '_> {
         value: CalcValue,
         admission: Admission,
     ) -> Result<CalcValue, EvalFault> {
+        // A reference held in a group's cell is read as a legacy formula reads a reference
+        // ([`CalcValue::group_cell_reference`]): where it intersects one, as TYPE's does
+        // (`=TYPE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),1,2))` is 1 in row 1), the
+        // reference gives its implicit intersection with the formula's cell.
+        let one_value = target.0.parameter_class(index) == Some(ParameterClass::Value)
+            || target
+                .0
+                .legacy_place(index)
+                .is_some_and(|legacy| legacy.intersects_reference(false));
+        // A helper's element read where one value is taken: at such a place, at a parameter of a
+        // function that runs once per element (T, N), or at one that takes only a reference given
+        // a value (it runs once per element then), but not as a result IFS or SWITCH chooses
+        // ([`CalcValue::helper_element`]; Excel 16.0.20625, sweep280 money r10 X9, r11 X10:
+        // `MAP({5;6},LAMBDA(v,N(v)))`, `T(v)` and `SUMIF(v,">0")` spill out of a group cell,
+        // `IFS(TRUE,v)` and `SWITCH(1,1,v)` show 5).
+        if value.is_helper_element() {
+            let chosen = match target.0.traits().paired_result {
+                calc_func::PairedResult::Odd => index % 2 == 1,
+                calc_func::PairedResult::EvenAfterSelector => index >= 2 && index % 2 == 0,
+                calc_func::PairedResult::None => false,
+            };
+            let per_element = target.0.traits().lift_dynamic_references
+                || takes_only_a_reference(target, index) && value.as_reference().is_none();
+            if !chosen && (one_value || per_element) {
+                self.element_read.set(true);
+            }
+        }
+        if value.is_group_cell_reference()
+            && target.0.parameter_class(index) != Some(ParameterClass::Value)
+            && one_value
+        {
+            return self.admit_value(value, Admission::IntersectAll);
+        }
         if target.0.parameter_class(index) != Some(ParameterClass::Value) {
             return Ok(value);
         }
@@ -1716,6 +1756,13 @@ impl Run<'_, '_> {
                 {
                     return self.reader.value_of(reference);
                 }
+                // A reference held in a group's cell gives its implicit intersection with the
+                // formula's cell ([`CalcValue::group_cell_reference`]).
+                let admission = if value.is_group_cell_reference() {
+                    Admission::IntersectAll
+                } else {
+                    admission
+                };
                 match admission {
                     Admission::Lift => self.reader.values_of_lazily(reference),
                     Admission::IntersectAll | Admission::IntersectReferences => {
@@ -1842,6 +1889,7 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
+            let admitted = one_value_admitted(target, form, index, admitted);
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -2902,12 +2950,14 @@ impl Run<'_, '_> {
             let supplied = self.reader.supplied(std::slice::from_ref(first), fault)?;
             call.values[0] = supplied.into_iter().next();
         }
-        let lifted = is_lifted(
-            target,
-            self.instance.plan.form,
-            0,
-            call.values[0].as_ref().expect("first argument"),
-        ) || (target.0.argument_demand() == ArgumentDemand::FallbackOnError
+        // IFERROR and IFNA give an array given on as one value back as it is
+        // ([`one_value_admitted`]; `=ROWS(IFERROR(t,0))` is 1).
+        let first = call.values[0].as_ref().expect("first argument");
+        let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
+        let passed_whole = fallback && first.as_array().is_some_and(CalcArray::is_one_value);
+        let lifted = !passed_whole
+            && is_lifted(target, self.instance.plan.form, 0, first)
+            || (fallback
             && call
                 .values
                 .get(1)
@@ -3294,6 +3344,7 @@ impl Run<'_, '_> {
         let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
         let mut run = Run {
             held: None,
+            element_read: Cell::new(false),
             criterion: true,
             current_name: None,
             name_blocks: Vec::new(),
@@ -4113,10 +4164,13 @@ fn lifts_over_references(target: Target, form: FormulaForm) -> bool {
 /// Whether `value` is an array holding a reference: OFFSET or INDIRECT lifted over an array
 /// (dc-b1l).
 fn reference_array(value: &CalcValue) -> bool {
+    // A reference a group's cell holds is that cell's value, not one of an array of references
+    // ([`CalcValue::group_cell_reference`]): `=ROWS(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C1),0,0))`
+    // is 2 (Excel 16.0.20625, sweep280 money r11 GR1).
     lifted_array(value).is_some_and(|array| {
-        array
-            .iter_row_major()
-            .any(|element| matches!(element.core_ref(), CoreRef::Reference(_)))
+        array.iter_row_major().any(|element| {
+            matches!(element.core_ref(), CoreRef::Reference(_)) && !element.is_group_cell_reference()
+        })
     })
 }
 
@@ -4136,6 +4190,36 @@ fn first_element(array: &CalcArray) -> CalcValue {
     match value.core_ref() {
         CoreRef::Missing => CalcValue::empty(),
         _ => value.clone(),
+    }
+}
+
+/// An array given on as one value ([`CalcArray::given_as_one_value`]: FILTER's fallback or
+/// TRANSPOSE of an array taken out of a group's cell) as argument `index` of `target` reads it: an
+/// operator, and a parameter that runs the call once per element, the whole array; a parameter
+/// that takes an array whole its first element (Excel 16.0.20625, sweep280 money r11 OV1, OV2: with
+/// t the one-value column 1;2;3, `=t*10`, `=ISNUMBER(t)`, `=ABS(t)` and `=N(t)` spill three
+/// rows, while `=ROWS(SORT(t))`, `=ROWS(TAKE(t,5))`, `=ROWS(HSTACK(t,1))`, `=SUM(t)`,
+/// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Not this rule:
+/// `=VSTACK(t,9)` spills four rows, `=XLOOKUP(3,t,{7;8;9})` is 9 and
+/// `=MMULT(TRANSPOSE(TRANSPOSE(t)),{1;1;1})` 6 (DONE-8, still differing).
+fn one_value_admitted(target: Target, form: FormulaForm, index: usize, value: CalcValue) -> CalcValue {
+    match value.core_ref() {
+        CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
+            // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
+            // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
+            if chooses(target) || target.0.argument_demand() == ArgumentDemand::FallbackOnError {
+                return value;
+            }
+            let whole = CalcValue::array(array.clone().ordinary());
+            let per_element = is_lifted(target, form, index, &whole)
+                || target.0.traits().lift_dynamic_references;
+            if target.0.notation() != calc_func::Notation::Call || per_element {
+                whole
+            } else {
+                first_element(array)
+            }
+        }
+        _ => value,
     }
 }
 
@@ -4430,6 +4514,10 @@ impl CallableInvoker for Callables<'_, '_, '_> {
     ) -> Result<Option<CalcValue>, CallAbandoned> {
         self.slice(callable, arguments, false)
     }
+
+    fn took_element_value(&mut self) -> bool {
+        self.run.element_read.replace(false)
+    }
     fn call(
         &mut self,
         callable: &CalcValue,
@@ -4707,6 +4795,7 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let run = Run {
                 held: None,
+                element_read: Cell::new(false),
                 criterion: false,
                 current_name: None,
                 name_blocks: Vec::new(),
@@ -7149,6 +7238,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let mut child = Run {
             criterion: self.run.criterion,
             held: None,
+            element_read: Cell::new(false),
             current_name: self.run.current_name.clone(),
             name_blocks: self.run.name_blocks.clone(),
             instance: &instance,

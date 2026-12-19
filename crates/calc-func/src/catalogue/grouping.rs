@@ -420,7 +420,9 @@ fn call(
         calls.next += 1;
         return Ok(value.clone());
     }
-    match invoker.call_slice(f, args) {
+    // A reference the function gives stays one: the group's cell holds it
+    // ([`CalcValue::group_cell_reference`]).
+    match invoker.call_slice_keeping_reference(f, args) {
         Ok(Some(value)) => {
             calls.done.push(value.clone());
             calls.next += 1;
@@ -548,7 +550,7 @@ fn aggregate(
     }
     Ok(match result.core_ref() {
         CoreRef::Array(array) => CalcValue::array(array.clone().held_in_group_cell()),
-        CoreRef::Reference(_) => CalcValue::error(W::Value),
+        CoreRef::Reference(reference) => CalcValue::group_cell_reference(reference.clone()),
         CoreRef::Missing => CalcValue::empty(),
         _ => result,
     })

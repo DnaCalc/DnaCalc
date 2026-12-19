@@ -164,6 +164,13 @@ impl ArrayShape {
 /// element where one value is taken (`=INDEX(g,1,2)*10` is 10, TYPE gives the first element's
 /// type) and the whole array where an array is taken (ROWS, SUM, VSTACK). A group LAMBDA can
 /// also produce an array that INDEX returns unboxed, so it can spill.
+///
+/// A function that takes a boxed array whole and gives it back (FILTER's fallback, TRANSPOSE)
+/// gives the opposite: an array given on as one value ([`CalcArray::given_as_one_value`]), whose
+/// first element a function reads, while an operator and the formula's result take the whole
+/// array (Excel 16.0.20625, sweep280 money r9 FB3, GB3: with b the boxed {7,8},
+/// `=ROWS(FILTER({1;2},{0;0},b))` 1, `=SUM(TRANSPOSE(b))` 7, `=INDEX(TRANSPOSE(b),1,2)` #REF!,
+/// `=FILTER({1;2},{0;0},b)*2` spills 14, 16 and `=TRANSPOSE(b)` spills 7, 8).
 #[derive(Clone, Debug)]
 pub struct CalcArray {
     shape: ArrayShape,
@@ -177,6 +184,7 @@ enum ArrayExposure {
     Boxed,
     Computed,
     SpillWhenIndexed,
+    OneValue,
 }
 
 impl PartialEq for CalcArray {
@@ -265,6 +273,23 @@ impl CalcArray {
     /// Whether this array was taken out of an array's cell (see the type's documentation).
     pub const fn is_boxed(&self) -> bool {
         matches!(self.exposure, ArrayExposure::Boxed)
+    }
+
+    /// This array given on as one value (see the type's documentation).
+    pub fn given_as_one_value(mut self) -> Self {
+        self.exposure = ArrayExposure::OneValue;
+        self
+    }
+
+    /// Whether this array is given on as one value (see the type's documentation).
+    pub const fn is_one_value(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::OneValue)
+    }
+
+    /// This array with no exposure: the array an operator works on.
+    pub fn ordinary(mut self) -> Self {
+        self.exposure = ArrayExposure::Ordinary;
+        self
     }
 
     /// Record that this array was worked out element by element (a lifted operator or function),
@@ -730,6 +755,8 @@ enum ValueMetadata {
     Image(ImageValue),
     Cube(CubeValue),
     SheetNamedReference,
+    GroupCellReference,
+    HelperElement,
     Unread(CellKey),
 }
 
@@ -840,6 +867,52 @@ impl CalcValue {
     /// ([`Self::sheet_named_reference`]).
     pub fn is_sheet_named_reference(&self) -> bool {
         matches!(self.metadata.as_deref(), Some(ValueMetadata::SheetNamedReference))
+    }
+
+    /// A reference a GROUPBY or PIVOTBY LAMBDA gave, held in the group's cell. It is the reference
+    /// where one is taken (ROWS, SUM, ISREF), and where one value is taken, and as a formula's
+    /// result, its implicit intersection with the formula's cell (Excel 16.0.20625, sweep280
+    /// money r11 GR1, the formula in row 1: with g = GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),
+    /// `=ROWS(INDEX(g,1,2))` 2, `=ISREF(INDEX(g,1,2))` TRUE, `=SUM(INDEX(g,1,2))` 15,
+    /// `=INDEX(g,1,2)*2` 14 and `=INDEX(g,1,2)` 7; over A2:A3 `=INDEX(g,1,2)` is #VALUE!).
+    pub fn group_cell_reference(reference: ReferenceLike) -> Self {
+        Self {
+            core: CoreValue::Reference(reference),
+            metadata: Some(Arc::new(ValueMetadata::GroupCellReference)),
+        }
+    }
+
+    /// Whether the value is a reference held in a group's cell ([`Self::group_cell_reference`]).
+    pub fn is_group_cell_reference(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::GroupCellReference))
+    }
+
+    /// This value as an element MAP, BYROW, BYCOL or SCAN gives its LAMBDA: the evaluator notes
+    /// when the LAMBDA reads it where one value is taken, which marks the helper's result as
+    /// worked out element by element ([`CalcArray::computed_for_group_index`]). A value that
+    /// carries other qualification (a LAMBDA, an image, ...) is left as it is.
+    pub fn helper_element(self) -> Self {
+        match self.metadata {
+            None => Self {
+                core: self.core,
+                metadata: Some(Arc::new(ValueMetadata::HelperElement)),
+            },
+            Some(_) => self,
+        }
+    }
+
+    /// Whether the value is an element a helper gave its LAMBDA ([`Self::helper_element`]).
+    pub fn is_helper_element(&self) -> bool {
+        matches!(self.metadata.as_deref(), Some(ValueMetadata::HelperElement))
+    }
+
+    /// This value without the mark of [`Self::helper_element`].
+    pub fn without_helper_mark(self) -> Self {
+        if self.is_helper_element() {
+            Self { core: self.core, metadata: None }
+        } else {
+            self
+        }
     }
 
     /// An element of a computed array whose cell could not be read yet: its own formula's cell,
@@ -1010,6 +1083,8 @@ impl CalcValue {
                 | ValueMetadata::Image(_)
                 | ValueMetadata::Cube(_)
                 | ValueMetadata::SheetNamedReference
+                | ValueMetadata::GroupCellReference
+                | ValueMetadata::HelperElement
                 | ValueMetadata::Unread(_),
             )
             | None => None,
@@ -1066,12 +1141,17 @@ impl CalcValue {
     /// callable identity, image, cube members and overflow qualification, and arrays of the same
     /// shape and exposure whose cells are representation-equal in turn.
     pub fn representation_eq(&self, other: &Self) -> bool {
+        // A helper's mark on an element is no qualification ([`CalcValue::helper_element`]).
         let same_qualification = match (self.metadata.as_deref(), other.metadata.as_deref()) {
-            (None, None)
+            (None | Some(ValueMetadata::HelperElement), None | Some(ValueMetadata::HelperElement))
             | (Some(ValueMetadata::ExcelOverflow), Some(ValueMetadata::ExcelOverflow))
             | (
                 Some(ValueMetadata::SheetNamedReference),
                 Some(ValueMetadata::SheetNamedReference),
+            )
+            | (
+                Some(ValueMetadata::GroupCellReference),
+                Some(ValueMetadata::GroupCellReference),
             ) => true,
             (Some(ValueMetadata::Callable(_)), Some(ValueMetadata::Callable(_))) => {
                 self.same_callable(other)

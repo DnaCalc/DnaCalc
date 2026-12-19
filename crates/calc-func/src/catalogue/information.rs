@@ -307,6 +307,12 @@ pub(super) fn each(
     if argument.callable_value().is_some() {
         return Err(site.not_modelled(Some(0)));
     }
+    // A group's array taken out of its cell boxed is #VALUE! to N and T (dc-h9u; Excel 16.0.20625,
+    // sweep280 money r11 OV1: `=N(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))` and
+    // `=T(INDEX(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0),1,2))` are #VALUE!).
+    if array.is_boxed() {
+        return Err(Exit::Error(WorksheetErrorCode::Value));
+    }
     let mut cells = Vec::with_capacity(array.cell_count());
     for element in array.iter_row_major() {
         cells.push(match apply(site, element, services) {
@@ -410,11 +416,7 @@ fn type_code(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
 /// `@`, and reads its first cell in a legacy formula placed within the range's rows and in a
 /// dynamic-array formula alike. Computed subnormals retain their bits (dc-1943 Q1).
 fn n(arguments: &[CalcValue], services: &mut EvalServices<'_>) -> Result<CalcValue, FunctionFault> {
-    // Excel 16.0.20527 gives #VALUE! for a group array taken out of its cell boxed (dc-h9u).
     let argument = &arguments[0];
-    if argument.callable_value().is_none() && argument.as_array().is_some_and(CalcArray::is_boxed) {
-        return Ok(CalcValue::error(WorksheetErrorCode::Value));
-    }
     let site = Site::new(N, services);
     Site::finish(each(&site, argument, services, n_of))
 }
