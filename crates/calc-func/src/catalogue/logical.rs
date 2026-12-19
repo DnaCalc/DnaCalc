@@ -2,8 +2,8 @@
 //! arguments; NOT; and TRUE and FALSE.
 //!
 //! AND, OR and XOR read every argument, also after a value that already decides the result, in
-//! two passes: first the direct arguments, in argument order; then the references and arrays, in
-//! argument order, a reference's areas in order and each area's cells in row-major order through
+//! two passes: first the direct values, in argument order; then the references, the arrays and the
+//! LAMBDA or function values, in argument order, a reference's areas in order and each area's cells in row-major order through
 //! the services' cell reader (which visits the cells that hold a value and may also visit blank
 //! cells as Empty, so a kernel's work follows the cells the reader visits and not the area's
 //! size), an array's elements in row-major order. The first error met is the result, so an error
@@ -20,10 +20,16 @@
 //! the spellings TRUE and FALSE included. None of this rounds, so the kernels compute the same
 //! under either numeric mode.
 //!
-//! What is not modelled, and refused naming the argument: a callable (a LAMBDA, whose
-//! worksheet-visible core is #CALC! but which is no worksheet error until it reaches a cell), given
-//! directly or held in an array; an array or a reference held inside an array; and a number that
-//! is no worksheet value (NaN, an infinity or a subnormal).
+//! A LAMBDA or function value is read in the second pass, where it stands, and is #VALUE! there;
+//! an array or a reference held in an array's element (a GROUPBY cell that holds its LAMBDA's array,
+//! an element of OFFSET over an array) is #N/A there (Excel 16.0.20625, sweep280 money r10 L1, #DIV/0!
+//! in B1, #N/A in B2: `=AND(B1:B2,LAMBDA(x,x))`, `=AND(LAMBDA(x,x),1/0)` and `=OR(B1:B2,SUM)` are
+//! #DIV/0!, `=AND(LAMBDA(x,x),B1:B2)` #VALUE!, `=AND({TRUE,#N/A},LAMBDA(x,x))` #N/A;
+//! `=AND(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))` and `=OR(GROUPBY(..),{FALSE,#DIV/0!})` are
+//! #N/A, `=OR({FALSE,#DIV/0!},GROUPBY(..))` and `=OR(GROUPBY(..),1/0)` #DIV/0!).
+//!
+//! What is not modelled, and refused naming the argument: a number that is no worksheet value (NaN,
+//! an infinity or a subnormal).
 
 use super::FunctionId;
 use super::aggregate::{read_reference, reader};
@@ -141,16 +147,20 @@ fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'
             tally.trues += u64::from(logical);
         }
     };
+    let second_pass = |argument: &CalcValue| {
+        argument.callable_value().is_some()
+            || matches!(argument.core_ref(), CoreRef::Reference(_) | CoreRef::Array(_))
+    };
     for (index, argument) in arguments.iter().enumerate() {
-        if !matches!(
-            argument.core_ref(),
-            CoreRef::Reference(_) | CoreRef::Array(_)
-        ) {
+        if !second_pass(argument) {
             take(direct(site, index, argument, lotus)?);
         }
     }
     for (index, argument) in arguments.iter().enumerate() {
         match argument.core_ref() {
+            _ if argument.callable_value().is_some() => {
+                return Err(Exit::Error(WorksheetErrorCode::Value));
+            }
             CoreRef::Reference(reference) => {
                 let cells = reader(site, services, index)?;
                 read_reference(site, cells, reference, index, &mut |_, _, value| {
@@ -171,7 +181,6 @@ fn tally(site: &Site<'_>, arguments: &[CalcValue], services: &mut EvalServices<'
 
 /// A direct argument, at `index`, as a logical, or `None` when it is skipped.
 fn direct(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<Option<bool>> {
-    not_callable(site, index, value)?;
     if value.is_excel_overflow() {
         return Ok(Some(false));
     }
@@ -183,14 +192,14 @@ fn direct(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step
         CoreRef::Text(text) => Ok(coerce::spelled_logical(text).or(lotus.then_some(false))),
         CoreRef::Missing | CoreRef::Empty => Ok(Some(false)),
         CoreRef::Error(code) => Err(Exit::Error(code)),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        CoreRef::Array(_) | CoreRef::Reference(_) => unreachable!("read in the second pass"),
     }
 }
 
 /// A value that a reference or an array at `index` holds, as a logical, or `None` when it is
 /// skipped.
 fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<Option<bool>> {
-    not_callable(site, index, value)?;
+    not_callable(value)?;
     if value.is_excel_overflow() {
         return Ok(Some(false));
     }
@@ -202,13 +211,13 @@ fn held(site: &Site<'_>, index: usize, value: &CalcValue, lotus: bool) -> Step<O
         CoreRef::Text(_) if lotus => Ok(Some(false)),
         CoreRef::Text(_) | CoreRef::Empty | CoreRef::Missing => Ok(None),
         CoreRef::Error(code) => Err(Exit::Error(code)),
-        CoreRef::Array(_) | CoreRef::Reference(_) => Err(site.not_modelled(Some(index))),
+        CoreRef::Array(_) | CoreRef::Reference(_) => Err(Exit::Error(WorksheetErrorCode::NA)),
     }
 }
 
 /// A function or LAMBDA value read as a logical is #VALUE! (dc-effu3, Excel 16.0.20625.20174:
 /// AND(RATE) and NOT(RATE) are #VALUE!).
-fn not_callable(_site: &Site<'_>, _index: usize, value: &CalcValue) -> Step<()> {
+fn not_callable(value: &CalcValue) -> Step<()> {
     if value.callable_value().is_some() {
         Err(Exit::Error(WorksheetErrorCode::Value))
     } else {

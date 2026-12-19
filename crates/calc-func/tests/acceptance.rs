@@ -18805,12 +18805,20 @@ fn dc_fwpz__logical_functions() {
             "{spelling} on {values:?}"
         );
     }
+    // An array or a reference held in an array's element is #N/A (Excel 16.0.20625, sweep280
+    // money r10 L1: `=AND(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))` is #N/A, as
+    // `=AND(TRUE,OFFSET(A1,{0;1},0))` is).
+    for (spelling, values) in [("AND", vec![nested.clone()]), ("OR", vec![reference_held.clone()])] {
+        assert_eq!(
+            logical_call(spelling, values.clone(), &fast, s),
+            Ok(CalcValue::error(WorksheetErrorCode::NA)),
+            "{spelling} on {values:?}"
+        );
+    }
     for (spelling, values, index) in [
         ("XOR", vec![CalcValue::number(f64::NAN)], 0),
         ("AND", vec![CalcValue::number(f64::INFINITY)], 0),
         ("XOR", vec![CalcValue::logical(true), held_nan.clone()], 1),
-        ("AND", vec![nested.clone()], 0),
-        ("OR", vec![reference_held.clone()], 0),
         ("NOT", vec![CalcValue::number(f64::NAN)], 0),
     ] {
         let id = surface(Notation::Call, spelling).id();
@@ -18881,7 +18889,7 @@ fn dc_fwpz__logical_functions() {
         );
     }
     note!(
-        "ACCEPT-NOTE: {CASE}: through the call interface alone: {refused_calls} calls refused a callable (directly to AND, OR, XOR and NOT, and held in an array), NaN or an infinity (directly or in an array), and an array or a reference inside an array (NotImplemented naming the argument); NOT refused a reference at admission (ReferenceArgument); {unreadable} calls of AND, OR and XOR without a reader or over a refusing one ended in ReferenceUnreadable naming the reference, and each gave a direct #N/A without reading its reference"
+        "ACCEPT-NOTE: {CASE}: through the call interface alone: {refused_calls} calls refused NaN or an infinity (directly or in an array) (NotImplemented naming the argument); NOT refused a reference at admission (ReferenceArgument); {unreadable} calls of AND, OR and XOR without a reader or over a refusing one ended in ReferenceUnreadable naming the reference, and each gave a direct #N/A without reading its reference"
     );
 
     // A whole column costs what the reader visits: AND(C:C) asks for column C once and is given
