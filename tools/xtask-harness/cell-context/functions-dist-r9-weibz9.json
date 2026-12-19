@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"dist-r9-weibz9":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+300,1.1,1E-307,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0000","layout":"dist-r9-weibz9","layout_sha":"5bb589425e0b881d65607770b2b19bfcfefe9031f57187f2308a9b47693eff8c"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+300,1.1,1E-300,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0001","layout":"dist-r9-weibz9","layout_sha":"686ac929fb8d6c65fb1e3348550e450681452a7bf334a17592004618829f4f4c"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+305,1.05,1E-305,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0002","layout":"dist-r9-weibz9","layout_sha":"73fb57affdd85a9b2c880d7e117f6cd49f7287391f44a1ca2d18ad5625a25b18"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E-300,1.1,1E-307,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0009","layout":"dist-r9-weibz9","layout_sha":"c35613e1ba5e23c77e853e8c6ebddfc4a10b2398b7a633de477f04da41f44422"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1,1.1,1E-307,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0010","layout":"dist-r9-weibz9","layout_sha":"8d971b28224e5e28162e1b1d98e27aa7d13c6968056dd844ae09c72a02a9687b"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+10,1.1,1E-307,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0011","layout":"dist-r9-weibz9","layout_sha":"e4061d593d24166ae00b2c725cc71d7a9e3353423479c4f5237e50f44783de72"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+300,1.1,1E-307,TRUE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0012","layout":"dist-r9-weibz9","layout_sha":"395bb6a4db4b0897316cbe796102d7454755f18311df5c46a2545e7627b08873"},
+{"at":"D!AC1","formula":"=WEIBULL(1E+300,1.1,1E-307,FALSE)","function":"WEIBULL","id":"dist-r9-weibz9 0014","layout":"dist-r9-weibz9","layout_sha":"48e9800ba3cde99fa76fc313825c509cdccdf883118aa1e0023b415ad69cba29"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+300,2,1E-200,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0016","layout":"dist-r9-weibz9","layout_sha":"3facf8127f7ba84a38e1efecbb48dae948e124ad5f280356fda8ae7283fb99c3"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+250,2,1E-200,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0017","layout":"dist-r9-weibz9","layout_sha":"75c8311e24ea9f6f02c805c6c3b8d5a6f2dc2f79aae462c5a4e626990096bc70"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E+100,2,1E-200,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0018","layout":"dist-r9-weibz9","layout_sha":"22130100dc260d866c472890a4f39d655ffa35b2efc95b939a0166011d17fa5c"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(1E-100,2,1E-200,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0019","layout":"dist-r9-weibz9","layout_sha":"1b3a516a9b70c7a1c77b4bd76df9e7d468debf6d7471bd8850cd33190d817e93"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(0,2,1E-200,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0020","layout":"dist-r9-weibz9","layout_sha":"0569824d41c16915d6fe1f3ece969417da6e1456a660c1bedc55873beeab40f5"},
+{"at":"D!AC1","formula":"=WEIBULL.DIST(0,0.5,1E-307,FALSE)","function":"WEIBULL.DIST","id":"dist-r9-weibz9 0022","layout":"dist-r9-weibz9","layout_sha":"f67e336c71d7efa45e870944637a5e0d853a1f50819c04bce37d72a20c6f045b"}
+]}

@@ -39,6 +39,14 @@ pub(crate) fn excel_stored_or_zero(value: f64) -> f64 {
     if value.is_normal() { value } else { 0.0 }
 }
 
+/// Excel's negation: a number whose high 16 bits are zero (+0 and the positives below 2^-1026,
+/// crate::catalogue::excel_hi16_zero) is left as it is, every other one changes sign, so a value
+/// below 2^-1026 of either sign comes out positive (NUM.SUBNORMAL.NEGATE). FV and PV negate their
+/// balance with it, RATE its next rate (Excel 16.0.20625.20142, dc-j9k.97), WEIBULL its power.
+pub(crate) fn excel_negate(value: f64) -> f64 {
+    if crate::catalogue::excel_hi16_zero(value) { value } else { -value }
+}
+
 /// The value Excel's number past the largest double ([`crate::value::CalcValue::is_excel_overflow`], a NaN's
 /// bits) stands for where a reader hands it on to the kernel ([`crate::catalogue`]'s `num_as_stored`):
 /// past every finite number, with its sign, here the infinity of that sign. The kernel's own limits and
