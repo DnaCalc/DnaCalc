@@ -365,9 +365,8 @@ fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -
 /// to one area of several cells is 64, as an array: Excel 16.0.20527 gives 64 for the
 /// dynamic-array formulas `=TYPE(A101:A103)` and `=TYPE(A101:B101)` and for the legacy
 /// `=SUMPRODUCT(TYPE(A101:A103))` (dc-b1l, through COM, 2026-10-30); elsewhere a legacy formula
-/// intersects it first (`=TYPE(@A101:A103)`, calc-fml). Compound data (128) is not modelled: a
-/// callable is refused. #BLOCKED!
-/// and #CONNECT! are refused (see [`known`]).
+/// intersects it first (`=TYPE(@A101:A103)`, calc-fml). A picture, a function and a LAMBDA value
+/// are compound data, 128 ([`type_code`]). #BLOCKED! and #CONNECT! are refused (see [`known`]).
 fn type_of(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,

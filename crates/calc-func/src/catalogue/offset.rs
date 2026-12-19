@@ -199,8 +199,9 @@ fn span(start: i64, size: i64, negative: bool) -> (i64, i64) {
 }
 
 /// TRIMRANGE(range, [trim_rows], [trim_cols]) (dc-h9u): the reference to `range` without its
-/// leading and trailing blank rows and columns. Each trim argument, truncated, is 0 (none), 1
-/// (leading), 2 (trailing) or 3 (both, the default); any other is #VALUE!. A blank cell is one
+/// leading and trailing blank rows and columns. Each trim argument is 0 (none), 1 (leading), 2
+/// (trailing) or 3 (both, the default); any other, a fraction included, is #VALUE! (sweep280 lookup
+/// r9 Q1: trim_rows 1.5 and 2.9999999 are #VALUE!). A blank cell is one
 /// with no value (empty text is a value). A range with no value is #REF!. The trim references
 /// `A1:.B9` (trailing), `A1.:B9` (leading) and `A1.:.B9` (both) call it with both arguments the
 /// same (calc-fml).

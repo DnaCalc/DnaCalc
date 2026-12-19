@@ -1741,7 +1741,9 @@ fn table_lookup(
 
 /// The 0-based column (VLOOKUP) or row (HLOOKUP) an index number picks in a table `width` wide:
 /// truncated by Excel's tolerant integer floor; at or below -2^31 or above the width #REF!, below
-/// 1 #VALUE!.
+/// 1 #VALUE! (sweep280 lookup r9 Q1: over a table two wide, -3E9 and -2147483648 are #REF!,
+/// -2147483647 and 0 #VALUE!, 2147483648 and 1E10 #REF!, for HLOOKUP too: the floor's x + 2^31 is
+/// no unsigned 32-bit index above 0 at or below -2^31).
 fn table_offset(number: f64, width: u64) -> Step<u64> {
     let chosen = crate::ported::text_kernels::date_integer_floor(number);
     if chosen <= -2_147_483_648.0 || chosen > width as f64 {
@@ -1869,7 +1871,8 @@ fn looked_up(
 // INDEX.
 
 /// INDEX(array, row_num, [column_num], [area_num]). Each index is read as a number; a negative
-/// one is #VALUE!, a fraction is truncated, and an omitted or blank row_num or column_num is 0,
+/// one is #VALUE!, a fraction is floored as a date argument is ([`crate::ported::text_kernels::date_integer_floor`]:
+/// -0.5 is -1, #VALUE!, and 2.9999999 is 3; sweep280 lookup r9 Q1), and an omitted or blank row_num or column_num is 0,
 /// which selects every row or column. area_num, 1 when omitted, picks an area of a reference of
 /// several areas; below 1 (an empty area_num included) it is #VALUE!, beyond the areas (or above 1
 /// for an array) #REF!. With column_num omitted, row_num indexes the columns of a one-row area or
