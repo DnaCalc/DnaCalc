@@ -131,16 +131,6 @@ fn literal_scientific_parts(code: &str) -> Option<(&str, bool, &str)> {
     Some((mantissa, plus, exponent))
 }
 
-pub(crate) fn literal_scientific_code(code: &str) -> bool {
-    literal_scientific_parts(code)
-        .is_some_and(|(mantissa, _, exponent)| !mantissa.contains('.') && exponent.contains('0'))
-}
-
-/// Decimal mantissas are literal when their point is the recorded decimal token.
-pub(crate) fn literal_scientific_decimal_code(code: &str) -> bool {
-    literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| mantissa.contains('.'))
-}
-
 /// Excel 16.0.20527: zero placeholders in a decimal mantissa hold the
 /// significant digits; the exponent moves past them. With no placeholders,
 /// rounding to zero significant places carries if the leading digit is at
@@ -2825,14 +2815,13 @@ pub(crate) fn text(
     }
     // Excel reads the whole code before it writes anything: a code it rejects is #VALUE!.
     compiled(code, &localized_code_profile(profile))?;
+    // A scientific code whose mantissa is literal digits writes them in place ([`literal_scientific`]),
+    // when a point among them is the decimal token. For a normal number the ordinary path writes the
+    // same text; below the normal range only this one is Excel's, the number written as zero
+    // (Excel 16.0.20625 en-ZA, sweep280 text/r10 litsub.txt: of -2^-1027 "1E+5" writes -1E+5, "5E-3"
+    // -5E3, "9E+05" -9E+05; cal1.txt and r01.txt: 57 normal values agree).
     if value.is_finite()
-        && (literal_scientific_code(code)
-            || (profile.decimal_separator == "."
-                && profile.thousands_separator == ","
-                && literal_scientific_parts(code).is_some())
-            || (profile.decimal_separator == "."
-                && profile.thousands_separator != "."
-                && literal_scientific_decimal_code(code)))
+        && literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| !mantissa.contains('.') || profile.decimal_separator == ".")
     {
         return literal_scientific(profile, value, code);
     }
@@ -3775,3 +3764,4 @@ mod tests {
         assert_eq!(compared, 112);
     }
 }
+
