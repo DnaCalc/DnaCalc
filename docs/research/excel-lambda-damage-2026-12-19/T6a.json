@@ -1,0 +1,1 @@
+{"format": "dnacalc-cell-context/1", "family": "hangs", "layouts": {"t": {"names": {}, "sheets": [{"name": "D", "cells": {}}]}}, "cases": [{"id": "T6a 00", "function": "?", "layout": "t", "at": "D!AC1", "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,5000))"}]}

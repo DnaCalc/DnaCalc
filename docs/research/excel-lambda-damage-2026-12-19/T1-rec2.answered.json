@@ -1,0 +1,181 @@
+{
+  "format": "dnacalc-cell-context/1",
+  "family": "hangs",
+  "layouts": {
+    "t": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {
+            "B1": "0x4024000000000000"
+          }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "T1-rec2 00",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,4000))",
+      "answer": {
+        "value": "0x40af400000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0182418,
+        "calculate_seconds": 0.0159027
+      }
+    },
+    {
+      "id": "T1-rec2 01",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=IFERROR(LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,5000)),7)",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0087917,
+        "calculate_seconds": 0.0159011
+      }
+    },
+    {
+      "id": "T1-rec2 02",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),ISERROR(f(f,5000)))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0094449,
+        "calculate_seconds": 0.0174128
+      }
+    },
+    {
+      "id": "T1-rec2 03",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IF(FALSE,f(f,5000),3))",
+      "answer": {
+        "value": "0x4008000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0021713,
+        "calculate_seconds": 0.0007022
+      }
+    },
+    {
+      "id": "T1-rec2 04",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),IFERROR(f(f,5000),f(f,10)))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0094795,
+        "calculate_seconds": 0.0085278
+      }
+    },
+    {
+      "id": "T1-rec2 05",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),CHOOSE(1,5,f(f,5000)))",
+      "answer": {
+        "value": "0x4014000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0019581,
+        "calculate_seconds": 0.0007357
+      }
+    },
+    {
+      "id": "T1-rec2 06",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),SWITCH(1,1,5,f(f,5000)))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0088365,
+        "calculate_seconds": 0.0078316
+      }
+    },
+    {
+      "id": "T1-rec2 07",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),ERROR.TYPE(f(f,5000)))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0151752,
+        "calculate_seconds": 0.0131077
+      }
+    },
+    {
+      "id": "T1-rec2 08",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=B1+1",
+      "answer": {
+        "value": "0x4026000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0012935,
+        "calculate_seconds": 0.0007723
+      }
+    }
+  ],
+  "capture_provenance": {
+    "environment": {
+      "excel_build": "20625",
+      "excel_version": "16.0",
+      "platform": "Windows",
+      "os": "Microsoft Windows NT 10.0.26300.0",
+      "cpu": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+    },
+    "calculation_settings": {
+      "user_culture": "en-ZA",
+      "international_decimal_separator": ".",
+      "international_thousands_separator": ",",
+      "UseSystemSeparators": false,
+      "calculation_clock": "40e6a4e1b1777f3c",
+      "calculation_clock_after": "40e6a4e1b17ffe0f"
+    },
+    "addins_open": [],
+    "service": "tools/excel-session/cell-context-job.ps1",
+    "timestamp": "2026-12-18T23:16:12.1113506Z",
+    "limited_route": {
+      "service": "tools/excel-session/cell-context-limited.ps1",
+      "limit_seconds": 30,
+      "one_case_per_job": true,
+      "fresh_excel_per_case": false,
+      "timestamp": "2026-12-18T23:16:24.4528455Z"
+    }
+  }
+}

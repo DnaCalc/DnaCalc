@@ -1,0 +1,202 @@
+{
+  "format": "dnacalc-cell-context/1",
+  "family": "hangs",
+  "layouts": {
+    "t": {
+      "names": {},
+      "sheets": [
+        {
+          "name": "D",
+          "cells": {
+            "B1": "0x4024000000000000",
+            "B2": "0x4034000000000000",
+            "B3": "0x403e000000000000",
+            "B4": "0x4044000000000000",
+            "C1": "0x3ff0000000000000",
+            "C2": "0x4008000000000000",
+            "C3": "0x4014000000000000"
+          }
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "id": "T3-misc1 00",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(n,0,1,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0107026,
+        "calculate_seconds": 0.0095571
+      }
+    },
+    {
+      "id": "T3-misc1 01",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n=0,1,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "0x4018000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0028318,
+        "calculate_seconds": 0.0009968
+      }
+    },
+    {
+      "id": "T3-misc1 02",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IFS(n=0,1,TRUE,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.005555,
+        "calculate_seconds": 0.0102743
+      }
+    },
+    {
+      "id": "T3-misc1 03",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,CHOOSE(1+(n>0),1,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "0x4018000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0011699,
+        "calculate_seconds": 0.000451
+      }
+    },
+    {
+      "id": "T3-misc1 04",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(n,0,1,n*g(g,n-1))),f(f,0))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0059453,
+        "calculate_seconds": 0.005712
+      }
+    },
+    {
+      "id": "T3-misc1 05",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(n,0,1,7)),f(f,0))",
+      "answer": {
+        "value": "0x3ff0000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.001316,
+        "calculate_seconds": 0.0005728
+      }
+    },
+    {
+      "id": "T3-misc1 06",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(n,0,1,g)),f(f,0))",
+      "answer": {
+        "value": "0x3ff0000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0012144,
+        "calculate_seconds": 0.0005237
+      }
+    },
+    {
+      "id": "T3-misc1 07",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(n,1,n*g(g,n-1),0)),f(f,3))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0068869,
+        "calculate_seconds": 0.012266
+      }
+    },
+    {
+      "id": "T3-misc1 08",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,SWITCH(TRUE,n=0,1,n*g(g,n-1))),f(f,3))",
+      "answer": {
+        "value": "error:Num",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0052002,
+        "calculate_seconds": 0.0096421
+      }
+    },
+    {
+      "id": "T3-misc1 09",
+      "function": "?",
+      "layout": "t",
+      "at": "D!AC1",
+      "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,1,SWITCH(n,99,0,n*g(g,n-1)))),f(f,3))",
+      "answer": {
+        "value": "0x4018000000000000",
+        "spill": null
+      },
+      "excel_timing": {
+        "entry_seconds": 0.0012059,
+        "calculate_seconds": 0.0005214
+      }
+    }
+  ],
+  "capture_provenance": {
+    "environment": {
+      "excel_build": "20625",
+      "excel_version": "16.0",
+      "platform": "Windows",
+      "os": "Microsoft Windows NT 10.0.26300.0",
+      "cpu": "AMD64 Family 23 Model 96 Stepping 1, AuthenticAMD"
+    },
+    "calculation_settings": {
+      "user_culture": "en-ZA",
+      "international_decimal_separator": ".",
+      "international_thousands_separator": ",",
+      "UseSystemSeparators": false,
+      "calculation_clock": "40e6a4e1c27bf122",
+      "calculation_clock_after": "40e6a4e1c2994fd0"
+    },
+    "addins_open": [],
+    "service": "tools/excel-session/cell-context-job.ps1",
+    "timestamp": "2026-12-18T23:19:12.4387375Z",
+    "limited_route": {
+      "service": "tools/excel-session/cell-context-limited.ps1",
+      "limit_seconds": 30,
+      "one_case_per_job": true,
+      "fresh_excel_per_case": false,
+      "timestamp": "2026-12-18T23:19:33.9441691Z"
+    }
+  }
+}

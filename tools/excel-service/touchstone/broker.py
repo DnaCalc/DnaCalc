@@ -922,6 +922,7 @@ class Broker:
 
     async def run_batch(self, slot, batch):
         calls = batch.calls
+        lam = any(protocol.holds_lambda(g) for g in batch.groups)
         deadline_ms = BASE_DEADLINE_MS + max(DEADLINE_MS_PER_CALL * calls, 4 * batch.est_ms)
         if any(g["f"] not in self.batcher.costs for g in batch.groups):
             deadline_ms = max(deadline_ms, PROBE_DEADLINE_MS)        # never measured: allow a slow first batch
@@ -1002,7 +1003,7 @@ class Broker:
             if req.excel_errors == 1:
                 continue
             self.quarantine_request(key, req, batch, slot, number, result.get("detail"))
-            slot.state = "idle"
+            self.release_slot(slot, lam)
             self.kick()
             return
         restart = False
@@ -1064,7 +1065,7 @@ class Broker:
             elif restart:
                 await self.finish_restart(slot, counted=not deadline_kill, expected_gen=gen)
             else:
-                slot.state = "idle"
+                self.release_slot(slot, lam)
             self.kick()
             return
         env_id = result["env_id"]
@@ -1082,8 +1083,22 @@ class Broker:
         self.counters["batches"] += 1
         self.counters["calls"] += calls
         self.log_batch(slot, number, batch, result, t_dispatch, t_back, sent=t_sent)
-        slot.state = "idle"
+        self.release_slot(slot, lam)
         self.kick()
+
+    def release_slot(self, slot, lam):
+        """After a batch that ran in Excel: the worker takes more work, or, when the batch held a LAMBDA case
+        (dc-c6431), it first gets a new Excel. A LAMBDA recursion that reaches Excel's budget leaves that Excel
+        answering other questions wrongly (LOOKUP over references, MEDIAN, SMALL, AGGREGATE, ...) until it is
+        replaced; see docs/research/excel-lambda-damage-2026-12-19.md. Wrong if a batch without LAMBDA leaves
+        the same state."""
+        if not lam or self.stopping:
+            slot.state = "idle"
+            return
+        slot.state = "new"
+        self.counters["lambda_recycles"] = self.counters.get("lambda_recycles", 0) + 1
+        self.log_event("lambda-recycle", worker=slot.name)
+        asyncio.create_task(self.recycle_slot(slot))
 
     async def recycle_after_worker_event(self, slot, proc=None, expected_gen=None):
         # The worker recycled its Excel itself (drift or crash); it announces a new hello, or a failed start.
@@ -1324,7 +1339,7 @@ class Broker:
     def remember(self, batch, result):
         """Keep recent scalar answers (calls and their answers) for the fresh-Excel sample."""
         if (batch.serial or batch.addins or result.get("order")
-                or any(g.get("spill") or protocol.is_vba_group(g) for g in batch.groups)):
+                or any(g.get("spill") or protocol.is_vba_group(g) or protocol.holds_lambda(g) for g in batch.groups)):
             return
         for g, a in zip(batch.groups, result["groups"]):
             if "ity" in a:
@@ -1353,7 +1368,8 @@ class Broker:
         """One batch in `leak_every`: the same calls in reversed order on another worker, answers compared.
 
         A difference is a candidate for the state-sensitive registry (leakage.jsonl); no answer is changed."""
-        if batch.serial or batch.interactive or batch.addins or any(g.get("spill") or protocol.is_vba_group(g) for g in batch.groups) \
+        if batch.serial or batch.interactive or batch.addins \
+                or any(g.get("spill") or protocol.is_vba_group(g) or protocol.holds_lambda(g) for g in batch.groups) \
                 or any(p.priority == "sweep" for p in batch.pieces):
             return
         self.leak_counter += 1

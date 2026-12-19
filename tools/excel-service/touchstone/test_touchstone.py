@@ -235,6 +235,36 @@ def piece(origin, rid, f, calls, priority="bulk", k="n"):
 
 
 class BatcherTests(unittest.TestCase):
+    @staticmethod
+    def case_piece(origin, rid, formula, names=None):
+        case = protocol.sheet_case([{"name": "S", "cells": {}}], [{"at": "S!A1", "formula": formula}], names)
+        groups = protocol.with_positions(protocol.rows_to_groups(protocol.CASE_FUNCTION, [[case]]))
+        return batcher.Piece(FakeConn(origin), rid, 0, groups, True, "bulk")
+
+    def test_lambda_cases_are_found_in_formulas_and_defined_names(self):
+        def held(formula, names=None):
+            return protocol.holds_lambda(self.case_piece("a", "r", formula, names).groups[0])
+        self.assertTrue(held("=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,5000))"))
+        self.assertTrue(held("=_xlfn.lambda (x, x+1)(2)"))
+        self.assertTrue(held("=F(3)", {"F": "=LAMBDA(n,IF(n<=0,1,n*F(n-1)))"}))
+        self.assertFalse(held("=LOOKUP(3,{1;3;5},INDIRECT({\"B1\";\"B2\";\"B4\"}))"))
+        self.assertFalse(protocol.holds_lambda({"f": "LAMBDA", "k": "n", "n": 1, "v": [ONE]}))
+
+    def test_a_lambda_case_never_shares_a_batch(self):
+        # dc-c6431: a runaway recursion skews the answers asked after it in the same Excel.
+        b = batcher.Batcher()
+        b.add_piece(self.case_piece("a", "r1", "=1+1"))
+        b.add_piece(self.case_piece("b", "r2", "=LET(f,LAMBDA(g,n,g(g,n)),f(f,1))"))
+        b.add_piece(self.case_piece("a", "r3", "=2+2"))
+        b.add_piece(self.case_piece("b", "r4", "=3+3"))
+        batches = []
+        while b.has_work():
+            batch = b.next_batch()
+            batches.append(sorted(piece.rid for piece in batch.pieces))
+        self.assertIn(["r2"], batches)
+        self.assertEqual(sorted(rid for batch in batches for rid in batch), ["r1", "r2", "r3", "r4"])
+        self.assertTrue(all(batch == ["r2"] or "r2" not in batch for batch in batches))
+
     def test_serial_pieces_stay_whole_and_wait_for_the_serial_worker(self):
         b = batcher.Batcher()
         p = piece("a", "s", "ID", 40)
@@ -2920,6 +2950,35 @@ class BrokerTests(unittest.TestCase):
             self.assertEqual(values, [TWO])
             self.assertLess(waited, 0.9, "the interactive call waited for the whole bulk request")
             bulk.raw(120)
+        finally:
+            stop()
+
+    def test_a_worker_gets_a_new_excel_after_a_lambda_case(self):
+        # dc-c6431: after a batch holding a LAMBDA case the worker's Excel is replaced before it takes more work;
+        # a case without LAMBDA leaves the worker as it is.
+        broker, state, stop = start_broker(workers=1)
+        try:
+            conn = self.connect(state)
+            plain = protocol.sheet_case([{"name": "S", "cells": {}}], [{"at": "S!A1", "formula": "=1+1"}])
+            runaway = protocol.sheet_case([{"name": "S", "cells": {}}],
+                                          [{"at": "S!A1", "formula": "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),f(f,5000))"}])
+            [slot] = broker.slots
+            conn.submit_groups(protocol.rows_to_groups(protocol.CASE_FUNCTION, [[plain]])).raw(30)
+            self.assertEqual(broker.counters.get("lambda_recycles", 0), 0)
+            pid = slot.hello["pid"]
+            restarts = slot.since["time"]
+            conn.submit_groups(protocol.rows_to_groups(protocol.CASE_FUNCTION, [[runaway]])).raw(30)
+            # the next question is answered by a new Excel
+            conn.submit_groups(protocol.rows_to_groups(protocol.CASE_FUNCTION, [[plain]])).raw(30)
+            self.assertEqual(broker.counters.get("lambda_recycles", 0), 1)
+            self.assertNotEqual(slot.since["time"], restarts)
+            broker.batch_log.flush()
+            import logs
+            events = [r.get("event") for r in logs.BatchLog.read(state / "log") if r.get("kind") == "event"]
+            self.assertIn("lambda-recycle", events)
+            self.assertEqual(events[events.index("lambda-recycle"):][:3], ["lambda-recycle", "worker-up", "recycled"])
+            self.assertEqual(slot.state, "idle")
+            self.assertEqual(slot.since["batches"], 1)     # only the plain case ran on the new Excel
         finally:
             stop()
 
