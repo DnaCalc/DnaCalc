@@ -417,12 +417,19 @@ fn n(arguments: &[CalcValue], services: &mut EvalServices<'_>) -> Result<CalcVal
     Site::finish(each(&site, argument, services, n_of))
 }
 
-/// N of one argument or array element.
+/// N of one argument or array element. An element that holds an array (a GROUPBY or PIVOTBY
+/// cell holding its LAMBDA's array) is read at its first element (Excel 16.0.20625, sweep280
+/// money r10 L1: `=N(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))` spills 0, 1; 0, 3, with
+/// {TRUE;FALSE} there 1, with {"x";"y"} 0 and with {#DIV/0!;2} #DIV/0!).
 fn n_of(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -> Step<CalcValue> {
     let value = match argument.core_ref() {
         CoreRef::Reference(reference) => {
             let first = GridArea::cell(reference.areas()[0].first());
             referenced(site, first, services)?
+        }
+        CoreRef::Array(array) if argument.callable_value().is_none() => {
+            let first = array.get(0, 0).expect("an array has a first element");
+            return n_of(site, first, services);
         }
         _ => argument.clone(),
     };
