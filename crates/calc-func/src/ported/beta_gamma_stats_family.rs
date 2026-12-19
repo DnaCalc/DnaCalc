@@ -381,6 +381,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
             // The ordinary squared-density path tests one third of the last
             // adjustment. When the square underflows, the log path tests the
             // adjustment itself. The same trial budget applies to both paths.
+            // Only this tightening takes the third (Excel 16.0.20625, sweep280 dist r10): with a
+            // third at every sign change while the density squared is normal, 100 fresh rows that
+            // separate the two (BTHIRD) all give Excel's answer as written here; never thirding
+            // or thirding whatever the density fails 524 and 2 of ast1 run 30's 641 answers and
+            // 43 and 5 of 48 fresh rows beside them (BOVER), which this code gives as Excel does.
             let overflow = sign > 0.0 && excel_x87_mul(correction, last_correction).is_infinite();
             if sign <= 0.0 || overflow {
                 step_limit = last_adjustment.abs().max(1e-300);
@@ -545,6 +550,13 @@ fn large_shape_start(shape: f64) -> f64 {
 /// DBL_MAX / (alpha A0^3) .. DBL_MAX / alpha and p 0.01 to 1, 100 of 100; 2026-12-17: GAMMA.INV(0.5,6E+307,2.99) and
 /// GAMMA.INV(1,6E+307,2.85) are #DIV/0!, at scale 3 #NUM!; CHIINV, scale 2: CHIINV(0.5,5.8E+307)
 /// is #DIV/0!, at 5.7E+307 the start).
+///
+/// The #DIV/0! is the density's normalizer: `poisson_mass_checked` forms `2 pi x` at the shape and
+/// fails there, and the solver run without this check gives #DIV/0! from its first density from the
+/// same bisected word on (0x7fc45f306dc9c883; sweep280 dist r10). Excel forms it before it refuses
+/// p = 1 (GAMMA.INV(1,6E+307,2.85) is #DIV/0!) and after the start at the caller's scale, so it
+/// stands here at entry, with the p-independence the bisections showed. The 1.1 x 2 x start #NUM!
+/// has no place in our solver; its shapes are never sent through the shared service (HANG.md).
 pub(crate) fn huge_shape_inverse_error(shape: f64, scale: f64) -> Option<WorksheetErrorCode> {
     use crate::ported::excel_numeric::excel_x87_mul;
     let start = large_shape_start(shape);

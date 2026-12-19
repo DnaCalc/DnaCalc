@@ -499,6 +499,13 @@ fn gratio_cf(a: f64, x: f64, pm: f64) -> (f64, f64) {
 /// (DLMF 8.9.2) with `ax = excel_x87_add(a, x)` stored once before the loop,
 /// `a_0 = b_0 = a`, `a_k = -excel_x87_mul(excel_x87_add(a, (k - 1) as f64), x)`,
 /// `b_k = excel_x87_add(ax, k as f64)`, stopping at `k > 0 && del == 1.0`.
+///
+/// The 10,000-step bound never decides a value (sweep280 dist r10): the fraction misses `del == 1`
+/// only for `a` from about 4e20 with `x < 1.1`, where `a + x + k` no longer moves with `k`, and there
+/// the Poisson mass `pm` is 0, so `P = pm * f` is 0 however far the fraction runs (276 of 276 capped
+/// calls on a grid of `a` from 1e15 to 1e308 and `x` below 1.1). Where Excel's fraction ends there
+/// cannot be seen in a value; whether it ends at all is for the long-limit route (dist HANG.md). Over
+/// the same grid [`gratio_cf`] takes at most 239 steps.
 fn gratio_cf_lower(a: f64, x: f64, pm: f64) -> (f64, f64) {
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
     const TINY: f64 = 1.0e-30;
