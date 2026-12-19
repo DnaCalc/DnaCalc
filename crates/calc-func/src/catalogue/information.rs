@@ -431,19 +431,14 @@ fn n_of(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) 
             let first = GridArea::cell(reference.areas()[0].first());
             referenced(site, first, services)?
         }
-        CoreRef::Array(array) if argument.callable_value().is_none() => {
-            let first = array.get(0, 0).expect("an array has a first element");
-            return n_of(site, first, services);
-        }
         _ => argument.clone(),
     };
     // A picture reads as #VALUE! here (crate::fetch), and so does a function value (dc-effu3).
     if value.image_value().is_some() || value.callable_value().is_some() {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
-    // An element that holds a group array is read as its first element (Excel 16.0.20625,
-    // 2026-12-19, sweep280 text/r10 group1.txt: N(GROUPBY(k,{1;2;3},LAMBDA(x,x),0,0)) gives 1 for
-    // the group 1, 2 and 0 for the group "x", 2; N(TAKE(..,1,-1)) is 1).
+    // An element that holds a group array is read as its first element (see above; also
+    // sweep280 text/r10 group1.txt: N(TAKE(..,1,-1)) is 1).
     if let CoreRef::Array(group) = value.core_ref() {
         return n_of(site, group.get(0, 0).expect("a non-empty array"), services);
     }

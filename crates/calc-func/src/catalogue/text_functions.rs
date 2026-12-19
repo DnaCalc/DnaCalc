@@ -290,12 +290,6 @@ fn t_of(
             let first = crate::value::GridArea::cell(reference.areas()[0].first());
             (super::information::referenced(site, first, services)?, true)
         }
-        // An element that holds an array (a GROUPBY cell holding its LAMBDA's array) is read at
-        // its first element, as N reads it (Excel 16.0.20625, sweep280 money r11 OV1:
-        // `=T(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0))` spills a, x; b, z).
-        CoreRef::Array(array) if argument.callable_value().is_none() => {
-            return t_of(site, array.get(0, 0).expect("an array has a first element"), services);
-        }
         _ => (argument.clone(), false),
     };
     match value.core_ref() {
@@ -303,7 +297,8 @@ fn t_of(
         _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
         // An element that holds a group array is read as its first element, as TYPE types it
         // (sweep280 text/r10 group1.txt: T(GROUPBY(k,{"x";"y";"z"},LAMBDA(x,x),0,0)) writes x for
-        // the group x, y, and empty text for the group 1, "y"; T(TAKE(..,1,-1)) is x).
+        // the group x, y, and empty text for the group 1, "y"; T(TAKE(..,1,-1)) is x; money r11
+        // OV1: `=T(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0))` spills a, x; b, z).
         CoreRef::Array(group) => t_of(site, group.get(0, 0).expect("a non-empty array"), services),
         CoreRef::Text(text) if text.len_utf16_code_units() <= 255 => Ok(value),
         CoreRef::Text(_) if !from_cell => fail(WorksheetErrorCode::Value),
@@ -553,15 +548,10 @@ ported_shared_family! {
         };
         capped(k::substitute(&text, &old, &new, instance), WorksheetErrorCode::Value)
     }
-    27 t_fn |s, a, sv| {
-        // A group array of GROUPBY or PIVOTBY taken out of its cell (boxed) is #VALUE!, as for N
-        // (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,
-        // LAMBDA(x,x),0,0),1,2)) is #VALUE! for a group of one or two texts).
-        if a[0].callable_value().is_none() && a[0].as_array().is_some_and(crate::value::CalcArray::is_boxed) {
-            return fail(WorksheetErrorCode::Value);
-        }
-        super::information::each(s, &a[0], sv, t_of)
-    }
+    // A group array taken out of its cell (boxed) is #VALUE!, as for N (information::each; also
+    // sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) for a group of one or
+    // two texts).
+    27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
     28 concatenate_fn |s, a, sv| { concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }
     30 textjoin_fn |s, a, sv| {
