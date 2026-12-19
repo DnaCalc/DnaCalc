@@ -295,15 +295,17 @@ fn t_of(
     match value.core_ref() {
         // A function value is #VALUE! (dc-effu3: T(RATE)).
         _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
+        // An element that holds a group array is read as its first element, as TYPE types it
+        // (sweep280 text/r10 group1.txt: T(GROUPBY(k,{"x";"y";"z"},LAMBDA(x,x),0,0)) writes x for
+        // the group x, y, and empty text for the group 1, "y"; T(TAKE(..,1,-1)) is x).
+        CoreRef::Array(group) => t_of(site, group.get(0, 0).expect("a non-empty array"), services),
         CoreRef::Text(text) if text.len_utf16_code_units() <= 255 => Ok(value),
         CoreRef::Text(_) if !from_cell => fail(WorksheetErrorCode::Value),
         CoreRef::Error(code) => fail(code),
-        CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing
-            if value.callable_value().is_none() =>
-        {
+        CoreRef::Text(_) | CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing => {
             Ok(CalcValue::text(ExcelText::from_utf16_code_units(Vec::new())))
         }
-        _ => Err(site.not_modelled(Some(0))),
+        CoreRef::Reference(_) => Err(site.not_modelled(Some(0))),
     }
 }
 
@@ -545,7 +547,15 @@ ported_shared_family! {
         };
         capped(k::substitute(&text, &old, &new, instance), WorksheetErrorCode::Value)
     }
-    27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
+    27 t_fn |s, a, sv| {
+        // A group array of GROUPBY or PIVOTBY taken out of its cell (boxed) is #VALUE!, as for N
+        // (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,
+        // LAMBDA(x,x),0,0),1,2)) is #VALUE! for a group of one or two texts).
+        if a[0].callable_value().is_none() && a[0].as_array().is_some_and(crate::value::CalcArray::is_boxed) {
+            return fail(WorksheetErrorCode::Value);
+        }
+        super::information::each(s, &a[0], sv, t_of)
+    }
     28 concatenate_fn |s, a, sv| { concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }
     30 textjoin_fn |s, a, sv| {
