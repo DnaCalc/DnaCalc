@@ -294,6 +294,13 @@ class Admission:
                     check_formula_length(formula_chars(cell["formula"]))
                 if cell["type"] == "number":
                     self._numbers([cell["bits"]])
+                # The worker writes cell["value"]; a missing or mistyped value fails it mid-build and
+                # leaves the case's workbook open (2026-12-19: {"type": "text", "text": "x"} restarted
+                # the isolation worker twice and came back as "excel-crashed").
+                if cell["type"] == "text" and (not isinstance(cell.get("value"), str) or len(cell["value"]) > 32767):
+                    raise ValueError("a text cell needs a value of at most 32767 characters")
+                if cell["type"] == "boolean" and type(cell.get("value")) is not bool:
+                    raise ValueError("a boolean cell needs a true or false value")
                 if cell["type"] == "error" and cell.get("code") not in ("#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"):
                     raise ValueError("unsupported error cell")
             cells += len(sheet.get("cells", {}))
