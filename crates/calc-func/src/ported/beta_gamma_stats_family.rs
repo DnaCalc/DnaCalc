@@ -381,6 +381,11 @@ fn beta_newton_lower(p: f64, a: f64, b: f64) -> Result<f64, WorksheetErrorCode> 
             // The ordinary squared-density path tests one third of the last
             // adjustment. When the square underflows, the log path tests the
             // adjustment itself. The same trial budget applies to both paths.
+            // Only this tightening takes the third (Excel 16.0.20625, sweep280 dist r10): with a
+            // third at every sign change while the density squared is normal, 100 fresh rows that
+            // separate the two (BTHIRD) all give Excel's answer as written here; never thirding
+            // or thirding whatever the density fails 524 and 2 of ast1 run 30's 641 answers and
+            // 43 and 5 of 48 fresh rows beside them (BOVER), which this code gives as Excel does.
             let overflow = sign > 0.0 && excel_x87_mul(correction, last_correction).is_infinite();
             if sign <= 0.0 || overflow {
                 step_limit = last_adjustment.abs().max(1e-300);
