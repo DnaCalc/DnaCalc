@@ -8,7 +8,7 @@ use crate::locale::{
 };
 
 use super::names::{
-    ARABIC_FRENCH_B2_MONTHS, Field, HIJRI_ARABIC, hijri_tagged_names, month_name, packed_hijri_name, weekday_name,
+    ARABIC_FRENCH_B2_MONTHS, Field, HIJRI_ARABIC, month_name, packed_hijri_name, weekday_name,
     saka_month_name, saka_weekday_name,
 };
 use super::NumberingStyle;
@@ -506,7 +506,13 @@ pub(super) fn render_with_datetime_tokens(
             first
         }
     };
-    let hijri_names = hijri.then(|| hijri_tagged_names(hijri_lcid)).flatten();
+    // B2 with a locale tag writes the long month names and the weekday names of the packed Hijri
+    // tag of that locale ([$-6xxxx]), the generated table's lists, with the date's own weekday; mmm
+    // keeps the Arabic list (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 hijri1.txt and
+    // hijri2.txt: B2[$-40C], B2[$-410], B2[$-421], B2[$-419], B2[$-804], B2[$-41F], B2[$-401],
+    // B2[$-429], B2[$-C01], B2[$-816], B2[$-425], B2[$-C0A], B2[$-477], B2[$-40E], B2[$-4009],
+    // B2[$-1401] and B2[$-7C04] write mmmm, dddd and ddd as [$-6xxxx] does, B2[$-40C]mmmm "Chaaban").
+    let b2_tag = (hijri && !packed_hijri).then_some(hijri_lcid).flatten();
     let mut b2_name_selection = B2NameSelection::FirstField;
     let mut era_field_seen = false;
     let mut rendered = String::new();
@@ -605,8 +611,8 @@ pub(super) fn render_with_datetime_tokens(
                             } else if width == 3 {
                                 b2_name_selection = B2NameSelection::Month;
                                 HIJRI_ARABIC.months[index]
-                            } else if let Some(names) = hijri_names {
-                                names.months[index]
+                            } else if b2_tag.is_some() {
+                                packed_hijri_name(b2_tag, Field::MonthsLong, index, false)
                             } else if b2_name_selection == B2NameSelection::Weekday {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[weekday_index.ok_or(NotModelled)?]);
                                 continue;
@@ -672,7 +678,7 @@ pub(super) fn render_with_datetime_tokens(
                                 let weekday = weekday_index.ok_or(NotModelled)?;
                                 rendered.push_str(packed_hijri_name(hijri_lcid, field, weekday, um_al_qura));
                             } else {
-                                let use_serial_weekday = hijri_names.is_some()
+                                let use_serial_weekday = b2_tag.is_some()
                                     || b2_name_selection == B2NameSelection::NumericField;
                                 let weekday = if use_serial_weekday {
                                     crate::ported::date_kernels::weekday(serial_1900 as f64, None)
@@ -680,12 +686,15 @@ pub(super) fn render_with_datetime_tokens(
                                 } else {
                                     weekday_index.ok_or(NotModelled)?
                                 };
-                                let names = hijri_names.unwrap_or(&HIJRI_ARABIC);
-                                let days = if width == 3 { &names.short_weekdays } else { &names.weekdays };
-                                if hijri_names.is_none() && b2_name_selection == B2NameSelection::FirstField {
-                                    b2_name_selection = B2NameSelection::Weekday;
+                                if b2_tag.is_some() {
+                                    let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
+                                    rendered.push_str(packed_hijri_name(b2_tag, field, weekday, false));
+                                } else {
+                                    if b2_name_selection == B2NameSelection::FirstField {
+                                        b2_name_selection = B2NameSelection::Weekday;
+                                    }
+                                    rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
                                 }
-                                rendered.push_str(days[weekday]);
                             }
                             continue;
                         }
