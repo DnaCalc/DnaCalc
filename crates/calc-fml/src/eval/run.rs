@@ -1911,6 +1911,12 @@ impl Run<'_, '_> {
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
+        if !wholes.is_empty() && (lifted || arguments.iter().any(worked_out)) {
+            for (index, whole) in wholes.drain(..) {
+                lifted |= is_lifted(target, form, index, &whole);
+                arguments[index] = whole;
+            }
+        }
         if refused(target, &arguments) {
             for index in 0..arguments.len() {
                 if form == FormulaForm::Dynamic && kernel_lifts(target, index) {
@@ -2210,6 +2216,12 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let shown = self.eager(target, &whole, synthetic)?;
+        // A reference the call gives over the whole array (XLOOKUP's return range) shows its values
+        // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6).
+        let shown = match shown.as_reference() {
+            Some(reference) if shown.callable_value().is_none() => self.reader.values_of(reference)?,
+            _ => shown,
+        };
         let shown = match shown.core_ref() {
             CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
             _ => CalcArray::from_scalar(shown),
@@ -4279,7 +4291,12 @@ fn one_value_admitted(
         CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
             // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
             // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
-            if chooses(target) || target.0.argument_demand() == ArgumentDemand::FallbackOnError {
+            // MAP, BYROW, BYCOL, SCAN and REDUCE take the whole array as it is
+            // ([`calc_catalogue::arguments::reads_one_value_whole`]).
+            if chooses(target)
+                || target.0.argument_demand() == ArgumentDemand::FallbackOnError
+                || calc_catalogue::arguments::reads_one_value_whole(target.0.spelling())
+            {
                 return (value, None);
             }
             let whole = CalcValue::array(array.clone().ordinary());
@@ -4297,6 +4314,21 @@ fn one_value_admitted(
         }
         _ => (value, None),
     }
+}
+
+/// Whether `value` is an array an operator or a lifted call worked out element by element
+/// ([`CalcArray::computed_for_group_index`]). Beside such an argument, or in a call that runs once
+/// per element of another argument, an array given on as one value is read whole; beside an array
+/// constant, a range, a LET name holding a constant, an array a function such as VSTACK, SEQUENCE
+/// or TRANSPOSE built from constants, or another one-value array, it is read as its one value
+/// (Excel 16.0.20625, sweep280 whole r10 vs6, vs7: with t the one-value column 3;9;5,
+/// `=SUMPRODUCT(t,{1;1;1}*1)` is 17 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!,
+/// `=ROWS(FILTER(t,{1;0;1}+0))` 2 and `=ROWS(FILTER(t,VSTACK(TRUE,FALSE,TRUE)))` #VALUE!,
+/// `=SUM(CHOOSEROWS(t,{2;3}*1))` 14 and `=SUM(CHOOSEROWS(t,{2;3}))` #VALUE!,
+/// `=SUM(XLOOKUP(5,t,t*2))` 10, `=SUM(INDEX(t,{2;3}))` 14 and `=SUM(XLOOKUP({5;9},t,{7;8;6}))` 14).
+fn worked_out(value: &CalcValue) -> bool {
+    value.callable_value().is_none()
+        && value.as_array().is_some_and(CalcArray::is_computed_for_group_index)
 }
 
 /// The element a call lifted over an array is given for an element that is itself an array
