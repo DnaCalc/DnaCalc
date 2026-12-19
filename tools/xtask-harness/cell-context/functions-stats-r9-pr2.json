@@ -1,0 +1,11 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r9-pr2":{"names":{},"sheets":[{"cells":{"A1":"=2^1023*(2-2^-52)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(-A1,1E+307,3),-9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0033","layout":"stats-r9-pr2","layout_sha":"30e116e671952c5e5ec1adf6843e2e401f9fab262d82d618cd60793a5795772e"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(-A1,5E+307,-1E+307,1E+307),9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0037","layout":"stats-r9-pr2","layout_sha":"c424c8bcd8aba9e443fde5e3de83115bb33328950e82bca3adf44a7217bb40f1"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(0,1E+307,3,A1),-9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0046","layout":"stats-r9-pr2","layout_sha":"c84be447aa8dc9180549344a3cd2e67a5ae80a466622584d55b6eaf11dfac486"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(1E+307,-1E+307,-5E+307,-A1,A1,5E+307),2E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0063","layout":"stats-r9-pr2","layout_sha":"1e2ed322e8ae97155970ddcc8fb4d8e3a6668d52a59d0e3eba8b20c83ea92e48"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(1E+307,-A1,A1,0,-5E+307),9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0069","layout":"stats-r9-pr2","layout_sha":"a70925c152ff72a6dbf203e6575dbd81a0c6f036dae12fe275851e8f5c4a3d19"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(1E+307,0,-1E+307,-A1),9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0070","layout":"stats-r9-pr2","layout_sha":"c788baaf4657b435939c793c0fc037cd211185a88ad923a631dc91f02905afc1"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(3,0,1E+307),7.5E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0091","layout":"stats-r9-pr2","layout_sha":"298184eb421c4d5230dc0ab09d610df3f8fef6d9c80ab0264e42655ac5861cf6"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(A1,1E+307,0),-9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0108","layout":"stats-r9-pr2","layout_sha":"326834f9589307e73835ddef7623b3231497fe21b6bcbabc0c8f0658c507c211"},
+{"at":"D!AC1","formula":"=PERCENTRANK.INC(VSTACK(A1,5E+307,-1E+307),9E+307)","function":"PERCENTRANK.INC","id":"stats-r9-pr2 0109","layout":"stats-r9-pr2","layout_sha":"9130509c98eb6cec93ea2d1165cd06f63f248b66908feacb5dcd469beedc734a"}
+]}

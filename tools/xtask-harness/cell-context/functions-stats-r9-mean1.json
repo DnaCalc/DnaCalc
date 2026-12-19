@@ -1,0 +1,22 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r9-mean1":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=AVERAGE(3,2^53-1,-2^53)","function":"AVERAGE","id":"stats-r9-mean1 0000","layout":"stats-r9-mean1","layout_sha":"96ccdc4f5193feacd8480bc3ed35617d81c5b0e3b12772d24289d55e90d42f60"},
+{"at":"D!AC1","formula":"=DEVSQ(3,2^53-1,-2^53)","function":"DEVSQ","id":"stats-r9-mean1 0001","layout":"stats-r9-mean1","layout_sha":"e4556040c311c0d3dae3dc7ca43102215e0da060d5a7013f3212c9df9209ecea"},
+{"at":"D!AC1","formula":"=SKEW(3,2^53-1,-2^53)","function":"SKEW","id":"stats-r9-mean1 0002","layout":"stats-r9-mean1","layout_sha":"3b87505793418baf7e7beab1ee031600318edd7a759659bddff7627dbee73a4e"},
+{"at":"D!AC1","formula":"=SKEW.P(3,2^53-1,-2^53)","function":"SKEW.P","id":"stats-r9-mean1 0003","layout":"stats-r9-mean1","layout_sha":"e2cbca6b7b2f0c7600da5ef529dd0c9048365c587e7303e36d0a55721f4d9842"},
+{"at":"D!AC1","formula":"=KURT(3,2^53-1,-2^53,0)","function":"KURT","id":"stats-r9-mean1 0004","layout":"stats-r9-mean1","layout_sha":"c282cb51c19868a0d4c40421ad9aff0878c2d911c569518e2fde55e9b43451dd"},
+{"at":"D!AC1","formula":"=KURT(3,0,2^53-1,-2^53)","function":"KURT","id":"stats-r9-mean1 0005","layout":"stats-r9-mean1","layout_sha":"43feb2398bc37908b389f9c77f1699157480aadab02b6ead115ede1ed6d7e95a"},
+{"at":"D!AC1","formula":"=SKEW(5,1,2^53-1,-2^53)","function":"SKEW","id":"stats-r9-mean1 0006","layout":"stats-r9-mean1","layout_sha":"ced32dcb8a7f376b79fddc6183bef1350ed3f8b1c2fccbd948bd2a17d4d2ff6b"},
+{"at":"D!AC1","formula":"=SKEW.P(5,1,2^53-1,-2^53)","function":"SKEW.P","id":"stats-r9-mean1 0007","layout":"stats-r9-mean1","layout_sha":"99073be4ece5cdb03bfbad41767d649b13102d8ff1128fd47e64126377130343"},
+{"at":"D!AC1","formula":"=VAR(3,2^53-1,-2^53)","function":"VAR","id":"stats-r9-mean1 0008","layout":"stats-r9-mean1","layout_sha":"8c9496513b67a6d61d3b07789e7a1dcf2d66a2633f4591cb4d2091a92254ebb5"},
+{"at":"D!AC1","formula":"=VAR.P(3,2^53-1,-2^53)","function":"VAR.P","id":"stats-r9-mean1 0009","layout":"stats-r9-mean1","layout_sha":"eaf4764e1389f7461e4a96bc7b932cc67a067fedcec88f0f9abdd6d110ca8f52"},
+{"at":"D!AC1","formula":"=STDEV(3,2^53-1,-2^53)","function":"STDEV","id":"stats-r9-mean1 0010","layout":"stats-r9-mean1","layout_sha":"f0c145cb86eeabfcea65fa8abe8dceb379ef438afb6c95ddb03ed44fa4801974"},
+{"at":"D!AC1","formula":"=AVEDEV(3,2^53-1,-2^53)","function":"AVEDEV","id":"stats-r9-mean1 0011","layout":"stats-r9-mean1","layout_sha":"c730be68eb57b2b7fd4ec2bda4dd208e4269777807220086c779dbff7132f4c3"},
+{"at":"D!AC1","formula":"=SKEW(1,2,2^52+1,-2^52)","function":"SKEW","id":"stats-r9-mean1 0012","layout":"stats-r9-mean1","layout_sha":"0be4e606b3f249368acda9a7c269eff060fa6149cd3e3ca32ef82ad200eff770"},
+{"at":"D!AC1","formula":"=KURT(1,2,3,2^52+1,-2^52)","function":"KURT","id":"stats-r9-mean1 0013","layout":"stats-r9-mean1","layout_sha":"4d96d695c59b7e028423ea43c6c9fb79ca33081fc0363f61902f6d2e6380d509"},
+{"at":"D!AC1","formula":"=SKEW(0.1,0.2,1E+16+0.5,-1E+16)","function":"SKEW","id":"stats-r9-mean1 0014","layout":"stats-r9-mean1","layout_sha":"16979719ca9dd36bdd34b19c4daf8854949d25278ca65de25f1ca512aa858780"},
+{"at":"D!AC1","formula":"=KURT(0.1,0.2,0.4,1E+16+0.5,-1E+16)","function":"KURT","id":"stats-r9-mean1 0015","layout":"stats-r9-mean1","layout_sha":"78928dde9647646aae14b3a3d228637ee2cc5b014098d67b8160bc239bf18ea3"},
+{"at":"D!AC1","formula":"=SKEW(7,-3,2^60,-2^60)","function":"SKEW","id":"stats-r9-mean1 0016","layout":"stats-r9-mean1","layout_sha":"377889d619c8ab0919d119b8fac6110612b3d313a2a994a1fbc6565d083cf3d5"},
+{"at":"D!AC1","formula":"=KURT(7,-3,1,2^60,-2^60)","function":"KURT","id":"stats-r9-mean1 0017","layout":"stats-r9-mean1","layout_sha":"0fd95ebce483c1ea13ac02749e5c75ad70ceb96a49c7d31b6340b6a255112f17"},
+{"at":"D!AC1","formula":"=SKEW(1,1,1,2^53,-2^53+2)","function":"SKEW","id":"stats-r9-mean1 0018","layout":"stats-r9-mean1","layout_sha":"37bc55a853be9838a078051f50c7809815cf7aa44d6569e97560560c8e103d12"},
+{"at":"D!AC1","formula":"=SKEW.P(2,3,2^54,-2^54)","function":"SKEW.P","id":"stats-r9-mean1 0019","layout":"stats-r9-mean1","layout_sha":"99e19be2c45ee40e9667ac8bf5a4b528cd8e97780d0e923c3ff5c67543d9e8eb"}
+]}

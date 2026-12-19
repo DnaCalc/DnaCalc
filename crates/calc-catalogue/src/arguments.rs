@@ -87,6 +87,36 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
         )
 }
 
+/// Whether `spelling` returns an array: given one value of an array that stands for a whole one
+/// (TRANSPOSE or FILTER's fallback of an array taken out of a GROUPBY cell), its call is worked out
+/// twice, over the whole array, which is what spills and what an operator or a function that runs
+/// once per element takes, and over the one value, which is what a function reading the result
+/// sees; every other function sees the one value only.
+///
+/// Excel 16.0.20625 (sweep280 stats r9 grp1, grp2; t = TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},
+/// LAMBDA(x,{1,2,3}),0,0),1,2)), one value standing for {1;2;3}): `=MMULT(t,{1,1,1})` spills
+/// three rows while `=ROWS(..)` of it is 1 and `=COLUMNS(..)` 3, `=MMULT({1,1,1},t)` is 6,
+/// `=SORT(t,,-1)` spills 3;2;1 while `=INDEX(SORT(t,,-1),1,1)` is 1, `=XLOOKUP(2,t,{7;8;9})` is 8
+/// and `=TYPE(..)` of it 16 (the #N/A a function sees), `=VSTACK(t,9)` spills 1;2;3;9 and
+/// `=ROWS(..)` of it is 2, `=SUM(MMULT(u,u))` is 1 where `=SUM(MMULT(u,u)*1)` is 54; and so for
+/// every name below. `=XMATCH(2,t)`, `=MATCH(2,t,0)` and `=VLOOKUP(2,t,1,0)` are #N/A, `=INDEX(t,2,1)`
+/// #REF!, `=LOOKUP(2,t)` 1, `=MDETERM(u)` 1 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!: they see the one
+/// value only. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list: they run their function
+/// once per element of the whole array, and a function reading the result sees it whole too
+/// (`=SUM(REDUCE(1,s,LAMBDA(a,v,a*v)))` is 20 and `=ROWS(MAP(s,LAMBDA(v,v+1)))` 3 with s standing
+/// for {5;1;4}, grp3), but `=ROWS(MAP(t,LAMBDA(v,v)))` is 1 (money r11 OV2): not built.
+pub fn returns_array(spelling: &str) -> bool {
+    ARRAY_RESULTS.binary_search(&spelling).is_ok()
+}
+
+/// Sorted for [`returns_array`].
+const ARRAY_RESULTS: &[&str] = &[
+    "CHOOSECOLS", "CHOOSEROWS", "DROP", "EXPAND", "FILTER", "FREQUENCY", "GROUPBY", "GROWTH",
+    "HSTACK", "LINEST", "LOGEST", "MINVERSE", "MMULT", "MODE.MULT", "SORT", "SORTBY", "TAKE",
+    "TEXTSPLIT", "TOCOL", "TOROW", "TRANSPOSE", "TREND", "TRIMRANGE", "UNIQUE", "VSTACK", "WRAPCOLS",
+    "WRAPROWS", "XLOOKUP",
+];
+
 /// Sorted for [`toolpak`].
 const TOOLPAK: &[&str] = &[
     "ACCRINT", "ACCRINTM", "AMORDEGRC", "AMORLINC", "BESSELI", "BESSELJ", "BESSELK", "BESSELY",
@@ -119,7 +149,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn the_lists_are_sorted_declared_names() {
-        for list in [TOOLPAK, AS_IS] {
+        for list in [TOOLPAK, AS_IS, ARRAY_RESULTS] {
             assert!(list.windows(2).all(|pair| pair[0] < pair[1]), "{list:?}");
             for name in list {
                 assert!(crate::named(name).is_some(), "{name}");

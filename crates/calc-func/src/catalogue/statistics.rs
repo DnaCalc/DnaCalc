@@ -252,8 +252,8 @@ fn percent_rank(
     direct_first(site, a)?;
     let x = num_as_stored(site, a, 1)?;
     let significance = if given(a, 2) { num_as_stored(site, a, 2)? } else { 3.0 }.trunc() as i64;
-    let mut values = list(site, a, 0, sv)?;
-    out(site, percentrank(&mut values, x, significance, mode))
+    let values = list(site, a, 0, sv)?;
+    out(site, percentrank(&values, x, significance, mode))
 }
 
 fn variance(
