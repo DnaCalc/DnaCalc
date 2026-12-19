@@ -12235,6 +12235,50 @@ fn dc_vdzoh__loaded_unknown_future_function_calculates_name_error() {
     );
 }
 
+/// The Lists-in-Cells functions are names Excel 16.0.20625 does not hold: a file's stored call of
+/// each calculates #NAME?, whatever its arguments and however many, and is saved back as it was
+/// written (sweep280 whole r7 arr1 and fresh1, cfr2 N11: `=HASANY(#REF!,1)`, `=FLATTEN()`,
+/// `=HAS(G1:G3,1)` over three errors and `=HASALL(D2,A4,1,2,3,4,5)` are #NAME?).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_nk93__stored_list_functions_calculate_name_error_and_save_as_written() {
+    use calc_host::value::WorksheetErrorCode;
+
+    let stored = [
+        ("A1", "_xlfn.HAS(B1:B3,3)"),
+        ("A2", "_xlfn.HASANY(#REF!,1)"),
+        ("A3", "_xlfn.HASALL(B1)"),
+        ("A4", "_xlfn.FLATTEN(B1:C2,1,2,3)"),
+    ];
+    let mut rows = String::from("<sheetData>");
+    for (row, (address, formula)) in stored.iter().enumerate() {
+        rows.push_str(&format!(
+            r#"<row r="{}"><c r="{address}" t="e"><f>{formula}</f><v>#NAME?</v></c><c r="B{}"><v>{}</v></c></row>"#,
+            row + 1,
+            row + 1,
+            row + 1
+        ));
+    }
+    rows.push_str("</sheetData>");
+    let bytes = package_with_part("xl/worksheets/sheet1.xml", |xml| xml.replace("<sheetData/>", &rows));
+    let mut book = session(&bytes);
+    let sheet = book.host().sheets()[0].id();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    for (address, formula) in stored {
+        assert_eq!(
+            calculated(book.host(), at(sheet, address)),
+            Some(CalcValue::error(WorksheetErrorCode::Name)),
+            "{formula}"
+        );
+    }
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let xml = part_text(&saved, "xl/worksheets/sheet1.xml");
+    for (_, formula) in stored {
+        assert!(xml.contains(&format!("<f>{formula}</f>")), "{formula}: {xml}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_hsa5_8__sparse_result_columns_compact_without_recalculation() {

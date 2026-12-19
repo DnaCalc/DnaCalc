@@ -506,31 +506,26 @@ fn wrap_vector(value: &CalcValue) -> Result<CalcArray, DynamicArrayReshapeEvalEr
     Ok(source)
 }
 
-/// The shared front of WRAPROWS and WRAPCOLS: `Ok(Err(value))` is a scalar vector returned as is.
-fn wrap_prepare(
-    args: &[CalcValue],
-) -> Result<Result<(CalcArray, usize), CalcValue>, DynamicArrayReshapeEvalError> {
-    match args[0].core_ref() {
-        CoreRef::Error(_) => return Ok(Err(args[0].clone())),
-        CoreRef::Empty | CoreRef::Missing => {
-            return Err(DynamicArrayReshapeEvalError::Preparation(
-                CoercionError::UnsupportedValueKind("wrap vector"),
-            ));
+/// The shared front of WRAPROWS and WRAPCOLS: an error vector is the result and a blank one
+/// #VALUE!, both before the count; then the count's own error; then a vector of two dimensions
+/// #VALUE!, a single value being one cell; then the count's range (the catalogue's `run_wrap`
+/// gives the rule).
+fn wrap_prepare(args: &[CalcValue]) -> Result<Result<(CalcArray, usize), CalcValue>, DynamicArrayReshapeEvalError> {
+    if args[0].callable_value().is_none() {
+        match args[0].core_ref() {
+            CoreRef::Error(_) => return Ok(Err(args[0].clone())),
+            CoreRef::Empty | CoreRef::Missing => {
+                return Err(DynamicArrayReshapeEvalError::Preparation(
+                    CoercionError::UnsupportedValueKind("wrap vector"),
+                ));
+            }
+            _ => {}
         }
-        _ => {}
     }
     let count =
         coerce_prepared_to_whole(&args[1]).map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    let scalar = matches!(
-        args[0].core_ref(),
-        CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_)
-    );
-    let source = if scalar { None } else { Some(wrap_vector(&args[0])?) };
-    let count = wrap_count_checked(count)?;
-    Ok(match source {
-        None => Err(args[0].clone()),
-        Some(source) => Ok((source, count)),
-    })
+    let source = wrap_vector(&args[0])?;
+    Ok(Ok((source, wrap_count_checked(count)?)))
 }
 
 pub fn eval_wraprows_prepared(

@@ -332,9 +332,12 @@ const PARITY_TOLERANCE: f64 = 1e-10;
 /// The value is read as a number through worksheet coercion, number text included (Excel reads
 /// text such as "2" and "1e3" both typed and in a cell), except that a logical is #VALUE!, typed
 /// or in a cell, as Microsoft's page says of a value that is not numeric; a blank cell is 0 and an
-/// error is the result. The magnitude plus [`PARITY_TOLERANCE`] is an arithmetic site, which
-/// rounds; its truncation toward zero and the remainder by 2 are exact. Every binary64 of 2^53 or
-/// more is an even integer.
+/// error is the result. The number is read where a whole number is wanted, so Excel's number past
+/// the largest double, of either sign, is the most negative whole number, which is even (Excel
+/// 16.0.20625, sweep280 cfr2 N03 and whole r7 int1, B2 = ROUND(8E+307*2,-308), B3 its negative:
+/// ISODD(B2) and ISODD(B3) FALSE, ISEVEN(B2) and ISEVEN(B3) TRUE). The magnitude plus
+/// [`PARITY_TOLERANCE`] is an arithmetic site, which rounds; its truncation toward zero and the
+/// remainder by 2 are exact. Every binary64 of 2^53 or more is an even integer.
 fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -> Step<bool> {
     let value = match argument.core_ref() {
         CoreRef::Reference(reference) => match one_cell(reference) {
@@ -345,8 +348,7 @@ fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -
     };
     let number = match scalar(site, &value)? {
         CoreRef::Logical(_) => return Err(Exit::Error(WorksheetErrorCode::Value)),
-        CoreRef::Number(n) if n.is_subnormal() => n,
-        _ => site.number_argument(0, &value)?,
+        _ => site.whole_number_argument(0, &value)?,
     };
     Ok(site.add(number.abs(), PARITY_TOLERANCE)?.trunc() % 2.0 != 0.0)
 }

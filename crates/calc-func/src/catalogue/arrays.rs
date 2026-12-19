@@ -318,10 +318,16 @@ fn single_area(value: &CalcValue) -> Option<GridArea> {
     Some(*area)
 }
 
-/// WRAPROWS and WRAPCOLS treat a one-cell reference to an error or blank cell as that scalar cell
-/// (Excel 16.0.20625, Touchstone sheet cases, dc-shqi1): an error cell wins over a bad count and
-/// a blank cell is #VALUE! before the count. A one-cell reference to a value stays a 1x1 array so
-/// the host publishes a 1x1 spill (`fn2_q013`: `=WRAPCOLS(Data!B1,2,"pad")`).
+/// WRAPROWS and WRAPCOLS read the vector, then the count. A vector that is an error, given or in
+/// a one-cell reference, is the result, and a blank one is #VALUE!, both before the count (Excel
+/// 16.0.20625, Touchstone sheet cases, dc-shqi1; sweep280 cfr2 N11 and whole r7 arr1:
+/// `=WRAPROWS(#N/A,0)` #N/A, `=WRAPCOLS(D1,#DIV/0!)` over a blank cell #VALUE!, while
+/// `=WRAPCOLS({#DIV/0!},#NAME?)` is #NAME?: an array holding an error is a vector). A LAMBDA is a
+/// value like any other, so the count decides (`=WRAPROWS(LAMBDA(x,x),0)` #NUM!,
+/// `=WRAPROWS(LAMBDA(x,x),"x")` #VALUE!, with a count of 1 the one cell holds it, #CALC!). The
+/// count is read as a whole number, text as the worksheet reads it (`"200%"` is 2, `"1 000"`
+/// 1000, `"50%"` 0.5, below 1 and so #NUM!). Any other vector, a single value too, is a vector of
+/// its cells, so the result is always an array (`=TYPE(WRAPCOLS(5,1))` is 64).
 fn run_wrap(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -329,14 +335,23 @@ fn run_wrap(
     kernel: fn(&[CalcValue]) -> Result<CalcValue, E>,
 ) -> Step<CalcValue> {
     let mut args = prepared(site, a, sv)?;
-    if a[0].as_reference().is_some()
-        && let Some(array) = args[0].as_array()
-        && array.shape() == (ArrayShape { rows: 1, cols: 1 })
-    {
-        let cell = array.get(0, 0).expect("one cell");
-        if matches!(cell.core_ref(), CoreRef::Error(_) | CoreRef::Empty) {
-            args[0] = cell.clone();
+    let vector = match args[0].as_array() {
+        Some(array) if a[0].as_reference().is_some() && array.shape() == (ArrayShape { rows: 1, cols: 1 }) => {
+            array.get(0, 0).expect("one cell").clone()
         }
+        _ => args[0].clone(),
+    };
+    if vector.callable_value().is_none() {
+        match vector.core_ref() {
+            CoreRef::Error(code) => return fail(code),
+            CoreRef::Empty | CoreRef::Missing => return fail(WorksheetErrorCode::Value),
+            _ => {}
+        }
+    }
+    if let Some(count) = args.get_mut(1)
+        && matches!(count.core_ref(), CoreRef::Text(_))
+    {
+        *count = CalcValue::number(site.whole_number_argument(1, count)?);
     }
     result(site, kernel(&args))
 }

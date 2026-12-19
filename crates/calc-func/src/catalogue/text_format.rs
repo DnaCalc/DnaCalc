@@ -1215,16 +1215,28 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 
 /// FILTERXML (dc-uar), ported from OxFunc (web_text_xml_family.rs at 6fca3518, which used
 /// sxd-document and sxd-xpath) and fitted to Excel 16.0.20527, measured through the catalogue
-/// oracle's dcuar_text rows on 2026-10-29:
+/// oracle's dcuar_text rows on 2026-10-29, and to Excel 16.0.20625 (sweep280 cfr2 N11 and whole r7
+/// arr1):
 ///
 /// - Invalid XML or XPath, a result that is not a node set, and an empty node set give #VALUE!.
-/// - An element's value is its own text children, joined (`<b>x<c>y</c>z</b>` is `xz`).
-///   Ordinary whitespace-only text is discarded before XPath evaluation. CDATA and inherited
-///   `xml:space="preserve"` retain whitespace. Nodes without a value and nodes other than
-///   elements or attributes give #VALUE! in their own spill cell (Excel 16.0.20625, dc-j9k.172).
-/// - Names match by namespace prefix as the document declares them (`//p:b` finds `<p:b>` where
-///   `xmlns:p` is declared), and a name without a prefix finds an element of the document's
-///   default namespace; a prefix the document does not declare is #VALUE!.
+/// - An element's value is its own text children, joined (`<b>x<c>y</c>z</b>` is `xz`), each piece
+///   of ordinary text (character references included) without the XML white space (space, tab, CR,
+///   LF) at its two ends, a CDATA section and text under `xml:space="preserve"` as they are:
+///   `<a> x <![CDATA[y]]> z </a>` is `xyz`, `<a>&#32;<![CDATA[ ]]></a>` one space, `&#10;TRUE&#10;`
+///   the logical, `1  &#10; 2` keeps its inner white space; an attribute's value is trimmed so too
+///   (`x=' b '` is `b`, `x='   '` no value). Ordinary text of white space only is
+///   discarded before XPath evaluation; text holding a character reference stays visible to XPath
+///   (`//*[text()]` finds `<a>&#32;</a>`), its value empty. Nodes without a value and nodes other
+///   than elements or attributes give #VALUE! in their own spill cell (dc-j9k.172).
+/// - Names match by namespace as the document declares them, read from the parsed document (text
+///   that only looks like a declaration, `data-xmlns='1'` or `xmlns='x'` as element text, is no
+///   declaration): `//p:b` finds `<p:b>` where `xmlns:p` is declared, the prefix `xml` is always
+///   declared (`//@xml:lang`), and a name without a prefix finds an element of the document's
+///   default namespace, whatever prefix the element was written with (`<r xmlns='urn:d'>` with
+///   `<p:b xmlns:p='urn:d'>`: `//b` and `//p:b` both find it). A prefix the document does not
+///   declare is #VALUE!, and so is every path over a document that declares one prefix with two
+///   namespaces (`xmlns:p='urn:1'` and, inside, `xmlns:p='urn:2'`: `//b` too), while the same
+///   declaration twice is one.
 /// - Each value reads as a cell entry would: a number (digits beyond the 15th significant one
 ///   dropped, `3.14159265358979323` is 3.14159265358979), a date, a time, a percentage, a
 ///   currency amount or a fraction under the call's locale profile ([`crate::value_text`]),
@@ -1234,14 +1246,6 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let value = |exit| Exit::Error(exit);
     let xml = super::kit::text(site, a, 0)?;
     let path = super::kit::text(site, a, 1)?;
-    let declared = filterxml_namespaces(&xml);
-    // The default namespace is left out, so that a name without a prefix finds its elements.
-    let xml = filterxml_without_default_namespace(&xml);
-    for prefix in filterxml_prefixes(&path) {
-        if !declared.iter().any(|(declared, _)| *declared == prefix) {
-            return fail(WorksheetErrorCode::Value);
-        }
-    }
     // sxd parses CDATA and the pieces of character data around references as Text.
     // Mark their origins until the pieces have been joined into XPath text nodes.
     let mut marker = String::from("\u{e000}\u{e000}");
@@ -1254,15 +1258,44 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let package =
         sxd_document::parser::parse(&xml).map_err(|_| value(WorksheetErrorCode::Value))?;
     let document = package.as_document();
-    let reference_whitespace =
-        filterxml_normalize_text(document, &cdata_marker, &reference_marker);
+    let elements = filterxml_elements(document);
+    let declared = filterxml_namespaces(&elements)?;
+    // A name without a prefix finds the default namespace's elements: they are given no
+    // namespace, and a prefix naming that namespace is left out of the path.
+    let default = declared.iter().find(|(prefix, _)| prefix.is_empty()).map(|(_, uri)| uri.clone());
+    let mut path = path;
+    if let Some(default) = &default {
+        for element in &elements {
+            if element.name().namespace_uri() == Some(default.as_str()) {
+                element.set_name(element.name().local_part());
+            }
+        }
+        let names = filterxml_prefixes(&path);
+        let mut kept = String::with_capacity(path.len());
+        let mut at = 0;
+        for (start, prefix) in &names {
+            if declared.iter().any(|(declared, uri)| declared == prefix && uri == default) {
+                kept.push_str(&path[at..*start]);
+                at = start + prefix.len() + 1;
+            }
+        }
+        kept.push_str(&path[at..]);
+        path = kept;
+    }
+    for (_, prefix) in filterxml_prefixes(&path) {
+        if prefix != "xml" && !declared.iter().any(|(declared, _)| *declared == prefix) {
+            return fail(WorksheetErrorCode::Value);
+        }
+    }
+    let cdata = filterxml_normalize_text(&elements, &cdata_marker, &reference_marker);
     let expression = sxd_xpath::Factory::new()
         .build(&path)
         .ok()
         .flatten()
         .ok_or(value(WorksheetErrorCode::Value))?;
     let mut context = sxd_xpath::Context::new();
-    for (prefix, uri) in &declared {
+    context.set_namespace("xml", FILTERXML_XML_NAMESPACE);
+    for (prefix, uri) in declared.iter().filter(|(prefix, _)| !prefix.is_empty()) {
         context.set_namespace(prefix, uri);
     }
     let result = expression
@@ -1279,17 +1312,24 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     for node in nodes {
         use sxd_xpath::nodeset::Node;
         let text = match node {
-            Node::Element(element) if !reference_whitespace.contains(&element) => Some(
-                element
-                    .children()
-                    .into_iter()
-                    .filter_map(|child| child.text())
-                    .map(|text| text.text())
-                    .collect::<String>(),
-            ),
-            Node::Attribute(attribute) if !filterxml_xml_whitespace(attribute.value()) => {
-                Some(attribute.value().to_owned())
+            Node::Element(element) => {
+                let preserved = filterxml_preserved(element);
+                Some(
+                    element
+                        .children()
+                        .into_iter()
+                        .filter_map(|child| child.text())
+                        .map(|text| {
+                            if preserved || cdata.contains(&text) {
+                                text.text()
+                            } else {
+                                text.text().trim_matches(FILTERXML_WHITE_SPACE)
+                            }
+                        })
+                        .collect::<String>(),
+                )
             }
+            Node::Attribute(attribute) => Some(attribute.value().trim_matches(FILTERXML_WHITE_SPACE).to_owned()),
             _ => None,
         };
         let cell = match text.as_deref().filter(|text| !text.is_empty()) {
@@ -1310,8 +1350,63 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .ok_or_else(|| site.not_modelled(None))
 }
 
+/// The namespace the prefix `xml` names in every document.
+const FILTERXML_XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+
+/// XML's white space.
+const FILTERXML_WHITE_SPACE: [char; 4] = [' ', '\t', '\r', '\n'];
+
 fn filterxml_xml_whitespace(text: &str) -> bool {
-    text.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+    text.chars().all(|c| FILTERXML_WHITE_SPACE.contains(&c))
+}
+
+/// The document's elements, in no particular order.
+fn filterxml_elements<'d>(document: sxd_document::dom::Document<'d>) -> Vec<sxd_document::dom::Element<'d>> {
+    let mut elements = Vec::new();
+    let mut pending: Vec<_> = document.root().children().into_iter().filter_map(|child| child.element()).collect();
+    while let Some(element) = pending.pop() {
+        pending.extend(element.children().into_iter().filter_map(|child| child.element()));
+        elements.push(element);
+    }
+    elements
+}
+
+/// The namespaces the document declares, each prefix with its namespace and the default namespace
+/// under the empty prefix; a prefix declared with two namespaces is #VALUE! (see [`filterxml`]).
+fn filterxml_namespaces(elements: &[sxd_document::dom::Element<'_>]) -> Step<Vec<(String, String)>> {
+    let mut declared: Vec<(String, String)> = Vec::new();
+    let mut declare = |prefix: &str, uri: &str| match declared.iter().find(|(known, _)| known == prefix) {
+        Some((_, known)) if known != uri => fail(WorksheetErrorCode::Value),
+        Some(_) => Ok(()),
+        None => {
+            declared.push((prefix.to_owned(), uri.to_owned()));
+            Ok(())
+        }
+    };
+    for element in elements {
+        for namespace in element.namespaces_in_scope() {
+            declare(namespace.prefix(), namespace.uri())?;
+        }
+        if let Some(uri) = element.default_namespace_uri() {
+            declare("", uri)?;
+        }
+    }
+    Ok(declared)
+}
+
+/// Whether the element's text is kept as it is: `xml:space="preserve"` on it or its nearest
+/// ancestor that says either.
+fn filterxml_preserved(element: sxd_document::dom::Element<'_>) -> bool {
+    let space = (FILTERXML_XML_NAMESPACE, "space");
+    let mut at = Some(element);
+    while let Some(element) = at {
+        match element.attribute_value(space) {
+            Some("preserve") => return true,
+            Some("default") => return false,
+            _ => at = element.parent().and_then(|parent| parent.element()),
+        }
+    }
+    false
 }
 
 fn filterxml_mark_text_sources(xml: &str, cdata_marker: &str, reference_marker: &str) -> String {
@@ -1358,123 +1453,63 @@ fn filterxml_mark_text_sources(xml: &str, cdata_marker: &str, reference_marker: 
     output
 }
 
+/// Joins the pieces of each run of ordinary text into one text node, drops a run of white space only
+/// that holds no character reference (unless preserved), and returns the CDATA sections' text nodes.
 fn filterxml_normalize_text<'d>(
-    document: sxd_document::dom::Document<'d>,
+    elements: &[sxd_document::dom::Element<'d>],
     cdata_marker: &str,
     reference_marker: &str,
-) -> std::collections::HashSet<sxd_document::dom::Element<'d>> {
+) -> Vec<sxd_document::dom::Text<'d>> {
     use sxd_document::dom::ChildOfElement;
-    let space = ("http://www.w3.org/XML/1998/namespace", "space");
-    let mut reference_whitespace = std::collections::HashSet::new();
-    let mut elements: Vec<_> = document
-        .root()
-        .children()
-        .into_iter()
-        .filter_map(|child| child.element().map(|element| (element, false)))
-        .collect();
-    while let Some((element, inherited)) = elements.pop() {
-        let preserve = match element.attribute_value(space) {
-            Some("preserve") => true,
-            Some("default") => false,
-            _ => inherited,
-        };
-        let mut has_element_text = false;
-        let mut has_reference_whitespace = false;
+    let mut cdata = Vec::new();
+    for &element in elements {
+        let preserve = filterxml_preserved(element);
         let mut children = element.children().into_iter().peekable();
         while let Some(child) = children.next() {
-            match child {
-                ChildOfElement::Element(child) => elements.push((child, preserve)),
-                ChildOfElement::Text(text) => {
-                    if let Some(cdata) = text.text().strip_prefix(cdata_marker) {
-                        text.set_text(cdata);
-                        has_element_text |= !cdata.is_empty();
-                        continue;
-                    }
-                    let referenced = text.text().strip_prefix(reference_marker);
-                    let mut combined = referenced.unwrap_or_else(|| text.text()).to_owned();
-                    while let Some(ChildOfElement::Text(next)) = children.peek()
-                        && !next.text().starts_with(cdata_marker)
-                    {
-                        combined.push_str(next.text());
-                        next.remove_from_parent();
-                        children.next();
-                    }
-                    if preserve || !filterxml_xml_whitespace(&combined) {
-                        text.set_text(&combined);
-                        has_element_text |= !combined.is_empty();
-                    } else if referenced.is_some() {
-                        // A whitespace character reference is visible to XPath even when
-                        // the element has no value to put in a worksheet cell.
-                        text.set_text(&combined);
-                        has_reference_whitespace = true;
-                    } else {
-                        text.remove_from_parent();
-                    }
-                }
-                _ => {}
-            }
-        }
-        if has_reference_whitespace && !has_element_text {
-            reference_whitespace.insert(element);
-        }
-    }
-    reference_whitespace
-}
-
-/// The namespace prefixes the document declares (`xmlns:p="uri"`), with their URIs.
-fn filterxml_namespaces(xml: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = xml;
-    while let Some(at) = rest.find("xmlns:") {
-        rest = &rest[at + 6..];
-        let Some(eq) = rest.find('=') else { break };
-        let prefix = rest[..eq].trim().to_owned();
-        let after = rest[eq + 1..].trim_start();
-        let Some(quote) = after.chars().next().filter(|c| *c == '"' || *c == '\'') else {
-            continue;
-        };
-        if let Some(end) = after[1..].find(quote) {
-            out.push((prefix, after[1..1 + end].to_owned()));
-        }
-    }
-    out
-}
-
-/// The XML without its default namespace declarations (`xmlns="uri"`).
-fn filterxml_without_default_namespace(xml: &str) -> String {
-    let mut out = String::with_capacity(xml.len());
-    let mut rest = xml;
-    while let Some(at) = rest.find("xmlns") {
-        let after = &rest[at + 5..];
-        let trimmed = after.trim_start();
-        if let Some(value) = trimmed.strip_prefix('=') {
-            let value = value.trim_start();
-            if let Some(quote) = value.chars().next().filter(|c| *c == '"' || *c == '\'')
-                && let Some(end) = value[1..].find(quote)
-            {
-                out.push_str(&rest[..at]);
-                rest = &value[1 + end + 1..];
+            let ChildOfElement::Text(text) = child else { continue };
+            if let Some(section) = text.text().strip_prefix(cdata_marker) {
+                text.set_text(section);
+                cdata.push(text);
                 continue;
             }
+            let mut referenced = false;
+            let mut combined = String::new();
+            let mut piece = |text: &str| match text.strip_prefix(reference_marker) {
+                Some(rest) => {
+                    referenced = true;
+                    combined.push_str(rest);
+                }
+                None => combined.push_str(text),
+            };
+            piece(text.text());
+            while let Some(ChildOfElement::Text(next)) = children.peek()
+                && !next.text().starts_with(cdata_marker)
+            {
+                piece(next.text());
+                next.remove_from_parent();
+                children.next();
+            }
+            if preserve || referenced || !filterxml_xml_whitespace(&combined) {
+                text.set_text(&combined);
+            } else {
+                text.remove_from_parent();
+            }
         }
-        out.push_str(&rest[..at + 5]);
-        rest = after;
     }
-    out.push_str(rest);
-    out
+    cdata
 }
 
 /// The namespace prefixes an XPath expression's names use (`p` of `//p:b`), outside its string
-/// literals; an axis (`child::`) is not one.
-fn filterxml_prefixes(path: &str) -> Vec<String> {
-    let chars: Vec<char> = path.chars().collect();
+/// literals, each with the byte where it starts; an axis (`child::`) is not one.
+fn filterxml_prefixes(path: &str) -> Vec<(usize, String)> {
+    let chars: Vec<(usize, char)> = path.char_indices().collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
-        let c = chars[i];
+        let c = chars[i].1;
         if c == '\'' || c == '"' {
             i += 1;
-            while i < chars.len() && chars[i] != c {
+            while i < chars.len() && chars[i].1 != c {
                 i += 1;
             }
             i += 1;
@@ -1483,14 +1518,15 @@ fn filterxml_prefixes(path: &str) -> Vec<String> {
         if c.is_alphabetic() || c == '_' {
             let start = i;
             while i < chars.len()
-                && (chars[i].is_alphanumeric() || matches!(chars[i], '_' | '-' | '.'))
+                && (chars[i].1.is_alphanumeric() || matches!(chars[i].1, '_' | '-' | '.'))
             {
                 i += 1;
             }
-            if chars.get(i) == Some(&':') && chars.get(i + 1) != Some(&':') {
-                out.push(chars[start..i].iter().collect());
+            let colon = |at: usize| chars.get(at).map(|(_, c)| *c) == Some(':');
+            if colon(i) && !colon(i + 1) {
+                out.push((chars[start].0, chars[start..i].iter().map(|(_, c)| c).collect()));
             }
-            if chars.get(i) == Some(&':') && chars.get(i + 1) == Some(&':') {
+            if colon(i) && colon(i + 1) {
                 i += 2;
             }
             continue;

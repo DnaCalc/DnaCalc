@@ -8,12 +8,12 @@
 
 use super::kit::{
     Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, reject_logical, text, arrays_first, values,
+    out_flushing_subnormal, out_with_subnormal, reject_logical, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
 use crate::ported::{self as k};
-use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
+use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 /// F1's families take codes from 100 up, clear of the other lanes' families.
 use calc_catalogue::ported::math::{CODE, ENTRIES as DECLARATIONS};
@@ -89,15 +89,21 @@ fn reciprocal_of_function(
     out(site, kernel(reciprocal_argument(site, a)?))
 }
 
-/// A two-argument kernel.
-fn binary(
+/// COMBIN, COMBINA, PERMUT and PERMUTATIONA: both arguments are read before either is judged, so
+/// Excel's number past the largest double is handed on as the NaN it is stored as and a later
+/// argument's error or text decides first; the kernel then answers #NUM! for it, as for any count
+/// out of its domain (Excel 16.0.20625, sweep280 cfr2 N03 and whole r7 int1, B2 =
+/// ROUND(8E+307*2,-308), B3 its negative: COMBIN(B2,NA()), COMBINA(B2,NA()), PERMUT(B2,NA()) and
+/// PERMUTATIONA(B2,NA()) are #N/A, COMBIN(B2,"text") and PERMUT(B2,"x") #VALUE!, PERMUT(B3,1/0)
+/// #DIV/0!, PERMUT(B2,0), PERMUT(5,B2) and PERMUTATIONA(1,B2) #NUM!).
+fn counting(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num(site, a, 0)?;
-    let y = num(site, a, 1)?;
-    out(site, kernel(x, y))
+    let n = num_as_stored(site, a, 0)?;
+    let k = num_as_stored(site, a, 1)?;
+    out(site, kernel(n, k))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -197,18 +203,10 @@ ported_shared_family! {
         reject_logical(&a[0])?;
         unary(s, a, k::factdouble::factdouble_kernel)
     }
-    34 combin |s, a, sv| {
-        out(s, k::combin::combin_kernel(num_with_subnormal(s, a, 0)?, num_with_subnormal(s, a, 1)?))
-    }
-    35 combina |s, a, sv| {
-        out(s, k::combina::combina_kernel(num_with_subnormal(s, a, 0)?, num_with_subnormal(s, a, 1)?))
-    }
-    36 permut |s, a, sv| {
-        binary(s, a, k::permut_fn::permut_kernel)
-    }
-    37 permutationa |s, a, sv| {
-        binary(s, a, k::permutationa_fn::permutationa_kernel)
-    }
+    34 combin |s, a, sv| { counting(s, a, k::combin::combin_kernel) }
+    35 combina |s, a, sv| { counting(s, a, k::combina::combina_kernel) }
+    36 permut |s, a, sv| { counting(s, a, k::permut_fn::permut_kernel) }
+    37 permutationa |s, a, sv| { counting(s, a, k::permutationa_fn::permutationa_kernel) }
     38 gcd |s, a, sv| {
         let items = integer_groups(s, a, sv)?;
         s.number(k::gcd_fn::gcd_kernel(&items))
@@ -249,8 +247,8 @@ ported_shared_family! {
         out(s, k::multinomial::multinomial_kernel(&items))
     }
     41 arabic |s, a, sv| {
-        let t = text(s, a, 0)?;
-        out(s, k::arabic_fn::arabic_kernel(&ExcelText::from_interop_assignment(&t)))
+        // The kernel reads the code units; half a surrogate pair is no numeral (kit::numeral_text).
+        out(s, k::arabic_fn::arabic_kernel(&super::kit::text_arg(s, a, 0)?))
     }
     42 roman |s, a, sv| {
         let n = s.whole_number_argument(0, &a[0])?;

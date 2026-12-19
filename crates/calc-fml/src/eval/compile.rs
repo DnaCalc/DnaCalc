@@ -1335,7 +1335,17 @@ impl<'c> Lowering<'c> {
                 );
             }
         };
-        if self.loaded && unknown_on_load(name.text(), target) {
+        // The Lists-in-Cells functions (FLATTEN, HAS, HASALL, HASANY) are names Excel 16.0.20625
+        // does not hold, as a file's call of them loads: #NAME? from the name alone, whatever the
+        // arguments and however many, the formula text kept (sweep280 cfr2 N11 and whole r7 arr1:
+        // `=HASANY(#REF!,1)`, `=FLATTEN()`, `=HASALL(D2,A4,1,2,3,4,5)` and `=HAS(G1:G3,1)` over
+        // three errors are #NAME?, `=ERROR.TYPE(HAS(1,1))` 5). So until an Excel with lists in
+        // cells; their version-3 kernels stay deferred (dc-nk93).
+        let unheld_list = matches!(
+            target.0.implementation(),
+            calc_func::Implementation::Deferred { class: calc_func::Deferral::ListsInCells }
+        );
+        if unheld_list || self.loaded && unknown_on_load(name.text(), target) {
             self.blocks[block].push(Instruction::Literal(Literal::Error(
                 WorksheetErrorCode::Name,
             )));
