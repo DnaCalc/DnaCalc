@@ -260,51 +260,46 @@ pub fn f_pdf_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetErrorC
 /// `1 / (1 + 1 / r)` or `1 - small` it does not. The orientation shows
 /// in the unit-shape arms: at `d1 = 2` and `n < d2` Excel's answer is that of the arm for a
 /// first shape of 1 on 154 of 200 calls, 144 for the other.
-pub(crate) fn f_tails(f: f64, d1: f64, d2: f64) -> (f64, f64) {
+fn f_tails(x: f64, d1: f64, d2: f64) -> Result<(f64, f64), WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul};
-    let n = excel_x87_mul(d1, f);
-    if n == 0.0 {
-        return (1.0, 0.0);
+    use crate::ported::special_math_common::bratio_checked;
+    // `d1 x` is stored once. Past the range, or subnormal (zero to the ratio's division,
+    // NUM.SUBNORMAL.DIVISOR), it is #DIV/0! (Excel 16.0.20625.20174, dc-0nrwp: F.DIST, F.DIST.RT and
+    // FDIST at subnormal x, both sides of 2^-1026, with d1 from 1 to 1000; `6 x` normal at the
+    // largest subnormal x answers the tail).
+    let n = excel_x87_mul(d1, x);
+    if !n.is_finite() || n.is_subnormal() {
+        return Err(WorksheetErrorCode::Div0);
     }
-    if n == f64::INFINITY {
-        return (0.0, 1.0);
+    if n == 0.0 {
+        return Ok((1.0, 0.0));
     }
     let (numerator, denominator) = if n > d2 { (n, d2) } else { (d2, n) };
+    // The ratio `d2 / (d1 x)` past the binary64 range is #NUM! (Excel 20625: F.DIST(x, 2, 2000, TRUE)
+    // is #NUM! below x = 5.5626846462680035e-306, where 2000 / (2 x) passes the largest double,
+    // dc-j9k.505).
     let r = excel_x87_div(numerator, denominator);
+    if !r.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
     let one_plus = excel_x87_add(1.0, r);
     let (small, large) = (excel_x87_div(1.0, one_plus), excel_x87_div(r, one_plus));
     if n > d2 {
         // The same stored-argument rule as below (Excel 20625, dc-j9k.800: FDIST(4e307, d1, d2) is 0 at the
         // five pairs where 1 / (1 + d1 x / d2) is subnormal).
         if small.is_subnormal() {
-            return (0.0, 1.0);
+            return Ok((0.0, 1.0));
         }
-        bratio(d2 / 2.0, d1 / 2.0, small, large)
+        bratio_checked(d2 / 2.0, d1 / 2.0, small, large)
     } else {
         // A stored beta argument below the normal range reads as zero (Excel 20625:
         // F.DIST(1e-305, 2, 2000, TRUE) and F.DIST(1e-307, 1, 10, TRUE) are 0, dc-j9k.505).
         if small.is_subnormal() {
-            return (1.0, 0.0);
+            return Ok((1.0, 0.0));
         }
-        let (left, right) = bratio(d1 / 2.0, d2 / 2.0, small, large);
-        (right, left)
+        let (left, right) = bratio_checked(d1 / 2.0, d2 / 2.0, small, large)?;
+        Ok((right, left))
     }
-}
-
-/// Excel's cumulative and right-tail F calls store the ratio `d2 / (d1 x)` when `d1 x < d2`; a
-/// ratio beyond the binary64 range is #NUM! (Excel 20625: F.DIST(x, 2, 2000, TRUE) is #NUM! below
-/// x = 5.5626846462680035e-306, where 2000 / (2 x) passes the largest double, dc-j9k.505).
-fn f_ratio_overflows(x: f64, d1: f64, d2: f64) -> bool {
-    use crate::ported::excel_numeric::{excel_x87_div, excel_x87_mul};
-    let n = excel_x87_mul(d1, x);
-    n > 0.0 && n < d2 && !excel_x87_div(d2, n).is_finite()
-}
-
-/// A subnormal stored `d1 x` is zero to the ratio's division, #DIV/0! (NUM.SUBNORMAL.DIVISOR;
-/// Excel 16.0.20625.20174, dc-0nrwp: F.DIST, F.DIST.RT and FDIST at subnormal x, both sides of
-/// 2^-1026, with d1 from 1 to 1000; `6 x` normal at the largest subnormal x answers the tail).
-fn f_ratio_divisor_subnormal(x: f64, d1: f64) -> bool {
-    crate::ported::excel_numeric::excel_x87_mul(d1, x).is_subnormal()
 }
 
 pub fn f_dist_kernel(
@@ -317,13 +312,7 @@ pub fn f_dist_kernel(
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
     if cumulative {
-        if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
-            return Err(WorksheetErrorCode::Div0);
-        }
-        if f_ratio_overflows(x, d1, d2) {
-            return Err(WorksheetErrorCode::Num);
-        }
-        let left = f_tails(x, d1, d2).1;
+        let left = f_tails(x, d1, d2)?.1;
         // Excel stores the left tail's subnormal results as zero, except the unit-shape arm's
         // power at d2 = 2, which it publishes (1,593 subnormal answers in 3,000 rows, dc-7me49),
         // as the right tail does at d1 = 2. At d1 = 2, probes at the smallest normal x also
@@ -338,13 +327,7 @@ pub fn f_dist_rt_kernel(x: f64, deg1: f64, deg2: f64) -> Result<f64, WorksheetEr
     let x = validate_nonnegative_x(x)?;
     let d1 = truncate_positive_integer(deg1)?;
     let d2 = truncate_positive_integer(deg2)?;
-    if !crate::ported::excel_numeric::excel_x87_mul(d1, x).is_finite() || f_ratio_divisor_subnormal(x, d1) {
-        return Err(WorksheetErrorCode::Div0);
-    }
-    if f_ratio_overflows(x, d1, d2) {
-        return Err(WorksheetErrorCode::Num);
-    }
-    let tail = f_tails(x, d1, d2).0;
+    let tail = f_tails(x, d1, d2)?.0;
     // The general right-tail arm flushes positive subnormals; the d1=2
     // unit-shape arm can publish them and is handled separately by its caller.
     Ok(if d1 != 2.0 && tail > 0.0 && tail.is_subnormal() { 0.0 } else { tail })
