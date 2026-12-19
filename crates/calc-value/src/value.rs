@@ -267,10 +267,18 @@ impl CalcArray {
         matches!(self.exposure, ArrayExposure::Boxed)
     }
 
-    /// Record the origin of an array computed by a lifted operator, TRANSPOSE or FILTER.
+    /// Record that this array was worked out element by element (a lifted operator or function),
+    /// or that a call was given such an array, so that INDEX can spill it out of a group's cell.
     pub fn computed_for_group_index(mut self) -> Self {
-        self.exposure = ArrayExposure::Computed;
+        if self.exposure == ArrayExposure::Ordinary {
+            self.exposure = ArrayExposure::Computed;
+        }
         self
+    }
+
+    /// Whether [`CalcArray::computed_for_group_index`] marks this array.
+    pub const fn is_computed_for_group_index(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::Computed)
     }
 
     /// Store a GROUPBY or PIVOTBY aggregation result as one cell (dc-h9u).

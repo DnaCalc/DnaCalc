@@ -2037,7 +2037,7 @@ impl Run<'_, '_> {
         } else {
             self.stack.truncate(start);
         }
-        self.stack.push(value);
+        self.stack.push(passed_on(arguments, value));
     }
 
     fn advance_call(
@@ -2694,14 +2694,13 @@ impl Run<'_, '_> {
                 cells.push(lifted_element(self.lifted_selection(target, value)));
             }
         }
-        let array = CalcArray::new(shape, cells).expect("one result per cell of the shape");
-        Ok(CalcValue::array(if target.0.notation() == calc_func::Notation::Call {
-            array
-        } else {
-            // A lifted operator builds an array that INDEX can spill if a group LAMBDA
-            // returns it. The group argument itself stays boxed (dc-h9u).
-            array.computed_for_group_index()
-        }))
+        // An array worked out element by element, by an operator or a function, is one that INDEX
+        // spills when a group LAMBDA returns it; the group argument itself stays boxed (dc-h9u;
+        // Excel 16.0.20625, sweep280 money r9 GB2, GB3: LAMBDA(x,{7,8}+0), LAMBDA(x,ABS({7,8})),
+        // SQRT({49,64}), LEN({"ab","c"}) and DATE(2024,1,{7,8})-45291 spill, {7,8} shows 7). A
+        // function that only chooses among its arguments passes on what it chose ([`chooses`]).
+        let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
+        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
     }
 
     /// Runs the lazy entry `target` once on values already evaluated.
@@ -2901,7 +2900,7 @@ impl Run<'_, '_> {
         // Its blank cells become zero, just as the lifted IF positions do below.
         // Scalar blanks and reference results retain their existing policies.
         let value = zero_if_array_blanks(target, value);
-        self.stack.push(value);
+        self.stack.push(own_array(target, value));
         Ok(LazyNext::Pushed)
 
     }
@@ -3016,9 +3015,8 @@ impl Run<'_, '_> {
                 cells.push(lifted_element(self.lifted_selection(target, value)));
             }
         }
-        Ok(CalcValue::array(
-            CalcArray::new(shape, cells).expect("one result per cell of the shape"),
-        ))
+        let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
+        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
     }
 
     /// Direct calls retain the same argument/capture frame until their body completes.
@@ -4100,6 +4098,49 @@ fn held_array_element(
 }
 
 /// The array `value` is, when it is a plain array (not a LAMBDA value).
+/// A call's array `value` with the mark of an array worked out element by element
+/// ([`CalcArray::computed_for_group_index`]) when one of its `arguments` has it: an array
+/// function, TRANSPOSE, FILTER (its array or its include), IF and CHOOSE over an array pass it on
+/// (Excel 16.0.20625, sweep280 money r9 GB2, GB3: INDEX of a group's cell spills
+/// LAMBDA(x,SORT({8,7}*1,,,TRUE)), VSTACK({7,8}*1), TAKE({7,8}*1,1), FILTER({7,8},{1,1}*1),
+/// FILTER(x,x<0,{7,8}) and IF(x>0,{7,8}), and shows the first element of SORT({8,7},,,TRUE),
+/// VSTACK(7,8), FILTER({7,8},{1,1}), IF({1,0},7,8) and CHOOSE({1,2},7,8)).
+/// Whether `target` only chooses among its arguments, which IF and CHOOSE do by their condition or
+/// index and IFS and SWITCH by their pairs: lifted, it gives the arrays it chose with their mark
+/// ([`passed_on`]; Excel 16.0.20625, sweep280 money r9 GB3, GB4: INDEX of a group's cell shows the
+/// first element of LAMBDA(x,IF({1,0},7,8)), CHOOSE({1,2},7,8), SWITCH({1,2},1,7,2,8) and
+/// IFS({TRUE,TRUE},{7,8}), and spills IF(x>0,{7,8})).
+fn chooses(target: Target) -> bool {
+    target.0.argument_demand() == ArgumentDemand::BranchOnCondition
+        || target.0.traits().paired_result != calc_func::PairedResult::None
+}
+
+/// `value` as `target` gives it: the array of a function that is not one that only [`chooses`],
+/// marked as worked out element by element. IFERROR and IFNA give their own array, also when it is
+/// the fallback given whole (Excel 16.0.20625, sweep280 money r9 GB4: INDEX of a group's cell
+/// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
+fn own_array(target: Target, value: CalcValue) -> CalcValue {
+    match value.as_array() {
+        Some(array) if value.callable_value().is_none() && !chooses(target) => {
+            CalcValue::array(array.clone().computed_for_group_index())
+        }
+        _ => value,
+    }
+}
+
+fn passed_on(arguments: &[CalcValue], value: CalcValue) -> CalcValue {
+    let marked = |value: &CalcValue| {
+        value.callable_value().is_none()
+            && value.as_array().is_some_and(CalcArray::is_computed_for_group_index)
+    };
+    match value.as_array() {
+        Some(array) if value.callable_value().is_none() && arguments.iter().any(marked) => {
+            CalcValue::array(array.clone().computed_for_group_index())
+        }
+        _ => value,
+    }
+}
+
 fn lifted_array(value: &CalcValue) -> Option<&CalcArray> {
     if value.callable_value().is_some() {
         return None;
