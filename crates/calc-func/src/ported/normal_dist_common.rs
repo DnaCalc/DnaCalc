@@ -31,6 +31,13 @@ pub fn phi_kernel(x: f64) -> f64 {
 /// exact. Orders 2 and above were read from runs of 20,000 consecutive doubles at a dozen sites,
 /// then from 109,673 answers at arguments beside a rounding boundary of a Horner stage (dc-j9k.6,
 /// lane fbl4, Excel 16.0.20625.20142), and N3, N4 moved with the denominator below.
+///
+/// Not a published table we can name (sweep280 dist r10, cody_vs_ours.py). Cody's CALERF (netlib specfun
+/// `erf`, from W. J. Cody 1969) has other degrees, (4, 4) in `t` here, (8, 8) in `x` on [0.46875, 4] and a
+/// rational in `1/x^2` above 4, and its coefficients give Excel's bits for 52,523 of the 409,002 recorded
+/// ERF.PRECISE answers below 0.5 (this table in plain binary64: 408,738), 71 of 227 ERFC.PRECISE answers on
+/// [0.5, 4] (227) and 23 of 103 above 4 (102); it is up to 5 to 9 ulp from Excel. fdlibm's `s_erf.c` has
+/// the same degrees (4, 5) below 0.84375 but `N/D = 1 + P/Q` with `Q1 = 0.398` where this `D1/D0 = 0.459`.
 const ERF_N: [u64; 5] = [
     0x3ff1_df5e_70c7_956b,
     0x3fc2_01d8_627a_7d2c,
