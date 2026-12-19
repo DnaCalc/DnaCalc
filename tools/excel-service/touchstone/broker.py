@@ -99,6 +99,8 @@ CRASH_WINDOW = 3600.0
 DEADLINE_BUDGET = 6
 POISON_SECONDS = 3600.0
 ISOLATION_STALL_SECONDS = 10.0
+ISOLATION_TURN_SECONDS = 2.0
+QUARANTINE_BATCH_CALLS = 64        # a batch at most this big that hung twice has each of its call patterns quarantined       # the isolation worker takes a waiting suspect batch at least this often
 ISOLATION_FAIL_SECONDS = 300.0     # past any batch deadline: queued isolated calls fail and the worker restarts
 STOP_GRACE_SECONDS = 20.0          # stop waits this long for the run process to exit before it ends the tree
 STALL_NOTE_SECONDS = 1800.0
@@ -320,6 +322,7 @@ class Broker:
         self.cache_bytes = 0
         self.counters = {"calls": 0, "batches": 0, "requests": 0, "refused": 0, "errors": 0}
         self.crash_counts = {}
+        self.dropped_isolated = []               # the old whole-function list, dropped at load (2026-12-19)
         self.poisoned = {}                       # (origin, rid) -> wall-clock expiry (crash/excel-error quarantine)
         self.poisoned_deadlines = {}             # (origin, rid) -> {"until": float, "detail": str}
         self.crash_times = {}                    # function -> times of calls that crashed Excel alone (the budget)
@@ -372,7 +375,14 @@ class Broker:
         """Isolated functions (with their crash counts) and learnt costs survive a restart."""
         try:
             data = json.loads((self.state_dir / "isolated.json").read_text(encoding="ascii"))
-            self.batcher.isolate.update(data.get("isolated", []))
+            if "patterns" in data:
+                self.batcher.isolate.update(data.get("isolated", []))
+                self.batcher.load_patterns(data["patterns"])
+            else:
+                # The list before call patterns isolated whole functions after two crashes in any batch (32 by
+                # 2026-12-19, ABS among them). It is dropped; the patterns come from the recorded single calls.
+                self.dropped_isolated = sorted(data.get("isolated", []))
+                self.seed_patterns()
             self.crash_counts.update({k: int(v) for k, v in data.get("crash_counts", {}).items()})
             raw_poisoned = data.get("poisoned_requests", [])
             if isinstance(raw_poisoned, list):
@@ -395,8 +405,36 @@ class Broker:
         except (OSError, ValueError):
             pass
 
+    def seed_patterns(self):
+        """Quarantine the patterns of the single calls recorded in crash-list.jsonl and deadline-list.jsonl."""
+        for name, reason in (("crash-list.jsonl", "crashed"), ("deadline-list.jsonl", "deadline")):
+            try:
+                lines = (self.state_dir / name).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                f, k, args = record.get("function"), record.get("k"), record.get("args")
+                if not isinstance(f, str) or not isinstance(k, str) or not isinstance(args, list) or not args:
+                    continue
+                group = {"f": f, "k": k, "n": 1, "v": args}
+                for key in ("x", "spill"):
+                    if key in record:
+                        group[key] = record[key]
+                try:
+                    if protocol.group_width(group) != len(args):
+                        continue
+                    self.batcher.quarantine(group, reason, str(record.get("utc", "")))
+                except (ValueError, KeyError, TypeError, IndexError):
+                    continue
+        self.isolated_dirty = True
+
     def save_isolated(self):
-        data = {"isolated": sorted(self.batcher.isolate), "crash_counts": self.crash_counts,
+        data = {"isolated": sorted(self.batcher.isolate), "patterns": self.batcher.patterns,
+                "crash_counts": self.crash_counts,
                 "poisoned_requests": [[o, r, until] for (o, r), until in self.poisoned.items()],
                 "poisoned_deadlines": [[o, r, info["until"], info["detail"]]
                                        for (o, r), info in self.poisoned_deadlines.items()]}
@@ -795,7 +833,8 @@ class Broker:
             slot, batch = None, None
             isolation = self.isolation_slot()
             for candidate in idle:
-                batch = self.batcher.next_batch(allow_isolated=candidate is isolation, allow_vba=candidate.isolation)
+                batch = self.batcher.next_batch(allow_isolated=candidate is isolation, allow_vba=candidate.isolation,
+                                                suspect_due=self.suspect_due())
                 if batch is not None:
                     slot = candidate
                     break
@@ -850,7 +889,8 @@ class Broker:
             if slot.serial and self.batcher.sweep_serial:
                 batch = self.batcher.next_serial_batch(sweep=True)
             if batch is None:
-                batch = self.batcher.next_batch(allow_isolated=slot is isolation, sweep_queue=self.batcher.sweep)
+                batch = self.batcher.next_batch(allow_isolated=slot is isolation, sweep_queue=self.batcher.sweep,
+                                                suspect_due=self.suspect_due())
             if batch is not None:
                 slot.state = "busy"
                 slot.running = "sweep"
@@ -860,6 +900,11 @@ class Broker:
                     self.last_isolated_dispatch = time.monotonic()
                 asyncio.create_task(self.run_batch(slot, batch))
 
+
+    def suspect_due(self):
+        """The isolation worker runs ordinary calls first; suspect work gets its turn once this long has passed
+        since the last suspect batch, so it is never starved."""
+        return time.monotonic() - self.last_isolated_dispatch >= self.opt("isolation_turn_seconds", ISOLATION_TURN_SECONDS)
 
     def isolation_slot(self):
         """Keep isolated work on one compatible worker. Substitute while the primary is unavailable."""
@@ -936,7 +981,8 @@ class Broker:
             self.kick()
             return
         confined = all(sl.item.suspect for sl in batch.slices)       # a suspect or isolated call: crashes are not the pool's
-        if self.over_crash_budget(batch, self.deadline_times, "deadline_budget", DEADLINE_BUDGET):
+        # The budgets hold back suspect calls only: a function's ordinary calls still run (owner, 2026-12-19).
+        if confined and self.over_crash_budget(batch, self.deadline_times, "deadline_budget", DEADLINE_BUDGET):
             names = ", ".join(sorted({g["f"] for g in batch.groups}))
             self.fail_batch(batch, "excel-deadline-budget",
                             f"{names}: {self.opt('deadline_budget', DEADLINE_BUDGET)} calls ran past their deadline within "
@@ -1050,10 +1096,9 @@ class Broker:
                         "worker": slot.name, "batch": number, "detail": str(detail or "")[:400],
                     })
                 else:
+                    # counted only: a call pattern is quarantined when a crash is pinned to one call
                     for item_f in {g["f"] for g in batch.groups}:
                         self.crash_counts[item_f] = self.crash_counts.get(item_f, 0) + 1
-                        if self.crash_counts[item_f] >= 2:
-                            self.batcher.isolate.add(item_f)
                     self.save_isolated()
         if failure is not None:
             self.fail_batch(batch, failure[0], failure[1])
@@ -1164,6 +1209,14 @@ class Broker:
             kills = max(1, req.deadline_kills)
             for fn in req_fns:
                 self.deadline_times.setdefault(fn, []).extend([now] * kills)
+            if batch.calls <= QUARANTINE_BATCH_CALLS and not batch.serial and not batch.addins:
+                # the calls of a small batch that hung twice are the hanging pattern: later calls like them run
+                # alone on the isolation worker (and fall under its budget), never in a shared batch
+                utc = logs.utc().isoformat(timespec="seconds")
+                for g in batch.groups:
+                    for pattern in self.batcher.quarantine_calls(g, "deadline", utc):
+                        self.log_event("pattern-quarantined", worker=slot.name, pattern=pattern)
+                self.save_isolated()
             code = "excel-deadline"
             until_iso = datetime.fromtimestamp(until, timezone.utc).isoformat(timespec="seconds")
             msg = (f"calls of {', '.join(req_fns)} ran past the deadline twice; the request is quarantined "
@@ -1220,8 +1273,6 @@ class Broker:
         if not confined and not deadline_kill:
             for f in {g["f"] for g in batch.groups}:
                 self.crash_counts[f] = self.crash_counts.get(f, 0) + 1
-                if self.crash_counts[f] >= 2:
-                    self.batcher.isolate.add(f)
             self.save_isolated()
         items = []
         for sl in slices:
@@ -1266,9 +1317,12 @@ class Broker:
             self.deadline_content[self.content_key(group)] = now + self.opt("poison_seconds", POISON_SECONDS)
         if not deadline_kill:
             self.crash_counts[f] = self.crash_counts.get(f, 0) + 1
-            if self.crash_counts[f] >= 2:
-                self.batcher.isolate.add(f)
-            self.save_isolated()
+        pattern = self.batcher.quarantine(group, "deadline" if deadline_kill else "crashed",
+                                          logs.utc().isoformat(timespec="seconds"))
+        if pattern is not None:
+            value["pattern"] = pattern
+            self.log_event("pattern-quarantined", worker=slot.name, pattern=pattern)
+        self.save_isolated()
         record = {"utc": logs.utc().isoformat(timespec="seconds"), "function": f, "k": group["k"], "args": answer_args,
                   "worker": slot.name, "batch": number, "detail": value["detail"],
                   "id": batch.slices[0].item.piece.rid, "origin": batch.slices[0].item.piece.source}
@@ -1919,7 +1973,10 @@ class Broker:
                                "retry_at_utc": datetime.fromtimestamp(s.retry_at, timezone.utc).isoformat(timespec="seconds")
                                if s.state == "down" else None} for s in self.slots],
                   "relays": self.peers.snapshot() if getattr(self, "peers", None) is not None else [],
-                  "isolated_functions": sorted(self.batcher.isolate), "answer_cache_bytes": self.cache_bytes,
+                  "isolated_functions": sorted(self.batcher.isolate),
+                  "quarantined_patterns": len(self.batcher.patterns),
+                  "quarantined_functions": sorted(self.batcher.pattern_functions),
+                  "answer_cache_bytes": self.cache_bytes,
                   "leak_checks": self.leak_checks, "pending_leak_checks": len(self.pending_checks), "serial_registry": sorted(self.registry)}
         self.write_diagnostic("status.json", json.dumps(status))
         return status

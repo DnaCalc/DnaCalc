@@ -7,6 +7,8 @@ items by deficit round robin across origins.  Items with the same function and a
 into one group, so a batch costs one formula assignment per shape.
 """
 from collections import deque
+import hashlib
+import json
 import time
 
 import protocol
@@ -99,6 +101,117 @@ def shape_key(group):
     return (group["f"], group["k"], tuple(group["x"]) if "x" in group else None, bool(group.get("spill")))
 
 
+# Call patterns (owner, 2026-12-19): Excel crashes and hangs come from argument edge cases and awkward type
+# mixtures, and most calls of the same functions are fine. So the broker quarantines a call pattern, never a
+# whole function: the function, each argument's type and, for numbers, sign and magnitude band. A call that
+# matches a pattern that crashed or hung Excel runs alone on the isolation worker; every other call of that
+# function goes in ordinary batches.
+_BANDS = ((-64, "tiny"), (-16, "small"), (16, "mid"), (32, "large"), (64, "big"), (1000, "huge"))
+
+
+def number_band(bits):
+    """Sign and magnitude band of a binary64 given as 16 hex digits: zero, sub (subnormal), tiny (below 2^-64),
+    small (to 2^-16), mid (to 2^16), large (to 2^32), big (to 2^64), huge (to 2^1000), top (from 2^1000,
+    about 1E301)."""
+    try:
+        raw = int(bits, 16)
+    except (TypeError, ValueError):
+        return "?"
+    sign = "-" if raw >> 63 else ""
+    exponent = (raw >> 52) & 0x7FF
+    if exponent == 0:
+        return sign + ("zero" if raw & ((1 << 52) - 1) == 0 else "sub")
+    if exponent == 0x7FF:
+        return sign + "nan"
+    unbiased = exponent - 1023
+    for limit, name in _BANDS:
+        if unbiased < limit:
+            return sign + name
+    return sign + "top"
+
+
+def _text_band(text):
+    if not isinstance(text, str):
+        return "?"
+    return "empty" if not text else "short" if len(text) <= 255 else "long" if len(text) <= 32767 else "over"
+
+
+def _typed_band(cell):
+    """A range or mixed-array element ({"type": ...}) in the same terms."""
+    if not isinstance(cell, dict):
+        return "?"
+    kind = cell.get("type")
+    if kind == "number":
+        return "n:" + number_band(cell.get("bits"))
+    if kind == "text":
+        return "s:" + _text_band(cell.get("value"))
+    if kind == "boolean":
+        return "b"
+    if kind == "error":
+        return "e:" + str(cell.get("code"))
+    return str(kind)
+
+
+def call_pattern(group, values):
+    """The pattern of one call of `group` whose flat argument values are `values` (group_width of them)."""
+    parts = []
+    offset = 0
+    for token in (group["k"].split(",") if group["k"] else []):
+        width = protocol.token_width(token)
+        value = values[offset:offset + width] if token[0] in "arm" else values[offset]
+        offset += width
+        letter = token[0]
+        if letter == "n":
+            parts.append("n:" + number_band(value))
+        elif letter in "sS":
+            parts.append(letter + ":" + _text_band(value))
+        elif letter in "bB":
+            parts.append(letter + ":" + ("T" if value else "F"))
+        elif letter == "e":
+            parts.append("e:" + str(value))
+        elif letter == "a":
+            parts.append(token + ":" + "|".join(sorted({number_band(v) for v in value})))
+        elif letter in "rm":
+            parts.append(token + ":" + "|".join(sorted({_typed_band(v) for v in value})))
+        elif letter in "LVf":
+            # a sheet case, VBA case or file: no finer pattern than its exact content
+            digest = hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+            parts.append(letter + ":" + digest)
+        else:
+            parts.append(token)
+    extra = ""
+    if "x" in group:
+        extra += "|x=" + ",".join(str(v) for v in group["x"])
+    if group.get("spill"):
+        extra += "|spill"
+    return group["f"] + "(" + ",".join(parts) + ")" + extra
+
+
+def split_by_pattern(group, quarantined):
+    """Cut a group into (clean part or None, [one-call groups whose pattern is quarantined])."""
+    if "o" not in group and "i" not in group:
+        return group, []
+    width = protocol.group_width(group)
+    where = list(protocol.positions(group))
+    keep, risky = [], []
+    for index in range(group["n"]):
+        values = group["v"][index * width:(index + 1) * width]
+        (risky if call_pattern(group, values) in quarantined else keep).append(index)
+    if not risky:
+        return group, []
+
+    def part(indices):
+        g = {"f": group["f"], "k": group["k"], "n": len(indices),
+             "v": [v for i in indices for v in group["v"][i * width:(i + 1) * width]],
+             "i": [where[i] for i in indices]}
+        for key in ("x", "spill", "p"):
+            if key in group:
+                g[key] = group[key]
+        return g
+
+    return (part(keep) if keep else None), [part([i]) for i in risky]
+
+
 class _Origin:
     """One origin's queued items, grouped by shape in first-arrival order (a batch then holds few shapes)."""
     __slots__ = ("shapes",)
@@ -134,7 +247,8 @@ class _Class:
         if o.empty():
             self.order.append(origin)
             self.deficit.setdefault(origin, 0)
-        o.shapes.setdefault(shape_key(item.group), deque()).append(item)
+        # a suspect item queues apart from clean calls of the same shape, so it never holds them up
+        o.shapes.setdefault((shape_key(item.group), item.suspect), deque()).append(item)
         self.calls += item.n
 
     def push_front(self, item):
@@ -143,7 +257,7 @@ class _Class:
         if o.empty():
             self.order.appendleft(origin)
             self.deficit.setdefault(origin, 0)
-        key = shape_key(item.group)
+        key = (shape_key(item.group), item.suspect)
         dq = o.shapes.pop(key, None) or deque()
         dq.appendleft(item)
         # re-insert this shape first
@@ -189,7 +303,8 @@ class _Class:
                 self.order.remove(fair_origin)
                 self.deficit[fair_origin] = 0
 
-    def take(self, budget_calls, budget_bytes, isolate, costs=None, budget_ms=None, allow_isolated=True, allow_vba=False):
+    def take(self, budget_calls, budget_bytes, isolate, costs=None, budget_ms=None, allow_isolated=True, allow_vba=False,
+             only_suspect=False):
         """Items by cost-weighted deficit round robin over clients until a budget is spent.
 
         Returns (items, calls, bytes, estimated_ms).  With budget_ms (bulk) a batch is cut to about that much
@@ -202,7 +317,10 @@ class _Class:
         def allowed(item):
             if item.group["f"] == protocol.VBA_FUNCTION:
                 return allow_vba
-            return allow_isolated or not (item.suspect or item.group["f"] in isolate)
+            risky = item.suspect or item.group["f"] in isolate
+            if only_suspect:
+                return risky
+            return allow_isolated or not risky
         while self.order and calls < budget_calls and size < budget_bytes:
             origin = self.order[0]
             o = self.origins[origin]
@@ -347,7 +465,9 @@ class Batcher:
         self.bulk = _Class()
         self.sweep = _Class()
         self.sweep_serial = deque()    # low-priority serial pieces, kept whole for one calculation pass
-        self.isolate = set()
+        self.isolate = set()     # functions isolated by hand (the broker no longer isolates a whole function)
+        self.patterns = {}       # quarantined call pattern -> {"crashed": n, "deadline": n, "first": utc}
+        self.pattern_functions = set()
         self.known_bad = lambda group: False     # the broker's content check: a known slow call runs alone, answered unrun
         self.recent_interactive = 0.0
         self.costs = {}          # function -> estimated microseconds per call
@@ -455,30 +575,87 @@ class Batcher:
             self.recent_interactive = time.monotonic()
         items = 0
         for group in piece.groups:
+            risky = []
+            if group["f"] in self.pattern_functions:
+                group, risky = split_by_pattern(group, self.patterns)
+            for part in risky:
+                cls.add(Item(piece, part, True))      # a quarantined pattern: alone, on the isolation worker
+                items += 1
+            if group is None:
+                continue
             for part in protocol.split_group(group, CHUNK):
                 cls.add(Item(piece, part, part["n"] == 1 and self.known_bad(part)))
                 items += 1
         piece.remaining = items
 
+    def quarantine(self, group, reason, utc):
+        """Quarantine the pattern of a one-call group that crashed or hung Excel. Returns the pattern, or None
+        when the call cannot be patterned (VBA, no values)."""
+        if group.get("n") != 1 or protocol.is_vba_group(group):
+            return None
+        pattern = call_pattern(group, group["v"])
+        entry = self.patterns.setdefault(pattern, {"crashed": 0, "deadline": 0, "first": utc})
+        entry[reason] = entry.get(reason, 0) + 1
+        self.pattern_functions.add(group["f"])
+        return pattern
+
+    def quarantine_calls(self, group, reason, utc):
+        """Quarantine the pattern of every call of a group (a small batch that hung Excel twice). Returns the
+        new patterns."""
+        if protocol.is_vba_group(group):
+            return []
+        width = protocol.group_width(group)
+        found = []
+        for index in range(group["n"]):
+            one = {"f": group["f"], "k": group["k"], "n": 1, "v": group["v"][index * width:(index + 1) * width]}
+            for key in ("x", "spill"):
+                if key in group:
+                    one[key] = group[key]
+            fresh = call_pattern(one, one["v"]) not in self.patterns
+            pattern = self.quarantine(one, reason, utc)
+            if fresh and pattern is not None:
+                found.append(pattern)
+        return found
+
+    def load_patterns(self, patterns):
+        for pattern, entry in patterns.items():
+            if isinstance(pattern, str) and "(" in pattern and isinstance(entry, dict):
+                self.patterns[pattern] = {"crashed": int(entry.get("crashed", 0)), "deadline": int(entry.get("deadline", 0)),
+                                          "first": str(entry.get("first", ""))}
+                self.pattern_functions.add(pattern.split("(", 1)[0])
+
     def has_work(self):
         return not (self.interactive.empty() and self.bulk.empty())
 
-    def next_batch(self, allow_isolated=True, sweep_queue=None, *, allow_vba=False):
+    def next_batch(self, allow_isolated=True, sweep_queue=None, *, allow_vba=False, suspect_due=True):
         """Assemble the next batch for an idle worker, or None.  allow_isolated=False (every worker but the
         isolation worker) leaves suspect items and isolated functions' calls in the queue.
-        VBA can run only on the designated isolation worker, without failover."""
+        VBA can run only on the designated isolation worker, without failover.
+        The isolation worker takes ordinary calls first (owner, 2026-12-19: clean calls have priority) unless
+        suspect_due: then the suspect work it alone may run comes first, so it is never starved."""
+        if allow_isolated:
+            if suspect_due:
+                batch = self._next_batch(True, sweep_queue, allow_vba, only_suspect=True)
+                if batch is not None:
+                    return batch
+            batch = self._next_batch(False, sweep_queue, False)
+            if batch is not None:
+                return batch
+        return self._next_batch(allow_isolated, sweep_queue, allow_vba)
+
+    def _next_batch(self, allow_isolated, sweep_queue, allow_vba, only_suspect=False):
         batch = Batch()
         items = []
+        flags = {"allow_isolated": allow_isolated, "only_suspect": only_suspect}
         if sweep_queue is not None:
-            items, calls, _, est = sweep_queue.take(32, BATCH_BYTES, self.isolate, self.costs, BULK_BATCH_MS,
-                                              allow_isolated=allow_isolated)
+            items, calls, _, est = sweep_queue.take(32, BATCH_BYTES, self.isolate, self.costs, BULK_BATCH_MS, **flags)
         elif not self.interactive.empty():
             items, calls, _, est = self.interactive.take(BATCH_CALLS, BATCH_BYTES, self.isolate, self.costs,
-                                                         allow_isolated=allow_isolated, allow_vba=allow_vba)
+                                                         allow_vba=allow_vba, **flags)
             batch.interactive = bool(items)
         if sweep_queue is None and not items and not self.bulk.empty():
             items, calls, _, est = self.bulk.take(BATCH_CALLS, BATCH_BYTES, self.isolate, self.costs, BULK_BATCH_MS,
-                                                  allow_isolated=allow_isolated, allow_vba=allow_vba)
+                                                  allow_vba=allow_vba, **flags)
         if not items:
             return None
         merged = {}
