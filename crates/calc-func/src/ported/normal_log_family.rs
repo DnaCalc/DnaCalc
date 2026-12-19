@@ -419,10 +419,10 @@ pub fn lognorm_dist_kernel(
     cumulative: bool,
 ) -> Result<f64, WorksheetErrorCode> {
     use crate::catalogue::excel_hi16_zero;
+    // Computed x and sigma have the inclusive 2^-1026 domain floor in Excel 20625 (dc-0nrwp,
+    // dc-hlpbw); sigma's is the normal family's own test.
     validate_positive_sigma(sigma)?;
-    // Computed x and sigma have the inclusive 2^-1026 domain floor in
-    // Excel 20625 (dc-0nrwp, dc-hlpbw).
-    if x <= 0.0 || !x.is_finite() || excel_hi16_zero(x) || excel_hi16_zero(sigma) {
+    if x <= 0.0 || !x.is_finite() || excel_hi16_zero(x) {
         return Err(WorksheetErrorCode::Num);
     }
     // Excel 16.0.20625: both cumulative names agree with NORM.DIST of

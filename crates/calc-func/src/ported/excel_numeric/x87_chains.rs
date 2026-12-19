@@ -202,42 +202,17 @@ fn exp_running_over<F: Fpu>(start: f64, terms: &[f64], x: f64) -> f64 {
     F::store(&F::mul(&load(exp_with::<F>(stored, CW)), &load(scaled), CW), CW)
 }
 
-/// The sum of finite doubles rounded once, from a non-overlapping expansion (Shewchuk's
-/// grow-expansion, with Knuth's two-sum).
-fn exact_sum(values: &[f64]) -> f64 {
-    let mut parts: Vec<f64> = Vec::with_capacity(values.len());
-    for &value in values {
-        let mut q = value;
-        let mut next = Vec::with_capacity(parts.len() + 1);
-        for &part in &parts {
-            let s = q + part;
-            let b = s - q;
-            let error = (q - (s - b)) + (part - b);
-            if error != 0.0 {
-                next.push(error);
-            }
-            q = s;
-        }
-        next.push(q);
-        parts = next;
-    }
-    parts.iter().sum()
-}
-
-/// The LOGNORM.DIST density's exponential. Its running sum stores after each addition.
-/// Excel exponentiates the exact sum less the stored sum before combining it with the
-/// exponential of the negated stored sum (dc-j9k.680, dc-sznxy).
+/// The LOGNORM.DIST density's exponential. Its running sum stores after each addition, and what
+/// the stores drop is carried as the other densities carry it ([`exp_running_argument`]); Excel
+/// exponentiates that dropped part and multiplies it with the exponential of the negated stored
+/// sum (dc-j9k.680, dc-sznxy).
 pub(crate) fn excel_exp_of_sum(start: f64, terms: &[f64; 3]) -> f64 {
     exp_of_sum::<Native>(start, terms)
 }
 
 fn exp_of_sum<F: Fpu>(start: f64, terms: &[f64; 3]) -> f64 {
-    let mut stored = start;
-    for term in terms {
-        stored = F::store(&F::add(&load(stored), &load(*term), CW), CW);
-    }
-    let [log_sigma, ln_sqrt_2pi, log_x] = *terms;
-    let dropped = exact_sum(&[start, log_sigma, ln_sqrt_2pi, log_x, -stored]);
+    // Adding a term is subtracting its negation, with the same rounding.
+    let (stored, dropped) = exp_running_argument::<F>(start, &terms.map(|term| -term));
     let factor = exp_with::<F>(dropped, CW);
     F::store(
         &F::mul(&load(exp_with::<F>(-stored, CW)), &load(factor), CW),
