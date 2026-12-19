@@ -60,13 +60,16 @@ class Piece:
 
 class Item:
     """A slice of one group of one piece, at most CHUNK calls."""
-    __slots__ = ("piece", "group", "n", "suspect")
+    __slots__ = ("piece", "group", "n", "suspect", "lam")
 
     def __init__(self, piece, group, suspect=False):
         self.piece, self.group, self.n = piece, group, group["n"]
         # suspect: this item crashed Excel (or is an isolated function's call). It runs alone, on the isolation
         # worker only; if it crashes again it is halved until the crashing call stands alone.
         self.suspect = suspect
+        # lam: sheet cases holding a LAMBDA. They run in a batch of their own, on any worker, and that worker's
+        # Excel is replaced afterwards (dc-c6431).
+        self.lam = protocol.holds_lambda(group)
 
 
 class Slice:
@@ -248,6 +251,19 @@ class _Class:
                         self.order.popleft()
                         self.deficit[origin] = 0
                     return [head], 1, 100, costs.get(f, DEFAULT_COST_US) / 1000
+                if item.lam:
+                    # dc-c6431: a LAMBDA case never shares a batch; a runaway recursion in it would skew the rest.
+                    if taken:
+                        stop = True
+                        break
+                    head = dq.popleft()
+                    if not dq:
+                        del o.shapes[key]
+                    self.calls -= head.n
+                    if o.empty():
+                        self.order.popleft()
+                        self.deficit[origin] = 0
+                    return [head], head.n, 100 * head.n, costs.get(f, DEFAULT_COST_US) * head.n / 1000
                 unit = costs.get(f, DEFAULT_COST_US)
                 room = budget_calls - calls
                 spill = bool(item.group.get("spill"))

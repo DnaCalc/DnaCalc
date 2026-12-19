@@ -178,6 +178,17 @@ def positions(group):
 
 CASE_FUNCTION = "_CASE"
 VBA_FUNCTION = "_VBA"
+LAMBDA_CALL = re.compile(r"LAMBDA\s*\(", re.IGNORECASE)
+
+
+def holds_lambda(group):
+    """A group of sheet cases whose formulas, cells or defined names hold a LAMBDA (dc-c6431). After a LAMBDA
+    recursion reaches Excel's budget, that Excel answers some other questions wrongly until it is replaced
+    (docs/research/excel-lambda-damage-2026-12-19.md), so such cases run in a batch of their own and their
+    worker gets a new Excel afterwards. Only sheet cases can carry formula text."""
+    if not isinstance(group, dict) or group.get("f") != CASE_FUNCTION:
+        return False
+    return bool(LAMBDA_CALL.search(json.dumps(group.get("v"), ensure_ascii=False)))
 
 
 def sheet_case(sheets, probes, names=None):
