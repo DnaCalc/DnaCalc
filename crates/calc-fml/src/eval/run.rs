@@ -1537,7 +1537,7 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::Store(slot) => {
-                        let value = self.stack.pop().expect("a value to store");
+                        let value = handed_on(self.stack.pop().expect("a value to store"));
                         self.locals.truncate(self.base + *slot as usize);
                         self.locals.push(value);
                         Ok(())
@@ -2221,6 +2221,44 @@ impl Run<'_, '_> {
             _ => CalcArray::from_scalar(shown),
         };
         Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
+    }
+
+    /// IFERROR or IFNA (`target`) over `first`, an array given on as one value, with `fallback`
+    /// not an array: worked out over the whole array, which spills, and over the one value, given
+    /// on marked as worked out ([`CalcArray::worked_out_as_one_value`]): a function that aggregates
+    /// reads the whole, one that takes an array at the root the one value ([`one_value_admitted`]).
+    /// Excel 16.0.20625, sweep280 whole r11 ie6, ie7, t the one-value column 5;1;8;3, X =
+    /// IFERROR(TAKE(t,-2),0): `=SUM(X)` 11, `=MEDIAN(X)` 5.5, `=MATCH(3,X,0)` 2, `=VLOOKUP(3,X,1,0)`
+    /// 3, `=CONCAT(X)` 83, while `=ROWS(X)` 1, `=SUM(UNIQUE(X))` 5, `=SUM(DROP(X,1))` #CALC!,
+    /// `=SUMPRODUCT(X,{1;1})` #VALUE! and `=XMATCH(1,X)` #N/A read IFERROR(5,0), and `=VSTACK(X,1)`
+    /// spills 8;3;1 (its whole) while `=ROWS(..)` of it is 2.
+    fn over_one_value(
+        &mut self,
+        target: Target,
+        first: CalcValue,
+        fallback: CalcValue,
+    ) -> Result<CalcValue, EvalFault> {
+        let array = first.as_array().expect("an array given on as one value");
+        let seen = array.seen_as_one_value().cloned().unwrap_or_else(|| first_element(array));
+        let whole = CalcValue::array(array.clone().ordinary());
+        let shown = self.lifted_lazy(target, &[whole, fallback.clone()])?;
+        // The one value is what a function reads, not an array worked out beside it
+        // ([`worked_out`]).
+        let seen = match lifted_array(&seen) {
+            Some(_) => match self.lifted_lazy(target, &[seen, fallback])? {
+                value if value.callable_value().is_some() => value,
+                value => match value.as_array() {
+                    Some(array) => CalcValue::array(array.clone().ordinary()),
+                    None => value,
+                },
+            },
+            None => self.lazy_once(target, &[seen, fallback])?,
+        };
+        let shown = match shown.core_ref() {
+            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone().ordinary(),
+            _ => CalcArray::from_scalar(shown),
+        };
+        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen).worked_out_as_one_value()))
     }
 
     /// Runs the eager entry `target` on `arguments` once.
@@ -3006,19 +3044,32 @@ impl Run<'_, '_> {
             let supplied = self.reader.supplied(std::slice::from_ref(first), fault)?;
             call.values[0] = supplied.into_iter().next();
         }
-        // IFERROR and IFNA give an array given on as one value back as it is
-        // ([`one_value_admitted`]; `=ROWS(IFERROR(t,0))` is 1).
+        // IFERROR and IFNA over an array given on as one value work out both ([`Run::over_one_value`]).
         let first = call.values[0].as_ref().expect("first argument");
         let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
-        let passed_whole = fallback && first.as_array().is_some_and(CalcArray::is_one_value);
-        let lifted = !passed_whole
-            && is_lifted(target, self.instance.plan.form, 0, first)
+        let passed_whole = fallback
+            && first.as_array().is_some_and(|array| array.is_one_value() && !array.is_one_value_worked_out());
+        if passed_whole {
+            let Some(second) = call.values.get(1).and_then(Option::as_ref) else {
+                return Ok(LazyNext::Wanted(1));
+            };
+            if !is_lifted(target, self.instance.plan.form, 1, second) {
+                let fallback = self.lift_operand(second.clone(), lifted_admission)?;
+                let value = self.over_one_value(target, first.clone(), fallback)?;
+                self.stack.push(value);
+                return Ok(LazyNext::Pushed);
+            }
+        }
+        // Past this point an array given on as one value as the first argument has an array
+        // fallback beside it, and the call is lifted over both. A fallback given on as one value
+        // beside a first argument that is not an array is chosen as it is, then worked out below.
+        let lifted = passed_whole
+            || is_lifted(target, self.instance.plan.form, 0, first)
             || (fallback
-            && call
-                .values
-                .get(1)
-                .and_then(Option::as_ref)
-                .is_some_and(|value| is_lifted(target, self.instance.plan.form, 1, value)));
+                && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| {
+                    !value.as_array().is_some_and(CalcArray::is_one_value)
+                        && is_lifted(target, self.instance.plan.form, 1, value)
+                }));
         if lifted {
             if let Some(index) = call.values.iter().position(Option::is_none) {
                 return Ok(LazyNext::Wanted(index));
@@ -3077,6 +3128,13 @@ impl Run<'_, '_> {
         // Its blank cells become zero, just as the lifted IF positions do below.
         // Scalar blanks and reference results retain their existing policies.
         let value = zero_if_array_blanks(target, value);
+        // The fallback IFERROR and IFNA give, an array given on as one value, is worked out too.
+        let value = match value.as_array() {
+            Some(array) if fallback && array.is_one_value() && value.callable_value().is_none() => {
+                CalcValue::array(array.clone().worked_out_as_one_value())
+            }
+            _ => handed_on(value),
+        };
         self.stack.push(own_array(target, value));
         Ok(LazyNext::Pushed)
 
@@ -4268,6 +4326,12 @@ fn one_value_admitted(
 ) -> (CalcValue, Option<CalcValue>) {
     match value.core_ref() {
         CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
+            // What IFERROR or IFNA worked out an aggregate place reads whole ([`Run::over_one_value`]).
+            if array.is_one_value_worked_out()
+                && target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::aggregates)
+            {
+                return (CalcValue::array(array.clone().ordinary()), None);
+            }
             // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
             // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
             // MAP, BYROW, BYCOL, SCAN and REDUCE take the whole array as it is
@@ -4370,6 +4434,20 @@ fn chooses(target: Target) -> bool {
 /// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
 fn own_array(target: Target, value: CalcValue) -> CalcValue {
     if chooses(target) { value } else { new_array(value) }
+}
+
+/// `value` as IF, CHOOSE or a LET name hands it on: what IFERROR or IFNA worked out over an array
+/// given on as one value ([`CalcArray::worked_out_as_one_value`]) as the whole array (Excel
+/// 16.0.20625, sweep280 whole r10 ie4, X = IFERROR(TAKE(t,-2),0) with t standing for 7;1;9:
+/// `=ROWS(X)` 1 but `=ROWS(IF(TRUE,X))`, `=ROWS(CHOOSE(1,X))` and `=LET(z,X,ROWS(z))` 2), anything
+/// else as it is.
+fn handed_on(value: CalcValue) -> CalcValue {
+    match value.as_array() {
+        Some(array) if array.is_one_value_worked_out() && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().ordinary())
+        }
+        _ => value,
+    }
 }
 
 /// `value`, an array (not a LAMBDA value) marked as worked out element by element.
