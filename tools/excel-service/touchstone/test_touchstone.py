@@ -382,6 +382,43 @@ class BatcherTests(unittest.TestCase):
         self.assertEqual(calls, 30000)
         self.assertEqual(p.remaining, 0)
 
+    def test_number_bands_split_sign_and_magnitude(self):
+        bands = {"0000000000000000": "zero", "8000000000000000": "-zero", "0000000000000001": "sub",
+                 "3ff0000000000000": "mid", "bff0000000000000": "-mid", "41dfffffffc00000": "large",
+                 "430c6bf526340000": "big", "54b249ad2594c37d": "huge", "7fefffffffffffff": "top",
+                 "3b00000000000000": "tiny", "3ee0000000000000": "small", "7ff0000000000000": "nan"}
+        for bits, band in bands.items():
+            self.assertEqual(batcher.number_band(bits), band, bits)
+
+    def test_a_quarantined_pattern_runs_alone_and_the_functions_other_calls_batch_as_usual(self):
+        b = batcher.Batcher()
+        top, mid = "7fefffffffffffff", "4024000000000000"
+        b.quarantine({"f": "BETA.INV", "k": "n,n,n", "n": 1, "v": ["3fe0000000000000", mid, top]}, "deadline", "t")
+        rows = [[number("3fe0000000000000"), number(mid), number(mid)]] * 5 + \
+               [[number("3fe0000000000000"), number(mid), number(top)]] + \
+               [[number("3fe0000000000000"), number(mid), number(mid)]] * 4
+        b.add_piece(batcher.Piece(FakeConn("a"), "r1", 0, protocol.rows_to_groups("BETA.INV", rows), True, "bulk"))
+        clean = b.next_batch(allow_isolated=False)
+        self.assertEqual(clean.calls, 9)                     # the nine ordinary calls, in one batch, on a shared worker
+        self.assertIsNone(b.next_batch(allow_isolated=False))
+        risky = b.next_batch(allow_isolated=True)
+        self.assertEqual(risky.calls, 1)
+        self.assertTrue(risky.slices[0].item.suspect)
+        self.assertEqual(list(protocol.positions(risky.slices[0].item.group)), [5])   # its answer goes to row 5
+        self.assertEqual(sorted(p for sl in clean.slices for p in protocol.positions(sl.item.group)),
+                         [0, 1, 2, 3, 4, 6, 7, 8, 9])
+
+    def test_the_isolation_worker_takes_clean_calls_first_unless_suspect_work_is_due(self):
+        b = batcher.Batcher()
+        top, mid = "7fefffffffffffff", "4024000000000000"
+        b.quarantine({"f": "BETA.INV", "k": "n,n,n", "n": 1, "v": [mid, mid, top]}, "crashed", "t")
+        b.add_piece(batcher.Piece(FakeConn("a"), "r1", 0, protocol.rows_to_groups("BETA.INV", [[number(mid)] * 2 + [number(top)]]), True, "bulk"))
+        b.add_piece(batcher.Piece(FakeConn("b"), "r2", 0, protocol.rows_to_groups("ID", [[number(TWO)]] * 3), True, "bulk"))
+        first = b.next_batch(allow_isolated=True, suspect_due=False)
+        self.assertEqual({g["f"] for g in first.groups}, {"ID"})
+        due = b.next_batch(allow_isolated=True, suspect_due=True)
+        self.assertEqual((due.groups[0]["f"], due.calls), ("BETA.INV", 1))
+
     def test_isolated_function_runs_as_a_one_call_batch(self):
         b = batcher.Batcher()
         b.isolate.add("CRASHY")
@@ -3866,17 +3903,40 @@ class SelfHealingTests(unittest.TestCase):
         finally:
             stop()
 
-    def test_isolated_functions_survive_a_broker_restart(self):
+    def test_isolated_functions_and_patterns_survive_a_broker_restart(self):
         import broker as broker_module
         with tempfile.TemporaryDirectory() as folder:
             state = Path(folder)
-            (state / "isolated.json").write_text(json.dumps({"isolated": ["COMBIN", "COMBINA"], "crash_counts": {"COMBIN": 2}}))
+            pattern = "COMBIN(n:large,n:large)"
+            (state / "isolated.json").write_text(json.dumps({"isolated": ["COMBINA"], "crash_counts": {"COMBIN": 2},
+                                                             "patterns": {pattern: {"crashed": 2, "deadline": 0, "first": "x"}}}))
             (state / "costs.json").write_text(json.dumps({"ABS": 12.5}))
             instance = broker_module.Broker(SimpleNamespace(state=state, workers=1, local_queue=state / "q", hosts=[], admission=None))
             instance.prepare()
-            self.assertEqual(instance.batcher.isolate, {"COMBIN", "COMBINA"})
+            self.assertEqual(instance.batcher.isolate, {"COMBINA"})
+            self.assertEqual(instance.batcher.patterns[pattern]["crashed"], 2)
+            self.assertEqual(instance.batcher.pattern_functions, {"COMBIN"})
             self.assertEqual(instance.crash_counts["COMBIN"], 2)
             self.assertEqual(instance.batcher.costs["ABS"], 12.5)
+            instance.batch_log.close()
+
+    def test_the_old_whole_function_list_is_dropped_and_patterns_come_from_the_recorded_calls(self):
+        import broker as broker_module
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder)
+            (state / "isolated.json").write_text(json.dumps({"isolated": ["ABS", "BETA.INV"], "crash_counts": {"ABS": 2}}))
+            big = "7fefffffffffffff"                       # the largest double
+            (state / "deadline-list.jsonl").write_text("\n".join([
+                json.dumps({"function": "BETA.INV", "k": "n,n,n", "args": ["3fe0000000000000", "4024000000000000", big]}),
+                json.dumps({"function": "BETA.INV", "calls": 12, "quarantined": True}),      # a request record: no call
+                "not json",
+            ]))
+            instance = broker_module.Broker(SimpleNamespace(state=state, workers=1, local_queue=state / "q", hosts=[], admission=None))
+            instance.prepare()
+            self.assertEqual(instance.batcher.isolate, set())
+            self.assertEqual(instance.dropped_isolated, ["ABS", "BETA.INV"])
+            self.assertEqual(list(instance.batcher.patterns), ["BETA.INV(n:mid,n:mid,n:top)"])
+            self.assertEqual(instance.batcher.patterns["BETA.INV(n:mid,n:mid,n:top)"]["deadline"], 1)
             instance.batch_log.close()
 
     def test_health_line_file_and_status_command(self):
