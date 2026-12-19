@@ -4,12 +4,12 @@
 //! ([`crate::ported`]), except the Bessel functions' ([`crate::ported::bessel`], written clean-room
 //! under dc-96l.3).
 //!
-//! The radix functions refuse a logical argument with #VALUE! and an empty one with #N/A, as
-//! OxFunc's engineering argument rule does, and check an explicit places argument before the
-//! number. A complex-number argument is a number, or text in the complex form (any other text is
+//! The radix functions refuse a logical argument with #VALUE! (a required argument left out is
+//! #N/A before it reaches them, call.rs given_as), and check an explicit places argument before
+//! the number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, num_as_stored, numeral_text, out, out_text, out_with_subnormal, text, text_value};
+use super::kit::{fail, given, num, num_as_stored, reject_logical, numeral_text, out, out_text, out_with_subnormal, text, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -21,23 +21,14 @@ use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
 use calc_catalogue::ported::engineering::{CODE, ENTRIES as DECLARATIONS};
 
-/// The radix functions and BESSELJ refuse logicals with #VALUE! and omitted arguments with #N/A.
-/// A blank cell remains distinct from an omitted argument.
-fn radix_kind(a: &[CalcValue], index: usize) -> Step<()> {
-    match a[index].core_ref() {
-        CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
-        CoreRef::Missing => fail(WorksheetErrorCode::NA),
-        _ => Ok(()),
-    }
-}
-
-/// The optional places argument: checked (kind, number and range) before the number is read.
-fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<f64>> {
+/// The optional places argument, a whole number from 1 to 10, read and checked before the number
+/// (Neon N01, cfr2 ask: with B1 holding =1/0, `=BIN2HEX(B1,0)` and `=DEC2BIN(B1,0)` are #NUM!, and
+/// `=DEC2BIN(5,Z1)` with Z1 blank is #NUM!, a blank places being 0).
+fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<usize>> {
     if a.len() > 1 && !a[1].is_missing() {
-        radix_kind(a, 1)?;
+        reject_logical(&a[1])?;
         let p = num(site, a, 1)?;
-        radix::normalize_places(Some(p)).map_err(Exit::Error)?;
-        Ok(Some(p))
+        radix::normalize_places(Some(p)).map_err(Exit::Error)
     } else {
         Ok(None)
     }
@@ -46,10 +37,10 @@ fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<Option<f64>> {
 fn from_decimal(
     site: &Site<'_>,
     a: &[CalcValue],
-    kernel: fn(f64, Option<f64>) -> Result<ExcelText, WorksheetErrorCode>,
+    kernel: fn(f64, Option<usize>) -> Result<ExcelText, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let p = places(site, a)?;
-    radix_kind(a, 0)?;
+    reject_logical(&a[0])?;
     let n = num(site, a, 0)?;
     out_text(kernel(n, p))
 }
@@ -59,7 +50,7 @@ fn to_decimal(
     a: &[CalcValue],
     kernel: fn(&str) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    radix_kind(a, 0)?;
+    reject_logical(&a[0])?;
     let t = numeral_text(site, a, 0)?;
     out(site, kernel(&t))
 }
@@ -67,10 +58,10 @@ fn to_decimal(
 fn between(
     site: &Site<'_>,
     a: &[CalcValue],
-    kernel: fn(&str, Option<f64>) -> Result<ExcelText, WorksheetErrorCode>,
+    kernel: fn(&str, Option<usize>) -> Result<ExcelText, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let p = places(site, a)?;
-    radix_kind(a, 0)?;
+    reject_logical(&a[0])?;
     let t = numeral_text(site, a, 0)?;
     out_text(kernel(&t, p))
 }
@@ -296,9 +287,9 @@ fn bessel(
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    radix_kind(a, 0)?;
+    reject_logical(&a[0])?;
     let x = num(site, a, 0)?;
-    radix_kind(a, 1)?;
+    reject_logical(&a[1])?;
     let n = num(site, a, 1)?;
     out(site, kernel(x, n))
 }

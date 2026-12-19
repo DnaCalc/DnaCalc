@@ -313,6 +313,9 @@ pub(crate) fn fixed_with_separators<'a>(
     let whole = if no_commas || whole.len() <= 3 {
         whole
     } else {
+        // Grouping needs the host's thousands separator: the separators a profile-less route
+        // supplies attest the decimal only, so a grouped number is refused there
+        // (fixed_uses_recorded_decimal_without_guessing_grouping).
         grouped(
             &whole,
             profile.ok_or(Failure::NotModelled)?.thousands_separator,
