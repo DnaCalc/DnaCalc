@@ -190,8 +190,11 @@ fn negate(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    // Excel keeps the entire stored overflow encoding, including its sign bit.
+    // Excel keeps the entire stored overflow encoding, including its sign bit. The negation raises
+    // the floating-point status of a D function's criterion ([`crate::float_status`]; sweep280
+    // lookup r10 SC: `=IF(A2=1,ISERROR(-$Z$1),ISERROR(ROUND(5,0)))` over two records is 3).
     if arguments[0].is_excel_overflow() {
+        crate::float_status::tested(services, &arguments[0]);
         return Ok(arguments[0].clone());
     }
     let zeroed = lotus_zeroed(arguments, services);

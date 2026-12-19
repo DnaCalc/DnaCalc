@@ -28,6 +28,13 @@ pub trait PreparedArguments {
     /// Argument `index`, below [`PreparedArguments::count`]. An omitted argument is
     /// [`CalcValue::missing`].
     fn argument(&mut self, index: usize) -> CalcValue;
+
+    /// Whether a lazy kernel that is entered again asked for argument `index` on an earlier entry,
+    /// which has worked it out since. A kernel given all its arguments at once is entered once.
+    fn selected_before(&self, index: usize) -> bool {
+        let _ = index;
+        false
+    }
 }
 
 /// Typed read access to the cells that a reference argument names, supplied by the caller with
@@ -405,16 +412,18 @@ pub trait CallableInvoker {
     /// down to the sheet's last used row. Excel reads the formula as written for the first record:
     /// each row-relative corner of a reference moves down with the record, and such a reference
     /// keeps only what lies in `records` (#REF! for nothing); a name the workbook does not hold
-    /// is the record's cell in the column `label` gives for it. `None` when the invoker cannot
-    /// read the formula.
+    /// is the record's cell in the column `label` gives for it. The formula's operations meet
+    /// the D function's floating-point `status` ([`crate::FloatStatus`]). `None` when the invoker
+    /// cannot read the formula.
     fn criterion(
         &mut self,
         cell: CellKey,
         records: GridArea,
         record: u32,
         label: &LabelColumn<'_>,
+        status: &crate::FloatStatus,
     ) -> Result<Option<CalcValue>, CallAbandoned> {
-        let _ = (cell, records, record, label);
+        let _ = (cell, records, record, label, status);
         Ok(None)
     }
 }
@@ -442,6 +451,7 @@ pub struct EvalServices<'s> {
     week: Option<&'s mut dyn WeekState>,
     conditional: Option<&'s mut dyn crate::ConditionalObserver>,
     lotus_evaluation: bool,
+    float_status: Option<&'s crate::FloatStatus>,
 }
 
 impl<'s> EvalServices<'s> {
@@ -460,6 +470,7 @@ impl<'s> EvalServices<'s> {
             week: None,
             conditional: None,
             lotus_evaluation: false,
+            float_status: None,
         }
     }
 
@@ -477,6 +488,7 @@ impl<'s> EvalServices<'s> {
             week: None,
             conditional: None,
             lotus_evaluation: false,
+            float_status: None,
         }
     }
 
@@ -553,6 +565,18 @@ impl<'s> EvalServices<'s> {
     pub fn with_lotus_evaluation(mut self) -> Self {
         self.lotus_evaluation = true;
         self
+    }
+
+    /// These services inside a D function's criterion, whose operations meet the call's
+    /// floating-point `status` ([`crate::FloatStatus`]).
+    pub fn with_float_status(mut self, status: &'s crate::FloatStatus) -> Self {
+        self.float_status = Some(status);
+        self
+    }
+
+    /// The floating-point status of the D function's call whose criterion this call runs in.
+    pub(crate) fn float_status(&self) -> Option<&'s crate::FloatStatus> {
+        self.float_status
     }
 
     /// Whether the formula's sheet has the Lotus evaluation option.
@@ -766,6 +790,12 @@ impl LazyArguments<'_> {
         self.count
     }
 
+    /// Whether argument `index` was asked for on an earlier entry of the kernel
+    /// ([`PreparedArguments::selected_before`]).
+    pub(crate) fn selected_before(&self, index: usize) -> bool {
+        self.source.selected_before(index)
+    }
+
     /// Argument `index`, below [`LazyArguments::count`], evaluated now.
     pub(crate) fn argument(&mut self, index: usize) -> Result<CalcValue, FunctionFault> {
         let value = self.source.argument(index);
@@ -840,10 +870,11 @@ pub fn invoke(
             kernel(&mut selectable, services)
         }
         Kernel::Eager(kernel) => {
+            crate::float_status::starting(entry.spelling, services);
             scratch.arguments.clear();
             let result = run_eager(entry, kernel, arguments, services, &mut scratch.arguments);
             scratch.arguments.clear();
-            result
+            crate::float_status::met(entry.id, entry.spelling, services, result)
         }
         Kernel::Binding | Kernel::NotHeld { .. } | Kernel::Deferred { .. } | Kernel::Resumable(_) => {
             unreachable!("handled before admission")
@@ -880,6 +911,7 @@ pub fn invoke_slice(
         if let Some(value) = prepare_eager(target.entry, arguments, &mut scratch.arguments)? {
             return Ok(Some(value));
         }
+        crate::float_status::starting(target.entry.spelling, services);
         scratch.task = Some(start(&scratch.arguments, services)?);
         scratch.task_target = Some(target.entry.id);
         scratch.arguments.clear();
@@ -892,6 +924,9 @@ pub fn invoke_slice(
     if !matches!(result, Ok(None)) {
         scratch.task = None;
         scratch.task_target = None;
+        if let Ok(Some(value)) = result {
+            return crate::float_status::met(target.entry.id, target.entry.spelling, services, Ok(value)).map(Some);
+        }
     }
     result
 }

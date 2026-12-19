@@ -84,7 +84,7 @@ fn numeric(
     id: FunctionId,
     arguments: &[CalcValue],
     services: &EvalServices<'_>,
-    compute: fn(&Site<'_>, &[f64]) -> Step<f64>,
+    compute: impl Fn(&Site<'_>, &[f64]) -> Step<f64>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
     let traits = super::catalogue()
@@ -739,8 +739,15 @@ fn modulo(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    numeric(MOD, arguments, services, |site, n| {
+    // MOD clears the floating-point status of a D function's criterion as it divides, when the
+    // number's size is above the divisor's; otherwise the call is checked (Excel 16.0.20625,
+    // sweep280 lookup r10 P2, F1: after a raised status `ISERROR(MOD(5,3))`, `MOD(5.5,3)`,
+    // `MOD(70000,3)`, `MOD(-7,3)` and `MOD(7,-3)` are FALSE and lower it, `MOD(2,3)`, `MOD(-2,3)`,
+    // `MOD(0.5,3)` and `MOD(3,3)` are TRUE; [`crate::float_status`]).
+    let divides = std::cell::Cell::new(false);
+    let result = numeric(MOD, arguments, services, |site, n| {
         let (number, divisor) = (n[0], n[1]);
+        divides.set(number.abs() > divisor.abs());
         // The divisor is tested for zero as the x87 unit compares it: a NaN, Excel's number past
         // the largest double, compares unordered, which reads as equal, so MOD(5,E1), MOD(0,E1)
         // and MOD(E1,E1) are #DIV/0! where QUOTIENT(5,E1) is #NUM! (Excel 16.0.20625, sweep280
@@ -803,7 +810,11 @@ fn modulo(
         } else {
             Ok(result)
         }
-    })
+    });
+    if divides.get() {
+        crate::float_status::clear(services);
+    }
+    result
 }
 
 /// A subnormal `remainder` whose sign differs from the `divisor`'s. A divisor whose Veltkamp low
