@@ -101,12 +101,21 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
 /// `=ROWS(..)` of it is 2, `=SUM(MMULT(u,u))` is 1 where `=SUM(MMULT(u,u)*1)` is 54; and so for
 /// every name below. `=XMATCH(2,t)`, `=MATCH(2,t,0)` and `=VLOOKUP(2,t,1,0)` are #N/A, `=INDEX(t,2,1)`
 /// #REF!, `=LOOKUP(2,t)` 1, `=MDETERM(u)` 1 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!: they see the one
-/// value only. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list: they run their function
-/// once per element of the whole array, and a function reading the result sees it whole too
-/// (`=SUM(REDUCE(1,s,LAMBDA(a,v,a*v)))` is 20 and `=ROWS(MAP(s,LAMBDA(v,v+1)))` 3 with s standing
-/// for {5;1;4}, grp3), but `=ROWS(MAP(t,LAMBDA(v,v)))` is 1 (money r11 OV2): not built.
+/// value only. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list ([`reads_one_value_whole`]).
 pub fn returns_array(spelling: &str) -> bool {
     ARRAY_RESULTS.binary_search(&spelling).is_ok()
+}
+
+/// Whether `spelling` reads one value standing for a whole array as the whole array, as it is:
+/// MAP, BYROW, BYCOL, SCAN and REDUCE, which run their LAMBDA over the elements, rows or columns
+/// of an array. What they give is given on as one value too unless the LAMBDA worked it out
+/// element by element (calc-func lambda_helpers; Excel 16.0.20625, sweep280 stats r9 grp3:
+/// `=SUM(REDUCE(1,s,LAMBDA(a,v,a*v)))` is 20 and `=ROWS(MAP(s,LAMBDA(v,v+1)))` 3 with s standing
+/// for {5;1;4}; money r11 OV2: `=ROWS(MAP(t,LAMBDA(v,v)))` is 1; whole r10 fr3, t standing for
+/// 6;2;9;4: `=ROWS(MAP({1;2;3;4},t,LAMBDA(a,b,a+b)))` is 4 and `=REDUCE(t,{1;2},LAMBDA(a,v,a))`
+/// spills 6;2;9;4).
+pub fn reads_one_value_whole(spelling: &str) -> bool {
+    matches!(spelling, "BYCOL" | "BYROW" | "MAP" | "REDUCE" | "SCAN")
 }
 
 /// Sorted for [`returns_array`].
