@@ -1274,7 +1274,12 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 ///   or `.` and holds no `:` or `(` is given that namespace (`//b`, `r/b`, `//b[1]`, `(//b)[1]`,
 ///   `//b[@x]` find `<b>` under `<r xmlns='u'>`; `//child::b`, `//b[last()]`, `//*[b]`,
 ///   `//b | //*[local-name()='b']` look for `<b>` of no namespace; `/r/ b` and ` //b` qualify a
-///   piece of spaces, which is no name: #VALUE!). A root `xmlns=''` qualifies with no namespace,
+///   piece of spaces, which is no name: #VALUE!). The split is of the text, inside predicates and
+///   string literals too (sweep280 whole r9 fx8, fx9, 117 fresh questions): `//b[c]` and
+///   `//b[c/d]/e` look for `<c>` of no namespace, `//b[./c]` and `//c[../e]` qualify it,
+///   `//b[e]/e | //f` finds only `<f>`, `//b[@x="1/2"]` compares with `1/d:2`, and
+///   `//b[@x="a:b"]/e`, `//c[parent::p:b]` and `//b[starts-with(@x,"1")]` leave their piece whole,
+///   so `<b>` and `<c>` are of no namespace there. A root `xmlns=''` qualifies with no namespace,
 ///   which names no element: `//b` is #VALUE!, `//*[self::b]` finds it. Without an `xmlns` on the
 ///   root nothing is qualified (`<r><b xmlns='u'>x</b></r>`: `//b` is #VALUE!).
 /// - Each value reads as a cell entry would: a number (digits beyond the 15th significant one
