@@ -1,12 +1,10 @@
 use crate::value::WorksheetErrorCode;
 
-/// First binary64 `|x|` routed to Excel's direct inverse odd-power series.
-///
-/// W109 pinned the adjacent distinguishing endpoints to
-/// `0x400d92b14ec204ef` (ratio) and `0x400d92b14ec204f3` (series); the three
-/// doubles between them are observational overlap. The decimal literal below
-/// is exactly the latter bit pattern.
-const ACOTH_SERIES_FLOOR: f64 = f64::from_bits(0x400d_92b1_4ec2_04f3);
+/// From this `|x|` on, Excel sums the inverse odd-power series; below it, it takes half the log of
+/// `(x + 1) / (x - 1)`. W109 pinned the nearest inputs the two forms answer differently to
+/// `0x400d92b14ec204ef` (the log) and `0x400d92b14ec204f3` (the series), the three doubles between
+/// them answering alike; the second is the decimal 3.69662725, written here as it reads.
+const ACOTH_SERIES_FLOOR: f64 = 3.69662725;
 const ACOTH_SERIES_TERM_CAP: usize = 32;
 
 fn acoth_series_magnitude(a: f64) -> f64 {
@@ -67,6 +65,12 @@ pub fn acoth_kernel(n: f64) -> Result<f64, WorksheetErrorCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn acoth_series_floor_is_the_pinned_double() {
+        assert_eq!(ACOTH_SERIES_FLOOR.to_bits(), 0x400d_92b1_4ec2_04f3);
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

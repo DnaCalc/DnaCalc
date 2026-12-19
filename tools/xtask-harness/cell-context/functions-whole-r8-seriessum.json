@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"whole-r8-seriessum":{"names":{},"sheets":[{"cells":{"B1":"=2^-1022/4","B2":"=2^-1022*3","B3":"=-2^-1022/4"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SERIESSUM(1,0,1,B1)","function":"SERIESSUM","id":"whole-r8-seriessum 0000","layout":"whole-r8-seriessum","layout_sha":"fda47f1e8fd1cb74949ed22e1fb674ab58e5c097611c9ac190d01f463b928e4e"},
+{"at":"D!AC1","formula":"=SERIESSUM(1,0,1,B3)","function":"SERIESSUM","id":"whole-r8-seriessum 0001","layout":"whole-r8-seriessum","layout_sha":"2c115d444c26223a732e568f24b497840ade1af29eab6a644a86ac56d0867768"},
+{"at":"D!AC1","formula":"=SERIESSUM(0.5,0,1,B2)","function":"SERIESSUM","id":"whole-r8-seriessum 0002","layout":"whole-r8-seriessum","layout_sha":"89486c497b87795ab27ebaefc90c674ad666baa9c60063e0ecac2d83e9370c0f"},
+{"at":"D!AC1","formula":"=SERIESSUM(1,0,1,{1,-1})","function":"SERIESSUM","id":"whole-r8-seriessum 0003","layout":"whole-r8-seriessum","layout_sha":"5f1efef0c13552e740794117af2e7f5c501f0038738d930772002849083a5e2f"},
+{"at":"D!AC1","formula":"=SERIESSUM(2^-600,1,1,{1})","function":"SERIESSUM","id":"whole-r8-seriessum 0004","layout":"whole-r8-seriessum","layout_sha":"c68425b09dbb480b0fa5640a63e08711036e7a22a9f24ce7f1619ff8cdf633a6"},
+{"at":"D!AC1","formula":"=SERIESSUM(2^-600,1,1,{1,1})","function":"SERIESSUM","id":"whole-r8-seriessum 0005","layout":"whole-r8-seriessum","layout_sha":"0cf611099490e28c04d13ed021b5f8c6fff23f8063e8d9e319118e18cfcb9c4e"},
+{"at":"D!AC1","formula":"=SERIESSUM(-2,0.5,1,{1})","function":"SERIESSUM","id":"whole-r8-seriessum 0006","layout":"whole-r8-seriessum","layout_sha":"c2f567d0008e70ea08634b0f014d7016f993cd021548861b9b3b0c6a10be5383"},
+{"at":"D!AC1","formula":"=SERIESSUM(-2,0.5,1,{1,1})","function":"SERIESSUM","id":"whole-r8-seriessum 0007","layout":"whole-r8-seriessum","layout_sha":"8b0ffe3eca713dcc7f1cc255186ada50d63926dbf87c8fcacf644e146c009f92"},
+{"at":"D!AC1","formula":"=SERIESSUM(-8,1/3,1,{1})","function":"SERIESSUM","id":"whole-r8-seriessum 0008","layout":"whole-r8-seriessum","layout_sha":"8f554ea42e44b11137e13394a8fc0f38a188ef99036ec252d82462821a8b4ac5"},
+{"at":"D!AC1","formula":"=SERIESSUM(-2,1,0.5,{1,1})","function":"SERIESSUM","id":"whole-r8-seriessum 0009","layout":"whole-r8-seriessum","layout_sha":"1c898baa202c73b32df2ac7af8f5554650716edd63a797c91bba5a67402549ff"},
+{"at":"D!AC1","formula":"=SERIESSUM(-2,2,1,{1,1})","function":"SERIESSUM","id":"whole-r8-seriessum 0010","layout":"whole-r8-seriessum","layout_sha":"5d2e5a8681830238c1b261e185f83ef0b6108cc13a84bc262253525da45dae09"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,0,1,{1,1})","function":"SERIESSUM","id":"whole-r8-seriessum 0011","layout":"whole-r8-seriessum","layout_sha":"4cf675130c5176546af9b4408c3e02f8ad6ccb034718c84379faf3401e3a8bb0"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,-1,1,{1})","function":"SERIESSUM","id":"whole-r8-seriessum 0012","layout":"whole-r8-seriessum","layout_sha":"6289f4d0c9c05eed484441f77de5bc9e9d1ca0db9c1c5e4a9d8864088cc335f8"},
+{"at":"D!AC1","formula":"=SERIESSUM(0,0.5,1,{1})","function":"SERIESSUM","id":"whole-r8-seriessum 0013","layout":"whole-r8-seriessum","layout_sha":"df77ab82f4525e39d1fc62c2794d13b15878791d5a017f145d3d7d7e1048d163"}
+]}

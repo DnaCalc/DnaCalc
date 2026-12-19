@@ -399,22 +399,17 @@ pub(crate) fn rept(text: &ExcelText, count: f64) -> Result<ExcelText, WorksheetE
 }
 
 pub(crate) fn unichar(n: f64) -> Result<ExcelText, WorksheetErrorCode> {
+    // The truncated number is read as a 32-bit integer: below 1, or from 2^31 (no such integer), is
+    // #VALUE!.
     let n = n.trunc();
-    if !n.is_finite() || n < 1.0 {
+    if !(1.0..2_147_483_648.0).contains(&n) {
         return Err(WorksheetErrorCode::Value);
     }
-    // Excel 16.0.20625 (dc-j9k.746, Touchstone): above U+10FFFF and below 2^31 only the plane-end pairs
-    // (low 16 bits 0xFFFE or 0xFFFF) answer #N/A; every other such number, and 2^31 and up, is #VALUE!.
-    if n > 0x10FFFF as f64 {
-        return Err(if n < 2_147_483_648.0 && (n as u32 & 0xFFFF) >= 0xFFFE {
-            WorksheetErrorCode::NA
-        } else {
-            WorksheetErrorCode::Value
-        });
-    }
     let codepoint = n as u32;
-    // Excel 16.0.20625 (ww21, dc-j9k.228; dc-j9k.198): surrogates and all 66 Unicode
-    // noncharacters (U+FDD0..=U+FDEF and every plane-end pair U+nFFFE..=U+nFFFF) return #N/A.
+    // A surrogate or a noncharacter (U+FDD0..=U+FDEF, and a plane-end pair, low 16 bits 0xFFFE or
+    // 0xFFFF, tested on those bits alone, also above U+10FFFF) is #N/A; then a number past U+10FFFF
+    // is #VALUE! (Excel 16.0.20625: ww21, dc-j9k.228, dc-j9k.198, dc-j9k.746; sweep280 whole r8 uc1:
+    // UNICHAR(1179646) and UNICHAR(2147483646) #N/A, UNICHAR(1179600) and UNICHAR(1162704) #VALUE!).
     if (0xD800..=0xDFFF).contains(&codepoint)
         || (0xFDD0..=0xFDEF).contains(&codepoint)
         || (codepoint & 0xFFFF) >= 0xFFFE

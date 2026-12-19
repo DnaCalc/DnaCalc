@@ -22,7 +22,10 @@
 //! those in an hour the service refuses everyone's questions. Such a formula is written to
 //! `slow-formulas.txt` beside the kept sets and is never sent again.
 use crate::cargo::Workspace;
-use crate::cell_context::{ANSWERS, CASES, FORMAT, a1, evaluate, recorded_clock, recorded_locale};
+use crate::cell_context::{
+    ANSWERS, CASES, DEEP_STACK, FORMAT, a1, evaluate, recorded_clock, recorded_locale,
+    spill_unread,
+};
 use crate::fuzz::cluster::RowOutcome;
 use crate::fuzz::oracle::{answer_to_encoded, connect_client};
 use serde_json::{Map, Value, json};
@@ -288,6 +291,9 @@ fn probe_answer(probe: &ProbeAnswer) -> Value {
                     let cells: Vec<String> = cells.iter().map(form).collect();
                     json!(cells.chunks(*cols).collect::<Vec<_>>())
                 }
+                // The service saw a spill and did not read it back (a case spill past its 64-row
+                // bound, dc-c6431): Excel's answer is not measured, and null would say it did not spill.
+                Some(Answer::Unread { reason }) => json!({ "unread": reason }),
                 _ => Value::Null,
             };
             json!({"value": form(value), "spill": spill})
@@ -466,6 +472,7 @@ fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &Value) -> Ve
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 let work = || {
+                    calc_host::use_deep_stack_evaluation();
                     let mut done = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -490,7 +497,7 @@ fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &Value) -> Ve
                     }
                     done
                 };
-                let thread = std::thread::Builder::new().stack_size(64 << 20);
+                let thread = std::thread::Builder::new().stack_size(DEEP_STACK);
                 thread.spawn_scoped(scope, work).expect("a thread")
             })
             .collect();
@@ -514,6 +521,9 @@ fn shown(answer: &Value) -> String {
         None => form.to_owned(),
     };
     let value = one(answer["value"].as_str().unwrap_or("?"));
+    if let Some(why) = answer["spill"]["unread"].as_str() {
+        return format!("{value} spills, not read back ({why})");
+    }
     let Some(rows) = answer["spill"].as_array() else {
         return value;
     };
@@ -726,9 +736,18 @@ fn report(
     unasked: &BTreeMap<String, String>,
 ) {
     let mine = ours(cells, formulas, set);
-    let (mut same, mut lines) = (0, Vec::new());
+    let (mut same, mut unmeasured, mut lines) = (0, 0, Vec::new());
     for (formula, mine) in formulas.iter().zip(&mine) {
         let theirs = excel.get(formula);
+        if let Some(unread) = theirs.filter(|answer| spill_unread(answer)) {
+            unmeasured += 1;
+            lines.push(format!(
+                "{formula} | {} | {} | not compared",
+                clipped(&shown(unread)),
+                clipped(&shown(mine))
+            ));
+            continue;
+        }
         if theirs == Some(mine) {
             same += 1;
             if options.all {
@@ -752,8 +771,8 @@ fn report(
         ));
     }
     println!(
-        "same {same} differ {}   (formula | Excel | ours)",
-        formulas.len() - same
+        "same {same} differ {} not compared {unmeasured}   (formula | Excel | ours)",
+        formulas.len() - same - unmeasured
     );
     for line in lines {
         println!("{line}");
@@ -775,7 +794,7 @@ fn keep(
     for (i, formula) in formulas.iter().enumerate() {
         let answer = excel.get(formula).filter(|answer| {
             let value = answer["value"].as_str().unwrap_or("unread:");
-            value != "entry:refused" && !value.starts_with("unread:")
+            value != "entry:refused" && !value.starts_with("unread:") && !spill_unread(answer)
         });
         let Some(answer) = answer else {
             left.push(formula);
@@ -899,6 +918,40 @@ mod tests {
         assert_eq!(answers[2]["value"], "error:Div0");
         assert_eq!(answers[3]["value"], "entry:refused");
         assert!(shown(&answers[0]).starts_with("6.0 [4018"));
+    }
+
+    #[test]
+    fn a_spill_the_service_did_not_read_is_unmeasured_never_no_spill() {
+        // dc-c6431 item 4: =FACT(SEQUENCE(148,1,23)) spills 148 rows in Excel, past the service's bound.
+        let probe = ProbeAnswer::Value {
+            value: Answer::Number(0x4024_0000_0000_0000),
+            spill: Some(Answer::Unread {
+                reason: "spill-larger-than-the-bound".into(),
+            }),
+        };
+        let answer = probe_answer(&probe);
+        assert_eq!(answer["spill"], json!({"unread": "spill-larger-than-the-bound"}));
+        assert!(spill_unread(&answer));
+        assert!(shown(&answer).contains("not read back"));
+        let plain = probe_answer(&ProbeAnswer::Value {
+            value: Answer::Number(0x4024_0000_0000_0000),
+            spill: None,
+        });
+        assert_eq!(plain["spill"], Value::Null);
+        assert!(!spill_unread(&plain));
+    }
+
+    #[test]
+    fn a_deep_recursion_gets_excels_answer_not_the_shallow_refusal() {
+        // money-r9-rec2 (Excel 16.0.20625): 4000 levels answer 4000, 5000 pass the recursion budget.
+        let rec = "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),";
+        let (cells, formulas) = read_text(&format!("{rec}f(f,4000))\n{rec}f(f,5000))\n")).unwrap();
+        let answers = ours(&cells, &formulas, &Value::Null);
+        assert_eq!(answers[0]["value"], format!("0x{:016x}", 4000f64.to_bits()));
+        assert_eq!(answers[1]["value"], "error:Num");
+        let case = case(&cells, &formulas[0]);
+        let judged = crate::cell_context::on_a_deep_stack(|| evaluate(&case, None, None));
+        assert_eq!(judged.unwrap()["value"], answers[0]["value"]);
     }
 
     #[test]

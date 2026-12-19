@@ -38,7 +38,8 @@
 //! did not finish within the limit its route gave it (`{"outcome": "no-answer", ...}`) and one
 //! during which Excel's process ended (`{"outcome": "excel-ended", ...}`), both from
 //! tools/excel-session/cell-context-limited.ps1, and one whose calculation Excel left pending
-//! (`{"outcome": "not-calculated", ...}`, tools/excel-session/cell-context-job.ps1). `cargo xtask cells ask BATCH` puts
+//! (`{"outcome": "not-calculated", ...}`, tools/excel-session/cell-context-job.ps1), and one whose
+//! spill the Excel service did not read back (`"spill": {"unread": ...}`). `cargo xtask cells ask BATCH` puts
 //! a list of formulas to Excel and to this build at once ([`crate::cell_ask`]).
 use crate::cargo::Workspace;
 use crate::legacy::legacy_root;
@@ -990,7 +991,32 @@ fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>), S
     Ok((verb, family, report))
 }
 
+/// The stack each thread that evaluates a case runs on: it holds the depth Excel's own recursion
+/// budget ends a LAMBDA recursion at, in an unoptimised build (calc-host's
+/// `use_deep_stack_evaluation` asks for 256 MB or more).
+pub(crate) const DEEP_STACK: usize = 512 << 20;
+
+/// Runs `work` on a thread with [`DEEP_STACK`] that evaluates LAMBDA calls as deep as Excel's
+/// recursion budget lets them go, so a deep recursion gets Excel's answer or its #NUM! past the
+/// budget, as the application's host does, and not the 64-level refusal of a 1 MB stack.
+pub(crate) fn on_a_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(DEEP_STACK);
+        let deep = thread
+            .spawn_scoped(scope, || {
+                calc_host::use_deep_stack_evaluation();
+                work()
+            })
+            .expect("a thread with a deep stack");
+        deep.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 pub fn run(args: &[String]) -> ExitCode {
+    on_a_deep_stack(|| run_on_this_thread(args))
+}
+
+fn run_on_this_thread(args: &[String]) -> ExitCode {
     if args.first().is_some_and(|verb| verb == "ask") {
         return match crate::cell_ask::run(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,
@@ -1037,6 +1063,13 @@ fn not_calculated(answer: &Value) -> bool {
     answer["outcome"].as_str() == Some("not-calculated")
 }
 
+/// Excel answered the cell but the service did not read its spill back (`{"spill": {"unread":
+/// "spill-larger-than-the-bound"}}`: a case spill past the service's 64-row bound, dc-c6431). The
+/// spill Excel made is not measured: counted on its own, never compared, never read as no spill.
+pub(crate) fn spill_unread(answer: &Value) -> bool {
+    answer["spill"]["unread"].is_string()
+}
+
 fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let (verb, family, report) = parse(args)?;
     let ws = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?;
@@ -1070,8 +1103,8 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     let cases = read_sets(&ws.root.join(CASES), family.as_deref())?;
     let answered = read_sets(&answers, family.as_deref())?;
     // function -> (cases, matched, mismatched, refused, awaiting answer, no answer from Excel, Excel
-    // ended, not calculated by Excel)
-    let mut counts: BTreeMap<String, [usize; 8]> = BTreeMap::new();
+    // ended, not calculated by Excel, Excel's spill not read back)
+    let mut counts: BTreeMap<String, [usize; 9]> = BTreeMap::new();
     let mut differences = Vec::new();
     let mut by_id: BTreeMap<String, (Value, Option<calc_host::FormatProfile>, Option<f64>)> =
         BTreeMap::new();
@@ -1118,13 +1151,19 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             let ours = evaluate(excel, *locale, *clock)
                 .unwrap_or_else(|e| json!({"value": format!("fault:Layout:{e}"), "spill": null}));
             let theirs = &excel["answer"];
-            if no_answer(theirs) || excel_ended(theirs) || not_calculated(theirs) {
+            if no_answer(theirs)
+                || excel_ended(theirs)
+                || not_calculated(theirs)
+                || spill_unread(theirs)
+            {
                 entry[if no_answer(theirs) {
                     5
                 } else if excel_ended(theirs) {
                     6
-                } else {
+                } else if not_calculated(theirs) {
                     7
+                } else {
+                    8
                 }] += 1;
                 differences.push(json!({"id": key, "function": function, "formula": excel["formula"], "at": excel["at"], "excel": theirs, "dna_calc": ours}));
                 continue;
@@ -1138,13 +1177,13 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             }
         }
     }
-    let mut totals = [0usize; 8];
+    let mut totals = [0usize; 9];
     for (function, c) in &counts {
         println!(
             "xtask cells: {function:<14} {:>6} cases {:>6} matched {:>5} mismatched {:>5} refused \
              {:>6} awaiting an Excel answer {:>4} no answer from Excel {:>4} Excel ended \
-             {:>4} not calculated by Excel",
-            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]
+             {:>4} not calculated by Excel {:>4} spill not read back",
+            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
         );
         for (t, v) in totals.iter_mut().zip(c) {
             *t += v;
@@ -1153,7 +1192,7 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
     println!(
         "xtask cells: {} of {} cases matched; failed {} (mismatched {}, refused {}, awaiting an \
          Excel answer {}); no answer from Excel within its limit {}; Excel ended {}; not \
-         calculated by Excel {}",
+         calculated by Excel {}; Excel's spill not read back {}",
         totals[1],
         totals[0],
         totals[2] + totals[3] + totals[4],
@@ -1162,7 +1201,8 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
         totals[4],
         totals[5],
         totals[6],
-        totals[7]
+        totals[7],
+        totals[8]
     );
     if let Some(path) = report {
         let functions: Vec<Value> = counts
@@ -1170,7 +1210,7 @@ fn run_inner(args: &[String]) -> Result<ExitCode, String> {
             .map(|(f, c)| {
                 json!({"function": f, "cases": c[0], "matched": c[1], "mismatched": c[2],
                     "refused": c[3], "awaiting": c[4], "no_answer": c[5], "excel_ended": c[6],
-                    "not_calculated": c[7]})
+                    "not_calculated": c[7], "spill_unread": c[8]})
             })
             .collect();
         let doc = json!({"format": "dnacalc-cell-context-report/1", "functions": functions, "differences": differences});
@@ -1212,6 +1252,9 @@ mod tests {
         let pending = json!({"outcome": "not-calculated", "calculation_state": 2, "cell_read": "0x0000000000000000"});
         assert!(not_calculated(&pending) && !no_answer(&pending) && !excel_ended(&pending) && !refused_answer(&pending));
         assert!(!not_calculated(&ended));
+        let unread = json!({"value": "0x4037000000000000", "spill": {"unread": "spill-larger-than-the-bound"}});
+        assert!(spill_unread(&unread) && !refused_answer(&unread) && !no_answer(&unread));
+        assert!(!spill_unread(&json!({"value": "0x4037000000000000", "spill": null})));
     }
 
     #[test]

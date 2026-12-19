@@ -113,19 +113,6 @@ pub(crate) fn coerce_prepared_to_whole(value: &CalcValue) -> Result<f64, Coercio
     }
 }
 
-pub(crate) fn parse_integer(prepared: &CalcValue) -> Result<isize, DynamicArrayReshapeEvalError> {
-    let raw =
-        coerce_prepared_to_whole(prepared).map_err(DynamicArrayReshapeEvalError::Preparation)?;
-    if !raw.is_finite() {
-        return Err(DynamicArrayReshapeEvalError::InvalidCount);
-    }
-    let truncated = raw.trunc();
-    if (truncated - raw).abs() > f64::EPSILON {
-        return Err(DynamicArrayReshapeEvalError::InvalidCount);
-    }
-    Ok(truncated as isize)
-}
-
 pub(crate) fn truncated_integer(
     arg: Option<&CalcValue>,
     default: isize,
@@ -139,20 +126,6 @@ pub(crate) fn truncated_integer(
         return Err(DynamicArrayReshapeEvalError::InvalidCount);
     }
     Ok(raw as isize)
-}
-
-fn parse_bool_like(prepared: &CalcValue) -> Result<bool, DynamicArrayReshapeEvalError> {
-    match prepared.core_ref() {
-        CoreRef::Logical(b) => Ok(b),
-        CoreRef::Number(n) => Ok(coerce::number_is_true(n)),
-        CoreRef::Empty | CoreRef::Missing => Ok(false),
-        CoreRef::Error(code) => Err(DynamicArrayReshapeEvalError::Preparation(
-            CoercionError::WorksheetError(code),
-        )),
-        _ => Err(DynamicArrayReshapeEvalError::Preparation(
-            CoercionError::UnsupportedValueKind("boolean_like"),
-        )),
-    }
 }
 
 fn resolve_selector(index: isize, len: usize) -> Result<usize, DynamicArrayReshapeEvalError> {
@@ -191,11 +164,7 @@ fn build_calc_array(
         .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult)
 }
 
-/// FILTER's if_empty when nothing is kept: its value, a one-cell fallback's blank read as 0 and
-/// a larger one's blank cells kept blank (Excel 16.0.20625, 2026-12-16: `=FILTER(A1:B4,{0;0;0;0},E1)`
-/// over a blank E1 is 0 and not blank, `E1:E3` over 7, blank, 9 keeps its blank,
-/// `=ISBLANK(INDEX(FILTER(A1:B4,{0;0;0;0},A3:B3),1,1))` is TRUE). An argument written but
-/// omitted is no fallback: the result is #CALC!, as with none (`=FILTER(A1:B4,{0;0;0;0},)`).
+/// The array's cells row by row, or column by column when `by_col`.
 fn flatten_cells(array: &CalcArray, by_col: bool) -> Vec<CalcValue> {
     if !by_col {
         return array.iter_row_major().cloned().collect();
