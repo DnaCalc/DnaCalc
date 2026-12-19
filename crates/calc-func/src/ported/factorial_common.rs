@@ -7,8 +7,10 @@ pub fn trunc_nonnegative_or_minus_one(n: f64) -> Result<i64, WorksheetErrorCode>
     Ok(n.trunc() as i64)
 }
 
+/// A count truncated toward zero; a negative count is #NUM!, and so is one that is no number (the
+/// NaN Excel stores past the largest double, handed on by the callers' readers).
 pub fn trunc_nonnegative(n: f64) -> Result<i64, WorksheetErrorCode> {
-    if n < 0.0 {
+    if !(n >= 0.0) || n.is_infinite() {
         return Err(WorksheetErrorCode::Num);
     }
     Ok(n.trunc() as i64)

@@ -9,7 +9,7 @@
 //! number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, out, out_text, out_with_subnormal, text, text_value};
+use super::kit::{fail, given, num, num_as_stored, out, out_text, out_with_subnormal, text, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -304,13 +304,18 @@ fn bessel(
     out(site, kernel(x, n))
 }
 
+/// The bit functions read both arguments before either is judged: Excel's number past the largest
+/// double is handed on as the NaN it is stored as, so a later argument's error or text decides
+/// first, and the kernel then answers #NUM! for it as for any number out of the 48-bit range
+/// (Excel 16.0.20625, sweep280 whole r7 bits1, B2 = ROUND(8E+307*2,-308), B3 its negative:
+/// BITAND(B2,"x") #VALUE!, BITAND(B2,NA()) #N/A, BITOR(B3,1/0) #DIV/0!, BITXOR(B2,1) #NUM!).
 fn bits(
     site: &Site<'_>,
     a: &[CalcValue],
     kernel: fn(f64, f64) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
-    let x = num(site, a, 0)?;
-    let y = num(site, a, 1)?;
+    let x = num_as_stored(site, a, 0)?;
+    let y = num_as_stored(site, a, 1)?;
     out(site, kernel(x, y))
 }
 

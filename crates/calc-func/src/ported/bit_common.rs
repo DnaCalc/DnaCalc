@@ -20,15 +20,14 @@ pub fn coerce_shift_count(n: f64) -> Result<i32, WorksheetErrorCode> {
 }
 
 /// Common BITLSHIFT/BITRSHIFT graph observed in Excel 16.0 build 20430, CV2.
-/// A zero operand bypasses the finite shift-count range check; an admitted
-/// truncated count with magnitude 49..=53 publishes zero in either direction.
-/// These are empirical exceptions to the published <=53/48-bit description.
-/// Evidence: w111-broad-20260929 BITLSHIFT/BITRSHIFT Value2 witness sets.
+/// A zero operand is zero whatever the shift: the shift count is not judged at all, so a count
+/// past 53, of 1E+300 or Excel's number past the largest double (the NaN it is stored as) gives 0
+/// (Excel 16.0.20625, sweep280 cfr2 N01 and whole r7 bits1: BITLSHIFT(0,1E+300), BITLSHIFT(0,B2)
+/// and BITRSHIFT(0,B3) are 0, BITLSHIFT(1,B2) #NUM!). An admitted truncated count with magnitude
+/// 49..=53 publishes zero in either direction. These are empirical exceptions to the published
+/// <=53/48-bit description. Evidence: w111-broad-20260929 BITLSHIFT/BITRSHIFT Value2 witness sets.
 pub fn bit_shift_kernel(number: f64, shift: f64, left: bool) -> Result<f64, WorksheetErrorCode> {
     let number = coerce_bit_operand(number)?;
-    if !shift.is_finite() {
-        return Err(WorksheetErrorCode::Num);
-    }
     if number == 0 {
         return Ok(0.0);
     }
