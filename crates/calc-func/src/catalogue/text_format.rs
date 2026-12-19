@@ -257,7 +257,9 @@ fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
     Ok(crate::ported::text_kernels::date_integer_floor(number.abs()).copysign(number))
 }
 
-/// The places as a whole number: above 127 #VALUE!, below -400 as -400. A number past Excel's
+/// The places as a whole number: above 127 #VALUE!, below -400 as -400, which writes what every
+/// count from -309 down writes, the number rounded to zero (sweep280 text/r11 unread.txt:
+/// `=FIXED(1.7E+308,-400)` and `=FIXED(1.7E+308,-401)` are "0"). A number past Excel's
 /// largest passes both bounds, since no comparison holds for it, and only then becomes a whole
 /// number, the most negative one, which is no number of places: #VALUE! (Excel 16.0.20625,
 /// sweep280 whole/w1-text and w2-probe: `=FIXED(1234.5,E1)`, `=FIXED(0,E1)` and

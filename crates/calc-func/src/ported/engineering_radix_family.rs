@@ -1,4 +1,3 @@
-use crate::ported::base_fn::base_kernel;
 use crate::value::ExcelText;
 use crate::value::WorksheetErrorCode;
 
@@ -92,40 +91,29 @@ fn max_signed_value(spec: RadixSpec) -> i64 {
     (1_i64 << (spec.bits - 1)) - 1
 }
 
-fn encode_signed_value(
-    value: i64,
-    target: RadixSpec,
-    places: Option<f64>,
-) -> Result<ExcelText, WorksheetErrorCode> {
+/// A whole number as the target's numeral: up to its ten digits, padded with zeros to `places`
+/// (#NUM! when it needs more), or a negative one as the ten digits of its two's complement, whatever
+/// the places.
+fn encode_signed_value(value: i64, target: RadixSpec, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     if value < min_signed_value(target) || value > max_signed_value(target) {
         return Err(WorksheetErrorCode::Num);
     }
-
-    // Excel validates an explicitly supplied width even when a negative value
-    // always publishes its full ten-character two's-complement encoding.
-    let places = normalize_places(places)?;
-
-    if value < 0 {
-        let raw = ((1_i128 << target.bits) + i128::from(value)) as f64;
-        return base_kernel(raw, target.radix as f64, Some(target.max_chars as f64));
-    }
-
-    let digits = base_kernel(value as f64, target.radix as f64, None)?;
-    let digits_string = digits.to_string_lossy();
-
-    match places {
-        Some(min_length) => {
-            if digits_string.len() > min_length {
-                Err(WorksheetErrorCode::Num)
-            } else {
-                let padded = format!("{digits_string:0>width$}", width = min_length);
-                Ok(ExcelText::from_utf16_code_units(
-                    padded.encode_utf16().collect(),
-                ))
+    let raw = if value < 0 { value + (1_i64 << target.bits) } else { value };
+    let digits = match target.radix {
+        2 => format!("{raw:b}"),
+        8 => format!("{raw:o}"),
+        _ => format!("{raw:X}"),
+    };
+    let numeral = match places {
+        Some(width) if value >= 0 => {
+            if digits.len() > width {
+                return Err(WorksheetErrorCode::Num);
             }
+            format!("{digits:0>width$}")
         }
-        None => Ok(digits),
-    }
+        _ => digits,
+    };
+    Ok(ExcelText::from_utf16_code_units(numeral.encode_utf16().collect()))
 }
 
 fn trunc_i64(number: f64) -> i64 {
@@ -134,7 +122,7 @@ fn trunc_i64(number: f64) -> i64 {
 
 pub(crate) fn dec_to_target_kernel(
     number: f64,
-    places: Option<f64>,
+    places: Option<usize>,
     target: RadixSpec,
 ) -> Result<ExcelText, WorksheetErrorCode> {
     encode_signed_value(trunc_i64(number), target, places)
@@ -149,7 +137,7 @@ pub(crate) fn source_to_decimal_kernel(
 
 pub(crate) fn source_to_target_kernel(
     source_text: &str,
-    places: Option<f64>,
+    places: Option<usize>,
     source: RadixSpec,
     target: RadixSpec,
 ) -> Result<ExcelText, WorksheetErrorCode> {
@@ -157,15 +145,15 @@ pub(crate) fn source_to_target_kernel(
     encode_signed_value(decimal, target, places)
 }
 
-pub fn dec2bin_kernel(number: f64, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn dec2bin_kernel(number: f64, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     dec_to_target_kernel(number, places, BIN_SPEC)
 }
 
-pub fn dec2hex_kernel(number: f64, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn dec2hex_kernel(number: f64, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     dec_to_target_kernel(number, places, HEX_SPEC)
 }
 
-pub fn dec2oct_kernel(number: f64, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn dec2oct_kernel(number: f64, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     dec_to_target_kernel(number, places, OCT_SPEC)
 }
 
@@ -173,15 +161,15 @@ pub fn bin2dec_kernel(number: &str) -> Result<f64, WorksheetErrorCode> {
     source_to_decimal_kernel(number, BIN_SPEC)
 }
 
-pub fn bin2hex_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn bin2hex_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, BIN_SPEC, HEX_SPEC)
 }
 
-pub fn bin2oct_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn bin2oct_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, BIN_SPEC, OCT_SPEC)
 }
 
-pub fn hex2bin_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn hex2bin_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, HEX_SPEC, BIN_SPEC)
 }
 
@@ -189,11 +177,11 @@ pub fn hex2dec_kernel(number: &str) -> Result<f64, WorksheetErrorCode> {
     source_to_decimal_kernel(number, HEX_SPEC)
 }
 
-pub fn hex2oct_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn hex2oct_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, HEX_SPEC, OCT_SPEC)
 }
 
-pub fn oct2bin_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn oct2bin_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, OCT_SPEC, BIN_SPEC)
 }
 
@@ -201,7 +189,7 @@ pub fn oct2dec_kernel(number: &str) -> Result<f64, WorksheetErrorCode> {
     source_to_decimal_kernel(number, OCT_SPEC)
 }
 
-pub fn oct2hex_kernel(number: &str, places: Option<f64>) -> Result<ExcelText, WorksheetErrorCode> {
+pub fn oct2hex_kernel(number: &str, places: Option<usize>) -> Result<ExcelText, WorksheetErrorCode> {
     source_to_target_kernel(number, places, OCT_SPEC, HEX_SPEC)
 }
 
@@ -217,11 +205,11 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn decimal_to_engineering_radix_matches_seed_rows() {
-        assert_text_eq(dec2bin_kernel(9.0, Some(4.0)), "1001");
-        assert_text_eq(dec2bin_kernel(-100.0, Some(2.0)), "1110011100");
-        assert_text_eq(dec2hex_kernel(100.0, Some(4.0)), "0064");
-        assert_text_eq(dec2hex_kernel(-54.0, Some(3.0)), "FFFFFFFFCA");
-        assert_text_eq(dec2oct_kernel(58.0, Some(3.0)), "072");
+        assert_text_eq(dec2bin_kernel(9.0, Some(4)), "1001");
+        assert_text_eq(dec2bin_kernel(-100.0, Some(2)), "1110011100");
+        assert_text_eq(dec2hex_kernel(100.0, Some(4)), "0064");
+        assert_text_eq(dec2hex_kernel(-54.0, Some(3)), "FFFFFFFFCA");
+        assert_text_eq(dec2oct_kernel(58.0, Some(3)), "072");
         assert_text_eq(dec2oct_kernel(-100.0, None), "7777777634");
     }
 
@@ -234,11 +222,12 @@ mod tests {
             Err(WorksheetErrorCode::Num)
         );
         assert_eq!(
-            dec2oct_kernel(58.0, Some(1.0)),
+            dec2oct_kernel(58.0, Some(1)),
             Err(WorksheetErrorCode::Num)
         );
-        assert_eq!(dec2bin_kernel(1.0, Some(0.0)), Err(WorksheetErrorCode::Num));
-        assert_text_eq(dec2hex_kernel(255.0, Some(4.8)), "00FF");
+        assert_eq!(normalize_places(Some(0.0)), Err(WorksheetErrorCode::Num));
+        assert_eq!(normalize_places(Some(4.8)), Ok(Some(4)));
+        assert_text_eq(dec2hex_kernel(255.0, Some(4)), "00FF");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -255,13 +244,13 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn cross_radix_text_conversions_match_seed_rows() {
-        assert_text_eq(bin2hex_kernel("11111011", Some(4.0)), "00FB");
-        assert_text_eq(bin2hex_kernel("1111111111", Some(1.0)), "FFFFFFFFFF");
-        assert_text_eq(bin2oct_kernel("1001", Some(3.0)), "011");
-        assert_text_eq(hex2bin_kernel("F", Some(8.0)), "00001111");
-        assert_text_eq(hex2oct_kernel("FFFFFFFF5B", Some(1.0)), "7777777533");
-        assert_text_eq(oct2bin_kernel("3", Some(4.0)), "0011");
-        assert_text_eq(oct2hex_kernel("100", Some(4.0)), "0040");
+        assert_text_eq(bin2hex_kernel("11111011", Some(4)), "00FB");
+        assert_text_eq(bin2hex_kernel("1111111111", Some(1)), "FFFFFFFFFF");
+        assert_text_eq(bin2oct_kernel("1001", Some(3)), "011");
+        assert_text_eq(hex2bin_kernel("F", Some(8)), "00001111");
+        assert_text_eq(hex2oct_kernel("FFFFFFFF5B", Some(1)), "7777777533");
+        assert_text_eq(oct2bin_kernel("3", Some(4)), "0011");
+        assert_text_eq(oct2hex_kernel("100", Some(4)), "0040");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

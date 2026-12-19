@@ -66,6 +66,8 @@ pub(crate) enum Calendar {
     KoreanDangi(SolarTag),
     ThaiBuddhist(SolarTag),
     Saka(SolarTag),
+    /// A packed calendar with its own dates and names (format/calendars.rs): 8, 14, 15, 17 to 20, 22.
+    Own(u8),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,6 +102,9 @@ impl Calendar {
         match self {
             Self::PackedGregorian { tag, names } => tag.preceded_by_b2 || names.skips_fictitious_day(),
             Self::Saka(_) => true,
+            // Calendar 20 writes Gregorian dates, 1900-01-00 and 1900-02-29 included (sweep280 text/r11
+            // fresh1: TEXT(60,"[$-140412]yyyy-mm-dd") is 1900-02-29).
+            Self::Own(id) => id != 20,
             Self::JapaneseEra(tag) | Self::Taiwan(tag) | Self::KoreanDangi(tag) | Self::ThaiBuddhist(tag) => {
                 tag.preceded_by_b2
             }
@@ -411,7 +416,13 @@ pub(super) fn render_with_datetime_tokens(
     // The date is the day the rounded time falls in: a time that rounds up to midnight shows the
     // next day (Excel 16.0.20430, dc-uar: TEXT(0.99999999,"yyyy-mm-dd hh:mm:ss.00") is
     // 1900-01-01 00:00:00.00).
-    let date = if hijri {
+    let own = match calendar {
+        Some(Calendar::Own(id)) => Some(id),
+        _ => None,
+    };
+    let date = if let Some(id) = own {
+        own_date(id, serial, serial_1900, date_system)
+    } else if hijri {
         hijri_ordinal.map(|ordinal| {
             if um_al_qura && let Some(date) = super::um_al_qura::date(serial_1900) {
                 return date;
@@ -577,7 +588,20 @@ pub(super) fn render_with_datetime_tokens(
                         }
                     }
                     DateTimeTokenKind::Month => {
-                        let (_, month, _) = date.ok_or(NotModelled)?;
+                        let (year, month, _) = date.ok_or(NotModelled)?;
+                        if let Some(id) = own
+                            && width >= 3
+                        {
+                            let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
+                            let name = super::names::packed_calendar_month(profile, id, name_lcid, field, year, month);
+                            // The Hebrew months have no one-letter form: mmmmm writes the whole name.
+                            if width == 5 && id != 8 {
+                                rendered.extend(name.chars().take(1));
+                            } else {
+                                rendered.push_str(&name);
+                            }
+                            continue;
+                        }
                         if (packed_japanese && preceded_by_b2 && width >= 3)
                             || ((taiwan_b2 || gregorian_b2 || saka_b2) && width == 3)
                         {
@@ -670,6 +694,14 @@ pub(super) fn render_with_datetime_tokens(
                     }
                     DateTimeTokenKind::Day => {
                         let (_, month, day) = date.ok_or(NotModelled)?;
+                        if let Some(id) = own
+                            && width >= 3
+                        {
+                            let field = if width == 3 { Field::WeekdaysShort } else { Field::WeekdaysLong };
+                            let weekday = weekday_index.ok_or(NotModelled)?;
+                            rendered.push_str(&super::names::packed_calendar_weekday(profile, id, name_lcid, field, weekday));
+                            continue;
+                        }
                         if hijri && width >= 3 {
                             if b2_name_selection == B2NameSelection::Month {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[(month - 1).min(6) as usize]);
@@ -804,7 +836,7 @@ pub(super) fn render_with_datetime_tokens(
                         let am = time.hour < 12;
                         let lcid = if packed_japanese && japanese_names {
                             Some(0x0411)
-                        } else if packed_taiwan || packed_gregorian.is_some() || packed_saka {
+                        } else if packed_taiwan || packed_gregorian.is_some() || packed_saka || own.is_some() {
                             calendar_lcid
                         } else {
                             name_lcid
@@ -873,7 +905,7 @@ pub(super) fn render_with_datetime_tokens(
                         // Fn5 zero section and fn8 width/era-boundary controls:
                         // an untagged e is Gregorian; g contributes no era name.
                         if !packed_japanese
-                            && (hijri || solar_tag.is_some()
+                            && (hijri || own.is_some() || solar_tag.is_some()
                                 || (name_locale != Some(LocaleId::JaJp) && super::measured_calendar_locale(profile)))
                         {
                             match kind {
@@ -939,6 +971,18 @@ pub(super) fn render_with_datetime_tokens(
     }
 
     Ok(rendered)
+}
+
+/// The year, month and day of a packed calendar with its own dates (format/calendars.rs). Serial 0
+/// is the first day as in the Hijri calendars; the Korean month names (20) take Gregorian dates.
+fn own_date(id: u8, serial: i64, serial_1900: i64, date_system: WorkbookDateSystem) -> Option<(i64, i64, i64)> {
+    let fixed = 693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60);
+    match id {
+        8 => super::calendars::hebrew(fixed),
+        22 => Some(super::calendars::persian(fixed)),
+        20 => ymd_from_excel_serial(date_system, serial as f64),
+        _ => super::calendars::lunisolar(serial_1900, matches!(id, 14 | 18 | 19)),
+    }
 }
 
 fn actual_gregorian_weekday(serial: i64, weekday: usize) -> Option<usize> {

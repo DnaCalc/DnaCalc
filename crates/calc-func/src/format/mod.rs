@@ -23,10 +23,12 @@
 //! separators is written.
 
 pub(crate) mod cell_info;
+mod calendars;
 mod code;
 mod datetime;
 mod names;
 mod numerals;
+mod tagged_calendar_names;
 mod tagged_hijri_names;
 mod tagged_names;
 mod um_al_qura;
@@ -311,6 +313,9 @@ pub(crate) fn fixed_with_separators<'a>(
     let whole = if no_commas || whole.len() <= 3 {
         whole
     } else {
+        // Grouping needs the host's thousands separator: the separators a profile-less route
+        // supplies attest the decimal only, so a grouped number is refused there
+        // (fixed_uses_recorded_decimal_without_guessing_grouping).
         grouped(
             &whole,
             profile.ok_or(Failure::NotModelled)?.thousands_separator,
@@ -2626,6 +2631,7 @@ pub(crate) fn text_declared_date_locale(
         || matches!(calendar, Some(
             datetime::Calendar::PackedGregorian { .. }
             | datetime::Calendar::JapaneseEra(_) | datetime::Calendar::Taiwan(_) | datetime::Calendar::Saka(_)
+            | datetime::Calendar::Own(_)
         ))
         || names::tagged_designator(stripped.name_lcid, true).is_some()
         || !["mmm", "ddd", "aaa"].iter().any(|token| body_lower.contains(token));
@@ -2883,12 +2889,12 @@ fn calendar_and_body<'a>(
             12 => PackedGregorian { tag, names: GregorianNames::ArabicFrench },
             13 | 21 => PackedGregorian { tag, names: GregorianNames::Host },
             16 => Saka(tag),
-            // Excel writes its own dates and names for the Hebrew calendar (8), the lunisolar ones
-            // (14, 15 and 17 to 20) and the Persian one (22), which are not built: 15 March 2023 is
-            // 5783-06-22 אדר under [$-8040D], 2023-02-24 二月 under [$-E040D], 1401-12-24 اسفند under
-            // [$-16040D] and 2023-03-15 삼월 under [$-14040D] (Excel 16.0.20625, 2026-12-19, sweep280
-            // text/r10 cal1.txt; the numbers 0, 24 and up write Gregorian dates there).
-            8 | 14 | 15 | 17..=20 | 22 => return Err(Failure::NotModelled),
+            // The Hebrew calendar (8), the lunisolar ones (14, 15, 17 to 19), the Gregorian dates with
+            // Korean month names (20) and the Persian calendar (22) write their own dates and names,
+            // whatever B1 or B2 stands before or after the tag (format/calendars.rs; Excel 16.0.20625,
+            // 2026-12-19, sweep280 text/r11 hb1, fa1, ls1: 15 March 2023 is 5783-06-22 אדר under
+            // [$-8040D], 2023-02-24 二月 under [$-E040D] and 1401-12-24 اسفند under [$-16040D]).
+            8 | 14 | 15 | 17..=20 | 22 => datetime::Calendar::Own(id),
             _ => unreachable!("unsupported packed calendar"),
         };
         return Ok((Some(packed), body));

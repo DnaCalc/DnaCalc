@@ -1754,6 +1754,88 @@ fn text_renders_the_packed_hijri_name_lists() {
     }
 }
 
+/// Excel 16.0.20625.20232 writes the Hebrew (8), lunisolar (14, 15, 17 to 19), Korean-month (20)
+/// and Persian (22) packed calendars with their own month and weekday names, per locale
+/// (excel-packed-calendars.tsv, every LCID asked; sweep280 text/r11 nm).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_renders_the_packed_calendar_name_lists() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnZa)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let fixture = std::str::from_utf8(include_bytes!("fixtures/fn5_tagged_names/excel-packed-calendars.tsv")).unwrap();
+    let mut rows = fixture.lines().filter(|line| !line.starts_with('#'));
+    let serials = |row: &str| {
+        row.split_once('\t').unwrap().1.split(',').map(|serial| serial.parse::<f64>().unwrap()).collect::<Vec<_>>()
+    };
+    let (mut calendar, mut months, mut weekdays, mut checked) = (0, Vec::new(), Vec::new(), 0);
+    while let Some(row) = rows.next() {
+        if let Some(id) = row.strip_prefix("calendar\t") {
+            calendar = u32::from_str_radix(id, 16).unwrap();
+            months = serials(rows.next().unwrap());
+            weekdays = serials(rows.next().unwrap());
+            continue;
+        }
+        let fields: Vec<&str> = row.split('\t').collect();
+        let packed = (calendar << 16) | u32::from_str_radix(fields[0], 16).unwrap();
+        for (code, dates, long, short) in [
+            ("mmm\"|\"mmmm", &months, fields[1], fields[2]),
+            ("ddd\"|\"dddd", &weekdays, fields[3], fields[4]),
+        ] {
+            let code = format!("[$-{packed:x}]{code}");
+            for (&number, (short, long)) in dates.iter().zip(short.split('|').zip(long.split('|'))) {
+                text(call_in(&env, None, None, "TEXT", vec![n(number), t(&code)]), &format!("{short}|{long}"));
+            }
+        }
+        let (am, pm) = fields[5].split_once('|').unwrap();
+        for (time, designator) in [(0.25, am), (0.75, pm)] {
+            text(call_in(&env, None, None, "TEXT", vec![n(time), t(&format!("[$-{packed:x}]AM/PM"))]), designator);
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 8 * 563);
+}
+
+/// Excel 16.0.20625.20232 dates of the Hebrew, Persian and lunisolar packed calendars (sweep280
+/// text/r11): the arithmetic Hebrew calendar up to 29 Heshvan 5999, the Persian new year at the
+/// first apparent noon at 52.5 degrees east after the equinox, and lunar 1960 to 2049.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_writes_hebrew_persian_and_lunisolar_dates() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+
+    let env = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnZa)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    for (number, code, expected) in [
+        (45000.875, "[$-8040D]dddd, d mmmm yyyy hh:mm AM/PM", "יום\u{a0}רביעי, 22 אדר 5783 09:00 PM"),
+        (45376.0, "[$-8040D]yyyy-mm-dd mmm|mmmm|mmmmm", "5784-07-15 אדר ב|אדר ב|אדר ב"),
+        (45000.875, "[$-80409]yy|yyy|e|ddd|mmmmm", "83|5783|5783|Yom Revi'i|Adar"),
+        (0.0, "[$-8040D]yyyy-mm-dd", "5660-05-01"),
+        (61.0, "[$-8040D]yyyy-mm-dd", "5660-06-30"),
+        (123_758.0, "[$-80409]yyyy-mm-dd", "5999-02-23"),
+        (45000.875, "[$-160429]dddd, d mmmm yyyy hh:mm AM/PM", "چهارشنبه, 24 اسفند 1401 09:00 ب.ظ"),
+        // 1404 began on 21 March 2025 (the arithmetic calendar has 20 March), 1470 on 21 March 2091.
+        (45_736.0, "[$-160409]yyyy-mm-dd", "1403-12-30"),
+        (45_737.0, "[$-160409]yyyy-mm-dd", "1404-01-01"),
+        (69_842.0, "[$-160409]yyyy-mm-dd", "1469-12-30"),
+        (69_843.0, "[$-160409]yyyy-mm-dd", "1470-01-01"),
+        (2_958_465.0, "[$-160429]yyyy-mm-dd", "9378-10-13"),
+        (45017.0, "[$-E0411]yyyy-mm-dd mmmm", "2023-03-11 三月"),
+        (45017.0, "[$-140412]dddd yyyy-mm-dd mmmm", "토요일 2023-04-01 사월"),
+        (45000.875, "[$-14040D]yyyy-mm-dd mmmm", "2023-03-15 삼월"),
+    ] {
+        text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
+    }
+    for (number, code) in [(60.0, "[$-8040D]yyyy"), (60.0, "[$-160429]yyyy"), (-1.0, "[$-160429]yyyy")] {
+        error(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), Value);
+    }
+}
+
 /// Excel 16.0.20625.20142 uses distinct year fields in the packed Thai and
 /// Korean calendars. When B2 comes first, the tag's position affects each y field.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
