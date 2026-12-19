@@ -249,7 +249,10 @@ pub fn set_call_depth_limit(limit: usize) {
 /// `MAX(f(n-1),0)` 8,191 (Touchstone, build 20625, 2026-12-02); a LET-bound LAMBDA passed itself,
 /// `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls, and the tail call `g(g,n-1,...)` of 2, 3, 4, 5 and 6
 /// arguments 5,460, 4,095, 3,275, 2,729 and 2,339 calls, `1+g(g,n-1,a)` 3,276 (Excel 16.0.20625
-/// session, sweep280 money rec1, rec2, r7rec, r8rec, 2026-12-19).
+/// session, sweep280 money rec1, rec2, r7rec, r8rec, 2026-12-19). Asked after the rule was
+/// chosen, as its check (r9rec): `1+(1+g(g,n-1,a,b))` 2,340 calls, `1+g(g,n-1,a,b,c)` 2,339 and
+/// `1+(1+(1+(1+g(g,n-1,a))))` 2,048, where a budget of twice the cost would end the first and
+/// the last one call sooner.
 const RECURSION_BUDGET: usize = 16_383;
 const CALL_COST: usize = 1;
 

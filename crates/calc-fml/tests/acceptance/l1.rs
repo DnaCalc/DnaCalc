@@ -1484,6 +1484,11 @@ mod names {
                 let tail5 = "LET(f,LAMBDA(g,n,a,b,c,IF(n<=0,a,g(g,n-1,a+1,b,c))),";
                 let tail6 = "LET(f,LAMBDA(g,n,a,b,c,d,IF(n<=0,a,g(g,n-1,a+1,b,c,d))),";
                 let wait3 = "LET(f,LAMBDA(g,n,a,IF(n<=0,a,1+g(g,n-1,a))),";
+                // Asked after the rule was chosen (sweep280 money/rec r9rec): waiting operands beside
+                // several arguments, where "the cost twice" would end each one call sooner.
+                let wait2a4 = "LET(f,LAMBDA(g,n,a,b,IF(n<=0,a,1+(1+g(g,n-1,a,b)))),";
+                let wait1a5 = "LET(f,LAMBDA(g,n,a,b,c,IF(n<=0,a,1+g(g,n-1,a,b,c))),";
+                let wait4a3 = "LET(f,LAMBDA(g,n,a,IF(n<=0,a,1+(1+(1+(1+g(g,n-1,a)))))),";
                 for (formula, want) in [
                     (format!("={tail2}f(f,5459))"), n(0.0)),
                     (format!("={tail2}f(f,5460))"), CalcValue::error(W::Num)),
@@ -1497,6 +1502,12 @@ mod names {
                     (format!("={tail6}f(f,2339,0,0,0,0))"), CalcValue::error(W::Num)),
                     (format!("={wait3}f(f,3275,0))"), n(3275.0)),
                     (format!("={wait3}f(f,3276,0))"), CalcValue::error(W::Num)),
+                    (format!("={wait2a4}f(f,2339,0,0))"), n(4678.0)),
+                    (format!("={wait2a4}f(f,2340,0,0))"), CalcValue::error(W::Num)),
+                    (format!("={wait1a5}f(f,2338,0,0,0))"), n(2338.0)),
+                    (format!("={wait1a5}f(f,2339,0,0,0))"), CalcValue::error(W::Num)),
+                    (format!("={wait4a3}f(f,2047,0))"), n(8188.0)),
+                    (format!("={wait4a3}f(f,2048,0))"), CalcValue::error(W::Num)),
                 ] {
                     assert_eq!(book.dynamic(&formula), want, "{formula}");
                 }
