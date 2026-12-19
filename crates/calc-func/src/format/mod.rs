@@ -131,16 +131,6 @@ fn literal_scientific_parts(code: &str) -> Option<(&str, bool, &str)> {
     Some((mantissa, plus, exponent))
 }
 
-pub(crate) fn literal_scientific_code(code: &str) -> bool {
-    literal_scientific_parts(code)
-        .is_some_and(|(mantissa, _, exponent)| !mantissa.contains('.') && exponent.contains('0'))
-}
-
-/// Decimal mantissas are literal when their point is the recorded decimal token.
-pub(crate) fn literal_scientific_decimal_code(code: &str) -> bool {
-    literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| mantissa.contains('.'))
-}
-
 /// Excel 16.0.20527: zero placeholders in a decimal mantissa hold the
 /// significant digits; the exponent moves past them. With no placeholders,
 /// rounding to zero significant places carries if the leading digit is at
@@ -212,7 +202,12 @@ fn literal_significand(value: f64, places: usize) -> (i64, String) {
 /// (negative places round to tens, hundreds and so on), a half away from zero, as its integer
 /// digits (no leading zero; empty for zero) and exactly `max(places, 0)` decimal digits.
 pub(crate) fn digits(x: f64, places: i32) -> (String, String) {
-    let first = fifteen(x.abs());
+    decimal_digits(fifteen(x.abs()), places)
+}
+
+/// A decimal's magnitude rounded to `places` decimal places as [`digits`] writes it.
+pub(crate) fn decimal_digits(first: ExactDecimal, places: i32) -> (String, String) {
+    let first = ExactDecimal { negative: false, ..first };
     let rounded = first.round_at(-places, Direction::Nearest).unwrap_or(first);
     split(&rounded, places.max(0) as usize)
 }
@@ -2820,14 +2815,13 @@ pub(crate) fn text(
     }
     // Excel reads the whole code before it writes anything: a code it rejects is #VALUE!.
     compiled(code, &localized_code_profile(profile))?;
+    // A scientific code whose mantissa is literal digits writes them in place ([`literal_scientific`]),
+    // when a point among them is the decimal token. For a normal number the ordinary path writes the
+    // same text; below the normal range only this one is Excel's, the number written as zero
+    // (Excel 16.0.20625 en-ZA, sweep280 text/r10 litsub.txt: of -2^-1027 "1E+5" writes -1E+5, "5E-3"
+    // -5E3, "9E+05" -9E+05; cal1.txt and r01.txt: 57 normal values agree).
     if value.is_finite()
-        && (literal_scientific_code(code)
-            || (profile.decimal_separator == "."
-                && profile.thousands_separator == ","
-                && literal_scientific_parts(code).is_some())
-            || (profile.decimal_separator == "."
-                && profile.thousands_separator != "."
-                && literal_scientific_decimal_code(code)))
+        && literal_scientific_parts(code).is_some_and(|(mantissa, _, _)| !mantissa.contains('.') || profile.decimal_separator == ".")
     {
         return literal_scientific(profile, value, code);
     }
@@ -2889,6 +2883,12 @@ fn calendar_and_body<'a>(
             12 => PackedGregorian { tag, names: GregorianNames::ArabicFrench },
             13 | 21 => PackedGregorian { tag, names: GregorianNames::Host },
             16 => Saka(tag),
+            // Excel writes its own dates and names for the Hebrew calendar (8), the lunisolar ones
+            // (14, 15 and 17 to 20) and the Persian one (22), which are not built: 15 March 2023 is
+            // 5783-06-22 אדר under [$-8040D], 2023-02-24 二月 under [$-E040D], 1401-12-24 اسفند under
+            // [$-16040D] and 2023-03-15 삼월 under [$-14040D] (Excel 16.0.20625, 2026-12-19, sweep280
+            // text/r10 cal1.txt; the numbers 0, 24 and up write Gregorian dates there).
+            8 | 14 | 15 | 17..=20 | 22 => return Err(Failure::NotModelled),
             _ => unreachable!("unsupported packed calendar"),
         };
         return Ok((Some(packed), body));
@@ -3764,3 +3764,4 @@ mod tests {
         assert_eq!(compared, 112);
     }
 }
+

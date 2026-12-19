@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"regex-perl-class-06":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=REGEXTEST(\"z\",\"(?:[bc]){3117}(?[\\d+[b]+\\w])bbbbbbbbbbbbbbbbbbbb\")","function":"REGEXTEST","id":"regex-perl-class-06 0000","layout":"regex-perl-class-06","layout_sha":"996ed7a12d0bc44d70e70873a9cc18adcc3e56fda306113d6d1675798868945e"}
+]}

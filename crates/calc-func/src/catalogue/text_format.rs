@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num, num_as_stored, num_with_subnormal, scalar_error, text_arg};
+use super::kit::{fail, flag, grid, num_as_stored, num_with_subnormal, scalar_error, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -272,21 +272,30 @@ fn checked_places(places: f64) -> Step<i32> {
     }
 }
 
-/// The number FIXED, DOLLAR and USDOLLAR write: ROUND's overflow number, which a number argument
-/// reads as #NUM!, is a number they cannot write, #VALUE! whatever the places (Excel 16.0.20625,
-/// 2026-12-17, sweep280 text/r5 textmisc.txt with ROUND(2^1023*(2-2^-52),-308): DOLLAR of it with
+/// The number FIXED, DOLLAR and USDOLLAR write, kept as it is stored when it is past Excel's
+/// largest ([`num_as_stored`]): such a number cannot be written, but only once every argument has
+/// been read, an error in the places or the flag being the result (Excel 16.0.20625, 2026-12-19,
+/// sweep280 text/r10 fixed1.txt with ROUND(8E+307*2,-308) and its negation: `=FIXED(B1,1/0)`,
+/// `=FIXED(B1,2,1/0)`, `=DOLLAR(B1,1/0)` and `=USDOLLAR(B1,1/0)` are #DIV/0!, `=FIXED(B2,NA())`
+/// #N/A, `=FIXED(B1,"x")` and `=FIXED(B1,2,TRUE)` #VALUE!; text/r5 textmisc.txt: DOLLAR of it with
 /// 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are #VALUE!).
 fn written_number(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    num_as_stored(site, a, 0)
+}
+
+/// #VALUE! for a number past Excel's largest, once [`written_number`]'s arguments are read.
+fn writable(a: &[CalcValue]) -> Step<()> {
     if a[0].is_excel_overflow() {
         return fail(WorksheetErrorCode::Value);
     }
-    num(site, a, 0)
+    Ok(())
 }
 
 fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let number = written_number(site, a)?;
     let places = places(site, a)?;
     let no_commas = a.len() > 2 && flag(site, a, 2)?;
+    writable(a)?;
     let places = checked_places(places)?;
     let profile = site
         .environment()
@@ -305,6 +314,7 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else {
         places(site, a)?
     };
+    writable(a)?;
     let mut negative_places = places.is_sign_negative();
     // Excel 20625 en-ZA (dc-0ufsf) keeps the minus on a rounded zero when
     // the decimal point plus the places underflows a signed 32-bit position.
@@ -1056,31 +1066,41 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// profile Excel gives the text as it is (Excel 16.0.20527 under en-ZA, the catalogue's sheet
 /// dczsn3_bytes: full-width and half-width forms, kana, CJK and Hangul are kept). Under the
 /// ja-JP, ko-KR and zh-CN profiles they are refused (bead dc-zsn.3).
+///
+/// Both read at most 255 UTF-16 code units, a longer text #VALUE!, from a cell too (Excel
+/// 16.0.20625, 2026-12-19, sweep280 text/r10 chars1.txt: of 255 a's, of U+0000 and 254 a's and of
+/// 127 emoji and "a" the text, of 256 a's typed or in a cell, of 128 emoji and of 255 a's and
+/// U+0000 #VALUE!); a lone surrogate is kept.
 fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // A formed error is independent of the language needed for width conversion.
     scalar_error(&a[0])?;
+    // A blank cell and a left-out argument read as empty text.
+    let text = text_arg(site, a, 0)?;
+    if text.len_utf16_code_units() > 255 {
+        return fail(WorksheetErrorCode::Value);
+    }
     // No editing language can change the width of a string with no characters.
     // Retained Excel captures independently confirm ASC("") and DBCS("").
-    if matches!(a[0].core_ref(), CoreRef::Text(text) if text.utf16_code_units().is_empty()) {
-        return Ok(a[0].clone());
-    }
-    // A blank cell is read as empty text by both width conversions.
-    if matches!(a[0].core_ref(), CoreRef::Empty) {
-        return Ok(crate::catalogue::kit::text_value(""));
-    }
-    let (_, profile) = profile(site)?;
-    if matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn) {
+    if !text.utf16_code_units().is_empty() && double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
-    Ok(CalcValue::text(text_arg(site, a, 0)?))
+    Ok(CalcValue::text(text))
+}
+
+/// Whether the call's language is one of the double-byte languages under which ASC, DBCS and
+/// PHONETIC are not measured (ja-JP, ko-KR, zh-CN). A call without a locale profile is refused.
+fn double_byte_language(site: &Site<'_>) -> bool {
+    !matches!(site.environment().and_then(|e| e.profile.as_ref()),
+        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn))
 }
 
 /// PHONETIC under a language with no phonetic guide is #N/A, for a text cell and a blank one
-/// alike (Excel under en-ZA: PHONETIC of a blank cell, and of a cell holding x in the catalogue
-/// oracle's capture). Under Japanese it is not modelled.
+/// alike, and for a cell holding an error, a range and a union of areas (Excel under en-ZA:
+/// PHONETIC of a blank cell, and of a cell holding x in the catalogue oracle's capture; Excel
+/// 16.0.20625, cfr2 N09: of a cell holding #DIV/0!, of (A1,A2) and of A1:A4 #N/A). Under a
+/// double-byte language it is not modelled.
 fn phonetic(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let (_, profile) = profile(site)?;
-    if matches!(profile.id, LocaleId::JaJp) {
+    if double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
     let _ = (a, sv);
@@ -1162,11 +1182,20 @@ fn thai_number(digits: &str) -> String {
 /// BAHTTEXT: the number rounded to satang (two places, from its 15-digit reading, a half away
 /// from zero) in Thai words. Retained BAHTTEXT readings keep the original negative sign
 /// even when rounding leaves zero baht and zero satang; signed zero itself has no minus word.
+/// A number past Excel's largest is written from the 15 digits its text shows, which have no
+/// sign (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 fixed1.txt: of ROUND(8E+307*2,-308)
+/// and of its negation two hundred followed by 51 millions, of ROUND(±1.75E+307*10,-307) one
+/// hundred and eighty followed by them, as their texts 2E+308 and 1.8E+308 are).
 fn bahttext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let n = num(site, a, 0)?;
-    let (whole, fraction) = format::digits(n, 2);
-    let satang = fraction.trim_start_matches('0');
+    let n = num_as_stored(site, a, 0)?;
+    let (whole, fraction) = if a[0].is_excel_overflow() {
+        format::decimal_digits(crate::number_text::overflow_decimal(n), 2)
+    } else {
+        format::digits(n, 2)
+    };
+    // False for the stored NaN of a number past Excel's largest.
     let negative = n < 0.0;
+    let satang = fraction.trim_start_matches('0');
     let mut out = String::new();
     if negative {
         out.push_str(THAI_MINUS);
@@ -1192,10 +1221,15 @@ fn bahttext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// `_` written as `%` and two upper-case hex digits; a number or logical is first read as text, as
 /// `&` reads it. A result longer than a cell's text is #VALUE!. Excel 16.0.20430 (dc-uar, the
 /// catalogue oracle's sheet dcuar_text): `~` is encoded, `ENCODEURL("a b")` is `a%20b`,
-/// `ENCODEURL(1E+20)` is `1E%2B20`, and `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!. Text that is
-/// not valid UTF-16 (a lone surrogate) is refused as not modelled.
+/// `ENCODEURL(1E+20)` is `1E%2B20`, and `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!.
+/// The text ends at its first U+0000, and a lone surrogate before it is #VALUE! (Excel 16.0.20625,
+/// 2026-12-19, sweep280 text/r10 chars1.txt: of "ab", U+0000 "ab", of "a", U+0000, U+D83D "a"; of
+/// "a", U+DE00, "b" and of U+D83D, U+0000, "a" #VALUE!; of U+0000 and "b" empty text).
 fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let text = super::kit::text(site, a, 0)?;
+    let text = text_arg(site, a, 0)?;
+    let Ok(text) = String::from_utf16(value_text::until_nul(text.utf16_code_units())) else {
+        return fail(WorksheetErrorCode::Value);
+    };
     let mut out: Vec<u16> = Vec::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_') {
@@ -1742,9 +1776,10 @@ ported_shared_family! {
     9 asc_fn |s, a, sv| { width_conversion(s, a) }
     10 dbcs_fn |s, a, sv| { width_conversion(s, a) }
     // JIS: Excel 16.0.20527 for Windows answers #NAME? to every call (the fn1-jis bank rows,
-    // text, number, logical and empty arguments alike), so the name is held as absent. JIS is not in the dispatch table (Excel holds no such name), and
-    // its member number sits apart from the table's so that no neighbouring ID resolves to an
-    // entry the table does not admit.
+    // text, number, logical and empty arguments alike), so the name is held as absent. JIS is not
+    // in the dispatch table (Excel holds no such name), no spelling resolves to it (a formula
+    // meets it as an unknown name, Catalogue::resolve_surface), and its member number sits apart
+    // from the table's so that no neighbouring ID resolves to an entry the table does not admit.
     100 jis_fn |s, a, sv| { fail(WorksheetErrorCode::Name) }
     // PHONETIC's reference takes only an operand that may give one (dc-mx3x, Excel 16.0.20527,
     // 2026-11-07, Formula2 and Formula alike): `=PHONETIC(2)`, `=PHONETIC({1,2})` and

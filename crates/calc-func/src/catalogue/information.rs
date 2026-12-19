@@ -441,6 +441,12 @@ fn n_of(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) 
     if value.image_value().is_some() || value.callable_value().is_some() {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }
+    // An element that holds a group array is read as its first element (Excel 16.0.20625,
+    // 2026-12-19, sweep280 text/r10 group1.txt: N(GROUPBY(k,{1;2;3},LAMBDA(x,x),0,0)) gives 1 for
+    // the group 1, 2 and 0 for the group "x", 2; N(TAKE(..,1,-1)) is 1).
+    if let CoreRef::Array(group) = value.core_ref() {
+        return n_of(site, group.get(0, 0).expect("a non-empty array"), services);
+    }
     known(site, &value).and_then(|core| match core {
         CoreRef::Number(_) if value.is_excel_overflow() => Ok(value.clone()),
         CoreRef::Number(x) if x.is_subnormal() => Ok(value.clone()),

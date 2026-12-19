@@ -46,7 +46,6 @@ pub(super) enum Field {
 pub(super) struct HijriNames {
     pub(super) months: [&'static str; 12],
     pub(super) weekdays: [&'static str; 7],
-    pub(super) short_weekdays: [&'static str; 7],
 }
 
 // Excel 16.0.20625.20142. B2 uses Arabic abbreviations for months even
@@ -57,54 +56,7 @@ pub(super) const HIJRI_ARABIC: HijriNames = HijriNames {
         "رجب", "شعبان", "رمضان", "شوال", "ذو\u{a0}القعدة", "ذو\u{a0}الحجة",
     ],
     weekdays: ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
-    short_weekdays: ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"],
 };
-
-const HIJRI_LATIN: HijriNames = HijriNames {
-    months: [
-        "Muharram", "Safar", "Rabi' Awwal", "Rabi' Thani", "Jamada El Oula", "Jamada El Thaniah",
-        "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Thoul Ki'dah", "Thoul Hijjah",
-    ],
-    weekdays: ["AlAhad", "AlEthnien", "AthThulatha", "AlArbia'a", "AlKhamis", "AlJumaa", "AsSabt"],
-    short_weekdays: ["AlAhad", "AlEthnien", "AthThulatha", "AlArbia'a", "AlKhamis", "AlJumaa", "AsSabt"],
-};
-
-const HIJRI_EGYPTIAN: HijriNames = HijriNames {
-    months: [
-        "محرم", "صفر", "ربيع الأول", "ربيع الآخرة", "جمادى الأولى", "جمادى الآخرة",
-        "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة",
-    ],
-    ..HIJRI_ARABIC
-};
-
-const HIJRI_PERSIAN: HijriNames = HijriNames {
-    months: [
-        "محرم", "صفر", "ربیع الاول", "ربیع الثانی", "جمادی الاول", "جمادی الثانی",
-        "رجب", "شعبان", "رمضان", "شوال", "ذی القعده", "ذی الحجه",
-    ],
-    weekdays: ["يكشنبه", "دوشنبه", "سه\u{a0}شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"],
-    short_weekdays: ["يكشنبه", "دوشنبه", "سه\u{a0}شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"],
-};
-
-const HIJRI_TURKISH: HijriNames = HijriNames {
-    months: [
-        "Muharrem", "Safer", "Rebiyülevvel", "Rebiyülahir", "Cemaziyelevvel", "Cemaziyelahir",
-        "Recep", "Şaban", "Ramazan", "Şevval", "Zilkade", "Zilhicce",
-    ],
-    weekdays: ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"],
-    short_weekdays: ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"],
-};
-
-pub(super) fn hijri_tagged_names(lcid: Option<u16>) -> Option<&'static HijriNames> {
-    match lcid? {
-        0x0401 => Some(&HIJRI_ARABIC),
-        0x0c01 => Some(&HIJRI_EGYPTIAN),
-        0x0429 => Some(&HIJRI_PERSIAN),
-        0x041f => Some(&HIJRI_TURKISH),
-        0x0407 | 0x0409 | 0x040d | 0x0411 | 0x041e => Some(&HIJRI_LATIN),
-        _ => None,
-    }
-}
 
 pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize, um_al_qura: bool) -> &'static str {
     use super::tagged_hijri_names::{BY_LCID, FALLBACK, LISTS, UM_AL_QURA_BY_LCID};
@@ -175,51 +127,25 @@ pub(crate) fn month_name(
         return String::new();
     };
     let field = if abbreviated { Field::MonthsShort } else { Field::MonthsLong };
-    if let Some(names) = tagged_names(lcid, field) {
+    if let Some(names) = tagged_names(lcid, field).or_else(|| host_tagged_names(profile, tagged, field)) {
         return names.get(index).copied().unwrap_or("").to_owned();
     }
-    // Fn1 and fn3 measure names under explicit format tags. These tagged forms
-    // differ from the locale data's ordinary abbreviations.
-    if tagged && profile.id == LocaleId::DeDe && month == 3 && abbreviated {
-        return "Mrz".to_owned();
-    }
     let names = locale_names(profile.id);
-    if tagged && abbreviated {
-        match profile.id {
-            LocaleId::JaJp => {
-                return names
-                    .months_short
-                    .get(index)
-                    .map(|_| month.to_string())
-                    .unwrap_or_default();
-            }
-            LocaleId::RuRu => {
-                return names
-                    .months_long
-                    .get(index)
-                    .copied()
-                    .unwrap_or("")
-                    .chars()
-                    .take(3)
-                    .collect();
-            }
-            _ => {}
-        }
-    }
     let name = if abbreviated {
         names.months_short.get(index).copied().unwrap_or("")
     } else {
         names.months_long.get(index).copied().unwrap_or("")
     };
-    if tagged && profile.id == LocaleId::RuRu {
-        let mut chars = name.chars();
-        chars
-            .next()
-            .map(|first| first.to_uppercase().chain(chars).collect())
-            .unwrap_or_default()
-    } else {
-        name.to_owned()
-    }
+    name.to_owned()
+}
+
+/// The names a locale tag writes when Excel writes no names for its locale: the host's, as Excel's
+/// own lists for the host's locale give them (format/tagged_names.rs), not the host's ordinary
+/// names. Fn1 and fn3 measured it under German, Japanese and Russian hosts: Mrz for March (not
+/// Mär), 1 to 12 for mmm (not 1月) and Январь, янв (not январь, янв.), each the table's list for
+/// 0x0407, 0x0411 and 0x0419; under en-ZA the table's lists are the host's.
+fn host_tagged_names(profile: &FormatProfile, tagged: bool, field: Field) -> Option<&'static [&'static str]> {
+    tagged.then(|| tagged_names(profile.id.excel_lcid().map(u32::from), field)).flatten()
 }
 
 pub(crate) fn weekday_name(
@@ -230,7 +156,7 @@ pub(crate) fn weekday_name(
     lcid: Option<u32>,
 ) -> String {
     let field = if abbreviated { Field::WeekdaysShort } else { Field::WeekdaysLong };
-    if let Some(names) = tagged_names(lcid, field) {
+    if let Some(names) = tagged_names(lcid, field).or_else(|| host_tagged_names(profile, tagged, field)) {
         return names.get(index).copied().unwrap_or("").to_owned();
     }
     let names = locale_names(profile.id);
@@ -239,15 +165,7 @@ pub(crate) fn weekday_name(
     } else {
         names.weekdays_long.get(index).copied().unwrap_or("")
     };
-    if tagged && abbreviated && profile.id == LocaleId::RuRu {
-        let mut chars = name.chars();
-        chars
-            .next()
-            .map(|first| first.to_uppercase().chain(chars).collect())
-            .unwrap_or_default()
-    } else {
-        name.to_owned()
-    }
+    name.to_owned()
 }
 
 fn locale_names(id: LocaleId) -> &'static LocaleNames {

@@ -46,9 +46,6 @@ pub(crate) fn nonnegative_count(n: f64, tolerant: bool) -> Result<usize, Workshe
     } else {
         n.trunc()
     };
-    if truncated < 0.0 {
-        return Err(WorksheetErrorCode::Value);
-    }
     if truncated > usize::MAX as f64 {
         return Ok(usize::MAX);
     }
@@ -82,8 +79,8 @@ fn unit_width(units: &[u16], offset: usize) -> usize {
     }
 }
 
-fn character_boundary(text: &ExcelText, count: usize) -> usize {
-    let units = text.utf16_code_units();
+/// The unit offset after the first `count` characters of `units`, a valid pair one character.
+fn boundary(units: &[u16], count: usize) -> usize {
     let (mut offset, mut seen) = (0, 0);
     while offset < units.len() && seen < count {
         offset += unit_width(units, offset);
@@ -92,36 +89,44 @@ fn character_boundary(text: &ExcelText, count: usize) -> usize {
     offset
 }
 
+fn character_boundary(text: &ExcelText, count: usize) -> usize {
+    boundary(text.utf16_code_units(), count)
+}
+
 pub(crate) fn slice_character_count(text: &ExcelText) -> usize {
     std::char::decode_utf16(text.utf16_code_units().iter().copied()).count()
 }
 
-fn character_scan_end(text: &ExcelText) -> usize {
-    text.len_utf16_code_units()
-        - usize::from(
-            text.utf16_code_units()
-                .last()
-                .is_some_and(|unit| (0xD800..=0xDBFF).contains(unit)),
-        )
+/// Where Version 2's forward scan of `units` ends: before an unmatched final high surrogate.
+fn scan_end(units: &[u16]) -> usize {
+    units.len() - usize::from(units.last().is_some_and(|unit| (0xD800..=0xDBFF).contains(unit)))
 }
 
 /// The characters LEFT and Version2 LEN count: a pair once, and a trailing unmatched high
 /// surrogate not at all (the fn6 LEN control retains the isolated-high case).
 pub(crate) fn len_character_count(text: &ExcelText) -> usize {
-    slice_character_count(text)
-        - usize::from(character_scan_end(text) < text.len_utf16_code_units())
+    scanned_characters(text.utf16_code_units())
+}
+
+fn scanned_characters(units: &[u16]) -> usize {
+    std::char::decode_utf16(units[..scan_end(units)].iter().copied()).count()
+}
+
+/// The UTF-16 units of the first `count` characters of `units`, as Version 2 LEFT takes them: a
+/// forward scan that ends at an unmatched final high surrogate before it has counted `count`
+/// characters gives the raw count, `count` units, at most all of them (Excel 16.0.20625, cfr2 N08
+/// and sweep280 text/r10 find1.txt: LEFT of two emoji and a lone high surrogate takes 4 units for
+/// 2 and 3 for 3, LEFT of an emoji, "a", an emoji and one 5 units for 3 and 4 for 4).
+fn left_units(units: &[u16], count: usize) -> usize {
+    if scan_end(units) < units.len() && count > scanned_characters(units) {
+        count.min(units.len())
+    } else {
+        boundary(units, count)
+    }
 }
 
 pub(crate) fn take_left(text: &ExcelText, count: usize) -> ExcelText {
-    // A forward scan that stops at an unmatched final high surrogate before reaching count falls
-    // back to the raw unit count, as Excel does.
-    let end = if character_scan_end(text) < text.len_utf16_code_units()
-        && count > len_character_count(text)
-    {
-        count.min(text.len_utf16_code_units())
-    } else {
-        character_boundary(text, count)
-    };
+    let end = left_units(text.utf16_code_units(), count);
     ExcelText::from_utf16_code_units(text.utf16_code_units()[..end].to_vec())
 }
 
@@ -130,7 +135,10 @@ pub(crate) fn take_right(text: &ExcelText, count: usize) -> ExcelText {
     ExcelText::from_utf16_code_units(text.utf16_code_units()[start..].to_vec())
 }
 
-/// MID counts valid surrogate pairs once in Version 2; MIDB keeps its UTF-16 unit policy.
+/// MID counts valid surrogate pairs once in Version 2, over the text as LEN counts it, without an
+/// unmatched final high surrogate (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 find1.txt and
+/// repl1.txt: MID("ab"&H,3,1) and MID(H&H,2,1) are empty, MID("ab"&H,2,5) is "b"); MIDB keeps its
+/// UTF-16 unit policy.
 pub(crate) fn take_mid(
     text: &ExcelText,
     start_one_based: usize,
@@ -138,17 +146,14 @@ pub(crate) fn take_mid(
     pairs: bool,
 ) -> ExcelText {
     let units = text.utf16_code_units();
+    let units = if pairs { &units[..scan_end(units)] } else { units };
     let first = start_one_based.saturating_sub(1);
-    let start = if pairs {
-        character_boundary(text, first)
-    } else {
-        first
-    };
+    let start = if pairs { boundary(units, first) } else { first };
     if count == 0 || start >= units.len() {
         return ExcelText::from_utf16_code_units(Vec::new());
     }
     let end = if pairs {
-        character_boundary(text, first.saturating_add(count))
+        boundary(units, first.saturating_add(count))
     } else {
         start.saturating_add(count).min(units.len())
     };
@@ -227,13 +232,17 @@ pub(crate) fn replace(
 ) -> ExcelText {
     let units = old_text.utf16_code_units();
     let first = start_num.saturating_sub(1);
+    // Version 2 keeps what LEFT takes of `start_num - 1` characters, and then drops what LEFT
+    // takes of `num_chars` characters of the rest (Excel 16.0.20625, 2026-12-19, sweep280
+    // text/r10 repl1.txt and find1.txt, 74 of 74 over texts ending in a lone high surrogate:
+    // REPLACE(E&H,3,1,"XY") is E&"XY", REPLACE("a"&E&H,2,2,"XY") "a"&"XY"&H).
     let start_index = if pairs {
-        character_boundary(old_text, first)
+        left_units(units, first)
     } else {
         first.min(units.len())
     };
     let end_index = if pairs {
-        character_boundary(old_text, first.saturating_add(num_chars))
+        start_index + left_units(&units[start_index..], num_chars)
     } else {
         start_index.saturating_add(num_chars).min(units.len())
     };
@@ -255,10 +264,12 @@ pub(crate) fn find(
     let needle = find_text.utf16_code_units();
     let hay = within_text.utf16_code_units();
     // Fn6 distinguishes a lone high surrogate from a lone low surrogate: in
-    // Version2 FIND the high has the same admitted starts as an empty needle.
+    // Version2 FIND the high has the same admitted starts as an empty needle, up to one after
+    // the length LEN counts (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 find1.txt:
+    // FIND("","a"&H,3), FIND("",H&H,3) and FIND(H,H,2) are #VALUE!, FIND("",H&"a",3) is 3).
     if needle.is_empty() || (pairs && len_character_count(find_text) == 0) {
         let length = if pairs {
-            slice_character_count(within_text)
+            len_character_count(within_text)
         } else {
             hay.len()
         };
@@ -420,11 +431,22 @@ pub(crate) fn unichar(n: f64) -> Result<ExcelText, WorksheetErrorCode> {
     Ok(text_from_str(&scalar.to_string()))
 }
 
+/// UNICODE: the number of the text's first character. A high surrogate is a character only with
+/// a low one after it, as a pair; alone it is #VALUE!, while any other unit, a low surrogate
+/// alone among them, is the character of its own number (Excel 16.0.20625, 2026-12-19, sweep280
+/// text/r10 chars1.txt: of U+DE00 alone, before "a" and before U+D83D 56832, of U+DDD0 56784; of
+/// U+D83D alone, before itself, " ", U+0000, and of U+DBFF before U+DBFF U+DE00 #VALUE!).
 pub(crate) fn unicode(text: &ExcelText) -> Result<f64, WorksheetErrorCode> {
-    let mut decoded = std::char::decode_utf16(text.utf16_code_units().iter().copied());
-    match decoded.next() {
-        Some(Ok(scalar)) => Ok(scalar as u32 as f64),
-        Some(Err(_)) | None => Err(WorksheetErrorCode::Value),
+    let units = text.utf16_code_units();
+    match units.first() {
+        None => Err(WorksheetErrorCode::Value),
+        Some(&high @ 0xD800..=0xDBFF) => match units.get(1) {
+            Some(&low @ 0xDC00..=0xDFFF) => {
+                Ok(f64::from(0x10000 + ((u32::from(high) - 0xD800) << 10) + (u32::from(low) - 0xDC00)))
+            }
+            _ => Err(WorksheetErrorCode::Value),
+        },
+        Some(&unit) => Ok(f64::from(unit)),
     }
 }
 

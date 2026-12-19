@@ -278,15 +278,19 @@ mod tests {
         }
     }
 
-    /// Native and browser: JIS is held as absent from Excel on Windows (dc-f4py), and a bare call of
-    /// the Euro add-in's export is a name no entry answers (dc-u2ld).
+    /// Native and browser: JIS is held as absent from Excel on Windows (dc-f4py), so no spelling
+    /// resolves to it, and a bare call of the Euro add-in's export is a name no entry answers
+    /// (dc-u2ld).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn absent_and_unloaded_names_answer_name_error() {
-        assert_eq!(
-            target("JIS").availability(),
-            crate::Availability::AbsentOnWindows
-        );
+        let jis = catalogue()
+            .entries()
+            .find(|entry| entry.spelling() == "JIS")
+            .expect("JIS's entry");
+        assert_eq!(jis.availability(), crate::Availability::AbsentOnWindows);
+        assert!(catalogue().resolve_surface(Notation::Call, "JIS").is_err());
+        assert!(catalogue().resolve_surface(Notation::Call, "jis").is_err());
         assert!(catalogue().is_unloaded_addin_export("euroconvert"));
         assert!(!catalogue().is_unloaded_addin_export("SUM"));
         assert!(
