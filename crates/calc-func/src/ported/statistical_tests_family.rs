@@ -156,7 +156,8 @@ pub(crate) fn t_test_paired_kernel(
     // own moments, not from the differences: the difference of the two stored means over
     // `sqrt(((vx - 2 cov) + vy) / n)`, `vx`, `vy` the sample variances and `cov` the centered
     // cross sum over `n - 1`. 5,991 of 6,000 fresh random rows (integer and double data,
-    // n = 3, 5, 6); the mean and variance of the differences held 4,700.
+    // n = 3, 5, 6); the mean and variance of the differences held 4,700. With the later kernel work
+    // 330 fresh paired rows of the same kinds all agree (sweep280 dist r9 TTP9, TTP9b, TTP9c).
     let xs: Vec<f64> = pairs.iter().map(|p| p.0).collect();
     let ys: Vec<f64> = pairs.iter().map(|p| p.1).collect();
     let n = xs.len() as f64;
