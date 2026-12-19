@@ -91,7 +91,12 @@ pub(crate) fn days_in_month(year: i64, month: i64) -> i64 {
 // --- DATE and TIME (date_fn.rs, date_parts_family.rs) ------------------------------------------
 
 /// DATE in the 1900 system: years below 1900 offset by 1900, the month normalized into the
-/// year, and the day running on. The input year must stay below 10000 and never wraps.
+/// year, and the day running on. The input year must stay below 10000 and never wraps. Each
+/// argument is a whole number by the x87 floor of x + 2^31 (date_integer_floor); a month
+/// outside -32767 to 32766 is #NUM!, and a day outside the 16-bit range counts as 32767
+/// (Excel 16.0.20625, cfr2 N07: `=DATE(-1,13,1)` is 1, `=DATE(2000,32767,1)` and
+/// `=DATE(5000,-32768,1)` #NUM!, `=DATE(2000,1,-32769)` and `=DATE(2000,1,32768)` both 69292,
+/// DATE(2000,1,32767)).
 pub(crate) fn date(
     raw_year: f64,
     raw_month: f64,
@@ -182,6 +187,11 @@ fn rounded_serial(serial: f64) -> Result<i64, W> {
     whole_serial(serial + 0.5 / 86_400.0)
 }
 
+/// HOUR, MINUTE and SECOND: the serial rounded to the nearest second by adding half a second in
+/// binary64, then the hours, minutes and seconds of its fraction, each a binary64 product floored
+/// (Excel 16.0.20625, cfr2 N07: `=SECOND(0.5/86400)` is 1, `=SECOND(5.5/86400)` 5,
+/// `=SECOND(45000+86399.5/86400)` 0, `=MINUTE(59.5/86400)` 0, `=HOUR(3599.5/86400)` 1, and
+/// `=HOUR(2958465.999999)` #NUM!, its rounding past the last day).
 pub(crate) fn hms(serial: f64) -> Result<(f64, f64, f64), W> {
     let rounded = serial + 0.5 / 86_400.0;
     if !serial.is_finite() || serial < 0.0 || rounded >= (MAX_SERIAL_1900 + 1) as f64 {

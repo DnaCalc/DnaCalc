@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r12-wt1":{"names":{},"sheets":[{"cells":{"F1":"0x408f400000000000","F2":"0x409f400000000000","F3":"0x40af400000000000","T1":"0x4000000000000000","T2":"0x3ff0000000000000","T3":"0x4058c00000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=WEEKNUM(F1:F3,{1;2;99;1;1})","function":"WEEKNUM","id":"money-r12-wt1 0000","layout":"money-r12-wt1","layout_sha":"6f320f8bc742cdab5ea2c65e9a8db76b48be254c5d6a3e9c874947ff8550c7c8"},
+{"at":"D!AC1","formula":"=WEEKNUM(F1:F3,{2;1;99;2;99})","function":"WEEKNUM","id":"money-r12-wt1 0001","layout":"money-r12-wt1","layout_sha":"266a037b3336ed565e513a14034a7504b537fbe72a9fce6d38c5bc62e0677dca"},
+{"at":"D!AC1","formula":"=WEEKNUM(F1:F3,{2;2;99})","function":"WEEKNUM","id":"money-r12-wt1 0002","layout":"money-r12-wt1","layout_sha":"773515defbc15879e7cdbb8fe10b6aac0b8be229a581547d2ddd86d47975ff2c"},
+{"at":"D!AC1","formula":"=WEEKNUM(F1:F3,{1;1;1;99})","function":"WEEKNUM","id":"money-r12-wt1 0003","layout":"money-r12-wt1","layout_sha":"56d8f44a1fd23988d08a13df976ad8749239840ca9ff9646e9e793b894485118"},
+{"at":"D!AC1","formula":"=WEEKNUM({45000;45001;45002;45003},T1:T3)","function":"WEEKNUM","id":"money-r12-wt1 0004","layout":"money-r12-wt1","layout_sha":"77037d7ca0e886410be9efcd68581b39867423ab61003e0a86daea10d65c5b3f"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+WEEKNUM(F1:F3,{1;2;99})","function":"?","id":"money-r12-wt1 0005","layout":"money-r12-wt1","layout_sha":"0c41070a4124a4e0c9732cf07deb221fa6eccd3cce3f61846e568520992093ae"},
+{"at":"D!AC1","formula":"=WEEKNUM(F1:F3,{2;21;99;11;99})","function":"WEEKNUM","id":"money-r12-wt1 0006","layout":"money-r12-wt1","layout_sha":"6085cec2cc3319a4ff638e559a2237fdb12fb45935f018b5dbc6ef1c221ff47d"},
+{"at":"D!AC1","formula":"=WEEKNUM({45000;45100;45200},T1:T2)","function":"WEEKNUM","id":"money-r12-wt1 0007","layout":"money-r12-wt1","layout_sha":"dae9306ce801f3c6f5bbf98368db6c8e7100b7535336fc821c50ea9579f07ed0"}
+]}

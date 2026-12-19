@@ -519,6 +519,50 @@ fn grid_part(
     }
 }
 
+/// The cell at row-major place `at` of argument `index`, read alone when the function comes to it:
+/// a range's cell is read then and not before, so a function that walks two ranges in turn (XNPV,
+/// XIRR) never reads a cell past the one that ends its walk, a formula not yet calculated or the
+/// formula's own cell. An array's element is as [`grid`] holds it, a single value itself. A
+/// reference of several areas is #VALUE!, as [`grid`] answers it.
+pub(super) fn cell_at(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+    at: u64,
+) -> Step<CalcValue> {
+    use crate::value::{CellKey, GridArea, ReferenceLike};
+    let argument = &arguments[index];
+    match argument.core_ref() {
+        CoreRef::Reference(reference) => {
+            let [area] = reference.areas() else {
+                return fail(WorksheetErrorCode::Value);
+            };
+            let cols = u64::from(area.column_count());
+            let first = area.first();
+            let key = CellKey::new(first.sheet(), first.row() + (at / cols) as u32, first.column() + (at % cols) as u32)
+                .expect("a cell of the area");
+            let cell = ReferenceLike::area(GridArea::new(key, key).expect("one cell"));
+            let mut value = CalcValue::empty();
+            let cells = aggregate::reader(site, services, index)?;
+            aggregate::read_reference(site, cells, &cell, index, &mut |_, _, read| {
+                value = read.clone();
+                Ok(())
+            })?;
+            Ok(value)
+        }
+        CoreRef::Array(array) => {
+            let cell = array.iter_row_major().as_slice().get(at as usize).cloned().unwrap_or_else(CalcValue::empty);
+            Ok(match cell.callable_value() {
+                Some(_) => CalcValue::error(WorksheetErrorCode::Value),
+                None => cell,
+            })
+        }
+        _ if argument.callable_value().is_some() => Ok(CalcValue::error(WorksheetErrorCode::Value)),
+        _ => Ok(argument.clone()),
+    }
+}
+
 /// The areas, at most two, that hold the first `count` cells of `area` in row-major order: the
 /// whole rows, then the start of the next row.
 fn leading_areas(area: crate::value::GridArea, count: u64) -> Vec<crate::value::GridArea> {

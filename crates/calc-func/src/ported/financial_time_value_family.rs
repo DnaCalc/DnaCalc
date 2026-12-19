@@ -14,6 +14,8 @@ use std::fmt;
 
 const RATE_TOLERANCE: f64 = 1e-7;
 const RATE_FINAL_TOLERANCE: f64 = 1e-4;
+/// RATE's budget of secant steps; the last one is judged by the final tolerance.
+const RATE_STEPS: u32 = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentTiming {
@@ -485,7 +487,8 @@ fn rate_secant(
     // 1e-7 inside the budget, the final 1e-4 at its last step (dc-iuwct.11, dc-iuwct.64,
     // dc-resyx; sweep280: fv - pmt of 9.9e-5 publishes the rate, 1.01e-4 and 2e-4 are #NUM!).
     let asymptotic_accept = |current: f64, iter: u32| -> bool {
-        let tolerance = if iter == 199 { RATE_FINAL_TOLERANCE } else { RATE_TOLERANCE };
+        // A step inside the budget is judged by the strict tolerance, the last one by the final one.
+        let tolerance = if iter + 1 == RATE_STEPS { RATE_FINAL_TOLERANCE } else { RATE_TOLERANCE };
         if !(current.is_finite() && current > 0.0 && periods < 0.0) {
             return false;
         }
@@ -524,7 +527,7 @@ fn rate_secant(
     // rise below 2^-1026 and a fall at the cutoff still reach the division's DAZ check. Later-step
     // probes distinguish the flat-balance nudge from returning NUM as soon as the slope underflows.
     let flat = |fall: f64| crate::catalogue::excel_hi16_zero(fall);
-    for iter in 0..200u32 {
+    for iter in 0..RATE_STEPS {
         let mut fall = excel_x87_sub(value_before, value);
         if tracing {
             crate::trace::observe_boundary("flat_change_cutoff", -fall, -f64::MIN_POSITIVE / 16.0);
@@ -637,7 +640,7 @@ fn rate_secant(
         }
     }
     if tracing {
-        crate::trace::record_iterations(200);
+        crate::trace::record_iterations(RATE_STEPS);
         crate::trace::observe_boundary("post_step", step, RATE_FINAL_TOLERANCE);
         crate::trace::observe_boundary("post_value", value.abs(), RATE_FINAL_TOLERANCE);
         crate::trace::observe_boundary(

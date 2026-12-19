@@ -345,22 +345,22 @@ ported_shared_family! {
     23 oddfprice_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
         // A sum of stored terms, as PRICE.
-        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None });
+        let price = odd::oddfprice_kernel(dates[0], dates[1], dates[2], dates[3], required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?, if given(a, 8) { Some(num_without_logical(s, a, 8)?) } else { None });
         super::kit::out_with_subnormal(s, price.map_err(|error| odd::map_odd_bond_error_to_ws(&error)))
     }
     24 oddfyield_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?, bond_date(s, a, 3, sv)?];
         let (rate, price, redemption, frequency) = (required_num(s, a, 4)?, required_num(s, a, 5)?, required_num(s, a, 6)?, odd_frequency(s, a, 7)?);
         // ODDFYIELD keeps frequency before basis, unlike YIELD.
-        let basis = if a.len() > 8 { Some(num_without_logical(s, a, 8)?) } else { None };
+        let basis = if given(a, 8) { Some(num_without_logical(s, a, 8)?) } else { None };
         odd_out(s, odd::oddfyield_kernel(dates[0], dates[1], dates[2], dates[3], rate, price, redemption, frequency, basis))
     }
     25 oddlprice_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
-        odd_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if a.len() > 7 { Some(num_without_logical(s, a, 7)?) } else { None }))
+        odd_out(s, odd::oddlprice_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
     }
     26 oddlyield_fn |s, a, sv| {
         let dates = [bond_date(s, a, 0, sv)?, bond_date(s, a, 1, sv)?, bond_date(s, a, 2, sv)?];
-        odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if a.len() > 7 { Some(num_without_logical(s, a, 7)?) } else { None }))
+        odd_out(s, odd::oddlyield_kernel(dates[0], dates[1], dates[2], required_num(s, a, 3)?, required_num(s, a, 4)?, required_num(s, a, 5)?, odd_frequency(s, a, 6)?, if given(a, 7) { Some(num_without_logical(s, a, 7)?) } else { None }))
     }
 }

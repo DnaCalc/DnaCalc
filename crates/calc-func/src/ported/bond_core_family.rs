@@ -673,15 +673,9 @@ pub fn yield_kernel(
             _ => act(p.prev, p.next),
         };
         let a = days_between_num(p.prev, c.settlement, c.basis)?;
+        // A positive calendar interval can have zero remaining 30/360 days; the annualization
+        // over them is then past the double range, and the yield, stored, is 0 (below).
         let dsc = days_between_num(c.settlement, p.next, c.basis)?;
-        // A positive calendar interval can have zero remaining 30/360 days.
-        // Original last-day controls across prices/rates publish zero there.
-        if dsc == 0.0 {
-            if tracing {
-                crate::trace::hit(2);
-            }
-            return Ok(0.0);
-        }
         // Each named arithmetic result stores RN53(RN64(operation)). The
         // division ties distinguish this word from strict binary64; the
         // fixed ordinary, month-end and fresh redemption cohorts all agree.
@@ -1205,11 +1199,10 @@ fn accrint_grid_walk_in_range(
     num_months: i64,
     end_flag: bool,
     basis_: DayCountBasis,
+    one_day: bool,
 ) -> Result<(), BondCoreEvalError> {
     let act_act = matches!(basis_, DayCountBasis::ActualActual);
-    let bridged = issue == 59
-        && first == 60
-        && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
+    let bridged = one_day && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
     let mut cur = first;
     let mut steps = 0;
     while (cur > issue && !(bridged && cur == 60)) || (act_act && steps == 0) {
@@ -1257,8 +1250,8 @@ pub fn accrint_kernel(
     if !(issue < settlement) {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    // Identified against 145,620 live-Excel witnesses (W109 G6-02, agent-W; b39/b40/b42),
-    // 99.99% bit-exact — plain SSE2 `f64` throughout (x87 emulation is strictly worse).
+    // The day counts and fractions are binary64 (W109 G6-02, b39/b40/b42); the coupon and the
+    // interest are x87 products (below). The full witness bank (156,300 rows) agrees exactly.
     // Excel normalises the settlement-side fraction by the *canonical* last coupon period
     // length `CoupDays(first - 1 period, first)` (fixes the ~0.07% act/act error of the prior
     // kernel — BUG-FUNC-030). Two calc_method paths, both accruing from `issue`:
@@ -1281,7 +1274,10 @@ pub fn accrint_kernel(
     if first == 0 || (pcd < 0 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_)?;
+    // Serial 59 (1900-02-28) and serial 60 (1900-02-29) are one day for the issue: an issue of 59
+    // with a first interest date of 60 has no stub (Excel 16.0.20625, dc-r9d5l, dc-j9k.808; below).
+    let one_day = issue == 59 && first == 60;
+    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_, one_day)?;
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1289,11 +1285,14 @@ pub fn accrint_kernel(
     // store. This rare double-rounding site is decisive on the b43 rate ladder
     // and the frozen publication held-out; all earlier day-count arithmetic
     // remains the identified plain-SSE2 graph.
-    // dc-hur4m (Excel 20625): the stored period rate and coupon both flush to zero below the
-    // normal range. Rescale the stored rate for the annual product so an overflow there still
-    // gives zero at publication (dc-j9k.723: par * rate is an x87 double-rounded product).
+    // The coupon is par times the stored period rate, one x87 product stored once (dc-j9k.723);
+    // the period rate and the coupon both flush to zero below the normal range (dc-hur4m), and a
+    // coupon past the largest number makes the interest 0 ([`accrint_value`]). With par the
+    // largest number, rate 2 and frequency 4 the coupon is half of it, where par * rate is past it
+    // (Excel 16.0.20625, sweep280 money rec accr1/accr2: `=ACCRINT(45000,45180,45100,2,B1,4,0)`
+    // 9.787440400917052E+307, `(45000,45180,45100,3,B1,2,1)` 0, the coupon 1.5 times the largest).
     let period_rate = excel_underflow_to_zero(rate_ / fc);
-    let coupon = excel_underflow_to_zero(excel_x87_mul(par, period_rate * fc) / fc);
+    let coupon = excel_underflow_to_zero(excel_x87_mul(par, period_rate));
 
     if !from_issue {
         // ---- calc_method FALSE: FLAT fraction (with the whole-period skip). ----
@@ -1353,14 +1352,13 @@ pub fn accrint_kernel(
     // Excel 16.0.20625 (dc-j9k.808, 4 sweep rows): on 30/360 the issue 1900-02-28 (serial 59) and a first interest
     // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
     // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
-    let empty_issue_stub = issue == 59 && first == 60;
-    let mut p_start = if empty_issue_stub {
+    let mut p_start = if one_day {
         first
     } else {
         accrint_coupon_grid_anchor(first, settlement, num_months, end_flag)?
     };
     let mut back_chain = Vec::new();
-    while p_start > issue && !empty_issue_stub {
+    while p_start > issue && !one_day {
         back_chain.push(p_start);
         p_start = step_in_range(p_start, -num_months, end_flag)?;
     }
@@ -1373,47 +1371,22 @@ pub fn accrint_kernel(
         let ov_start = issue.max(p_start);
         let ov_end = settlement.min(p_end);
         if ov_end > ov_start {
-            let is_last = ov_end == settlement;
-            if ov_start == p_start && ov_end == p_end && !is_last {
-                // A whole period is 1.0; on the 30/360 forms it is the accrual days over the period length,
-                // which differ only when the period starts on serial 60 (1900-02-29).
-                terms.push(match basis_ {
-                    DayCountBasis::Us30_360 if p_start == 60 && !empty_issue_stub => {
-                        days_between_num(p_start, p_end, basis_)? / diff360_us(p_start, p_end, true)?
-                    }
-                    // Excel 16.0.20625 (dc-blvln): a period that starts on serial 60 is no clean 1.0 on any basis.
-                    _ if p_start == 60 && !empty_issue_stub => {
-                        days_between_num(p_start, p_end, basis_)?
-                            / match basis_ {
-                                DayCountBasis::ActualActual => act(59, p_end),
-                                DayCountBasis::Actual365 => 365.0 / fc,
-                                DayCountBasis::Actual360 => diff360_us(59, p_end, true)?,
-                                _ => days_between_denum(59, p_end, basis_)?,
-                            }
-                    }
-                    _ => 1.0,
-                });
+            // The period that ends at settlement is its accrual days over the canonical length,
+            // fractional even when settlement is a coupon date. An earlier period is measured
+            // against its own length on every basis, counted from the coupon date one period
+            // before its end: a whole period that starts there is 1.0, and one that does not (it
+            // starts on 1900-02-29, serial 60, and a step back lands on the 28th) and the issue
+            // stub are their accrual days over that length (Excel 16.0.20625, fc5, dc-j9k.665,
+            // dc-blvln; a 30/360 February-August grid has periods of 178 and 182 days, not 180).
+            let back = change_month_flag(p_end, -num_months, end_flag).unwrap_or(p_start);
+            let whole = ov_start == p_start && ov_end == p_end;
+            terms.push(if ov_end == settlement {
+                days_between_num(ov_start, ov_end, basis_)? / canonical
+            } else if whole && (back == p_start || one_day) {
+                1.0
             } else {
-                // Excel 16.0.20625 (fc5, dc-j9k.665): the issue stub takes its own period's length on
-                // every basis, as the settlement-before-first branch does (a 30/360 February-August
-                // grid has periods of 178 and 182 days, not 180).
-                // Excel 16.0.20625 (dc-blvln): a period that starts on serial 60 is measured from 59 (the clipped 28 February).
-                let period_start = if p_start == 60 && !empty_issue_stub { 59 } else { p_start };
-                let denom = if ov_start == issue && issue > p_start && !is_last {
-                    match basis_ {
-                        DayCountBasis::ActualActual => act(period_start, p_end),
-                        DayCountBasis::Actual365 => 365.0 / fc,
-                        DayCountBasis::Us30_360 | DayCountBasis::Actual360 => {
-                            let back = change_month_flag(p_end, -num_months, end_flag).unwrap_or(p_start);
-                            diff360_us(back, p_end, true)?
-                        }
-                        DayCountBasis::European30_360 => days_between_denum(period_start, p_end, basis_)?,
-                    }
-                } else {
-                    canonical
-                };
-                terms.push(days_between_num(ov_start, ov_end, basis_)? / denom);
-            }
+                days_between_num(ov_start, ov_end, basis_)? / accrint_issue_stub_days(back, p_end, fc, basis_)?
+            });
         }
         p_start = p_end;
     }
