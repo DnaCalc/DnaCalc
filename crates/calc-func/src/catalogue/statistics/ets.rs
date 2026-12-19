@@ -3125,8 +3125,13 @@ fn finite(site: &Site<'_>, value: f64) -> Step<CalcValue> {
 /// every triple Excel reported for 16,020 probe histories (eng21 probe_triples,
 /// eng21-23 initial-state probes) except the six that only its trend reset
 /// produces (a candidate with beta 0.001 in place of its own beta; see
-/// seasonal_general).
+/// seasonal_general). The search starts at (0.751, 0.001, 0.001), the first here, and another
+/// candidate replaces it only with a smaller score, so a history every candidate fits without an
+/// error keeps it (Excel 16.0.20625, sweep280 stats r9 ets8: a repeated pattern plus a line,
+/// period 3 on 10 points and period 4 on 36, answers alpha 0.751 and gamma 0.001 in
+/// FORECAST.ETS.STAT, as exact_seasonal's measured histories do).
 const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
+    (0.751, 0.001, 0.001),
     (0.002, 0.001, 0.125),
     (0.002, 0.001, 0.25),
     (0.002, 0.001, 0.5),
@@ -3154,7 +3159,6 @@ const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.666667, 0.5, 0.166667),
     (0.75, 0.001, 0.249),
     (0.75, 0.749, 0.249),
-    (0.751, 0.001, 0.001),
     (0.751, 0.75, 0.001),
     (0.833333, 0.0833333, 0.0833333),
     (0.833333, 0.75, 0.0833333),
