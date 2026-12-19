@@ -649,14 +649,7 @@ ported_shared_family! {
         out(s, k::fisherinv_fn::fisherinv_kernel(crate::ported::real_policy::beyond_every_number(num_as_stored(s, a, 0)?)))
     }
     53 prob |s, a, sv| {
-        if prob_nonnumeric_singletons(s, a, sv)? {
-            return fail(WorksheetErrorCode::Div0);
-        }
-        let xs = strict_numbers(s, a, 0, sv)?;
-        let ps = strict_numbers(s, a, 1, sv)?;
-        let lower = num(s, a, 2)?;
-        let upper = if given(a, 3) { Some(num(s, a, 3)?) } else { None };
-        out(s, k::lookup_prob_frequency_family::prob_kernel(&xs, &ps, lower, upper))
+        prob_of_bounds(s, a, sv)
     }
     54 frequency |s, a, sv| {
         let mut data = Vec::new();
@@ -841,60 +834,79 @@ fn regression(
     }
 }
 
-/// A single text or logical item supplies no numeric pair to PROB. Excel 20527 validates the
-/// bounds first, then returns #DIV/0!; blank cells and errors follow their existing routes.
-fn prob_nonnumeric_singletons(
-    site: &Site<'_>,
-    a: &[CalcValue],
-    sv: &mut EvalServices<'_>,
-) -> Step<bool> {
-    let scalar = |value: &CalcValue| match value.core_ref() {
-        CoreRef::Reference(reference) => matches!(reference.areas(), [area] if area.cell_count() == 1),
-        CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_) => true,
-        _ => false,
-    };
-    if !scalar(&a[0]) || !scalar(&a[1]) {
-        return Ok(false);
+/// PROB: the x list, the probability list ([`prob_list`]) and the bounds are read in that order
+/// (upper, when left out, is lower); the lists must hold as many cells as each other in any shapes
+/// (#N/A); then the first error the x list holds, and after it the first the probability list
+/// holds, is the answer. A position where either list
+/// holds no number (blank, text, a logical) takes no part. With no position left the answer is
+/// #DIV/0!; the probabilities of the positions left, added in order, must equal 1 as `=` compares
+/// numbers ([`super::comparison::numbers`], 15 digits), or the answer is #NUM!; then the answer is
+/// those of them whose x lies between the bounds, added in order. Every addition is Excel's
+/// ([`Site::add`]). A list of one cell is that cell's value, and a blank one is #VALUE! as a list
+/// left out is. Excel 16.0.20625 (sweep280 stats r7 prob1 to prob3, cfr2 N04): x 1, 2, 3 and
+/// probabilities 0.2, 0.3, 0.5: `=PROB(A1:A3,B1:B3,"x")` is #VALUE! with an error in either list,
+/// `=PROB(A1:A2,B1:B3,1)` #N/A with an error in either; x 7, "x", #DIV/0! beside 0.1, #N/A, "q" is
+/// #DIV/0!, and x 7, "x" beside 0.1, #N/A is #N/A; a blank, text, TRUE or "2" beside a probability
+/// drops it from the sum (x 1, blank, 3, 4 beside 0.4, 0.1, 0.2, 0.3 is #NUM!); the sums
+/// 1-2^-51 and 1+22*2^-52 pass, 1-5*2^-53 and 1+23*2^-52 do not, and 0.75 is
+/// `=PROB(A1:A3,{0.25;2^-54+2^-65;0.75},2,3)` where a single rounding gives 0.75+2^-53;
+/// `=PROB(I1,1,7)` with I1 blank is #VALUE!, `=PROB(I1:I2,B1:B2,7)` #DIV/0!, `=PROB(G2,1,7)` with
+/// G2 = "x" #DIV/0!.
+fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    let xs = prob_list(site, a, 0, sv)?;
+    let ps = prob_list(site, a, 1, sv)?;
+    let lower = num(site, a, 2)?;
+    let upper = if given(a, 3) { num(site, a, 3)? } else { lower };
+    if xs.len() != ps.len() {
+        return fail(WorksheetErrorCode::NA);
     }
-    let x = grid(site, a, 0, sv)?;
-    let p = grid(site, a, 1, sv)?;
-    let [x] = x.cells.as_slice() else { return Ok(false) };
-    let [p] = p.cells.as_slice() else { return Ok(false) };
-    let supported = |v: &CalcValue| match v.core_ref() {
-        CoreRef::Number(n) => n.is_finite(),
-        CoreRef::Text(_) | CoreRef::Logical(_) => true,
-        _ => false,
-    };
-    if !supported(x) || !supported(p)
-        || (matches!(x.core_ref(), CoreRef::Number(_)) && matches!(p.core_ref(), CoreRef::Number(_)))
-    {
-        return Ok(false);
+    for value in xs.iter().chain(&ps) {
+        if let CoreRef::Error(code) = value.core_ref() {
+            return fail(code);
+        }
     }
-    let _ = num(site, a, 2)?;
-    if given(a, 3) {
-        let _ = num(site, a, 3)?;
+    let (mut sum, mut total, mut positions) = (0.0, 0.0, 0usize);
+    for (x, p) in xs.iter().zip(&ps) {
+        let (CoreRef::Number(x), CoreRef::Number(p)) = (x.core_ref(), p.core_ref()) else {
+            continue;
+        };
+        positions += 1;
+        sum = site.add(sum, p)?;
+        if lower <= x && x <= upper {
+            total = site.add(total, p)?;
+        }
     }
-    Ok(true)
+    if positions == 0 {
+        return fail(WorksheetErrorCode::Div0);
+    }
+    if !sum.is_finite() || super::comparison::numbers(site, sum, 1.0)? != std::cmp::Ordering::Equal {
+        return fail(WorksheetErrorCode::Num);
+    }
+    // A subnormal total is kept (prob4: 2^-1023 and 1 give 2^-1023 for the first).
+    out_with_subnormal(site, Ok(total))
 }
 
-/// PROB's lists: every cell must hold a number (an error cell is the result, anything else
-/// #VALUE!).
-fn strict_numbers(
+/// One of PROB's lists, cell by cell: a reference's or an array's cells, or a single value. A list
+/// of one cell is read as an argument's value is, when it is given: an error there is the answer,
+/// and a blank cell #VALUE! as a list left out is, before the bounds and the next list are read
+/// (sweep280 stats r7 prob5: `=PROB(D1,B1:B2,"x")` is #DIV/0! with D1 = 1/0,
+/// `=PROB(A1:A2,D2,"x")` #N/A with D2 = NA(), `=PROB(M1,D2,1)` #VALUE! with M1 blank,
+/// `=PROB(D2,M1,1)` #N/A).
+fn prob_list(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
-) -> Step<Vec<f64>> {
+) -> Step<Vec<CalcValue>> {
     let g = grid(site, a, index, sv)?;
-    let mut found = Vec::with_capacity(g.cells.len());
-    for cell in &g.cells {
+    if let [cell] = g.cells.as_slice() {
         match cell.core_ref() {
-            CoreRef::Number(n) => found.push(n),
             CoreRef::Error(code) => return fail(code),
-            _ => return fail(WorksheetErrorCode::Value),
+            CoreRef::Empty | CoreRef::Missing => return fail(WorksheetErrorCode::Value),
+            _ => {}
         }
     }
-    Ok(found)
+    Ok(g.cells)
 }
 
 /// FREQUENCY's counts, one per bin in the bins' order and one more for the numbers above every

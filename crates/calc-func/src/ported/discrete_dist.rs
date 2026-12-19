@@ -551,12 +551,16 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
     finite(excel_x87_sub(upper, flush_subnormal(lower)))
 }
 
-/// `BINOM.INV(trials, probability_s, alpha)`: the smallest count whose public cumulative
-/// probability reaches alpha. Excel compares the mass at zero strictly and every later
-/// cumulative probability inclusively (dc-j9k, Excel 16.0.20527): on 252 dyadic boundary
-/// designs, each asked at the exact lower tail and three binary64 neighbours either side, the
-/// 200 with a count above zero meet alpha exactly when BINOM.DIST(k, n, p, TRUE) >= alpha, and
-/// all 52 at zero only when BINOM.DIST(0, n, p, TRUE) > alpha.
+/// `BINOM.INV(trials, probability_s, alpha)`: 0 when alpha lies below the mass at zero, and
+/// otherwise the smallest count from 1 whose public cumulative probability reaches alpha. So an
+/// alpha equal to the mass at zero is 1 and one equal to a later cumulative is that count
+/// (dc-j9k, Excel 16.0.20527: on 252 dyadic boundary designs, each asked at the exact lower tail
+/// and three binary64 neighbours either side, the 200 with a count above zero meet alpha exactly
+/// when BINOM.DIST(k, n, p, TRUE) >= alpha, and all 52 at zero only when BINOM.DIST(0, n, p, TRUE)
+/// > alpha; Excel 16.0.20625, sweep280 stats r7 binv1, 56 of 56 at eight designs with p not
+/// dyadic: `=BINOM.INV(7,0.3,BINOM.DIST(0,7,0.3,TRUE))` is 1, one ulp lower 0, and
+/// `=BINOM.INV(7,0.3,BINOM.DIST(1,7,0.3,TRUE))` 1). The cumulative of valid arguments is always a
+/// number (the incomplete beta refuses only shapes and coordinates these never reach).
 pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
     if trials < 0.0 {
         return Err(NUM);
@@ -572,19 +576,17 @@ pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
         return Err(NUM);
     }
     let q = excel_x87_sub(1.0, p);
-    // Search the same cumulative predicate directly. Scanning the masses from zero
-    // can take billions of evaluations even at a valid trial count.
-    let mut low = -1;
+    if alpha < binom_cumulative(0.0, n, p, q) {
+        return Ok(0.0);
+    }
+    // The first count from 1 whose cumulative reaches alpha, searched by halving: scanning the
+    // masses up from zero can take billions of evaluations even at a valid trial count. The
+    // cumulative at n is 1, which reaches every alpha below 1.
+    let mut low = 0;
     let mut high = n as i32;
     while high - low > 1 {
         let mid = low + (high - low) / 2;
-        let cumulative = binom_cumulative(f64::from(mid), n, p, q);
-        let reaches = if mid == 0 {
-            cumulative > alpha
-        } else {
-            cumulative >= alpha
-        };
-        if reaches {
+        if binom_cumulative(f64::from(mid), n, p, q) >= alpha {
             high = mid;
         } else {
             low = mid;
@@ -739,7 +741,7 @@ pub fn hypergeom_dist_kernel(
     // 0: the cumulative is then its one mass, which Excel 16.0.20527 gives as 0.9999999999999999
     // for (0,1,0,2) and (0,12,0,13), like the mass (and 1 for (0,5,0,10) and (0,7,0,13), whose
     // mass is 1). Beyond that count it is 1 for every probe: (1,1,0,2), (5,1,0,2), (3,2,1,5).
-    if s > n.min(k) || (s == n.min(k) && s > 0.0) {
+    if s > n.min(k) {
         return Ok(1.0);
     }
     finite(hypergeom_cumulative(s, n, k, big_n))

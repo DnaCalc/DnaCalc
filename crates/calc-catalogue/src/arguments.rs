@@ -26,7 +26,10 @@
 /// MULTINOMIAL is passed over (`=IMPRODUCT("1+i",)` is 1+i, `=IMSUM("4-i",)` 4-i, `=GCD(4,)` 4,
 /// `=MULTINOMIAL(2,)` 1). A function of one argument is written without it only through an
 /// optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC, BIN2DEC and
-/// FACTDOUBLE are there (sweep280 misc1).
+/// FACTDOUBLE are there (sweep280 misc1). ERF.PRECISE and ERFC.PRECISE read their argument as ERF
+/// and ERFC do: `=LAMBDA([x],ERF.PRECISE(x))()` and `=LAMBDA([x],ERFC.PRECISE(x))()` are #N/A,
+/// `=ERF.PRECISE((A1,A2))` #VALUE!, and 256 characters computed #VALUE! where 255 are read (sweep280
+/// stats r7 precise1, cfr2 N05).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }
@@ -88,7 +91,8 @@ const TOOLPAK: &[&str] = &[
     "BIN2DEC", "BIN2HEX", "BIN2OCT", "COMPLEX", "CONVERT", "COUPDAYBS", "COUPDAYS", "COUPDAYSNC",
     "COUPNCD", "COUPNUM", "COUPPCD", "CUMIPMT", "CUMPRINC", "DEC2BIN", "DEC2HEX", "DEC2OCT",
     "DELTA", "DISC", "DOLLARDE", "DOLLARFR", "DURATION", "EDATE", "EFFECT", "EOMONTH", "ERF",
-    "ERFC", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN", "HEX2DEC", "HEX2OCT", "IMABS",
+    "ERF.PRECISE", "ERFC", "ERFC.PRECISE", "FACTDOUBLE", "FVSCHEDULE", "GCD", "GESTEP", "HEX2BIN",
+    "HEX2DEC", "HEX2OCT", "IMABS",
     "IMAGINARY", "IMARGUMENT", "IMCONJUGATE", "IMCOS", "IMCOSH", "IMCOT", "IMCSC", "IMCSCH",
     "IMDIV", "IMEXP", "IMLN", "IMLOG10", "IMLOG2", "IMPOWER", "IMPRODUCT", "IMREAL", "IMSEC",
     "IMSECH", "IMSIN", "IMSINH", "IMSQRT", "IMSUB", "IMSUM", "IMTAN", "INTRATE", "ISEVEN", "ISODD",

@@ -249,14 +249,39 @@ fn mean(
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let (mut total, mut counted) = (0.0, 0u64);
     let mut last_left = 0.0;
-    let read = direct_first(&site, arguments).and_then(|()| {
-        each_number(&site, arguments, services, held, &mut |n| {
-            last_left = total;
-            total = site.add(total, n)?;
-            counted += 1;
-            Ok(())
+    let mut held_array = false;
+    // A text or a logical a reference or an array holds (AVERAGEA) is counted, but it is no
+    // addition: TRUE adds its 1 and the rest add nothing, so a cancellation before them still
+    // gives 0 ([`crate::adjust_final_sum`]). A number is an addition, 0 included, and a direct
+    // argument is a number. Excel 16.0.20625 (sweep280 stats r7 avga1, avga2; 1, 2^-50 and -1 in
+    // C1:C3): `=AVERAGEA(C1:C3,E1)` is 2^-52 with 0 in E1, 0 with "0", "", "txt" or FALSE in E1,
+    // (1+2^-50)/4 with TRUE; `=AVERAGEA(C1:C3,{"a"})` is 0, `=AVERAGEA(C1:C3,0)` and
+    // `=AVERAGEA(C1:C3,FALSE)` 2^-52.
+    let read = direct_first(&site, arguments)
+        .and_then(|()| {
+            each_value(&site, arguments, services, &mut |index, origin, value| {
+                if is_held_array(origin, value) {
+                    held_array = true;
+                    return Ok(());
+                }
+                let Some(n) = number_of(&site, held, index, origin, value)? else {
+                    return Ok(());
+                };
+                counted += 1;
+                let addend = match value.core_ref() {
+                    _ if origin == Origin::Direct => Some(n),
+                    CoreRef::Logical(true) => Some(1.0),
+                    CoreRef::Text(_) | CoreRef::Logical(false) => None,
+                    _ => Some(n),
+                };
+                if let Some(n) = addend {
+                    last_left = total;
+                    total = site.add(total, n)?;
+                }
+                Ok(())
+            })
         })
-    });
+        .and_then(|()| held_arrays_last(held_array));
     // A count is below 2^53, so it converts to binary64 exactly. Excel stores a subnormal
     // quotient as +0: AVERAGE({-1, 1, 2 DBL_MIN}) is 0 (Excel 16.0.20625, lane fxd1).
     Site::finish(read.and_then(|()| {

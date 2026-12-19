@@ -372,9 +372,11 @@ fn extreme(
         }
         Ok(())
     })?;
+    // The number chosen is published as it was read, a subnormal too (Excel 16.0.20625, cfr2
+    // N06: `=MAXIFS(F1:F8,E1:E8,"s2")` is 2^-1062 over 2^-1062 and 0, `=MINIFS(...,"s1")` 2^-1023).
     match best {
         Some(value) if value.is_excel_overflow() => Ok(value),
-        Some(value) => site.number(value.as_number().expect("selected number")),
+        Some(value) => super::kit::out_chosen(site, value.as_number().expect("selected number")),
         None => site.number(0.0),
     }
 }

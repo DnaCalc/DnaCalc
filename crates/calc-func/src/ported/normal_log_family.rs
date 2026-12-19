@@ -60,8 +60,11 @@ pub fn identified_std_normal_cdf(x: f64) -> f64 {
     flush_subnormal(ns)
 }
 
-/// GAUSS is NORMSDIST's graph minus 0.5 on the ordinary route
-/// (`abs(x) > 1e-15`). Inclusive tiny-direct uses the stored-z ERF route.
+/// GAUSS is NORMSDIST's graph minus 0.5 on the ordinary route (`abs(x) > 1e-15`), subtracted as
+/// Excel subtracts, on the x87 unit and then stored (Excel 16.0.20625, sweep280 stats r7 gauss1:
+/// 55 inputs below -4.8 whose cdf a single rounding and the double rounding take apart, every
+/// NORM.S.DIST as ours and every GAUSS the double rounded one, `=GAUSS(-6.16296132636502)`
+/// 0xbfdfffffff9ddf6e). Inclusive tiny-direct uses the stored-z ERF route.
 pub fn identified_gauss(x: f64) -> f64 {
     if x == 0.0 {
         return 0.0;
@@ -69,7 +72,7 @@ pub fn identified_gauss(x: f64) -> f64 {
     if x.abs() <= f64::from_bits(GAUSS_TINY_MAX_BITS) {
         return gauss_tiny_direct(x);
     }
-    identified_std_normal_cdf(x) - 0.5
+    crate::ported::excel_numeric::excel_x87_sub(identified_std_normal_cdf(x), 0.5)
 }
 
 fn norm_cdf(x: f64) -> f64 {

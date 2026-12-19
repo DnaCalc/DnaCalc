@@ -16,7 +16,6 @@
 //! The x87 operations run on `super::x87::raw` on `x86_64`, and on `super::soft87` elsewhere.
 // ---- band anchors (correctly-rounded transcendentals) --------------------
 const ONE_MINUS_EULER_GAMMA: f64 = f64::from_bits(0x3FDB_0EE6_0720_93CE);
-const D4: f64 = f64::from_bits(0x3FFC_AB0B_FA2A_2002); // ln 6
 const LS2PI: f64 = f64::from_bits(0x3FED_67F1_C864_BEB5); // ln(2*pi)/2
 
 // ---- dispatch threshold ---------------------------------------------------
@@ -68,28 +67,6 @@ const B3_Q: [u64; 9] = [
     0x4005_3036_58EF_44AB,
     0x3FB5_2FC9_914B_DB8B,
     0x3F40_3CAD_F2CC_735D,
-];
-
-// ---- B4 [4.0,8.0): SPECFUN dlgama published P4/Q4 (ascending Horner order) --
-const P4: [f64; 8] = [
-    f64::from_bits(0x40CC_CC82_C5C6_4704),
-    f64::from_bits(0x4142_83DE_AF4B_5720),
-    f64::from_bits(0x419C_F647_959E_37B1),
-    f64::from_bits(0x41E3_D818_2034_30F7),
-    f64::from_bits(0x421B_6268_E3F9_61D5),
-    f64::from_bits(0x4243_D256_DDE8_451B),
-    f64::from_bits(0x425C_AC7F_DC02_6F8F),
-    f64::from_bits(0x4260_50FB_AE6A_CCA5),
-];
-const Q4: [f64; 8] = [
-    f64::from_bits(0x40A5_050F_7336_3548),
-    f64::from_bits(0x4123_8339_2180_0ACC),
-    f64::from_bits(0x4183_B856_FA6B_57F8),
-    f64::from_bits(0x41D0_B3C9_AB67_6EF8),
-    f64::from_bits(0x420B_BA43_6E36_4E1B),
-    f64::from_bits(0x4237_AC9F_24E3_3E6B),
-    f64::from_bits(0x4253_E46F_C45D_AF37),
-    f64::from_bits(0x4259_FA9F_BBBD_7E2A),
 ];
 
 /// Store every product and sum, the quotient, and the product by x-1 from PC64.
@@ -157,28 +134,6 @@ fn b2_with<F: super::Fpu>(x: f64) -> f64 {
     let first = scaled_horner_ratio::<F>(x, x, &B2_N, &B2_D);
     let second = F::store(&F::mul(&ext(x - 2.0), &ext(first), CW), CW);
     F::store(&F::mul(&ext(x - 1.0), &ext(second), CW), CW)
-}
-
-/// B4 band `[4.0, 8.0)`: `D4 + u*(XNUM/XDEN)`, `u = x-4`. Everything extended
-/// (x87 continuous), one final round. `XDEN` leading coefficient is `-1`.
-fn b4(x: f64) -> f64 {
-    b4_with::<super::Native>(x)
-}
-
-fn b4_with<F: super::Fpu>(x: f64) -> f64 {
-    use super::soft87::{CW_PC64_RN as CW, ext_from_f64};
-
-    let u = ext_from_f64(x - 4.0);
-    let mut xnum = ext_from_f64(0.0);
-    let mut xden = ext_from_f64(-1.0);
-    for i in 0..8 {
-        xnum = F::add(&F::mul(&xnum, &u, CW), &ext_from_f64(P4[i]), CW);
-        xden = F::add(&F::mul(&xden, &u, CW), &ext_from_f64(Q4[i]), CW);
-    }
-    let r = F::div(&xnum, &xden, CW);
-    let t1 = F::mul(&u, &r, CW); // u * r
-    let t2 = F::add(&ext_from_f64(D4), &t1, CW); // D4 + u*r
-    F::store(&t2, CW)
 }
 
 /// The band `3 < x < 8`. With `y` the fraction of `x` and `n` its integer part, Excel forms
@@ -535,32 +490,15 @@ mod tests {
     fn extended_bands_equal_on_the_software_x87() {
         use super::super::{Hard, Soft};
         let mut s = 0x0123_4567_89ab_cdefu64;
-        for i in 0..100_000 {
+        for _ in 0..50_000 {
             s ^= s << 13;
             s ^= s >> 7;
             s ^= s << 17;
             let unit = (s >> 11) as f64 / (1u64 << 53) as f64;
-            if i % 2 == 0 {
-                let x = 1.5 + 0.5 * unit;
-                assert_eq!(
-                    b2_with::<Hard>(x).to_bits(),
-                    b2_with::<Soft>(x).to_bits(),
-                    "B2 {x:e}"
-                );
-                let x = 2.0 + unit;
-                assert_eq!(
-                    b3_with::<Hard>(x).to_bits(),
-                    b3_with::<Soft>(x).to_bits(),
-                    "B3 {x:e}"
-                );
-            } else {
-                let x = 4.0 + 4.0 * unit;
-                assert_eq!(
-                    b4_with::<Hard>(x).to_bits(),
-                    b4_with::<Soft>(x).to_bits(),
-                    "B4 {x:e}"
-                );
-            }
+            let x = 1.5 + 0.5 * unit;
+            assert_eq!(b2_with::<Hard>(x).to_bits(), b2_with::<Soft>(x).to_bits(), "B2 {x:e}");
+            let x = 2.0 + unit;
+            assert_eq!(b3_with::<Hard>(x).to_bits(), b3_with::<Soft>(x).to_bits(), "B3 {x:e}");
         }
     }
 
