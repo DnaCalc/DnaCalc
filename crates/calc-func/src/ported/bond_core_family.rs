@@ -1199,11 +1199,10 @@ fn accrint_grid_walk_in_range(
     num_months: i64,
     end_flag: bool,
     basis_: DayCountBasis,
+    one_day: bool,
 ) -> Result<(), BondCoreEvalError> {
     let act_act = matches!(basis_, DayCountBasis::ActualActual);
-    let bridged = issue == 59
-        && first == 60
-        && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
+    let bridged = one_day && change_month_flag(first, num_months, end_flag).is_some_and(|ncd| settlement > ncd);
     let mut cur = first;
     let mut steps = 0;
     while (cur > issue && !(bridged && cur == 60)) || (act_act && steps == 0) {
@@ -1275,7 +1274,10 @@ pub fn accrint_kernel(
     if first == 0 || (pcd < 0 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
         return Err(derr(WorksheetErrorCode::Num));
     }
-    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_)?;
+    // Serial 59 (1900-02-28) and serial 60 (1900-02-29) are one day for the issue: an issue of 59
+    // with a first interest date of 60 has no stub (Excel 16.0.20625, dc-r9d5l, dc-j9k.808; below).
+    let one_day = issue == 59 && first == 60;
+    accrint_grid_walk_in_range(issue, first, settlement, num_months, end_flag, basis_, one_day)?;
     let canonical = coup_days_accr(pcd, first, num_months, end_flag, fc, basis_)?;
     // W109 G6-02 publication identification (build 20228/CV2 NoCache): the
     // coupon and accrual fraction are both stored binary64 values, but their
@@ -1350,14 +1352,13 @@ pub fn accrint_kernel(
     // Excel 16.0.20625 (dc-j9k.808, 4 sweep rows): on 30/360 the issue 1900-02-28 (serial 59) and a first interest
     // date of 1900-02-29 (serial 60) are the same day (both February month-ends), so the issue stub is empty: the
     // walk takes no step back (which would leave the date range, #NUM! before) and the first period is a plain 1.0.
-    let empty_issue_stub = issue == 59 && first == 60;
-    let mut p_start = if empty_issue_stub {
+    let mut p_start = if one_day {
         first
     } else {
         accrint_coupon_grid_anchor(first, settlement, num_months, end_flag)?
     };
     let mut back_chain = Vec::new();
-    while p_start > issue && !empty_issue_stub {
+    while p_start > issue && !one_day {
         back_chain.push(p_start);
         p_start = step_in_range(p_start, -num_months, end_flag)?;
     }
@@ -1381,7 +1382,7 @@ pub fn accrint_kernel(
             let whole = ov_start == p_start && ov_end == p_end;
             terms.push(if ov_end == settlement {
                 days_between_num(ov_start, ov_end, basis_)? / canonical
-            } else if whole && (back == p_start || empty_issue_stub) {
+            } else if whole && (back == p_start || one_day) {
                 1.0
             } else {
                 days_between_num(ov_start, ov_end, basis_)? / accrint_issue_stub_days(back, p_end, fc, basis_)?
