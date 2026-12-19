@@ -194,16 +194,18 @@ pub fn set_call_depth_limit(limit: usize) {
     CALL_DEPTH_LIMIT.with(|cell| cell.set(limit.max(1)));
 }
 
-/// Excel's budget for nested LAMBDA calls, as OxFml measured it (OxFml `eval/mod.rs`,
-/// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`; refitted to Touchstone rows, build 20625, 2026-12-02):
-/// each call in progress costs [`CALL_COST`] units, one for each evaluated operand waiting in the
-/// calling block, and [`CALLABLE_ARGUMENT_COST`] for each argument that is a LAMBDA value; a call
-/// that would take the calls in progress past the budget is #NUM!. A named LAMBDA calling itself
-/// as `IF(n<=0,0,1+f(n-1))` reaches 5,460 levels, as a tail call 8,190, as `1+(1+f(n-1))` 4,095,
-/// and a LET-bound one passed itself 4,094.
+/// Excel's budget for nested LAMBDA calls (OxFml `eval/mod.rs`,
+/// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`): each call in progress costs [`CALL_COST`] unit, one
+/// for each argument it is given and one for each evaluated operand waiting in the calling block;
+/// a call that would take the calls in progress past the budget is #NUM!. A named LAMBDA of one
+/// argument calling itself as a tail call reaches 8,190 calls (2 units each), as
+/// `IF(n<=0,0,1+f(n-1))` 5,460, as `1+(1+f(n-1))` 4,095 (Touchstone, build 20625, 2026-12-02);
+/// a LET-bound one passed itself, `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls (`f(f,4094)` answers,
+/// `f(f,4095)` is #NUM!), and the tail call of three arguments `g(g,n-1,a+1)`, 4 units a call,
+/// answers `f(f,4000,0)` and is #NUM! for `f(f,5000,0)` (Excel 16.0.20625 session, sweep280
+/// money rec2, 2026-12-19), where 2 units a call and 1 for each LAMBDA argument would reach 5,460.
 const RECURSION_BUDGET: usize = 16_382;
-const CALL_COST: usize = 2;
-const CALLABLE_ARGUMENT_COST: usize = 1;
+const CALL_COST: usize = 1;
 
 /// A bounded handoff from the root instruction stream or a cooperative eager kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3351,17 +3353,10 @@ impl Run<'_, '_> {
                 WorksheetErrorCode::Value,
             )));
         }
-        // Excel's budget counts the call itself and the evaluated operands waiting in the
-        // calling block (the `1` of `1+f(n-1)`, a LET value), so a tail call costs 2 and
-        // `1+f(n-1)` costs 3 (Touchstone, build 20625: 8,190 and 5,460 levels).
+        // Excel's budget counts the call, its arguments and the evaluated operands waiting in the
+        // calling block (the `1` of `1+f(n-1)`, a LET value) ([`RECURSION_BUDGET`]).
         let waiting = self.stack.len().saturating_sub(self.block_base);
-        let cost = CALL_COST
-            + waiting
-            + CALLABLE_ARGUMENT_COST
-                * arguments
-                    .iter()
-                    .filter(|value| value.callable_value().is_some())
-                    .count();
+        let cost = CALL_COST + argc + waiting;
         if self.budget + cost > RECURSION_BUDGET {
             return Err(EvalFault::RecursionBudget);
         }
