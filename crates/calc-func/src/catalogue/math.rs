@@ -8,12 +8,12 @@
 
 use super::kit::{
     Grid, fail, given, num, num_as_stored, num_with_subnormal, out, out_matrix, out_text,
-    out_flushing_subnormal, out_with_subnormal, reject_logical, text, arrays_first, values,
+    out_flushing_subnormal, out_with_subnormal, reject_logical, arrays_first, values,
 };
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::real_policy::ExcelRealPolicy;
 use crate::ported::{self as k};
-use crate::value::{CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
+use crate::value::{CalcValue, CoreRef, WorksheetErrorCode};
 
 /// F1's families take codes from 100 up, clear of the other lanes' families.
 use calc_catalogue::ported::math::{CODE, ENTRIES as DECLARATIONS};
@@ -247,8 +247,8 @@ ported_shared_family! {
         out(s, k::multinomial::multinomial_kernel(&items))
     }
     41 arabic |s, a, sv| {
-        let t = text(s, a, 0)?;
-        out(s, k::arabic_fn::arabic_kernel(&ExcelText::from_interop_assignment(&t)))
+        // The kernel reads the code units; half a surrogate pair is no numeral (kit::numeral_text).
+        out(s, k::arabic_fn::arabic_kernel(&super::kit::text_arg(s, a, 0)?))
     }
     42 roman |s, a, sv| {
         let n = s.whole_number_argument(0, &a[0])?;

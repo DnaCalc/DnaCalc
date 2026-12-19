@@ -257,6 +257,15 @@ pub(super) fn text(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> St
     String::from_utf16(&units).map_err(|_| site.not_modelled(Some(index)))
 }
 
+/// Argument `index` as text for a reader of numerals (the radix, ROMAN's inverse ARABIC and the
+/// complex-number functions), which reads ASCII: half a surrogate pair is a character that no
+/// numeral holds, read as U+FFFD, so the text is no numeral (Excel 16.0.20625, sweep280 whole r7
+/// bits1, C1 and C2 the halves of U+1F600 by MIDB: HEX2DEC(C1), BIN2OCT(C1,4), IMABS(C1) and
+/// IMSUM("1+i",C2) are #NUM!, ARABIC(C1) and COMPLEX(1,2,C2) #VALUE!).
+pub(super) fn numeral_text(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<String> {
+    Ok(String::from_utf16_lossy(text_arg(site, arguments, index)?.utf16_code_units()))
+}
+
 /// Argument `index` as Excel text (UTF-16 code units, any), through worksheet text coercion: for
 /// the ported text kernels, which read [`ExcelText`] rather than Rust strings.
 pub(super) fn text_arg(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<ExcelText> {

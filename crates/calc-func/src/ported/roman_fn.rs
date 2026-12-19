@@ -1,167 +1,46 @@
 use crate::value::ExcelText;
 use crate::value::WorksheetErrorCode;
-const THOUSANDS: [&str; 4] = ["", "M", "MM", "MMM"];
-const HUNDREDS: [&str; 10] = ["", "C", "CC", "CCC", "CD", "D", "DC", "DCC", "DCCC", "CM"];
-const TENS: [&str; 10] = ["", "X", "XX", "XXX", "XL", "L", "LX", "LXX", "LXXX", "XC"];
-const ONES: [&str; 10] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
+/// The numeral symbols, largest first, each with its value: the ones (M, C, X, I) at even places,
+/// the fives (D, L, V) between them.
+const SYMBOLS: [(char, u32); 7] = [('M', 1000), ('D', 500), ('C', 100), ('L', 50), ('X', 10), ('V', 5), ('I', 1)];
 
-fn standard_roman(number: u32) -> String {
-    let thousands = THOUSANDS[(number / 1000) as usize];
-    let hundreds = HUNDREDS[((number % 1000) / 100) as usize];
-    let tens = TENS[((number % 100) / 10) as usize];
-    let ones = ONES[(number % 10) as usize];
-    format!("{thousands}{hundreds}{tens}{ones}")
-}
-
-fn with_standard_suffix(prefix: &str, remainder: u32) -> String {
-    if remainder == 0 {
-        prefix.to_string()
-    } else {
-        format!("{prefix}{}", standard_roman(remainder))
-    }
-}
-
-fn roman_form1_under_100(number: u32) -> String {
-    match number {
-        45..=49 => with_standard_suffix("VL", number - 45),
-        95..=99 => with_standard_suffix("VC", number - 95),
-        _ => standard_roman(number),
-    }
-}
-
-fn roman_form2_under_100(number: u32) -> String {
-    match number {
-        49 => "IL".to_string(),
-        45..=48 => with_standard_suffix("VL", number - 45),
-        99 => "IC".to_string(),
-        95..=98 => with_standard_suffix("VC", number - 95),
-        _ => standard_roman(number),
-    }
-}
-
-fn roman_form1_under_1000(number: u32) -> String {
-    match number {
-        0..=99 => roman_form1_under_100(number),
-        100..=399 => format!(
-            "{}{}",
-            "C".repeat((number / 100) as usize),
-            roman_form1_under_100(number % 100)
-        ),
-        400..=449 => format!("CD{}", roman_form1_under_100(number - 400)),
-        450..=499 => format!("LD{}", roman_form1_under_100(number - 450)),
-        500..=899 => {
-            let remainder = number - 500;
-            format!(
-                "D{}{}",
-                "C".repeat((remainder / 100) as usize),
-                roman_form1_under_100(remainder % 100)
-            )
+/// ROMAN's numeral for `number` (0 to 3999) in `form` (0, classic, to 4, simplest). Each decade
+/// from the thousands down writes its digit with its one and its five: the five for a digit of 5
+/// or more, then the rest in ones. A digit of 4 or 9 is a pair `small big` worth `big - small`,
+/// `big` the decade's five for 4 and the next decade's one for 9. In the classic form `small` is the
+/// decade's own one (IV, XC); each step of `form` lets it move one symbol further down the list (C
+/// to L, X, V and I) while the pair's worth still fits in what is left of the number, and what the
+/// pair leaves goes on to the next decades: 499 is CDXCIX, LDVLIV, XDIX, VDIV and ID in forms 0 to
+/// 4, 460 in form 2 LDX (X would make 490), 49 in form 1 VLIV. The whole grid, 0 to 3999 in every
+/// form, is Excel's (dc-j9k.360, Excel 16.0.20625; sweep280 whole r7 bits1 asked 20 more).
+fn roman_by_form(mut number: u32, form: u32) -> String {
+    let mut roman = String::new();
+    for decade in (0..SYMBOLS.len()).step_by(2) {
+        let (one, unit) = SYMBOLS[decade];
+        let digit = number / unit;
+        if digit % 5 == 4 {
+            let big = if digit == 4 { decade - 1 } else { decade - 2 };
+            let mut small = decade;
+            let mut steps = 0;
+            while steps < form
+                && small + 1 < SYMBOLS.len()
+                && SYMBOLS[big].1 - SYMBOLS[small + 1].1 <= number
+            {
+                small += 1;
+                steps += 1;
+            }
+            roman.push(SYMBOLS[small].0);
+            roman.push(SYMBOLS[big].0);
+            number -= SYMBOLS[big].1 - SYMBOLS[small].1;
+        } else {
+            if digit >= 5 {
+                roman.push(SYMBOLS[decade - 1].0);
+            }
+            roman.extend(std::iter::repeat_n(one, (digit % 5) as usize));
+            number %= unit;
         }
-        900..=949 => format!("CM{}", roman_form1_under_100(number - 900)),
-        950..=999 => format!("LM{}", roman_form1_under_100(number - 950)),
-        _ => unreachable!("number out of range"),
     }
-}
-
-fn roman_form2_under_1000(number: u32) -> String {
-    match number {
-        0..=99 => roman_form2_under_100(number),
-        100..=399 => format!(
-            "{}{}",
-            "C".repeat((number / 100) as usize),
-            roman_form2_under_100(number % 100)
-        ),
-        400..=449 => format!("CD{}", roman_form2_under_100(number - 400)),
-        // Excel's forms 2-4 write 450-489 and 950-989 with L (dc-j9k.360, full grid asked in Excel 20625).
-        450..=489 => format!("LD{}", roman_form2_under_100(number - 450)),
-        490..=499 => format!("XD{}", standard_roman(number - 490)),
-        500..=899 => {
-            let remainder = number - 500;
-            format!(
-                "D{}{}",
-                "C".repeat((remainder / 100) as usize),
-                roman_form2_under_100(remainder % 100)
-            )
-        }
-        900..=949 => format!("CM{}", roman_form2_under_100(number - 900)),
-        950..=989 => format!("LM{}", roman_form2_under_100(number - 950)),
-        990..=999 => format!("XM{}", standard_roman(number - 990)),
-        _ => unreachable!("number out of range"),
-    }
-}
-
-fn roman_form3_under_1000(number: u32) -> String {
-    match number {
-        0..=99 => roman_form2_under_100(number),
-        100..=399 => format!(
-            "{}{}",
-            "C".repeat((number / 100) as usize),
-            roman_form2_under_100(number % 100)
-        ),
-        400..=449 => format!("CD{}", roman_form2_under_100(number - 400)),
-        // Excel's forms 2-4 write 450-489 and 950-989 with L (dc-j9k.360, full grid asked in Excel 20625).
-        450..=489 => format!("LD{}", roman_form2_under_100(number - 450)),
-        490..=494 => format!("XD{}", standard_roman(number - 490)),
-        495..=499 => format!("VD{}", standard_roman(number - 495)),
-        500..=899 => {
-            let remainder = number - 500;
-            format!(
-                "D{}{}",
-                "C".repeat((remainder / 100) as usize),
-                roman_form2_under_100(remainder % 100)
-            )
-        }
-        900..=949 => format!("CM{}", roman_form2_under_100(number - 900)),
-        950..=989 => format!("LM{}", roman_form2_under_100(number - 950)),
-        990..=994 => format!("XM{}", standard_roman(number - 990)),
-        995..=999 => format!("VM{}", standard_roman(number - 995)),
-        _ => unreachable!("number out of range"),
-    }
-}
-
-fn roman_form4_under_1000(number: u32) -> String {
-    match number {
-        499 => "ID".to_string(),
-        999 => "IM".to_string(),
-        0..=99 => roman_form2_under_100(number),
-        100..=399 => format!(
-            "{}{}",
-            "C".repeat((number / 100) as usize),
-            roman_form2_under_100(number % 100)
-        ),
-        400..=449 => format!("CD{}", roman_form2_under_100(number - 400)),
-        // Excel's forms 2-4 write 450-489 and 950-989 with L (dc-j9k.360, full grid asked in Excel 20625).
-        450..=489 => format!("LD{}", roman_form2_under_100(number - 450)),
-        490..=494 => format!("XD{}", standard_roman(number - 490)),
-        495..=498 => format!("VD{}", standard_roman(number - 495)),
-        500..=899 => {
-            let remainder = number - 500;
-            format!(
-                "D{}{}",
-                "C".repeat((remainder / 100) as usize),
-                roman_form2_under_100(remainder % 100)
-            )
-        }
-        900..=949 => format!("CM{}", roman_form2_under_100(number - 900)),
-        950..=989 => format!("LM{}", roman_form2_under_100(number - 950)),
-        990..=994 => format!("XM{}", standard_roman(number - 990)),
-        995..=998 => format!("VM{}", standard_roman(number - 995)),
-        _ => unreachable!("number out of range"),
-    }
-}
-
-fn roman_by_form(number: u32, form: i32) -> String {
-    let thousands = THOUSANDS[(number / 1000) as usize];
-    let remainder = number % 1000;
-    let tail = match form {
-        0 => standard_roman(remainder),
-        1 => roman_form1_under_1000(remainder),
-        2 => roman_form2_under_1000(remainder),
-        3 => roman_form3_under_1000(remainder),
-        4 => roman_form4_under_1000(remainder),
-        _ => unreachable!("validated before dispatch"),
-    };
-    format!("{thousands}{tail}")
+    roman
 }
 
 pub fn roman_kernel(number: f64, form: i32) -> Result<ExcelText, WorksheetErrorCode> {
@@ -170,7 +49,7 @@ pub fn roman_kernel(number: f64, form: i32) -> Result<ExcelText, WorksheetErrorC
         return Err(WorksheetErrorCode::Value);
     }
 
-    let roman = roman_by_form(number as u32, form);
+    let roman = roman_by_form(number as u32, form as u32);
     Ok(ExcelText::from_utf16_code_units(
         roman.encode_utf16().collect(),
     ))

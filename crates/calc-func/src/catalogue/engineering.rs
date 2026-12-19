@@ -9,7 +9,7 @@
 //! number. A complex-number argument is a number, or text in the complex form (any other text is
 //! #NUM!); a logical is #VALUE! and a blank is 0.
 
-use super::kit::{fail, given, num, num_as_stored, out, out_text, out_with_subnormal, text, text_value};
+use super::kit::{fail, given, num, num_as_stored, numeral_text, out, out_text, out_with_subnormal, text, text_value};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::complex_family::{
     ParsedComplex, format_complex_text, normalize_zero, parse_complex_text_with, suffix_from_operands,
@@ -60,7 +60,7 @@ fn to_decimal(
     kernel: fn(&str) -> Result<f64, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     radix_kind(a, 0)?;
-    let t = text(site, a, 0)?;
+    let t = numeral_text(site, a, 0)?;
     out(site, kernel(&t))
 }
 
@@ -71,7 +71,7 @@ fn between(
 ) -> Step<CalcValue> {
     let p = places(site, a)?;
     radix_kind(a, 0)?;
-    let t = text(site, a, 0)?;
+    let t = numeral_text(site, a, 0)?;
     out_text(kernel(&t, p))
 }
 
@@ -82,36 +82,35 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
         // IMSUM("2+3i",LAMBDA(x,x)) and IMPRODUCT(HSTACK(1,SUM)) are #VALUE!).
         _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
         CoreRef::Number(n) => Ok(ParsedComplex::new(n, 0.0, None)),
-        CoreRef::Text(t) => match String::from_utf16(t.utf16_code_units()) {
-            Ok(text) => {
-                // Coefficients outside the decimal grammar use numeric argument coercion (dc-3k5n).
-                let mut refusal = None;
-                let parsed = parse_complex_text_with(&text, &mut |coefficient| {
-                    match site.coerced_text(index, &text_value(coefficient)) {
-                        // Without a locale profile text that could be a date, time or percentage is not
-                        // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
-                        Ok(None)
-                            if coefficient.bytes().any(|b| b.is_ascii_digit())
-                                && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
-                        {
-                            refusal.get_or_insert(site.not_modelled(Some(index)));
-                            None
-                        }
-                        Ok(read) => read,
-                        Err(Exit::Error(_)) => None,
-                        Err(other) => {
-                            refusal.get_or_insert(other);
-                            None
-                        }
+        // Half a surrogate pair is a character in no complex number (see kit::numeral_text).
+        CoreRef::Text(t) => {
+            let text = String::from_utf16_lossy(t.utf16_code_units());
+            // Coefficients outside the decimal grammar use numeric argument coercion (dc-3k5n).
+            let mut refusal = None;
+            let parsed = parse_complex_text_with(&text, &mut |coefficient| {
+                match site.coerced_text(index, &text_value(coefficient)) {
+                    // Without a locale profile text that could be a date, time or percentage is not
+                    // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
+                    Ok(None)
+                        if coefficient.bytes().any(|b| b.is_ascii_digit())
+                            && coefficient.bytes().any(|b| !matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E')) =>
+                    {
+                        refusal.get_or_insert(site.not_modelled(Some(index)));
+                        None
                     }
-                });
-                if let Some(refusal) = refusal {
-                    return Err(refusal);
+                    Ok(read) => read,
+                    Err(Exit::Error(_)) => None,
+                    Err(other) => {
+                        refusal.get_or_insert(other);
+                        None
+                    }
                 }
-                parsed.ok_or(Exit::Error(WorksheetErrorCode::Num))
+            });
+            if let Some(refusal) = refusal {
+                return Err(refusal);
             }
-            Err(_) => Err(site.not_modelled(Some(index))),
-        },
+            parsed.ok_or(Exit::Error(WorksheetErrorCode::Num))
+        }
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Error(code) => fail(code),
         CoreRef::Empty | CoreRef::Missing => Ok(ParsedComplex::new(0.0, 0.0, None)),
@@ -350,7 +349,7 @@ ported_shared_family! {
         let suffix = match a.get(2).map(CalcValue::core_ref) {
             None | Some(CoreRef::Missing | CoreRef::Empty) => 'i',
             Some(CoreRef::Error(code)) => return fail(code),
-            Some(CoreRef::Text(_)) => match text(s, a, 2)?.as_str() {
+            Some(CoreRef::Text(_)) => match numeral_text(s, a, 2)?.as_str() {
                 "" | "i" => 'i',
                 "j" => 'j',
                 _ => return fail(WorksheetErrorCode::Value),
