@@ -2568,6 +2568,12 @@ impl Run<'_, '_> {
         (self.held, self.observer) = (held, observer);
         rest?;
         element[index] = self.reader.value_of(&ReferenceLike::cell(area.last()))?;
+        // The runs over a range's cells are a repeated call of their own, so after them a WEEKNUM
+        // element has no week start, as after any lifted call (Excel 16.0.20625, sweep280 week1;
+        // range-turns-comparisons: `=WEEKNUM(F1:F3,{1;2;99;1;1})` spills #VALUE!, 39, #NUM!, 51, 51).
+        if let Some(week) = self.week.filter(|week| week.lifting.get()) {
+            calc_func::WeekState::set_week_start(&mut WeekView(week), Some(None));
+        }
         Ok(first)
     }
 
