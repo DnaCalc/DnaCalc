@@ -198,7 +198,10 @@ fn day_count_non_negative(
 ) -> Result<f64, OddBondEvalError> {
     Ok(day_count(start, end, basis)?.max(0.0))
 }
-fn day_count_non_negative_with_us_hack(
+/// The days of a quasi-coupon period of ODDLPRICE and ODDLYIELD, at least 0: on US 30/360 both
+/// dates' February month ends count as the 30th (the length of the period, where an accrual count
+/// moves only the start's).
+fn quasi_period_days(
     start: i64,
     end: i64,
     basis: DayCountBasis,
@@ -632,14 +635,14 @@ fn odd_last_sums(
     for index in 1..=nc {
         let late_coupon = odd_last_coupon_date(early_coupon, months_per_coupon)
             .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))?;
-        let nl = day_count_non_negative_with_us_hack(early_coupon, late_coupon, basis)?;
+        let nl = quasi_period_days(early_coupon, late_coupon, basis)?;
         if nl <= 0.0 {
             return Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         }
         let dci = if index < nc {
             nl
         } else {
-            day_count_non_negative_with_us_hack(early_coupon, maturity, basis)?
+            quasi_period_days(early_coupon, maturity, basis)?
         };
         let a = if late_coupon < settlement {
             dci
