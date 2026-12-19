@@ -63,7 +63,7 @@ for g in glob.glob(H + '/projects/DnaCalc/*/.git'):
     dirty = sum(1 for x in git(d, 'status', '--porcelain', '-uno').splitlines())
     ahead = git(d, 'rev-list', '--count', '@{u}..HEAD').strip() or '0'
     stash = len(git(d, 'stash', 'list').splitlines())
-    if dirty or int(ahead) or stash: out['clones'].append([os.path.basename(d), dirty, int(ahead), stash])
+    if dirty or int(ahead) or stash: out['clones'].append([os.path.basename(d), dirty, int(ahead), stash, git(d, 'rev-parse', 'HEAD').strip()])
 out['lanes'] = []; out['windows'] = 0; out['unread'] = []; out['owner'] = []
 alive = ''
 for p in glob.glob('/proc/[0-9]*/cmdline') + glob.glob('/proc/[0-9]*/cwd'):
@@ -125,7 +125,7 @@ if SWEEP:
         fortnight = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 14 * 86400))
         for r in csv.DictReader(open(D + 'progress.tsv', errors='replace'), delimiter='\t'):
             if int(r.get('differed') or 0): L[r['function']] = max(L.get(r['function'], ''), r.get('time') or '')
-            if int(r.get('confirmed') or 0) and (r.get('time') or '') >= fortnight: Q[r['function']] = max(Q.get(r['function'], ''), r['time'])
+            if int(r.get('confirmed') or 0) and (r.get('time') or '') >= fortnight: Q[r['function']] = min(Q.get(r['function'], r['time']), r['time'])  # 19 Dec: the first time; DGET, found again every day, never grew 2 days old
         if os.path.exists(D + 'found.tsv'):
             for r in csv.DictReader(open(D + 'found.tsv', errors='replace'), delimiter='\t'):
                 k = C.setdefault(r.get('bead') or '', ['', []]); t = r.get('time') or ''
@@ -232,7 +232,7 @@ def check_fuzz_bugs(hosts, open_beads):
     for fn, t in confirmed.items():
         pat = re.compile(r'(?<![A-Z.])' + re.escape(fn) + r'(?![A-Z.0-9])')
         if age(t) > 2 and not any(u >= t[:10] and pat.search(x) for u, x in texts):
-            yield age(t), f'{fn}: Excel differences confirmed {day(age(t))} ago and no bead has named it since (deep/bank-rows)'
+            yield age(t), f'{fn}: Excel differences first confirmed {day(age(t))} ago and no bead has named it since (deep/bank-rows)'
 
 
 def check_tracker(hosts, open_beads):
@@ -355,7 +355,9 @@ def check_docs(hosts, open_beads):
         yield sum(broken.values()), f'{sum(broken.values())} links to files that are gone, most in {broken.most_common(1)[0][0]}'
     for bead, path in lost.items():
         yield 50, f'{path} says {bead} owns some work, and no such bead exists'
-    off = len(re.findall(r'#\[ignore\]', run('git', '-C', ROOT, 'grep', '-n', '#\\[ignore\\]', '--', '*.rs')))
+    # 19 Dec: "17 switched off" were 11 comments, 4 research scratch files and 2 tests that say why just above
+    hits = run('git', '-C', ROOT, 'grep', '-B4', '-E', r'^\s*#\[ignore\]\s*$', '--', '*.rs', ':!docs').split('\n--\n')
+    off = sum(bool(h.strip()) and '///' not in h for h in hits)
     if off:
         yield off, f'{off} tests switched off without saying why'
 
@@ -363,7 +365,12 @@ def check_docs(hosts, open_beads):
 def check_loose(hosts, open_beads):
     """Finished work left uncommitted, unpushed or stashed in a clone nobody has used for a day."""
     for host, h in hosts.items():
-        for name, dirty, ahead, stash in (h or {}).get('clones', []):
+        for name, dirty, ahead, stash, head in (h or {}).get('clones', []):
+            # 19 Dec: "209 unpushed commits" were all on master, merged through another clone; the clone had not fetched
+            if ahead and subprocess.run(['git', '-C', ROOT, 'merge-base', '--is-ancestor', head, 'origin/master'], capture_output=True).returncode == 0:
+                ahead = 0
+            if not (dirty or ahead or stash):
+                continue
             parts = [f'{n} {w}' for n, w in ((dirty, 'changed files'), (ahead, 'unpushed commits'), (stash, 'stashes')) if n]
             yield dirty + 10 * ahead + stash, f'{host} {name}: {", ".join(parts)}'
     junk = [x[3:] for x in run('git', '-C', ROOT, 'status', '--porcelain').splitlines() if x.startswith('??')]
