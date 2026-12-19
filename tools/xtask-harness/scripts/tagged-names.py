@@ -416,6 +416,97 @@ def write_hijri_table(base, um_al_qura, builds):
     print(f'{len(base_tables)} tabular Hijri LCIDs, {len(um_al_qura_tables)} Um Al Qura LCIDs, {len(lists)} distinct lists')
 
 
+# The month each probe serial of write-calendars stands for, by packed calendar: Hebrew asks the 13
+# months of 5784 and the Adar of 5783 (its month 6), the lunisolar calendars the 13 months of lunar
+# 2023, Persian the 12 months of 1402 and calendar 0x14 the 12 months of 2023.
+CALENDAR_MONTHS = {
+    0x08: list(range(1, 14)) + [6],
+    0x0E: list(range(1, 14)), 0x0F: list(range(1, 14)), 0x11: list(range(1, 14)),
+    0x12: list(range(1, 14)), 0x13: list(range(1, 14)),
+    0x14: list(range(1, 13)), 0x16: list(range(1, 13)),
+}
+HOST_MONTHS = ('Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept|Oct|Nov|Dec'.split('|'),
+               'January|February|March|April|May|June|July|August|September|October|November|December'.split('|'))
+HOST_DAYS = ('Sun|Mon|Tue|Wed|Thu|Fri|Sat'.split('|'), 'Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday'.split('|'))
+
+
+def write_calendars(paths):
+    """`write-calendars` takes `cells ask` answers to one question per LCID and packed calendar (8, 0E,
+    0F, 11 to 14, 16): TEXT under [$-<calendar><lcid>] of month serials as mmm|mmmm, of seven
+    Sunday-first days as ddd|dddd and of 6 am and 6 pm as AM/PM, joined by ~. It writes every answer to
+    excel-packed-calendars.tsv and the table calc-func reads to tagged_calendar_names.rs. A list that is
+    the en-ZA host's names by month number is written as the host's (HOST, or HOST_WITHOUT_THIRTEENTH when
+    month 13 writes nothing)."""
+    import re
+    sections, builds = {}, set()
+    for path in paths:
+        doc = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+        builds.add(doc['capture_provenance']['excel_build'])
+        for case in doc['cases']:
+            formula, value = case['formula'], case['answer']['value']
+            tag = int(formula.split('[$-', 1)[1].split(']', 1)[0], 16)
+            calendar, lcid = tag >> 16, tag & 0xFFFF
+            serials = re.findall(r'TEXT\(([\d.]+),"\[\$-', formula)
+            months = CALENDAR_MONTHS[calendar]
+            if not value.startswith('text:') or len(serials) != len(months) + 9:
+                raise ValueError(f'{path}: {formula[:60]} is no packed calendar name question with a text answer')
+            parts = value[5:].split('~')
+            pairs = [part.split('|') for part in parts[:-1]]
+            if len(pairs) != len(months) + 7 or any(len(pair) != 2 for pair in pairs) or len(parts[-1].split('|')) != 2:
+                raise ValueError(f'{path}: {lcid:X} has no name pairs for calendar {calendar:X}')
+            month, day = pairs[:len(months)], pairs[len(months):]
+            section = sections.setdefault(calendar, {'months': serials[:len(months)], 'weekdays': serials[len(months):-2], 'rows': {}})
+            section['rows'][lcid] = ([p[1] for p in month], [p[0] for p in month], [p[1] for p in day], [p[0] for p in day], parts[-1])
+    lines = [f'# Packed calendar month and weekday names, one row per LCID, from Excel {", ".join(sorted(builds))} (write-calendars).',
+             '# Data columns are LCID, long months, short months, long weekdays, short weekdays, AM|PM.']
+    for calendar, section in sorted(sections.items()):
+        lines += [f'calendar\t{calendar:X}', 'months\t' + ','.join(section['months']), 'weekdays\t' + ','.join(section['weekdays'])]
+        lines += ['\t'.join([f'{lcid:X}'] + ['|'.join(field) for field in fields[:4]] + [fields[4]]) for lcid, fields in sorted(section['rows'].items())]
+    FIXTURE.with_name('excel-packed-calendars.tsv').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+
+    lists = {}
+    def index(names, host_lists, keys):
+        for host, without_thirteenth in ((host_lists, True), (host_lists, False)):
+            if keys is None:
+                if names == host:
+                    return 'HOST'
+            elif all(name == (('' if without_thirteenth else host[11]) if key == 13 else host[key - 1]) for name, key in zip(names, keys)):
+                return 'HOST_WITHOUT_THIRTEENTH' if without_thirteenth and 13 in keys else 'HOST'
+        return str(lists.setdefault(tuple(names), len(lists)))
+    tables, known = [], set()
+    for calendar, section in sorted(sections.items()):
+        keys = CALENDAR_MONTHS[calendar]
+        entries = {}
+        for lcid, (months_long, months_short, days_long, days_short, _) in section['rows'].items():
+            known.add(lcid)
+            entries[lcid] = (index(months_long, HOST_MONTHS[1], keys), index(months_short, HOST_MONTHS[0], keys),
+                             index(days_long, HOST_DAYS[1], None), index(days_short, HOST_DAYS[0], None))
+        counts = {}
+        for entry in entries.values():
+            counts[entry] = counts.get(entry, 0) + 1
+        default = max(counts, key=counts.get)
+        tables.append((calendar, default, entries[0], {lcid: entry for lcid, entry in sorted(entries.items()) if entry != default}))
+    fmt = lambda entry: '[' + ', '.join(entry) + ']'
+    rust = [f'//! Packed calendar month and weekday names measured on Excel {", ".join(sorted(builds))}.',
+            '//! Generated by tagged-names.py write-calendars from sweep280 text/r11 nm answers.', '',
+            'pub(super) const HOST: u16 = u16::MAX;', 'pub(super) const HOST_WITHOUT_THIRTEENTH: u16 = u16::MAX - 1;', '',
+            '#[rustfmt::skip]', f'pub(super) const LISTS: [&[&str]; {len(lists)}] = [']
+    rust += ['    &[%s],' % ', '.join(rust_text(name) for name in names) for names in lists]
+    rust += ['];', '', '/// Every LCID Excel was asked; another writes what LCID 0 writes.', '#[rustfmt::skip]',
+             f'pub(super) const KNOWN: [u16; {len(known)}] = [']
+    known = sorted(known)
+    rust += ['    ' + ', '.join(f'0x{lcid:04X}' for lcid in known[at:at + 12]) + ',' for at in range(0, len(known), 12)]
+    rust += ['];', '', '/// By packed calendar: the lists most LCIDs write, and those of every other LCID.', '#[rustfmt::skip]',
+             f'pub(super) const CALENDARS: [(u8, [u16; 4], &[(u16, [u16; 4])]); {len(tables)}] = [']
+    for calendar, default, _, overrides in tables:
+        rust.append(f'    (0x{calendar:02X}, {fmt(default)}, &[')
+        rust += [f'        (0x{lcid:04X}, {fmt(entry)}),' for lcid, entry in overrides.items()]
+        rust.append('    ]),')
+    rust.append('];')
+    TABLE.with_name('tagged_calendar_names.rs').write_text('\n'.join(rust) + '\n', encoding='utf-8')
+    print(f'{len(tables)} calendars, {len(known)} LCIDs, {len(lists)} distinct lists')
+
+
 def main():
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest='command', required=True)
@@ -426,6 +517,7 @@ def main():
     h.add_argument('witnesses')
     h.add_argument('positions')
     mh = sub.add_parser('merge-hijri'); mh.add_argument('answers', nargs='+')
+    wc = sub.add_parser('write-calendars'); wc.add_argument('answers', nargs='+')
     args = parser.parse_args()
     if args.command == 'ask':
         ask(args.out)
@@ -435,6 +527,8 @@ def main():
         merge(args.answers, args.out)
     elif args.command == 'merge-hijri':
         merge_hijri(args.answers)
+    elif args.command == 'write-calendars':
+        write_calendars(args.answers)
     else:
         write_hijri(args.witnesses, args.positions)
 

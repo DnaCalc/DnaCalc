@@ -71,6 +71,45 @@ pub(super) fn packed_hijri_name(lcid: Option<u16>, field: Field, index: usize, u
     LISTS[usize::from(lists[field as usize])][index]
 }
 
+/// The lists packed calendar `calendar` writes under a tag's LCID (format/tagged_calendar_names.rs); an
+/// LCID Excel was not asked writes what LCID 0 writes.
+fn packed_calendar_lists(calendar: u8, lcid: Option<u32>) -> [u16; 4] {
+    use super::tagged_calendar_names::{CALENDARS, KNOWN};
+    let lcid = lcid.and_then(|lcid| u16::try_from(lcid).ok()).filter(|lcid| KNOWN.binary_search(lcid).is_ok()).unwrap_or(0);
+    let (_, common, others) = CALENDARS.iter().find(|&&(id, _, _)| id == calendar).expect("a packed calendar with its own names");
+    others.binary_search_by_key(&lcid, |&(id, _)| id).map_or(*common, |at| others[at].1)
+}
+
+/// A month name of a packed calendar with its own names. The Hebrew lists hold the 13 months of a
+/// leap year and then Adar: a common year has no Adar I, and its later months are the leap year's.
+/// Where Excel writes the host's names, they are those of the month's number; month 13 is the host's
+/// December, or nothing.
+pub(super) fn packed_calendar_month(profile: &FormatProfile, calendar: u8, lcid: Option<u32>, field: Field, year: i64, month: i64) -> String {
+    use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
+    let abbreviated = field == Field::MonthsShort;
+    match packed_calendar_lists(calendar, lcid)[field as usize] {
+        HOST => month_name(profile, month.min(12), abbreviated, true, None),
+        HOST_WITHOUT_THIRTEENTH => month_name(profile, month, abbreviated, true, None),
+        list => {
+            let index = if calendar == 8 && !super::calendars::hebrew_leap_year(year) && month >= 6 {
+                if month == 6 { 13 } else { month as usize }
+            } else {
+                month as usize - 1
+            };
+            LISTS[usize::from(list)][index].to_owned()
+        }
+    }
+}
+
+/// A weekday name (Sunday first) of a packed calendar with its own names.
+pub(super) fn packed_calendar_weekday(profile: &FormatProfile, calendar: u8, lcid: Option<u32>, field: Field, weekday: usize) -> String {
+    use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
+    match packed_calendar_lists(calendar, lcid)[field as usize] {
+        HOST | HOST_WITHOUT_THIRTEENTH => weekday_name(profile, weekday, field == Field::WeekdaysShort, true, None),
+        list => LISTS[usize::from(list)][weekday].to_owned(),
+    }
+}
+
 /// Where a name-only locale's names stand among the keys of the tagged names: past every LCID.
 const OWN_KEY: u32 = 0x1_0000;
 
