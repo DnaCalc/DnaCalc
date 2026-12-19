@@ -212,7 +212,12 @@ fn literal_significand(value: f64, places: usize) -> (i64, String) {
 /// (negative places round to tens, hundreds and so on), a half away from zero, as its integer
 /// digits (no leading zero; empty for zero) and exactly `max(places, 0)` decimal digits.
 pub(crate) fn digits(x: f64, places: i32) -> (String, String) {
-    let first = fifteen(x.abs());
+    decimal_digits(fifteen(x.abs()), places)
+}
+
+/// A decimal's magnitude rounded to `places` decimal places as [`digits`] writes it.
+pub(crate) fn decimal_digits(first: ExactDecimal, places: i32) -> (String, String) {
+    let first = ExactDecimal { negative: false, ..first };
     let rounded = first.round_at(-places, Direction::Nearest).unwrap_or(first);
     split(&rounded, places.max(0) as usize)
 }

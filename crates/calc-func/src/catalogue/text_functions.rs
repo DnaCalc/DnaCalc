@@ -502,7 +502,9 @@ ported_shared_family! {
     }
     18 rept_fn |s, a, sv| {
         let text = text_arg(s, a, 0)?;
-        let n = num(s, a, 1)?;
+        // A number past Excel's largest is the most negative whole number, so #VALUE! (Excel
+        // 16.0.20625, cfr2 N08: `=REPT("a",-E1)`).
+        let n = s.whole_number_argument(1, &a[1])?;
         out_text(k::rept(&text, n))
     }
     19 exact_fn |s, a, sv| {
@@ -531,9 +533,11 @@ ported_shared_family! {
             Some(_) => {
                 reject_logical(&a[3])?;
                 let n = s.whole_number_argument(3, &a[3])?;
-                // Excel rejects the 20 binary64 predecessors of i32::MAX as well as the limit.
-                const FIRST_INVALID_INSTANCE: f64 = f64::from_bits((i32::MAX as f64).to_bits() - 20);
-                if n >= FIRST_INVALID_INSTANCE {
+                // An instance that is not below 2^31 - 1 as the worksheet compares numbers (to 15
+                // digits) is #VALUE! (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 subst1.txt:
+                // 2147483647 less 20 times 2^-22 is #VALUE! and equals 2147483647, less 21 times it
+                // is neither; 2147483646.9999951 and 2147483646.5 are instances).
+                if super::comparison::numbers(s, n, f64::from(i32::MAX))? != std::cmp::Ordering::Less {
                     return fail(WorksheetErrorCode::Value);
                 }
                 Some(k::positive(k::date_integer_floor(n)).map_err(Exit::Error)?)

@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num, num_as_stored, num_with_subnormal, scalar_error, text_arg};
+use super::kit::{fail, flag, grid, num_as_stored, num_with_subnormal, scalar_error, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -272,21 +272,30 @@ fn checked_places(places: f64) -> Step<i32> {
     }
 }
 
-/// The number FIXED, DOLLAR and USDOLLAR write: ROUND's overflow number, which a number argument
-/// reads as #NUM!, is a number they cannot write, #VALUE! whatever the places (Excel 16.0.20625,
-/// 2026-12-17, sweep280 text/r5 textmisc.txt with ROUND(2^1023*(2-2^-52),-308): DOLLAR of it with
+/// The number FIXED, DOLLAR and USDOLLAR write, kept as it is stored when it is past Excel's
+/// largest ([`num_as_stored`]): such a number cannot be written, but only once every argument has
+/// been read, an error in the places or the flag being the result (Excel 16.0.20625, 2026-12-19,
+/// sweep280 text/r10 fixed1.txt with ROUND(8E+307*2,-308) and its negation: `=FIXED(B1,1/0)`,
+/// `=FIXED(B1,2,1/0)`, `=DOLLAR(B1,1/0)` and `=USDOLLAR(B1,1/0)` are #DIV/0!, `=FIXED(B2,NA())`
+/// #N/A, `=FIXED(B1,"x")` and `=FIXED(B1,2,TRUE)` #VALUE!; text/r5 textmisc.txt: DOLLAR of it with
 /// 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are #VALUE!).
 fn written_number(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
+    num_as_stored(site, a, 0)
+}
+
+/// #VALUE! for a number past Excel's largest, once [`written_number`]'s arguments are read.
+fn writable(a: &[CalcValue]) -> Step<()> {
     if a[0].is_excel_overflow() {
         return fail(WorksheetErrorCode::Value);
     }
-    num(site, a, 0)
+    Ok(())
 }
 
 fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let number = written_number(site, a)?;
     let places = places(site, a)?;
     let no_commas = a.len() > 2 && flag(site, a, 2)?;
+    writable(a)?;
     let places = checked_places(places)?;
     let profile = site
         .environment()
@@ -305,6 +314,7 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     } else {
         places(site, a)?
     };
+    writable(a)?;
     let mut negative_places = places.is_sign_negative();
     // Excel 20625 en-ZA (dc-0ufsf) keeps the minus on a rounded zero when
     // the decimal point plus the places underflows a signed 32-bit position.
@@ -1172,11 +1182,20 @@ fn thai_number(digits: &str) -> String {
 /// BAHTTEXT: the number rounded to satang (two places, from its 15-digit reading, a half away
 /// from zero) in Thai words. Retained BAHTTEXT readings keep the original negative sign
 /// even when rounding leaves zero baht and zero satang; signed zero itself has no minus word.
+/// A number past Excel's largest is written from the 15 digits its text shows, which have no
+/// sign (Excel 16.0.20625, 2026-12-19, sweep280 text/r10 fixed1.txt: of ROUND(8E+307*2,-308)
+/// and of its negation two hundred followed by 51 millions, of ROUND(±1.75E+307*10,-307) one
+/// hundred and eighty followed by them, as their texts 2E+308 and 1.8E+308 are).
 fn bahttext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let n = num(site, a, 0)?;
-    let (whole, fraction) = format::digits(n, 2);
-    let satang = fraction.trim_start_matches('0');
+    let n = num_as_stored(site, a, 0)?;
+    let (whole, fraction) = if a[0].is_excel_overflow() {
+        format::decimal_digits(crate::number_text::overflow_decimal(n), 2)
+    } else {
+        format::digits(n, 2)
+    };
+    // False for the stored NaN of a number past Excel's largest.
     let negative = n < 0.0;
+    let satang = fraction.trim_start_matches('0');
     let mut out = String::new();
     if negative {
         out.push_str(THAI_MINUS);
