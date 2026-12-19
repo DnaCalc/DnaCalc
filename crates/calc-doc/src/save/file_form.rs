@@ -612,6 +612,23 @@ impl Walk<'_, '_> {
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         for (position, shape) in shapes.iter().enumerate() {
+            // A value parameter of these functions (TRIMRANGE's trim_rows and trim_cols, GROUPBY's
+            // and PIVOTBY's field_headers and depths) takes one value: an array there runs the call
+            // once per element, though their ranges make no dynamic array (Excel 16.0.20625,
+            // sweep280 money r9 TRIM1, r11 TR1, GBV: `=ROWS(INDEX(TRIMRANGE(B1:B10,{1,2}),2))` 5,
+            // `=COLUMNS(TRIMRANGE(B1:B10,{1,2}))` 2, `=ROWS(GROUPBY({"a";"b";"c"},{1;2;3},SUM,{0;0}))` 2).
+            let lifts_value = takes_ranges
+                && (shape.constant_array || shape.array_result)
+                && declaration.is_some_and(|declaration| {
+                    declaration
+                        .parameter(position)
+                        .is_some_and(|parameter| parameter.class == calc_catalogue::ParameterClass::Value)
+                });
+            if lifts_value {
+                self.dynamic = true;
+                multi = true;
+                continue;
+            }
             if !shape.multi
                 || takes_ranges
                 || entry.positions.is_empty()

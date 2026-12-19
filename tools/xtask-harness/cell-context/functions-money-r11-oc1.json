@@ -1,0 +1,4 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r11-oc1":{"names":{},"sheets":[{"cells":{"B39":"=IF($ZZ$1=0,10,NA())","D39":"0x4010000000000000","E39":"=IRR(D39:E39,B39)","ZZ1":"=1"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=E39","function":"?","id":"money-r11-oc1 0000","layout":"money-r11-oc1","layout_sha":"efa9941996d8a1ba9911d8fe5506baccdc1f5cc28051675bfba3e2cb767a1916"},
+{"at":"D!AC1","formula":"=B39","function":"?","id":"money-r11-oc1 0001","layout":"money-r11-oc1","layout_sha":"de542f48bca7dcf35d0c5c7f39bc1841f5fcb035b6120a7e07962fcd863a266f"}
+]}

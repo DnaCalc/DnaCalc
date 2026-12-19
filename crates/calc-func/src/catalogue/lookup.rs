@@ -1920,8 +1920,8 @@ fn indexed(site: &Site<'_>, arguments: &[CalcValue]) -> Step<CalcValue> {
     };
     let value_error = Exit::Error(WorksheetErrorCode::Value);
     let ref_error = || Exit::Error(WorksheetErrorCode::Ref);
-    // Excel INDEX applies the tolerant date_integer_floor (T23 at ceil <= 0, T22 at ceil >= 1)
-    // to row, column, and area selectors before bounds checks (dc-ztvv.26.34..43 / cb28 S1d/S2c/S3b).
+    // Excel INDEX takes the x87 floor of x + 2^31 (date_integer_floor) of the row, column and area
+    // selectors before bounds checks (dc-ztvv.26.34..43 / cb28 S1d/S2c/S3b).
     let (row, column, area_number) = (
         crate::ported::text_kernels::date_integer_floor(row),
         crate::ported::text_kernels::date_integer_floor(column),

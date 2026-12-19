@@ -138,10 +138,14 @@ enum Condition {
 /// Whether the value of a computed criterion holds: a nonzero number, TRUE or the text TRUE in any
 /// case, whether a formula gives it or the cell holds it (Excel 16.0.20625, 2026-12-17: the typed
 /// texts TRUE and true hold for every record, `x`, `1` and `TRUE ` for none, nor do an error, a
-/// blank or a function).
+/// blank or a function). A number below the normal range holds; Excel's number past the largest
+/// does not (sweep280 money r11 DB1, DB3: 2^-1074 and -2^-1074 hold for every record;
+/// `=IF(A2>2,ROUND(8E+307*2,-308),TRUE)` under a heading that names no field passes only the
+/// records it gives TRUE: DSUM 5, DCOUNT 2 over V 2,3,5,7).
 fn holds(value: &CalcValue) -> bool {
     match value.core_ref() {
         _ if value.callable_value().is_some() => false,
+        CoreRef::Number(_) if value.is_excel_overflow() => false,
         CoreRef::Number(n) => n != 0.0,
         CoreRef::Logical(on) => on,
         CoreRef::Text(text) => {

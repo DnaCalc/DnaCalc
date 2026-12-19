@@ -47,7 +47,7 @@ use calc_func::{
     FunctionFault, HeldReferences, ParameterClass, PreparedArguments, RandomSource, ReferenceText,
     TextReference, invoke, invoke_slice,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 /// The caller's random source, shared by every kernel call of one evaluation. A lazy call's
@@ -66,9 +66,40 @@ impl RandomSource for RandomDraws<'_, '_> {
     }
 }
 
-/// The pass's WEEKNUM state shared by the calls of one evaluation (dc-amhpx).
+/// The pass's WEEKNUM state shared by the calls of one evaluation (dc-amhpx), and the week start
+/// of the calls made for the elements of a lifted WEEKNUM or ISOWEEKNUM.
+///
+/// Excel keeps the two apart (Excel 16.0.20625, sweep280 money r11 WK1-WK3, 2026-12-19): the
+/// elements of a lifted call read and leave the element start, so `=WEEKNUM(45000,{1;2;99})`
+/// spills 11, 12, 12 and a later lifted call reads what the last element left
+/// (`=0*WEEKNUM(45000,2)+0*SUM(WEEKNUM(45000,{1;1}))+0*WEEKNUM(45000,2)+WEEKNUM(45000,{99;99})`
+/// spills 11, 11); once a lifted call ends, a plain call has no week start until a plain call
+/// leaves one (`=0*WEEKNUM(45000,1)+0*SUM(WEEKNUM(45000,{2;2}))+WEEKNUM(45000,99)` is #NUM!,
+/// with `+0*WEEKNUM(45000,1)` before the last call 11).
 struct SharedWeek<'w> {
     state: RefCell<&'w mut dyn calc_func::WeekState>,
+    /// The calls now made are the elements of a lifted WEEKNUM or ISOWEEKNUM.
+    lifting: Cell<bool>,
+    /// What the last element call of this evaluation left ([`calc_func::WeekState`]'s form);
+    /// `None` before any.
+    elements: Cell<Option<Option<Option<u8>>>>,
+    /// An element read the element start before any element of this evaluation left one, and a
+    /// later element left one: the answer depends on earlier evaluations, as the plain start's
+    /// (calc-engine's pass state) does.
+    elements_read_fresh: Cell<bool>,
+    elements_history: Cell<bool>,
+}
+
+impl<'w> SharedWeek<'w> {
+    fn new(state: &'w mut dyn calc_func::WeekState) -> Self {
+        Self {
+            state: RefCell::new(state),
+            lifting: Cell::new(false),
+            elements: Cell::new(None),
+            elements_read_fresh: Cell::new(false),
+            elements_history: Cell::new(false),
+        }
+    }
 }
 
 /// One call's view of the shared WEEKNUM state.
@@ -76,10 +107,23 @@ struct WeekView<'a, 'w>(&'a SharedWeek<'w>);
 
 impl calc_func::WeekState for WeekView<'_, '_> {
     fn week_start(&self) -> Option<Option<u8>> {
-        self.0.state.borrow().week_start()
+        if !self.0.lifting.get() {
+            return self.0.state.borrow().week_start();
+        }
+        self.0.elements.get().unwrap_or_else(|| {
+            self.0.elements_read_fresh.set(true);
+            Some(None)
+        })
     }
     fn set_week_start(&mut self, start: Option<Option<u8>>) {
-        self.0.state.borrow_mut().set_week_start(start);
+        if !self.0.lifting.get() {
+            self.0.state.borrow_mut().set_week_start(start);
+            return;
+        }
+        if self.0.elements_read_fresh.get() && matches!(start, Some(Some(_)) | None) {
+            self.0.elements_history.set(true);
+        }
+        self.0.elements.set(Some(start));
     }
 }
 
@@ -196,15 +240,17 @@ pub fn set_call_depth_limit(limit: usize) {
 
 /// Excel's budget for nested LAMBDA calls (OxFml `eval/mod.rs`,
 /// `LOCAL_CALLABLE_RECURSION_BUDGET_UNITS`): each call in progress costs [`CALL_COST`] unit, one
-/// for each argument it is given and one for each evaluated operand waiting in the calling block;
-/// a call that would take the calls in progress past the budget is #NUM!. A named LAMBDA of one
-/// argument calling itself as a tail call reaches 8,190 calls (2 units each), as
-/// `IF(n<=0,0,1+f(n-1))` 5,460, as `1+(1+f(n-1))` 4,095 (Touchstone, build 20625, 2026-12-02);
-/// a LET-bound one passed itself, `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls (`f(f,4094)` answers,
-/// `f(f,4095)` is #NUM!), and the tail call of three arguments `g(g,n-1,a+1)`, 4 units a call,
-/// answers `f(f,4000,0)` and is #NUM! for `f(f,5000,0)` (Excel 16.0.20625 session, sweep280
-/// money rec2, 2026-12-19), where 2 units a call and 1 for each LAMBDA argument would reach 5,460.
-const RECURSION_BUDGET: usize = 16_382;
+/// for each argument it is given and one for each evaluated operand waiting in the calling block,
+/// and a call begins only when the calls in progress, its own cost and its arguments once more
+/// (the evaluated arguments, still held while they are bound) fit the budget; past it the
+/// formula is #NUM!. So a tail call of k arguments reaches the largest N calls with
+/// (N - 1)(1 + k) + (1 + k) + k <= 16,383. Excel's edges: a named LAMBDA of one argument as a
+/// tail call 8,191 calls (`CA(8190)`), as `IF(n<=0,0,1+f(n-1))` 5,461, as `1+(1+f(n-1))` 4,096,
+/// `MAX(f(n-1),0)` 8,191 (Touchstone, build 20625, 2026-12-02); a LET-bound LAMBDA passed itself,
+/// `IF(n<=0,0,1+g(g,n-1))`, 4,095 calls, and the tail call `g(g,n-1,...)` of 2, 3, 4, 5 and 6
+/// arguments 5,460, 4,095, 3,275, 2,729 and 2,339 calls, `1+g(g,n-1,a)` 3,276 (Excel 16.0.20625
+/// session, sweep280 money rec1, rec2, r7rec, r8rec, 2026-12-19).
+const RECURSION_BUDGET: usize = 16_383;
 const CALL_COST: usize = 1;
 
 /// A bounded handoff from the root instruction stream or a cooperative eager kernel.
@@ -620,9 +666,7 @@ fn evaluate_slice(
         None => None,
     };
     let week = match services.pass.week.as_mut() {
-        Some(state) => Some(SharedWeek {
-            state: RefCell::new(&mut **state),
-        }),
+        Some(state) => Some(SharedWeek::new(&mut **state)),
         None => None,
     };
     let observation_reader = services.observation_reader.as_mut().map(|reader| {
@@ -639,6 +683,7 @@ fn evaluate_slice(
     });
     let mut run = Run {
         held: None,
+        element_read: Cell::new(false),
         criterion: false,
         current_name: None,
         name_blocks: Vec::new(),
@@ -692,8 +737,11 @@ fn evaluate_slice(
         if reference_result {
             return Ok(value);
         }
+        // A legacy formula's reference result, and a reference held in a group's cell
+        // ([`CalcValue::group_cell_reference`]), give their implicit intersection with the cell.
+        let intersects = instance.plan.form == FormulaForm::Legacy || value.is_group_cell_reference();
         let value = match (instance.plan.form, value.core_ref()) {
-            (FormulaForm::Legacy, CoreRef::Reference(reference)) => {
+            (_, CoreRef::Reference(reference)) if intersects => {
                 match refops::intersect_cell(reference, at) {
                     Some(cell) => reader.value_of(&ReferenceLike::cell(cell))?,
                     None => CalcValue::error(WorksheetErrorCode::Value),
@@ -757,6 +805,9 @@ fn evaluate_slice(
 }
 
 struct Run<'a, 'r> {
+    /// A value marked [`CalcValue::helper_element`] was read where one value is taken since a
+    /// helper last asked ([`calc_func::CallableInvoker::took_element_value`]).
+    element_read: Cell<bool>,
     current_name: Option<Arc<ActiveName>>,
     /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
     /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
@@ -1614,6 +1665,39 @@ impl Run<'_, '_> {
         value: CalcValue,
         admission: Admission,
     ) -> Result<CalcValue, EvalFault> {
+        // A reference held in a group's cell is read as a legacy formula reads a reference
+        // ([`CalcValue::group_cell_reference`]): where it intersects one, as TYPE's does
+        // (`=TYPE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),1,2))` is 1 in row 1), the
+        // reference gives its implicit intersection with the formula's cell.
+        let one_value = target.0.parameter_class(index) == Some(ParameterClass::Value)
+            || target
+                .0
+                .legacy_place(index)
+                .is_some_and(|legacy| legacy.intersects_reference(false));
+        // A helper's element read where one value is taken: at such a place, at a parameter of a
+        // function that runs once per element (T, N), or at one that takes only a reference given
+        // a value (it runs once per element then), but not as a result IFS or SWITCH chooses
+        // ([`CalcValue::helper_element`]; Excel 16.0.20625, sweep280 money r10 X9, r11 X10:
+        // `MAP({5;6},LAMBDA(v,N(v)))`, `T(v)` and `SUMIF(v,">0")` spill out of a group cell,
+        // `IFS(TRUE,v)` and `SWITCH(1,1,v)` show 5).
+        if value.is_helper_element() {
+            let chosen = match target.0.traits().paired_result {
+                calc_func::PairedResult::Odd => index % 2 == 1,
+                calc_func::PairedResult::EvenAfterSelector => index >= 2 && index % 2 == 0,
+                calc_func::PairedResult::None => false,
+            };
+            let per_element = target.0.traits().lift_dynamic_references
+                || takes_only_a_reference(target, index) && value.as_reference().is_none();
+            if !chosen && (one_value || per_element) {
+                self.element_read.set(true);
+            }
+        }
+        if value.is_group_cell_reference()
+            && target.0.parameter_class(index) != Some(ParameterClass::Value)
+            && one_value
+        {
+            return self.admit_value(value, Admission::IntersectAll);
+        }
         if target.0.parameter_class(index) != Some(ParameterClass::Value) {
             return Ok(value);
         }
@@ -1672,6 +1756,13 @@ impl Run<'_, '_> {
                 {
                     return self.reader.value_of(reference);
                 }
+                // A reference held in a group's cell gives its implicit intersection with the
+                // formula's cell ([`CalcValue::group_cell_reference`]).
+                let admission = if value.is_group_cell_reference() {
+                    Admission::IntersectAll
+                } else {
+                    admission
+                };
                 match admission {
                     Admission::Lift => self.reader.values_of_lazily(reference),
                     Admission::IntersectAll | Admission::IntersectReferences => {
@@ -1798,6 +1889,7 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
+            let admitted = one_value_admitted(target, form, index, admitted);
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -2384,7 +2476,27 @@ impl Run<'_, '_> {
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
         let outer = self.held.replace(Vec::new());
-        let result = self.lifted_elements(target, arguments, synthetic);
+        let week = self.week.filter(|_| {
+            use calc_catalogue::ported::dates::{ISOWEEKNUM, WEEKNUM};
+            [WEEKNUM, ISOWEEKNUM].contains(&target.0.id())
+        });
+        let result = match week {
+            Some(week) => {
+                week.lifting.set(true);
+                let result = self.lifted_elements(target, arguments, synthetic);
+                week.lifting.set(false);
+                // A lifted WEEKNUM leaves a plain call no week start ([`SharedWeek`]).
+                calc_func::WeekState::set_week_start(&mut WeekView(week), Some(None));
+                if week.elements_history.get() {
+                    Err(not_modelled(
+                        "a lifted WEEKNUM that read the element state before its own formula set one",
+                    ))
+                } else {
+                    result
+                }
+            }
+            None => self.lifted_elements(target, arguments, synthetic),
+        };
         let held = std::mem::replace(&mut self.held, outer).unwrap_or_default();
         // An element that waits ends the call, which then runs again from its first element: the
         // events of the elements that ran are shown on the run that completes.
@@ -2838,12 +2950,14 @@ impl Run<'_, '_> {
             let supplied = self.reader.supplied(std::slice::from_ref(first), fault)?;
             call.values[0] = supplied.into_iter().next();
         }
-        let lifted = is_lifted(
-            target,
-            self.instance.plan.form,
-            0,
-            call.values[0].as_ref().expect("first argument"),
-        ) || (target.0.argument_demand() == ArgumentDemand::FallbackOnError
+        // IFERROR and IFNA give an array given on as one value back as it is
+        // ([`one_value_admitted`]; `=ROWS(IFERROR(t,0))` is 1).
+        let first = call.values[0].as_ref().expect("first argument");
+        let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
+        let passed_whole = fallback && first.as_array().is_some_and(CalcArray::is_one_value);
+        let lifted = !passed_whole
+            && is_lifted(target, self.instance.plan.form, 0, first)
+            || (fallback
             && call
                 .values
                 .get(1)
@@ -3230,6 +3344,7 @@ impl Run<'_, '_> {
         let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
         let mut run = Run {
             held: None,
+            element_read: Cell::new(false),
             criterion: true,
             current_name: None,
             name_blocks: Vec::new(),
@@ -3354,10 +3469,11 @@ impl Run<'_, '_> {
             )));
         }
         // Excel's budget counts the call, its arguments and the evaluated operands waiting in the
-        // calling block (the `1` of `1+f(n-1)`, a LET value) ([`RECURSION_BUDGET`]).
+        // calling block (the `1` of `1+f(n-1)`, a LET value); the call begins only if its
+        // arguments also fit a second time, as they are bound ([`RECURSION_BUDGET`]).
         let waiting = self.stack.len().saturating_sub(self.block_base);
         let cost = CALL_COST + argc + waiting;
-        if self.budget + cost > RECURSION_BUDGET {
+        if self.budget + cost + argc > RECURSION_BUDGET {
             return Err(EvalFault::RecursionBudget);
         }
         self.check_depth()?;
@@ -4048,10 +4164,13 @@ fn lifts_over_references(target: Target, form: FormulaForm) -> bool {
 /// Whether `value` is an array holding a reference: OFFSET or INDIRECT lifted over an array
 /// (dc-b1l).
 fn reference_array(value: &CalcValue) -> bool {
+    // A reference a group's cell holds is that cell's value, not one of an array of references
+    // ([`CalcValue::group_cell_reference`]): `=ROWS(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C1),0,0))`
+    // is 2 (Excel 16.0.20625, sweep280 money r11 GR1).
     lifted_array(value).is_some_and(|array| {
-        array
-            .iter_row_major()
-            .any(|element| matches!(element.core_ref(), CoreRef::Reference(_)))
+        array.iter_row_major().any(|element| {
+            matches!(element.core_ref(), CoreRef::Reference(_)) && !element.is_group_cell_reference()
+        })
     })
 }
 
@@ -4071,6 +4190,36 @@ fn first_element(array: &CalcArray) -> CalcValue {
     match value.core_ref() {
         CoreRef::Missing => CalcValue::empty(),
         _ => value.clone(),
+    }
+}
+
+/// An array given on as one value ([`CalcArray::given_as_one_value`]: FILTER's fallback or
+/// TRANSPOSE of an array taken out of a group's cell) as argument `index` of `target` reads it: an
+/// operator, and a parameter that runs the call once per element, the whole array; a parameter
+/// that takes an array whole its first element (Excel 16.0.20625, sweep280 money r11 OV1, OV2: with
+/// t the one-value column 1;2;3, `=t*10`, `=ISNUMBER(t)`, `=ABS(t)` and `=N(t)` spill three
+/// rows, while `=ROWS(SORT(t))`, `=ROWS(TAKE(t,5))`, `=ROWS(HSTACK(t,1))`, `=SUM(t)`,
+/// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Not this rule:
+/// `=VSTACK(t,9)` spills four rows, `=XLOOKUP(3,t,{7;8;9})` is 9 and
+/// `=MMULT(TRANSPOSE(TRANSPOSE(t)),{1;1;1})` 6 (DONE-8, still differing).
+fn one_value_admitted(target: Target, form: FormulaForm, index: usize, value: CalcValue) -> CalcValue {
+    match value.core_ref() {
+        CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
+            // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
+            // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
+            if chooses(target) || target.0.argument_demand() == ArgumentDemand::FallbackOnError {
+                return value;
+            }
+            let whole = CalcValue::array(array.clone().ordinary());
+            let per_element = is_lifted(target, form, index, &whole)
+                || target.0.traits().lift_dynamic_references;
+            if target.0.notation() != calc_func::Notation::Call || per_element {
+                whole
+            } else {
+                first_element(array)
+            }
+        }
+        _ => value,
     }
 }
 
@@ -4365,6 +4514,10 @@ impl CallableInvoker for Callables<'_, '_, '_> {
     ) -> Result<Option<CalcValue>, CallAbandoned> {
         self.slice(callable, arguments, false)
     }
+
+    fn took_element_value(&mut self) -> bool {
+        self.run.element_read.replace(false)
+    }
     fn call(
         &mut self,
         callable: &CalcValue,
@@ -4642,6 +4795,7 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let run = Run {
                 held: None,
+                element_read: Cell::new(false),
                 criterion: false,
                 current_name: None,
                 name_blocks: Vec::new(),
@@ -7084,6 +7238,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let mut child = Run {
             criterion: self.run.criterion,
             held: None,
+            element_read: Cell::new(false),
             current_name: self.run.current_name.clone(),
             name_blocks: self.run.name_blocks.clone(),
             instance: &instance,

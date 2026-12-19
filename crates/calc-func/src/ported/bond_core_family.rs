@@ -2099,10 +2099,6 @@ mod tests {
         }
     }
 
-    // W109: YIELD is intentionally NOT changed by the PRICE binexp fix (its solver keeps the
-    // legacy `powf` price until its schedule is identified). Pin the current recon witnesses
-    // so a future accidental coupling is caught. These are the KNOWN-DRIFTING values
-    // (yield-catalog 19 ULP, yield-par 6 ULP vs Excel); the row stays open.
     // W109 G6-03c: DURATION bit-exact vs live Excel (build 20131) after the
     // `off = (E - A)/E` schedule + `excel_bond_pow` discount + `(diff*cash)/disc`
     // Macaulay body op-graph. b44 6,360 live witnesses: 2247 -> 6217 exact
