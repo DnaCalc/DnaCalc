@@ -7,22 +7,11 @@ use crate::value::{ExcelText, WorksheetErrorCode};
 use super::address_name_classes;
 
 pub(crate) fn address_integer(number: f64) -> i64 {
-    // On ADDRESS's admitted integer range, Excel's observed conversion is
-    // floor(RN53(RN64(number + 2^31)) - 2^31). The two rounding steps admit
-    // the lower neighbor of each integer through these inclusive thresholds.
-    // This reduced comparison avoids platform-dependent extended precision.
-    // W111 retains exact-bit boundary probes for both thresholds and all axes.
-    let upper = number.ceil();
-    let threshold = if upper > 0.0 {
-        2.0_f64.powi(-22) + 2.0_f64.powi(-33)
-    } else {
-        2.0_f64.powi(-23) + 2.0_f64.powi(-34)
-    };
-    if upper - number <= threshold {
-        upper as i64
-    } else {
-        number.floor() as i64
-    }
+    // The whole number every number argument gives: x + 2^31 summed as the x87 sums it, floored,
+    // less 2^31 (`date_integer_floor`); its rounding is what lets the lower neighbour of a whole
+    // number within 2^-22 + 2^-33 (2^-23 + 2^-34 at or below 0) count as it, the boundaries W111
+    // probed on every axis.
+    crate::ported::text_kernels::date_integer_floor(number) as i64
 }
 
 fn address_name_character(unit: u16, initial: bool) -> bool {
