@@ -358,9 +358,10 @@ ported_shared_family! {
         out(s, k::days360(start, end, european))
     }
     11 datedif_fn |s, a, sv| {
-        if let Some(code) = a.iter().find_map(CalcValue::as_error) {
-            return fail(code);
-        }
+        // The start, the end and the unit are read in turn; the first error or unreadable value is
+        // the result, and the dates' range is checked after (sweep280 money r10 D1, A3 "bad", A5
+        // #DIV/0!: `=DATEDIF(A3,A5,"D")` and `=DATEDIF(45000,A3,A5)` are #VALUE!,
+        // `=DATEDIF(-1,A5,"D")` #DIV/0!, `=DATEDIF(45100,45000,A5)` #DIV/0!).
         let start = date_arg(s, a, 0)?;
         let end = date_arg(s, a, 1)?;
         let unit = text_arg(s, a, 2)?;

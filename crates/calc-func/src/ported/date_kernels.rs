@@ -437,37 +437,22 @@ pub(crate) fn datedif(start_serial: f64, end_serial: f64, unit: DateDiffUnit) ->
         }
         DateDiffUnit::M => Ok(((ey - sy) * 12 + month_span) as f64),
         DateDiffUnit::Ym => Ok(month_span.rem_euclid(12) as f64),
-        DateDiffUnit::Yd if rounded_end < rounded_start => {
-            // Equal truncated inputs can round to adjacent dates in reverse order. Excel wraps
-            // the remaining day through March using the start year's calendar. From April on,
-            // it tests the following year with a four-year leap cycle.
-            let leap_day = if sm <= 3 {
-                excel_days_in_month(sy, 2) == 29
-            } else {
-                (sy + 1) % 4 == 0
-            };
-            Ok((365 + i64::from(leap_day) + rounded_end - rounded_start) as f64)
-        }
-        DateDiffUnit::Yd if month_span.rem_euclid(12) == 0 => Ok(remaining_days()),
         DateDiffUnit::Yd => {
-            // With whole months left over, Excel projects the end month and day onto the
-            // start year or its successor, preserving the calendar of the projected year.
-            let year = sy + i64::from((em, ed) < (sm, sd));
-            let projected_end =
-                excel_serial_from_ymd(DateSystem::System1900, year, em, ed).ok_or(W::Num)?;
-            let february_adjustment = if em < 3 || (year == sy && sm > 2) {
-                0
-            } else if em == 3 && ed < sd {
-                // Borrow February from the actual end year.
-                excel_days_in_month(ey, 2) - excel_days_in_month(year, 2)
-            } else if year > sy && sm > 3 && year % 4 == 0 {
-                // An April-or-later start uses the four-year cycle for a
-                // whole February in the next year, including at a century.
-                29 - excel_days_in_month(year, 2)
-            } else {
-                0
-            };
-            Ok(projected_end - rounded_start as f64 + february_adjustment as f64)
+            // The YM whole months from the start's month, then the MD days. The walk meets at most
+            // one February: the start year's has its calendar's length, the next year's 29 days
+            // when that year divides by 4, 2100 too (Excel's answers: the witness bank's 3,270 rows,
+            // sweep280 money r10 YD1 and YD2: `=DATEDIF(DATE(2100,1,15),DATE(2100,6,1),"YD")` is 137,
+            // `=DATEDIF(DATE(2099,4,1),DATE(2101,3,15),"YD")` 349).
+            let walked: i64 = (0..month_span.rem_euclid(12))
+                .map(|k| {
+                    let (year, month) = (sy + (sm - 1 + k) / 12, (sm - 1 + k) % 12 + 1);
+                    match month {
+                        2 if year > sy => 28 + i64::from(year % 4 == 0),
+                        _ => excel_days_in_month(year, month),
+                    }
+                })
+                .sum();
+            Ok((walked as f64) + remaining_days())
         }
         DateDiffUnit::Md => Ok(remaining_days()),
     }
