@@ -1408,7 +1408,7 @@ impl<'c> Lowering<'c> {
             // likewise: catalogue dcuar_text!D1293 captures SUM(FILTERXML(...))
             // as the first matching node, rather than the sum of all nodes.
             if self.form == FormulaForm::Legacy
-                && place != Place::Array
+                && !matches!(place, Place::Array | Place::Lambda)
                 && target.0.traits().intersect_legacy_result
             {
                 tasks.push(Task::Emit {
@@ -1451,6 +1451,7 @@ impl<'c> Lowering<'c> {
                     tasks.push(Task::IndexSource { block });
                 }
                 if self.form == FormulaForm::Legacy
+                    && place != Place::Lambda
                     && target
                         .0
                         .legacy_place(index)
@@ -1940,6 +1941,7 @@ impl<'c> Lowering<'c> {
             names.push(name);
         }
         let _ = place;
+        // The body is no legacy place, whatever place the LAMBDA has ([`Place::Lambda`]).
         let body_block = self.blocks.len();
         self.blocks.push(Vec::new());
         let captured = self.depth();
@@ -1954,7 +1956,7 @@ impl<'c> Lowering<'c> {
             node: body,
             tail: false,
             block: body_block,
-            place: Place::Unknown,
+            place: Place::Lambda,
         });
         for name in names.into_iter().rev() {
             tasks.push(Task::Bind { name });

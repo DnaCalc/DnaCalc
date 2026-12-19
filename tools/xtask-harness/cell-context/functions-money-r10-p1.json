@@ -1,0 +1,20 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r10-p1":{"names":{},"sheets":[{"cells":{"A1":"0x3ff0000000000000","A2":"0x4000000000000000","A3":"0x4010000000000000","B1":"0x4024000000000000","B2":"0x4034000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,x+A1:A2)(1))","function":"SUM","id":"money-r10-p1 0000","layout":"money-r10-p1","layout_sha":"52c39e6683e389511e6301754d2ea489ddbce75491d8f8e4de4fe30dd693464c"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,ROW(A1:A3))(1))","function":"SUM","id":"money-r10-p1 0001","layout":"money-r10-p1","layout_sha":"3e75a40a4586f3b6a2170938df0d64d9214eb23b69d42cf01b04b59f85c94b5e"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,TRANSPOSE(A1:A2))(0))","function":"SUM","id":"money-r10-p1 0002","layout":"money-r10-p1","layout_sha":"e1e1d2f6824d219632dec71a196b4dbaf08fadf3002a48501089e3b59d510d3b"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,ABS(A1:A3))(0))","function":"SUM","id":"money-r10-p1 0003","layout":"money-r10-p1","layout_sha":"a5fd613ad3f8a06e25a1fdc95bd7cfaf99c77c5d4b58a3efc0075ec5a02c94d1"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,x*{1,2})(3))","function":"SUM","id":"money-r10-p1 0004","layout":"money-r10-p1","layout_sha":"8676349600c0d0deddf927d3b3c995549e8dbd6f447379aaa713f93664d6bddd"},
+{"at":"D!AC1","formula":"=SUM(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,ABS(x)),0,0))","function":"SUM","id":"money-r10-p1 0005","layout":"money-r10-p1","layout_sha":"1a99112cd8d3583f0746bfde97bb8abefbb53cbe72fc998c088c7d9f8db6088a"},
+{"at":"D!AC1","formula":"=COUNT(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,x*2),0,0))","function":"COUNT","id":"money-r10-p1 0006","layout":"money-r10-p1","layout_sha":"10ffefb77ae84dc0e9046907cfce38be68d7b82e4c28c52233e01fbef1f2493c"},
+{"at":"D!AC1","formula":"=ROWS(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,ABS(x)),0,0))","function":"ROWS","id":"money-r10-p1 0007","layout":"money-r10-p1","layout_sha":"de3bbb10a96dc3c6ca7aef491a7fcfa6f93069851a6e3a1c142900e5333edded"},
+{"at":"D!AC1","formula":"=AND(GROUPBY({\"a\";\"a\";\"b\"},{1;2;3},LAMBDA(x,x+0),0,0))","function":"AND","id":"money-r10-p1 0008","layout":"money-r10-p1","layout_sha":"57941c1bf500931c9f8adbf7c4023cca891ca4f52e7ae304900239267c00ded6"},
+{"at":"D!AC1","formula":"=OR(GROUPBY({\"a\";\"b\";\"b\"},{0;2;3},LAMBDA(x,x-x),0,0))","function":"OR","id":"money-r10-p1 0009","layout":"money-r10-p1","layout_sha":"69cde6677043aa6fec0797a3d5d2f33bd3f9cb5a5cef29e11d1b23d5906c5d88"},
+{"at":"D!AC1","formula":"=SUM(MAP(A1:A3,LAMBDA(v,v*2)))","function":"SUM","id":"money-r10-p1 0010","layout":"money-r10-p1","layout_sha":"568edc22e056ff91387206c6ee3987cbadd0a658cbe48b22147db8d08a6edc87"},
+{"at":"D!AC1","formula":"=SUM(BYROW(A1:B2,LAMBDA(r,SUM(r*1))))","function":"SUM","id":"money-r10-p1 0011","layout":"money-r10-p1","layout_sha":"394f7f2644b42c63752411c8ececca40859e684d417ff00a2d7fe5f270849d57"},
+{"at":"D!AC1","formula":"=SUM(LET(f,LAMBDA(x,x+B1:B2),f(1)))","function":"SUM","id":"money-r10-p1 0012","layout":"money-r10-p1","layout_sha":"94e591266772323e7b16765ca4fe11bd428b9dbbc2a2346fdfb133c446336fdd"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,IF(A1:A3>1,x,0))(5))","function":"SUM","id":"money-r10-p1 0013","layout":"money-r10-p1","layout_sha":"22e5a0ab478f0547059a42b95a8b14ab98bf9710ab53708c4a1ea9ff45d81723"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,SUM(A1:A3*x))(2))","function":"SUM","id":"money-r10-p1 0014","layout":"money-r10-p1","layout_sha":"93dc8040c51ec5329d04369df43b965aee7fe3815908ca3eff943eb2682f359f"},
+{"at":"D!AC1","formula":"=N(LAMBDA(x,x+A1:A2)(1))","function":"N","id":"money-r10-p1 0015","layout":"money-r10-p1","layout_sha":"7e4709660f208abafc07eb8c4ee0a5cc7239283a7fa638fc253b3529efb90cac"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,INDEX(A1:A3*x,0,1))(2))","function":"SUM","id":"money-r10-p1 0016","layout":"money-r10-p1","layout_sha":"87fa1fa93572100be1573a470d08b179fdd304fa8d4ff9dcb6c64f1abf071ea0"},
+{"at":"D!AC1","formula":"=SUM(LAMBDA(x,COLUMN(A1:B1))(1))","function":"SUM","id":"money-r10-p1 0017","layout":"money-r10-p1","layout_sha":"a81a8c2b33404a3dca69b2f3ad4df1a0e390bb5cf84d848b2f18f9bc06d92090"}
+]}
