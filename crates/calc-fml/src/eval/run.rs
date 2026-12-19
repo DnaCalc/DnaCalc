@@ -2137,7 +2137,16 @@ impl Run<'_, '_> {
             });
             return self.advance_call(call, pending, quantum);
         }
-        let value = if lifted {
+        let value = if lifted && chooses(target) && arguments.iter().any(chosen_one_value) {
+            // As for IF and CHOOSE ([`Run::lazy_finish`]): SWITCH and IFS lifted over their
+            // conditions, choosing an array given on as one value, are worked out over the whole and
+            // over the one value (sweep280 whole r11 ch1: `=ROWS(SWITCH({1},1,t))` and
+            // `=ROWS(IFS({TRUE},t))` are 1).
+            self.lifted(target, &one_value_faces(&arguments, false), synthetic).and_then(|shown| {
+                let seen = self.lifted(target, &one_value_faces(&arguments, true), synthetic)?;
+                Ok(shown_with_seen(shown, seen))
+            })
+        } else if lifted {
             self.lifted(target, &arguments, synthetic)
         } else {
             self.eager(target, &arguments, synthetic)
@@ -3087,6 +3096,17 @@ impl Run<'_, '_> {
                     }
                 })
                 .collect::<Result<Vec<_>, EvalFault>>()?;
+            // IF, CHOOSE and the others that choose, lifted over their condition, choosing an array
+            // given on as one value, are worked out over the whole and over the one value
+            // (Excel 16.0.20625, sweep280 whole r11 ch1, t standing for 4;1;6:
+            // `=CHOOSE({1;1},t)` spills 4;1;#N/A while `=ROWS(..)` of it is 2 and `=SUM(..)` 8,
+            // `=IF({TRUE;FALSE},t,0)` spills 4;0;#N/A while `=SUM(..)` of it is 4).
+            if chooses(target) && values.iter().any(chosen_one_value) {
+                let shown = self.lifted_lazy(target, &one_value_faces(&values, false))?;
+                let seen = self.lifted_lazy(target, &one_value_faces(&values, true))?;
+                self.stack.push(shown_with_seen(shown, seen));
+                return Ok(LazyNext::Pushed);
+            }
             let value = self.lifted_lazy(target, &values)?;
             self.stack.push(value);
             return Ok(LazyNext::Pushed);
@@ -4487,6 +4507,39 @@ fn chooses(target: Target) -> bool {
 /// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
 fn own_array(target: Target, value: CalcValue) -> CalcValue {
     if chooses(target) { value } else { new_array(value) }
+}
+
+/// Whether `value` is an array given on as one value that a chooser works out over both faces:
+/// not what IFERROR or IFNA worked out, which IF, CHOOSE and a LET name hand on whole ([`handed_on`]).
+fn chosen_one_value(value: &CalcValue) -> bool {
+    value.callable_value().is_none()
+        && value.as_array().is_some_and(|array| array.is_one_value() && !array.is_one_value_worked_out())
+}
+
+/// `arguments` with each array given on as one value ([`chosen_one_value`]) as its one value
+/// (`seen`) or as its whole array.
+fn one_value_faces(arguments: &[CalcValue], seen: bool) -> Vec<CalcValue> {
+    arguments
+        .iter()
+        .map(|value| match value.as_array() {
+            Some(array) if chosen_one_value(value) && seen => {
+                array.seen_as_one_value().cloned().unwrap_or_else(|| first_element(array))
+            }
+            Some(array) if chosen_one_value(value) => CalcValue::array(array.clone().ordinary()),
+            _ => value.clone(),
+        })
+        .collect()
+}
+
+/// `shown`, a call's answer over the whole arrays, given on as one value of which a function reads
+/// `seen`, its answer over the one values.
+fn shown_with_seen(shown: CalcValue, seen: CalcValue) -> CalcValue {
+    match shown.as_array() {
+        Some(array) if shown.callable_value().is_none() => {
+            CalcValue::array(array.clone().ordinary().given_as_one_value_seen_as(seen))
+        }
+        _ => shown,
+    }
 }
 
 /// Whether `value` is an array given on as one value ([`CalcArray::is_one_value`]).
