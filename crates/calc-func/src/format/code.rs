@@ -34,7 +34,8 @@
 //! section `/` is a fraction: a digit or the point must stand before it and a digit after it
 //! (`./0` and `0/a0` are accepted, `%/0`, `-/0` and `0/a` are not); a `/` with no kind before it is
 //! rejected (`/0`, `X/Y`). An exponent takes a digit before it and one after it (`E-0` and `0E-` are
-//! rejected). A calendar prefix (`B1`, `B2` first in the section, one after another allowed) takes
+//! rejected), and a section takes one (`0E+0E+0`, `0E+0.0E+0` and `0;0E+0E+0` are rejected, Excel
+//! 16.0.20625, 2026-12-19, sweep280 text/r10 exp2.txt). A calendar prefix (`B1`, `B2` first in the section, one after another allowed) takes
 //! no digit after it. A `_`, `*` or `\` with nothing after it, an unclosed quote and a bare `E` are
 //! rejected.
 
@@ -605,7 +606,7 @@ fn locale_tag(out: &mut Section, body: &str) -> Result<(), Failure> {
         out.locale_declared = true;
         out.locale_position = Some(out.body.chars().count());
         out.numbering = value.and_then(NumberingStyle::from_locale);
-        let packed = value.filter(|value| matches!((value >> 16) & 0xff, 1..=7 | 9..=13 | 16 | 21 | 23));
+        let packed = value.filter(|value| matches!((value >> 16) & 0xff, 1..=23));
         let default_calendar = value.filter(|value| value >> 24 != 0 && (value >> 16) & 0xff == 0);
         out.packed_calendar = packed.map(|value| (value >> 16) as u8);
         // A locale that is a name is read as the name, before it is read as a number: "[$-DE]mmmm"
@@ -658,6 +659,7 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
     // A fraction's `/` or an exponent waiting for a digit after it.
     let mut open_slash = false;
     let mut open_exponent = false;
+    let mut exponent_seen = false;
     let mut digit_seen = false;
     let mut first = true;
     let (mut items, mut run) = (0usize, Run::None);
@@ -744,11 +746,12 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
             _ if Some(c) == group && run == Run::Digits => at += 1,
             // An exponent takes a digit before it and one after it (`E-0` and `0E-` are rejected).
             'E' => {
-                if !matches!(section.get(at + 1), Some('+' | '-')) || !digit_seen {
+                if !matches!(section.get(at + 1), Some('+' | '-')) || !digit_seen || exponent_seen {
                     return reject;
                 }
                 number(&mut kind)?;
                 open_exponent = true;
+                exponent_seen = true;
                 item(&mut items, &mut run, Run::None);
                 at += 2;
             }
