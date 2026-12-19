@@ -177,13 +177,16 @@ fn sign(
     })
 }
 
-/// INT: the largest integer not above the number read to 15 significant digits
-/// ([`ExactDecimal::fifteen`]) when it is below 1E15 in magnitude, and not above its binary64
-/// otherwise, with negative fractions adjusted before truncation (dc-bd5, Excel
-/// 16.0.20527 through COM on 2026-10-30, 109 readings:
+/// INT: the largest integer not above the number read to 15 significant digits, as the directed
+/// functions TRUNC and ROUNDDOWN read it ([`ExactDecimal::fifteen_x87`]), when it is below 1E15 in
+/// magnitude, and not above its binary64 otherwise, with negative fractions adjusted before
+/// truncation (dc-bd5, Excel 16.0.20527 through COM on 2026-10-30, 109 readings:
 /// INT(2.9999999999999996) and INT(2.9999999999999982) are 3, INT(123456789012345.67) is
 /// 123456789012346, INT(-3.0000000000000004) is -3, INT(999999999999999.5) is 1E15, while
-/// INT(4503599627370495.5) is 4503599627370495).
+/// INT(4503599627370495.5) is 4503599627370495; Excel 16.0.20625, sweep280 cfr2 N03: INT(2^47+0.5)
+/// is 140737488355329, INT(-(2^50-0.125)) -1125899906842625). The exact decimal rounded a half
+/// away from zero, which INT read before, gives the same integer on 2.7 million numbers within
+/// three steps of a 15-digit half below an integer (whole r7).
 fn int(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -211,17 +214,19 @@ fn int(
                 whole
             });
         }
-        match ExactDecimal::fifteen(x) {
-            (reading, true) => match reading.round_at(0, Direction::TowardZero) {
-                Some(whole) => {
-                    let whole = site.nearest(&whole)?;
-                    let read = site.nearest(&reading)?;
-                    // Toward zero, one less for a negative reading with a fraction.
-                    Ok(if read < whole { whole - 1.0 } else { whole })
-                }
-                None => site.nearest(&reading),
-            },
-            (_, false) => Ok(decimal::floor(x)),
+        // A number of at most 15 significant digits is its own reading: no reading site.
+        if ExactDecimal::within_fifteen(x) {
+            return Ok(decimal::floor(x));
+        }
+        let reading = ExactDecimal::fifteen_x87(x, true);
+        match reading.round_at(0, Direction::TowardZero) {
+            Some(whole) => {
+                let whole = site.nearest(&whole)?;
+                let read = site.nearest(&reading)?;
+                // Toward zero, one less for a negative reading with a fraction.
+                Ok(if read < whole { whole - 1.0 } else { whole })
+            }
+            None => site.nearest(&reading),
         }
     })
 }
@@ -834,7 +839,10 @@ const VELTKAMP_SPLIT: f64 = 134_217_729.0;
 /// 2^26: from here a subnormal remainder gives #NUM!.
 const MOD_DEKKER_COUNT: f64 = 67_108_864.0;
 
-/// 2^-1026: MOD's smallest subnormal remainder taken from the divisor rather than added to it.
+/// 2^-1026: MOD's smallest subnormal remainder taken from the divisor rather than added to it. It is
+/// where Excel's unary minus starts to change a positive number's sign (NUM.SUBNORMAL.NEGATE:
+/// `0000ffffffffffff` stays positive, `0001000000000000` turns negative), as though the remainder
+/// of the magnitudes were negated that way before the divisor is added to it.
 const SMALLEST_DISTANCE: f64 = f64::MIN_POSITIVE / 16.0;
 
 /// The magnitude of number/divisor at and above which Excel's MOD is #NUM!, measured by bisection
