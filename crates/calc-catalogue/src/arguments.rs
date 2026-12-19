@@ -3,7 +3,7 @@
 //! areas become before its kernel runs (calc-func's `call` module applies them).
 
 /// Whether `spelling` reads its arguments as the Analysis ToolPak's functions do (they, and
-/// NETWORKDAYS.INTL and WORKDAY.INTL): an argument left out at a required position is #N/A, read
+/// NETWORKDAYS.INTL, WORKDAY.INTL, ERF.PRECISE and ERFC.PRECISE): an argument left out at a required position is #N/A, read
 /// as that argument's value in the function's own order, where every other function reads it as
 /// 0, as an operator would; and a reference of several areas is #VALUE! (`=IMSUM((A1:A2,B1:B3),"4-i")`,
 /// `=MULTINOMIAL(2,(A1:A2,B1:B3),1)` and `=XIRR((A1:A2,B1:B3),C2:C3)` are #VALUE! in the grid
@@ -27,9 +27,11 @@
 /// `=MULTINOMIAL(2,)` 1). A function of one argument is written without it only through an
 /// optional parameter: `=LAMBDA([x],IMABS(x))()` is #N/A, as ISEVEN, SQRTPI, ERFC, BIN2DEC and
 /// FACTDOUBLE are there (sweep280 misc1). ERF.PRECISE and ERFC.PRECISE read their argument as ERF
-/// and ERFC do: `=LAMBDA([x],ERF.PRECISE(x))()` and `=LAMBDA([x],ERFC.PRECISE(x))()` are #N/A,
-/// `=ERF.PRECISE((A1,A2))` #VALUE!, and 256 characters computed #VALUE! where 255 are read (sweep280
-/// stats r7 precise1, cfr2 N05).
+/// and ERFC do: `=LAMBDA([x],ERF.PRECISE(x))()` and `=LAMBDA([x],ERFC.PRECISE(x))()` are #N/A, as
+/// `=LAMBDA([x],ERF(x))()` is, and so is `=ERF.PRECISE(IF(TRUE,))`, while `=LAMBDA([x],ERF.PRECISE(x+0))()`
+/// is 0 and GAMMALN.PRECISE, CEILING.PRECISE and FLOOR.PRECISE read it as 0; `=ERF.PRECISE((A1,A2))`
+/// and `=ERF.PRECISE(TRUE)` are #VALUE!, and 256 characters computed #VALUE! where 255 are read
+/// (sweep280 stats r7 precise1, money r10 L2 and L3, cfr2 N05).
 pub fn toolpak(spelling: &str) -> bool {
     TOOLPAK.binary_search(&spelling).is_ok()
 }

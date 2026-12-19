@@ -53,7 +53,8 @@
 //! it, where both lift, down through operators and single-value parameters of eager functions;
 //! IF, IFERROR and the other lazy functions intersect a range there again. Every other place is
 //! [`Place::Unknown`], where a range or an array that meets a single-value place is refused,
-//! since the measurements above do not say what Excel does there.
+//! since the measurements above do not say what Excel does there. A LAMBDA's body is a
+//! [`Place::Lambda`]: no legacy reading reaches into it.
 
 use super::Admission;
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode};
@@ -70,6 +71,11 @@ pub(super) enum Place {
     /// called there takes its arguments as at a formula's root.
     ArrayAggregate,
     Unknown,
+    /// A LAMBDA's body, and everything below it: Excel works it out as a dynamic-array formula,
+    /// also in a formula it stores in the legacy form, with nothing intersected (Excel 16.0.20625,
+    /// sweep280 money r10 P1: `=SUM(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,ABS(x)),0,0))` is 6,
+    /// `=ROWS(GROUPBY(..))` 2, `=AND(GROUPBY(..LAMBDA(x,x+0)..))` #N/A).
+    Lambda,
 }
 
 /// The parameters whose range expression a legacy formula intersects wherever the call is, an
@@ -104,7 +110,7 @@ impl Place {
         match self {
             Place::Value => Admission::IntersectAll,
             Place::Aggregate => Admission::IntersectReferences,
-            Place::Array | Place::ArrayAggregate => Admission::Lift,
+            Place::Array | Place::ArrayAggregate | Place::Lambda => Admission::Lift,
             Place::Unknown => Admission::Refuse,
         }
     }
@@ -124,8 +130,8 @@ impl Place {
         class: Option<ParameterClass>,
         lazy: bool,
     ) -> Place {
-        if self == Place::Unknown {
-            return Place::Unknown;
+        if matches!(self, Place::Unknown | Place::Lambda) {
+            return self;
         }
         if self == Place::ArrayAggregate {
             return Place::Value.argument(spelling, index, class, lazy);

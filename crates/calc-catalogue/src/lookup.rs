@@ -76,7 +76,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
         ],
     )
     .with_three_d(super::ThreeD::new(None, Some(&[0]), Some(&[1, usize::MAX])))
-    .with_result(ResultForm::MayBeReference)
+    .with_result(ResultForm::Reference)
     // dc-b1l (Touchstone 2026-11-16, reference-arrays): an array of references is indexed as an
     // array, its selected element a reference (`=INDEX(OFFSET(A1,{0;1;2},0,2),2,1)` spills 2|3,
     // `=ISREF(INDEX(OFFSET(A1,{0;1;2},0,2),1,1))` is TRUE).
@@ -202,7 +202,7 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[
             Parameter::value_or_reference("value1"),
             Parameter::value_or_reference("value2"),
         ],
-        result: ResultForm::MayBeEither,
+        result: ResultForm::Chosen,
         demand: ArgumentDemand::BranchOnCondition,
         // Dynamic fn2 q193: lifted CHOOSE materializes a selected blank as zero.
         traits: super::EntryTraits::NONE.choose_blanks(),

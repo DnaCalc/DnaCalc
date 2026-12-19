@@ -1452,6 +1452,30 @@ mod names {
                     );
                     assert_eq!(book.dynamic(&formula), want, "{levels}");
                 }
+                // Excel 16.0.20625 through a session Excel (sweep280 money rec1, rec2, 2026-12-19):
+                // the budget ends the formula, so IFERROR and ISERROR see nothing to catch; SUM
+                // around the call does not change the edge; a tail call of three arguments costs
+                // 4 units a call.
+                let rec = "LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),";
+                let tail = "LET(f,LAMBDA(g,n,a,IF(n<=0,a,g(g,n-1,a+1))),";
+                for (formula, want) in [
+                    (format!("=IFERROR({rec}f(f,5000)),7)"), CalcValue::error(W::Num)),
+                    (format!("={rec}ISERROR(f(f,5000)))"), CalcValue::error(W::Num)),
+                    (format!("={rec}f(f,10))"), n(10.0)),
+                    (format!("={rec}f(f,4093))"), n(4093.0)),
+                    (format!("={rec}SUM(f(f,4093),1))"), n(4094.0)),
+                    (format!("={rec}SUM(f(f,4094),1))"), n(4095.0)),
+                    (format!("={rec}SUM(f(f,4095),1))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,4000,0))"), n(4000.0)),
+                    (format!("={tail}f(f,5000,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,5461,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,8000,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,8190,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,8191,0))"), CalcValue::error(W::Num)),
+                    (format!("={tail}f(f,10000,0))"), CalcValue::error(W::Num)),
+                ] {
+                    assert_eq!(book.dynamic(&formula), want, "{formula}");
+                }
                 // The Touchstone rows: other shapes of the same budget.
                 book.name("CA", "LAMBDA(k,IF(k<=0,0,CA(k-1)))");
                 assert_eq!(book.dynamic("=CA(8190)"), n(0.0));

@@ -983,24 +983,45 @@ pub enum EntryClass {
 }
 
 /// What a call of an entry may give, as Excel's formula entry reads it. The default is
-/// [`ResultForm::Value`]. Entry treats both other forms alike: such a call fills a reference
+/// [`ResultForm::Value`]. Entry treats every other form alike: such a call fills a reference
 /// place and may be called.
+///
+/// Beyond entry, Excel reads a call of a [`ResultForm::Reference`] or [`ResultForm::Chosen`]
+/// entry as the operand of a reference it is, as it reads a reference or a name, whatever the
+/// call gives ([`ResultForm::is_reference_operand`]); a call of the other forms is a value that
+/// may hold a reference. TRANSPOSE shows the difference (Excel 16.0.20625, sweep280 money r10
+/// X1 to X5): it builds a new array from a reference operand, which INDEX spills out of a
+/// GROUPBY cell, and turns any other array in place: `TRANSPOSE(IF(TRUE,{7;8}))`,
+/// `TRANSPOSE(INDEX({7;8},0,1))` and `TRANSPOSE(TRIMRANGE({5;6}))` spill there,
+/// `TRANSPOSE(IFS(TRUE,{7;8}))`, `TRANSPOSE(TAKE(A1:B2,1))` and
+/// `TRANSPOSE(XLOOKUP(5,A1:A2,A1:B2))` show their first element, though ISREF of the last two
+/// is TRUE.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ResultForm {
     /// No measured result form is held for this entry.
     Unknown,
     /// A value: never a reference, never a LAMBDA.
     Value,
-    /// A value or a reference (INDEX, OFFSET, INDIRECT, XLOOKUP).
+    /// A value that may be a reference it was given or found (XLOOKUP, TAKE, DROP).
     MayBeReference,
-    /// A value, a reference or a LAMBDA: one of its arguments, as IF and CHOOSE return.
+    /// A reference operand, also where it gives a value (INDEX, OFFSET, INDIRECT, TRIMRANGE).
+    Reference,
+    /// A value that may be a reference or a LAMBDA one of its arguments gave (IFS, SWITCH,
+    /// REDUCE).
     MayBeEither,
+    /// One of its arguments as the operand it is, a reference, a LAMBDA or a value (IF, CHOOSE).
+    Chosen,
 }
 
 impl ResultForm {
     /// Whether the result may be a reference or a LAMBDA.
     pub const fn may_be_reference_or_callable(self) -> bool {
         !matches!(self, ResultForm::Value)
+    }
+
+    /// Whether Excel reads a call as a reference operand (see the type's documentation).
+    pub const fn is_reference_operand(self) -> bool {
+        matches!(self, ResultForm::Reference | ResultForm::Chosen)
     }
 }
 

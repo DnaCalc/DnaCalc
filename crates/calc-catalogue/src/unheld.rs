@@ -315,7 +315,7 @@ const fn reference_operator(
     };
     result.arity = CallableArityShape::exact(1);
     result.parameters = ONE;
-    result.result = ResultForm::MayBeReference;
+    result.result = ResultForm::Reference;
     result
 }
 /// Declarations for entries whose execution is deferred or supplied by a special route.

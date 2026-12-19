@@ -86,6 +86,20 @@ impl OperandForm {
             | OperandForm::Expression => false,
         }
     }
+
+    /// Whether Excel reads this operand as a reference operand, whatever it gives: a reference,
+    /// a name, a LAMBDA, LET or a call of a value, or a call of an entry whose result is a
+    /// reference operand (IF, CHOOSE, INDEX, OFFSET, INDIRECT, TRIMRANGE;
+    /// [`ResultForm::is_reference_operand`]). XLOOKUP, TAKE, IFS and the other calls that fill a
+    /// reference place ([`Self::fills_reference_place`]) give a value that may hold a reference.
+    pub fn is_reference_operand(self) -> bool {
+        match self {
+            OperandForm::Call(id) => catalogue()
+                .resolve(id)
+                .is_ok_and(|target| target.result_form().is_reference_operand()),
+            form => form.fills_reference_place(),
+        }
+    }
 }
 
 /// Why Excel's entry refuses a call of an entry.
