@@ -906,15 +906,10 @@ pub fn gamma_inv_kernel(
         };
     }
     if alpha == 1.0 {
-        use crate::ported::excel_numeric::{excel_log, excel_log1p_times};
-        // Exponential inverse: the distribution logarithm keeps the small
-        // probability before the final stored scale. Fresh Excel20527: 698/698
-        // after final subnormal publication is flushed, plus 48 scaling controls.
-        let unit = if probability < 0.375 {
-            excel_log1p_times(-1.0, -probability)
-        } else {
-            -excel_log(1.0 - probability)
-        };
+        // Exponential inverse: -LN(1 - p) as the distributions' log1p forms it (its own switch at
+        // |p| = 0.375 to the logarithm of the stored 1 - p), before the final stored scale. Fresh
+        // Excel20527: 698/698 after final subnormal publication is flushed, plus 48 scaling controls.
+        let unit = crate::ported::excel_numeric::excel_log1p_times(-1.0, -probability);
         let result = excel_x87_mul(beta, unit);
         return if result.is_finite() {
             Ok(flush_subnormal(result))
