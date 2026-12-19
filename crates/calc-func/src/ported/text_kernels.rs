@@ -425,11 +425,22 @@ pub(crate) fn unichar(n: f64) -> Result<ExcelText, WorksheetErrorCode> {
     Ok(text_from_str(&scalar.to_string()))
 }
 
+/// UNICODE: the number of the text's first character. A high surrogate is a character only with
+/// a low one after it, as a pair; alone it is #VALUE!, while any other unit, a low surrogate
+/// alone among them, is the character of its own number (Excel 16.0.20625, 2026-12-19, sweep280
+/// text/r10 chars1.txt: of U+DE00 alone, before "a" and before U+D83D 56832, of U+DDD0 56784; of
+/// U+D83D alone, before itself, " ", U+0000, and of U+DBFF before U+DBFF U+DE00 #VALUE!).
 pub(crate) fn unicode(text: &ExcelText) -> Result<f64, WorksheetErrorCode> {
-    let mut decoded = std::char::decode_utf16(text.utf16_code_units().iter().copied());
-    match decoded.next() {
-        Some(Ok(scalar)) => Ok(scalar as u32 as f64),
-        Some(Err(_)) | None => Err(WorksheetErrorCode::Value),
+    let units = text.utf16_code_units();
+    match units.first() {
+        None => Err(WorksheetErrorCode::Value),
+        Some(&high @ 0xD800..=0xDBFF) => match units.get(1) {
+            Some(&low @ 0xDC00..=0xDFFF) => {
+                Ok(f64::from(0x10000 + ((u32::from(high) - 0xD800) << 10) + (u32::from(low) - 0xDC00)))
+            }
+            _ => Err(WorksheetErrorCode::Value),
+        },
+        Some(&unit) => Ok(f64::from(unit)),
     }
 }
 

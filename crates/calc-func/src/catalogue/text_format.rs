@@ -1056,31 +1056,41 @@ fn regexreplace(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// profile Excel gives the text as it is (Excel 16.0.20527 under en-ZA, the catalogue's sheet
 /// dczsn3_bytes: full-width and half-width forms, kana, CJK and Hangul are kept). Under the
 /// ja-JP, ko-KR and zh-CN profiles they are refused (bead dc-zsn.3).
+///
+/// Both read at most 255 UTF-16 code units, a longer text #VALUE!, from a cell too (Excel
+/// 16.0.20625, 2026-12-19, sweep280 text/r10 chars1.txt: of 255 a's, of U+0000 and 254 a's and of
+/// 127 emoji and "a" the text, of 256 a's typed or in a cell, of 128 emoji and of 255 a's and
+/// U+0000 #VALUE!); a lone surrogate is kept.
 fn width_conversion(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // A formed error is independent of the language needed for width conversion.
     scalar_error(&a[0])?;
+    // A blank cell and a left-out argument read as empty text.
+    let text = text_arg(site, a, 0)?;
+    if text.len_utf16_code_units() > 255 {
+        return fail(WorksheetErrorCode::Value);
+    }
     // No editing language can change the width of a string with no characters.
     // Retained Excel captures independently confirm ASC("") and DBCS("").
-    if matches!(a[0].core_ref(), CoreRef::Text(text) if text.utf16_code_units().is_empty()) {
-        return Ok(a[0].clone());
-    }
-    // A blank cell is read as empty text by both width conversions.
-    if matches!(a[0].core_ref(), CoreRef::Empty) {
-        return Ok(crate::catalogue::kit::text_value(""));
-    }
-    let (_, profile) = profile(site)?;
-    if matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn) {
+    if !text.utf16_code_units().is_empty() && double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
-    Ok(CalcValue::text(text_arg(site, a, 0)?))
+    Ok(CalcValue::text(text))
+}
+
+/// Whether the call's language is one of the double-byte languages under which ASC, DBCS and
+/// PHONETIC are not measured (ja-JP, ko-KR, zh-CN). A call without a locale profile is refused.
+fn double_byte_language(site: &Site<'_>) -> bool {
+    !matches!(site.environment().and_then(|e| e.profile.as_ref()),
+        Some(profile) if !matches!(profile.id, LocaleId::JaJp | LocaleId::KoKr | LocaleId::ZhCn))
 }
 
 /// PHONETIC under a language with no phonetic guide is #N/A, for a text cell and a blank one
-/// alike (Excel under en-ZA: PHONETIC of a blank cell, and of a cell holding x in the catalogue
-/// oracle's capture). Under Japanese it is not modelled.
+/// alike, and for a cell holding an error, a range and a union of areas (Excel under en-ZA:
+/// PHONETIC of a blank cell, and of a cell holding x in the catalogue oracle's capture; Excel
+/// 16.0.20625, cfr2 N09: of a cell holding #DIV/0!, of (A1,A2) and of A1:A4 #N/A). Under a
+/// double-byte language it is not modelled.
 fn phonetic(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let (_, profile) = profile(site)?;
-    if matches!(profile.id, LocaleId::JaJp) {
+    if double_byte_language(site) {
         return Err(site.not_modelled(None));
     }
     let _ = (a, sv);
@@ -1192,10 +1202,15 @@ fn bahttext(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// `_` written as `%` and two upper-case hex digits; a number or logical is first read as text, as
 /// `&` reads it. A result longer than a cell's text is #VALUE!. Excel 16.0.20430 (dc-uar, the
 /// catalogue oracle's sheet dcuar_text): `~` is encoded, `ENCODEURL("a b")` is `a%20b`,
-/// `ENCODEURL(1E+20)` is `1E%2B20`, and `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!. Text that is
-/// not valid UTF-16 (a lone surrogate) is refused as not modelled.
+/// `ENCODEURL(1E+20)` is `1E%2B20`, and `LEN(ENCODEURL(REPT("é",10000)))` is #VALUE!.
+/// The text ends at its first U+0000, and a lone surrogate before it is #VALUE! (Excel 16.0.20625,
+/// 2026-12-19, sweep280 text/r10 chars1.txt: of "ab", U+0000 "ab", of "a", U+0000, U+D83D "a"; of
+/// "a", U+DE00, "b" and of U+D83D, U+0000, "a" #VALUE!; of U+0000 and "b" empty text).
 fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let text = super::kit::text(site, a, 0)?;
+    let text = text_arg(site, a, 0)?;
+    let Ok(text) = String::from_utf16(value_text::until_nul(text.utf16_code_units())) else {
+        return fail(WorksheetErrorCode::Value);
+    };
     let mut out: Vec<u16> = Vec::with_capacity(text.len());
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_') {
@@ -1571,9 +1586,10 @@ ported_shared_family! {
     9 asc_fn |s, a, sv| { width_conversion(s, a) }
     10 dbcs_fn |s, a, sv| { width_conversion(s, a) }
     // JIS: Excel 16.0.20527 for Windows answers #NAME? to every call (the fn1-jis bank rows,
-    // text, number, logical and empty arguments alike), so the name is held as absent. JIS is not in the dispatch table (Excel holds no such name), and
-    // its member number sits apart from the table's so that no neighbouring ID resolves to an
-    // entry the table does not admit.
+    // text, number, logical and empty arguments alike), so the name is held as absent. JIS is not
+    // in the dispatch table (Excel holds no such name), no spelling resolves to it (a formula
+    // meets it as an unknown name, Catalogue::resolve_surface), and its member number sits apart
+    // from the table's so that no neighbouring ID resolves to an entry the table does not admit.
     100 jis_fn |s, a, sv| { fail(WorksheetErrorCode::Name) }
     // PHONETIC's reference takes only an operand that may give one (dc-mx3x, Excel 16.0.20527,
     // 2026-11-07, Formula2 and Formula alike): `=PHONETIC(2)`, `=PHONETIC({1,2})` and

@@ -486,10 +486,16 @@ impl Catalogue {
         }
         self.by_surface
             .binary_search_by(|entry| surface_order(entry, notation, spelling))
+            .ok()
+            // A name Excel on Windows does not hold (JIS) is no function's name: an unknown name,
+            // #NAME? whatever its arguments, one value (Excel 16.0.20625, 2026-12-19, sweep280
+            // text/r10 chars1.txt: `=JIS()`, `=JIS(1,2,3)` and `=JIS(1/0)` are #NAME?,
+            // `=IFERROR(JIS({1;2}),"x")` is "x"; dc-b1l, Touchstone 2026-11-16: `=JIS(Ja:Ma!A1)`).
+            .filter(|&at| self.by_surface[at].availability != Availability::AbsentOnWindows)
             .map(|at| FunctionCallTarget {
                 entry: self.by_surface[at],
             })
-            .map_err(|_| RegistrationError::UnknownSurface {
+            .ok_or_else(|| RegistrationError::UnknownSurface {
                 notation,
                 spelling: spelling.to_owned(),
             })
@@ -576,8 +582,8 @@ impl Catalogue {
     }
 
     /// Every entry of the name table, ordered by notation and then by spelling: the names Excel
-    /// holds, so neither the add-in's nor an [`Availability::AbsentOnWindows`] name (JIS) is in it,
-    /// though `resolve_surface` still finds the latter and it answers #NAME?.
+    /// holds, so neither the add-in's nor an [`Availability::AbsentOnWindows`] name (JIS) is in it;
+    /// `resolve_surface` finds neither.
     pub fn surfaces(&self) -> impl Iterator<Item = FunctionCallTarget<'_>> + '_ {
         self.by_surface
             .iter()
