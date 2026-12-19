@@ -171,11 +171,18 @@ impl ArrayShape {
 /// array (Excel 16.0.20625, sweep280 money r9 FB3, GB3: with b the boxed {7,8},
 /// `=ROWS(FILTER({1;2},{0;0},b))` 1, `=SUM(TRANSPOSE(b))` 7, `=INDEX(TRANSPOSE(b),1,2)` #REF!,
 /// `=FILTER({1;2},{0;0},b)*2` spills 14, 16 and `=TRANSPOSE(b)` spills 7, 8).
+///
+/// A function that returns an array, given one value of such an array, gives two answers: the
+/// array its call over the whole array makes, which spills and which an operator takes, and what
+/// its call over the one value makes, which a function reading the result sees
+/// ([`CalcArray::given_as_one_value_seen_as`]).
 #[derive(Clone, Debug)]
 pub struct CalcArray {
     shape: ArrayShape,
     cells: Arc<[CalcValue]>,
     exposure: ArrayExposure,
+    /// What a function reads from an array given on as one value, when it is not the first element.
+    seen: Option<Arc<CalcValue>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +202,10 @@ impl PartialEq for CalcArray {
             ArrayExposure::Computed => ArrayExposure::Ordinary,
             exposure => exposure,
         };
-        self.shape == other.shape && exposure(self) == exposure(other) && self.cells == other.cells
+        self.shape == other.shape
+            && exposure(self) == exposure(other)
+            && self.cells == other.cells
+            && self.seen == other.seen
     }
 }
 
@@ -210,6 +220,7 @@ impl CalcArray {
             shape,
             cells: cells.into(),
             exposure: ArrayExposure::Ordinary,
+            seen: None,
         })
     }
 
@@ -220,6 +231,7 @@ impl CalcArray {
             shape: self.shape,
             cells: cells.into(),
             exposure: self.exposure,
+            seen: self.seen.clone(),
         })
     }
 
@@ -229,6 +241,7 @@ impl CalcArray {
             shape: ArrayShape { rows: 1, cols: 1 },
             cells: Arc::from([value]),
             exposure: ArrayExposure::Ordinary,
+            seen: None,
         }
     }
 
@@ -286,9 +299,24 @@ impl CalcArray {
         matches!(self.exposure, ArrayExposure::OneValue)
     }
 
+    /// This array given on as one value, of which a function reads `seen` (see the type's
+    /// documentation).
+    pub fn given_as_one_value_seen_as(mut self, seen: CalcValue) -> Self {
+        self.exposure = ArrayExposure::OneValue;
+        self.seen = Some(Arc::new(seen));
+        self
+    }
+
+    /// What a function reads from this array given on as one value, when it is not its first
+    /// element ([`CalcArray::given_as_one_value_seen_as`]).
+    pub fn seen_as_one_value(&self) -> Option<&CalcValue> {
+        self.seen.as_deref().filter(|_| self.is_one_value())
+    }
+
     /// This array with no exposure: the array an operator works on.
     pub fn ordinary(mut self) -> Self {
         self.exposure = ArrayExposure::Ordinary;
+        self.seen = None;
         self
     }
 
@@ -364,6 +392,11 @@ impl CalcArray {
     pub fn representation_eq(&self, other: &Self) -> bool {
         self.shape == other.shape
             && self.exposure == other.exposure
+            && match (&self.seen, &other.seen) {
+                (None, None) => true,
+                (Some(left), Some(right)) => left.representation_eq(right),
+                _ => false,
+            }
             && self
                 .cells
                 .iter()

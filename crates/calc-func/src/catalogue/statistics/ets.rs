@@ -45,31 +45,47 @@ fn is_matrix(value: &CalcValue) -> bool {
     }
 }
 
-/// The values or times of an argument, each a number or `None` for one that is no number (text, a
-/// logical, a reference an array of references holds), whose pair [`numeric_pairs`] drops.
-fn vector(site: &Site<'_>, data: Grid, count_nonempty: bool) -> Step<Vec<Option<f64>>> {
+/// A value or a time as the pairs read it.
+#[derive(Clone, Copy)]
+enum Point {
+    Number(f64),
+    /// A blank cell.
+    Blank,
+    /// Text, a logical or a reference an array of references holds.
+    NoNumber,
+}
+
+/// The values or times of an argument ([`Point`]); an error is the answer.
+fn vector(data: &Grid, count_nonempty: bool) -> Step<Vec<Point>> {
     data.cells
-        .into_iter()
+        .iter()
         .map(|v| match v.core_ref() {
-            CoreRef::Number(v) => Ok(Some(v)),
+            CoreRef::Number(v) => Ok(Point::Number(v)),
             CoreRef::Error(e) => fail(e),
             // COUNTA uses the number of admitted observations for each time.
-            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(Some(1.0)),
-            CoreRef::Logical(_) | CoreRef::Text(_) | CoreRef::Reference(_) => Ok(None),
-            _ => Err(unfinished(site)),
+            CoreRef::Logical(_) | CoreRef::Text(_) if count_nonempty => Ok(Point::Number(1.0)),
+            CoreRef::Empty | CoreRef::Missing => Ok(Point::Blank),
+            _ => Ok(Point::NoNumber),
         })
         .collect()
 }
 
-/// The pairs of value and time where both are numbers, the others dropped, once the counts are
-/// compared: a series of fewer than two is #DIV/0! ([`prepare`]). Excel 16.0.20625 (sweep280 stats
-/// review follow-up 2, refarr3): `=FORECAST.ETS(5,{3;5;8;13},{1;2;3;"d"})` is
-/// `=FORECAST.ETS(5,{3;5;8},{1;2;3})`, 12.831151; `=FORECAST.ETS(5,{"a";"b";"c";"d"},{1;2;3;4})`,
-/// `=FORECAST.ETS(5,{3;5;8;13},{"a";"b";"c";"d"})` and `=FORECAST.ETS(5,OFFSET(A1,{0;1;2;3},0),
-/// {1;2;3;4})` are #DIV/0!, as are CONFINT, SEASONALITY and STAT over those references.
-fn numeric_pairs(y: Vec<Option<f64>>, t: Vec<Option<f64>>) -> (Vec<f64>, Vec<f64>) {
+/// The pairs of value and time where both are numbers, once the counts are compared: a series of
+/// fewer than two is #DIV/0! ([`prepare`]). A pair whose value or time is no number is dropped
+/// (Excel 16.0.20625, sweep280 stats review follow-up 2, refarr3):
+/// `=FORECAST.ETS(5,{3;5;8;13},{1;2;3;"d"})` is `=FORECAST.ETS(5,{3;5;8},{1;2;3})`, 12.831151;
+/// `=FORECAST.ETS(5,{"a";"b";"c";"d"},{1;2;3;4})`, `=FORECAST.ETS(5,{3;5;8;13},{"a";"b";"c";"d"})`
+/// and `=FORECAST.ETS(5,OFFSET(A1,{0;1;2;3},0),{1;2;3;4})` are #DIV/0!, as are CONFINT,
+/// SEASONALITY and STAT over those references. A blank time drops its pair too, leaving a gap
+/// that data completion fills; a blank value is a missing point at its time, 0 with completion 0
+/// and dropped with completion 1, so that a gap it leaves inside the timeline is filled from its
+/// neighbours and one at either end shortens the series (sweep280 stats r9 ets1: with the values
+/// D1:D16 blank at rows 1, 5 and 12, `=FORECAST.ETS(17,D1:D16,E1:E16,1,0)` is 18.49619230579932
+/// and over D2:D16 18.827803687633143, while with completion 1 both are 20.44591922279397).
+fn numeric_pairs(y: Vec<Point>, t: Vec<Point>, completion: f64) -> (Vec<f64>, Vec<f64>) {
     y.into_iter().zip(t).filter_map(|pair| match pair {
-        (Some(y), Some(t)) => Some((y, t)),
+        (Point::Number(y), Point::Number(t)) => Some((y, t)),
+        (Point::Blank, Point::Number(t)) if completion == 0.0 => Some((0.0, t)),
         _ => None,
     }).unzip()
 }
@@ -3109,8 +3125,13 @@ fn finite(site: &Site<'_>, value: f64) -> Step<CalcValue> {
 /// every triple Excel reported for 16,020 probe histories (eng21 probe_triples,
 /// eng21-23 initial-state probes) except the six that only its trend reset
 /// produces (a candidate with beta 0.001 in place of its own beta; see
-/// seasonal_general).
+/// seasonal_general). The search starts at (0.751, 0.001, 0.001), the first here, and another
+/// candidate replaces it only with a smaller score, so a history every candidate fits without an
+/// error keeps it (Excel 16.0.20625, sweep280 stats r9 ets8: a repeated pattern plus a line,
+/// period 3 on 10 points and period 4 on 36, answers alpha 0.751 and gamma 0.001 in
+/// FORECAST.ETS.STAT, as exact_seasonal's measured histories do).
 const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
+    (0.751, 0.001, 0.001),
     (0.002, 0.001, 0.125),
     (0.002, 0.001, 0.25),
     (0.002, 0.001, 0.5),
@@ -3138,7 +3159,6 @@ const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.666667, 0.5, 0.166667),
     (0.75, 0.001, 0.249),
     (0.75, 0.749, 0.249),
-    (0.751, 0.001, 0.001),
     (0.751, 0.75, 0.001),
     (0.833333, 0.0833333, 0.0833333),
     (0.833333, 0.75, 0.0833333),
@@ -4951,19 +4971,15 @@ fn seasonal_general(
 }
 
 /// Whether an explicit seasonality `season` (at least 2) is fitted seasonally on `n` prepared
-/// points: up to half the history, and above that from 12/7 of a cycle on; at 5/3 of a cycle or
-/// less (and so at or beyond one cycle) the nonseasonal model fits. Measured (Excel 16.0.20625
-/// through Touchstone, lane cbn1, re-asked fuzz rows): seasonality 7 on 12 and 13 points is
-/// seasonal; 3 and 4 on 5, 7 on 11, 8 on 12 and 11 on 17 points are not. Between 5/3 and 12/7 of
-/// a cycle it is unmeasured (`None`).
-fn explicit_period_is_seasonal(n: usize, season: f64) -> Option<bool> {
-    if season <= (n / 2) as f64 || 7.0 * n as f64 >= 12.0 * season {
-        Some(true)
-    } else if 3.0 * n as f64 <= 5.0 * season {
-        Some(false)
-    } else {
-        None
-    }
+/// points: when a cycle and one more point take at most 70% of them, 7n >= 10(season + 1), and
+/// otherwise the nonseasonal model fits. Excel 16.0.20625 (sweep280 stats r9 ets2, ets3, ets4:
+/// the smallest seasonal n is 5, 6, 8, 9, 10, 12, 13, 15, 16, 18, 19, 23, 30, 38, 45 for seasons
+/// 2 to 12, 15, 20, 25, 30, on two different series; ets5, fresh: both sides of the edge for
+/// seasons 13, 14, 16, 17, 18, 22, 40 and 50, and 62 on 90 points, 118 on 170 and 125 on 180,
+/// where 0.7 * n in binary64 lies below the whole number, are seasonal). The nonseasonal fit
+/// reports gamma 2^-52 (FORECAST.ETS.STAT 3).
+fn explicit_period_is_seasonal(n: usize, season: f64) -> bool {
+    7.0 * n as f64 >= 10.0 * (season + 1.0)
 }
 
 /// Route a history the measured paths refused: the automatic or explicit
@@ -4982,11 +4998,7 @@ fn general(
     } else if season == 1.0 {
         detect_period(y)
     } else {
-        match explicit_period_is_seasonal(y.len(), season) {
-            Some(true) => season as usize,
-            Some(false) => 0,
-            None => return Err(unfinished(site)),
-        }
+        if explicit_period_is_seasonal(y.len(), season) { season as usize } else { 0 }
     };
     if period >= 2 {
         seasonal_general(site, y, period, output, statistic, horizon, confidence)
@@ -5072,16 +5084,18 @@ pub(super) fn evaluate(
         }
     }
     enum Observations {
-        Vectors(Vec<Option<f64>>, Vec<Option<f64>>),
+        // The values, also as COUNTA reads them (it counts text and logicals), and the times.
+        Vectors(Vec<Point>, Vec<Point>, Vec<Point>),
         MatrixPair(Grid, Grid),
     }
     let history = grid(site, args, offset, sv)?;
     let observations = if history.rows > 1 && history.cols > 1 || is_matrix(&args[offset + 1]) {
         Observations::MatrixPair(history, grid(site, args, offset + 1, sv)?)
     } else {
-        let y = vector(site, history, false)?;
-        let t = vector(site, grid(site, args, offset + 1, sv)?, false)?;
-        Observations::Vectors(y, t)
+        let y = vector(&history, false)?;
+        let counted = vector(&history, true)?;
+        let t = vector(&grid(site, args, offset + 1, sv)?, false)?;
+        Observations::Vectors(y, counted, t)
     };
     let statistic = if output == Output::Statistic {
         num(site, args, 2)?
@@ -5109,7 +5123,7 @@ pub(super) fn evaluate(
     // Excel coerces scalar options before comparing vector lengths. Numeric
     // option domains are checked after the length comparison (dc-j9k.415).
     let (history_count, timeline_count) = match &observations {
-        Observations::Vectors(y, t) => (y.len(), t.len()),
+        Observations::Vectors(y, _, t) => (y.len(), t.len()),
         Observations::MatrixPair(y, t) => (y.cells.len(), t.cells.len()),
     };
     if history_count != timeline_count {
@@ -5128,7 +5142,11 @@ pub(super) fn evaluate(
         return fail(WorksheetErrorCode::Num);
     }
     let (y, t) = match observations {
-        Observations::Vectors(y, t) => numeric_pairs(y, t),
+        // COUNTA counts the text and logicals of the values as it does in a matrix (Excel
+        // 16.0.20625, sweep280 stats r9 ets6: `=FORECAST.ETS(9,{1;"a";3;4;5;6;7;8},
+        // {1;1;2;3;4;5;6;7},0,1,3)` is 0.7729386482033315, as with TRUE in place of "a").
+        Observations::Vectors(_, counted, t) if aggregation == 3.0 => numeric_pairs(counted, t, completion),
+        Observations::Vectors(y, _, t) => numeric_pairs(y, t, completion),
         Observations::MatrixPair(y, t) => {
             // Excel checks the paired row-major cells after the options and
             // lengths. At the same position, the history cell takes priority.
@@ -5137,7 +5155,7 @@ pub(super) fn evaluate(
             if let Some(error) = error {
                 return fail(error);
             }
-            numeric_pairs(vector(site, y, aggregation == 3.0)?, vector(site, t, false)?)
+            numeric_pairs(vector(&y, aggregation == 3.0)?, vector(&t, false)?, completion)
         }
     };
     let series = prepare(site, y, t, completion, aggregation)?;
@@ -5196,8 +5214,9 @@ pub(super) fn evaluate(
         // interval and #NUM! within a thousandth of a step of either end: zero exactly when
         // -0.999 <= (target - last) / step < -0.001 in binary64 (Excel 16.0.20625, fc7, dc-fvnal:
         // bisected to the adjacent target on timelines of step 1, 3, 7 and 0.1; exactly -0.001 snaps
-        // to the last time and is #NUM!, lane cbn1 run 7: 69 rows of fuzz seed 20261217). Two to twenty
-        // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do),
+        // to the last time and is #NUM!, lane cbn1 run 7: 69 rows of fuzz seed 20261217). However many
+        // observations (fc6, dc-j9k.684: 2- and 3-point histories answer zero as 4-point ones do;
+        // sweep280 stats r9 ets1: 19, 20, 21, 22, 25, 30 and 50 points at a quarter and half a step),
         // whatever the seasonality (fzd1, dc-j9k.785: 120 rows, 4 to 12 points, seasonality 0 to 6)
         // and whatever the order the timeline is given in (dc-j9k.786: 80 rows over descending and
         // shuffled timelines answer as the sorted one does). Uneven timelines and timelines whose
@@ -5207,9 +5226,7 @@ pub(super) fn evaluate(
             Some(h) => h,
             None => (target - series.last) / series.step,
         };
-        if (2..=20).contains(&series.values.len())
-            && (-0.999..-0.001).contains(&along)
-        {
+        if (-0.999..-0.001).contains(&along) {
             return site.number(0.0);
         }
         return fail(WorksheetErrorCode::Num);
@@ -5429,10 +5446,7 @@ fn evaluate_measured(
     let short_history = series.values.len() <= 4;
     let explicit = (season > 1.0 && !short_history)
         .then(|| explicit_period_is_seasonal(series.values.len(), season));
-    if explicit == Some(None) {
-        return Err(unfinished(site));
-    }
-    let nonseasonal_mode = season == 0.0 || short_history || explicit == Some(Some(false));
+    let nonseasonal_mode = season == 0.0 || short_history || explicit == Some(false);
     // The five-point curvature detector above identifies no seasonality for
     // these directly observed histories. The existing nonseasonal forecast
     // agrees with independent Excel controls for exact-scaled histories and
@@ -5488,7 +5502,6 @@ fn evaluate_measured(
     if output == Output::Seasonality {
         return site.number(0.0);
     }
-    // An explicit period of 3/5 of the data or longer uses the nonseasonal model.
     match output {
         Output::Forecast => {
             let product = horizon * trend;

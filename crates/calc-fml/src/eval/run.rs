@@ -1832,7 +1832,7 @@ impl Run<'_, '_> {
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
-        let (lifted, computed_blank_results) = match admitted {
+        let (lifted, computed_blank_results, wholes) = match admitted {
             Ok(admitted) => admitted,
             Err(fault) => {
                 arguments.clear();
@@ -1845,6 +1845,7 @@ impl Run<'_, '_> {
             arguments,
             lifted,
             computed_blank_results,
+            wholes,
             retain,
             synthetic,
             start,
@@ -1863,8 +1864,9 @@ impl Run<'_, '_> {
         argc: usize,
         admission: Admission,
         arguments: &mut Vec<CalcValue>,
-    ) -> Result<(bool, Vec<usize>), EvalFault> {
+    ) -> Result<(bool, Vec<usize>, Vec<(usize, CalcValue)>), EvalFault> {
         let mut lifted = false;
+        let mut wholes = Vec::new();
         let form = self.instance.plan.form;
         let mut computed_blank_results = Vec::new();
         let (read_from, dropped_before, mut selectors) =
@@ -1892,7 +1894,10 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
-            let admitted = one_value_admitted(target, form, index, admitted);
+            let (admitted, whole) = one_value_admitted(target, form, index, admitted);
+            if let Some(whole) = whole {
+                wholes.push((index, whole));
+            }
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -1923,7 +1928,7 @@ impl Run<'_, '_> {
                     self.read_held_references(&arguments[index], target.0.held_references(index))?;
             }
         }
-        Ok((lifted, computed_blank_results))
+        Ok((lifted, computed_blank_results, wholes))
     }
 
     /// The operand of `target` at `position` on the stack. A legacy formula gives a function that
@@ -2072,6 +2077,7 @@ impl Run<'_, '_> {
         mut arguments: Vec<CalcValue>,
         mut lifted: bool,
         computed_blank_results: Vec<usize>,
+        wholes: Vec<(usize, CalcValue)>,
         retain: bool,
         synthetic: bool,
         start: usize,
@@ -2101,6 +2107,13 @@ impl Run<'_, '_> {
             arguments.clear();
             *self.arguments = arguments;
             return Ok(true);
+        }
+        if !lifted && !wholes.is_empty() && calc_catalogue::arguments::returns_array(target.0.spelling()) {
+            let value = self.over_whole_and_one_value(target, &arguments, wholes, synthetic);
+            let completed = value.map(|value| self.complete_call(start, retain, &arguments, value));
+            arguments.clear();
+            *self.arguments = arguments;
+            return completed.map(|()| true);
         }
         if !lifted && target.0.is_resumable() {
             let call = Box::new(PendingCall {
@@ -2168,6 +2181,30 @@ impl Run<'_, '_> {
         *self.arguments = call.arguments;
         self.calls.push(call.scratch);
         completed.map(|()| true)
+    }
+
+    /// A function that returns an array, given one value standing for a whole array at the
+    /// positions of `wholes` ([`one_value_admitted`]), runs over the whole arrays there and over
+    /// the one values in `arguments`: its answer is the first, given on as one value of which a
+    /// function reads the second ([`calc_catalogue::arguments::returns_array`]).
+    fn over_whole_and_one_value(
+        &mut self,
+        target: Target,
+        arguments: &[CalcValue],
+        wholes: Vec<(usize, CalcValue)>,
+        synthetic: bool,
+    ) -> Result<CalcValue, EvalFault> {
+        let seen = self.eager(target, arguments, synthetic)?;
+        let mut whole = arguments.to_vec();
+        for (index, value) in wholes {
+            whole[index] = value;
+        }
+        let shown = self.eager(target, &whole, synthetic)?;
+        let shown = match shown.core_ref() {
+            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
+            _ => CalcArray::from_scalar(shown),
+        };
+        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
     }
 
     /// Runs the eager entry `target` on `arguments` once.
@@ -4203,26 +4240,37 @@ fn first_element(array: &CalcArray) -> CalcValue {
 /// t the one-value column 1;2;3, `=t*10`, `=ISNUMBER(t)`, `=ABS(t)` and `=N(t)` spill three
 /// rows, while `=ROWS(SORT(t))`, `=ROWS(TAKE(t,5))`, `=ROWS(HSTACK(t,1))`, `=SUM(t)`,
 /// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Not this rule:
-/// `=VSTACK(t,9)` spills four rows, `=XLOOKUP(3,t,{7;8;9})` is 9 and
-/// `=MMULT(TRANSPOSE(TRANSPOSE(t)),{1;1;1})` 6 (DONE-8, still differing).
-fn one_value_admitted(target: Target, form: FormulaForm, index: usize, value: CalcValue) -> CalcValue {
+/// What the value is, when the function sees one value, is the array's own
+/// ([`CalcArray::seen_as_one_value`]) or its first element; the whole array is then given back
+/// too, for a function that returns an array ([`calc_catalogue::arguments::returns_array`]):
+/// its call is worked out over both ([`Run::call_admitted`]).
+fn one_value_admitted(
+    target: Target,
+    form: FormulaForm,
+    index: usize,
+    value: CalcValue,
+) -> (CalcValue, Option<CalcValue>) {
     match value.core_ref() {
         CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
             // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
             // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
             if chooses(target) || target.0.argument_demand() == ArgumentDemand::FallbackOnError {
-                return value;
+                return (value, None);
             }
             let whole = CalcValue::array(array.clone().ordinary());
+            // A function that runs once per reference does so from its first such position
+            // (`=T(t)` spills, `=AGGREGATE(14,6,t,1)` sees 1: sweep280 stats r9 grp2).
+            let traits = target.0.traits();
             let per_element = is_lifted(target, form, index, &whole)
-                || target.0.traits().lift_dynamic_references;
+                || traits.lift_dynamic_references && index >= usize::from(traits.lift_references_from);
             if target.0.notation() != calc_func::Notation::Call || per_element {
-                whole
+                (whole, None)
             } else {
-                first_element(array)
+                let seen = array.seen_as_one_value().cloned().unwrap_or_else(|| first_element(array));
+                (seen, Some(whole))
             }
         }
-        _ => value,
+        _ => (value, None),
     }
 }
 
@@ -4929,7 +4977,7 @@ mod tests {
                         } else {
                             admitted.clear();
                             run.admit_arguments(target, 0, index + 1, admission, &mut admitted)
-                                .map(|(lifted, _)| classify(lifted, &admitted[index]))
+                                .map(|(lifted, _, _)| classify(lifted, &admitted[index]))
                         };
                         let actual = match actual {
                             Ok(actual) => actual,
