@@ -174,11 +174,6 @@ const K1_LARGE: [f64; 7] = [
     -0.00068245,
 ];
 
-/// I0 below 3.75, as K0's small-argument form (x <= 2) reads it.
-fn i0<const S: bool>(x: D<S>) -> D<S> {
-    let t = x / D(3.75);
-    horner(&I0_SMALL, t * t)
-}
 
 // Both polynomials and the small-argument product store each operation from PC64.
 fn i1(x: D<true>) -> D<true> {
@@ -204,7 +199,9 @@ fn k_scale(x: D<true>) -> D<true> {
 fn k0(x: D<true>) -> D<true> {
     if x.0 <= 2.0 {
         let h = x / D(2.0);
-        -(ln(h) * i0(x)) + horner(&K0_SMALL, x * x / D(4.0))
+        // I0 as BESSELI's order 0 forms it (a square below the normal range changes nothing there).
+        let i0 = D::new(super::bessel_rational::i0(x.0, &I0_SMALL, &I0_LARGE));
+        -(ln(h) * i0) + horner(&K0_SMALL, x * x / D(4.0))
     } else {
         k_scale(x) * horner(&K0_LARGE, D(2.0) / x)
     }
@@ -223,10 +220,10 @@ fn k1(x: D<true>) -> D<true> {
 
 fn admit_phase(x: D, phase: f64) -> Result<(), WorksheetErrorCode> {
     // R16/R19 Value2 observations, including adjacent input pairs at eleven
-    // function/order/sign combinations. Compare the stored published phase;
-    // no answer, fitted numerical coefficient or argument-specific selector
-    // enters the calculation. Higher forward orders inherit the J0/Y0 bound.
-    if x.0.abs() - phase > ((1_u32 << 27) - 1) as f64 {
+    // function/order/sign combinations. The phase argument |x| - phase, the x87 difference stored
+    // as the asymptotic seeds form it, above 2^27 - 1 is #NUM!. Higher forward orders inherit the
+    // J0/Y0 bound.
+    if excel_x87_sub(x.0.abs(), phase) > ((1_u32 << 27) - 1) as f64 {
         Err(WorksheetErrorCode::Num)
     } else {
         Ok(())
