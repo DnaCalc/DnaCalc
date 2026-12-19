@@ -991,7 +991,32 @@ fn parse(args: &[String]) -> Result<(String, Option<String>, Option<PathBuf>), S
     Ok((verb, family, report))
 }
 
+/// The stack each thread that evaluates a case runs on: it holds the depth Excel's own recursion
+/// budget ends a LAMBDA recursion at, in an unoptimised build (calc-host's
+/// `use_deep_stack_evaluation` asks for 256 MB or more).
+pub(crate) const DEEP_STACK: usize = 512 << 20;
+
+/// Runs `work` on a thread with [`DEEP_STACK`] that evaluates LAMBDA calls as deep as Excel's
+/// recursion budget lets them go, so a deep recursion gets Excel's answer or its #NUM! past the
+/// budget, as the application's host does, and not the 64-level refusal of a 1 MB stack.
+pub(crate) fn on_a_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        let thread = std::thread::Builder::new().stack_size(DEEP_STACK);
+        let deep = thread
+            .spawn_scoped(scope, || {
+                calc_host::use_deep_stack_evaluation();
+                work()
+            })
+            .expect("a thread with a deep stack");
+        deep.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 pub fn run(args: &[String]) -> ExitCode {
+    on_a_deep_stack(|| run_on_this_thread(args))
+}
+
+fn run_on_this_thread(args: &[String]) -> ExitCode {
     if args.first().is_some_and(|verb| verb == "ask") {
         return match crate::cell_ask::run(&args[1..]) {
             Ok(()) => ExitCode::SUCCESS,

@@ -23,7 +23,8 @@
 //! `slow-formulas.txt` beside the kept sets and is never sent again.
 use crate::cargo::Workspace;
 use crate::cell_context::{
-    ANSWERS, CASES, FORMAT, a1, evaluate, recorded_clock, recorded_locale, spill_unread,
+    ANSWERS, CASES, DEEP_STACK, FORMAT, a1, evaluate, recorded_clock, recorded_locale,
+    spill_unread,
 };
 use crate::fuzz::cluster::RowOutcome;
 use crate::fuzz::oracle::{answer_to_encoded, connect_client};
@@ -471,6 +472,7 @@ fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &Value) -> Ve
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 let work = || {
+                    calc_host::use_deep_stack_evaluation();
                     let mut done = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
@@ -495,7 +497,7 @@ fn ours(cells: &Map<String, Value>, formulas: &[String], settings: &Value) -> Ve
                     }
                     done
                 };
-                let thread = std::thread::Builder::new().stack_size(64 << 20);
+                let thread = std::thread::Builder::new().stack_size(DEEP_STACK);
                 thread.spawn_scoped(scope, work).expect("a thread")
             })
             .collect();
@@ -937,6 +939,19 @@ mod tests {
         });
         assert_eq!(plain["spill"], Value::Null);
         assert!(!spill_unread(&plain));
+    }
+
+    #[test]
+    fn a_deep_recursion_gets_excels_answer_not_the_shallow_refusal() {
+        // money-r9-rec2 (Excel 16.0.20625): 4000 levels answer 4000, 5000 pass the recursion budget.
+        let rec = "=LET(f,LAMBDA(g,n,IF(n<=0,0,1+g(g,n-1))),";
+        let (cells, formulas) = read_text(&format!("{rec}f(f,4000))\n{rec}f(f,5000))\n")).unwrap();
+        let answers = ours(&cells, &formulas, &Value::Null);
+        assert_eq!(answers[0]["value"], format!("0x{:016x}", 4000f64.to_bits()));
+        assert_eq!(answers[1]["value"], "error:Num");
+        let case = case(&cells, &formulas[0]);
+        let judged = crate::cell_context::on_a_deep_stack(|| evaluate(&case, None, None));
+        assert_eq!(judged.unwrap()["value"], answers[0]["value"]);
     }
 
     #[test]
