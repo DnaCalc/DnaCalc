@@ -47,7 +47,7 @@ use calc_func::{
     FunctionFault, HeldReferences, ParameterClass, PreparedArguments, RandomSource, ReferenceText,
     TextReference, invoke, invoke_slice,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 /// The caller's random source, shared by every kernel call of one evaluation. A lazy call's
@@ -66,9 +66,40 @@ impl RandomSource for RandomDraws<'_, '_> {
     }
 }
 
-/// The pass's WEEKNUM state shared by the calls of one evaluation (dc-amhpx).
+/// The pass's WEEKNUM state shared by the calls of one evaluation (dc-amhpx), and the week start
+/// of the calls made for the elements of a lifted WEEKNUM or ISOWEEKNUM.
+///
+/// Excel keeps the two apart (Excel 16.0.20625, sweep280 money r11 WK1-WK3, 2026-12-19): the
+/// elements of a lifted call read and leave the element start, so `=WEEKNUM(45000,{1;2;99})`
+/// spills 11, 12, 12 and a later lifted call reads what the last element left
+/// (`=0*WEEKNUM(45000,2)+0*SUM(WEEKNUM(45000,{1;1}))+0*WEEKNUM(45000,2)+WEEKNUM(45000,{99;99})`
+/// spills 11, 11); once a lifted call ends, a plain call has no week start until a plain call
+/// leaves one (`=0*WEEKNUM(45000,1)+0*SUM(WEEKNUM(45000,{2;2}))+WEEKNUM(45000,99)` is #NUM!,
+/// with `+0*WEEKNUM(45000,1)` before the last call 11).
 struct SharedWeek<'w> {
     state: RefCell<&'w mut dyn calc_func::WeekState>,
+    /// The calls now made are the elements of a lifted WEEKNUM or ISOWEEKNUM.
+    lifting: Cell<bool>,
+    /// What the last element call of this evaluation left ([`calc_func::WeekState`]'s form);
+    /// `None` before any.
+    elements: Cell<Option<Option<Option<u8>>>>,
+    /// An element read the element start before any element of this evaluation left one, and a
+    /// later element left one: the answer depends on earlier evaluations, as the plain start's
+    /// (calc-engine's pass state) does.
+    elements_read_fresh: Cell<bool>,
+    elements_history: Cell<bool>,
+}
+
+impl<'w> SharedWeek<'w> {
+    fn new(state: &'w mut dyn calc_func::WeekState) -> Self {
+        Self {
+            state: RefCell::new(state),
+            lifting: Cell::new(false),
+            elements: Cell::new(None),
+            elements_read_fresh: Cell::new(false),
+            elements_history: Cell::new(false),
+        }
+    }
 }
 
 /// One call's view of the shared WEEKNUM state.
@@ -76,10 +107,23 @@ struct WeekView<'a, 'w>(&'a SharedWeek<'w>);
 
 impl calc_func::WeekState for WeekView<'_, '_> {
     fn week_start(&self) -> Option<Option<u8>> {
-        self.0.state.borrow().week_start()
+        if !self.0.lifting.get() {
+            return self.0.state.borrow().week_start();
+        }
+        self.0.elements.get().unwrap_or_else(|| {
+            self.0.elements_read_fresh.set(true);
+            Some(None)
+        })
     }
     fn set_week_start(&mut self, start: Option<Option<u8>>) {
-        self.0.state.borrow_mut().set_week_start(start);
+        if !self.0.lifting.get() {
+            self.0.state.borrow_mut().set_week_start(start);
+            return;
+        }
+        if self.0.elements_read_fresh.get() && matches!(start, Some(Some(_)) | None) {
+            self.0.elements_history.set(true);
+        }
+        self.0.elements.set(Some(start));
     }
 }
 
@@ -622,9 +666,7 @@ fn evaluate_slice(
         None => None,
     };
     let week = match services.pass.week.as_mut() {
-        Some(state) => Some(SharedWeek {
-            state: RefCell::new(&mut **state),
-        }),
+        Some(state) => Some(SharedWeek::new(&mut **state)),
         None => None,
     };
     let observation_reader = services.observation_reader.as_mut().map(|reader| {
@@ -2386,7 +2428,27 @@ impl Run<'_, '_> {
         synthetic: bool,
     ) -> Result<CalcValue, EvalFault> {
         let outer = self.held.replace(Vec::new());
-        let result = self.lifted_elements(target, arguments, synthetic);
+        let week = self.week.filter(|_| {
+            use calc_catalogue::ported::dates::{ISOWEEKNUM, WEEKNUM};
+            [WEEKNUM, ISOWEEKNUM].contains(&target.0.id())
+        });
+        let result = match week {
+            Some(week) => {
+                week.lifting.set(true);
+                let result = self.lifted_elements(target, arguments, synthetic);
+                week.lifting.set(false);
+                // A lifted WEEKNUM leaves a plain call no week start ([`SharedWeek`]).
+                calc_func::WeekState::set_week_start(&mut WeekView(week), Some(None));
+                if week.elements_history.get() {
+                    Err(not_modelled(
+                        "a lifted WEEKNUM that read the element state before its own formula set one",
+                    ))
+                } else {
+                    result
+                }
+            }
+            None => self.lifted_elements(target, arguments, synthetic),
+        };
         let held = std::mem::replace(&mut self.held, outer).unwrap_or_default();
         // An element that waits ends the call, which then runs again from its first element: the
         // events of the elements that ran are shown on the run that completes.
