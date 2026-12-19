@@ -3125,50 +3125,54 @@ fn finite(site: &Site<'_>, value: f64) -> Step<CalcValue> {
 /// every triple Excel reported for 16,020 probe histories (eng21 probe_triples,
 /// eng21-23 initial-state probes) except the six that only its trend reset
 /// produces (a candidate with beta 0.001 in place of its own beta; see
-/// seasonal_general). The search starts at (0.751, 0.001, 0.001), the first here, and another
-/// candidate replaces it only with a smaller score, so a history every candidate fits without an
-/// error keeps it (Excel 16.0.20625, sweep280 stats r9 ets8: a repeated pattern plus a line,
-/// period 3 on 10 points and period 4 on 36, answers alpha 0.751 and gamma 0.001 in
-/// FORECAST.ETS.STAT, as exact_seasonal's measured histories do).
+/// seasonal_general). The search visits them by gamma, then beta, from the smallest, and alpha
+/// from the largest, as the nonseasonal list runs by beta and then alpha from the largest; a
+/// candidate replaces the one kept only with a smaller score. Its first, (0.751, 0.001, 0.001),
+/// is what a history every candidate fits without an error keeps (Excel 16.0.20625, sweep280
+/// stats r9 ets8), and the five-point list SHORT_TWO_PARAMETERS runs in the same order. Exact
+/// periodic histories tie whole groups of candidates on the rounding residue of their fit; the
+/// first of the group is Excel's (r10 ord1, 36 histories of 15 to 73 points and seasons 3 to 12,
+/// found it among all 48 orders by the three gains; ord2, 36 fresh histories where it chooses
+/// unlike the earlier ascending list or one read from the largest alpha: 108 of 108).
 const SEASONAL_PARAMETERS: &[(f64, f64, f64)] = &[
     (0.751, 0.001, 0.001),
-    (0.002, 0.001, 0.125),
-    (0.002, 0.001, 0.25),
-    (0.002, 0.001, 0.5),
-    (0.002, 0.001, 0.75),
-    (0.1, 0.001, 0.899),
-    (0.126, 0.001, 0.001),
-    (0.126, 0.125, 0.001),
-    (0.166667, 0.0833333, 0.0833333),
-    (0.166667, 0.0833333, 0.75),
-    (0.25, 0.001, 0.749),
-    (0.25, 0.249, 0.749),
-    (0.251, 0.001, 0.001),
-    (0.251, 0.001, 0.25),
-    (0.251, 0.25, 0.001),
-    (0.251, 0.25, 0.25),
-    (0.333333, 0.166667, 0.166667),
-    (0.333333, 0.166667, 0.5),
-    (0.5, 0.001, 0.499),
-    (0.5, 0.25, 0.001),
-    (0.5, 0.25, 0.25),
-    (0.5, 0.499, 0.499),
     (0.501, 0.001, 0.001),
+    (0.251, 0.001, 0.001),
+    (0.126, 0.001, 0.001),
+    (0.998, 0.099, 0.001),
+    (0.126, 0.125, 0.001),
+    (0.998, 0.249, 0.001),
+    (0.5, 0.25, 0.001),
+    (0.251, 0.25, 0.001),
+    (0.998, 0.499, 0.001),
     (0.501, 0.5, 0.001),
-    (0.666667, 0.166667, 0.166667),
-    (0.666667, 0.5, 0.166667),
-    (0.75, 0.001, 0.249),
-    (0.75, 0.749, 0.249),
+    (0.998, 0.749, 0.001),
     (0.751, 0.75, 0.001),
+    (0.998, 0.899, 0.001),
     (0.833333, 0.0833333, 0.0833333),
+    (0.166667, 0.0833333, 0.0833333),
     (0.833333, 0.75, 0.0833333),
     (0.9, 0.001, 0.099),
     (0.9, 0.899, 0.099),
-    (0.998, 0.099, 0.001),
-    (0.998, 0.249, 0.001),
-    (0.998, 0.499, 0.001),
-    (0.998, 0.749, 0.001),
-    (0.998, 0.899, 0.001),
+    (0.002, 0.001, 0.125),
+    (0.666667, 0.166667, 0.166667),
+    (0.333333, 0.166667, 0.166667),
+    (0.666667, 0.5, 0.166667),
+    (0.75, 0.001, 0.249),
+    (0.75, 0.749, 0.249),
+    (0.251, 0.001, 0.25),
+    (0.002, 0.001, 0.25),
+    (0.5, 0.25, 0.25),
+    (0.251, 0.25, 0.25),
+    (0.5, 0.001, 0.499),
+    (0.5, 0.499, 0.499),
+    (0.002, 0.001, 0.5),
+    (0.333333, 0.166667, 0.5),
+    (0.25, 0.001, 0.749),
+    (0.25, 0.249, 0.749),
+    (0.002, 0.001, 0.75),
+    (0.166667, 0.0833333, 0.75),
+    (0.1, 0.001, 0.899),
 ];
 
 /// Least-squares residuals of the history against its position x = 1..n, from raw moment sums
@@ -4310,7 +4314,8 @@ fn detect_period(y: &[f64]) -> usize {
             three_support_right = Some(right);
         }
         let mut full_window_peak = 0;
-        let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
+        let (mut pk, mut best_t, mut valley) = (0usize, left, false);
+        let mut hill;
         let narrow = right < left + 4;
         if narrow {
             // A window shorter than the five lags of two three-lag segments
