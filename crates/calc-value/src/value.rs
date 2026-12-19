@@ -758,7 +758,6 @@ enum ValueMetadata {
     GroupCellReference,
     HelperElement,
     Unread(CellKey),
-    FunctionFace(CalcValue),
 }
 
 impl fmt::Debug for CalcValue {
@@ -780,9 +779,6 @@ impl fmt::Debug for CalcValue {
         }
         if let Some(cell) = self.unread_cell() {
             out.field("unread", &cell);
-        }
-        if let Some(face) = self.function_face() {
-            out.field("function_face", face);
         }
         out.finish()
     }
@@ -916,29 +912,6 @@ impl CalcValue {
             Self { core: self.core, metadata: None }
         } else {
             self
-        }
-    }
-
-    /// The array a function worked out from an argument given on as one value
-    /// ([`CalcArray::given_as_one_value`]): `whole`, what it gives from that argument's whole array,
-    /// is what an operator and the formula's result take, while `face`, what it gives from the one
-    /// value, is what a function given this result reads, and it is given on as one value in turn
-    /// (Excel 16.0.20625, sweep280 whole r9 vs2: with t the one-value column 1;2;3, `=VSTACK(t,9)`
-    /// spills 1;2;3;9 and `=VSTACK(t,9)*1` four rows, while `=ROWS(VSTACK(t,9))` is 2,
-    /// `=SUM(VSTACK(t,9))` 10, `=INDEX(VSTACK(t,9),4,1)` #REF! and `=ROWS(DROP(t,1))` #CALC!).
-    pub fn with_function_face(whole: CalcArray, face: CalcValue) -> Self {
-        CalcValue {
-            core: CoreValue::Array(whole.given_as_one_value()),
-            metadata: Some(Arc::new(ValueMetadata::FunctionFace(face))),
-        }
-    }
-
-    /// What a function reads of this array given on as one value ([`Self::with_function_face`]);
-    /// `None` where it reads the array's first element.
-    pub fn function_face(&self) -> Option<&CalcValue> {
-        match self.metadata.as_deref() {
-            Some(ValueMetadata::FunctionFace(face)) => Some(face),
-            _ => None,
         }
     }
 
@@ -1112,8 +1085,7 @@ impl CalcValue {
                 | ValueMetadata::SheetNamedReference
                 | ValueMetadata::GroupCellReference
                 | ValueMetadata::HelperElement
-                | ValueMetadata::Unread(_)
-                | ValueMetadata::FunctionFace(_),
+                | ValueMetadata::Unread(_),
             )
             | None => None,
         }
@@ -1187,9 +1159,6 @@ impl CalcValue {
             (Some(ValueMetadata::Image(left)), Some(ValueMetadata::Image(right))) => left == right,
             (Some(ValueMetadata::Cube(left)), Some(ValueMetadata::Cube(right))) => left == right,
             (Some(ValueMetadata::Unread(left)), Some(ValueMetadata::Unread(right))) => left == right,
-            (Some(ValueMetadata::FunctionFace(left)), Some(ValueMetadata::FunctionFace(right))) => {
-                left.representation_eq(right)
-            }
             _ => false,
         };
         same_qualification

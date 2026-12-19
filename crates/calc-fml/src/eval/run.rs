@@ -1832,7 +1832,7 @@ impl Run<'_, '_> {
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
-        let (lifted, computed_blank_results, narrowed) = match admitted {
+        let (lifted, computed_blank_results) = match admitted {
             Ok(admitted) => admitted,
             Err(fault) => {
                 arguments.clear();
@@ -1845,7 +1845,6 @@ impl Run<'_, '_> {
             arguments,
             lifted,
             computed_blank_results,
-            narrowed,
             retain,
             synthetic,
             start,
@@ -1855,11 +1854,8 @@ impl Run<'_, '_> {
     }
 
     /// Admits the `argc` arguments of `target` that start at `start` on the stack into
-    /// `arguments`, leaving the stack as it is. Gives whether the call is lifted, the
-    /// paired-result positions whose argument was a computed blank, and each argument given on as
-    /// one value that the call reads as one value, with the whole array it stands for
-    /// ([`one_value_admitted`]).
-    #[allow(clippy::type_complexity)]
+    /// `arguments`, leaving the stack as it is. Gives whether the call is lifted and the
+    /// paired-result positions whose argument was a computed blank.
     fn admit_arguments(
         &self,
         target: Target,
@@ -1867,9 +1863,8 @@ impl Run<'_, '_> {
         argc: usize,
         admission: Admission,
         arguments: &mut Vec<CalcValue>,
-    ) -> Result<(bool, Vec<usize>, Vec<(usize, CalcValue)>), EvalFault> {
+    ) -> Result<(bool, Vec<usize>), EvalFault> {
         let mut lifted = false;
-        let mut narrowed = Vec::new();
         let form = self.instance.plan.form;
         let mut computed_blank_results = Vec::new();
         let (read_from, dropped_before, mut selectors) =
@@ -1897,8 +1892,7 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
-            let (admitted, whole) = one_value_admitted(target, form, index, admitted);
-            narrowed.extend(whole.map(|whole| (index, whole)));
+            let admitted = one_value_admitted(target, form, index, admitted);
             lifted |= is_lifted(target, self.instance.plan.form, index, &admitted);
             arguments.push(admitted);
         }
@@ -1929,7 +1923,7 @@ impl Run<'_, '_> {
                     self.read_held_references(&arguments[index], target.0.held_references(index))?;
             }
         }
-        Ok((lifted, computed_blank_results, narrowed))
+        Ok((lifted, computed_blank_results))
     }
 
     /// The operand of `target` at `position` on the stack. A legacy formula gives a function that
@@ -2078,7 +2072,6 @@ impl Run<'_, '_> {
         mut arguments: Vec<CalcValue>,
         mut lifted: bool,
         computed_blank_results: Vec<usize>,
-        narrowed: Vec<(usize, CalcValue)>,
         retain: bool,
         synthetic: bool,
         start: usize,
@@ -2125,7 +2118,6 @@ impl Run<'_, '_> {
             self.lifted(target, &arguments, synthetic)
         } else {
             self.eager(target, &arguments, synthetic)
-                .and_then(|face| self.with_whole_faces(target, &arguments, narrowed, synthetic, face))
         };
         let completed = value.map(|value| self.complete_call(start, retain, &arguments, value));
         arguments.clear();
@@ -2176,39 +2168,6 @@ impl Run<'_, '_> {
         *self.arguments = call.arguments;
         self.calls.push(call.scratch);
         completed.map(|()| true)
-    }
-
-    /// A call's result where it read an argument given on as one value as that one value
-    /// (`narrowed`, each with the whole array it stands for): `face`, what the call gave, when it
-    /// is a number, a text or any one value; otherwise, when the call gives an array from the whole
-    /// arrays too, that array, which a function given it reads as `face`
-    /// ([`CalcValue::with_function_face`]). So the shape and elements shown and given to an
-    /// operator come from the whole arrays, the size and values a function reads from the one
-    /// value (Excel 16.0.20625, sweep280 whole r9 vs2: t the one-value column 1;2;3, `=TAKE(t,2)`
-    /// spills 1;2 and `=ROWS(TAKE(t,2))` is 1, `=DROP(t,1)` spills 2;3 and `=ROWS(DROP(t,1))` is
-    /// #CALC!, `=SORT(t,,-1)` spills 3;2;1 and `=ROWS(SORT(t,,-1))` is 1, `=ROWS(t)` is 1).
-    fn with_whole_faces(
-        &mut self,
-        target: Target,
-        arguments: &[CalcValue],
-        narrowed: Vec<(usize, CalcValue)>,
-        synthetic: bool,
-        face: CalcValue,
-    ) -> Result<CalcValue, EvalFault> {
-        if narrowed.is_empty() || face.callable_value().is_some() {
-            return Ok(face);
-        }
-        let mut whole_arguments = arguments.to_vec();
-        for (index, whole) in narrowed {
-            whole_arguments[index] = whole;
-        }
-        let whole = self.eager(target, &whole_arguments, synthetic)?;
-        Ok(match whole.as_array() {
-            Some(array) if whole.callable_value().is_none() => {
-                CalcValue::with_function_face(array.clone(), face)
-            }
-            _ => face,
-        })
     }
 
     /// Runs the eager entry `target` on `arguments` once.
@@ -4240,40 +4199,30 @@ fn first_element(array: &CalcArray) -> CalcValue {
 /// An array given on as one value ([`CalcArray::given_as_one_value`]: FILTER's fallback or
 /// TRANSPOSE of an array taken out of a group's cell) as argument `index` of `target` reads it: an
 /// operator, and a parameter that runs the call once per element, the whole array; a parameter
-/// that takes an array whole its first element, or for an array a call worked out from such an
-/// argument what it worked out from the one value (Excel 16.0.20625, sweep280 money r11 OV1, OV2: with
+/// that takes an array whole its first element (Excel 16.0.20625, sweep280 money r11 OV1, OV2: with
 /// t the one-value column 1;2;3, `=t*10`, `=ISNUMBER(t)`, `=ABS(t)` and `=N(t)` spill three
 /// rows, while `=ROWS(SORT(t))`, `=ROWS(TAKE(t,5))`, `=ROWS(HSTACK(t,1))`, `=SUM(t)`,
-/// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Such a call is
-/// also run on the whole array: an array it gives so is what it shows (`=VSTACK(t,9)` spills four
-/// rows; [`Run::with_whole_faces`]). Not this rule: `=XLOOKUP(3,t,{7;8;9})` is 9 and
+/// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Not this rule:
+/// `=VSTACK(t,9)` spills four rows, `=XLOOKUP(3,t,{7;8;9})` is 9 and
 /// `=MMULT(TRANSPOSE(TRANSPOSE(t)),{1;1;1})` 6 (DONE-8, still differing).
-fn one_value_admitted(
-    target: Target,
-    form: FormulaForm,
-    index: usize,
-    value: CalcValue,
-) -> (CalcValue, Option<CalcValue>) {
+fn one_value_admitted(target: Target, form: FormulaForm, index: usize, value: CalcValue) -> CalcValue {
     match value.core_ref() {
         CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
             // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
             // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
             if chooses(target) || target.0.argument_demand() == ArgumentDemand::FallbackOnError {
-                return (value, None);
+                return value;
             }
             let whole = CalcValue::array(array.clone().ordinary());
             let per_element = is_lifted(target, form, index, &whole)
                 || target.0.traits().lift_dynamic_references;
             if target.0.notation() != calc_func::Notation::Call || per_element {
-                (whole, None)
+                whole
             } else {
-                // What a call worked out from such an argument is read as it worked it out from
-                // the one value ([`CalcValue::with_function_face`]).
-                let one = value.function_face().cloned().unwrap_or_else(|| first_element(array));
-                (one, Some(whole))
+                first_element(array)
             }
         }
-        _ => (value, None),
+        _ => value,
     }
 }
 
@@ -4326,13 +4275,10 @@ fn own_array(target: Target, value: CalcValue) -> CalcValue {
     if chooses(target) { value } else { new_array(value) }
 }
 
-/// `value`, an array (not a LAMBDA value) marked as worked out element by element. An array given
-/// on as one value is given back as it is, with what a function reads of it
-/// ([`CalcValue::with_function_face`]; Excel 16.0.20625, sweep280 whole r9 vs3: with t the one-value
-/// column 4;6;2, `=ROWS(IFERROR(VSTACK(t,9),0))` is 2).
+/// `value`, an array (not a LAMBDA value) marked as worked out element by element.
 fn new_array(value: CalcValue) -> CalcValue {
     match value.as_array() {
-        Some(array) if value.callable_value().is_none() && !array.is_one_value() => {
+        Some(array) if value.callable_value().is_none() => {
             CalcValue::array(array.clone().computed_for_group_index())
         }
         _ => value,
@@ -4345,11 +4291,7 @@ fn passed_on(arguments: &[CalcValue], value: CalcValue) -> CalcValue {
             && value.as_array().is_some_and(CalcArray::is_computed_for_group_index)
     };
     match value.as_array() {
-        Some(array)
-            if value.callable_value().is_none()
-                && !array.is_one_value()
-                && arguments.iter().any(marked) =>
-        {
+        Some(array) if value.callable_value().is_none() && arguments.iter().any(marked) => {
             CalcValue::array(array.clone().computed_for_group_index())
         }
         _ => value,
@@ -4987,7 +4929,7 @@ mod tests {
                         } else {
                             admitted.clear();
                             run.admit_arguments(target, 0, index + 1, admission, &mut admitted)
-                                .map(|(lifted, _, _)| classify(lifted, &admitted[index]))
+                                .map(|(lifted, _)| classify(lifted, &admitted[index]))
                         };
                         let actual = match actual {
                             Ok(actual) => actual,
