@@ -183,15 +183,7 @@ pub fn fv(
     }
 }
 
-/// Excel's negation: a number whose high 16 bits are zero (+0 and the positives below 2^-1026,
-/// crate::catalogue::excel_hi16_zero) is left as it is, every other one changes sign, so a value
-/// below 2^-1026 of either sign comes out positive. FV and PV negate their balance with it, and RATE
-/// forms its next rate and tests its flat balance with the same high-word test (Excel 16.0.20625.20142,
-/// dc-j9k.97: FV keeps the magnitude of a subnormal balance below 2^-1026; RATE treats a fall of the
-/// balance below 2^-1026 as flat and keeps the magnitude of a tiny next rate).
-fn excel_negate(value: f64) -> f64 {
-    if crate::catalogue::excel_hi16_zero(value) { value } else { -value }
-}
+use crate::ported::real_policy::excel_negate;
 
 /// The balance `pv * factor + pmt * term`, each product stored as +0 below the normal range before
 /// their stored sum. Two subnormal terms whose sum would be normal distinguish these stores from

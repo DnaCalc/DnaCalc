@@ -11,7 +11,7 @@
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, grid, num, num_as_stored, num_with_subnormal, numbers, out, out_with_subnormal,
+    fail, flag, given, grid, num, num_as_stored, numbers, out, out_with_subnormal,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -43,9 +43,9 @@ fn nums<const N: usize>(site: &Site<'_>, a: &[CalcValue]) -> Step<[f64; N]> {
 }
 
 fn beta_inverse(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let p = num_with_subnormal(site, a, 0)?;
-    let alpha = num_with_subnormal(site, a, 1)?;
-    let beta = num_with_subnormal(site, a, 2)?;
+    let p = num(site, a, 0)?;
+    let alpha = num(site, a, 1)?;
+    let beta = num(site, a, 2)?;
     let lower = if given(a, 3) { num(site, a, 3)? } else { 0.0 };
     let upper = if given(a, 4) { num(site, a, 4)? } else { 1.0 };
     out_with_subnormal(site, bg::beta_inv_kernel(p, alpha, beta, lower, upper))
@@ -96,15 +96,15 @@ ported_shared_family! {
         out(s, nl::norm_s_inv_worksheet(num(s, a, 0)?))
     }
     9 lognorm_dist |s, a, sv| {
-        let x = num_with_subnormal(s, a, 0)?;
+        let x = num(s, a, 0)?;
         let m = num(s, a, 1)?;
-        let sd_ = num_with_subnormal(s, a, 2)?;
+        let sd_ = num(s, a, 2)?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, flag(s, a, 3)?))
     }
     10 lognormdist |s, a, sv| {
-        let x = num_with_subnormal(s, a, 0)?;
+        let x = num(s, a, 0)?;
         let m = num(s, a, 1)?;
-        let sd_ = num_with_subnormal(s, a, 2)?;
+        let sd_ = num(s, a, 2)?;
         out(s, nl::lognorm_dist_kernel(x, m, sd_, true))
     }
     11 lognorm_inv |s, a, sv| {
@@ -127,7 +127,7 @@ ported_shared_family! {
         let [alpha, sd_, n] = nums::<3>(s, a)?;
         out(s, ct::confidence_t_kernel(alpha, sd_, n))
     }
-    16 gauss |s, a, sv| { out(s, k::gauss_fn::gauss_kernel(num_with_subnormal(s, a, 0)?)) }
+    16 gauss |s, a, sv| { out(s, k::gauss_fn::gauss_kernel(num(s, a, 0)?)) }
     17 phi |s, a, sv| { out(s, k::phi_fn::phi_kernel(num(s, a, 0)?)) }
     // Chi-squared.
     20 chisq_dist |s, a, sv| {
@@ -219,8 +219,8 @@ ported_shared_family! {
     // Beta and gamma.
     50 beta_dist |s, a, sv| {
         let x = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         let cumulative = flag(s, a, 3)?;
         let lower = if given(a, 4) { num(s, a, 4)? } else { 0.0 };
         let upper = if given(a, 5) { num(s, a, 5)? } else { 1.0 };
@@ -235,8 +235,8 @@ ported_shared_family! {
     }
     51 betadist |s, a, sv| {
         let x = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         let lower = if given(a, 3) { num(s, a, 3)? } else { 0.0 };
         let upper = if given(a, 4) { num(s, a, 4)? } else { 1.0 };
         let result = bg::beta_dist_worksheet(x, alpha, beta, true, lower, upper);
@@ -254,32 +254,32 @@ ported_shared_family! {
     }
     54 gamma_dist |s, a, sv| {
         let x = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
     }
     55 gammadist |s, a, sv| {
         let x = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
     }
     56 gamma_inv |s, a, sv| {
         let p = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
     57 gammainv |s, a, sv| {
         let p = num(s, a, 0)?;
-        let alpha = num_with_subnormal(s, a, 1)?;
-        let beta = num_with_subnormal(s, a, 2)?;
+        let alpha = num(s, a, 1)?;
+        let beta = num(s, a, 2)?;
         out(s, bg::gamma_inv_kernel(p, alpha, beta))
     }
-    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(super::kit::num_with_subnormal(s, a, 0)?)) }
-    59 gammaln |s, a, sv| { out(s, sd::gammaln_kernel(num_with_subnormal(s, a, 0)?)) }
+    58 gamma |s, a, sv| { out(s, sd::gamma_kernel(num(s, a, 0)?)) }
+    59 gammaln |s, a, sv| { out(s, sd::gammaln_kernel(num(s, a, 0)?)) }
     60 gammaln_precise |s, a, sv| {
-        out(s, sd::gammaln_precise_kernel(num_with_subnormal(s, a, 0)?))
+        out(s, sd::gammaln_precise_kernel(num(s, a, 0)?))
     }
     61 weibull_dist |s, a, sv| {
         let [x, alpha, beta] = nums::<3>(s, a)?;

@@ -33,8 +33,8 @@ mod tests {
         assert_eq!(gauss_kernel(1.0).unwrap().to_bits(), 0x3fd5d897a241a6fc);
         let gauss_neg1 = gauss_kernel(-1.0).unwrap();
         assert!(
-            gauss_neg1.to_bits().abs_diff(0xbfd5d897a241a6fc) <= 1,
-            "G-F3 should not add error beyond the ERFC body; got {:#x}",
+            gauss_neg1.to_bits().abs_diff(0xbfd5d897a241a6fc) == 0,
+            "Excel 16.0.20625 GAUSS(-1) (sweep280 dist r9 N1-9); got {:#x}",
             gauss_neg1.to_bits()
         );
         assert_eq!(gauss_kernel(0.0).unwrap().to_bits(), 0);

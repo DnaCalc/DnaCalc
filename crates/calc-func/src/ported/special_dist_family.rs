@@ -220,9 +220,11 @@ pub fn weibull_dist_kernel(
     // 2.0431382685972307E+83, 215 units above x^(-1 + 2^-53)).
     let shape_less_one = crate::ported::excel_numeric::excel_x87_sub(alpha, 1.0);
     if !cumulative && denominator == 0.0 {
-        // Excel gives #NUM! if a finite exponent overflows in exp at either
-        // density power site. An already overflowing exponent still leaves
-        // #DIV/0! when neither site has that exp overflow (dc-j9k.366/.521).
+        // The density's two powers are EXP of a stored exponent, and an EXP whose finite exponent
+        // overflows is #NUM! before the division by the zero denominator is #DIV/0!; no other
+        // overflow counts, an exponent already infinite (x / beta past the range) included
+        // (dc-j9k.366/.521; Excel 16.0.20625, sweep280 dist r9 WEIBZ9: WEIBULL.DIST(1,1.1,1E-307,
+        // FALSE) #NUM!, WEIBULL.DIST(1E+10,1.1,1E-307,FALSE) and (1E+300,1.1,1E-307,FALSE) #DIV/0!).
         let exp_overflows = |exponent: f64| exponent.is_finite() && !excel_exp(exponent).is_finite();
         let error = if exp_overflows(ratio_exponent) || exp_overflows(power_exponent(x, shape_less_one)) {
             WorksheetErrorCode::Num
@@ -242,14 +244,11 @@ pub fn weibull_dist_kernel(
         return Err(WorksheetErrorCode::Num);
     }
     let value = if cumulative {
-        // The small-power correction stores its arithmetic through x87 too (dc-j9k.80).
-        // A result below 2^-1026 comes back negative (live Excel, powers 2^-1027 .. 2^-1074).
-        let v = -excel_expm1_spilled(-power);
-        if v > 0.0 && v.to_bits() < 0x0001_0000_0000_0000 {
-            -v
-        } else {
-            v
-        }
+        // 1 - EXP(-power) as -EXPM1(-power), the correction's arithmetic stored through x87 too
+        // (dc-j9k.80). The power is negated as Excel negates a number, which leaves one below
+        // 2^-1026 as it is, and the result on the unit, so such a power comes back negative (live
+        // Excel, powers 2^-1027 .. 2^-1074; sweep280 dist r9 WEIB9 at the edge).
+        -excel_expm1_spilled(crate::ported::real_policy::excel_negate(power))
     } else {
         let px = excel_pow_chain(x, shape_less_one);
         let e = excel_exp(-power);
@@ -445,14 +444,10 @@ mod tests {
         );
     }
 
-    // Historical exact-bit Excel witnesses not matched by the generic kernel.
-    // The remaining residual is chaotic at the ULP level — no smoothly
-    // representable polynomial correction reproduces these. Kept as
-    // #[ignore]d sentinels; enable via `cargo test -- --ignored` when a
-    // kernel candidate targeting them is in flight.
+    // Exact-bit Excel witnesses the earlier ERFC tables missed; the current tables give every one,
+    // and Excel 16.0.20625 still answers them so (sweep280 dist r9 ERFCW9, 28 of 28).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    #[ignore = "Existing unresolved Excel body witnesses; dc-j9k owns their identification"]
     fn erfc_remaining_blocked_excel_witnesses() {
         let cases: &[(f64, f64)] = &[
             (1.6, 0.023651616655355978),
