@@ -3281,8 +3281,13 @@ impl Run<'_, '_> {
                 self.stack.push(value);
                 return Ok(true);
             }
-            let arguments = self.stack.drain(start..).collect();
+            let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
             let callee = self.stack.pop().expect("callee");
+            if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
+                let value = self.lambda_over_one_value(&callee, arguments)?;
+                self.stack.push(value);
+                return Ok(true);
+            }
             match self.prepare_closure(&callee, arguments)? {
                 ClosureCall::Value(value) => {
                     self.stack.push(value);
@@ -3292,6 +3297,54 @@ impl Run<'_, '_> {
             }
         }
         self.child_slice(pending, remaining, false)
+    }
+
+    /// A LAMBDA called on an array given on as one value is worked out as a function that returns
+    /// an array is ([`Run::over_whole_and_one_value`]): over the whole arrays, which is what it
+    /// shows, and over the one values, which is what a function reading it sees; a whole it
+    /// worked out element by element is given on as the array it is, as MAP's is (Excel
+    /// 16.0.20625, sweep280 whole r11 la1, la2, la3, t standing for 6;3;7;2 or 3;8;1;6:
+    /// `=LAMBDA(v,ROWS(v))(t)` is 4, `=LAMBDA(v,SUM(v))(t)` 18, `=ROWS(LAMBDA(v,IFERROR(v,0))(t))`,
+    /// `=ROWS(LAMBDA(v,N(v))(t))` and `=ROWS(LAMBDA(v,v*1)(t))` 4, while `=ROWS(LAMBDA(v,v)(t))` is
+    /// 1, `=SUM(LAMBDA(v,SORT(v,,-1))(t))` 6, `=ROWS(LAMBDA(v,VSTACK(v,0))(t))` 2 and
+    /// `=ROWS(LAMBDA(v,{1;2;3})(t))` 3). The two runs complete at once: one that would wait for a
+    /// cell still to be calculated is refused.
+    fn lambda_over_one_value(
+        &mut self,
+        callee: &CalcValue,
+        arguments: Vec<CalcValue>,
+    ) -> Result<CalcValue, EvalFault> {
+        let face = |seen: bool| {
+            let arguments: Vec<CalcValue> = arguments
+                .iter()
+                .map(|argument| match argument.as_array() {
+                    Some(array) if given_on_as_one_value(argument) && seen => {
+                        array.seen_as_one_value().cloned().unwrap_or_else(|| first_element(array))
+                    }
+                    Some(array) if given_on_as_one_value(argument) => CalcValue::array(array.clone().ordinary()),
+                    _ => argument.clone(),
+                })
+                .collect();
+            arguments
+        };
+        let shown = self.call_closure(callee, face(false))?;
+        if shown.callable_value().is_none() && shown.as_array().is_some_and(CalcArray::is_computed_for_group_index) {
+            return Ok(shown);
+        }
+        let seen = self.call_closure(callee, face(true))?;
+        if shown.callable_value().is_some() {
+            return Ok(shown);
+        }
+        let shown = match shown.as_reference() {
+            Some(reference) => self.reader.values_of(reference)?,
+            None => shown,
+        };
+        let shown = match shown.core_ref() {
+            CoreRef::Array(array) if !array.is_one_value() => array.clone(),
+            CoreRef::Array(_) => return Ok(shown),
+            _ => CalcArray::from_scalar(shown),
+        };
+        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
@@ -4434,6 +4487,11 @@ fn chooses(target: Target) -> bool {
 /// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
 fn own_array(target: Target, value: CalcValue) -> CalcValue {
     if chooses(target) { value } else { new_array(value) }
+}
+
+/// Whether `value` is an array given on as one value ([`CalcArray::is_one_value`]).
+fn given_on_as_one_value(value: &CalcValue) -> bool {
+    value.callable_value().is_none() && value.as_array().is_some_and(CalcArray::is_one_value)
 }
 
 /// `value` as IF, CHOOSE or a LET name hands it on: what IFERROR or IFNA worked out over an array

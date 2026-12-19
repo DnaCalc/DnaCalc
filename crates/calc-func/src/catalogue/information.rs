@@ -321,8 +321,10 @@ pub(super) fn each(
             Err(fault) => return Err(fault),
         });
     }
+    // The array is worked out element by element, as a lifted function's is (Excel 16.0.20625,
+    // sweep280 whole r11 la2: `=ROWS(LAMBDA(v,N(v))(t))` is 5 for t standing for five rows).
     CalcArray::new(array.shape(), cells)
-        .map(CalcValue::array)
+        .map(|array| CalcValue::array(array.computed_for_group_index()))
         .ok_or_else(|| site.not_modelled(Some(0)))
 }
 
