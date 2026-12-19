@@ -1,0 +1,17 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r7-words1":{"names":{},"sheets":[{"cells":{"A1":"text:A123","A10":"text:r5","A2":"text:P123","A3":"text:AM123","A4":"text:PM123","A5":"text:E123","A6":"text:R123","A7":"text:a5","A8":"text:pm7","A9":"text:e1"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=VALUE(\"A123\")","function":"VALUE","id":"stats-r7-words1 0000","layout":"stats-r7-words1","layout_sha":"a6f384ea9fdd680f879b729cb6ff9cb758ab2792d5f88cd830b5d5493c1e7ba0"},
+{"at":"D!AC1","formula":"=VALUE(\"P123\")","function":"VALUE","id":"stats-r7-words1 0001","layout":"stats-r7-words1","layout_sha":"45ba281a9bf4371b2adccc8f63a6810f408bf86f2522c67ecb354d15c9322c18"},
+{"at":"D!AC1","formula":"=VALUE(\"AM123\")","function":"VALUE","id":"stats-r7-words1 0002","layout":"stats-r7-words1","layout_sha":"b2d4a6d9db0e13d932ba546c8d860f2a910b470133f36d5aca2fccf11184aa29"},
+{"at":"D!AC1","formula":"=VALUE(\"PM123\")","function":"VALUE","id":"stats-r7-words1 0003","layout":"stats-r7-words1","layout_sha":"5c1e5680deaecf8558acbb3bfb8910a90ddf611959c67a346a114196e6f5b387"},
+{"at":"D!AC1","formula":"=VALUE(\"E123\")","function":"VALUE","id":"stats-r7-words1 0004","layout":"stats-r7-words1","layout_sha":"b2932c3b36b626a35a2d79899c702a9a2ac20ec9edc810fa492ebb58f4bad338"},
+{"at":"D!AC1","formula":"=VALUE(\"R123\")","function":"VALUE","id":"stats-r7-words1 0005","layout":"stats-r7-words1","layout_sha":"2505ad08a085639b87d069a43030aa0114f332aaf817b7724de1065be4989b7c"},
+{"at":"D!AC1","formula":"=VALUE(\"a5\")","function":"VALUE","id":"stats-r7-words1 0006","layout":"stats-r7-words1","layout_sha":"c0300b4e56d09f42609f6917df2672776e02bb7f6b8d3221f880ac0c93a19a95"},
+{"at":"D!AC1","formula":"=VALUE(\"pm7\")","function":"VALUE","id":"stats-r7-words1 0007","layout":"stats-r7-words1","layout_sha":"ffbe2a71c625c356eeee3f2c7c2fed93f3e691a54fcc33f68164d56d6d3c2ddd"},
+{"at":"D!AC1","formula":"=VALUE(\"e1\")","function":"VALUE","id":"stats-r7-words1 0008","layout":"stats-r7-words1","layout_sha":"ac7a52903670eb5f0b253807fa8e0039381af93e1c67198be901cb56ed3f2b07"},
+{"at":"D!AC1","formula":"=VALUE(\"r5\")","function":"VALUE","id":"stats-r7-words1 0009","layout":"stats-r7-words1","layout_sha":"a910769d5cd7abd34389c381b1516d4d03d95d375178700959203de3937fd1bc"},
+{"at":"D!AC1","formula":"=COUNTIF(A1:A10,123)","function":"COUNTIF","id":"stats-r7-words1 0010","layout":"stats-r7-words1","layout_sha":"14bc049b491335d8d141ff3d0e5a5e96d95dd2b6a5dab4da84051310e423c34f"},
+{"at":"D!AC1","formula":"=COUNTIF(A1:A10,5)","function":"COUNTIF","id":"stats-r7-words1 0011","layout":"stats-r7-words1","layout_sha":"5111737036f03da30191efa995c8c20b0bb207adb4c150b86f3c4cfde92d8ab6"},
+{"at":"D!AC1","formula":"=COUNTIF(A1:A10,7)","function":"COUNTIF","id":"stats-r7-words1 0012","layout":"stats-r7-words1","layout_sha":"c3b05c8bcbfb9744272d9aaf43e11e2b04aba8a97f5d873ba0af14bdf87d5e8e"},
+{"at":"D!AC1","formula":"=COUNTIF(A1:A10,1)","function":"COUNTIF","id":"stats-r7-words1 0013","layout":"stats-r7-words1","layout_sha":"924ba8b04caf94017a7e6e4a94b897d4a526c24c0dbf08d2cc40c2d5668f4959"},
+{"at":"D!AC1","formula":"=COUNTIFS(A1:A10,\"=123\")","function":"COUNTIFS","id":"stats-r7-words1 0014","layout":"stats-r7-words1","layout_sha":"f43b4164df741e0acd390f159227acae8493089357a0cd9df911ee49735f5a03"}
+]}

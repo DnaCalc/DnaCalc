@@ -62,12 +62,18 @@ pub(crate) fn cannot_be_number(units: &[u16]) -> bool {
     if !units.iter().all(|&unit| (0x20..=0x7E).contains(&unit)) {
         return false;
     }
-    // Excel 20527 rejects a leading A followed only by digits. The A time
-    // marker belongs after a time, so these labels are not time text.
-    if matches!(units.first(), Some(0x41 | 0x61))
-        && units.len() > 1
-        && units[1..].iter().all(|&u| (0x30..=0x39).contains(&u))
-    {
+    // The time markers come after a time and the exponent mark after a mantissa, so text that
+    // starts with one of them and goes on with digits only reads as no number in any form
+    // (Excel 16.0.20625, sweep280 stats r7 words1: VALUE of "A123", "P123", "AM123", "PM123",
+    // "E123", "a5", "pm7" and "e1" is #VALUE!, of "R123" 123).
+    let digits_only = |rest: &[u16]| !rest.is_empty() && rest.iter().all(|u| (0x30..=0x39).contains(u));
+    if [&b"A"[..], b"P", b"AM", b"PM", b"E"].iter().any(|marker| {
+        units.len() > marker.len()
+            && units[..marker.len()].iter().zip(marker.iter()).all(|(&unit, &letter)| {
+                u8::try_from(unit).is_ok_and(|byte| byte.to_ascii_uppercase() == letter)
+            })
+            && digits_only(&units[marker.len()..])
+    }) {
         return true;
     }
     let mut at = 0;
@@ -121,6 +127,11 @@ mod tests {
         for text in [
             "a1",
             "A123",
+            "P123",
+            "AM12",
+            "pm7",
+            "E123",
+            "e1",
             "2016-17 Winter",
             "Q1 2016",
             "2016-17 winter",

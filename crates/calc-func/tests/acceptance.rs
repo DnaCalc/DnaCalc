@@ -16956,6 +16956,11 @@ struct LabelText {
 
 /// The generated texts, in the order the oracle workbook holds them: each word of [`LABEL_WORDS`]
 /// in each form of [`LABEL_FORMS`].
+/// Whether `word` is a time marker or the exponent mark, which no number text starts with.
+fn leads_digits(word: &str) -> bool {
+    ["a", "e", "p", "am", "pm"].iter().any(|marker| word.eq_ignore_ascii_case(marker))
+}
+
 fn label_texts() -> Vec<LabelText> {
     let mut texts = Vec::new();
     for (word, no_number) in LABEL_WORDS {
@@ -16963,9 +16968,11 @@ fn label_texts() -> Vec<LabelText> {
             texts.push(LabelText {
                 text: pattern.replace('_', word),
                 form,
-                // Excel 20527 rejects a leading A followed only by digits;
-                // the A time marker is read after a time instead.
-                no_number: no_number || (word.eq_ignore_ascii_case("a") && *pattern == "_1"),
+                // A time marker or the exponent mark followed only by digits is no number:
+                // they are read after a time or a mantissa (Excel 20527, this oracle: "a1",
+                // "e1", "p1", "am1" and "pm1" +0 are #VALUE!).
+                no_number: no_number
+                    || (leads_digits(word) && *pattern == "_1"),
                 sampled: VALUE_SAMPLE_WORDS.contains(&word),
             });
         }
@@ -17424,7 +17431,12 @@ fn dc_e00t__digit_labels_as_text() {
     let refused = |rows: &[OracleRow]| rows.iter().filter(|row| row.outcome.is_err()).count();
     let decided_words = LABEL_WORDS.iter().filter(|(_, no)| *no).count();
     let decided_texts = texts.iter().filter(|text| text.no_number).count();
-    assert_eq!(decided_texts, decided_words * LABEL_FORMS.len() + 1, "a1 is also decided");
+    let marker_words = LABEL_WORDS.iter().filter(|(word, no)| !*no && leads_digits(word)).count();
+    assert_eq!(
+        decided_texts,
+        decided_words * LABEL_FORMS.len() + marker_words,
+        "a marker and a digit (a1, e1, p1, am1, pm1) is also decided"
+    );
     assert_eq!(
         generated_rows.len() - refused(generated_rows),
         decided_texts + 1,
