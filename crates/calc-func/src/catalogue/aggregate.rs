@@ -238,13 +238,11 @@ fn mean(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    let held_references = if id == AVERAGE {
-        match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
-            Ok(held) => held,
-            Err(exit) => return Site::finish(Err(exit)),
-        }
-    } else {
-        None
+    // A reference an array of references holds is read as its first cell, by AVERAGE and
+    // AVERAGEA alike (Excel 16.0.20625, sweep280 stats r7 held1).
+    let held_references = match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
+        Ok(held) => held,
+        Err(exit) => return Site::finish(Err(exit)),
     };
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let (mut total, mut counted) = (0.0, 0u64);
@@ -332,13 +330,11 @@ fn extreme(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    let held_references = if id == MAX {
-        match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
-            Ok(held) => held,
-            Err(exit) => return Site::finish(Err(exit)),
-        }
-    } else {
-        None
+    // A reference an array of references holds is read as its first cell, by MIN, MAX, MINA and
+    // MAXA alike (Excel 16.0.20625, sweep280 stats r7 held1).
+    let held_references = match read_held_references(&site, services, arguments, HeldReference::FirstCell) {
+        Ok(held) => held,
+        Err(exit) => return Site::finish(Err(exit)),
     };
     let arguments: &[CalcValue] = held_references.as_deref().unwrap_or(arguments);
     let mut best: Option<CalcValue> = None;

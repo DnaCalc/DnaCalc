@@ -182,14 +182,14 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn percentrank_inc_span_overflow_is_div0() {
         let b = f64::from_bits;
-        let mut values = vec![b(0xffef_ffff_ffff_ffff), b(0x7e37_e43c_8800_759c)];
+        let values = vec![b(0xffef_ffff_ffff_ffff), b(0x7e37_e43c_8800_759c)];
         assert_eq!(percentrank(&values, b(0x41c0_0000_0000_0000), 3, PercentRankMode::Inclusive), Err(WorksheetErrorCode::Div0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn percentrank_inc_seed_lane() {
-        let mut values = vec![1.0, 2.0, 3.0, 4.0, 5.0];
+        let values = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         assert_eq!(
             percentrank(&values, 3.5, 3, PercentRankMode::Inclusive),
             Ok(0.625)
@@ -199,7 +199,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn percentrank_exc_seed_lane() {
-        let mut values = vec![1.0, 2.0, 3.0, 4.0, 5.0];
+        let values = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         assert_eq!(
             percentrank(&values, 3.5, 6, PercentRankMode::Exclusive),
             Ok(0.583333)
@@ -219,7 +219,7 @@ mod tests {
             (&[0xc0444c1613b96f28, 0x407447a4ad40536e, 0x4066f8e8b5fe8088, 0x4047e88fa2f9e680], 0x4065f7f9c806d93a, 0x3fe2d271ddb0bc02),
         ];
         for (values, x, excel) in rows {
-            let mut v: Vec<f64> = values.iter().map(|b| f64::from_bits(*b)).collect();
+            let v: Vec<f64> = values.iter().map(|b| f64::from_bits(*b)).collect();
             let got = percentrank(&v, f64::from_bits(x), 110, PercentRankMode::Exclusive).unwrap();
             assert_eq!(got.to_bits(), excel);
         }
@@ -243,7 +243,7 @@ mod tests {
              0xbfe0000000000000, 10, PercentRankMode::Exclusive, 0x3fd249241d048c70),
         ];
         for (values, x, places, mode, excel) in rows {
-            let mut v: Vec<f64> = values.iter().map(|bits| b(*bits)).collect();
+            let v: Vec<f64> = values.iter().map(|bits| b(*bits)).collect();
             assert_eq!(percentrank(&v, b(x), places, mode).map(f64::to_bits), Ok(excel), "{values:x?}");
         }
     }
@@ -272,7 +272,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn percentrank_truncates_default_significance_like_excel() {
-        let mut values = vec![1.0, 2.0, 2.0, 4.0, 5.0];
+        let values = vec![1.0, 2.0, 2.0, 4.0, 5.0];
         assert_eq!(
             percentrank(&values, 3.5, 3, PercentRankMode::Inclusive),
             Ok(0.687)
@@ -285,7 +285,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_j9k_589_percentrank_duplicates_exact_and_interpolated() {
-        let mut v = vec![1.0, 2.0, 2.0, 3.0, 3.0];
+        let v = vec![1.0, 2.0, 2.0, 3.0, 3.0];
         // dc-j9k.589 rep: binary_search_by landed on index 2 (0.5) instead of index 1 (0.25).
         assert_eq!(
             percentrank(&v.clone(), 2.0, 3, PercentRankMode::Inclusive).unwrap().to_bits(),
@@ -311,7 +311,7 @@ mod tests {
             percentrank(&v.clone(), 2.5, 3, PercentRankMode::Exclusive).unwrap().to_bits(),
             0x3fe2_a7ef_9db2_2d0e
         );
-        let mut all2 = vec![2.0, 2.0, 2.0, 2.0];
+        let all2 = vec![2.0, 2.0, 2.0, 2.0];
         assert_eq!(
             percentrank(&all2.clone(), 2.0, 3, PercentRankMode::Inclusive).unwrap().to_bits(),
             0x0000_0000_0000_0000
@@ -320,7 +320,7 @@ mod tests {
             percentrank(&all2, 2.0, 3, PercentRankMode::Exclusive).unwrap().to_bits(),
             0x3fc9_9999_9999_999a
         );
-        let mut v3 = vec![1.0, 2.0, 2.0, 2.0, 5.0];
+        let v3 = vec![1.0, 2.0, 2.0, 2.0, 5.0];
         assert_eq!(
             percentrank(&v3.clone(), 3.0, 10, PercentRankMode::Inclusive).unwrap().to_bits(),
             0x3fea_aaaa_aaa6_15db
@@ -329,6 +329,5 @@ mod tests {
             percentrank(&v3, 3.0, 10, PercentRankMode::Exclusive).unwrap().to_bits(),
             0x3fe7_1c71_c719_63e7
         );
-        let _ = &mut v;
     }
 }
