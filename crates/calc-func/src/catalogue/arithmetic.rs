@@ -116,11 +116,18 @@ fn power(
     let zeroed = lotus_zeroed(arguments, services);
     let arguments = zeroed.as_deref().unwrap_or(arguments);
     let site = Site::new(POWER, services);
-    Site::finish(site.scalar_operands(arguments).and_then(|()| {
+    let mut exponent = None;
+    let result = Site::finish(site.scalar_operands(arguments).and_then(|()| {
         let x = power_base(&site, arguments)?;
         let y = super::kit::num_with_subnormal(&site, arguments, 1)?;
+        exponent = Some(y);
+        if y < 0.0 {
+            return crate::float_status::negative_power(services, true, power_value(&site, x, y));
+        }
         power_value(&site, x, y)
-    }))
+    }));
+    // The operator meets the floating-point status by its exponent ([`crate::float_status`]).
+    crate::float_status::raised_to(services, exponent, result)
 }
 
 /// The base of POWER and `^`. Excel's overflow number is a base past the double range: a negative
@@ -190,8 +197,12 @@ fn negate(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    // Excel keeps the entire stored overflow encoding, including its sign bit.
+    // Excel keeps the entire stored overflow encoding, including its sign bit. The negation raises
+    // the floating-point status ([`crate::float_status`]; sweep280 lookup r10 SC:
+    // `=IF(A2=1,ISERROR(-$Z$1),ISERROR(ROUND(5,0)))` over two records is 3, r10 P2:
+    // `=(-$Z$1=0)*0+ROUND(5,0)` is #NUM!).
     if arguments[0].is_excel_overflow() {
+        crate::float_status::tested(services, &arguments[0]);
         return Ok(arguments[0].clone());
     }
     let zeroed = lotus_zeroed(arguments, services);

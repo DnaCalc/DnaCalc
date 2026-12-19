@@ -65,6 +65,8 @@ mod cube;
 mod decimal;
 mod fetch;
 mod file_prefix;
+mod float_status;
+pub use float_status::FloatStatus;
 mod format;
 /// One-line function descriptions for signature help and function help.
 pub mod help;

@@ -17,7 +17,17 @@ fn concatenate(
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(CONCATENATE, services);
-    Site::finish(joined(&site, arguments, services.lotus_evaluation()))
+    let result = Site::finish(joined(&site, arguments, services.lotus_evaluation()));
+    // The text of Excel's number past the largest raises the floating-point status
+    // ([`crate::float_status`]; sweep280 lookup r10 SC:
+    // `=IF(A2=1,ISERROR($Z$1&""),ISERROR(ROUND(5,0)))` over two records is 3, r11 R1:
+    // `=IFERROR(($Z$1&""="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 1; CONCATENATE clears it again).
+    if result.as_ref().is_ok_and(|value| !matches!(value.core_ref(), CoreRef::Error(_))) {
+        for argument in arguments {
+            crate::float_status::tested(services, argument);
+        }
+    }
+    result
 }
 
 /// The operands' text joined, a number's text as coercion gives it. An operand's error is the

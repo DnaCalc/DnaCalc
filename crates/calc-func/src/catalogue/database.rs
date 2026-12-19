@@ -12,7 +12,12 @@
 //! count matching records (a blank cell as the field is #VALUE!). A label the database lacks in the field is #VALUE!. A criteria
 //! header that names no field (or is blank) makes its cells computed criteria: a formula is worked
 //! out for each record ([`crate::CallableInvoker::criterion`]), any other value is the same for
-//! all. A nonzero number, TRUE and the text TRUE hold ([`holds`]).
+//! all. A nonzero number, TRUE and the text TRUE hold ([`holds`]). The call has a floating-point
+//! status ([`crate::FloatStatus`], [`crate::float_status`]): it starts clear, a criterion's result
+//! that is Excel's number past the largest raises it (the record fails), the operations its
+//! criteria work out meet it, and still raised at the end it makes the result #NUM!, unless the
+//! count of numbers decided the result before any arithmetic (DGET's, DAVERAGE of none, DSTDEV and
+//! DVAR of fewer than two, DSTDEVP and DVARP of one).
 //!
 //! In the field's column, the counts, sums and extremes read numbers and skip text, logicals and
 //! blank cells (DCOUNTA counts every cell that is not blank; DCOUNT skips an error cell); the first error in a matching
@@ -27,6 +32,7 @@ use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::value::{CalcValue, CellKey, CoreRef, GridArea, WorksheetErrorCode};
+use crate::FloatStatus;
 
 type W = WorksheetErrorCode;
 
@@ -238,6 +244,7 @@ fn matching(
     criteria_area: Option<GridArea>,
     list: Option<GridArea>,
     each_blank: bool,
+    status: &FloatStatus,
     sv: &mut EvalServices<'_>,
 ) -> Step<Matching> {
     let held = database.rows.saturating_sub(1);
@@ -278,11 +285,16 @@ fn matching(
                         let records = below.expect("read for a computed criterion");
                         let value = match sv.callables() {
                             Some(invoker) => invoker
-                                .criterion(*cell, records, record as u32, &label)
+                                .criterion(*cell, records, record as u32, &label, status)
                                 .map_err(|crate::CallAbandoned| site.not_modelled(Some(2)))?,
                             None => None,
                         };
-                        if holds(&value.ok_or_else(|| site.not_modelled(Some(2)))?) {
+                        let value = value.ok_or_else(|| site.not_modelled(Some(2)))?;
+                        // Testing Excel's number past the largest raises the call's status.
+                        if value.is_excel_overflow() {
+                            status.raise();
+                        }
+                        if holds(&value) {
                             continue;
                         }
                         verdict = Match::No;
@@ -400,7 +412,15 @@ pub fn records_meeting(
             .collect::<Step<Vec<_>>>()?;
         let conditions = grid(&site, &a, 2, sv)?;
         let Matching { mut records, blanks_apart } = matching(
-            &site, &database, &headers, &conditions, Some(criteria_area), Some(list_area), true, sv,
+            &site,
+            &database,
+            &headers,
+            &conditions,
+            Some(criteria_area),
+            Some(list_area),
+            true,
+            &FloatStatus::criterion(),
+            sv,
         )?;
         if !blanks_apart && blank_records.is_some() && records.last() == Some(&(database.rows - 2)) {
             // The grid's last record stands for every one below it.
@@ -494,9 +514,16 @@ fn database(
     };
     // A blank record gives a field nothing, so only a count of records asks for each of them.
     let each_blank = column.is_none() && blank_records.is_some();
-    let Matching { records, blanks_apart } =
-        matching(site, &database, &headers, &criteria, criteria_area, list_area, each_blank, sv)?;
+    // The call's floating-point status ([`crate::float_status`]) starts clear; its criteria raise
+    // it and the operations they work out meet it.
+    let status = FloatStatus::criterion();
+    let Matching { records, blanks_apart } = matching(
+        site, &database, &headers, &criteria, criteria_area, list_area, each_blank, &status, sv,
+    )?;
     let Some(column) = column else {
+        if status.take() {
+            return fail(W::Num);
+        }
         let mut count = records.len();
         if let Some(blank) = blank_records
             .filter(|_| !blanks_apart && records.last() == Some(&(database.rows - 2)))
@@ -559,6 +586,22 @@ fn database(
             // row fuzz-DCOUNT-r01-000165, dc-j9k.731).
             CoreRef::Error(code) if !matches!(kind, Kind::Count | Kind::CountA) => return fail(code),
             _ => {}
+        }
+    }
+    // A status still raised at the end makes the result #NUM!, unless the count of numbers decided
+    // it before any arithmetic: DAVERAGE of none, DSTDEV and DVAR of fewer than two (#DIV/0!),
+    // DSTDEVP and DVARP of one (0); DGET above, which works nothing out (Excel 16.0.20625, sweep280
+    // lookup r9 DBX1-DBX3, DB3-again: over records V 2,3,5,7 a criterion that raises it gives DSUM,
+    // DCOUNT, DMIN, DPRODUCT and DAVERAGE of one value #NUM!, DSTDEV #DIV/0!, DVARP 0, DGET 2).
+    if status.take() {
+        let decided = match kind {
+            Kind::Average => numbers.is_empty(),
+            Kind::Stdev | Kind::Var => numbers.len() < 2,
+            Kind::StdevP | Kind::VarP => numbers.len() < 2,
+            _ => false,
+        };
+        if !decided {
+            return fail(W::Num);
         }
     }
     if let Some(past_range) = past_range {

@@ -137,8 +137,13 @@ fn call_services<'s>(
     host: &'s mut ReaderHost<'_, '_>,
     environment: Option<&'s crate::CalcEnvironment>,
     lotus_evaluation: bool,
+    float_status: Option<&'s calc_func::FloatStatus>,
 ) -> EvalServices<'s> {
     let services = EvalServices::with_cells(numeric, cells).with_host(host);
+    let services = match float_status {
+        Some(status) => services.with_float_status(status),
+        None => services,
+    };
     let services = if lotus_evaluation { services.with_lotus_evaluation() } else { services };
     let services = match environment {
         Some(e) => services.with_environment(e),
@@ -457,6 +462,7 @@ impl EvalContinuation {
     pub fn new(instance: &FormulaInstance, mut scratch: super::EvalScratch) -> Self {
         scratch.stack.clear();
         scratch.locals.clear();
+        scratch.float_status.take();
         Self {
             instance: instance.clone(),
             scratch,
@@ -688,6 +694,7 @@ fn evaluate_slice(
         held: None,
         element_read: Cell::new(false),
         criterion: false,
+        float_status: Some(&scratch.float_status),
         current_name: None,
         name_blocks: Vec::new(),
         random: random.as_ref(),
@@ -855,6 +862,9 @@ struct Run<'a, 'r> {
     held: Option<Vec<Held>>,
     /// Whether this runs the formula of a D function's criterion ([`Run::criterion`]).
     criterion: bool,
+    /// The floating-point status the operations meet ([`calc_func::FloatStatus`]): the formula's
+    /// evaluation's, or in a criterion the D function's call's.
+    float_status: Option<&'a calc_func::FloatStatus>,
 }
 
 /// An observer event held back by [`Run::held`].
@@ -2408,6 +2418,7 @@ impl Run<'_, '_> {
                 &mut host,
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
+                self.float_status,
             );
             if let Some(text) = text.as_mut() {
                 services = services.with_reference_text(text);
@@ -2456,6 +2467,7 @@ impl Run<'_, '_> {
         let numeric = self.numeric;
         let random = self.random;
         let week = self.week;
+        let float_status = self.float_status;
         reader.clear_refusal();
         let mut callables = Callables {
             run: &mut *self,
@@ -2480,6 +2492,7 @@ impl Run<'_, '_> {
                 &mut host,
                 environment.as_ref(),
                 reader.lotus_evaluation(),
+                float_status,
             )
             .with_callables(&mut callables);
             invoke_slice(
@@ -2898,6 +2911,7 @@ impl Run<'_, '_> {
                 &mut host,
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
+                self.float_status,
             );
             invoke(
                 target.0,
@@ -3054,6 +3068,7 @@ impl Run<'_, '_> {
                 &mut host,
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
+                self.float_status,
             );
             invoke(target.0, &mut arguments, &mut services, &mut scratch)
         };
@@ -3368,6 +3383,7 @@ impl Run<'_, '_> {
         cell: CellKey,
         records: GridArea,
         record: u32,
+        status: &calc_func::FloatStatus,
     ) -> Result<CalcValue, EvalFault> {
         let anchor = FormulaAnchor::new(cell);
         let areas = plan
@@ -3392,6 +3408,7 @@ impl Run<'_, '_> {
             held: None,
             element_read: Cell::new(false),
             criterion: true,
+            float_status: Some(status),
             current_name: None,
             name_blocks: Vec::new(),
             random: self.random,
@@ -4514,6 +4531,7 @@ impl CallableInvoker for Callables<'_, '_, '_> {
         records: GridArea,
         record: u32,
         label: &calc_func::LabelColumn<'_>,
+        status: &calc_func::FloatStatus,
     ) -> Result<Option<CalcValue>, CallAbandoned> {
         if self.fault.is_some() {
             return Err(CallAbandoned);
@@ -4550,7 +4568,7 @@ impl CallableInvoker for Callables<'_, '_, '_> {
                 }
             }
         };
-        self.run.criterion(&plan, cell, records, record).map(Some).map_err(|fault| {
+        self.run.criterion(&plan, cell, records, record, status).map(Some).map_err(|fault| {
             self.fault = Some(fault);
             CallAbandoned
         })
@@ -4653,6 +4671,11 @@ impl PreparedArguments for PendingArguments<'_> {
                 CalcValue::error(ABANDONED)
             }
         }
+    }
+    // The first argument is worked out before the kernel's first entry; any other one only when
+    // an entry asks for it.
+    fn selected_before(&self, index: usize) -> bool {
+        index > 0 && self.values[index].is_some()
     }
 }
 #[cfg(test)]
@@ -4854,6 +4877,7 @@ mod tests {
                 held: None,
                 element_read: Cell::new(false),
                 criterion: false,
+                float_status: None,
                 current_name: None,
                 name_blocks: Vec::new(),
                 instance: &instance,
@@ -7294,6 +7318,7 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         let mut scratch = super::EvalScratch::new();
         let mut child = Run {
             criterion: self.run.criterion,
+            float_status: self.run.float_status,
             held: None,
             element_read: Cell::new(false),
             current_name: self.run.current_name.clone(),

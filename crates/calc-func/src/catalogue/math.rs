@@ -196,6 +196,12 @@ ported_shared_family! {
     31 power |s, a, sv| {
         let x = super::arithmetic::power_base(s, a)?;
         let y = num_with_subnormal(s, a, 1)?;
+        // A negative power meets a criterion's raised floating-point status as the operator's does;
+        // POWER is checked there otherwise, and a formula's status it passes over (sweep280 lookup
+        // r11 P4, P7; [`crate::float_status::negative_power`]).
+        if y < 0.0 {
+            return crate::float_status::negative_power(sv, false, super::arithmetic::power_value(s, x, y));
+        }
         super::arithmetic::power_value(s, x, y)
     }
     32 fact |s, a, sv| { unary(s, a, k::fact::fact_kernel) }
