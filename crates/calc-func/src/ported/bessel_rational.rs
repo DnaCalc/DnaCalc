@@ -116,6 +116,9 @@ pub(super) fn j1(x: f64) -> f64 {
     stored_low_rational(x, x, J1_NUM, J1_DEN)
 }
 
+/// `R(x) + W (J0(x) LN(x))`: the product J0 LN is stored before W multiplies it (of 30 fresh x in
+/// (0.5, 8), the five where `(W J0) LN` stores other bits give Excel's answer this way; sweep280
+/// dist r9 BESSEL9).
 pub(super) fn y0(x: f64) -> f64 {
     let rational = stored_low_rational(x, 1.0, Y0_NUM, Y0_DEN);
     let logarithmic = excel_x87_mul(j0(x), excel_log(x));
@@ -144,11 +147,10 @@ const PHASE1: &[f64] = &[
     0.105787412e-6,
 ];
 
-pub(super) fn jn(order: i32, x: f64) -> f64 {
-    if x == 0.0 {
+pub(super) fn jn(order: i32, magnitude: f64) -> f64 {
+    if magnitude == 0.0 {
         return 0.0;
     }
-    let magnitude = x.abs();
     let n = f64::from(order);
     let start = 2.0 * ((n + (40.0 * n).sqrt().floor()) / 2.0).floor();
     // Excel 20527 distinguishes PC64 stores in the initial ratio, index
@@ -180,12 +182,10 @@ pub(super) fn jn(order: i32, x: f64) -> f64 {
         }
     }
     total = excel_x87_sub(2.0 * total, current);
-    result = excel_x87_div(result, total);
-    if x < 0.0 && order % 2 != 0 {
-        -result
-    } else {
-        result
-    }
+    // The caller passes |x| and applies the odd orders' sign. A subnormal held while rescaling is
+    // kept: flushing it changes no answer that is not itself below the normal range (7,697 orders
+    // near the underflow edge, x from 0.3 to 41.6), and those the output flushes to 0.
+    excel_x87_div(result, total)
 }
 
 const AMP0: &[f64] = &[
@@ -203,12 +203,13 @@ const PHASE_Y0: &[f64] = &[
     -0.934945152e-7,
 ];
 
-// Keep J's tables separate from Y's published amplitudes. These are fixed
-// transcription hypotheses: exchange the adjacent 6/2 digits in J0's first
-// correction and repeat J1's existing second correction. No new coefficient
-// or argument-specific choice is fit. Paired R25 phase readings separately
-// distinguish the common high-region correction grouping below. Remaining
-// low-seed and forward discrepancies are counted; Excel's source is unknown.
+// J's tables are not Y's published ones, in three places, and Excel's answers show each: J0's
+// amplitude has the adjacent digits 6 and 2 of its first correction exchanged (-0.1098628267e-2),
+// J1's repeats its second correction, and J0's phase ends in -0.934935152e-7 where Y0's ends in
+// -0.934945152e-7. With the published words instead, BESSELJ(x,0) at six fresh x from 29.6 to 190
+// moves 3,447 to 122,019 units, BESSELJ(x,1) 1,323 to 75 million, and BESSELJ(8,0) 8,156 units
+// (BESSELJ(8.25..9.7,0) 796 to 81,742); Excel gives this file's bits on every one (sweep280 dist r9
+// BESSEL9 and EDGE9, cfr2 T13).
 const AMP_J0: &[f64] = &[
     1.0,
     -0.1098628267e-2,

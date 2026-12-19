@@ -38,9 +38,9 @@
 //!   are 0.785398164 and 2.356194491; forward orders require both seeds. This is an input
 //!   admission rule, not an identification of the remaining numeric bodies.
 //!
-//! The generic J/Y bodies are published methods, not an
-//! identification of Excel's program. Exact disagreement counts are retained
-//! in the witness and corpus reports.
+//! The J/Y bodies are published methods with Excel's own departures from the published tables
+//! (see `bessel_rational`), each confirmed on fresh inputs: sweep280 dist r9 BESSEL9 (97 fresh J and
+//! Y questions at orders 0 to 330, x from 2^-1074 to 200) and EDGE9 (59) all agree.
 //!
 
 use crate::ported::excel_numeric::{
@@ -64,9 +64,6 @@ impl<const STORED_PC64: bool> D<STORED_PC64> {
     }
     fn abs(self) -> Self {
         D(self.0.abs())
-    }
-    fn sqrt(self) -> Self {
-        D::new(self.0.sqrt())
     }
 }
 
@@ -94,9 +91,6 @@ impl<const STORED_PC64: bool> Neg for D<STORED_PC64> {
     }
 }
 
-fn exp<const S: bool>(x: D<S>) -> D<S> {
-    D::new(excel_exp(x.0))
-}
 fn ln<const S: bool>(x: D<S>) -> D<S> {
     D::new(excel_log(x.0))
 }
@@ -180,14 +174,10 @@ const K1_LARGE: [f64; 7] = [
     -0.00068245,
 ];
 
+/// I0 below 3.75, as K0's small-argument form (x <= 2) reads it.
 fn i0<const S: bool>(x: D<S>) -> D<S> {
-    let ax = x.abs();
-    if ax.0 < 3.75 {
-        let t = x / D(3.75);
-        horner(&I0_SMALL, t * t)
-    } else {
-        exp(ax) / ax.sqrt() * horner(&I0_LARGE, D(3.75) / ax)
-    }
+    let t = x / D(3.75);
+    horner(&I0_SMALL, t * t)
 }
 
 // Both polynomials and the small-argument product store each operation from PC64.
@@ -280,45 +270,30 @@ fn j1(x: D) -> R {
 }
 fn y0(x: D) -> R {
     admit_phase(x, 0.785398164)?;
-    if x.0 >= 8.0 {
-        let value = super::bessel_rational::y0_large(x.0);
-        return if value.is_finite() {
-            Ok(D::new(value))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
+    // The caller admits only x > 0: below 8 the low seed, from 8 the asymptotic one.
+    let value = if x.0 >= 8.0 {
+        super::bessel_rational::y0_large(x.0)
+    } else {
+        super::bessel_rational::y0(x.0)
+    };
+    if value.is_finite() {
+        Ok(D::new(value))
+    } else {
+        Err(WorksheetErrorCode::Num)
     }
-
-    if x.0 > 0.0 && x.0 < 8.0 {
-        let value = super::bessel_rational::y0(x.0);
-        return if value.is_finite() {
-            Ok(D::new(value))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
-    Ok(D::new(libm::y0(x.0)))
 }
 fn y1(x: D) -> R {
     admit_phase(x, 2.356194491)?;
-    if x.0 >= 8.0 {
-        let value = super::bessel_rational::y1_large(x.0);
-        return if value.is_finite() {
-            Ok(D::new(value))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
+    let value = if x.0 >= 8.0 {
+        super::bessel_rational::y1_large(x.0)
+    } else {
+        super::bessel_rational::y1(x.0)
+    };
+    if value.is_finite() {
+        Ok(D::new(value))
+    } else {
+        Err(WorksheetErrorCode::Num)
     }
-
-    if x.0 > 0.0 && x.0 < 8.0 {
-        let value = super::bessel_rational::y1(x.0);
-        return if value.is_finite() {
-            Ok(D::new(value))
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
-    Ok(D::new(libm::y1(x.0)))
 }
 
 // --- orders two and up --------------------------------------------------------------------------
@@ -345,6 +320,10 @@ fn forward<const S: bool>(x: D<S>, n: u32, c0: D<S>, c1: D<S>, plus: bool) -> D<
         let next = if plus { before + step } else { step - before };
         before = c;
         c = next;
+        // Once an order is not finite every later one is not either: the answer is #NUM!.
+        if !c.0.is_finite() {
+            break;
+        }
     }
     c
 }
@@ -454,9 +433,12 @@ pub fn bessely_kernel(x: f64, n: f64) -> Result<f64, WorksheetErrorCode> {
         return Err(WorksheetErrorCode::Num);
     }
     finish(match n {
-        // Y0 takes the logarithm of the original argument. Excel returns zero for
-        // Y1 throughout the subnormal range, even where 1/x would still fit.
-        // The higher orders require the recurrence's division by a flushed x.
+        // At a positive subnormal x the order-one functions are 0, J1 and I1 by their product with x
+        // and Y1 too, even where 1/x would still fit; order 0 is a number (Y0 takes the logarithm of
+        // x itself) and the higher orders #NUM!, the recurrence's 2/x overflowing (Excel 16.0.20625,
+        // sweep280 dist r9 EDGE9, subnormals made by subtraction, which Excel keeps: BESSELY(x,1) is 0
+        // at 2^-1074, 2^-1023, 2^-1022 - 2^-1074 and 2^-1022 - 2^-1062, BESSELY(x,0) -473.999.. at
+        // 2^-1074, BESSELY(x,2) and BESSELY(x,3) #NUM!; BESSELJ(x,1) and BESSELI(x,1) 0).
         0 => y0(x),
         1 if x.0.is_subnormal() => Ok(D(0.0)),
         1 => y1(x),
