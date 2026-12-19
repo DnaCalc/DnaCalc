@@ -1800,8 +1800,10 @@ fn text_renders_the_packed_calendar_name_lists() {
 }
 
 /// Excel 16.0.20625.20232 dates of the Hebrew, Persian and lunisolar packed calendars (sweep280
-/// text/r11): the arithmetic Hebrew calendar up to 29 Heshvan 5999, the Persian new year at the
-/// first apparent noon at 52.5 degrees east after the equinox, and lunar 1960 to 2049.
+/// text/r11, r12): the arithmetic Hebrew calendar to 2238 and its 654-year repetition after (2300
+/// counts a 29 February; 5999's Heshvan is 5345's; no month name in a Hebrew year from 8263, or in
+/// Hebrew in 6000), the Persian new year at the first apparent noon at 52.5 degrees east after the
+/// equinox, and lunar 1960 to 2049.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn text_writes_hebrew_persian_and_lunisolar_dates() {
@@ -1818,6 +1820,11 @@ fn text_writes_hebrew_persian_and_lunisolar_dates() {
         (0.0, "[$-8040D]yyyy-mm-dd", "5660-05-01"),
         (61.0, "[$-8040D]yyyy-mm-dd", "5660-06-30"),
         (123_758.0, "[$-80409]yyyy-mm-dd", "5999-02-23"),
+        (123_765.0, "[$-80409]yyyy-mm-dd", "5999-03-01"),
+        (146_157.0, "[$-80409]yyyy-mm-dd", "6060-06-13"),
+        (146_158.0, "[$-80409]yyyy-mm-dd", "6060-06-15"),
+        (124_623.0, "[$-80409]yyyy-mm-dd mmmm", "6001-07-05 AdarII"),
+        (2_958_465.0, "[$-8040D]yyyy-mm-dd", "13760-04-22"),
         (45000.875, "[$-160429]dddd, d mmmm yyyy hh:mm AM/PM", "چهارشنبه, 24 اسفند 1401 09:00 ب.ظ"),
         // 1404 began on 21 March 2025 (the arithmetic calendar has 20 March), 1470 on 21 March 2091.
         (45_736.0, "[$-160409]yyyy-mm-dd", "1403-12-30"),
@@ -1831,7 +1838,13 @@ fn text_writes_hebrew_persian_and_lunisolar_dates() {
     ] {
         text(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), expected);
     }
-    for (number, code) in [(60.0, "[$-8040D]yyyy"), (60.0, "[$-160429]yyyy"), (-1.0, "[$-160429]yyyy")] {
+    for (number, code) in [
+        (60.0, "[$-8040D]yyyy"),
+        (124_198.0, "[$-8040D]mmm"),
+        (950_635.0, "[$-80409]mmm"),
+        (60.0, "[$-160429]yyyy"),
+        (-1.0, "[$-160429]yyyy"),
+    ] {
         error(call_in(&env, None, None, "TEXT", vec![n(number), t(code)]), Value);
     }
 }

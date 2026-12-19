@@ -14,11 +14,20 @@
 //! for 1966, 1985, 2023, 2033 and 2049.
 
 /// The Rata Die of the Gregorian date (day 1 is 1 January of year 1).
+fn gregorian_leap_year(year: i64) -> bool {
+    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+}
+
 fn fixed_from_gregorian(year: i64, month: i64, day: i64) -> i64 {
     let before = year - 1;
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     365 * before + before.div_euclid(4) - before.div_euclid(100) + before.div_euclid(400) + (367 * month - 362).div_euclid(12)
-        + if month <= 2 { 0 } else if leap { -1 } else { -2 }
+        + if month <= 2 {
+            0
+        } else if gregorian_leap_year(year) {
+            -1
+        } else {
+            -2
+        }
         + day
 }
 
@@ -36,10 +45,20 @@ fn gregorian_year(fixed: i64) -> i64 {
 
 const HEBREW_EPOCH: i64 = -1_373_427;
 
-/// Excel's Hebrew dates leave the arithmetic calendar on 30 Heshvan 5999 (8 November 2238), which it
-/// writes as 1 Kislev, and its later years have lengths no Hebrew year has (5999 is 379 days long;
-/// sweep280 text/r11 hb2, hb3). Dates from there on are not built.
-const HEBREW_END: i64 = 817_359;
+/// Excel's Hebrew calendar is a table of the Gregorian years 1585 to 2238: the Hebrew date of each
+/// 1 January, and from it the days of the year are counted through the months of the Hebrew year
+/// that holds it and of the next. The table is the arithmetic calendar. A later Gregorian year reads
+/// the entry of the year 654, 1308, ... years earlier and adds as many years to the Hebrew year, so
+/// that the Hebrew years from 5999 on repeat the months of 5345 to 5998; past the table a 29
+/// February is counted in every fourth year (Excel 16.0.20625, 2026-12-19, sweep280 text/r12
+/// hj1..hj4: 1 January, 15 September and 31 December of every year from 2230 to 9999 agree;
+/// hq1: 2300-02-28 is 13 Adar 6060 and 2300-03-01 15 Adar, while 2100 and 2200 count no 29
+/// February). The year that begins in the autumn of 2238 takes its months from the entry after
+/// 2238, which is 1585's: 5999 has the 29-day Heshvan and Kislev of 5345, and 8 November 2238 is
+/// 1 Kislev.
+const HEBREW_TABLE_LAST: i64 = 2238;
+const HEBREW_TABLE_YEARS: i64 = 654;
+const HEBREW_YEAR_OF_JANUARY: i64 = 3760;
 
 pub(super) fn hebrew_leap_year(year: i64) -> bool {
     (7 * year + 1).rem_euclid(19) < 7
@@ -64,11 +83,26 @@ fn hebrew_new_year(year: i64) -> i64 {
     HEBREW_EPOCH + this + correction
 }
 
-/// The year, the month counted from Tishrei (1 to 13 in a leap year) and the day of a Rata Die.
-pub(super) fn hebrew(fixed: i64) -> Option<(i64, i64, i64)> {
-    if fixed >= HEBREW_END {
-        return None;
-    }
+/// How many table lengths a Gregorian year lies past the table.
+fn hebrew_table_laps(gregorian_year: i64) -> i64 {
+    (gregorian_year - HEBREW_TABLE_LAST + HEBREW_TABLE_YEARS - 1).div_euclid(HEBREW_TABLE_YEARS).max(0)
+}
+
+/// The Hebrew year whose months Excel's Hebrew year repeats (5345 to 5998 for 5999 on).
+pub(super) fn hebrew_source_year(year: i64) -> i64 {
+    year - HEBREW_TABLE_YEARS * hebrew_table_laps(year - HEBREW_YEAR_OF_JANUARY)
+}
+
+/// Excel writes no month name in a Hebrew year from 8263 on, and none in Hebrew in a year that is
+/// a whole thousand; the numbers and the weekday names stand (sweep280 text/r12 hq5..hq7: 15
+/// January of every year from 2230 to 9999 under [$-8040D], [$-80409] and [$-80401], and hq6:
+/// the whole of 6000, from 24 September 2239, and of 8263, from 30 September 4502).
+pub(super) fn hebrew_month_named(year: i64, hebrew_language: bool) -> bool {
+    year < 8_263 && !(hebrew_language && year % 1_000 == 0)
+}
+
+/// The arithmetic calendar's year, month counted from Tishrei (1 to 13 in a leap year) and day.
+fn arithmetic_hebrew(fixed: i64) -> (i64, i64, i64) {
     let mut year = (fixed - HEBREW_EPOCH) * 98_496 / 35_975_351 + 1;
     while hebrew_new_year(year) > fixed {
         year -= 1;
@@ -87,11 +121,33 @@ pub(super) fn hebrew(fixed: i64) -> Option<(i64, i64, i64)> {
     let mut day = fixed - hebrew_new_year(year);
     for (month, &days) in (1..).zip(lengths) {
         if day < days {
-            return Some((year, month, day + 1));
+            return (year, month, day + 1);
         }
         day -= days;
     }
     unreachable!("the months of a Hebrew year fill it")
+}
+
+/// Excel's Hebrew year, month counted from Tishrei and day of a Rata Die.
+pub(super) fn hebrew(fixed: i64) -> (i64, i64, i64) {
+    let year = gregorian_year(fixed);
+    let laps = hebrew_table_laps(year);
+    let mut day_of_year = fixed - fixed_from_gregorian(year, 1, 1);
+    if laps > 0 && year % 4 == 0 && !gregorian_leap_year(year) && day_of_year >= 59 {
+        day_of_year += 1;
+    }
+    let table_year = year - laps * HEBREW_TABLE_YEARS;
+    let counted = fixed_from_gregorian(table_year, 1, 1) + day_of_year;
+    let january_year = table_year + HEBREW_YEAR_OF_JANUARY;
+    let autumn = hebrew_new_year(january_year + 1);
+    let shift = laps * HEBREW_TABLE_YEARS;
+    if counted < autumn {
+        let (hebrew_year, month, day) = arithmetic_hebrew(counted);
+        return (hebrew_year + shift, month, day);
+    }
+    let source = hebrew_source_year(january_year + 1);
+    let (_, month, day) = arithmetic_hebrew(hebrew_new_year(source) + counted - autumn);
+    (january_year + 1 + shift, month, day)
 }
 
 // --- Persian (astronomical) -----------------------------------------------------------------
@@ -457,7 +513,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn rata_die_and_years_round_trip() {
-        for (year, month, day, fixed) in [(1, 1, 1, 1), (1900, 1, 1, 693_596), (2000, 1, 1, 730_120), (2238, 11, 8, HEBREW_END)] {
+        for (year, month, day, fixed) in [(1, 1, 1, 1), (1900, 1, 1, 693_596), (2000, 1, 1, 730_120), (2238, 11, 8, 817_359)] {
             assert_eq!(fixed_from_gregorian(year, month, day), fixed);
             assert_eq!(gregorian_year(fixed), year);
         }

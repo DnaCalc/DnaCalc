@@ -80,25 +80,37 @@ fn packed_calendar_lists(calendar: u8, lcid: Option<u32>) -> [u16; 4] {
     others.binary_search_by_key(&lcid, |&(id, _)| id).map_or(*common, |at| others[at].1)
 }
 
-/// A month name of a packed calendar with its own names. The Hebrew lists hold the 13 months of a
-/// leap year and then Adar: a common year has no Adar I, and its later months are the leap year's.
-/// Where Excel writes the host's names, they are those of the month's number; month 13 is the host's
-/// December, or nothing.
-pub(super) fn packed_calendar_month(profile: &FormatProfile, calendar: u8, lcid: Option<u32>, field: Field, year: i64, month: i64) -> String {
+/// A month name of a packed calendar with its own names, or none where Excel writes #VALUE!. The
+/// Hebrew lists hold the 13 months of a leap year and then Adar: a common year has no Adar I, and
+/// its later months are the leap year's; a Hebrew year has the months of the year it repeats
+/// (format/calendars.rs). Where Excel writes the host's names, they are those of the month's
+/// number; month 13 is the host's December, or nothing.
+pub(super) fn packed_calendar_month(
+    profile: &FormatProfile,
+    calendar: u8,
+    lcid: Option<u32>,
+    field: Field,
+    year: i64,
+    month: i64,
+) -> Option<String> {
+    use super::calendars::{hebrew_leap_year, hebrew_month_named, hebrew_source_year};
     use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
+    if calendar == 8 && !hebrew_month_named(year, lcid.is_some_and(|lcid| lcid & 0x3ff == 0x0d)) {
+        return None;
+    }
     let abbreviated = field == Field::MonthsShort;
-    match packed_calendar_lists(calendar, lcid)[field as usize] {
+    Some(match packed_calendar_lists(calendar, lcid)[field as usize] {
         HOST => month_name(profile, month.min(12), abbreviated, true, None),
         HOST_WITHOUT_THIRTEENTH => month_name(profile, month, abbreviated, true, None),
         list => {
-            let index = if calendar == 8 && !super::calendars::hebrew_leap_year(year) && month >= 6 {
+            let index = if calendar == 8 && !hebrew_leap_year(hebrew_source_year(year)) && month >= 6 {
                 if month == 6 { 13 } else { month as usize }
             } else {
                 month as usize - 1
             };
             LISTS[usize::from(list)][index].to_owned()
         }
-    }
+    })
 }
 
 /// A weekday name (Sunday first) of a packed calendar with its own names.

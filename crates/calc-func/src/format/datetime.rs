@@ -593,7 +593,7 @@ pub(super) fn render_with_datetime_tokens(
                             && width >= 3
                         {
                             let field = if width == 3 { Field::MonthsShort } else { Field::MonthsLong };
-                            let name = super::names::packed_calendar_month(profile, id, name_lcid, field, year, month);
+                            let name = super::names::packed_calendar_month(profile, id, name_lcid, field, year, month).ok_or(Value)?;
                             // The Hebrew months have no one-letter form: mmmmm writes the whole name.
                             if width == 5 && id != 8 {
                                 rendered.extend(name.chars().take(1));
@@ -978,7 +978,7 @@ pub(super) fn render_with_datetime_tokens(
 fn own_date(id: u8, serial: i64, serial_1900: i64, date_system: WorkbookDateSystem) -> Option<(i64, i64, i64)> {
     let fixed = 693_595 + serial_1900.max(1) - i64::from(serial_1900 > 60);
     match id {
-        8 => super::calendars::hebrew(fixed),
+        8 => Some(super::calendars::hebrew(fixed)),
         22 => Some(super::calendars::persian(fixed)),
         20 => ymd_from_excel_serial(date_system, serial as f64),
         _ => super::calendars::lunisolar(serial_1900, matches!(id, 14 | 18 | 19)),
