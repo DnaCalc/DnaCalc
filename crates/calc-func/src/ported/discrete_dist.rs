@@ -615,18 +615,13 @@ pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
     if mean == 0.0 {
         return Ok(if cumulative { 1.0 } else { 0.0 });
     }
-    // The Poisson worksheet functions give #NUM! if the stored deviance
-    // denominator overflows. At such counts x + 1 == x. The central CDF
-    // expansion bypasses the mass entirely (fb1 poi10b, poi10c, including
-    // the PC64 half-ULP boundary at DBL_MAX and both ratio boundaries).
-    if !excel_x87_add(x, mean).is_finite()
-        && !(cumulative && crate::ported::special_math_common::gratio_uses_temme(x, mean))
-    {
-        return Err(NUM);
-    }
     // Every failure of the mass or of the incomplete gamma is #NUM! here, also where GAMMA.DIST's
     // own route shows the overflowing 2 pi a as #DIV/0!: POISSON.DIST(3E+307,10,TRUE) and
-    // POISSON.DIST(3E+307,10,FALSE) are #NUM! (Excel 16.0.20625, cell-context HUGE-SHAPES 0011, POISSON 0000).
+    // POISSON.DIST(3E+307,10,FALSE) are #NUM! (Excel 16.0.20625, cell-context HUGE-SHAPES 0011, POISSON
+    // 0000). So is a stored deviance denominator x + mean past the range, where the mass and the
+    // incomplete gamma's Poisson prefactor fail, while the central expansion, which forms neither,
+    // answers (fb1 poi10b, poi10c, including the PC64 half-ULP boundary at DBL_MAX and both ratio
+    // boundaries).
     if !cumulative {
         return finite(poisson_mass_checked(x, mean).map_err(|_| NUM)?);
     }
