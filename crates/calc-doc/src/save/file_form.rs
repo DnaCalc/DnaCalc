@@ -70,13 +70,18 @@ struct Shape {
     multi: bool,
     /// Cells of a grouping result can hold arrays that INDEX can expose.
     group_cells: bool,
-    /// It is an array constant.
+    /// It is an array constant, or the one-element row INDEX takes from one.
     constant_array: bool,
     vector: VectorShape,
     /// A function can return an array of values without lifting an argument.
     array_result: bool,
     /// It is a reference to more than one cell, written as such (`B2:C2`, `Sheet2!B2:C2`).
     range: bool,
+    /// It is an array constant of more than one row and one column (`{3;2}`).
+    column: bool,
+    /// It is an array of one element: alone at the formula's root it shows its one value, as a
+    /// legacy formula does, so it does not make the formula a dynamic array there.
+    one_element: bool,
 }
 
 /// A one-cell key array can select either axis in XLOOKUP.
@@ -276,8 +281,9 @@ impl Walk<'_, '_> {
                         .iter()
                         .any(|child| matches!(child, SyntaxChild::Token(t) if t.kind() == kind))
                 };
-                let vector = VectorShape::from_axes(separators(TokenKind::Semicolon), separators(TokenKind::Comma));
-                Ok(Shape { multi: true, constant_array: true, vector, ..Shape::default() })
+                let (rows, columns) = (separators(TokenKind::Semicolon), separators(TokenKind::Comma));
+                let vector = VectorShape::from_axes(rows, columns);
+                Ok(Shape { multi: true, constant_array: true, vector, column: rows && !columns, ..Shape::default() })
             }
             SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr => {
                 let tokens = node.tokens();
@@ -603,6 +609,13 @@ impl Walk<'_, '_> {
             multi = true;
             self.dynamic = true;
         }
+        // INDEX with a row number alone over an array of more than one row gives that row, an
+        // array also when the array has one column: a value parameter runs over its one element
+        // as over `{2}` (Excel 16.0.20625, sweep280 money r13 IX2: `=TYPE(INDEX({3;2},2))` 64, and
+        // `WEEKNUM(45000,INDEX({3;2},2))`, `INDEX({2;3},1.5)` or `INDEX(LET(m,{3;2},m),2)` leaves a
+        // later WEEKNUM no week start; over one row, or with both numbers, INDEX gives the element:
+        // `=TYPE(INDEX({2,3},1))` and `=TYPE(INDEX({3;2},2,1))` 1).
+        let one_row = literal_index && count == 2 && shapes[0].constant_array && shapes[0].column;
         // Excel 20625 (dc-mlhgn): XLOOKUP(1,{1},{1;2}) spills both
         // values. Only multiple keys constrain a return vector to one
         // value. A computed key array may have just one element.
@@ -683,8 +696,18 @@ impl Walk<'_, '_> {
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
+        let one_element = one_row && !multi;
         let array_result = base && declaration.is_some_and(|d| !d.result().may_be_reference_or_callable());
-        Ok(Shape { multi, group_cells, array_result, ..Shape::default() })
+        let vector = if one_element { VectorShape::Single } else { VectorShape::default() };
+        Ok(Shape {
+            multi: multi || one_element,
+            group_cells,
+            constant_array: one_element,
+            vector,
+            array_result,
+            one_element,
+            ..Shape::default()
+        })
     }
 
     /// LET (`name, value, ..., body`) or LAMBDA (`parameter, ..., body`): each parameter gets
@@ -872,7 +895,7 @@ pub fn file_form_with_lookup<'d>(
         _ => (expression, None),
     };
     let shape = walk.walk(expression, 0)?;
-    if dropped.is_none() && shape.multi {
+    if dropped.is_none() && shape.multi && !shape.one_element {
         walk.dynamic = true;
     }
     if dropped.is_some() {

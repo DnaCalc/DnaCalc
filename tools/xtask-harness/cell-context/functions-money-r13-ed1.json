@@ -1,0 +1,7 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r13-ed1":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*SUM(ABS({1;2}))+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed1 0000","layout":"money-r13-ed1","layout_sha":"ca7a452394071ff40ace5976594ee5a906fa6aa67d827416b372a6d02a5500c9"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*SUM(EDATE({1;2},1))+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed1 0001","layout":"money-r13-ed1","layout_sha":"7f6215bb8806132b5e85c8abbf106759d7c8222e37474cfafda6d760e78f5119"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*EDATE(1,1)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed1 0002","layout":"money-r13-ed1","layout_sha":"fbbfe76434ac145e5947b11364d615492751cc2d41d571399aea31402f416716"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*SUM({1;2}*2)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed1 0003","layout":"money-r13-ed1","layout_sha":"1eb869e7a1b41ae1dd6e3055f15878f93c954a0051fdffa0e998ff7089dc5b6b"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*SUM(WEEKDAY({1;2}))+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed1 0004","layout":"money-r13-ed1","layout_sha":"f0555ed6f1879f6af0962fa99f27c675d656df7526f973c50cab17f71960a2be"}
+]}

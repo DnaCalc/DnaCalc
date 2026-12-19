@@ -1,0 +1,13 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r13-ed3":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*EDATE(45000,-5)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0000","layout":"money-r13-ed3","layout_sha":"9e2957997178fda51e377cc71618baab9b2406e8a441431d57eb815367d24aa0"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*IFERROR(EDATE(-1,1),0)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0001","layout":"money-r13-ed3","layout_sha":"c5f96037ff874c42a170e3771b5d34f98f1ae032d856ab9e1c90bfcf00b6ee86"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*IFERROR(EDATE(\"x\",1),0)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0002","layout":"money-r13-ed3","layout_sha":"57e529bf5e5dde770ad68c9d9a88b134f43ba1c44827d63a64cb62d0f6a07c4e"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*EDATE(45000.7,1.9)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0003","layout":"money-r13-ed3","layout_sha":"9d3456ab80fc6e1009e12ac2a67fa662d21c7158667d96be8e551524c07a81f1"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*IFERROR(EDATE(45000,1E10),0)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0004","layout":"money-r13-ed3","layout_sha":"8bbb1bb42bd599e7be573b8c39c7a70b5f0e14410b88566549f3a2a43a2851c9"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(44000,1)+0*EDATE(44000,0)+WEEKNUM(44000,99)","function":"?","id":"money-r13-ed3 0005","layout":"money-r13-ed3","layout_sha":"3e3330817f742713754adfac879cb2047e50c7925bbdf6ac3c06ada1f6c6e510"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(44000,1)+0*LEN(EDATE(2958465,0))+WEEKNUM(44000,99)","function":"?","id":"money-r13-ed3 0006","layout":"money-r13-ed3","layout_sha":"6e2964a06f82e33ab15170a099f7ba40d788e10bfdc87dad0d58be1d20240886"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(44000,2)+0*SUM(EDATE({44000,44100},{1;2}))+WEEKNUM(44000,99)","function":"?","id":"money-r13-ed3 0007","layout":"money-r13-ed3","layout_sha":"ad5923d9fe29ed2f267b6dcb48a11d6bb6768f857ff0308f29dd98626a8c5640"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(44000,2)+0*IFERROR(EDATE(1/0,1),0)+WEEKNUM(44000,99)","function":"?","id":"money-r13-ed3 0008","layout":"money-r13-ed3","layout_sha":"dc42b896a7e61271eff1d556ffad0a07d04c76f81693fdef70c5e605671e6a3a"},
+{"at":"D!AC1","formula":"=0*EDATE(45000,1)+0*WEEKNUM(45000,2)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0009","layout":"money-r13-ed3","layout_sha":"17fb22c205019c6d94bc95fec7db18ea68a794ea0d7fc490d4ea97496c84b796"},
+{"at":"D!AC1","formula":"=0*WEEKNUM(45000,2)+0*EDATE(45000,1)+0*WEEKNUM(45000,1)+WEEKNUM(45000,99)","function":"?","id":"money-r13-ed3 0010","layout":"money-r13-ed3","layout_sha":"6302bbcc3a0f68b0c6addad80b9521b0134633691db6f7c3f0cda68f13ad7f43"}
+]}

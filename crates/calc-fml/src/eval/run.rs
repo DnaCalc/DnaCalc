@@ -2322,12 +2322,14 @@ impl Run<'_, '_> {
         }
     }
 
-    /// A range given to SORTBY, FILTER, TRANSPOSE, CHOOSECOLS, WRAPROWS, EXPAND, SORT or UNIQUE as
-    /// the data they move or compare ([`compared_plan`]) that holds the formula's own cell, read as
-    /// its values when that cell is not read yet (dc-n15y2, batches c6, c11 and c12 of
-    /// 2026-12-17/18: `=INDEX(SORTBY(B2:E2,{1,2,3,4}),1,1)` is B2 and
-    /// `=SUM(CHOOSECOLS(B2:E2,1,2))` B2+C2 where E2 is the formula's cell); otherwise the function
-    /// is given the range, and reads it itself.
+    /// A range given to SORTBY, FILTER, TRANSPOSE, CHOOSECOLS, WRAPROWS, WRAPCOLS, EXPAND, SORT or
+    /// UNIQUE as the data they move or compare ([`compared_plan`]) that holds the formula's own
+    /// cell, read as its values when that cell is not read yet (dc-n15y2, batches c6, c11 and c12
+    /// of 2026-12-17/18: `=INDEX(SORTBY(B2:E2,{1,2,3,4}),1,1)` is B2 and
+    /// `=SUM(CHOOSECOLS(B2:E2,1,2))` B2+C2 where E2 is the formula's cell; sweep280 money r13 SP4:
+    /// `=INDEX(WRAPCOLS(B30:E30,2),1,1)+B30` in E30 takes B30's new value, 40); otherwise the
+    /// function is given the range, and reads it itself (TOCOL and CHOOSEROWS do, r13 OC41:
+    /// `=ROWS(TOCOL(C2:E2))+B2` and `=COLUMNS(CHOOSEROWS(C5:E5,1))+B5` keep B's old value).
     fn lazy_reference(
         &self,
         target: Target,
@@ -2335,8 +2337,8 @@ impl Run<'_, '_> {
     ) -> Result<Option<Vec<CalcValue>>, EvalFault> {
         if !matches!(
             target.0.spelling(),
-            "SORTBY" | "FILTER" | "TRANSPOSE" | "CHOOSECOLS" | "WRAPROWS" | "EXPAND" | "SORT"
-                | "UNIQUE"
+            "SORTBY" | "FILTER" | "TRANSPOSE" | "CHOOSECOLS" | "WRAPROWS" | "WRAPCOLS" | "EXPAND"
+                | "SORT" | "UNIQUE"
         ) {
             return Ok(None);
         }

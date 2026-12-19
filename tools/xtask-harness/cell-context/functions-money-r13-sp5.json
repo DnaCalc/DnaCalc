@@ -1,0 +1,8 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r13-sp5":{"names":{},"sheets":[{"cells":{"B1":"0x4024000000000000","B10":"0x4024000000000000","B15":"0x4024000000000000","B20":"0x4024000000000000","B5":"0x4024000000000000","C1":"0x4008000000000000","C10":"0x4008000000000000","C15":"0x4008000000000000","C20":"0x4008000000000000","C5":"0x4008000000000000","E1":"=SORT(TRANSPOSE(B1:E1))","E10":"=UNIQUE(TRANSPOSE(B10:E10))","E11":"=ROWS(B11:C11)","E15":"=SORT(TRANSPOSE(B15:E15))","E2":"=ROWS(B2:C2)","E20":"=TOCOL(B20:E20)","E22":"=ROWS(B22:C22)","E5":"=ABS(TRANSPOSE(B5:E5))","E6":"=ROWS(B6:C6)"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=E1","function":"?","id":"money-r13-sp5 0000","layout":"money-r13-sp5","layout_sha":"b446942bbf9b9e920fa64488a1c0653e48d1226d39f81f38cf6fa73411daa74e"},
+{"at":"D!AC1","formula":"=E5","function":"?","id":"money-r13-sp5 0001","layout":"money-r13-sp5","layout_sha":"4b2011764ae91bf1bc8146d5e3cdc20cc1d9d4865642769311fb4765747a1c43"},
+{"at":"D!AC1","formula":"=E10","function":"?","id":"money-r13-sp5 0002","layout":"money-r13-sp5","layout_sha":"61b3f29f1db3f041bb1bbec28efa7ffe9ba52b7bc26dd6019f39c9885ebe4b51"},
+{"at":"D!AC1","formula":"=E15","function":"?","id":"money-r13-sp5 0003","layout":"money-r13-sp5","layout_sha":"6877a5bcc20343a86b7ad07d981b443c5eb6a9de76766cb1f38c7c88612d61a8"},
+{"at":"D!AC1","formula":"=E16","function":"?","id":"money-r13-sp5 0004","layout":"money-r13-sp5","layout_sha":"b6b01440684110b6d0365d644b139bfb0b29a54d94823d2f85ef8ee94f6f9224"},
+{"at":"D!AC1","formula":"=E20","function":"?","id":"money-r13-sp5 0005","layout":"money-r13-sp5","layout_sha":"65f1e77b500e07f9b43fa04befb331cc92ca760cadad1a06b16f253df8533ab6"}
+]}

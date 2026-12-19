@@ -213,6 +213,22 @@ fn holiday_numbers(
     })
 }
 
+/// EDATE and EOMONTH, once they have read the months, take a start date from day 1 on apart into
+/// its year, month and day, and that leaves a later WEEKNUM no week start, whatever the result
+/// (Excel 16.0.20625, sweep280 money r13 ED1 to ED5, each asked twice: after `0*WEEKNUM(43000,2)`,
+/// `0*EDATE(1,0)`, `0*EDATE(45000,"2")`, `0*IFERROR(EDATE(1,-1),0)`, `0*EOMONTH(1,1)` and
+/// `0*IFERROR(EDATE(45000,1E300),0)` make `WEEKNUM(43000,99)` #NUM!). Day 0, January 0 1900, is no
+/// calendar day and is not taken apart: `EDATE(0,13)`, `EDATE(0.999,1)` and `EOMONTH(0,1)` leave
+/// the week start, as a start or months that ends the call first does (`EDATE(-1,1)`,
+/// `EDATE(43000,"y")`, `EDATE(45000,1/0)`, `EOMONTH(43000,"y")`: 39).
+fn month_start_taken_apart(sv: &mut EvalServices<'_>, start: f64) {
+    if start >= 1.0
+        && let Some(week) = sv.week_state()
+    {
+        week.set_week_start(Some(None));
+    }
+}
+
 fn workday(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -387,6 +403,7 @@ ported_shared_family! {
         // 16.0.20625, sweep280 relate: `=EDATE(-5,"x")` and `=EDATE(2958466,#N/A)` are #NUM!).
         let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let months = strict_num(s, a, 1)?;
+        month_start_taken_apart(sv, start);
         serial_out(s, k::edate(start, months))
     }
     15 eomonth_fn |s, a, sv| {
@@ -395,6 +412,7 @@ ported_shared_family! {
         // propagate months errors.
         let start = super::kit::checked_date_serial(strict_date_arg(s, a, 0)?)?;
         let months = strict_num(s, a, 1)?;
+        month_start_taken_apart(sv, start);
         serial_out(s, k::eomonth(start, months))
     }
     16 weekday_fn |s, a, sv| {
