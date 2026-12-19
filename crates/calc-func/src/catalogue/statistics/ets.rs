@@ -4313,23 +4313,28 @@ fn detect_period(y: &[f64]) -> usize {
         let (mut pk, mut best_t, mut valley, mut hill) = (0usize, left, false, false);
         let narrow = right < left + 4;
         if narrow {
-            if p_bin == 3 {
-                (pk, hill) = (3, true);
+            // A window shorter than the five lags of two three-lag segments
+            // is tested on the five lags centred on its crest, as a wider
+            // window is tested on its own lags (sweep280 stats r10: walks,
+            // trends and AR(1) histories of 36 to 150 points, where a
+            // declining or flat autocorrelation took lag four as a hill).
+            pk = if p_bin == 3 {
+                3
             } else if p_bin <= MAX_SHORT_PERIOD {
                 // The two extension lags are for fitting. In a short
                 // window [4, 5, 6, 7] they cannot nominate six instead
                 // of five. Five still needs a declining tail below.
-                (pk, hill) = (argmax_slice(&u, left, b.max(p_bin).min(n - 1)), true);
+                argmax_slice(&u, left, b.max(p_bin).min(n - 1))
             } else {
-                let pk_lr = argmax_slice(&u, left, right);
-                // Two three-point fits sharing a split need five lags.
-                // Only a wider fit can confirm a long peak directly.
-                // A peak at half the lag can belong to a shorter cycle,
-                // so leave that choice to the doubled window below.
-                let supported = pk_lr <= MAX_SHORT_PERIOD || interior_crests.contains(&pk_lr);
-                if supported && is_peak(pk_lr) {
-                    (pk, hill) = (pk_lr, true);
-                }
+                argmax_slice(&u, left, right)
+            };
+            // Only a wider fit can confirm a long peak directly. A peak
+            // at half the lag can belong to a shorter cycle, so leave
+            // that choice to the doubled window below.
+            let supported = pk <= MAX_SHORT_PERIOD || interior_crests.contains(&pk);
+            hill = supported && pk >= 2 && pk + 2 < n && check_hill(pk - 2, pk + 2, pk - 2, pk + 2).0;
+            if !hill {
+                pk = 0;
             }
         } else {
             let peak = argmax_slice(&u, left, right);
@@ -4387,7 +4392,10 @@ fn detect_period(y: &[f64]) -> usize {
                 if displaced_four && full_window_peak > last_lag {
                     continue;
                 }
-                if !qualifies(cand) {
+                // A crest needs the autocorrelation to rise into it: a lag
+                // at the foot of a falling stretch is no hill, also at a
+                // window's first lag (sweep280 stats r10 walk1, walk2).
+                if !qualifies(cand) || u[cand] <= u[cand - 1] {
                     continue;
                 }
                 // A longer hill normally needs more than half the runner-up
