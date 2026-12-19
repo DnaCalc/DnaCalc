@@ -315,6 +315,13 @@ pub(super) fn each(
     }
     let mut cells = Vec::with_capacity(array.cell_count());
     for element in array.iter_row_major() {
+        // A cell that holds an array (GROUPBY's over LAMBDA(x,x)) is read as its first element
+        // (Excel 16.0.20625, sweep280 whole r11 nt1: `=N(GROUPBY({"a";"a";"b"},{5;2;3},LAMBDA(x,x),0,0))`
+        // spills 0|5;0|3, `=T(GROUPBY({"p";"p";"q"},{"u";"v";"w"},LAMBDA(x,x),0,0))` p|u;q|w).
+        let element = match element.as_array() {
+            Some(held) if element.callable_value().is_none() => held.get(0, 0).unwrap_or(element),
+            _ => element,
+        };
         cells.push(match apply(site, element, services) {
             Ok(value) => value,
             Err(Exit::Error(code)) => CalcValue::error(code),
