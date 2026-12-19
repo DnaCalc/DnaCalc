@@ -249,7 +249,11 @@ fn schedule(
 ) -> Step<Vec<f64>> {
     // An omitted schedule is #N/A and a reference of several areas #VALUE!, as for every ToolPak
     // argument (call::given_as; sweep280).
-    let g = grid(site, a, index, sv)?;
+    // The rates are read in turn, and the first that is no number or blank ends the reading
+    // (Excel 16.0.20625, sweep280 money r11 OC33, OC35: `=FVSCHEDULE(1,B1:E1)` in E1 with "x" in
+    // B1 is #VALUE!, its own cell never read).
+    let rate = |cell: &CalcValue| !matches!(cell.core_ref(), CoreRef::Number(_) | CoreRef::Empty);
+    let g = super::kit::grid_until(site, a, index, sv, &mut |cell| rate(cell))?;
     if !g.held {
         required_number(&a[index])?;
         return Ok(vec![num(site, a, index)?]);
@@ -273,18 +277,26 @@ fn schedule(
     Ok(rates)
 }
 
-/// A cash-flow argument of XNPV or XIRR: one value (direct, or a reference to one cell) or the
-/// cells of an array or larger reference in row-major order.
+/// A cash-flow argument of XNPV or XIRR: one value (direct, or a reference to one cell), or an
+/// array or larger reference whose cells are read in row-major order one at a time, as the walk
+/// over the pairs comes to them ([`super::kit::cell_at`]).
 enum Flows {
     One(CalcValue),
-    Cells(Vec<CalcValue>),
+    Cells { index: usize, count: u64 },
 }
 
 impl Flows {
-    fn len(&self) -> usize {
+    fn len(&self) -> u64 {
         match self {
             Flows::One(_) => 1,
-            Flows::Cells(cells) => cells.len(),
+            Flows::Cells { count, .. } => *count,
+        }
+    }
+
+    fn cell(&self, site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>, at: u64) -> Step<CalcValue> {
+        match self {
+            Flows::One(value) => Ok(value.clone()),
+            Flows::Cells { index, .. } => super::kit::cell_at(site, a, *index, sv, at),
         }
     }
 }
@@ -292,10 +304,11 @@ impl Flows {
 /// XNPV's and XIRR's values or dates. A reference of several areas is #VALUE! before this, as for
 /// every ToolPak argument (call::given_as; sweep280 grid: XIRR((A1:A2,B1:B3),C2:C3)).
 fn flows(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Flows> {
-    let value = resolved(site, a, index, sv)?;
-    Ok(match value.as_array() {
-        Some(array) => Flows::Cells(array.iter_row_major().cloned().collect()),
-        None => Flows::One(value),
+    let count = super::kit::cell_count(a, index)?;
+    Ok(match a[index].core_ref() {
+        CoreRef::Reference(_) if count == 1 => Flows::One(super::kit::cell_at(site, a, index, sv, 0)?),
+        CoreRef::Reference(_) | CoreRef::Array(_) if a[index].callable_value().is_none() => Flows::Cells { index, count },
+        _ => Flows::One(a[index].clone()),
     })
 }
 
@@ -315,26 +328,32 @@ fn one_number(site: &Site<'_>, index: usize, flows: Flows) -> Step<Flows> {
     })
 }
 
-/// XIRR reads every cell as a number the same way, a blank cell as 0 (sweep280: {"-100",110},
-/// {45000,"2024-03-01"} and a range holding "45000" answer; "x", "" and TRUE are #VALUE!).
-fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, Vec<i64>)> {
-    let cells = |flows: Flows| match flows {
-        Flows::One(value) => vec![value],
-        Flows::Cells(cells) => cells,
-    };
+/// XIRR walks the pairs: it reads both cells of a pair, then judges the date before the value,
+/// every cell read as a number the same way, a blank cell as 0 (sweep280: {"-100",110},
+/// {45000,"2024-03-01"} and a range holding "45000" answer; "x", "" and TRUE are #VALUE!); the
+/// first pair that fails ends the walk, and no cell after it is read (money r12 RO2:
+/// `=XIRR(D3:E3,B3:C3)` in E3 with C3 #N/A reads its own cell E3 and keeps its earlier #NUM!).
+fn xirr_pairs(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+    values: Flows,
+    dates: Flows,
+) -> Step<(Vec<f64>, Vec<i64>)> {
     let read = |index: usize, cell: &CalcValue| match cell.core_ref() {
         CoreRef::Empty => Ok(0.0),
         CoreRef::Logical(_) => fail(W::Value),
         _ => site.number_argument(index, cell),
     };
-    let (values, dates) = (cells(values), cells(dates));
-    let mut pairs = (Vec::with_capacity(values.len()), Vec::with_capacity(dates.len()));
-    for (value, date) in values.iter().zip(&dates) {
-        match cash::serial_from_number(read(1, date)?) {
+    let count = values.len().min(dates.len());
+    let mut pairs = (Vec::with_capacity(count as usize), Vec::with_capacity(count as usize));
+    for at in 0..count {
+        let (value, date) = (values.cell(site, a, sv, at)?, dates.cell(site, a, sv, at)?);
+        match cash::serial_from_number(read(1, &date)?) {
             Ok(serial) => pairs.1.push(serial),
             Err(error) => return cash_err(error),
         }
-        pairs.0.push(read(0, value)?);
+        pairs.0.push(read(0, &value)?);
     }
     Ok(pairs)
 }
@@ -347,43 +366,48 @@ fn xirr_pairs(site: &Site<'_>, values: Flows, dates: Flows) -> Step<(Vec<f64>, V
 /// #NUM! (sweep280, Excel 16.0.20625: XNPV(0.1,{#N/A,5},{#DIV/0!,45365}) is #DIV/0!,
 /// XNPV(0.1,{-100,#N/A},{45000,#DIV/0!}) #N/A, XNPV(0.1,{-100,"x"},{45000,#N/A}) #N/A,
 /// XNPV(0.1,{-100,"x",#DIV/0!},{45000,45100,45365}) #NUM!, XNPV(0.1,{-100,110,#N/A},{45000,#DIV/0!,
-/// 45365}) #DIV/0!, XNPV(0.1,{-100,5,6},{45000,44000,#N/A}) #NUM!). A single value is read as a
-/// worksheet number before.
-fn xnpv_pairs(values: Flows, dates: Flows) -> Step<Vec<Result<(f64, f64), W>>> {
+/// 45365}) #DIV/0!, XNPV(0.1,{-100,5,6},{45000,44000,#N/A}) #NUM!). The cells are read as the walk
+/// comes to them: the first date, the first value only once that date is a serial, then both cells
+/// of each later pair before either is judged, and none past the pair that ends the walk (money
+/// r11 OC34: `=XNPV(0.1,E30:F30,B30:C30)` in E30 with B30 #N/A is #N/A, E30 not read; r12 RO1:
+/// `=XNPV(0.1,B3:C3,D3:E3)` in E3 with C3 #N/A reads its own cell E3, and keeps its earlier #NUM!).
+/// A single value is read as a worksheet number before.
+fn xnpv_pairs(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    sv: &mut EvalServices<'_>,
+    values: Flows,
+    dates: Flows,
+) -> Step<Vec<Result<(f64, f64), W>>> {
     if values.len() != dates.len() {
         return fail(W::Num);
     }
-    let cells = |flows: Flows| match flows {
-        Flows::One(value) => vec![value],
-        Flows::Cells(cells) => cells,
-    };
-    let (values, dates) = (cells(values), cells(dates));
     let serial = |n: f64| cash::xnpv_serial_from_number(n).map_err(|error| cash::map_cashflow_rate_error_to_ws(&error));
-    let pair = |index: usize, value: &CalcValue, date: &CalcValue| -> Result<(f64, f64), W> {
-        if index == 0 {
-            let first = |cell: &CalcValue| match cell.core_ref() {
-                CoreRef::Number(n) => Ok(n),
-                CoreRef::Error(code) => Err(code),
-                _ => Err(W::Value),
-            };
-            let anchor = serial(first(date)?)?;
-            return Ok((first(value)?, anchor));
-        }
-        for cell in [value, date] {
-            if let CoreRef::Error(code) = cell.core_ref() {
-                return Err(code);
-            }
-        }
-        match (value.core_ref(), date.core_ref()) {
-            (CoreRef::Number(value), CoreRef::Number(date)) => Ok((value, serial(date)?)),
-            _ => Err(W::Num),
-        }
+    let first = |cell: &CalcValue| match cell.core_ref() {
+        CoreRef::Number(n) => Ok(n),
+        CoreRef::Error(code) => Err(code),
+        _ => Err(W::Value),
     };
-    let mut pairs = Vec::with_capacity(values.len());
-    for (index, (value, date)) in values.iter().zip(&dates).enumerate() {
-        let read = pair(index, value, date);
-        let stop = read.is_err();
-        pairs.push(read);
+    let error = |cell: &CalcValue| match cell.core_ref() {
+        CoreRef::Error(code) => Err(code),
+        _ => Ok(()),
+    };
+    let mut pairs = Vec::with_capacity(values.len() as usize);
+    for at in 0..values.len() {
+        let pair = if at == 0 {
+            match first(&dates.cell(site, a, sv, 0)?).and_then(serial) {
+                Ok(anchor) => first(&values.cell(site, a, sv, 0)?).map(|value| (value, anchor)),
+                Err(code) => Err(code),
+            }
+        } else {
+            let (value, date) = (values.cell(site, a, sv, at)?, dates.cell(site, a, sv, at)?);
+            error(&value).and_then(|()| error(&date)).and_then(|()| match (value.core_ref(), date.core_ref()) {
+                (CoreRef::Number(value), CoreRef::Number(date)) => Ok((value, serial(date)?)),
+                _ => Err(W::Num),
+            })
+        };
+        let stop = pair.is_err();
+        pairs.push(pair);
         if stop {
             break;
         }
@@ -483,21 +507,22 @@ ported_shared_family! {
         out_flushing_subnormal(s, value.map_err(|error| cumulative::map_cumulative_finance_error_to_ws(&error)))
     }
     18 irr_fn |s, a, sv| {
-        // The values are read first, then the guess; an error given as the values is the answer,
-        // and after it the guess's error, before any error or sign test of the values' cells
-        // (sweep280 money r9 IRR1, Excel 16.0.20625: IRR(#DIV/0!,NA()) is #DIV/0!,
+        // An error given as the values is the answer; then the guess is read, and only then the
+        // cells of the values, so the guess's error comes before any error or sign test of the
+        // values' cells (sweep280 money r9 IRR1, Excel 16.0.20625: IRR(#DIV/0!,NA()) is #DIV/0!,
         // IRR({-1,#DIV/0!,3},NA()), IRR(A40:A42,NA()) with A41 =1/0 and IRR({1,2,3},NA()) #N/A,
-        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!). Which of the
-        // two is read first shows in no answer of the function; the values are read in argument
-        // order. Held cells keep the collector's held-value rule, even when the range is one cell, and
-        // direct text and logicals are ignored (fn7 IRR readings).
-        let mut values = resolved(s, a, 0, sv)?;
-        if let CoreRef::Error(code) = values.core_ref()
-            && !matches!(a[0].core_ref(), CoreRef::Reference(_))
+        // IRR({-1,#DIV/0!,#N/A},#NULL!) #NULL!, IRR({-1,#DIV/0!,3},"0.2") #VALUE!), and a range of
+        // values holding the formula's own cell is not read when the guess is an error (money r11
+        // OC1: `=IRR(D39:E39,B39)` in E39 with B39 #N/A is #N/A). Held cells keep the collector's
+        // held-value rule, even when the range is one cell, and direct text and logicals are
+        // ignored (fn7 IRR readings).
+        if let CoreRef::Error(code) = a[0].core_ref()
+            && a[0].callable_value().is_none()
         {
             return fail(code);
         }
         let g = guess(s, a, 1, sv, false)?;
+        let mut values = resolved(s, a, 0, sv)?;
         if values.callable_value().is_none()
             && (matches!(a[0].core_ref(), CoreRef::Reference(_))
                 && !matches!(values.core_ref(), CoreRef::Array(_))
@@ -520,7 +545,7 @@ ported_shared_family! {
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
         if rate <= 0.0 { return fail(W::Num); }
-        let pairs = xnpv_pairs(values, dates)?;
+        let pairs = xnpv_pairs(s, a, sv, values, dates)?;
         // The discounted flows are stored as +0 below the normal range, but their sum keeps a
         // subnormal (XNPV(0.1,{3E-308,-2.5E-308},{45000,45000}) is 5.000000000000004e-309).
         out_with_subnormal(s, cash::xnpv_walk(rate, pairs))
@@ -539,7 +564,7 @@ ported_shared_family! {
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
         if values.len() == 1 && dates.len() == 1 { return fail(W::NA); }
         if values.len() != dates.len() { return fail(W::Num); }
-        let (values, dates) = xirr_pairs(s, values, dates)?;
+        let (values, dates) = xirr_pairs(s, a, sv, values, dates)?;
         // A rate below the normal range is +0 (sweep280, Excel 16.0.20625: from the guess 3E-308
         // the first midpoint, 1.5E-308, answers XIRR({-100,100},{45000,45365},3E-308) with 0; from
         // 4.5E-308 it is 2.25E-308).
