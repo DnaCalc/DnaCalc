@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r11-oc35":{"names":{},"sheets":[{"cells":{"B1":"=IF($ZZ$1=0,10,\"x\")","D1":"0x4010000000000000","E1":"=FVSCHEDULE(1,B1:E1)","ZZ1":"=1"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=E1","function":"?","id":"money-r11-oc35 0000","layout":"money-r11-oc35","layout_sha":"9ee9a59b15a7fe3decb4758886501e6bc4c206a2243420492064f3c700e95ad0"}
+]}

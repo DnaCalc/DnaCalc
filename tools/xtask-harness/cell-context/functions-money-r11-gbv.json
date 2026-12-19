@@ -1,0 +1,9 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r11-gbv":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=ROWS(GROUPBY({\"a\";\"b\";\"c\"},{1;2;3},SUM,{0;0}))","function":"ROWS","id":"money-r11-gbv 0000","layout":"money-r11-gbv","layout_sha":"b79eb9c6b627297996a863f75c4d304614cef2c66b0e35e65db102efc3ecfcf7"},
+{"at":"D!AC1","formula":"=ROWS(GROUPBY({\"a\";\"b\";\"c\"},{1;2;3},SUM,0,{0;0}))","function":"ROWS","id":"money-r11-gbv 0001","layout":"money-r11-gbv","layout_sha":"eebd67f30355fa756fe5022bfea9b22fbf70327b4e283e04926c45ddf1764214"},
+{"at":"D!AC1","formula":"=ROWS(GROUPBY({\"a\";\"b\";\"c\"},{1;2;3},SUM,0,0,,,{0;0}))","function":"ROWS","id":"money-r11-gbv 0002","layout":"money-r11-gbv","layout_sha":"5997ae308c6e703d70a4c6fb962957fbabdd4551bd6e2bf6960031732266b1a1"},
+{"at":"D!AC1","formula":"=TYPE(GROUPBY({\"a\";\"b\";\"c\"},{1;2;3},SUM,{0;0}))","function":"TYPE","id":"money-r11-gbv 0003","layout":"money-r11-gbv","layout_sha":"745e39a8d1accb35cc7f28929f9f04b7ae2643c676f7e2a8267c9ed42a9b416e"},
+{"at":"D!AC1","formula":"=GROUPBY({\"a\";\"b\";\"c\"},{1;2;3},SUM,{0;0},0)","function":"GROUPBY","id":"money-r11-gbv 0004","layout":"money-r11-gbv","layout_sha":"ea32bd935067944673a4f7a2704fa2e7c328ba8ff19dcab3ff87e67355858621"},
+{"at":"D!AC1","formula":"=ROWS(PIVOTBY({\"a\";\"b\";\"c\"},{\"p\";\"p\";\"p\"},{1;2;3},SUM,{0;0}))","function":"ROWS","id":"money-r11-gbv 0005","layout":"money-r11-gbv","layout_sha":"4ee90044368efd25be8e27fde9ecb4a1172cbf5490f2588b13f6dd073eaa4365"},
+{"at":"D!AC1","formula":"=ROWS(TRIMRANGE(A1:A3,{1;2}))","function":"ROWS","id":"money-r11-gbv 0006","layout":"money-r11-gbv","layout_sha":"a10c0f5458f6f14a54ffd2e0ac16e7e2c8faf3455ee6224b7189c8c9b4e77ca4"}
+]}
