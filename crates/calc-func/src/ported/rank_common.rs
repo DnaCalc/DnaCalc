@@ -1,3 +1,4 @@
+use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
 use crate::value::WorksheetErrorCode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,27 +20,43 @@ pub(crate) fn order_statistic_index(len: usize, rank: f64, largest: bool) -> Res
 
 /// The check Excel makes at the place an order statistic chooses in its sorted values (MEDIAN,
 /// LARGE, SMALL, PERCENTILE, QUARTILE and their .INC and .EXC forms, AGGREGATE 12 and 14 to 19;
-/// for an interpolation or an even MEDIAN, the lower of the two places): when the largest value is
-/// past the double range (a NaN, sorted last), a place strictly between the first and the last is
-/// #NUM! when the value just below it is a number above 10000. A value past the range there is no
-/// number above 10000. Why 10000 is not known; these answers pin it, the same for both numbers past
-/// the range and for 3 to 9 values in any order (Excel 16.0.20625, sweep280 stats r3 ov1 to ov7 and
-/// r6 ovr6, agg12, B1 = ROUND(8E+307*2,-308), B2 = ROUND(2^1023*(2-2^-52),-307)):
-/// `=MEDIAN(B1,10000,10000)` is 10000 and `=MEDIAN(B1,10000*(1-2^-53),10000*(1-2^-53))` its value,
-/// `=MEDIAN(B1,10000*(1+2^-52),10000*(1+2^-52))` and `=MEDIAN(B2,10001,10001)` are #NUM!;
-/// `=SMALL(VSTACK(B1,9000,2E+4,3E+4),2)` is 20000 and `..,3)` #NUM!; `=MEDIAN(B1,1,2E+4,3E+4,4E+4)`,
-/// `=QUARTILE.EXC(VSTACK(B1,1,2E+4,3E+4,4E+4),2)`, `=AGGREGATE(14,6,VSTACK(B1,1,20000,30000),2)` and
-/// `=AGGREGATE(12,6,B1:B3)` over 20000, 30000 are #NUM!; `=PERCENTILE(VSTACK(B1,1,2E+4,3E+4),0.5)`
-/// is 25000 (its lower place has 1 below it) and `=MEDIAN(B1,10000,10000,10000.5)` 10000.25; the
-/// first place (`=SMALL(VSTACK(B1,B1,10001),1)` 10001) and the last (`=LARGE(VSTACK(B1,2E+4,3E+4),1)`
-/// B1) are given, and so is `=SMALL(VSTACK(1,B1,B1,B1),3)`, B1 below B1.
-/// Not modelled: with DBL_MAX or the double below it as the largest value, Excel answers #NUM! at
-/// such places for some values below them and not for others (`=SMALL(VSTACK(1E-307,A1,A1,1E+308),3)`
-/// with A1 = DBL_MAX, sweep280 stats r6 fin1 to fin9); no rule found, ours gives the value there.
+/// for an interpolation or an even MEDIAN, the lower of the two places). At a place strictly
+/// between the first and the last whose value just below (`low`) is above 10000, Excel divides the
+/// span from `low` to the largest value into eight steps: the span is an x87 difference stored to
+/// binary64, the step an eighth of it, and eight x87 additions of the step to `low`, each stored,
+/// must all give a number; one past the largest double is #NUM!. A largest value past the double
+/// range (a NaN) gives no number, so every such place is #NUM!; a value past the range below the
+/// place is no number above 10000 and is not checked.
+///
+/// Excel 16.0.20625, sweep280 stats: r3 ov1..ov7, r6 ovr6, agg12 and fin1..fin9, r8 band1,
+/// edges1..edges4 (482 pairs of `low` and the largest value, every answer equal) and fresh1 (110
+/// pairs asked after the rule was written down, 39 of them #NUM!, all equal). The edges are the
+/// x87 roundings of these steps: with A1 = DBL_MAX, `=MEDIAN(A1,L,L)` is #NUM! from
+/// L = 2^967-2^956 (the first step's sum rounds up to 2^1021 and the eighth to 2^1024) up to
+/// L = 3.5*2^971; with A2 = DBL_MAX - 1 ulp, for 3*2^968+2^957 < L <= 2^970+2^959 (where the
+/// stored span drops by one ulp) and from 13*2^968+2^957; a top three ulps below DBL_MAX is never
+/// #NUM!. The bound 10000 is measured with a top past the range (B1 = ROUND(8E+307*2,-308),
+/// B2 = ROUND(2^1023*(2-2^-52),-307)): `=MEDIAN(B1,10000,10000)` is 10000,
+/// `=MEDIAN(B1,10000*(1+2^-52),10000*(1+2^-52))` and `=MEDIAN(B2,10001,10001)` #NUM!; with a finite
+/// top a positive `low` of at most 10000 never overflows the steps, and a negative one is not
+/// checked though its span overflows (`=MEDIAN(-A1,0,A1)` is 0, `=MEDIAN(A1,-1E+300,-1E+300)`
+/// -1E+300).
 pub(crate) fn chosen_place(sorted: &[f64], place: usize) -> Result<(), WorksheetErrorCode> {
-    let largest_past_range = sorted.last().is_some_and(|v| v.is_nan() && v.is_sign_positive());
-    if largest_past_range && place > 0 && place + 1 < sorted.len() && sorted[place - 1] > 10000.0 {
-        return Err(WorksheetErrorCode::Num);
+    if place == 0 || place + 1 >= sorted.len() {
+        return Ok(());
+    }
+    let low = sorted[place - 1];
+    if !(low > 10000.0) {
+        return Ok(());
+    }
+    let top = sorted[sorted.len() - 1];
+    let step = excel_x87_sub(top, low) / 8.0;
+    let mut boundary = low;
+    for _ in 0..8 {
+        boundary = excel_x87_add(boundary, step);
+        if !boundary.is_finite() {
+            return Err(WorksheetErrorCode::Num);
+        }
     }
     Ok(())
 }
