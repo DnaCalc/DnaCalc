@@ -322,24 +322,53 @@ fn a_lambda_helper_without_a_caller_is_refused() {
     error(call("MAKEARRAY", vec![n(0.0), n(1.0), a_lambda(2)]), Value);
 }
 
-/// Before a CUBE function's connection, a LAMBDA is #VALUE! only where a number is read (a rank, a
-/// KPI property); elsewhere it is no error and the missing connection is #N/A (cfr2 B02, I1
-/// holding #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),I1)` is #N/A,
-/// `=CUBERANKEDMEMBER("bad","s",LAMBDA(x,x),I1)` and `=CUBEKPIMEMBER("bad","k",LAMBDA(x,x),I1)`
-/// #VALUE!).
+/// Before a CUBE function's connection, an argument it runs once per cell of is one value: a LAMBDA
+/// or a union there is #VALUE!, read in its place; a member or set expression keeps them for later,
+/// so the missing connection is #N/A (Excel, cfr2 fx-fn-9zd-2 and sweep280 lookup r14, M1 holding
+/// #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),M1)` and `=CUBEMEMBER("bad",LAMBDA(x,x),M1)` #DIV/0!,
+/// `=CUBEVALUE("bad","m",LAMBDA(x,x))` #N/A, `=CUBEMEMBER("bad","m",LAMBDA(x,x))`,
+/// `=CUBESET("bad","s",LAMBDA(x,x),1,M1)`, `=CUBERANKEDMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`,
+/// `=CUBEKPIMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`, `=CUBESET("bad","s",(G4,G5),#DIV/0!)` and
+/// `=CUBESET("bad",(G4,G5),(G4,G5))` #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_lambda_before_a_cube_connection_is_value_only_where_a_number_is_read() {
-    use calc_func::value::WorksheetErrorCode::Div0;
-    for (name, second, answer) in [("CUBEVALUE", None, NA), ("CUBERANKEDMEMBER", Some("s"), Value), ("CUBEKPIMEMBER", Some("k"), Value)] {
-        let mut sheet = Sheet::new();
-        sheet.column(1, 1, vec![e(Div0)]);
-        let mut args = vec![t("bad")];
-        args.extend(second.map(t));
-        args.extend([a_lambda(1), sheet.area(1, 1, 1, 1)]);
+fn a_lambda_or_union_before_a_cube_connection_is_value_where_read_per_cell() {
+    use calc_func::value::{ReferenceLike, WorksheetErrorCode::Div0};
+    let mut sheet = Sheet::new();
+    sheet.column(1, 1, vec![e(Div0), e(NA)]);
+    let m1 = sheet.area(1, 1, 1, 1);
+    let union = calc_func::value::CalcValue::reference(
+        ReferenceLike::from_areas(
+            [m1.clone(), sheet.area(2, 1, 2, 1)]
+                .iter()
+                .flat_map(|cell| cell.as_reference().unwrap().areas().to_vec())
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let lambda = a_lambda(1);
+    let cases: Vec<(&str, Vec<calc_func::value::CalcValue>, calc_func::value::WorksheetErrorCode)> = vec![
+        ("CUBEVALUE", vec![t("bad"), lambda.clone(), m1.clone()], Div0),
+        ("CUBEMEMBER", vec![t("bad"), lambda.clone(), m1.clone()], Div0),
+        ("CUBEVALUE", vec![t("bad"), t("m"), lambda.clone()], NA),
+        ("CUBESET", vec![t("bad"), lambda.clone()], NA),
+        ("CUBEMEMBER", vec![t("bad"), t("m"), lambda.clone()], Value),
+        ("CUBESET", vec![t("bad"), t("s"), lambda.clone(), n(1.0), m1.clone()], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), lambda.clone(), n(1.0), e(Div0)], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), t("s"), lambda.clone(), m1.clone()], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), lambda.clone(), n(1.0), e(Div0)], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), t("k"), lambda.clone(), m1.clone()], Value),
+        ("CUBEMEMBERPROPERTY", vec![t("bad"), lambda.clone(), e(Div0)], Value),
+        ("CUBESET", vec![t("bad"), t("s"), union.clone(), e(Div0)], Value),
+        ("CUBESET", vec![t("bad"), union.clone(), union.clone()], Value),
+        ("CUBEKPIMEMBER", vec![t("bad"), t("k"), union.clone(), e(Num)], Value),
+        ("CUBEMEMBERPROPERTY", vec![t("bad"), union.clone(), e(Num)], Value),
+        ("CUBERANKEDMEMBER", vec![t("bad"), union.clone(), n(1.0)], Value),
+        ("CUBEMEMBER", vec![t("bad"), union.clone()], NA),
+    ];
+    for (name, args, answer) in cases {
         error(call_on(&mut sheet, name, args), answer);
     }
-    error(call("CUBEVALUE", vec![t("bad"), a_lambda(1)]), NA);
 }
 
 /// dc-ztvv.26.34..43 (cb28 S1d/S2c/S3b): INDEX applies `date_integer_floor`

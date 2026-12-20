@@ -234,13 +234,15 @@ ported_shared_family! {
     // Beta and gamma.
     // BETA.DIST and BETADIST read every argument before judging a number past the double range
     // ([`none_past_range`]): with C1 = ROUND(8E+307*2,-308), `=BETA.DIST(C1,2,3,"bad")` is
-    // #VALUE! and `=BETA.DIST(C1,2,3,TRUE,#N/A)` #N/A (cfr2 rel-B06-10).
+    // #VALUE! and `=BETA.DIST(C1,2,3,TRUE,#N/A)` #N/A (cfr2 rel-B06-10). Such a number in x or a
+    // shape is #NUM!; in a bound it goes to the kernel as the NaN it is, which no interval test
+    // rejects, and the width it leaves is #DIV/0! (`=BETADIST(0.5,2,3,0,-C1)`, cfr2 fx-fn-c0k-3).
     50 beta_dist |s, a, sv| {
         let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
         let cumulative = flag(s, a, 3)?;
         let lower = if given(a, 4) { num_as_stored(s, a, 4)? } else { 0.0 };
         let upper = if given(a, 5) { num_as_stored(s, a, 5)? } else { 1.0 };
-        none_past_range(&[x, alpha, beta, lower, upper])?;
+        none_past_range(&[x, alpha, beta])?;
         let result = bg::beta_dist_worksheet(x, alpha, beta, cumulative, lower, upper);
         // Excel preserves subnormal `exp(alpha * ln(z))` on the `beta = 1` cumulative arm
         // (`ww2 dc-iuwct.63-current-BETA.DIST.json` and ig5 Touchstone probes).
@@ -254,7 +256,7 @@ ported_shared_family! {
         let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
         let lower = if given(a, 3) { num_as_stored(s, a, 3)? } else { 0.0 };
         let upper = if given(a, 4) { num_as_stored(s, a, 4)? } else { 1.0 };
-        none_past_range(&[x, alpha, beta, lower, upper])?;
+        none_past_range(&[x, alpha, beta])?;
         let result = bg::beta_dist_worksheet(x, alpha, beta, true, lower, upper);
         if beta == 1.0 {
             out_with_subnormal(s, result)

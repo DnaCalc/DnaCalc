@@ -164,8 +164,8 @@ impl ArrayShape {
 ///
 /// Excel has arrays that stand in one place for one value: an array taken out of a group's cell,
 /// and what TRANSPOSE or FILTER's fallback give on from one. Each such array has two faces, its
-/// whole (the cells) and its one value (its first element unless [`Self::seen_as_one_value`] or
-/// [`Self::box_one_value`] says otherwise). Every mark below says which face is shown and which a
+/// whole (the cells) and its one value (its first element unless [`Self::seen_as_one_value`] says
+/// otherwise). Every mark below says which face is shown and which a
 /// place reads; none says anything else. One rule covers every call given such an array where it
 /// takes one value: the call is worked out over both faces, over the one values and over the
 /// wholes, and keeps both answers (calc-fml run.rs `Run::over_whole_and_one_value`,
@@ -180,13 +180,14 @@ impl ArrayShape {
 ///
 /// The marks, who sets each and who reads them:
 /// - A **box** ([`Self::boxed`]): INDEX of a group's cell holding an array (calc-func lookup,
-///   [`Self::indexed_from_cell`]), and the values of a reference such a cell holds where TRANSPOSE
-///   takes it, whose one value is the reference's intersection with the formula's cell
-///   ([`Self::boxed_as`], calc-fml `Run::admit`). It is read as a reference to its cells: it shows
+///   [`Self::indexed_from_cell`]). It is read as a reference to its cells: it shows
 ///   its one value and is one value where one value is taken, and an array place takes it whole
 ///   (Excel 16.0.20527, 2026-10-30: `=INDEX(g,1,2)*10` is 10, `=ROWS(INDEX(g,1,2))` the array's).
 /// - A **one-value array** ([`Self::given_as_one_value`]): TRANSPOSE or FILTER's fallback over a box
-///   (calc-func host_facts, arrays). The opposite: it spills whole, an operator and a parameter the
+///   (calc-func host_facts, arrays), and the values of a reference a group's cell holds where a
+///   function that returns an array (TRANSPOSE) takes it, whose one value is the reference's
+///   intersection with the formula's cell ([`Self::given_as_one_value_seen_as`], calc-fml
+///   `Run::admit`). The opposite: it spills whole, an operator and a parameter the
 ///   call runs once per element take the whole, and a function reading it takes the one value
 ///   (sweep280 money r9 FB3, GB3, with b the box {7,8}: `=ROWS(FILTER({1;2},{0;0},b))` 1,
 ///   `=SUM(TRANSPOSE(b))` 7, `=FILTER({1;2},{0;0},b)*2` spills 14, 16, `=TRANSPOSE(b)` spills 7, 8).
@@ -232,7 +233,7 @@ pub struct CalcArray {
     cells: Arc<[CalcValue]>,
     exposure: ArrayExposure,
     /// The one value, when it is not the first element: what a function reads from an array given
-    /// on as one value ([`CalcArray::seen_as_one_value`]), or a box's ([`CalcArray::boxed_as`]).
+    /// on as one value ([`CalcArray::seen_as_one_value`]).
     seen: Option<Arc<CalcValue>>,
     /// The reference whose cells an array given on as one value shows
     /// ([`CalcArray::showing_cells_of`]).
@@ -402,20 +403,6 @@ impl CalcArray {
     pub fn boxed(mut self) -> Self {
         self.exposure = ArrayExposure::Boxed;
         self
-    }
-
-    /// The values of a reference a group's cell holds, as the box it stands for: its one value is
-    /// the reference's implicit intersection with the formula's cell, `one`, not its first element
-    /// (see the type's documentation).
-    pub fn boxed_as(mut self, one: CalcValue) -> Self {
-        self.exposure = ArrayExposure::Boxed;
-        self.seen = Some(Arc::new(one));
-        self
-    }
-
-    /// The one value of a box ([`CalcArray::boxed_as`]), when it is not its first element.
-    pub fn box_one_value(&self) -> Option<&CalcValue> {
-        self.seen.as_deref().filter(|_| matches!(self.exposure, ArrayExposure::Boxed))
     }
 
     /// Whether this array was taken out of an array's cell, or is a value box worked out over one

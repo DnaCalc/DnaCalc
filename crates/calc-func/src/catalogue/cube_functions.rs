@@ -115,22 +115,27 @@ fn is_single(value: &CalcValue) -> bool {
 }
 
 /// What Excel reads before it looks up the connection: the connection's own error, then every
-/// later argument left to right, where an error given as one value is the result and the numeric
-/// argument `numeric` (a rank, a KPI property, a sort order) is read as the worksheet reads a
-/// number, so text it cannot read is #VALUE!, and so is a LAMBDA; a LAMBDA in any other argument is
-/// no error and is passed (cfr2 B02: `=CUBEVALUE("bad",LAMBDA(x,x),I1)` is #N/A,
-/// `=CUBERANKEDMEMBER("bad","s",LAMBDA(x,x),I1)` and `=CUBEKPIMEMBER("bad","k",LAMBDA(x,x),I1)`
-/// #VALUE!, I1 holding #DIV/0!). A range of several cells is no one value, and a member
-/// or set expression the function does not run once per cell of (CUBEMEMBER's, CUBESET's and the
-/// first of CUBEVALUE's) keeps a reference as a reference: their cells are read later (Excel
-/// 16.0.20625, sweep280 lookup r12 A13 and B-cube, connection "bad", D4 holding #DIV/0!:
-/// `=CUBEMEMBER("bad",D4,"c")` and `=CUBEVALUE("bad",D4)` are #N/A, `=CUBEMEMBER("bad",#DIV/0!)` #DIV/0!;
-/// `=CUBEMEMBER("bad",#DIV/0!,"c")`, `=CUBEVALUE("bad",1,#DIV/0!)`,
-/// `=CUBEKPIMEMBER("bad","k","200%",#DIV/0!)`, `=CUBERANKEDMEMBER("bad","s",J1,#DIV/0!)` over the
-/// overflow number and `=CUBESET("bad","s","c","100%",#DIV/0!)` are #DIV/0!,
-/// `=CUBEMEMBERPROPERTY("bad",#DIV/0!,#NAME?)` #DIV/0!, `=CUBEMEMBER("bad",D4:D5,#NAME?)` over
-/// two errors #NAME?, `=CUBEVALUE("bad",D1:D2)` #N/A and, per cell of D1:D2,
-/// `=CUBERANKEDMEMBER("bad",D1:D2,"bad",#DIV/0!)` #VALUE!).
+/// later argument left to right. An argument the function runs once per cell of (every one but the
+/// member or set expression of CUBEMEMBER, CUBEVALUE and CUBESET) is read as one value: what is no
+/// one value there, a union or a LAMBDA, is #VALUE!, an error given is the result, and the numeric
+/// argument `numeric` (a rank, a KPI property, a sort order) reads text as the worksheet reads a
+/// number. A member or set expression keeps a reference (of any size) or a LAMBDA for later, and
+/// only an error given there as one value is the result.
+///
+/// Excel (sweep280 lookup r12 and r14, cfr2 fx-fn-9zd-2), connection "bad", M1 and D4 holding
+/// #DIV/0!: per cell, a LAMBDA is #VALUE!
+/// (`=CUBEMEMBER("bad","m",LAMBDA(x,x))`, `=CUBESET("bad","s",LAMBDA(x,x),1,M1)`,
+/// `=CUBERANKEDMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`, `=CUBEKPIMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`,
+/// `=CUBEMEMBERPROPERTY("bad",LAMBDA(x,x),#DIV/0!)`) and so is a union
+/// (`=CUBESET("bad","s",(G4,G5),#DIV/0!)`, `=CUBEKPIMEMBER("bad","k",(G4,G5),#NUM!)`,
+/// `=CUBESET("bad",(G4,G5),(G4,G5))`); in a member or set expression they pass
+/// (`=CUBEMEMBER("bad",LAMBDA(x,x),M1)` #DIV/0!, `=CUBEVALUE("bad","m",LAMBDA(x,x))`,
+/// `=CUBESET("bad",LAMBDA(x,x))`, `=CUBEMEMBER("bad",D4,"c")`, `=CUBEVALUE("bad",D1:D2)` and
+/// `=CUBEMEMBER("bad",(D4,D5))` #N/A). Errors given: `=CUBEMEMBER("bad",#DIV/0!,"c")`,
+/// `=CUBEVALUE("bad",1,#DIV/0!)`, `=CUBEKPIMEMBER("bad","k","200%",#DIV/0!)` and
+/// `=CUBESET("bad","s","c","100%",#DIV/0!)` are #DIV/0!, `=CUBEMEMBER("bad",D4:D5,#NAME?)` #NAME?;
+/// a range of several cells read per cell is lifted before this, one call per cell
+/// (`=CUBERANKEDMEMBER("bad",D1:D2,"bad",#DIV/0!)` #VALUE! in each).
 fn before_connection(
     site: &Site<'_>,
     arguments: &[CalcValue],
@@ -143,18 +148,21 @@ fn before_connection(
     }
     let declaration = calc_catalogue::declaration(site.id()).expect("a CUBE function is declared");
     for index in 1..arguments.len() {
-        if !given(arguments, index) || !is_single(&arguments[index]) {
+        if !given(arguments, index) {
             continue;
         }
+        let argument = &arguments[index];
         let per_cell = declaration.parameter(index).is_some_and(|parameter| parameter.kernel_lifts);
-        if !per_cell && arguments[index].as_reference().is_some() {
+        let held = argument.as_reference().is_some() || argument.callable_value().is_some();
+        if !per_cell && held {
+            // A member or set expression keeps a reference or a LAMBDA: read after the connection.
             continue;
         }
-        if arguments[index].callable_value().is_some() {
-            // A LAMBDA is no error: only a numeric argument reads it, as a number it is not.
-            if Some(index) == numeric {
-                return fail(WorksheetErrorCode::Value);
-            }
+        let union = argument.as_reference().is_some_and(|reference| reference.area_count() > 1);
+        if per_cell && (union || argument.callable_value().is_some()) {
+            return fail(WorksheetErrorCode::Value);
+        }
+        if !is_single(argument) {
             continue;
         }
         let value = single(site, arguments, index, services)?;

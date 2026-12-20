@@ -760,12 +760,15 @@ fn evaluate_slice(
                     None => CalcValue::error(WorksheetErrorCode::Value),
                 }
             }
-            // A legacy formula's array result, one worked out over a box included, gives its first
-            // element: the box is lifted over inside the formula as in a dynamic-array one, and only
-            // the result takes one value (Excel 16.0.20625, cfr2 fx-fn-pxt-1, entered with a written
-            // `@` that the file form drops: `=@EDATE(INDEX(1,0,0),0)` 1, `=@N(INDEX(5,0,0))` 5,
-            // `=@ISERROR(N(INDEX(5,0,0)))` FALSE, `=@QUOTIENT(INDEX(GROUPBY({"a";"a";"b"},{9;8;2},
-            // LAMBDA(x,x),0,0),1,2),2)` 4, while `=@TYPE(N(INDEX(5,0,0)))` is 64 and
+            // A legacy formula's array result, one worked out over a box included, gives its implicit
+            // intersection: the first element. The box is lifted over inside the formula as in a
+            // dynamic-array one, and only the result takes one value. A root `@` is dropped in the
+            // file form, so `=@F(..)` is such a formula (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
+            // `=@EDATE(INDEX(1,0,0),0)` 1, `=@N(INDEX(5,0,0))` 5, `=@ISERROR(N(INDEX(5,0,0)))` FALSE,
+            // `=@QUOTIENT(INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2),2)` 4,
+            // `=@EOMONTH(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),0)` 31,
+            // `=@ISERROR(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` FALSE, while
+            // `=@TYPE(N(INDEX(5,0,0)))` is 64 and
             // `=@COUNT(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` 2).
             (FormulaForm::Legacy, CoreRef::Array(_)) => refops::implicit(&value, at),
             // An array worked out over a box with no one value is #VALUE! as a dynamic-array
@@ -1745,19 +1748,24 @@ impl Run<'_, '_> {
             && one_value
         {
             let one = self.admit_value(value.clone(), Admission::IntersectAll)?;
-            // A function that returns an array (TRANSPOSE, whose place intersects a reference in a
-            // legacy formula) takes it as the box it stands for, whose one value is that
-            // intersection ([`CalcArray::boxed_as`]; sweep280 whole r15 ix2, fz-type, at AC1:
+            // A function that returns an array takes the reference's values given on as one value,
+            // of which a function reads that intersection ([`CalcArray::given_as_one_value_seen_as`]):
+            // its call is worked out over both ([`one_value_admitted`], [`Run::over_whole_and_one_value`]),
+            // as over any array given on as one value. Of the places that intersect a reference
+            // (TYPE's, TRANSPOSE's, the criteria of COUNTIF and its kin) only TRANSPOSE's belongs to
+            // such a function. Excel 16.0.20625, sweep280 whole r15 ix2, fz-type, at AC1:
             // `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C2),0,0),1,2))` spills
             // 5|6;7|8 over B1:C2 holding 5, 6, 7, 8 by columns, `=SUM(..)` of it over A1:A3 is A1's
-            // value and over A1:C1 #VALUE!).
+            // value and over A1:C1 #VALUE!, and `=ROWS(..)`, `=COLUMNS(..)` of it are 1.
             if !calc_catalogue::arguments::returns_array(target.0.spelling()) {
                 return Ok(one);
             }
             let reference = value.as_reference().expect("a group cell's reference");
             let values = self.reader.values_of(reference)?;
             return Ok(match values.core_ref() {
-                CoreRef::Array(array) => CalcValue::array(array.clone().boxed_as(one)),
+                CoreRef::Array(array) => CalcValue::array(
+                    array.clone().ordinary().given_as_one_value_seen_as(one, self.one_values.next()),
+                ),
                 _ => one,
             });
         }
@@ -4863,12 +4871,10 @@ fn reference_array(value: &CalcValue) -> bool {
 /// ISREF is FALSE.
 
 /// The one value of `array`, an array given on as one value or a box: what a call over its one
-/// value worked out ([`CalcArray::seen_as_one_value`]), the intersection of the reference a box
-/// stands for ([`CalcArray::boxed_as`]), or else its first element.
+/// value worked out ([`CalcArray::seen_as_one_value`]), or else its first element.
 fn one_value(array: &CalcArray) -> CalcValue {
     array
         .seen_as_one_value()
-        .or_else(|| array.box_one_value())
         .cloned()
         .unwrap_or_else(|| first_element(array))
 }
@@ -6536,6 +6542,37 @@ mod tests {
         );
     }
 
+    /// A legacy formula (as `=@F(..)` is stored, its root `@` dropped) gives the first element of
+    /// an array worked out over a box, where a dynamic-array formula gives #VALUE! (Excel
+    /// 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5, `=@ISODD(INDEX(3,0,0))` TRUE,
+    /// `=@QUOTIENT(INDEX(GROUPBY(..{9;8;2}..),1,2),2)` 4, `=@EOMONTH(INDEX(GROUPBY(..{7;2;3}..),
+    /// 1,2),0)` 31, `=@ISERROR(QUOTIENT(..))` FALSE; sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`
+    /// #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_legacy_formula_gives_the_first_element_of_an_array_over_a_box() {
+        let in_form = |formula: &str, form: FormulaForm| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+        };
+        let box7 = r#"INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2)"#;
+        let box9 = r#"INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2)"#;
+        for (formula, legacy) in [
+            ("=N(INDEX(5,0,0))".to_owned(), CalcValue::number(5.0)),
+            ("=ISODD(INDEX(3,0,0))".to_owned(), CalcValue::logical(true)),
+            (format!("=QUOTIENT({box9},2)"), CalcValue::number(4.0)),
+            (format!("=EOMONTH({box7},0)"), CalcValue::number(31.0)),
+            (format!("=MROUND({box7},1)"), CalcValue::number(7.0)),
+            (format!("=ISERROR(QUOTIENT({box9},2))"), CalcValue::logical(false)),
+        ] {
+            assert_eq!(in_form(&formula, FormulaForm::Legacy), legacy, "{formula}");
+            assert_eq!(
+                in_form(&formula, FormulaForm::Dynamic),
+                CalcValue::error(WorksheetErrorCode::Value),
+                "{formula}"
+            );
+        }
+    }
+
     /// A legacy formula's result over a box is the first element of what was worked out over it,
     /// where a dynamic-array one is #VALUE! (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
     /// `=@EDATE(INDEX(1,0,0),0)` 1, `=@QUOTIENT(INDEX(7,0,0),2)` 3, `=@ISERROR(N(INDEX(5,0,0)))`
@@ -6561,6 +6598,12 @@ mod tests {
             ("=QUOTIENT(INDEX(7,0,0),2)", CalcValue::number(3.0)),
             ("=N(INDEX(5,0,0))", CalcValue::number(5.0)),
             ("=ISERROR(N(INDEX(5,0,0)))", CalcValue::logical(false)),
+            // The box {7;2} taken out of a group's cell (cfr2 fx-fn-pxt-1:
+            // `=@MROUND(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),1)` 7).
+            (
+                r#"=MROUND(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),1)"#,
+                CalcValue::number(7.0),
+            ),
         ] {
             assert_eq!(in_form(formula, FormulaForm::Legacy), legacy, "{formula}");
             assert_eq!(in_form(formula, FormulaForm::Dynamic), value_error, "{formula}");
@@ -6568,6 +6611,12 @@ mod tests {
         assert_eq!(
             in_form("=TYPE(N(INDEX(5,0,0)))", FormulaForm::Legacy),
             CalcValue::number(64.0)
+        );
+        // ABS lifted over what N worked out over the box is worked out over the box too, and the
+        // legacy result is its first element (cfr2 fx-fn-pxt-1: `=@ABS(N(INDEX(5,0,0)))` 5).
+        assert_eq!(
+            in_form("=ABS(N(INDEX(5,0,0)))", FormulaForm::Legacy),
+            CalcValue::number(5.0)
         );
         // DELTA reads its second argument first, and the box is lifted over all the same (cfr2
         // fx-fn-pxt-1: `=@DELTA(INDEX(2,0,0),3)` 0).

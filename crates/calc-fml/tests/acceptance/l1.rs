@@ -804,6 +804,32 @@ mod arrays {
         }
     }
 
+    /// TRANSPOSE of a reference a group's cell holds spills the turned range, given on as one value
+    /// whose one value is the reference's intersection with the formula's cell (Excel 16.0.20625,
+    /// sweep280 lookup r12 A14, whole r15 ix2, cfr2 fx-fn-uvm-1, the formula in row 1:
+    /// `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),1,2))` spills 10|20 over
+    /// 10;20, `=ROWS(..)` and `=COLUMNS(..)` of it are 1, `=SUM(..)` 10, and over A2:A3, which row 1
+    /// does not meet, `=SUM(..)` is #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn transpose_of_a_group_cells_reference_spills_it_seen_as_its_intersection() {
+        let mut book = data();
+        let g = |range: &str| format!(r#"TRANSPOSE(INDEX(GROUPBY({{"a";"b"}},{{1;3}},LAMBDA(x,{range}),0,0),1,2))"#);
+        let value = book.dynamic_at(&format!("={}", g("A1:A3")), "Z1");
+        let array = value.as_array().unwrap_or_else(|| panic!("{value:?}"));
+        assert!(array.is_one_value(), "{value:?}");
+        assert_eq!(array.iter_row_major().cloned().collect::<Vec<_>>(), [n(1.0), n(2.0), n(3.0)]);
+        assert_eq!((array.shape().rows, array.shape().cols), (1, 3));
+        for (formula, expected) in [
+            (format!("=ROWS({})", g("A1:A3")), n(1.0)),
+            (format!("=COLUMNS({})", g("A1:A3")), n(1.0)),
+            (format!("=SUM({})", g("A1:A3")), n(1.0)),
+            (format!("=SUM({})", g("A2:A3")), e(W::Value)),
+        ] {
+            assert_eq!(book.dynamic_at(&formula, "Z1"), expected, "{formula}");
+        }
+    }
+
     /// Beside an array given on as one value, an array worked out element by element makes it read
     /// whole. What IFERROR and IFNA give back over a constant is the constant at a place that takes
     /// an array, and worked out at any other place, IF, a LET name and a group's cell included
