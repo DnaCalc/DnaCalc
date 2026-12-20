@@ -898,15 +898,11 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
     let named = fields.iter().any(|f| f.kind == Kind::Month);
     let comma = date.len() == 3 && gaps.contains(&',');
     let profile = context.profile.ok_or(Unread::NotModelled)?;
+    // The date grammar below is the one measured under a short date of year, month and day. Under
+    // another order the order of the fields and the year a pair takes may differ, for numbers
+    // and for a month's name alike ("Jan 1, 2020" under en-US), and are not modelled.
     if profile.short_date_order != DateComponentOrder::Ymd {
-        // Numbers alone follow the order of the locale's short date, measured for year, month, day.
-        let first = &fields[date.start];
-        let own = &fields[date.start + usize::from(first.kind == Kind::Blank && first.after == ' ')..date.end];
-        let numbers = matches!(own.len(), 2 | 3) && own.iter().all(|f| f.kind == Kind::Number);
-        let slashed = numbers && own[..own.len() - 1].iter().all(|f| matches!(f.after, '/' | '-'));
-        if numbers && if named { comma } else { slashed } {
-            return Err(Unread::NotModelled);
-        }
+        return Err(Unread::NotModelled);
     }
     if gaps.iter().any(|g| matches!(g, ':' | '.')) || (!named && gaps.iter().any(|g| !matches!(g, '/' | '-'))) {
         return Err(Unread::Rejected);
@@ -920,8 +916,8 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<i64, Unread> {
         if a.kind != Kind::Number || b.kind != Kind::Number || (three && c.kind != Kind::Number) {
             return Err(Unread::Rejected);
         }
-        let measured = matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
-        let short = |field: &Field| !measured || field.width <= 2;
+        // A month or a day written with more than two digits is in no date ("2024-002-01").
+        let short = |field: &Field| field.width <= 2;
         if three {
             if !short(&b) || !short(&c) {
                 return Err(Unread::Rejected);
@@ -1218,5 +1214,23 @@ mod tests {
                 "{text:?}"
             );
         }
+    }
+
+    /// The date grammar is the one measured under a year-month-day short date. Under another
+    /// order no date is read, by numbers or by a month's name, so none is a wrong #VALUE!; a time
+    /// and number text are read as before.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dates_under_another_short_date_order_are_not_modelled() {
+        let profile = format_profile(LocaleId::EnUs);
+        let context = ReadContext::new(&profile, DateSystem::System1900, Some(46318.6));
+        let read_text = |text: &str| {
+            read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value)
+        };
+        for text in ["Jan 1, 2020", "1-Jan-2020", "1/3", "1/3/2020"] {
+            assert_eq!(read_text(text), Err(Unread::NotModelled), "{text:?}");
+        }
+        assert_eq!(read_text("12:00"), Ok(0.5));
+        assert_eq!(read_text("1,234.5"), Ok(1234.5));
     }
 }
