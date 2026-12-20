@@ -109,50 +109,15 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     let [base] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
-    // A zero extent alone cannot determine the displayed result when the caller has not
-    // supplied the reference position and spill placement (for example, Excel can show #SPILL!).
-    let without_position = |exit| match exit {
-        Exit::Error(WorksheetErrorCode::Ref) if !positions_known => site.not_modelled(Some(0)),
-        other => other,
-    };
     let (height, height_negative) = extent(site, 3, arguments.get(3), base.row_count())?;
     let (width, width_negative) = extent(site, 4, arguments.get(4), base.column_count())?;
     // Excel reads both dimensions before deciding whether a zero extent is valid. Only an
     // extent that is exactly zero is #REF!; a fraction truncates to 0 afterwards (below).
-    if height.is_none() || width.is_none() {
-        return Err(without_position(Exit::Error(WorksheetErrorCode::Ref)));
-    }
-    let (height, width) = (height.unwrap_or(0), width.unwrap_or(0));
+    let (Some(height), Some(width)) = (height, width) else {
+        return Err(Exit::Error(WorksheetErrorCode::Ref));
+    };
     if !positions_known {
-        // A zero shift of a one-cell reference still names that same cell, even
-        // when the caller did not supply its worksheet position.
-        if rows == 0 && cols == 0 && height.abs() == 1 && width.abs() == 1
-            && base.row_count() == 1 && base.column_count() == 1
-        {
-            return Ok(arguments[0].clone());
-        }
-        // A known column and zero row shift identify the destination within the
-        // same relocated row, whatever the shift along it. Its absolute row remains unknown to the
-        // caller, whose reader refuses the destination's value if it cannot supply it.
-        if columns_known && rows == 0 && height.abs() == 1 && width.abs() == 1
-            && base.row_count() == 1 && base.column_count() == 1
-        {
-            let column = i64::from(base.first().column()) + cols;
-            if (1..=i64::from(MAX_COLUMNS)).contains(&column) {
-                let cell = CellKey::new(base.sheet(), base.first().row(), column as u32)
-                    .expect("checked column and existing row");
-                return Ok(CalcValue::reference(ReferenceLike::area(GridArea::cell(cell))));
-            }
-        }
-        // A single-cell result cannot spill, and a shift at least as large as the
-        // grid leaves it regardless of the original cell's unknown position.
-        if height.abs() == 1
-            && width.abs() == 1
-            && (rows.abs() >= i64::from(MAX_ROWS) || cols.abs() >= i64::from(MAX_COLUMNS))
-        {
-            return Err(Exit::Error(WorksheetErrorCode::Ref));
-        }
-        return Err(site.not_modelled(Some(0)));
+        return relocated(site, base, (rows, height, height_negative), (cols, width, width_negative), columns_known);
     }
     let top = i64::from(base.first().row()) + rows;
     let left = i64::from(base.first().column()) + cols;
@@ -167,6 +132,48 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
         CellKey::new(sheet, row as u32, column as u32).expect("checked on the grid")
     };
     let area = GridArea::new(corner(top, left), corner(bottom, right))
+        .expect("both corners lie on one sheet");
+    Ok(CalcValue::reference(ReferenceLike::area(area)))
+}
+
+/// OFFSET of a reference whose worksheet rows (and perhaps columns) the caller does not know: the
+/// same area as for a known position, worked out relative to the reference. An area that leaves
+/// the grid wherever the reference could stand is #REF!; one over the reference's own rows is that
+/// area, in the columns it names when they are known (or are the reference's own); any other needs
+/// the position and is refused.
+fn relocated(
+    site: &Site<'_>,
+    base: &GridArea,
+    (rows, height, height_negative): (i64, i64, bool),
+    (cols, width, width_negative): (i64, i64, bool),
+    columns_known: bool,
+) -> Step<CalcValue> {
+    let (top, bottom) = span(rows, height, height_negative);
+    let (left, right) = span(cols, width, width_negative);
+    // Whether some first row (or column) p of the base, with the base on the grid, puts
+    // p + low to p + high on it.
+    let fits = |low: i64, high: i64, own: u32, max: u32| {
+        let max = i64::from(max);
+        (1 - low).max(1) <= (max - high).min(max - i64::from(own) + 1)
+    };
+    let first_column = i64::from(base.first().column());
+    let columns_fit = if columns_known {
+        first_column + left >= 1 && first_column + right <= i64::from(MAX_COLUMNS)
+    } else {
+        fits(left, right, base.column_count(), MAX_COLUMNS)
+    };
+    if !fits(top, bottom, base.row_count(), MAX_ROWS) || !columns_fit {
+        return Err(Exit::Error(WorksheetErrorCode::Ref));
+    }
+    let own_rows = (top, bottom) == (0, i64::from(base.row_count()) - 1);
+    let own_columns = (left, right) == (0, i64::from(base.column_count()) - 1);
+    if !own_rows || !(columns_known || own_columns) {
+        return Err(site.not_modelled(Some(0)));
+    }
+    let corner = |row: u32, offset: i64| {
+        CellKey::new(base.sheet(), row, (first_column + offset) as u32).expect("checked on the grid")
+    };
+    let area = GridArea::new(corner(base.first().row(), left), corner(base.last().row(), right))
         .expect("both corners lie on one sheet");
     Ok(CalcValue::reference(ReferenceLike::area(area)))
 }
@@ -588,11 +595,30 @@ mod tests {
             run(vec![cell.clone(), n(0.0), n(0.0), n(0.5), CalcValue::error(WorksheetErrorCode::Div0)]),
             Ok(CalcValue::error(WorksheetErrorCode::Div0))
         );
-        assert_eq!(run(vec![cell, n(0.0), n(0.0), n(0.0), n(1.0)]), refusal);
-        assert_eq!(run(vec![wide, n(0.0), n(0.0)]), refusal);
+        // An extent of exactly zero is #REF! wherever the reference stands, as with a known
+        // position (`OFFSET(B1,1,0,1,0)` is #REF!, Excel 16.0.20527).
+        assert_eq!(
+            run(vec![cell.clone(), n(0.0), n(0.0), n(0.0), n(1.0)]),
+            Ok(CalcValue::error(WorksheetErrorCode::Ref))
+        );
+        // A zero shift keeps a reference of several cells too.
+        assert_eq!(run(vec![wide.clone(), n(0.0), n(0.0)]), Ok(wide.clone()));
+        assert_eq!(run(vec![wide, n(0.0), n(1.0)]), refusal);
+        // A shift as large as the grid leaves it from any cell; one row less does not from row 1.
+        let rows = f64::from(MAX_ROWS);
+        assert_eq!(
+            run(vec![cell.clone(), n(rows), n(0.0)]),
+            Ok(CalcValue::error(WorksheetErrorCode::Ref))
+        );
+        assert_eq!(run(vec![cell.clone(), n(rows - 1.0), n(0.0)]), refusal);
+        assert_eq!(
+            run(vec![cell, n(0.0), n(0.0), n(rows + 1.0)]),
+            Ok(CalcValue::error(WorksheetErrorCode::Ref))
+        );
     }
 
-    /// Excel 20527 controls confirm same-row shifts between attested argument columns.
+    /// With its column known, a reference shifted along its own row is the cell it reaches, or
+    /// #REF! when that leaves the grid, whatever the shift.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn offset_uses_known_column_without_claiming_the_row() {
@@ -616,7 +642,16 @@ mod tests {
         assert_eq!(run(vec![cell.clone(), n(0.5), n(2.5)]), Ok(area(sheet, (4, 9), (4, 9))));
         let refusal = Err(FunctionFault::NotImplemented { id: OFFSET, argument: Some(0) });
         assert_eq!(run(vec![cell.clone(), n(1.0), n(2.0)]), refusal);
-        assert_eq!(run(vec![cell, n(0.0), n(2.0), n(2.0)]), refusal);
+        assert_eq!(run(vec![cell.clone(), n(0.0), n(2.0), n(2.0)]), refusal);
+        assert_eq!(run(vec![cell.clone(), n(0.0), n(-3.0)]), Ok(area(sheet, (4, 4), (4, 4))));
+        assert_eq!(run(vec![cell.clone(), n(0.0), n(3.0), n(1.0), n(2.0)]), Ok(area(sheet, (4, 10), (4, 11))));
+        for cols in [-7.0, f64::from(MAX_COLUMNS) - 6.0] {
+            assert_eq!(run(vec![cell.clone(), n(0.0), n(cols)]), Ok(CalcValue::error(WorksheetErrorCode::Ref)));
+        }
+        assert_eq!(
+            run(vec![cell, n(1.0), n(-7.0)]),
+            Ok(CalcValue::error(WorksheetErrorCode::Ref))
+        );
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
