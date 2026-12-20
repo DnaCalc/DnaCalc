@@ -596,9 +596,10 @@ pub fn binom_inv_kernel(trials: f64, p: f64, alpha: f64) -> R {
 
 /// `POISSON.DIST(x, mean, cumulative)`.
 pub fn poisson_dist_kernel(x: f64, mean: f64, cumulative: bool) -> R {
-    // Recorded W111 count-domain controls reject a negative fractional count
-    // before truncation, but let a nonnegative count below one reach EXP even
-    // with a negative mean. The zero-count branch precedes mean validation.
+    // A negative count is #NUM! before truncation; a count below one truncates to zero and answers
+    // EXP(-mean) before the mean is checked, so a negative mean reaches EXP there: POISSON(0.5,-1,FALSE)
+    // is 2.718281828459045, POISSON(0,-709,TRUE) is 8.2E+307 and POISSON.DIST(0,-710,FALSE), whose
+    // EXP overflows, is #NUM! (Excel 16.0.20625, sweep280 dist round 12).
     if x < 0.0 {
         return Err(NUM);
     }
@@ -1388,6 +1389,17 @@ mod tests {
             assert_eq!(gamma_dist_kernel(huge, 2e307, 1.0, cum), Err(WorksheetErrorCode::Div0));
             assert_eq!(poisson_dist_kernel(2e307, huge, cum), Err(NUM));
         }
+        // A count below one answers EXP(-mean) ahead of the mean's check (Excel 16.0.20625,
+        // sweep280 dist round 12): POISSON(0.5,-1,FALSE) is 2.718281828459045,
+        // POISSON(0,-709,TRUE) is 8.2E+307, POISSON.DIST(0,-710,FALSE) is #NUM! (an EXP overflow,
+        // published as #NUM! by the number rule); a negative count is #NUM!.
+        assert_eq!(poisson_dist_kernel(0.5, -1.0, false), Ok(excel_exp(1.0)));
+        assert!((excel_exp(1.0) - 2.718281828459045).abs() < 1e-15);
+        assert_eq!(poisson_dist_kernel(0.0, -709.0, true), Ok(excel_exp(709.0)));
+        assert!(excel_exp(709.0) > 8.2e307 && excel_exp(709.0).is_finite());
+        assert!(!poisson_dist_kernel(0.0, -710.0, false).unwrap().is_finite());
+        assert_eq!(poisson_dist_kernel(-0.5, 1.0, false), Err(NUM));
+        assert_eq!(poisson_dist_kernel(1.0, -1.0, false), Err(NUM));
     }
 
     /// A large-population cumulative takes bounded work: HYPGEOM.DIST(N/2, N-1, N, 2N, TRUE) at

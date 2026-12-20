@@ -11,7 +11,7 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
-use crate::ported::bond_core_family::{excel_bond_pow, yield_seed, yield_slope};
+use crate::ported::bond_core_family::{excel_bond_pow, years_to_maturity, yield_seed, yield_slope};
 use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_mul, excel_x87_sub};
 use crate::ported::real_policy::{excel_stored_div, excel_stored_mul};
 use crate::value::CalcValue;
@@ -154,29 +154,6 @@ fn days360_eu(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
         sd = 30;
     }
     if ed == 31 {
-        ed = 30;
-    }
-    Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
-}
-
-fn days360_us_accrued(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
-    let (sy, sm, mut sd) = ymd(start)?;
-    let (mut ey, mut em, mut ed) = ymd(end)?;
-    let feb_end = |y: i64, m: i64| if y == 1900 { 29 } else { days_in_month(y, m) };
-    let start_last_feb = sm == 2 && sd == feb_end(sy, sm);
-    let end_last_feb = em == 2 && ed == feb_end(ey, em);
-    if ed == 31 {
-        if sd < 30 {
-            (ey, em) = if em == 12 { (ey + 1, 1) } else { (ey, em + 1) };
-            ed = 1;
-        } else {
-            ed = 30;
-        }
-    }
-    if sd == 31 || start_last_feb {
-        sd = 30;
-    }
-    if start_last_feb && end_last_feb {
         ed = 30;
     }
     Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
@@ -710,26 +687,24 @@ pub fn oddlprice_kernel(
     Ok(sum(excel_x87_sub(st(excel_x87_div(term1, term2)), term3)))
 }
 
+/// YIELD's years to maturity, the same count on the same basis ([`years_to_maturity`]).
 fn oddfyield_years_to_maturity(
     settlement: i64,
     maturity: i64,
     basis: DayCountBasis,
 ) -> Result<f64, OddBondEvalError> {
-    let (sy, sm, sd) = ymd(settlement)?;
-    let (my, mm, md) = ymd(maturity)?;
-    let whole_years = (my - sy) - i64::from(mm < sm || (mm == sm && md < sd));
-    let shifted_start =
-        excel_serial_from_ymd(WorkbookDateSystem::System1900, sy + whole_years, sm, 1)
-            .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Num))? as i64
-            + (sd - 1);
-    let frac = match basis {
-        DayCountBasis::Us30_360 => days360_us_accrued(shifted_start, maturity)? / 360.0,
-        DayCountBasis::ActualActual => (maturity - shifted_start) as f64 / days_in_year(my),
-        DayCountBasis::Actual360 => (maturity - shifted_start) as f64 / 360.0,
-        DayCountBasis::Actual365 => (maturity - shifted_start) as f64 / 365.0,
-        DayCountBasis::European30_360 => days360_eu(shifted_start, maturity)? / 360.0,
+    use crate::ported::bond_core_family::{BondCoreEvalError, DayCountBasis as Core};
+    let basis = match basis {
+        DayCountBasis::Us30_360 => Core::Us30_360,
+        DayCountBasis::ActualActual => Core::ActualActual,
+        DayCountBasis::Actual360 => Core::Actual360,
+        DayCountBasis::Actual365 => Core::Actual365,
+        DayCountBasis::European30_360 => Core::European30_360,
     };
-    Ok(whole_years as f64 + frac)
+    years_to_maturity(settlement, maturity, basis).map_err(|error| match error {
+        BondCoreEvalError::Domain(code) => OddBondEvalError::Domain(code),
+        BondCoreEvalError::ArityMismatch { .. } => OddBondEvalError::Domain(WorksheetErrorCode::Value),
+    })
 }
 
 pub fn oddfyield_kernel(
@@ -781,8 +756,7 @@ pub fn oddfyield_kernel(
     let basis_enum = parse_basis(basis.unwrap_or(0.0))?;
 
     // Excel's ODDFYIELD solver (dc-j9k.40, measured on Excel 16.0.20527):
-    // 1. Par-100 seed `y_0` from schedule-free years-to-maturity `T` (`whole_years + frac(S_shifted, M)`
-    //    with `DATE(sy + whole_years, sm, sd)` rollover and `d = pr - 100.0` hardcoded).
+    // 1. YIELD's par-100 seed `y_0` on YIELD's schedule-free years to maturity, `d = pr - 100.0`.
     // 2. Analytic Newton iteration on ODDFPRICE for up to 100 iterations using the regular-coupon
     //    derivative (`n_s = COUPNUM(S, M, freq)`, `off = day_count(S, F, basis) / E`,
     //    omitting the first-period `DFC/E` or `DCNL` factor), stopping when `|step| <= 1e-10`
@@ -1497,6 +1471,18 @@ mod tests {
             Ok(97.45778652668417_f64.to_bits()));
     }
 
+    /// ODDFYIELD's first yield is formed on YIELD's years to maturity, whose US 30/360 count takes
+    /// February 1900 as 28 days, as YIELD's does (the fictitious 29th, serial 60, is no month end):
+    /// from serial 60 to 27 February 1901 is 358 days.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn oddfyield_seed_years_are_yields() {
+        let to = serial(1901, 2, 27) as i64;
+        assert_eq!(oddfyield_years_to_maturity(60, to, DayCountBasis::Us30_360), Ok(358.0 / 360.0));
+        assert_eq!(oddfyield_years_to_maturity(59, to, DayCountBasis::Us30_360), Ok(357.0 / 360.0));
+        assert_eq!(oddfyield_years_to_maturity(60, to, DayCountBasis::Actual365), Ok(364.0 / 365.0));
+    }
+
     /// Excel 16.0.20625 (Touchstone, lane fxc1, 2026-12-11): from last_interest 28 February 1900 to
     /// settlement on the fictitious 29th (serial 60), basis 0, the accrued 30/360 count is -1 and is
     /// used unclamped. Read back from Excel's prices: (NL, DCI, A, DSC) = (178, 178, -1, 179) for
@@ -1524,12 +1510,12 @@ mod tests {
 
     /// Excel 16.0.20625 through Touchstone (lane fxc1, 2026-12-11; fuzz seed 20261211 had 4,924 of
     /// 31,863 ODDLYIELD rows apart). The number of periods is COUPNUM's count back from maturity;
-    /// the accrual dates step forward from last_interest, and land on month ends only when
-    /// last_interest is one (day on or past the true month's last, so serials 59 and 60 both are);
-    /// a zero DSCnl prices at the redemption and yields 0.
+    /// each accrual date is the one before it a period on, its day clamped to the month's length
+    /// and never moved to a month end ([`odd_last_coupon_date`]); a zero DSCnl prices at the
+    /// redemption and yields 0.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn odd_last_count_aligns_only_from_a_month_end_last_interest() {
+    fn odd_last_accrual_dates_step_on_from_last_interest_clamped() {
         let num = Err(OddBondEvalError::Domain(WorksheetErrorCode::Num));
         let yld = |s: f64, m: f64, l: f64, r: f64, pr: f64, red: f64, f: f64, b: f64| {
             oddlyield_kernel(s, m, l, r, pr, red, f, Some(b)).map(f64::to_bits)
@@ -1546,7 +1532,7 @@ mod tests {
         // From 1953-05-30 the quarterly dates after February stay on the 28th.
         assert_eq!(yld(20081.0, 20423.0, 19509.0, 0.05, 100.5, 100.0, 4.0, 0.0), Ok(0x3fa53b78de32fb13));
         assert_eq!(price(20081.0, 20423.0, 19509.0, 0.05, 0.06, 100.0, 4.0, 0.0), Ok(0x4058ae9220478c48));
-        // From serial 60 (the fictitious 1900-02-29) the dates are month ends.
+        // From serial 60 (the fictitious 1900-02-29) the next date is 29 August 1900, not a month end.
         assert_eq!(yld(91.0, 243.0, 60.0, 0.05, 99.0, 100.0, 2.0, 0.0), Ok(0x3fb3175f48a1a340));
         assert_eq!(price(91.0, 243.0, 60.0, 0.05, 0.06, 100.0, 2.0, 0.0), Ok(0x4058e576b6ace7d5));
         // Settlement 30 October, maturity 31 October, basis 4: DSCnl is 0.

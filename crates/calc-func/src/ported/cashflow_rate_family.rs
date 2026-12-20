@@ -682,7 +682,10 @@ fn xnpv_for_xirr(
         if !pow.is_finite() || pow <= 0.0 {
             return Err(WorksheetErrorCode::Num);
         }
-        let term = excel_x87_div(value, pow);
+        // The discounted flow is stored as XNPV's is: +0 below the normal range (Excel 16.0.20625,
+        // money r20 XR2: XIRR({-4E-308,3E-308,3E-308},{45000,45365,45730}) is 0.16115022301673895,
+        // the rate at which the second term falls below the normal range, not the root 0.3187).
+        let term = excel_underflow_to_zero(excel_x87_div(value, pow));
         if !term.is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
@@ -752,16 +755,23 @@ pub(crate) fn xirr_kernel(
         let m = excel_x87_sub(upper, 0.5 * w);
         let fm = evaluate(m)?;
         let tol = 1e-8 * (1.0 + 2.0 * m.abs());
-        // A midpoint of exactly 0, which a bisection from a tiny negative guess reaches once
-        // its interval underflows, is not an answer unless its net value is within tolerance:
-        // the search runs out (dc-u6870, Excel 16.0.20625, Touchstone 2026-12-12: guesses
-        // -9e-300, -1e-300 and -1e-307 are #NUM!; 56 of 240 fresh rows with guesses from -1e-307
-        // to -1e-300, predicted #NUM! before asking, were #NUM!, and the other 184 unchanged).
-        // The bound is pinned by the bank (3,255 rows, all held): 1e-8 |v0| loses 16, 1e-6 |v0| 15,
-        // 1e-10 |v0| 38, the width tolerance itself 39, |v0| 23, and the same test on every midpoint
-        // 17 (sweep280 money r4, r6). A positive midpoint has 0 below it, whose net value was never
-        // evaluated as a bound either; it stops on the width alone.
-        if w <= tol && (m > 0.0 || fm.abs() <= 2e-8 * values[0].abs()) {
+        // The search stops once the bracket is narrower than the tolerance. Above zero (the
+        // bracket [0, upper]) that is all; at zero or below, the net value must also lie within
+        // 2e-8 of the first flow's size, whatever the midpoint, or the search goes on halving and
+        // may run out of evaluations (#NUM!). Excel 16.0.20625, each batch predicted before it was
+        // asked: from a guess of -1E-300 the bound lies between 1.9e-8 and 2.1e-8 |v0| at three
+        // scales and both signs of v0, and is not a bound on the sum of the flows' sizes (money
+        // r16 Q1: {-1000,1000.000019} stops at -5e-301, {-1000,1000.000021} is #NUM!;
+        // {-500,7000,-6499.999991} stops, {...,-6499.999989} is #NUM!; N07:
+        // {-1,1000001,-999999.99999} is #NUM!); it is the same constant on steep roots down to
+        // -0.97, where a bound growing with the width tolerance stops a halving earlier (r20 XR1:
+        // XIRR({-100,3},{45000,45365},-0.5) is -0.9699999997392297, 30 of 30 fresh rows agree);
+        // and a positive midpoint is not tested (XR1: XIRR({-100,1000},{45000,48650}) is
+        // 0.2589254081249238, two halvings short of the residual test). Guesses from -1e-307 to
+        // -1e-300 bisect towards 0 and are #NUM! when f(0) is farther out (dc-u6870: 56 of 240
+        // fresh rows, predicted #NUM!, were #NUM!).
+        let settled = m > 0.0 || fm.abs() <= 2e-8 * values[0].abs();
+        if w <= tol && settled {
             return Ok(m);
         }
         if opposite(fm) {
@@ -1434,6 +1444,15 @@ mod tests {
             xirr_kernel(&[-100.0, 121.0], &[45000, 45365], Some(0.5)).unwrap(),
             0.209_999_997_168_779,
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xirr_stores_a_discounted_flow_below_the_normal_range_as_zero() {
+        // Excel 16.0.20625 (money r20 XR2): the answer is where 3E-308/(1+r)^2 leaves the normal
+        // range, not the root 0.3187 of the unflushed net value.
+        let got = xirr_kernel(&[-4e-308, 3e-308, 3e-308], &[45000, 45365, 45730], None).unwrap();
+        assert_eq!(got.to_bits(), 0.161_150_223_016_738_95_f64.to_bits());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

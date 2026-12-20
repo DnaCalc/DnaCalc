@@ -539,6 +539,37 @@ pub fn price_kernel(
     let p = period(c)?;
     pcomp_disc(rate(rate_)?, rate(yld)?, pos(red)?, c, p)
 }
+/// The years from settlement to maturity that YIELD's and ODDFYIELD's first yield ([`yield_seed`])
+/// is formed on, with no coupon schedule: the whole years from settlement to the last anniversary
+/// of it on or before maturity (`DATE(year + k, month, day)`, a day past the month's end rolling
+/// into the next), and the rest of the way over the basis's year: 30/360 days over 360 (US or
+/// European as the basis says), actual days over 360, 365, or the maturity year's calendar length.
+/// Each quotient and the sum are x87 steps; a whole number of days over 360, 365 or 366 rounds the
+/// same either way.
+pub(super) fn years_to_maturity(
+    settlement: i64,
+    maturity: i64,
+    basis: DayCountBasis,
+) -> Result<f64, BondCoreEvalError> {
+    let (sy, sm, sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, settlement as f64)
+        .ok_or(derr(WorksheetErrorCode::Value))?;
+    let (ey, em, ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, maturity as f64)
+        .ok_or(derr(WorksheetErrorCode::Value))?;
+    let k_yr = (ey - sy) - i64::from(em < sm || (em == sm && ed < sd));
+    let sk_base = excel_serial_from_ymd(WorkbookDateSystem::System1900, sy + k_yr, sm, 1)
+        .filter(|&v| v >= 1.0)
+        .ok_or(derr(WorksheetErrorCode::Num))? as i64;
+    let s_k = sk_base + (sd - 1);
+    let frac = match basis {
+        DayCountBasis::Us30_360 => excel_x87_div(d360us(s_k, maturity)?, 360.0),
+        DayCountBasis::European30_360 => excel_x87_div(d360eu(s_k, maturity)?, 360.0),
+        DayCountBasis::ActualActual => excel_x87_div((maturity - s_k) as f64, dyear(ey)),
+        DayCountBasis::Actual360 => excel_x87_div((maturity - s_k) as f64, 360.0),
+        DayCountBasis::Actual365 => excel_x87_div((maturity - s_k) as f64, 365.0),
+    };
+    Ok(excel_x87_add(k_yr as f64, frac))
+}
+
 /// The first yield of YIELD's and ODDFYIELD's Newton search, from the years to maturity `yrs`:
 /// `(yrs * rate * 100 - d) / (yrs * 100 + d * yrs / 2 + d / 4)` with `d = price - 100`. Every
 /// product and quotient is stored, +0 below the normal range, as in PRICE (excel_stored_mul;
@@ -713,48 +744,11 @@ pub fn yield_kernel(
     //    The year fraction's quotients are x87 ones (a whole number of days over 360, 365 or 366
     //    rounds the same either way).
     let f = c.frequency as f64;
-    let (sy, sm, sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, c.settlement as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    let (ey, em, ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, c.maturity as f64)
-        .ok_or(derr(WorksheetErrorCode::Value))?;
-    let k_yr = (ey - sy) - i64::from(em < sm || (em == sm && ed < sd));
-    let sk_base = excel_serial_from_ymd(WorkbookDateSystem::System1900, sy + k_yr, sm, 1)
-        .filter(|&v| v >= 1.0)
-        .ok_or(derr(WorksheetErrorCode::Num))? as i64;
-    let s_k = sk_base + (sd - 1);
-    let frac = match c.basis {
-        DayCountBasis::Us30_360 => {
-            if tracing {
-                crate::trace::hit(4);
-            }
-            excel_x87_div(d360us(s_k, c.maturity)?, 360.0)
-        }
-        DayCountBasis::European30_360 => {
-            if tracing {
-                crate::trace::hit(4);
-            }
-            excel_x87_div(d360eu(s_k, c.maturity)?, 360.0)
-        }
-        DayCountBasis::ActualActual => {
-            if tracing {
-                crate::trace::hit(5);
-            }
-            excel_x87_div((c.maturity - s_k) as f64, dyear(ey))
-        }
-        DayCountBasis::Actual360 => {
-            if tracing {
-                crate::trace::hit(5);
-            }
-            excel_x87_div((c.maturity - s_k) as f64, 360.0)
-        }
-        DayCountBasis::Actual365 => {
-            if tracing {
-                crate::trace::hit(5);
-            }
-            excel_x87_div((c.maturity - s_k) as f64, 365.0)
-        }
-    };
-    let yrs = excel_x87_add(k_yr as f64, frac);
+    if tracing {
+        let thirty = matches!(c.basis, DayCountBasis::Us30_360 | DayCountBasis::European30_360);
+        crate::trace::hit(if thirty { 4 } else { 5 });
+    }
+    let yrs = years_to_maturity(c.settlement, c.maturity, c.basis)?;
     let (mul, div) = (excel_stored_mul, excel_stored_div);
     let mut y = yield_seed(yrs, rate_, price);
     if !y.is_finite() {

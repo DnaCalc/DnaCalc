@@ -279,6 +279,8 @@ const CRITERION_CHECKS: &[&str] = &[
 // `=IF(ROUND(8E+307*2,-308),1,2)*0+IFERROR((f="")*0,10)+IFERROR(ROUND(5,0)*0,1)` is 10 when f is
 // checked, 0 when it clears, 1 when it is passed over (sweep280 lookup r11 T1-T6, the D functions
 // R1, the operators and lazy functions C1 and P2; kept as lookup-r11-t1 .. -t6, -r1, -c1, -c2).
+// An f that is an error gives 10 more: PHONETIC($A$1), #N/A, gives 11, so it passes it over
+// (lookup-r11-t5 0016).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -294,14 +296,14 @@ const FORMULA_PASSES: &[&str] = &[
     "LINEST", "LOGEST", "LOGINV", "LOGNORM.DIST", "LOGNORM.INV", "LOGNORMDIST", "LOOKUP", "LOWER",
     "MATCH", "MIDB", "MIRR", "MOD", "N", "NOMINAL", "NORM.DIST", "NORM.INV", "NORM.S.DIST",
     "NORM.S.INV", "NORMDIST", "NORMINV", "NORMSDIST", "NORMSINV", "NPV", "NUMBERVALUE", "OFFSET",
-    "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PMT", "POWER", "PPMT",
-    "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK", "RANK.AVG", "RANK.EQ",
-    "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SIGN", "SKEW", "SKEW.P", "SLN",
-    "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ", "SWITCH", "SYD", "T",
-    "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.TEST", "TDIST", "TEXT", "TEXTSPLIT", "TRANSPOSE",
-    "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP", "VSTACK", "WEEKNUM",
-    "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC", "YIELDDISC", "YIELDMAT",
-    "Z.TEST", "ZTEST", "^",
+    "PDURATION", "PERCENTRANK", "PERCENTRANK.EXC", "PERCENTRANK.INC", "PHI", "PHONETIC", "PMT",
+    "POWER", "PPMT", "PRICEDISC", "PRICEMAT", "PROPER", "PV", "QUOTIENT", "RADIANS", "RANK",
+    "RANK.AVG", "RANK.EQ", "RECEIVED", "REPLACE", "REPLACEB", "RRI", "SEARCH", "SEARCHB", "SIGN",
+    "SKEW", "SKEW.P", "SLN", "SORT", "SORTBY", "SQRTPI", "STANDARDIZE", "SUBSTITUTE", "SUMSQ",
+    "SWITCH", "SYD", "T", "T.DIST", "T.DIST.2T", "T.DIST.RT", "T.TEST", "TDIST", "TEXT",
+    "TEXTSPLIT", "TRANSPOSE", "TREND", "TTEST", "UNIQUE", "UPPER", "USDOLLAR", "VALUE", "VLOOKUP",
+    "VSTACK", "WEEKNUM", "WEIBULL", "WEIBULL.DIST", "XLOOKUP", "XMATCH", "XNPV", "YEARFRAC",
+    "YIELDDISC", "YIELDMAT", "Z.TEST", "ZTEST", "^",
 ];
 
 const FORMULA_CLEARS: &[&str] = &[

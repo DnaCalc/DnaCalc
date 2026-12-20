@@ -75,6 +75,30 @@ fn char_uses_tolerant_floor_at_integer_boundaries() {
     text(call("UNICHAR", vec![n(256.0 - 1e-7)]), "ÿ");
 }
 
+/// Plain decimal text reads its `.` as the decimal point only where the decimal separator is the
+/// point: under de-DE (`,` decimal, `.` group) the locale reader decides it, as Excel's reader of
+/// text in that locale does; under en-US the point is the decimal point. Unmeasured: built from
+/// the profiles' separators (Windows NLS), not from Excel answers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn plain_decimal_text_reads_its_point_under_the_locale_decimal_separator() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let german = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::DeDe)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let american = CalcEnvironment {
+        profile: Some(format_profile(LocaleId::EnUs)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    text(call_in(&german, None, None, "UNICHAR", vec![t("65,5")]), "A");
+    text(call_in(&german, None, None, "UNICHAR", vec![t("66")]), "B");
+    assert_eq!(number(call_in(&german, None, None, "VALUE", vec![t("1.234")])), 1234.0);
+    assert_eq!(number(call_in(&german, None, None, "VALUE", vec![t("1,5")])), 1.5);
+    text(call_in(&american, None, None, "UNICHAR", vec![t("65.5")]), "A");
+    assert_eq!(number(call_in(&american, None, None, "VALUE", vec![t("1.5")])), 1.5);
+}
+
 /// Excel 20527 distinguishes empty delimiter text, range blanks, and array blanks.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

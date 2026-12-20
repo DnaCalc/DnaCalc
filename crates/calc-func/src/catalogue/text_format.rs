@@ -73,7 +73,7 @@ fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Text(_) => {
-            if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0]) {
+            if let Ok(Numeric::Decimal(decimal)) = site.plain_number(&a[0]) {
                 return site.number(site.argument(0, decimal.nearest())?);
             }
             let reading = read_value(site, a, 0)?;
