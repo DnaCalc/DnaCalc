@@ -21,7 +21,8 @@ use calc_catalogue::ported::text_format::{CODE, ENTRIES as DECLARATIONS};
 
 /// Text argument `index` read as VALUE reads it under the call's locale profile
 /// ([`crate::value_text`]): #VALUE! for text the grammar does not read and for a value that is
-/// not text; an error is the result; refused without a profile.
+/// not text; an error is the result; refused where reading needs a profile the call lacks
+/// ([`read_text`]).
 pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
     match a[index].core_ref() {
         CoreRef::Text(text) => {
@@ -30,34 +31,41 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             if text.len_utf16_code_units() > MAX_READER_TEXT {
                 return fail(WorksheetErrorCode::Value);
             }
-            // Empty text and ASCII words without digits are not number, date, or time
-            // strings, even without a locale profile. A blank cell is distinct.
-            if text.utf16_code_units().iter().all(|&unit| {
-                unit == u16::from(b' ')
-                    || (u16::from(b'A')..=u16::from(b'Z')).contains(&unit)
-                    || (u16::from(b'a')..=u16::from(b'z')).contains(&unit)
-            }) {
-                return fail(WorksheetErrorCode::Value);
-            }
-            // Without a locale profile the host's separators alone are known, and the reader
-            // refuses what needs its culture.
-            let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
-            let (date_system, now) = (environment.date_system, environment.now);
-            let context = match environment.profile.as_ref() {
-                Some(profile) => ReadContext::new(profile, date_system, now),
-                None => site
-                    .number_separators()
-                    .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
-                    .ok_or_else(|| site.not_modelled(None))?,
-            };
-            value_text::read(text.utf16_code_units(), &context).map_err(|unread| match unread {
-                Unread::Rejected => Exit::Error(WorksheetErrorCode::Value),
-                Unread::NotModelled => site.not_modelled(Some(index)),
-            })
+            read_text(site, text.utf16_code_units(), Some(index))?
+                .ok_or(Exit::Error(WorksheetErrorCode::Value))
         }
         CoreRef::Error(code) => fail(code),
         // A LAMBDA or function value is #VALUE! as any other value that is not text.
         _ => fail(WorksheetErrorCode::Value),
+    }
+}
+
+/// Text read as VALUE reads it ([`crate::value_text`]), `None` for text the grammar does not read.
+/// Empty text and ASCII words without digits are no number, date or time under any locale and need
+/// no profile (a blank cell is distinct); other text is read under the call's locale profile, else
+/// under the host's separators alone, where the reader refuses what needs the host's culture, and is
+/// refused (at `argument`) without either.
+fn read_text(site: &Site<'_>, units: &[u16], argument: Option<usize>) -> Step<Option<Reading>> {
+    if units.iter().all(|&unit| {
+        unit == u16::from(b' ')
+            || (u16::from(b'A')..=u16::from(b'Z')).contains(&unit)
+            || (u16::from(b'a')..=u16::from(b'z')).contains(&unit)
+    }) {
+        return Ok(None);
+    }
+    let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
+    let (date_system, now) = (environment.date_system, environment.now);
+    let context = match environment.profile.as_ref() {
+        Some(profile) => ReadContext::new(profile, date_system, now),
+        None => site
+            .number_separators()
+            .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
+            .ok_or_else(|| site.not_modelled(None))?,
+    };
+    match value_text::read(units, &context) {
+        Ok(reading) => Ok(Some(reading)),
+        Err(Unread::Rejected) => Ok(None),
+        Err(Unread::NotModelled) => Err(site.not_modelled(argument)),
     }
 }
 
@@ -1798,6 +1806,11 @@ fn filterxml_prefixes(path: &str) -> Vec<(usize, String)> {
 
 /// A node's value as FILTERXML gives it, read as a cell entry would read it (see [`filterxml`]).
 fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
+    // No value is longer than a text's 32,767 units (the node's text is part of the document,
+    // which is no longer, and XML's references only shorten what they stand for).
+    if text.encode_utf16().count() > EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
+        return fail(WorksheetErrorCode::Value);
+    }
     let trimmed = text.trim_matches(' ');
     if trimmed.eq_ignore_ascii_case("TRUE") || trimmed.eq_ignore_ascii_case("FALSE") {
         return Ok(CalcValue::logical(trimmed.eq_ignore_ascii_case("TRUE")));
@@ -1818,20 +1831,11 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
         }
         Err(_) => {}
     }
-    let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
-    let profile = environment
-        .profile
-        .as_ref()
-        .ok_or_else(|| site.not_modelled(None))?;
-    let context = ReadContext::new(profile, environment.date_system, environment.now);
+    // Text VALUE does not read stays text; it needs a profile only where reading it does.
     let units: Vec<u16> = text.encode_utf16().collect();
-    if units.len() > crate::value::EXCEL_TEXT_MAX_UTF16_CODE_UNITS {
-        return fail(WorksheetErrorCode::Value);
-    }
-    match value_text::read(&units, &context) {
-        Ok(reading) => site.number(reading.value()),
-        Err(Unread::Rejected) => Ok(shown),
-        Err(Unread::NotModelled) => Err(site.not_modelled(None)),
+    match read_text(site, &units, None)? {
+        Some(reading) => site.number(reading.value()),
+        None => Ok(shown),
     }
 }
 
