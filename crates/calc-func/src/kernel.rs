@@ -109,6 +109,10 @@ impl<'m> Site<'m> {
     }
 
     fn numeric_argument(&self, index: usize, value: &CalcValue, read: Result<Numeric, Stop>) -> Step<f64> {
+        let read = match read {
+            Ok(Numeric::Decimal(_)) if !self.point_is_decimal(value) => Err(Stop::NotModelled),
+            read => read,
+        };
         let numeric = match read {
             Err(Stop::NotModelled) => {
                 return match self.coerced_text(index, value)? {
@@ -132,12 +136,25 @@ impl<'m> Site<'m> {
     /// function's criteria cell (dc-lglmn).
     pub(crate) fn unbounded_number_argument(&self, index: usize, value: &CalcValue) -> Step<f64> {
         match coerce::long_plain_decimal(value) {
-            Some(decimal) => {
+            Some(decimal) if self.point_is_decimal(value) => {
                 self.rounding()?;
                 self.argument(index, decimal.nearest())
             }
-            None => self.number_argument(index, value),
+            _ => self.number_argument(index, value),
         }
+    }
+
+    /// Whether plain decimal text reads as coercion's decimal form takes it ([`coerce::number`]):
+    /// text without a point reads so under every setting, and a point is the decimal point only
+    /// where the host's decimal separator is one. Under a "," decimal, text such as "1.234" is
+    /// read by the host's grammar ([`Self::coerced_text`]), never as 1.234. When the call names no
+    /// separators the point is taken as the decimal point.
+    pub(crate) fn point_is_decimal(&self, value: &CalcValue) -> bool {
+        let CoreRef::Text(text) = value.core_ref() else {
+            return true;
+        };
+        !text.utf16_code_units().contains(&u16::from(b'.'))
+            || self.number_separators().is_none_or(|(decimal, _)| decimal == ".")
     }
 
     /// Text read as worksheet number coercion reads it (an operator, a number argument, an

@@ -56,7 +56,7 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             })
         }
         CoreRef::Error(code) => fail(code),
-        _ if a[index].callable_value().is_some() => Err(site.not_modelled(Some(index))),
+        // A LAMBDA or function value is #VALUE! as any other value that is not text.
         _ => fail(WorksheetErrorCode::Value),
     }
 }
@@ -73,7 +73,10 @@ fn value(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         CoreRef::Empty | CoreRef::Missing => Ok(CalcValue::number(0.0)),
         CoreRef::Logical(_) => fail(WorksheetErrorCode::Value),
         CoreRef::Text(_) => {
-            if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0]) {
+            // Plain decimal text, where its point (if any) is the host's decimal point.
+            if let Ok(Numeric::Decimal(decimal)) = coerce::number(&a[0])
+                && site.point_is_decimal(&a[0])
+            {
                 return site.number(site.argument(0, decimal.nearest())?);
             }
             let reading = read_value(site, a, 0)?;
