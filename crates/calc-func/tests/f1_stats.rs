@@ -6535,6 +6535,28 @@ fn deviations_and_means() {
     error(call("MEDIAN", vec![arr_values(vec![vec![t("a")]])]), Num);
 }
 
+/// GEOMEAN's exponent past the double range: the remainder above the largest field stays
+/// extended, one below the smallest wraps the field, and a significands' product past DBL_MAX is
+/// #NUM! (Excel 16.0.20625, sweep280 stats s17 and r14 geo1-geo5).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn geomean_reduces_an_exponent_past_the_double_range() {
+    let column = |count: usize, value: f64, ones: usize| {
+        let mut rows = vec![vec![1.0]; ones];
+        rows.extend(vec![vec![value]; count]);
+        call("GEOMEAN", vec![arr(rows)])
+    };
+    // =GEOMEAN(IF(SEQUENCE(1025)=1,1,2)) is 1.9986479748954993 (0x3ffffa764c8648e7).
+    exact(column(1024, 2.0, 1), f64::from_bits(0x3ffffa764c8648e7));
+    // =GEOMEAN(IF(SEQUENCE(1501)=1,1,0.5)) is 1.287961920723572 (0x3ff49b7df5800473).
+    exact(column(1500, 0.5, 1), f64::from_bits(0x3ff49b7df5800473));
+    // 1,023 halves and 2 ones are 0, 1,024 halves and 76 ones 1.
+    exact(column(1023, 0.5, 2), 0.0);
+    exact(column(1024, 0.5, 76), 1.0);
+    // 1,700 values 0.4 and 100 ones: 1.6^1700 overflows.
+    error(column(1700, 0.4, 100), Num);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn geomean_stores_each_product_from_pc64() {
