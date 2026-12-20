@@ -832,16 +832,18 @@ fn regression(
     }
 }
 
-/// PROB: the x list, the probability list ([`prob_list`]) and the bounds are read in that order
-/// (upper, when left out, is lower); the lists must hold as many cells as each other in any shapes
-/// (#N/A); then the first error the x list holds, and after it the first the probability list
-/// holds, is the answer. A position where either list
+/// PROB: the two lists are admitted first ([`arrays_first`]: a direct error, a list left out or
+/// of several areas, and a reference to one blank or error cell decide, the x list's before the
+/// probability list's), then the bounds are read (upper, when left out, is lower); the lists must
+/// hold as many cells as each other in any shapes (#N/A); then the cells are read, the x list's
+/// and after them the probability list's, and the first that holds an error ([`paired_cell_error`]:
+/// #NULL! is #NUM!), a reference or an array (#NUM!) is the answer. A position where either list
 /// holds no number (blank, text, a logical) takes no part. With no position left the answer is
 /// #DIV/0!; the probabilities of the positions left, added in order, must equal 1 as `=` compares
 /// numbers ([`super::comparison::numbers`], 15 digits), or the answer is #NUM!; then the answer is
 /// those of them whose x lies between the bounds, added in order. Every addition is Excel's
-/// ([`Site::add`]). A list of one cell is that cell's value, and a blank one is #VALUE! as a list
-/// left out is. Excel 16.0.20625 (sweep280 stats r7 prob1 to prob3, cfr2 N04): x 1, 2, 3 and
+/// ([`Site::add`]). A list given as an array, a LAMBDA among them, is read as its cells, however
+/// few. Excel 16.0.20625 (sweep280 stats r7 prob1 to prob5, cfr2 N04): x 1, 2, 3 and
 /// probabilities 0.2, 0.3, 0.5: `=PROB(A1:A3,B1:B3,"x")` is #VALUE! with an error in either list,
 /// `=PROB(A1:A2,B1:B3,1)` #N/A with an error in either; x 7, "x", #DIV/0! beside 0.1, #N/A, "q" is
 /// #DIV/0!, and x 7, "x" beside 0.1, #N/A is #N/A; a blank, text, TRUE or "2" beside a probability
@@ -849,18 +851,30 @@ fn regression(
 /// 1-2^-51 and 1+22*2^-52 pass, 1-5*2^-53 and 1+23*2^-52 do not, and 0.75 is
 /// `=PROB(A1:A3,{0.25;2^-54+2^-65;0.75},2,3)` where a single rounding gives 0.75+2^-53;
 /// `=PROB(I1,1,7)` with I1 blank is #VALUE!, `=PROB(I1:I2,B1:B2,7)` #DIV/0!, `=PROB(G2,1,7)` with
-/// G2 = "x" #DIV/0!.
+/// G2 = "x" #DIV/0!; `=PROB(D1,B1:B2,"x")` is #DIV/0! with D1 = 1/0, `=PROB(A1:A2,D2,"x")` #N/A
+/// with D2 = NA(), `=PROB(M1,D2,1)` #VALUE! with M1 blank and `=PROB(D2,M1,1)` #N/A. Sweep280 dist
+/// r13 S21 and PROB1, K2 = #NULL!, g a GROUPBY whose cells hold arrays: `=PROB({#DIV/0!},{0.5,0.5},1)`,
+/// `=PROB({""},{0.5,0.5},1)` and `=PROB(LAMBDA(x,x),{0.5,0.5},1)` are #N/A,
+/// `=PROB({#DIV/0!},{1},"x")` #VALUE!, `=PROB(LAMBDA(x,x),{1},1)` #VALUE!, `=PROB({""},{1},1)`
+/// #DIV/0!; `=PROB({1,#NULL!},{0.5,0.5},1)` and `=PROB(K1:K2,{0.5;0.5},1)` are #NUM!, while
+/// `=PROB(K2,{1},1)` and `=PROB(#NULL!,{1},1)` are #NULL!; `=PROB({1,#NULL!},{0.5,#DIV/0!},1)` is
+/// #NUM! and `=PROB({1,#DIV/0!},{0.5,#NULL!},1)` #DIV/0!; `=PROB(VSTACK(g,{#N/A,20}),..)` is #NUM!
+/// and `=PROB(VSTACK({#N/A,20},g),..)` #N/A, `=PROB({1,2;3,#DIV/0!;5,6},VSTACK(g,{0.5,0.5}),1)`
+/// #DIV/0!.
 fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    let xs = prob_list(site, a, 0, sv)?;
-    let ps = prob_list(site, a, 1, sv)?;
+    arrays_first(site, a, &[0, 1], sv)?;
+    let xs = grid(site, a, 0, sv)?.cells;
+    let ps = grid(site, a, 1, sv)?.cells;
     let lower = num(site, a, 2)?;
     let upper = if given(a, 3) { num(site, a, 3)? } else { lower };
     if xs.len() != ps.len() {
         return fail(WorksheetErrorCode::NA);
     }
     for value in xs.iter().chain(&ps) {
-        if let CoreRef::Error(code) = value.core_ref() {
-            return fail(code);
+        match value.core_ref() {
+            CoreRef::Error(code) => return fail(code).map_err(super::kit::paired_cell_error),
+            CoreRef::Reference(_) | CoreRef::Array(_) => return fail(WorksheetErrorCode::Num),
+            _ => {}
         }
     }
     let (mut sum, mut total, mut positions) = (0.0, 0.0, 0usize);
@@ -882,29 +896,6 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
     }
     // A subnormal total is kept (prob4: 2^-1023 and 1 give 2^-1023 for the first).
     out_with_subnormal(site, Ok(total))
-}
-
-/// One of PROB's lists, cell by cell: a reference's or an array's cells, or a single value. A list
-/// of one cell is read as an argument's value is, when it is given: an error there is the answer,
-/// and a blank cell #VALUE! as a list left out is, before the bounds and the next list are read
-/// (sweep280 stats r7 prob5: `=PROB(D1,B1:B2,"x")` is #DIV/0! with D1 = 1/0,
-/// `=PROB(A1:A2,D2,"x")` #N/A with D2 = NA(), `=PROB(M1,D2,1)` #VALUE! with M1 blank,
-/// `=PROB(D2,M1,1)` #N/A).
-fn prob_list(
-    site: &Site<'_>,
-    a: &[CalcValue],
-    index: usize,
-    sv: &mut EvalServices<'_>,
-) -> Step<Vec<CalcValue>> {
-    let g = grid(site, a, index, sv)?;
-    if let [cell] = g.cells.as_slice() {
-        match cell.core_ref() {
-            CoreRef::Error(code) => return fail(code),
-            CoreRef::Empty | CoreRef::Missing => return fail(WorksheetErrorCode::Value),
-            _ => {}
-        }
-    }
-    Ok(g.cells)
 }
 
 /// FREQUENCY's counts, one per bin in the bins' order and one more for the numbers above every
