@@ -231,7 +231,10 @@ pub fn weibull_dist_kernel(
         // raises no overflow, as an exact infinity raises none (dc-j9k.366/.521; Excel 16.0.20625,
         // sweep280 dist r9 WEIBZ9: WEIBULL.DIST(1,1.1,1E-307,FALSE) #NUM!,
         // WEIBULL.DIST(1E+10,1.1,1E-307,FALSE) and (1E+300,1.1,1E-307,FALSE) #DIV/0!; S16:
-        // WEIBULL.DIST(1E+200,3,1E-200,FALSE) #NUM!, x / beta infinite and x^2 overflowing).
+        // WEIBULL.DIST(1E+200,3,1E-200,FALSE) #NUM!, x / beta infinite and x^2 overflowing). An
+        // exponent product alpha * ln(...) that is past the range as stored is such an infinity too,
+        // with x / beta finite: WEIBULL.DIST(1E+300,1E+306,0.37,FALSE) is #DIV/0! (B07-aggregate,
+        // asked rows agree), as is the bit-exact dc-j9k.366 probe in the unit test below.
         let exp_overflows = |exponent: f64| exponent.is_finite() && !excel_exp(exponent).is_finite();
         let error = if exp_overflows(ratio_exponent) || exp_overflows(power_exponent(x, shape_less_one)) {
             WorksheetErrorCode::Num
@@ -2390,6 +2393,10 @@ mod tests {
         // pdf: a zero beta^alpha with x^(alpha-1) overflowing from a finite exponent while x / beta
         // is past the range (Excel 16.0.20625, sweep280 S16: WEIBULL.DIST(1E+200,3,1E-200,FALSE) #NUM!)
         assert_eq!(weibull_dist_kernel(1e200, 3.0, 1e-200, false), Err(WorksheetErrorCode::Num));
+        // pdf: a zero beta^alpha with x / beta finite and both exponent products alpha * ln(x / beta)
+        // and (alpha - 1) * ln(x) past the range is #DIV/0!, not #NUM! (Excel 16.0.20625:
+        // WEIBULL.DIST(1E+300,1E+306,0.37,FALSE) #DIV/0!; the bit-exact pair below, dc-j9k.366)
+        assert_eq!(weibull_dist_kernel(1e300, 1e306, 0.37, false), Err(WorksheetErrorCode::Div0));
         // pdf: beta^alpha underflows to zero before the exponent overflows
         assert_eq!(
             weibull_dist_kernel(f(0x7fde293fac17034f), f(0x7fd31843a3f2390e), 0.5, false),
