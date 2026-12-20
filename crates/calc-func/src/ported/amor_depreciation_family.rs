@@ -151,22 +151,9 @@ fn first_period_fraction(purchase: i64, first_period: i64, basis: AmorBasis) -> 
     })
 }
 
-fn normalize_amorlinc_period(value: f64) -> Result<i64, AmorDepreciationEvalError> {
-    if !value.is_finite() || value < 0.0 {
-        return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
-    }
-    if value == 0.0 {
-        Ok(0)
-    } else if value < 1.0 {
-        Ok(1)
-    } else {
-        Ok(value.floor() as i64)
-    }
-}
-
-/// The whole periods of AMORDEGRC's period, kept in binary64 as the life is: both can exceed
-/// i64::MAX, where a saturating count made every such period the last one.
-fn normalize_amordegrc_period(value: f64) -> Result<f64, AmorDepreciationEvalError> {
+/// The whole periods of AMORLINC's and AMORDEGRC's period, kept in binary64 as the life is: both
+/// can exceed i64::MAX, where a saturating count made every such period the last one.
+fn whole_periods(value: f64) -> Result<f64, AmorDepreciationEvalError> {
     if !value.is_finite() || value < 0.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
@@ -284,7 +271,7 @@ pub fn amorlinc_kernel(
     let purchase = date_serial(date_purchased);
     let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
-    let normalized_period = normalize_amorlinc_period(period)?;
+    let normalized_period = whole_periods(period)?;
     // Both products are the stored x87 product, +0 below the normal range, as every product of
     // the security functions (excel_stored_mul): a rate times the first period's fraction below
     // the normal range is 0, so the first charge is the annual one, and the x87 product rounds
@@ -314,7 +301,7 @@ pub fn amorlinc_kernel(
         return Ok(0.0);
     }
 
-    if normalized_period == 0 {
+    if period == 0.0 {
         // Serial 59 to 60 has a signed US day count of minus one.
         return Ok(first_depreciation.min(depreciable_basis));
     }
@@ -340,7 +327,10 @@ pub fn amorlinc_kernel(
         return Ok(0.0);
     }
     let remaining = remaining.max(0.0);
-    let balance = linear_balance(remaining, annual_depreciation, normalized_period as u64 - 1);
+    // The deductions before the period, as a count: one past u64::MAX saturates, which leaves the
+    // balance as it is, since a balance a deduction moves is spent within about 2^54 deductions
+    // and one it does not move stays.
+    let balance = linear_balance(remaining, annual_depreciation, (normalized_period - 1.0) as u64);
     Ok(balance.min(annual_depreciation))
 }
 
@@ -397,7 +387,7 @@ pub fn amordegrc_kernel(
     let purchase = date_serial(date_purchased);
     let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
-    let normalized_period = normalize_amordegrc_period(period)?;
+    let normalized_period = whole_periods(period)?;
     let coefficient = amordegrc_coefficient(rate)?;
     let initial_fraction = first_period_fraction(purchase, first, basis)?;
     if cost == salvage {
