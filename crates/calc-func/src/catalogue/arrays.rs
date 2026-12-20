@@ -22,7 +22,7 @@ use super::aggregate;
 use super::comparison::{self, Want};
 use super::lookup;
 use super::kit::{self, fail, grid, opt_flag, scalar_error};
-use crate::call::EvalServices;
+use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::dynamic_array_reshape_family::{
     self as k, CoercionError, DynamicArrayReshapeEvalError as E,
@@ -678,6 +678,12 @@ fn sorted_indices(
         for (key, descending) in keys {
             let left = &key[i];
             let right = &key[j];
+            // A key element not read yet is read when a comparison reaches it, the earlier line's
+            // first (dc-n15y2): a later key only where the earlier ones tie.
+            let (first, second) = if i < j { (left, right) } else { (right, left) };
+            if let Some(cell) = first.unread_cell().or_else(|| second.unread_cell()) {
+                return Err(Exit::Fault(FunctionFault::UnreadElement { cell }));
+            }
             let ordering = order(site, left, right)?;
             // Excel places blank keys last for either direction.
             let blank_order = left.is_empty().cmp(&right.is_empty());

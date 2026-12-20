@@ -4206,17 +4206,38 @@ fn unread_plan(target: Target, arguments: &[CalcValue]) -> Result<UnreadPlan, Ev
     Ok(UnreadPlan::AsGiven)
 }
 
-/// SORT with one sort index, and UNIQUE, given an array holding elements not read yet: the call
-/// is given those its comparisons do not reach, and the first one they may reach is read
-/// (dc-n15y2, batches c6 and c11 of 2026-12-17: `=INDEX(SORT(B2:E2),1,1)` and
-/// `=INDEX(UNIQUE(B2:E2),1,1)` are B2 where E2 is the formula's cell, one row having nothing to be
-/// compared with, and so is `=INDEX(UNIQUE(B2:C3),1,1)` in C3 where B2 and B3 differ). UNIQUE
-/// compares two lines element by element up to the first difference; a pair of elements whose
-/// difference is not certain ([`clearly_different`]) reads on. `None` when the call is neither, or
-/// an option is not a plain number: then every element is read.
+/// SORT, SORTBY and UNIQUE given an array holding elements not read yet: the call is given those
+/// its comparisons do not reach, and reads one when a comparison reaches it (dc-n15y2, batches c6
+/// and c11 of 2026-12-17: `=INDEX(SORT(B2:E2),1,1)` and `=INDEX(UNIQUE(B2:E2),1,1)` are B2 where
+/// E2 is the formula's cell, one row having nothing to be compared with, and so is
+/// `=INDEX(UNIQUE(B2:C3),1,1)` in C3 where B2 and B3 differ). SORT's data and SORTBY's data and
+/// by_arrays go to the kernel as they are, and its comparison asks for an element not read yet
+/// (calc-func arrays.rs `sorted_indices`, FunctionFault::UnreadElement), so that a later key is
+/// read only where the earlier ones tie; their options are read. UNIQUE compares two lines element
+/// by element up to the first difference; a pair of elements whose difference is not certain
+/// ([`clearly_different`]) reads on. `None` when the call is none of them, or UNIQUE's option is
+/// not a plain number: then every element is read.
 fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<UnreadPlan, EvalFault>> {
     let name = target.0.spelling();
-    if !matches!(name, "SORT" | "UNIQUE") {
+    if matches!(name, "SORT" | "SORTBY") {
+        // An array: a single value is always read.
+        let compared = |index: usize, value: &CalcValue| {
+            (index == 0 || name == "SORTBY" && index % 2 == 1)
+                && value.as_array().is_some()
+                && value.callable_value().is_none()
+        };
+        return Some(
+            read_unread(
+                arguments
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, value)| !compared(*index, value))
+                    .map(|(_, value)| value),
+            )
+            .map(|()| UnreadPlan::AsGiven),
+        );
+    }
+    if name != "UNIQUE" {
         return None;
     }
     let first = arguments.first()?;
@@ -4234,7 +4255,7 @@ fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<Unrea
     if let Err(fault) = read_unread(&arguments[1..]) {
         return Some(Err(fault));
     }
-    let by_col = number(if name == "SORT" { 3 } else { 1 })?.is_some_and(|flag| flag != 0.0);
+    let by_col = number(1)?.is_some_and(|flag| flag != 0.0);
     let shape = array.shape();
     let (len, width) = if by_col {
         (shape.cols, shape.rows)
@@ -4251,13 +4272,6 @@ fn compared_plan(target: Target, arguments: &[CalcValue]) -> Option<Result<Unrea
     };
     let needed = if len < 2 {
         None
-    } else if name == "SORT" {
-        let key = number(1)?.unwrap_or(1.0);
-        if key.fract() != 0.0 || key < 1.0 || key > width as f64 {
-            return None;
-        }
-        let column = key as usize - 1;
-        (0..len).find_map(|line| at(line, column).unread_cell())
     } else {
         let mut needed = None;
         'pairs: for i in 1..len {
