@@ -11,7 +11,7 @@
 
 use super::aggregate::{Held, Origin, each_value, number_of};
 use super::kit::{
-    fail, flag, given, grid, none_past_range, num, num_as_stored, numbers, out, out_with_subnormal,
+    fail, flag, given, held_cells, none_past_range, num, num_as_stored, numbers, out, out_with_subnormal,
     paired_cell_error, reject_logical, arrays_first,
 };
 use crate::call::EvalServices;
@@ -462,11 +462,14 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
     // Single-cell blanks and errors are checked in argument order before
     // comparing sample shapes or examining errors in multi-cell ranges.
     arrays_first(site, a, &[0, 1], sv)?;
-    let actual = grid(site, a, 0, sv)?;
-    let expected = grid(site, a, 1, sv)?;
+    // Each range is read through the cells the sheet holds, each with its place in its rectangle,
+    // so a range of whole columns costs what it holds; a place not held is a blank cell, which
+    // pairs with nothing and holds no error.
+    let actual = held_cells(site, a, 0, sv)?;
+    let expected = held_cells(site, a, 1, sv)?;
     // Excel 20527 pairs the cells in row-major order when the counts agree, whatever the shapes,
     // and takes the degrees of freedom from the actual range.
-    if actual.cells.len() != expected.cells.len() {
+    if actual.count != expected.count {
         return fail(WorksheetErrorCode::NA);
     }
     let df = if actual.rows > 1 && actual.cols > 1 {
@@ -483,10 +486,9 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
     // expected value is #DIV/0!, a negative one only enters the statistic.
     // Both samples must contain numbers. When none line up the statistic
     // stays zero and the right-tail probability is one (dc-kjhp9).
-    let mut both_numeric = true;
-    for sample in [&actual.cells, &expected.cells] {
-        let mut has_number = false;
-        for cell in sample {
+    let mut held_numbers = [Vec::new(), Vec::new()];
+    for (sample, found) in [&actual.cells, &expected.cells].into_iter().zip(&mut held_numbers) {
+        for (at, cell) in sample {
             match cell.core_ref() {
                 CoreRef::Error(code) => return fail(code).map_err(paired_cell_error),
                 // A reference or an array that a cell of the sample holds is #NUM! at its place in
@@ -495,18 +497,21 @@ fn chisq_test_of(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) ->
                 // holding {10;20}: #NUM! before a later #N/A, a zero expected value or text, and
                 // `=CHITEST(VSTACK({#N/A,1},GROUPBY(..)),..)` is #N/A).
                 CoreRef::Reference(_) | CoreRef::Array(_) => return fail(WorksheetErrorCode::Num),
-                CoreRef::Number(_) => has_number = true,
+                CoreRef::Number(n) => found.push((*at, n, cell)),
                 _ => {}
             }
         }
-        both_numeric &= has_number;
     }
-    if !both_numeric {
+    let [actual, expected] = held_numbers;
+    if actual.is_empty() || expected.is_empty() {
         return fail(WorksheetErrorCode::Div0);
     }
+    // The places where both hold a number, in order.
+    let mut expected_numbers = expected.iter().peekable();
     let mut statistic = 0.0;
-    for (x, expected) in actual.cells.iter().zip(&expected.cells) {
-        let (CoreRef::Number(x), CoreRef::Number(e)) = (x.core_ref(), expected.core_ref()) else { continue };
+    for &(at, x, _) in &actual {
+        while expected_numbers.next_if(|(place, _, _)| *place < at).is_some() {}
+        let Some(&(_, e, expected)) = expected_numbers.next_if(|(place, _, _)| *place == at) else { continue };
         // An expected value Excel's zero test passes is #DIV/0! at its pair: one that reads FALSE as
         // a logical (crate::coerce::logical), so 0, a positive one below 2^-1026 and a number past
         // the double range (Excel 16.0.20625, sweep280 stats overflow, B1 = ROUND(8E+307*2,-308):
