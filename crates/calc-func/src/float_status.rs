@@ -302,7 +302,7 @@ const CRITERION_CHECKS: &[&str] = &[
 // all pass it over (asked in fn-5uo-2).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
-    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
+    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BINOM.DIST.RANGE", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
     "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
