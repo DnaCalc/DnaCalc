@@ -2,7 +2,7 @@
 # ~/codex-runs/sweep280/money/r17, asked through the shared service: Excel 16.0.20625, Range.Formula2
 # at D!AC1). 1 = taken, 0 = refused. Left out: four formulas Excel refuses because their R1C1 reading
 # fails (=LET(B2,5,$A$1), =LET(B2,5,A$1), =LET(B2,5,SUM(1:1)), =LET(AB1,1,LET(c,R1C1,c+AB1))),
-# which this entry check does not model (money ELSEWHERE-14).
+# which are in money-r15-readings.tsv with the R1C1 reading.
 1	=LAMBDA([R],1)()
 1	=LAMBDA([C],1)()
 1	=LAMBDA([R1C1],1)()

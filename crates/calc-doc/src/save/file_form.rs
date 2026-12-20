@@ -296,7 +296,12 @@ impl Walk<'_, '_> {
                 let Some(token) = tokens.first() else {
                     return multi(false);
                 };
+                // A cell's spelling is the cell: Excel reads a formula that declares a cell as a
+                // LET name in R1C1 notation, and its file form writes each use of the name with
+                // `_xlpm.` (calc_fml::reference::read_entry_in_r1c1; sweep280 money r18 RG:
+                // `=LET(A1,2,A1+R[-6]C[-4])` in E7 is 5).
                 if token.kind() == TokenKind::Identifier
+                    && !is_cell(token.text())
                     && let Some(parameter) = self.parameter(token.text())
                 {
                     self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);

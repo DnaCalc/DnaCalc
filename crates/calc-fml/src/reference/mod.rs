@@ -40,7 +40,7 @@ pub use bind::{
     bind_references, is_cell_callee, qualified_name,
 };
 pub(crate) use bind::{external_name_parts, external_operand, qualified_call, qualified_sheet_call};
-pub(crate) use notation::reference_in_both_notations;
+pub(crate) use notation::{a1_cell, a1_column, r1c1_reference};
 pub use calc_func::TextReference;
 pub use read::{
     CellRead, CellRun, ReadContractError, ReferenceReader, SpillExtent, read_cell_by_area,
@@ -54,7 +54,7 @@ pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;
 pub use transform::{
     EditAxis, ReferenceType, StructuralEdit, column_letters, convert_defined_name_r1c1, convert_notation,
-    convert_notation_with_type, format_sheet_qualifier,
+    convert_notation_with_type, format_sheet_qualifier, read_entry_in_r1c1,
     format_sheet_span_qualifier, format_workbook_sheet_qualifier,
     shift_formula_supported, transform_formula, transform_name,
 };

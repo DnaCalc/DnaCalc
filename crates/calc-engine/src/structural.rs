@@ -147,6 +147,13 @@ pub fn convert_formula_notation(
     convert_notation(text, at, from, to, &SnapshotCatalog::new(root))
 }
 
+/// The A1 text of the formula `text` (without `=`) typed in the cell `at` read in R1C1 notation,
+/// bound against the workbook's sheets, as Excel's entry reads a formula that does not read in A1
+/// ([`calc_fml::reference::read_entry_in_r1c1`]); `None` when it does not read in R1C1 either.
+pub fn read_entry_in_r1c1(root: &ModelRoot, text: &str, at: CellKey) -> Option<String> {
+    calc_fml::reference::read_entry_in_r1c1(text, at, &SnapshotCatalog::new(root))
+}
+
 /// Convert an invariant R1C1 defined-name formula into the document's A1 notation.
 pub fn convert_defined_name_r1c1(root: &ModelRoot, text: &str, sheet: SheetId) -> Option<String> {
     calc_fml::reference::convert_defined_name_r1c1(text, sheet, &SnapshotCatalog::new(root))

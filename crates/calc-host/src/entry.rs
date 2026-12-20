@@ -16,32 +16,53 @@ pub fn interpret_entry_in(
     text: &str,
     environment: Option<&CalcEnvironment>,
 ) -> Result<Option<CellInput>, EntryRefusal> {
-    Ok(
-        entry::interpret_entry_in(text, environment)?.map(|entry| match entry {
-            Entry::Number(number) => {
-                CellInput::Number(FiniteNumber::new(number).expect("finite entry"))
+    Ok(entry::interpret_entry_in(text, environment)?.map(|entry| input(entry, text)))
+}
+
+/// [`interpret_entry_in`] for an entry typed in the cell `at` of `model`: a formula that does not
+/// read in A1 notation is read in R1C1 notation at `at`, as Excel's entry reads it, and refused
+/// only when that fails too ([`calc_engine::read_entry_in_r1c1`]; sweep280 money r18, Excel
+/// 16.0.20625: `=LET(B2,5,R1C1)` is 3, `=R[1]C[-28]` in AC1 is A2's value).
+pub fn interpret_entry_at(
+    text: &str,
+    environment: Option<&CalcEnvironment>,
+    model: &calc_doc_model::ModelRoot,
+    at: calc_doc_model::value::CellKey,
+) -> Result<Option<CellInput>, EntryRefusal> {
+    match interpret_entry_in(text, environment) {
+        Err(refusal @ EntryRefusal::Rejected {
+            rule: calc_fml::Rejection::Grammar(calc_fml::GrammarRule::A1Reading),
+            ..
+        }) => {
+            let typed = text.strip_prefix('=').expect("a refused formula starts with =");
+            let read = calc_engine::read_entry_in_r1c1(model, typed, at).ok_or(refusal)?;
+            let read = format!("={read}");
+            Ok(Some(input(entry::read_formula_entry(&read), &read)))
+        }
+        other => other,
+    }
+}
+
+/// The cell input of an entry read from `text`.
+fn input(entry: Entry, text: &str) -> CellInput {
+    match entry {
+        Entry::Number(number) => CellInput::Number(FiniteNumber::new(number).expect("finite entry")),
+        Entry::Text(text) => CellInput::Text(CellText::new(text).expect("entry length was checked")),
+        Entry::Formula(mut formula) => {
+            let entered = text.strip_prefix('=').expect("formula entry starts with =");
+            let limit = calc_doc::FORMULA_MAX_UTF16_CODE_UNITS;
+            // Keep CalcDoc's existing length check on the entered source. If only the
+            // rendered spelling exceeds the file limit, the compact source still calculates.
+            if formula.utf16_code_units().len() > limit
+                || (entered.len() > limit && entered.encode_utf16().count() > limit)
+            {
+                formula = calc_value::ExcelText::from_utf16_code_units(entered.encode_utf16().collect());
             }
-            Entry::Text(text) => {
-                CellInput::Text(CellText::new(text).expect("entry length was checked"))
-            }
-            Entry::Formula(mut formula) => {
-                let entered = text.strip_prefix('=').expect("formula entry starts with =");
-                let limit = calc_doc::FORMULA_MAX_UTF16_CODE_UNITS;
-                // Keep CalcDoc's existing length check on the entered source. If only the
-                // rendered spelling exceeds the file limit, the compact source still calculates.
-                if formula.utf16_code_units().len() > limit
-                    || (entered.len() > limit && entered.encode_utf16().count() > limit)
-                {
-                    formula = calc_value::ExcelText::from_utf16_code_units(
-                        entered.encode_utf16().collect(),
-                    );
-                }
-                CellInput::Formula(FormulaText::new(formula).expect("nonempty entry"))
-            }
-            Entry::Logical(value) => CellInput::Logical(value),
-            Entry::Error(error) => CellInput::Error(error),
-        }),
-    )
+            CellInput::Formula(FormulaText::new(formula).expect("nonempty entry"))
+        }
+        Entry::Logical(value) => CellInput::Logical(value),
+        Entry::Error(error) => CellInput::Error(error),
+    }
 }
 
 #[cfg(test)]

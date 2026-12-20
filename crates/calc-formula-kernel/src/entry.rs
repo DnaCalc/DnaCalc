@@ -123,28 +123,14 @@ pub fn interpret_entry_in(
         }
         // A parser diagnostic may be syntax this parser does not hold. The compiler reports it.
         let tree = calc_fml::parse_formula(text);
-        let canonical = match calc_fml::check_entry(&tree, false) {
-            Ok(()) => calc_fml::eval::canonicalize_entry_numbers(&tree),
-            Err(rejection) if rejection.rule.is_measured() => {
-                return Err(EntryRefusal::Rejected {
-                    span: rejection.span,
-                    rule: rejection.rule,
-                });
-            }
-            Err(_) => None,
+        return match calc_fml::check_entry(&tree, false) {
+            Ok(()) => Ok(Some(read_formula(&tree, formula))),
+            Err(rejection) if rejection.rule.is_measured() => Err(EntryRefusal::Rejected {
+                span: rejection.span,
+                rule: rejection.rule,
+            }),
+            Err(_) => Ok(Some(formula_entry(formula))),
         };
-        let formula = canonical
-            .as_deref()
-            .and_then(|source| source.strip_prefix('='))
-            .unwrap_or(formula);
-        // A typed `_xludf.X(...)` is a literal name, not the user function X (dc-snz.10).
-        let literal = calc_fml::eval::literal_forced_calls(&format!("={formula}"));
-        let formula = literal
-            .as_deref()
-            .and_then(|source| source.strip_prefix('='))
-            .unwrap_or(formula);
-        let formula = ExcelText::from_utf16_code_units(formula.encode_utf16().collect());
-        return Ok(Some(Entry::Formula(formula)));
     }
     if let Some(forced) = text.strip_prefix('\'') {
         return cell_text(forced).map(Some);
@@ -183,6 +169,32 @@ pub fn interpret_entry_in(
         });
     }
     cell_text(text).map(Some)
+}
+
+/// The entry of a formula `text` (with its `=`) that Excel's entry has read: as typed in A1
+/// notation, or the A1 text of its R1C1 reading at its cell
+/// ([`calc_fml::reference::read_entry_in_r1c1`]).
+pub fn read_formula_entry(text: &str) -> Entry {
+    let formula = text.strip_prefix('=').unwrap_or(text);
+    read_formula(&calc_fml::parse_formula(text), formula)
+}
+
+/// The entry of the formula `formula` (without its `=`), whose tree `tree` entry takes: its
+/// numbers as Excel stores them, then [`formula_entry`].
+fn read_formula(tree: &calc_fml::syntax::SyntaxTree, formula: &str) -> Entry {
+    let canonical = calc_fml::eval::canonicalize_entry_numbers(tree);
+    formula_entry(canonical.as_deref().and_then(|source| source.strip_prefix('=')).unwrap_or(formula))
+}
+
+/// The entry of the formula `formula` (without its `=`). A typed `_xludf.X(...)` is a literal
+/// name, not the user function X (dc-snz.10).
+fn formula_entry(formula: &str) -> Entry {
+    let literal = calc_fml::eval::literal_forced_calls(&format!("={formula}"));
+    let formula = literal
+        .as_deref()
+        .and_then(|source| source.strip_prefix('='))
+        .unwrap_or(formula);
+    Entry::Formula(ExcelText::from_utf16_code_units(formula.encode_utf16().collect()))
 }
 
 fn cell_text(text: &str) -> Result<Entry, EntryRefusal> {

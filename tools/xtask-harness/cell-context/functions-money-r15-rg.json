@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"money-r15-rg":{"names":{},"sheets":[{"cells":{"A1":"0x4008000000000000","A2":"0x4024000000000000","B1":"0x4034000000000000","E5":"=LET(B2,5,D!A1)","E6":"=LET(B2,5,SUM(A:B))","E7":"=LET(A1,2,A1+R[-6]C[-4])","E8":"=LET(A1,2,A1+R1C1)","E9":"=LET(B2,5,ISREF(R0))"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=FORMULATEXT(E5)","function":"FORMULATEXT","id":"money-r15-rg 0000","layout":"money-r15-rg","layout_sha":"2249f2bb24bd5276f35aed74904981edd8d4b2e1b02fb1e8c3fe26095e43e4fa"},
+{"at":"D!AC1","formula":"=FORMULATEXT(E6)","function":"FORMULATEXT","id":"money-r15-rg 0001","layout":"money-r15-rg","layout_sha":"ff7bd4cf5c0ca699bed8b67754b640b9951bf44a954998fd285ddcadcf9af05d"},
+{"at":"D!AC1","formula":"=FORMULATEXT(E7)","function":"FORMULATEXT","id":"money-r15-rg 0002","layout":"money-r15-rg","layout_sha":"ef9b24451986c78422b9529d3aade92b9e3fbb0810a9e2fa9771b9201f9dc560"},
+{"at":"D!AC1","formula":"=FORMULATEXT(E8)","function":"FORMULATEXT","id":"money-r15-rg 0003","layout":"money-r15-rg","layout_sha":"dc420ceec1eec1e210a5e403921d66a026e5056a816e86c378a7664e5967d9bf"},
+{"at":"D!AC1","formula":"=FORMULATEXT(E9)","function":"FORMULATEXT","id":"money-r15-rg 0004","layout":"money-r15-rg","layout_sha":"81c73392e9ffd44a772ea05be1246f4376938cff66a8afee41dfd0a5ceb21bc5"},
+{"at":"D!AC1","formula":"=E5","function":"?","id":"money-r15-rg 0005","layout":"money-r15-rg","layout_sha":"71a3e005ae434cd1f03ef5b22e7ca9015ee39731e4b8a1e9d0fd289c24bd0504"},
+{"at":"D!AC1","formula":"=E6","function":"?","id":"money-r15-rg 0006","layout":"money-r15-rg","layout_sha":"153c32e4be988ee901f930286d483d3ce3483130cb6bfa2e606f2723718249e4"},
+{"at":"D!AC1","formula":"=E7","function":"?","id":"money-r15-rg 0007","layout":"money-r15-rg","layout_sha":"f73d11c59c75f2bdcd249476eba8ee1c21aab827488965e3d32f2e79e0cbf7af"},
+{"at":"D!AC1","formula":"=E8","function":"?","id":"money-r15-rg 0008","layout":"money-r15-rg","layout_sha":"b11474d0020eb365a90e2f968513a4bd786a2df970d95b1ade48facf358f2e5a"},
+{"at":"D!AC1","formula":"=E9","function":"?","id":"money-r15-rg 0009","layout":"money-r15-rg","layout_sha":"f7a5b6127b8c784c50c852606cfa8c40526c2ce694b1c92e9e4fe0a57af59a74"},
+{"at":"D!AC1","formula":"=ISREF(R0)","function":"ISREF","id":"money-r15-rg 0010","layout":"money-r15-rg","layout_sha":"174303b158aebcf2ba4d725d77e2dd0e8f98778fb89fef848f2032eb9a7c1802"},
+{"at":"D!AC1","formula":"=LET(B2,5,ISREF(R1048577))","function":"LET","id":"money-r15-rg 0011","layout":"money-r15-rg","layout_sha":"033f7f710578c45d512ff771f6d1cc2d3423f634b897a6fe5b7e72a6880a6bcd"},
+{"at":"D!AC1","formula":"=ISREF(R1048577)","function":"ISREF","id":"money-r15-rg 0012","layout":"money-r15-rg","layout_sha":"0a5f2d3afaba774f7710b6d49f77eb8a0d6bc082daa67f8ff06968b9b8278b12"},
+{"at":"D!AC1","formula":"=ISREF(C16385)","function":"ISREF","id":"money-r15-rg 0013","layout":"money-r15-rg","layout_sha":"5a303bb25f5ef88aab51f5c908307d57fbf823c5be86aadc7c2c54cefe1fce33"}
+]}

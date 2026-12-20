@@ -967,7 +967,14 @@ impl<'c> Lowering<'c> {
                             error: BindError::UnknownSheet { name: sheet },
                         });
                     };
-                    self.defined_name(name.text(), NameScope::Sheet(sheet), span, block)?;
+                    // A quoted name, as Excel shows a name A1 text would read as a reference
+                    // (`D!'A1'`).
+                    let text = name.text();
+                    let text = match text.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')) {
+                        Some(quoted) => quoted.replace("''", "'"),
+                        None => text.to_owned(),
+                    };
+                    self.defined_name(&text, NameScope::Sheet(sheet), span, block)?;
                 }
             }
             SyntaxKind::RangeExpr => {
@@ -1058,7 +1065,15 @@ impl<'c> Lowering<'c> {
                 }
             }
             SyntaxKind::QuotedIdentifierExpr => {
-                return Err(unsupported(span, "a quoted name", OWNER));
+                // Excel shows a name that A1 text would read as a reference in quotes (`'B3'`, the
+                // name B3 of a formula it read in R1C1, crate::reference::read_entry_in_r1c1);
+                // typed, a quoted name is refused ([`super::reading`]).
+                let quoted = only_token(node).map(Token::text).unwrap_or_default();
+                let Some(name) = quoted.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')) else {
+                    return Err(syntax(span));
+                };
+                let scope = NameScope::Formula(self.name_context.lookup_sheet());
+                self.defined_name(&name.replace("''", "'"), scope, span, block)?;
             }
             SyntaxKind::StringLiteralExpr => {
                 self.blocks[block].push(Instruction::Literal(text(node)?))
@@ -2394,7 +2409,7 @@ enum ThreeD {
 /// as defined names compare.
 /// The name a LET or LAMBDA declaration spells, without its brackets (`[y]`) or file prefix
 /// (`_xlop.y`, `_xlpm.x`), and whether it is an optional parameter.
-pub(super) fn declared_spelling(text: &str) -> (&str, bool) {
+pub(crate) fn declared_spelling(text: &str) -> (&str, bool) {
     match text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
         Some(inner) => (inner, true),
         None => match without_prefix(text, calc_catalogue::OPTIONAL_PARAMETER_PREFIX) {
@@ -2408,9 +2423,9 @@ pub(super) fn declared_spelling(text: &str) -> (&str, bool) {
 /// NM3, Excel 16.0.20625, entered with and without brackets): the characters of Excel's name
 /// classes ([`calc_func::name_character`]) but no `.` (`a.b`, `a.` and `[a.b]` are refused), at
 /// most 249 UTF-16 units, the 255 of a name less the 6 of the file prefix `_xlpm.` (249 `a`s
-/// enter, 250 do not), not TRUE or FALSE in any case, and no reference in both notations
-/// ([`crate::reference::reference_in_both_notations`]: `RC1`, `R1`, `c9` are refused, `A1`,
-/// `XFD1048576`, `R1C1` and `RC` enter).
+/// enter, 250 do not) and not TRUE or FALSE in any case. A name that is a cell reference is the
+/// reading's to refuse ([`super::reading`]: `A1` and `R1C1` enter, `RC1` and `R1` are references
+/// in both notations and are refused).
 pub(super) fn declarable(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -2420,10 +2435,9 @@ pub(super) fn declarable(name: &str) -> bool {
         && name.encode_utf16().count() <= 249
         && !name.eq_ignore_ascii_case("TRUE")
         && !name.eq_ignore_ascii_case("FALSE")
-        && !crate::reference::reference_in_both_notations(name)
 }
 
-pub(super) fn parameter_key(text: &str) -> String {
+pub(crate) fn parameter_key(text: &str) -> String {
     calc_func::value::fold_parameter_name(without_prefix(text, calc_catalogue::PARAMETER_PREFIX).unwrap_or(text))
 }
 
@@ -2573,6 +2587,7 @@ pub(super) fn file_function(spelling: &str) -> &str {
     calc_catalogue::invariant_call_spelling(spelling)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BindingCall {
     Let,
     Lambda,
@@ -2640,7 +2655,7 @@ fn final_sum_check(operator: &Token, out: &mut Vec<Instruction>) -> Result<(), C
 }
 
 /// The token of a node that holds exactly one.
-pub(super) fn only_token(node: &SyntaxNode) -> Option<&Token> {
+pub(crate) fn only_token(node: &SyntaxNode) -> Option<&Token> {
     match node.children() {
         [SyntaxChild::Token(token)] => Some(token),
         _ => None,

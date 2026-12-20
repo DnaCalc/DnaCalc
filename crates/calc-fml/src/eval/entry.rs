@@ -31,6 +31,7 @@ use super::compile::{
     BindingCall, binding_call, file_function, file_unprefixed, only_token, parameter_key,
     unknown_on_load, without_prefix,
 };
+use crate::reference::ReferenceNotation;
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TextSpan, Token, TokenKind};
 use calc_func::value::WorksheetErrorCode;
 use calc_func::{EntryRule, FunctionCallTarget, FunctionId, Notation, OperandForm, catalogue};
@@ -77,6 +78,14 @@ pub enum GrammarRule {
     /// `=#BLOCKED!`, `=#CONNECT!`, `={#CALC!}`, `=ISERROR(#SPILL!)` and `=HSTACK(#CALC!,1)` are
     /// refused, `=#GETTING_DATA`, `=#NULL!` and `=#N/A` give their error).
     ErrorLiteral,
+    /// A formula that does not read in A1 notation ([`super::reading`]): a LET name or LAMBDA
+    /// parameter that is an A1 cell, a name no LET or LAMBDA declares that is an R1C1 reference,
+    /// or a quoted name. Excel's entry then reads it in R1C1 notation at its cell, and refuses it
+    /// only when that fails too ([`check_entry_in`]).
+    A1Reading,
+    /// A formula that does not read in R1C1 notation either: a LET name or LAMBDA parameter that
+    /// is an R1C1 reference, a `$`, a range of row numbers or a quoted name.
+    R1C1Reading,
 }
 
 /// Why Excel's entry refuses a formula: a rule of the grammar, or a rule of one function's entry
@@ -117,6 +126,8 @@ impl fmt::Display for Rejection {
                 GrammarRule::IntersectionOperand => "an intersection of an operand that is no reference",
                 GrammarRule::NumberLiteral => "a number literal outside Excel's range",
                 GrammarRule::ErrorLiteral => "an error a formula cannot write",
+                GrammarRule::A1Reading => "a formula that does not read in A1 notation",
+                GrammarRule::R1C1Reading => "a formula that does not read in R1C1 notation",
             }),
             Rejection::Function { function, rule } => {
                 let spelling = catalogue()
@@ -140,8 +151,49 @@ pub struct EntryRejection {
 
 /// Whether Excel's entry takes the formula `tree`. `loaded` reads it as a file stores it, where a
 /// function a file stores with the prefix `_xlfn.` written without it is an unknown name, which
-/// enters. The first refused construct in source order is reported.
+/// enters; typed, it is read in A1 notation ([`check_entry_in`]). The first refused construct in
+/// source order is reported.
 pub fn check_entry(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection> {
+    if loaded {
+        check_rules(tree, true)
+    } else {
+        check_entry_in(tree, ReferenceNotation::A1)
+    }
+}
+
+/// Whether Excel's entry takes the typed formula `tree` read in `notation`: its rules, then the
+/// names the notation reads ([`super::reading`]; a formula failing in A1 is
+/// [`GrammarRule::A1Reading`], whose R1C1 reading the caller may try at the formula's cell).
+pub fn check_entry_in(tree: &SyntaxTree, notation: ReferenceNotation) -> Result<(), EntryRejection> {
+    check_rules(tree, false)?;
+    match super::reading::names(tree).fails(notation) {
+        Some(span) => Err(EntryRejection {
+            span,
+            rule: Rejection::Grammar(match notation {
+                ReferenceNotation::A1 => GrammarRule::A1Reading,
+                ReferenceNotation::R1C1 => GrammarRule::R1C1Reading,
+            }),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// The notation Excel's entry reads the typed formula `tree` in: A1, or R1C1 when it does not
+/// read in A1 ([`super::reading`]); the A1 reading's rejection when it reads in neither.
+pub fn entry_notation(tree: &SyntaxTree) -> Result<ReferenceNotation, EntryRejection> {
+    match check_entry_in(tree, ReferenceNotation::A1) {
+        Ok(()) => Ok(ReferenceNotation::A1),
+        Err(rejection) if rejection.rule == Rejection::Grammar(GrammarRule::A1Reading) => {
+            check_entry_in(tree, ReferenceNotation::R1C1)
+                .map(|()| ReferenceNotation::R1C1)
+                .map_err(|_| rejection)
+        }
+        Err(rejection) => Err(rejection),
+    }
+}
+
+/// The rules of Excel's entry that do not depend on the notation.
+fn check_rules(tree: &SyntaxTree, loaded: bool) -> Result<(), EntryRejection> {
     if let Some(first) = tree.diagnostics().first() {
         return Err(EntryRejection {
             span: first.span,
@@ -733,7 +785,7 @@ mod tests {
     /// taken).
     const ANSWERS: &str = include_str!("../../tests/fixtures/entry/excel-entry.tsv");
 
-    /// Native and browser: [`check_entry`] takes exactly the formulas Excel took, and refuses
+    /// Native and browser: [`entry_notation`] takes exactly the formulas Excel took, and refuses
     /// exactly those it refused, for every measured formula.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -743,7 +795,7 @@ mod tests {
         for line in ANSWERS.lines().filter(|line| !line.starts_with('#')) {
             let (answer, formula) = line.split_once('\t').expect("an answer and a formula");
             let taken = answer == "1";
-            let checked = check_entry(&parse_formula(formula), false);
+            let checked = entry_notation(&parse_formula(formula));
             if checked.is_ok() != taken {
                 differ.push(format!("{formula}: Excel {answer}, here {checked:?}"));
             }
@@ -758,25 +810,43 @@ mod tests {
         );
     }
 
-    /// Native and browser: [`check_entry`] takes and refuses LET names and LAMBDA parameters as
-    /// Excel 16.0.20625 did, 282 formulas of sweep280 money r14 (the fixture's header says how
-    /// they were asked): the name classes, no `.`, at most 249 units, not TRUE or FALSE, no
-    /// reference in both notations.
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn declared_names_enter_as_in_excel() {
-        let answers = include_str!("../../tests/fixtures/entry/money-r14-names.tsv");
+    /// Excel's entry answers in `answers` (a `1` or `0` and a formula on each line) that
+    /// [`entry_notation`] does not give, and the number of answers.
+    fn entry_differences(answers: &str) -> (Vec<String>, usize) {
         let mut differ = Vec::new();
         let mut count = 0;
         for line in answers.lines().filter(|line| !line.starts_with('#')) {
             let (answer, formula) = line.split_once('\t').expect("an answer and a formula");
-            let checked = check_entry(&parse_formula(formula), false);
+            let checked = entry_notation(&parse_formula(formula));
             if checked.is_ok() != (answer == "1") {
                 differ.push(format!("{formula}: Excel {answer}, here {checked:?}"));
             }
             count += 1;
         }
+        (differ, count)
+    }
+
+    /// Native and browser: [`entry_notation`] takes and refuses LET names and LAMBDA parameters
+    /// as Excel 16.0.20625 did, 282 formulas of sweep280 money r14 (the fixture's header says how
+    /// they were asked): the name classes, no `.`, at most 249 units, not TRUE or FALSE, no
+    /// reference in both notations (a cell in A1 and a reference in R1C1, which fails both
+    /// readings).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn declared_names_enter_as_in_excel() {
+        let (differ, count) = entry_differences(include_str!("../../tests/fixtures/entry/money-r14-names.tsv"));
         assert_eq!(count, 282);
+        assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
+    }
+
+    /// Native and browser: [`entry_notation`] takes and refuses the formulas of sweep280 money
+    /// r18 as Excel 16.0.20625 did (the fixture's header says how they were asked): a formula is
+    /// read in A1, else in R1C1, and refused when it reads in neither ([`super::super::reading`]).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn formulas_enter_in_the_notation_they_read_in() {
+        let (differ, count) = entry_differences(include_str!("../../tests/fixtures/entry/money-r15-readings.tsv"));
+        assert!(count > 200, "{count}");
         assert!(differ.is_empty(), "{} differ:\n{}", differ.len(), differ.join("\n"));
     }
 

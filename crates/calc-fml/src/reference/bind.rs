@@ -679,9 +679,12 @@ impl Binder<'_> {
                 shape: ReferenceShape::Deleted,
             }));
         }
-        // A quoted name of another workbook (`[2]!'NGc1 LAST'`, dc-x8v4) is a name, left to name
-        // binding like `[2]!Name`.
-        if qualifier == Qualifier::External && target.kind() == SyntaxKind::QuotedIdentifierExpr {
+        // A quoted name (`[2]!'NGc1 LAST'` of another workbook, dc-x8v4; `D!'A1'`, the name A1
+        // of a sheet as Excel shows it, sweep280 money r18 RG) is a name, left to name binding
+        // like `[2]!Name`.
+        if matches!(qualifier, Qualifier::External | Qualifier::Sheet(_))
+            && target.kind() == SyntaxKind::QuotedIdentifierExpr
+        {
             return None;
         }
         let Some(token) = only_token(target) else {
@@ -936,7 +939,7 @@ fn endpoint(node: &SyntaxNode) -> Option<(Qualifier, &Token)> {
     }
 }
 
-/// The sheet name and the name token of a name qualified by one sheet (`Sheet2!TaxRate`,
+/// The sheet name and the name token of a name qualified by one sheet (`Sheet2!TaxRate`, `D!'A1'`,
 /// `'Q2 Data'!Rate`), when `node` is one.
 pub fn qualified_name(node: &SyntaxNode) -> Option<(String, &Token)> {
     let (qualifier, target) = qualified_parts(node)?;
@@ -944,7 +947,11 @@ pub fn qualified_name(node: &SyntaxNode) -> Option<(String, &Token)> {
         return None;
     };
     let token = match target.children() {
-        [SyntaxChild::Token(token)] if target.kind() == SyntaxKind::IdentifierExpr => token,
+        [SyntaxChild::Token(token)]
+            if matches!(target.kind(), SyntaxKind::IdentifierExpr | SyntaxKind::QuotedIdentifierExpr) =>
+        {
+            token
+        }
         _ => return None,
     };
     Some((sheet, token))

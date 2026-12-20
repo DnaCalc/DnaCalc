@@ -290,11 +290,19 @@ mod tests {
     }
 }
 
-/// Whether `text` is a reference in both notations: an A1 cell on the grid that also reads as an
-/// R1C1 cell, row or column on it (`R1`, `C5`, `RC1`, `R1048576`; not `A1`, `R1C1`, `RC16385`).
-/// Such a name fails in either reading of a formula, so Excel's entry refuses it as a LET or
-/// LAMBDA name (sweep280 money r17 NM2, NM3, Excel 16.0.20625).
-pub(crate) fn reference_in_both_notations(text: &str) -> bool {
+/// Whether `text` is an A1 cell on the grid (`B3`, `$B$3`, `XFD1048576`; not `XFE1` or `B`).
+pub(crate) fn a1_cell(text: &str) -> bool {
     matches!(a1_syntax(text), Some(Spelled::Cell(_)))
-        && matches!(r1c1(text), Some(Spelled::Cell(_) | Spelled::Row(_) | Spelled::Column(_)))
+}
+
+/// Whether `text` is an A1 column on the grid without a `$` (`B`, `XFD`), which only a range
+/// makes a reference (`B:B`).
+pub(crate) fn a1_column(text: &str) -> bool {
+    !text.contains('$') && matches!(a1_syntax(text), Some(Spelled::Column(_)))
+}
+
+/// Whether `text` is an R1C1 cell, row or column that lies on the grid from some cell (`R1C1`,
+/// `RC[-1]`, `R`, `C5`; not `R0` or `C16385`).
+pub(crate) fn r1c1_reference(text: &str) -> bool {
+    matches!(r1c1(text), Some(Spelled::Cell(_) | Spelled::Row(_) | Spelled::Column(_)))
 }
