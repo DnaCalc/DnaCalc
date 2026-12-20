@@ -2156,6 +2156,65 @@ impl StudyReading {
     }
 }
 
+/// The settings each study row was answered under, where the row's own invocation does not record
+/// them (dc-gev3i): the sweep's rows by the environment record of the Touchstone environment that
+/// answered them, and gt2's sheet cases by the workbook and culture they were asked in.
+const STUDY_SETTINGS: &[(&str, &str)] = &[
+    ("sweep", include_str!("../../../migration/evidence/dc-gev3i-sweep-environments.json")),
+    ("gt2", include_str!("../../../migration/evidence/dc-gev3i-gt2-sheet-cases.json")),
+];
+
+/// A study row read under the settings that answered it. A sweep row's reading names the
+/// environment that answered it, and that environment's record holds Excel's Application
+/// separators, CompatibilityVersion and date system; three environments had "." and "," while
+/// the rows record U+00A0, the separators the sweep predicted with. The record's machine is the
+/// en-ZA one of dc-7ofm, and a date without a year takes the year of the row's day. A gt2 row
+/// is a sheet case in a new workbook (CompatibilityVersion 2) under the culture of dc-n59z1.
+fn attest_study_settings(
+    lane: &str,
+    row: &StudyReading,
+    invocation: Option<calc_verdict::WitnessInvocation>,
+) -> Result<Option<calc_verdict::WitnessInvocation>, String> {
+    let Some((_, text)) = STUDY_SETTINGS.iter().find(|(name, _)| *name == lane) else {
+        return Ok(invocation);
+    };
+    let evidence: Value = serde_json::from_str(text).map_err(|e| format!("{lane} study settings: {e}"))?;
+    let day = row
+        .timestamp
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(|stamp| stamp.get(..10))
+        .map(str::to_owned);
+    let mut context = invocation.unwrap_or_default();
+    if let Some(settings) = evidence.get("invocation") {
+        let attested = calc_verdict::WitnessInvocation::decode(settings, lane)?;
+        context.compatibility_version = attested.compatibility_version;
+        context.locale = attested.locale;
+        context.decimal_separator = attested.decimal_separator;
+        context.thousands_separator = attested.thousands_separator;
+    } else {
+        let Some(id) = evidence["sources"][&row.source].as_str() else {
+            return Ok((!context.is_empty()).then_some(context));
+        };
+        let env = &evidence["environments"][id];
+        let (Some(decimal), Some(thousands), Some(version), Some(date1904)) = (
+            env["decimal_separator"].as_str(),
+            env["thousands_separator"].as_str(),
+            env["compatibility_version"].as_u64(),
+            env["date1904"].as_bool(),
+        ) else {
+            return Err(format!("{lane} study settings: incomplete environment {id}"));
+        };
+        context.decimal_separator = Some(decimal.to_owned());
+        context.thousands_separator = Some(thousands.to_owned());
+        context.compatibility_version = Some(version.to_string());
+        context.date_system = Some(if date1904 { "1904" } else { "1900" }.to_owned());
+        context.locale = evidence["locale"].as_str().map(str::to_owned);
+    }
+    context.capture_date = day;
+    Ok(Some(context))
+}
+
 fn native_study_cpu() -> Option<bool> {
     #[cfg(target_arch = "x86_64")]
     {
@@ -2278,10 +2337,10 @@ fn load_discrepancies(
             {
                 let spill = set.rows.swap_remove(i);
                 verify_study_spill(&row, &spill)?;
-                let invocation = spill.decode_invocation(&set.lane)?;
+                let invocation = attest_study_settings(&set.lane, &spill, spill.decode_invocation(&set.lane)?)?;
                 (spill, invocation, "DnaCalc", STUDY_SPILLS)
             } else {
-                let invocation = row.decode_invocation(&doc.lane)?;
+                let invocation = attest_study_settings(&doc.lane, &row, row.decode_invocation(&doc.lane)?)?;
                 (row, invocation, CHECKOUT, rel.as_str())
             };
             for arg in &row.args {
@@ -7012,6 +7071,48 @@ mod tests {
         assert_eq!(value["actual"], "fault:ResultShape");
         assert_eq!(value["source"], source.path);
         assert!(value["reading"]["cpu"].is_null());
+    }
+
+    #[test]
+    fn study_rows_are_read_under_the_settings_that_answered_them() {
+        let row = |lane: &str, source: &str, invocation: Value| -> StudyReading {
+            serde_json::from_value(serde_json::json!({
+                "function": "TEXT", "args": ["0x3f953bf1ea98e6f8", "12,2"], "expected_bits": "text:122",
+                "source": source, "locator": format!("{lane}-1"), "excel_build": "16.0.20625.20142",
+                "cpu": "AMD Ryzen 7 4800H with Radeon Graphics", "timestamp": "2026-12-05T18:11:55Z",
+                "invocation": invocation,
+            }))
+            .unwrap()
+        };
+        // Environment 00851215b6f4 had "." and "," (UseSystemSeparators off); the row records U+00A0.
+        let recorded = serde_json::json!({"cell_layout": "touchstone/1-bulk", "compatibility_version": "2",
+            "date_system": "1900", "decimal_separator": ".", "input_transport": "cell_value2_bulk",
+            "thousands_separator": "\u{a0}"});
+        let sweep = row("sweep", "sweep/bank-rows/TEXT-12214144198323728037-00000001-0003.json", recorded.clone());
+        let context = attest_study_settings("sweep", &sweep, sweep.decode_invocation("sweep").unwrap())
+            .unwrap()
+            .unwrap();
+        assert_eq!(context.thousands_separator.as_deref(), Some(","));
+        assert_eq!(context.decimal_separator.as_deref(), Some("."));
+        assert_eq!(context.locale.as_deref(), Some("en-ZA"));
+        assert_eq!(context.capture_date.as_deref(), Some("2026-12-05"));
+        assert_eq!(context.cell_layout.as_deref(), Some("touchstone/1-bulk"));
+        assert_eq!(calculate_with_context("TEXT", &sweep.args, None, Some(&context), true), "text:122");
+        // A source the sweep's records do not name keeps its own invocation.
+        let unknown = row("sweep", "sweep/bank-rows/UNKNOWN.json", recorded);
+        let kept = unknown.decode_invocation("sweep").unwrap();
+        assert_eq!(attest_study_settings("sweep", &unknown, kept.clone()).unwrap(), kept);
+        // A gt2 sheet case: a new workbook (CompatibilityVersion 2) under en-ZA.
+        let mut gt2 = row("gt2", "gt2/bank-rows/LEN.json", Value::Null);
+        gt2.invocation = None;
+        gt2.function = "LEN".into();
+        gt2.args = vec![Value::String("\u{1f600}\u{1f600}\u{1f600}".into())];
+        let context = attest_study_settings("gt2", &gt2, None).unwrap().unwrap();
+        assert_eq!(context.compatibility_version.as_deref(), Some("2"));
+        assert_eq!(context.locale.as_deref(), Some("en-ZA"));
+        assert_eq!(calculate_with_context("LEN", &gt2.args, None, Some(&context), true), "0x4008000000000000");
+        // Another lane is read as recorded.
+        assert_eq!(attest_study_settings("fz1", &gt2, None).unwrap(), None);
     }
 
     #[test]

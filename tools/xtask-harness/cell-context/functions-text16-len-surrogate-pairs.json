@@ -1,0 +1,18 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text16-len-surrogate-pairs":{"names":{},"sheets":[{"cells":{"B1":"text:😀","B2":"text:a𐍈b😀"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=LEN(\"😀\")","function":"LEN","id":"text16-len-surrogate-pairs 0000","layout":"text16-len-surrogate-pairs","layout_sha":"721e52d41376b5aa33ae6db6b842da92bb59a575e279c084183b359f35d4596e"},
+{"at":"D!AC1","formula":"=LEN(REPT(\"😀\",3))","function":"LEN","id":"text16-len-surrogate-pairs 0001","layout":"text16-len-surrogate-pairs","layout_sha":"326081cce29530bd61532970ee7ed41f496a10e0f461b744eaf060902e36cbe4"},
+{"at":"D!AC1","formula":"=LEN(UNICHAR(128512))","function":"LEN","id":"text16-len-surrogate-pairs 0002","layout":"text16-len-surrogate-pairs","layout_sha":"1d4cddbdb3ea2146ba4656f42418a8ac7a1c602d83e91fb84223421c9677b3a3"},
+{"at":"D!AC1","formula":"=LEN(B1)","function":"LEN","id":"text16-len-surrogate-pairs 0003","layout":"text16-len-surrogate-pairs","layout_sha":"ffa073f07e9a3a7c71102463829738db38f3e2d312c1ee04f148ff89d9f96616"},
+{"at":"D!AC1","formula":"=LEN(B2)","function":"LEN","id":"text16-len-surrogate-pairs 0004","layout":"text16-len-surrogate-pairs","layout_sha":"eff819b60e852983ad67e47f10e44726fc134180e9e96485bf63441b81611753"},
+{"at":"D!AC1","formula":"=LEN(UNICHAR(128512)&UNICHAR(66376)&\"x\")","function":"LEN","id":"text16-len-surrogate-pairs 0005","layout":"text16-len-surrogate-pairs","layout_sha":"d8950ae11126d9d8d2c5e5c218173c41c6b195ce8b072a5053c4a974292dc1c0"},
+{"at":"D!AC1","formula":"=LEN(MID(\"😀😀\",2,1))","function":"LEN","id":"text16-len-surrogate-pairs 0006","layout":"text16-len-surrogate-pairs","layout_sha":"a472c474e16792e83dfc3b8bda0e8420e6b3897a0aaf78774751a16c56a049fc"},
+{"at":"D!AC1","formula":"=UNICODE(MID(B2,2,1))","function":"UNICODE","id":"text16-len-surrogate-pairs 0007","layout":"text16-len-surrogate-pairs","layout_sha":"54bf4575c0579f87dd1fc9aac885f3655ab120667b1a606b859253d35d483520"},
+{"at":"D!AC1","formula":"=LEN(LEFT(\"😀a\",1))","function":"LEN","id":"text16-len-surrogate-pairs 0008","layout":"text16-len-surrogate-pairs","layout_sha":"2935d91c27dda7c4fa9c8b344605e130c6968db00735072aac7bc9f75c0f44bd"},
+{"at":"D!AC1","formula":"=FIND(\"b\",B2)","function":"FIND","id":"text16-len-surrogate-pairs 0009","layout":"text16-len-surrogate-pairs","layout_sha":"a6eb726623c759a69e798a0c8f0f40273bd23a0a7a275b2669ebbc8fb861e83c"},
+{"at":"D!AC1","formula":"=SEARCH(\"😀\",B2)","function":"SEARCH","id":"text16-len-surrogate-pairs 0010","layout":"text16-len-surrogate-pairs","layout_sha":"73f473866f592ea858f54149041a6c10437d404a3abd6ced5002e5ee2f1ee8ec"},
+{"at":"D!AC1","formula":"=LENB(B1)","function":"LENB","id":"text16-len-surrogate-pairs 0011","layout":"text16-len-surrogate-pairs","layout_sha":"6634067b8bd8420281e92cefadf6fe6e49b1e4aefc447491ad68f6251d121bde"},
+{"at":"D!AC1","formula":"=LEN(SUBSTITUTE(B2,\"b\",\"\"))","function":"LEN","id":"text16-len-surrogate-pairs 0012","layout":"text16-len-surrogate-pairs","layout_sha":"8781b4b147719bb57cf5e5013ae4f08571b566c0ddff26c0595949394c65d13f"},
+{"at":"D!AC1","formula":"=LEN(REPLACE(B2,2,1,\"z\"))","function":"LEN","id":"text16-len-surrogate-pairs 0013","layout":"text16-len-surrogate-pairs","layout_sha":"eabf317f9b910c4055ec40445b2fed8acb0ef13c79cf63ac552cea83b9910488"},
+{"at":"D!AC1","formula":"=LEN(UNICHAR(55357))","function":"LEN","id":"text16-len-surrogate-pairs 0014","layout":"text16-len-surrogate-pairs","layout_sha":"b2edc79aafbb20e6ad54d11dbd849ddfb474656029e1fffbed1d07f0e3f54548"},
+{"at":"D!AC1","formula":"=LEN(UNICHAR(55357)&\"a\")","function":"LEN","id":"text16-len-surrogate-pairs 0015","layout":"text16-len-surrogate-pairs","layout_sha":"0d45ca3cc67290f2865b2bc9bdd21bf68eab7a6fd324040a516329dea31f2442"}
+]}
