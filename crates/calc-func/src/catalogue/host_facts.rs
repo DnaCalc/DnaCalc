@@ -598,6 +598,12 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
         .ok_or_else(|| site.not_modelled(None))
 }
 
+/// A data field's or field's name as text. Half a surrogate pair is a character no pivot name
+/// holds whole, read as U+FFFD, so the name matches nothing rather than being refused.
+fn pivot_name(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<String> {
+    Ok(text_arg(site, a, index)?.to_string_lossy())
+}
+
 // Excel documents visible pivot cells, caption or base field names and #REF for absent data:
 // https://support.microsoft.com/en-us/excel/functions/getpivotdata-function
 fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
@@ -616,15 +622,16 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
     }
     let mut filters = Vec::new();
     for index in (2..a.len()).step_by(2) {
-        let field = super::kit::text(site, a, index)?;
+        let field = pivot_name(site, a, index)?;
         let item = a.get(index + 1).ok_or(Exit::Error(WorksheetErrorCode::Ref))?;
         filters.push((field, item.clone()));
     }
-    // A reference first is the legacy order (pivot table, name): #REF! when it touches no pivot
-    // table, else #N/A (Excel 16.0.20625: GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and
-    // (B2,B1) are #REF! in a workbook with no pivot table, lxb1 2026-12-08; the M3 oracle's
-    // (PvOne!$B$3,PvOne!$A$3), (PvOne!$A$3,"[Region].[East]") and
-    // (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
+    // A reference first is the legacy order (pivot table, name), never a data field read from
+    // the cell: #REF! when it touches no pivot table, else #N/A (Excel 16.0.20625:
+    // GETPIVOTDATA(A1:B2,"Sales"), (A1,"Sales East") and (B2,B1) are #REF! in a workbook with no
+    // pivot table, lxb1 2026-12-08; the M3 oracle's (PvOne!$B$3,PvOne!$A$3) is #N/A although B3
+    // holds "Sum of Amount" and ("Sum of Amount",PvOne!$A$3) is 7162.75, and
+    // (PvOne!$A$3,"[Region].[East]") and (PvOne!$A$3,"[Measures].[Sum of Amount]") are #N/A).
     if let CoreRef::Reference(first) = a[0].core_ref() {
         let has_pivot = sv.host().and_then(|host| host.pivot_table_at(first.areas()));
         return Err(Exit::Error(if has_pivot == Some(false) {
@@ -633,7 +640,7 @@ fn getpivotdata(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> 
             WorksheetErrorCode::NA
         }));
     }
-    let name = super::kit::text(site, a, 0)?;
+    let name = pivot_name(site, a, 0)?;
     let CoreRef::Reference(reference) = a[1].core_ref() else {
         return Err(Exit::Error(WorksheetErrorCode::Ref));
     };
@@ -773,6 +780,14 @@ mod getpivotdata_tests {
         );
         assert_eq!(call(false, vec![cell.clone(), cell, sales.clone(), na]), error(WorksheetErrorCode::Ref));
         assert_eq!(call(true, vec![area(3, 1, 3, 1), sales]), error(WorksheetErrorCode::NA));
+        // Half of U+1F600 as the data field or a field name matches no pivot name: the host's
+        // #REF! for absent data, not a refusal.
+        let half = CalcValue::text(ExcelText::from_utf16_code_units(vec![0xD83D]));
+        assert_eq!(call(false, vec![half.clone(), area(1, 1, 1, 1)]), error(WorksheetErrorCode::Ref));
+        assert_eq!(
+            call(false, vec![CalcValue::text(ExcelText::from_interop_assignment("Sales")), area(1, 1, 1, 1), half.clone(), half]),
+            error(WorksheetErrorCode::Ref),
+        );
     }
     /// Excel 16.0.20625 (wh1 and na3, 2026-12-06): FORMULATEXT shows 372 terms of 1E20 (8,184
     /// units) and is #N/A for 373 (8,206 units).
