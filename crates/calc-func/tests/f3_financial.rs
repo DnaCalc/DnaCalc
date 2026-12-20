@@ -7190,7 +7190,8 @@ fn accrint_calc_method_is_true_for_every_number_but_zero() {
     let past = calc_func::value::CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
     exact(acc(past), from_issue);
     exact(acc(n(f64::from_bits(1))), from_issue);
-    exact(acc(n(2f64.powi(-1026))), from_issue);
+    // 2^-1026 by its bits: `2f64.powi(-1026)` is 0 in a debug build (1 / 2^1026 = 1 / inf).
+    exact(acc(n(f64::from_bits(1u64 << 48))), from_issue);
     assert!(number(acc(n(0.0))) < from_issue);
 }
 
