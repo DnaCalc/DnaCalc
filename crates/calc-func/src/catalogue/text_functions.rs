@@ -550,9 +550,10 @@ ported_shared_family! {
         };
         Ok(CalcValue::text(k::substitute(&text, &old, &new, instance).map_err(Exit::Error)?))
     }
-    // A group array taken out of its cell (boxed) is #VALUE!, as for N (information::each; also
-    // sweep280 text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) for a group of one or
-    // two texts).
+    // Over a group array taken out of its cell (boxed) T works out each element and gives an array
+    // with no one value, #VALUE! as the formula's result, as N does (information::each; sweep280
+    // text/r10 chars1.txt: T(INDEX(GROUPBY(..,LAMBDA(x,x),0,0),1,2)) is #VALUE!, whole r10
+    // tn1: TYPE of it 64, ROWS 2, ISTEXT and ISERR of it #VALUE!).
     27 t_fn |s, a, sv| { super::information::each(s, &a[0], sv, t_of) }
     28 concatenate_fn |s, a, sv| { concatenate(s, a) }
     29 concat_fn |s, a, sv| { concat(s, a, sv) }

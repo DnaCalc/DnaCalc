@@ -182,6 +182,27 @@ impl ArrayShape {
 /// MEDIAN, CONCAT, MATCH) reads the whole, one that takes an array at the root (ROWS, VSTACK,
 /// TAKE, SUMPRODUCT, XMATCH) the one value, and IF, CHOOSE and a LET name hand on the whole
 /// (Excel 16.0.20625, sweep280 whole r11 ie6, ie7).
+///
+/// A boxed array is read as a reference to its cells is, and what a call works out over it
+/// follows from that (Excel 16.0.20625, sweep280 whole r14 fg1, fg2, op1, op2, with B the box
+/// {7;2}):
+/// - An operator or a function that reads one value, run once per element of the box, gives a
+///   box of what it worked out: a value box ([`CalcArray::value_boxed`]). Like a box it shows its
+///   first element and is one value where one value is taken (`=B+0` 7, `=TYPE(B+0)` 1), and a
+///   place that takes an array at the root reads it whole (`=ROWS(B+0)` 2, `=INDEX(B+0,2)` 2,
+///   `=VSTACK(B+0,1)` spills 7;2;1, `=SUMPRODUCT(B+0)` 9); but an aggregate place reads its first
+///   element, where it reads the box whole (`=SUM(B+0)` 7, `=COUNTA(B+0)` 1, `=MAX(..)` 7, against
+///   `=SUM(B)` 9, `=COUNTA(B)` 2). IF, CHOOSE and a LET name give it on as its first element
+///   (`=ROWS(IF(TRUE,B+0))` 1).
+/// - A function that reads its argument itself and runs once per element of an array (N, T,
+///   MATCH's match_type) or one of the Analysis ToolPak's functions, over the box, gives the array
+///   it worked out with no one value ([`CalcArray::over_box`]): shown, or read where one value is
+///   taken, it is #VALUE! (`=N(B)`, `=QUOTIENT(B,1)`, `=N(B)+0`, `=ISERROR(N(B))`), every array
+///   place reads it whole (`=SUM(N(B))` 9, `=COUNTA(N(B))` 2, `=TYPE(N(B))` 64), and an operator or
+///   a function run once per element of it gives such an array again. IF, CHOOSE and LET give it
+///   on boxed (`=IF(TRUE,N(B))` 7, `=SUM(IF(TRUE,N(B)))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1), and
+///   IFERROR and IFNA as a value box (`=SUM(IFERROR(N(B),0))` 7, `=ROWS(..)` 2). Over a value box
+///   these functions give a value box (`=ROWS(N(B+0))` 2, `=SUM(N(B+0))` 7).
 #[derive(Clone, Debug)]
 pub struct CalcArray {
     shape: ArrayShape,
@@ -195,6 +216,8 @@ pub struct CalcArray {
 enum ArrayExposure {
     Ordinary,
     Boxed,
+    ValueBoxed,
+    OverBox,
     Computed,
     SpillWhenIndexed,
     OneValue,
@@ -290,9 +313,36 @@ impl CalcArray {
         self
     }
 
-    /// Whether this array was taken out of an array's cell (see the type's documentation).
+    /// Whether this array was taken out of an array's cell, or is a value box worked out over one
+    /// (see the type's documentation).
     pub const fn is_boxed(&self) -> bool {
-        matches!(self.exposure, ArrayExposure::Boxed)
+        matches!(self.exposure, ArrayExposure::Boxed | ArrayExposure::ValueBoxed)
+    }
+
+    /// This array as an operator or a function reading one value worked it out over a box, a box
+    /// itself (see the type's documentation).
+    pub fn value_boxed(mut self) -> Self {
+        self.exposure = ArrayExposure::ValueBoxed;
+        self.seen = None;
+        self
+    }
+
+    /// Whether [`CalcArray::value_boxed`] marks this array.
+    pub const fn is_value_boxed(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::ValueBoxed)
+    }
+
+    /// This array as N, T, MATCH's match_type or a ToolPak function worked it out over a box: an
+    /// array with no one value (see the type's documentation).
+    pub fn over_box(mut self) -> Self {
+        self.exposure = ArrayExposure::OverBox;
+        self.seen = None;
+        self
+    }
+
+    /// Whether [`CalcArray::over_box`] marks this array.
+    pub const fn is_over_box(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::OverBox)
     }
 
     /// This array given on as one value (see the type's documentation).

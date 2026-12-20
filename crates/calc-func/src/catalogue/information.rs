@@ -84,21 +84,17 @@ fn scalar<'v>(site: &Site<'_>, value: &'v CalcValue) -> Step<CoreRef<'v>> {
     }
 }
 
-/// How a kernel reads its argument's value ([`scalar`]).
-type Read = for<'v> fn(&Site<'_>, &'v CalcValue) -> Step<CoreRef<'v>>;
-
-/// An IS predicate: `holds` applied to the argument's value as `read` gives it, which is not
+/// An IS predicate: `holds` applied to the argument's value as [`scalar`] gives it, which is not
 /// converted (a number held as text is text, as Microsoft's IS functions page states). The caller
 /// has dereferenced a reference to one cell, so a blank cell arrives as the empty value.
 fn predicate(
     id: FunctionId,
     arguments: &[CalcValue],
     services: &EvalServices<'_>,
-    read: Read,
     holds: fn(CoreRef<'_>) -> bool,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(id, services);
-    Site::finish(read(&site, &arguments[0]).map(|core| CalcValue::logical(holds(core))))
+    Site::finish(scalar(&site, &arguments[0]).map(|core| CalcValue::logical(holds(core))))
 }
 
 /// ISBLANK: TRUE for a blank cell alone. Empty text, whether a cell holds it as a constant or a
@@ -107,7 +103,7 @@ fn isblank(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISBLANK, arguments, services, scalar, |core| {
+    predicate(ISBLANK, arguments, services, |core| {
         matches!(core, CoreRef::Empty)
     })
 }
@@ -122,7 +118,6 @@ fn iserr(
         ISERR,
         arguments,
         services,
-        scalar,
         |core| matches!(core, CoreRef::Error(code) if code != WorksheetErrorCode::NA),
     )
 }
@@ -132,7 +127,7 @@ fn iserror(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISERROR, arguments, services, scalar, |core| {
+    predicate(ISERROR, arguments, services, |core| {
         matches!(core, CoreRef::Error(_))
     })
 }
@@ -142,7 +137,7 @@ fn isna(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISNA, arguments, services, scalar, |core| {
+    predicate(ISNA, arguments, services, |core| {
         matches!(core, CoreRef::Error(WorksheetErrorCode::NA))
     })
 }
@@ -152,7 +147,7 @@ fn isnumber(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISNUMBER, arguments, services, scalar, |core| {
+    predicate(ISNUMBER, arguments, services, |core| {
         matches!(core, CoreRef::Number(_))
     })
 }
@@ -162,7 +157,7 @@ fn istext(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISTEXT, arguments, services, scalar, |core| {
+    predicate(ISTEXT, arguments, services, |core| {
         matches!(core, CoreRef::Text(_))
     })
 }
@@ -172,7 +167,7 @@ fn isnontext(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISNONTEXT, arguments, services, scalar, |core| {
+    predicate(ISNONTEXT, arguments, services, |core| {
         !matches!(core, CoreRef::Text(_))
     })
 }
@@ -182,7 +177,7 @@ fn islogical(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISLOGICAL, arguments, services, scalar, |core| {
+    predicate(ISLOGICAL, arguments, services, |core| {
         matches!(core, CoreRef::Logical(_))
     })
 }
@@ -301,12 +296,6 @@ pub(super) fn each(
     if argument.callable_value().is_some() {
         return Err(site.not_modelled(Some(0)));
     }
-    // A group's array taken out of its cell boxed is #VALUE! to N and T (dc-h9u; Excel 16.0.20625,
-    // sweep280 money r11 OV1: `=N(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))` and
-    // `=T(INDEX(GROUPBY({"a";"a";"b"},{"x";"y";"z"},LAMBDA(x,x),0,0),1,2))` are #VALUE!).
-    if array.is_boxed() {
-        return Err(Exit::Error(WorksheetErrorCode::Value));
-    }
     let mut cells = Vec::with_capacity(array.cell_count());
     for element in array.iter_row_major() {
         // A cell that holds an array (GROUPBY's over LAMBDA(x,x)) is read as its first element
@@ -323,10 +312,25 @@ pub(super) fn each(
         });
     }
     // The array is worked out element by element, as a lifted function's is (Excel 16.0.20625,
-    // sweep280 whole r11 la2: `=ROWS(LAMBDA(v,N(v))(t))` is 5 for t standing for five rows).
-    CalcArray::new(array.shape(), cells)
-        .map(|array| CalcValue::array(array.computed_for_group_index()))
-        .ok_or_else(|| site.not_modelled(Some(0)))
+    // sweep280 whole r11 la2: `=ROWS(LAMBDA(v,N(v))(t))` is 5 for t standing for five rows); over a
+    // box it has no one value, over a value box it is a value box (`CalcArray::over_box`; Excel
+    // 16.0.20625, sweep280 whole r13 bx4, r14 op2: `=N(B)` #VALUE! while `=SUM(N(B))` is 7 for B
+    // the box {6;1}, `=ROWS(N(B+0))` 2 while `=SUM(N(B+0))` is 6 for B {6;5}).
+    let worked = CalcArray::new(array.shape(), cells).ok_or_else(|| site.not_modelled(Some(0)))?;
+    Ok(CalcValue::array(over_array(array, worked)))
+}
+
+/// `worked`, what a function that reads its argument itself worked out element by element over
+/// `array`: given no one value over a box or such an array, a value box over a value box, and
+/// marked as worked out element by element otherwise (see `CalcArray::over_box`).
+pub(super) fn over_array(array: &CalcArray, worked: CalcArray) -> CalcArray {
+    if array.is_value_boxed() {
+        worked.value_boxed()
+    } else if array.is_boxed() || array.is_over_box() {
+        worked.over_box()
+    } else {
+        worked.computed_for_group_index()
+    }
 }
 
 /// Excel's tolerance for ISEVEN and ISODD, which no page states: the number's magnitude plus this,

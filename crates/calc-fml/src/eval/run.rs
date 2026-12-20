@@ -758,6 +758,14 @@ fn evaluate_slice(
                 }
             }
             (FormulaForm::Legacy, CoreRef::Array(_)) => refops::implicit(&value, at),
+            // An array worked out over a box with no one value is #VALUE! as the formula's result
+            // (calc-value `CalcArray::over_box`; Excel 16.0.20625, sweep280 whole r13 bx4:
+            // `=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},LAMBDA(x,x),0,0),1,2))` is #VALUE!).
+            (FormulaForm::Dynamic, CoreRef::Array(array))
+                if array.is_over_box() && value.callable_value().is_none() =>
+            {
+                CalcValue::error(WorksheetErrorCode::Value)
+            }
             // A reference stays a reference throughout expression evaluation. Only the final
             // cell result displays its blank positions as zero (dc-b1l.8, W111 cases 129/177).
             (FormulaForm::Dynamic, CoreRef::Reference(reference)) => {
@@ -1514,6 +1522,11 @@ impl Run<'_, '_> {
                         });
                         Ok(())
                     }
+                    Instruction::HandOn => {
+                        let value = handed_on(self.stack.pop().expect("LET's result"));
+                        self.stack.push(value);
+                        Ok(())
+                    }
                     Instruction::NewArray => {
                         let value = self.stack.pop().expect("TRANSPOSE's result");
                         self.stack.push(new_array(value));
@@ -1714,6 +1727,13 @@ impl Run<'_, '_> {
         if target.0.parameter_class(index) != Some(ParameterClass::Value) {
             return Ok(value);
         }
+        // A box where the call runs once per element is lifted over ([`lifts_box`]).
+        if admission == Admission::Lift
+            && value.as_array().is_some_and(CalcArray::is_boxed)
+            && is_lifted(target, self.instance.plan.form, index, &value)
+        {
+            return Ok(value);
+        }
         // The W111 MROUND/QUOTIENT reference controls distinguish a true multi-cell
         // reference from an array materialized by unary plus. The retained fn2
         // Legacy controls confirm the first argument, including beneath
@@ -1889,6 +1909,7 @@ impl Run<'_, '_> {
                 }
                 None => self.admit(target, index, value, admission)?,
             };
+            let admitted = value_box_admitted(target, form, index, admitted);
             let (admitted, whole) = one_value_admitted(target, form, index, admitted);
             if let Some(whole) = whole {
                 wholes.push((index, whole));
@@ -2154,6 +2175,8 @@ impl Run<'_, '_> {
             })
         } else if lifted {
             self.lifted(target, &arguments, synthetic)
+        } else if target.0.traits().paired_result != calc_func::PairedResult::None {
+            self.eager(target, &arguments, synthetic).map(switched_on)
         } else {
             self.eager(target, &arguments, synthetic)
         };
@@ -2967,7 +2990,15 @@ impl Run<'_, '_> {
         // Excel 16.0.20625, sweep280 money r9 GB2, GB3: LAMBDA(x,{7,8}+0), LAMBDA(x,ABS({7,8})),
         // SQRT({49,64}), LEN({"ab","c"}) and DATE(2024,1,{7,8})-45291 spill, {7,8} shows 7). A
         // function that only chooses among its arguments passes on what it chose ([`chooses`]).
-        let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
+        let array = CalcArray::new(shape, cells).expect("one result per cell of the shape");
+        // Beside an ordinary array the call runs over arrays, not over a box ([`over_box_marked`]).
+        let boxes = lifted.iter().all(|index| {
+            lifted_array(&arguments[*index]).is_some_and(|array| array.is_boxed() || array.is_over_box())
+        });
+        if boxes {
+            return Ok(CalcValue::array(over_box_marked(target, arguments, &lifted, array)));
+        }
+        let array = CalcValue::array(array);
         Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
     }
 
@@ -3155,6 +3186,17 @@ impl Run<'_, '_> {
                 return Ok(LazyNext::Pushed);
             }
             let value = self.lifted_lazy(target, &values)?;
+            // Run over an array worked out over a box with no one value, IF and CHOOSE give it on
+            // boxed, IFERROR and IFNA as a value box ([`handed_on`]; Excel 16.0.20625, sweep280
+            // whole r14 fg1, op2: `=IF(N(B)>5,"y","n")` is y, `=SUM(IFERROR(N(B),0))` 6 and
+            // `=ROWS(..)` of it 2 with B the box {6;5}).
+            let value = match value.as_array() {
+                Some(array) if values.iter().filter_map(lifted_array).any(CalcArray::is_over_box) => {
+                    let array = array.clone();
+                    CalcValue::array(if fallback { array.value_boxed() } else { array.boxed() })
+                }
+                _ => value,
+            };
             self.stack.push(value);
             return Ok(LazyNext::Pushed);
         }
@@ -3201,6 +3243,7 @@ impl Run<'_, '_> {
             Some(array) if fallback && array.is_one_value() && value.callable_value().is_none() => {
                 CalcValue::array(array.clone().worked_out_as_one_value())
             }
+            _ if fallback => fallback_handed_on(value),
             _ => handed_on(value),
         };
         self.stack.push(own_array(target, value));
@@ -3721,7 +3764,7 @@ impl Run<'_, '_> {
         self.check_depth()?;
         let frame = self.locals.len();
         self.locals.extend(closure.captured.iter().cloned());
-        self.locals.extend(arguments);
+        self.locals.extend(arguments.into_iter().map(bound_whole));
         for _ in argc..closure.params {
             self.locals.push(CalcValue::missing());
         }
@@ -3843,8 +3886,12 @@ impl Run<'_, '_> {
 
 /// Whether argument `index` of `target`, as admitted, is lifted over: an array at a parameter
 /// that takes one value, or an array of references given to a function that lifts over one.
+/// An array taken out of an array's cell (boxed, dc-h9u) is one value, never lifted over: where
+/// one value is taken it was admitted as its first element, and a function that reads the value
+/// whole sees it boxed (Excel 16.0.20625, sweep280 whole r13 S20:
+/// `=ISEVEN(INDEX(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0),1,2))` is #VALUE!, as N's is).
 fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue) -> bool {
-    lifted_array(value).is_some()
+    lifted_array(value).is_some_and(|array| !array.is_boxed() || lifts_box(target, form))
         && target.0.traits().lifts_admitted_array(
             index,
             form == FormulaForm::Dynamic,
@@ -3853,6 +3900,47 @@ fn is_lifted(target: Target, form: FormulaForm, index: usize, value: &CalcValue)
             || reference_array(value),
             || lifts_over_references(target, form),
         )
+}
+
+/// Whether a box ([`CalcArray::is_boxed`]) lifts `target` where an array would: an eager call in a
+/// dynamic-array formula runs once per element of the box, and gives what [`over_box_marked`]
+/// says. IF, CHOOSE, IFERROR and IFNA take a box as the one value it is and hand it on
+/// ([`handed_on`], [`fallback_handed_on`]): Excel 16.0.20625, sweep280 whole r14 op1, nm1, with B
+/// the box {8;3} or {8;5}: `=ROWS(B+0)` and `=ROWS(ABS(B))` are 2 while `=ROWS(IFERROR(B,0))` is 1.
+fn lifts_box(target: Target, form: FormulaForm) -> bool {
+    form == FormulaForm::Dynamic && !target.0.argument_demand().is_lazy()
+}
+
+/// `array`, what `target` worked out element by element over the arguments at `lifted`, marked
+/// as a box gives it (see [`CalcArray::value_boxed`] and [`CalcArray::over_box`]): an array with
+/// no one value over such an array, and over a box taken out of a cell when the function reads
+/// that argument itself (N, T, MATCH's match_type) or is one of the Analysis ToolPak's; a value
+/// box over any other box. Excel 16.0.20625, sweep280 whole r14 fg2, op1, op2, B the box {7;2}:
+/// `=QUOTIENT(B,1)`, `=EDATE(B,0)`, `=ERF(B)` and `=CONVERT(B,"m","m")` are #VALUE! with COUNTA 2,
+/// while `=COUNTA(LEN(B))`, `=COUNTA(ROUND(B,0))` and `=COUNTA(ISNUMBER(B))` are 1 and
+/// `=ROWS(LEN(B))` 2; `=ROWS(QUOTIENT(B+0,1))` is 2 and `=COUNTA(..)` of it 1. Only a call run over
+/// boxes alone is: beside an ordinary array, `{1}` included, it gives an ordinary array (sweep280
+/// whole r14 bs1, B the box {4;9}: `=SUM(B*{1})` 13, `=SUM(B+SEQUENCE(2))` 16, `=SUM(N(B)+{1,2})`
+/// 32, `=SUM(EDATE(B,{0,0}))` 26), while `=N(B)+B*0` is #VALUE! and its SUM 13.
+fn over_box_marked(target: Target, arguments: &[CalcValue], lifted: &[usize], array: CalcArray) -> CalcArray {
+    let kind = |index: &usize| lifted_array(&arguments[*index]);
+    if lifted.iter().filter_map(kind).any(CalcArray::is_over_box) {
+        return array.over_box();
+    }
+    let reads_itself = |index: usize| {
+        target.0.parameter_class(index) != Some(ParameterClass::Value)
+            || calc_catalogue::arguments::toolpak(target.0.spelling())
+    };
+    let taken_out = lifted.iter().any(|index| {
+        kind(index).is_some_and(|array| array.is_boxed() && !array.is_value_boxed()) && reads_itself(*index)
+    });
+    if taken_out {
+        array.over_box()
+    } else if lifted.iter().filter_map(kind).any(CalcArray::is_boxed) {
+        array.value_boxed()
+    } else {
+        array
+    }
 }
 
 /// Whether argument `index` of `target` can only be a reference.
@@ -4607,11 +4695,84 @@ fn given_on_as_one_value(value: &CalcValue) -> bool {
 /// 16.0.20625, sweep280 whole r10 ie4, X = IFERROR(TAKE(t,-2),0) with t standing for 7;1;9:
 /// `=ROWS(X)` 1 but `=ROWS(IF(TRUE,X))`, `=ROWS(CHOOSE(1,X))` and `=LET(z,X,ROWS(z))` 2), anything
 /// else as it is.
+///
+/// A box is handed on as the reference to its cells it stands for, and so is an array worked out
+/// over one with no one value, boxed; a value box is one value, its first element (Excel
+/// 16.0.20625, sweep280 whole r14 fg1, fg2, op1, op2, with B the box {9;4}, {7;2} or {6;5}:
+/// `=IF(TRUE,N(B))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1, `=N(IF(TRUE,N(B)))` #VALUE!,
+/// `=SUM(LET(r,N(B),r))` 9 and `=TYPE(LET(r,N(B),r))` 1, while `=ROWS(IF(TRUE,B+0))` and
+/// `=LET(v,B+0,ROWS(v))` are 1).
 fn handed_on(value: CalcValue) -> CalcValue {
     match value.as_array() {
         Some(array) if array.is_one_value_worked_out() && value.callable_value().is_none() => {
             CalcValue::array(array.clone().ordinary())
         }
+        Some(array) if array.is_over_box() && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().boxed())
+        }
+        Some(array) if array.is_value_boxed() && value.callable_value().is_none() => first_element(array),
+        _ => value,
+    }
+}
+
+/// `value` as SWITCH or IFS give it on when they chose it: a box, or an array worked out over one
+/// with no one value, as the array it holds; a value box as one value standing for its array
+/// ([`CalcArray::given_as_one_value`]). Excel 16.0.20625, sweep280 whole r14 fg1, fg2, op2, with B
+/// the box {7;2} or {6;5}: `=SWITCH(1,1,B)` and `=IFS(TRUE,B)` spill 7;2 and `=COUNTA(..+0)` of
+/// them is 2, `=SWITCH(1,1,N(B))` and `=IFS(TRUE,N(B))` spill, while `=SWITCH(1,1,B+0)` spills 6;5
+/// and `=COUNTA(..)` of it is 1.
+fn switched_on(value: CalcValue) -> CalcValue {
+    match value.as_array() {
+        Some(array) if array.is_value_boxed() && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().ordinary().given_as_one_value())
+        }
+        Some(array) if (array.is_boxed() || array.is_over_box()) && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().ordinary())
+        }
+        _ => value,
+    }
+}
+
+/// `value` as a LAMBDA's parameter holds it: a box, a value box or an array worked out over a box
+/// as the array it holds (Excel 16.0.20625, sweep280 whole r13 bx1, r14 nm1, op2, with B the box
+/// {4;3}, {8;5} or {6;5}: `=LAMBDA(v,N(v))(B)` spills 4;3, `=LAMBDA(x,x)(N(B))` spills 8;5,
+/// `=LAMBDA(x,COUNTA(x))(B+0)` and `=LAMBDA(x,COUNTA(x))(N(B))` are 2).
+fn bound_whole(value: CalcValue) -> CalcValue {
+    match value.as_array() {
+        Some(array) if (array.is_boxed() || array.is_over_box()) && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().ordinary())
+        }
+        _ => value,
+    }
+}
+
+/// A value box ([`CalcArray::value_boxed`]) at argument `index` of `target`: at an aggregate place
+/// of a call that runs once, not per element, and returns no array, its first element; elsewhere
+/// as it is (Excel 16.0.20625, sweep280 whole r14 op1, op2, with B the box {8;3} or {6;5}:
+/// `=SUM(B+0)` 8, `=COUNTA(B+0)` 1, `=MAX(B+0)` 6, `=CONCAT(B+0)` 6 and `=MATCH(5,B+0,0)` #N/A,
+/// while `=SUMPRODUCT(B+0)`, `=SUM(TAKE(B+0,2))` and `=SUM(VSTACK(B+0))` are 11 and
+/// `=XMATCH(5,B+0)` 2).
+fn value_box_admitted(target: Target, form: FormulaForm, index: usize, value: CalcValue) -> CalcValue {
+    let Some(array) = value.as_array().filter(|array| array.is_value_boxed() && value.callable_value().is_none())
+    else {
+        return value;
+    };
+    let aggregates = target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::aggregates);
+    let per_element = is_lifted(target, form, index, &value) || target.0.traits().lift_dynamic_references;
+    if aggregates && !per_element && !calc_catalogue::arguments::returns_array(target.0.spelling()) {
+        first_element(array)
+    } else {
+        value
+    }
+}
+
+/// `value` as IFERROR or IFNA give it on when it is not an error they catch: a box, as the one
+/// value it is, its first element (Excel 16.0.20625, sweep280 whole r14 nm1, op2:
+/// `=ROWS(IFERROR(B,0))` 1, `=COUNTA(IFERROR(B+0,0))` 1); an array worked out over a box with no
+/// one value comes back from their run over its elements as a value box ([`Run::lazy_finish`]).
+fn fallback_handed_on(value: CalcValue) -> CalcValue {
+    match value.as_array() {
+        Some(array) if array.is_boxed() && value.callable_value().is_none() => first_element(array),
         _ => value,
     }
 }
