@@ -594,12 +594,15 @@ fn kind(value: &CalcValue) -> u8 {
 /// their places (Excel 16.0.20625, sweep280 whole r6 ref3 to ref5, 68 orders, and ref6, 32 orders
 /// predicted before they were asked, all as this key gives: references K1 and L1 tie with #NULL!
 /// and K2 sorts between #NULL! and #DIV/0!; `=INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)`
-/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). `None`
-/// for the errors that have no such code.
-fn error_kind_key(value: &CalcValue) -> Option<u32> {
+/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). An
+/// error the XLL SDK has no code for comes before every reference (sweep280 lookup r12 B-sort:
+/// #CALC!, #SPILL! and #FIELD! sort before references to A1, A2, A8, A16, A43 to A45, A101 and
+/// A1048576, whichever comes first, in both orders). `None` for #BUSY!, #BLOCKED! and #CONNECT!,
+/// whose place is not known.
+fn error_kind_key(value: &CalcValue) -> Option<i64> {
     use WorksheetErrorCode::*;
     match value.core_ref() {
-        CoreRef::Reference(reference) => Some(reference.areas()[0].first().row() - 1),
+        CoreRef::Reference(reference) => Some(i64::from(reference.areas()[0].first().row()) - 1),
         CoreRef::Error(code) => match code {
             Null => Some(0),
             Div0 => Some(7),
@@ -609,7 +612,8 @@ fn error_kind_key(value: &CalcValue) -> Option<u32> {
             Num => Some(36),
             NA => Some(42),
             GettingData => Some(43),
-            Spill | Field | Calc | Busy | Blocked | Connect => None,
+            Spill | Field | Calc => Some(-1),
+            Busy | Blocked | Connect => None,
         },
         _ => None,
     }
