@@ -823,7 +823,7 @@ fn holds_held_arrays(arguments: &[CalcValue]) -> bool {
 /// arrays' elements in the place of the cell, in row-major order, as one row (dc-h9u: SUM, COUNT
 /// and COUNTA read a held array's elements as the outer array's); `None`, allocating nothing,
 /// when no argument holds one.
-fn read_through_held_arrays(arguments: &[CalcValue]) -> Option<Vec<CalcValue>> {
+pub(super) fn read_through_held_arrays(arguments: &[CalcValue]) -> Option<Vec<CalcValue>> {
     if !holds_held_arrays(arguments) {
         return None;
     }
