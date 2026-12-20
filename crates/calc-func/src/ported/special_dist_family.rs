@@ -185,7 +185,7 @@ pub fn weibull_dist_kernel(
         excel_exp, excel_expm1_spilled, excel_log, excel_pow_chain, excel_x87_div, excel_x87_mul,
     };
     // Excel flushes a subnormal x/beta, alpha/beta^alpha and pdf result to zero (dc-j9k.368; live, bit-exact cells).
-    let ftz = |v: f64| if v.is_subnormal() { 0.0 } else { v };
+    let ftz = crate::ported::real_policy::excel_underflow_to_zero;
     let power_exponent = |base, exponent| excel_x87_mul(exponent, excel_log(base));
     let denominator = if cumulative {
         0.0
@@ -224,11 +224,14 @@ pub fn weibull_dist_kernel(
     // 2.0431382685972307E+83, 215 units above x^(-1 + 2^-53)).
     let shape_less_one = crate::ported::excel_numeric::excel_x87_sub(alpha, 1.0);
     if !cumulative && denominator == 0.0 {
-        // The density's two powers are EXP of a stored exponent, and an EXP whose finite exponent
-        // overflows is #NUM! before the division by the zero denominator is #DIV/0!; no other
-        // overflow counts, an exponent already infinite (x / beta past the range) included
-        // (dc-j9k.366/.521; Excel 16.0.20625, sweep280 dist r9 WEIBZ9: WEIBULL.DIST(1,1.1,1E-307,
-        // FALSE) #NUM!, WEIBULL.DIST(1E+10,1.1,1E-307,FALSE) and (1E+300,1.1,1E-307,FALSE) #DIV/0!).
+        // The density evaluates its whole expression, and the status it raised decides: the two
+        // powers x^(alpha-1) and (x/beta)^alpha are EXP of a stored exponent, and an EXP that
+        // overflows from a finite exponent raises overflow, #NUM!, which wins over the zero divide
+        // of alpha / beta^alpha, #DIV/0!. An exponent already infinite (x / beta past the range)
+        // raises no overflow, as an exact infinity raises none (dc-j9k.366/.521; Excel 16.0.20625,
+        // sweep280 dist r9 WEIBZ9: WEIBULL.DIST(1,1.1,1E-307,FALSE) #NUM!,
+        // WEIBULL.DIST(1E+10,1.1,1E-307,FALSE) and (1E+300,1.1,1E-307,FALSE) #DIV/0!; S16:
+        // WEIBULL.DIST(1E+200,3,1E-200,FALSE) #NUM!, x / beta infinite and x^2 overflowing).
         let exp_overflows = |exponent: f64| exponent.is_finite() && !excel_exp(exponent).is_finite();
         let error = if exp_overflows(ratio_exponent) || exp_overflows(power_exponent(x, shape_less_one)) {
             WorksheetErrorCode::Num
@@ -2384,6 +2387,9 @@ mod tests {
         assert_eq!(weibull_dist_kernel(0.5, 1027.0, 1.0, true).map(f64::to_bits), Ok(0x800080000000000b));
         assert_eq!(weibull_dist_kernel(0.5, 1026.0, 1.0, true).map(f64::to_bits), Ok(0x0001000000000006));
         assert_eq!(weibull_dist_kernel(0.5, 1074.0, 1.0, true).map(f64::to_bits), Ok(0x8000000000000001));
+        // pdf: a zero beta^alpha with x^(alpha-1) overflowing from a finite exponent while x / beta
+        // is past the range (Excel 16.0.20625, sweep280 S16: WEIBULL.DIST(1E+200,3,1E-200,FALSE) #NUM!)
+        assert_eq!(weibull_dist_kernel(1e200, 3.0, 1e-200, false), Err(WorksheetErrorCode::Num));
         // pdf: beta^alpha underflows to zero before the exponent overflows
         assert_eq!(
             weibull_dist_kernel(f(0x7fde293fac17034f), f(0x7fd31843a3f2390e), 0.5, false),
