@@ -342,6 +342,32 @@ fn comparison_text_is_not_numeric_under_recorded_separators() {
     refused(call("VALUE", vec![t(">1")]));
 }
 
+/// A point in number text is the decimal point only where the host's decimal separator is one.
+/// Under de-DE ("," decimal, "." group) VALUE and a number argument read "1.234" by the host's
+/// grammar, as 1234, and "1.5" not as 1.5; NUMBERVALUE writes a number with the host's decimal
+/// before reading it, so NUMBERVALUE(1.5) is 1.5. Best effort: only en-ZA is measured.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_point_is_the_decimal_point_only_under_a_point_decimal() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
+    let under = |id: LocaleId| CalcEnvironment {
+        profile: Some(format_profile(id)),
+        ..CalcEnvironment::dates(DateSystem::System1900)
+    };
+    let (point, comma) = (under(LocaleId::EnUs), under(LocaleId::DeDe));
+    for name in ["VALUE", "ABS"] {
+        assert_eq!(number(call_in(&point, None, None, name, vec![t("1.5")])), 1.5, "{name}");
+        assert_eq!(number(call_in(&point, None, None, name, vec![t("15")])), 15.0, "{name}");
+        assert_eq!(number(call_in(&comma, None, None, name, vec![t("15")])), 15.0, "{name}");
+        assert_eq!(number(call_in(&comma, None, None, name, vec![t("1,5")])), 1.5, "{name}");
+        assert_eq!(number(call_in(&comma, None, None, name, vec![t("1.234")])), 1234.0, "{name}");
+        let read = call_in(&comma, None, None, name, vec![t("1.5")]);
+        assert_ne!(read.ok().and_then(|value| value.as_number()), Some(1.5), "{name}");
+    }
+    assert_eq!(number(call_in(&comma, None, None, "NUMBERVALUE", vec![n(1.5)])), 1.5);
+    assert_eq!(number(call_in(&point, None, None, "NUMBERVALUE", vec![n(1.5)])), 1.5);
+}
+
 /// Excel 16.0.20527 numeric-format controls, without a supplied locale.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
