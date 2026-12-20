@@ -487,6 +487,21 @@ fn rept_count_sign_and_empty_text_limit() {
     error(call("REPT", vec![t(""), n(2_147_483_648.0)]), Value);
     error(call("REPT", vec![t("x"), n(32768.0)]), Value);
     error(call("REPT", vec![t("😀"), n(16384.0)]), Value);
+    // A text of more than 255 UTF-16 units is #VALUE! for every count (Excel 16.0.20625,
+    // sweep280 text/round17 rp1, fl1: `LEN(REPT(<255 a's>,1))` 255, `LEN(REPT(<254 a's>&"c",2))`
+    // 510, `REPT(<256 units>,0)` #VALUE!, `LEN(REPT(<127 emoji>&"a",1))` 128,
+    // `REPT(<128 emoji>,1)` #VALUE!, `REPT(<256 units>,1/0)` #DIV/0!).
+    let a255 = "a".repeat(255);
+    text(call("REPT", vec![t(&a255), n(1.0)]), &a255);
+    let a254c = format!("{}c", "a".repeat(254));
+    text(call("REPT", vec![t(&a254c), n(2.0)]), &a254c.repeat(2));
+    let emoji_a = format!("{}a", "😀".repeat(127));
+    text(call("REPT", vec![t(&emoji_a), n(1.0)]), &emoji_a);
+    error(call("REPT", vec![t(&"😀".repeat(128)), n(1.0)]), Value);
+    for count in [0.0, 0.5, 1.0, 2.0] {
+        error(call("REPT", vec![t(&"a".repeat(256)), n(count)]), Value);
+    }
+    error(call("REPT", vec![t(&"a".repeat(256)), e(Div0)]), Div0);
 }
 
 /// Excel 20527: instance floor, delimiter bounds, empty delimiters and fallback coercion.
