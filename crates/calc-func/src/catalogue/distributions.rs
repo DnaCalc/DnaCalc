@@ -267,17 +267,19 @@ ported_shared_family! {
     53 betainv |s, a, sv| {
         beta_inverse(s, a)
     }
+    // GAMMA.DIST and GAMMADIST read every argument before judging a number past the double range,
+    // as LOGNORM.DIST and WEIBULL do ([`none_past_range`]).
     54 gamma_dist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     55 gammadist |s, a, sv| {
-        let x = num(s, a, 0)?;
-        let alpha = num(s, a, 1)?;
-        let beta = num(s, a, 2)?;
-        out(s, bg::gamma_dist_kernel(x, alpha, beta, flag(s, a, 3)?))
+        let [x, alpha, beta] = nums_as_stored::<3>(s, a)?;
+        let cumulative = flag(s, a, 3)?;
+        none_past_range(&[x, alpha, beta])?;
+        out(s, bg::gamma_dist_kernel(x, alpha, beta, cumulative))
     }
     56 gamma_inv |s, a, sv| {
         let p = num(s, a, 0)?;

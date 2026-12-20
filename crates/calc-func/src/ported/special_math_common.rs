@@ -251,7 +251,7 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
     // compensated exponential, whose dropped part a LN(x) overflows past LN(DBL_MAX): #NUM! there,
     // 1 below it (lane fxd1, 2026-12-12, fuzz clusters of seed 1212841: GAMMA.DIST(x, 1 + 2^-10,
     // DBL_MIN) is 1 up to x / beta = 2 * 2^1022 and #NUM! from 2.6 * 2^1022).
-    use crate::ported::discrete_dist::{poisson_mass, poisson_mass_checked};
+    use crate::ported::discrete_dist::poisson_mass_checked;
     if a == 1.0 {
         // Excel dispatches a == 1 to the exponential CDF (W109: proven by the
         // a = 1+2^-20 contradiction probe; emulator race a=1 slice 179/205
@@ -289,12 +289,10 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
                 excel_x87_sub(a, x) <= 0.25
             };
             if !go200 {
-                let pm = poisson_mass(a, x);
-                return if pm.is_finite() {
-                    Ok(gratio_cf_lower(a, x, pm))
-                } else {
-                    Err(WorksheetErrorCode::Num)
-                };
+                // At a count a < 1 the mass takes its compensated-exponential route, whose exponent
+                // a LN(x) - x - GAMMALN(a + 1) is finite and below 1: a finite mass or no answer.
+                let pm = poisson_mass_checked(a, x)?;
+                return Ok(gratio_cf_lower(a, x, pm));
             }
             // statement 200 (cb23 / dc-j9k.5 + dc-j9k.71 + dc-j9k.95 + dc-ymjf.2.156)
             let mut c = excel_x87_mul(a, x);
@@ -336,7 +334,7 @@ pub(crate) fn gratio_checked(a: f64, x: f64) -> Result<(f64, f64), WorksheetErro
             return Ok((excel_x87_add(0.5, excel_x87_sub(0.5, qans)), qans));
         }
         // a < 1, x >= 1.1 (cb8 / dc-j9k.64): unified poisson_mass + Modified-Lentz gratio_cf.
-        let pm = poisson_mass(a, x);
+        let pm = poisson_mass_checked(a, x)?;
         // The fraction multiplies pm by its converged value, which can
         // still be the initial 1e-30 even when pm * a rounds to zero.
         // BETA.DIST exposes this upper tail directly (dc-axeqh).
