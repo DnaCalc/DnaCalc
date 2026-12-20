@@ -95,11 +95,20 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     let Some(reference) = arguments[0].as_reference() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
+    // The shifts and extents are read first, so their errors come before a reference of several
+    // areas is #VALUE!, which comes before an extent of zero or an area off the grid is #REF!
+    // (Excel 16.0.20625, sweep280 lookup r12 A13 and B-union: `=OFFSET((D1:D2,C1:C2),1/0,0)` is
+    // #DIV/0!, `..,0,0,1,#N/A)` #N/A, `..,0,0,0)` and `..,-5,0)` #VALUE!).
+    let rows = whole(site, 1, &arguments[1])?;
+    let cols = whole(site, 2, &arguments[2])?;
+    for index in 3..arguments.len().min(5) {
+        if !arguments[index].is_missing() {
+            site.whole_number_argument(index, &arguments[index])?;
+        }
+    }
     let [base] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
-    let rows = whole(site, 1, &arguments[1])?;
-    let cols = whole(site, 2, &arguments[2])?;
     // A zero extent alone cannot determine the displayed result when the caller has not
     // supplied the reference position and spill placement (for example, Excel can show #SPILL!).
     let without_position = |exit| match exit {
@@ -123,8 +132,9 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
             return Ok(arguments[0].clone());
         }
         // A known column and zero row shift identify the destination within the
-        // same relocated row. Its absolute row remains unknown to the caller.
-        if columns_known && rows == 0 && (1..=2).contains(&cols) && height.abs() == 1 && width.abs() == 1
+        // same relocated row, whatever the shift along it. Its absolute row remains unknown to the
+        // caller, whose reader refuses the destination's value if it cannot supply it.
+        if columns_known && rows == 0 && height.abs() == 1 && width.abs() == 1
             && base.row_count() == 1 && base.column_count() == 1
         {
             let column = i64::from(base.first().column()) + cols;
