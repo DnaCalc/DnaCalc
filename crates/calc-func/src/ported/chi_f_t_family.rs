@@ -96,30 +96,32 @@ pub fn chisq_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Works
 }
 
 pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
-    let p = if probability == 1.0 {
-        1.0
-    } else {
-        validate_probability_open_unit(probability)?
-    };
-    if p == 1.0 {
-        let k = deg_freedom.trunc();
-        return if k.is_finite() && k >= 1.0 {
-            Ok(0.0)
-        } else {
-            Err(WorksheetErrorCode::Num)
-        };
-    }
-    let n = deg_freedom.trunc();
     use crate::ported::beta_gamma_stats_family::{flush_subnormal, huge_shape_inverse_error};
-    // The solver runs on the shape n / 2 at scale 2. Below the huge shapes it starts at Goldstein's
+    // The right-tail inverse checks in GAMMA.INV's order, its tail turned: a probability outside
+    // [0, 1] and degrees below one are #NUM!; the tail's zero end (q = 1) is the answer 0; then the
+    // huge shapes fail whatever the probability; and only then is the infinite end (q = 0) #NUM!, as
+    // GAMMA.INV(1, 6E+307, 2.85) is #DIV/0! where GAMMA.INV(1, 3, 2) is #NUM! (Excel 16.0.20625).
+    // CHIINV(0.5,-6E+307) is #NUM!, degrees before the huge shapes (sweep280 cfr2 05).
+    if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let k = deg_freedom.trunc();
+    if !(k >= 1.0) {
+        return Err(WorksheetErrorCode::Num);
+    }
+    let p = probability;
+    if p == 1.0 {
+        return Ok(0.0);
+    }
+    // The solver runs on the shape k / 2 at scale 2. Below the huge shapes it starts at Goldstein's
     // value, which it returns while the density there underflows (CHIINV(0.5,2^999) and
     // CHIINV(2^-1023,1E+307) are 2^999 A0^3 and 1E+307 A0^3), and iterates otherwise (returning
     // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
-    // Degrees below one are #NUM! before the huge shapes are looked at: CHIINV(0.5,-6E+307) is
-    // #NUM!, where 2 pi times its shape overflows (sweep280 cfr2 05, Excel 16.0.20625).
-    let k = if n >= 1.0 { n } else { return Err(WorksheetErrorCode::Num) };
-    if let Some(error) = huge_shape_inverse_error(n / 2.0, 2.0) {
+    if let Some(error) = huge_shape_inverse_error(k / 2.0, 2.0) {
         return Err(error);
+    }
+    if p == 0.0 {
+        return Err(WorksheetErrorCode::Num);
     }
     if k == 1.0 {
         // Excel 20527 (cb6, dc-j9k.60): df == 1 folds q via comp(q) = 0.5 + (0.5 - q),
