@@ -325,8 +325,9 @@ fn a_lambda_helper_without_a_caller_is_refused() {
 /// Before a CUBE function's connection, an argument it runs once per cell of is one value: a LAMBDA
 /// or a union there is #VALUE!, read in its place; a member or set expression keeps them for later,
 /// so the missing connection is #N/A (Excel, cfr2 fx-fn-9zd-2 and sweep280 lookup r14, M1 holding
-/// #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),M1)` and `=CUBEMEMBER("bad",LAMBDA(x,x),M1)` #DIV/0!,
-/// `=CUBEVALUE("bad","m",LAMBDA(x,x))` #N/A, `=CUBEMEMBER("bad","m",LAMBDA(x,x))`,
+/// #DIV/0!: `=CUBEVALUE("bad",LAMBDA(x,x),#DIV/0!)` and `=CUBEMEMBER("bad",LAMBDA(x,x),M1)`
+/// #DIV/0!, `=CUBEVALUE("bad","m",LAMBDA(x,x))` #N/A and, cfr2 B02 with I1 holding #DIV/0!,
+/// `=CUBEVALUE("bad",LAMBDA(x,x),I1)` #N/A, `=CUBEMEMBER("bad","m",LAMBDA(x,x))`,
 /// `=CUBESET("bad","s",LAMBDA(x,x),1,M1)`, `=CUBERANKEDMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`,
 /// `=CUBEKPIMEMBER("bad",LAMBDA(x,x),1,#DIV/0!)`, `=CUBESET("bad","s",(G4,G5),#DIV/0!)` and
 /// `=CUBESET("bad",(G4,G5),(G4,G5))` #VALUE!).
@@ -348,7 +349,8 @@ fn a_lambda_or_union_before_a_cube_connection_is_value_where_read_per_cell() {
     );
     let lambda = a_lambda(1);
     let cases: Vec<(&str, Vec<calc_func::value::CalcValue>, calc_func::value::WorksheetErrorCode)> = vec![
-        ("CUBEVALUE", vec![t("bad"), lambda.clone(), m1.clone()], Div0),
+        ("CUBEVALUE", vec![t("bad"), lambda.clone(), e(Div0)], Div0),
+        ("CUBEVALUE", vec![t("bad"), lambda.clone(), m1.clone()], NA),
         ("CUBEMEMBER", vec![t("bad"), lambda.clone(), m1.clone()], Div0),
         ("CUBEVALUE", vec![t("bad"), t("m"), lambda.clone()], NA),
         ("CUBESET", vec![t("bad"), lambda.clone()], NA),
