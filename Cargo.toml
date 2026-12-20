@@ -45,7 +45,6 @@ members = [
     "apps/dna-view-map",
     "apps/dna-view-explorer",
     "apps/dna-onecalc",
-    "apps/dna-calc",
     "apps/dna-calc-preview",
     "apps/dna-calc-preview-worker",
     "apps/dna-calc-model",

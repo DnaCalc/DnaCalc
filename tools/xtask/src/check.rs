@@ -160,7 +160,7 @@ pub fn touched_packages(ws: &Workspace, paths: &BTreeSet<String>) -> BTreeSet<St
         // xtask-harness's app module includes these suites by path, outside Cargo's dependency graph.
         if matches!(
             path.as_str(),
-            "apps/dna-calc/tests/smoke/cases.rs" | "apps/dna-onecalc/tests/smoke/cases.rs"
+            "apps/dna-calc-preview/tests/smoke/cases.rs" | "apps/dna-onecalc/tests/smoke/cases.rs"
         ) && dirs.iter().any(|(_, name)| *name == "xtask-harness")
         {
             touched.insert("xtask-harness".to_owned());
@@ -664,12 +664,12 @@ mod tests {
         let ws = Workspace {
             root: PathBuf::from("/w"),
             members: vec![
-                member("dna-calc", "apps/dna-calc"),
+                member("dna-calc-preview", "apps/dna-calc-preview"),
                 member("dna-onecalc", "apps/dna-onecalc"),
                 member("xtask-harness", "tools/xtask-harness"),
             ],
         };
-        for app in ["dna-calc", "dna-onecalc"] {
+        for app in ["dna-calc-preview", "dna-onecalc"] {
             let path = format!("apps/{app}/tests/smoke/cases.rs");
             assert_eq!(
                 touched_packages(&ws, &BTreeSet::from([path])),

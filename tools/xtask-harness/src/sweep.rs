@@ -126,11 +126,11 @@ fn ceiling(ws: &Workspace) -> (bool, String) {
                 }
             }
         }
-        if let Some(calc) = ws.member("dna-calc") {
+        if let Some(calc) = ws.member("dna-calc-preview") {
             let direct = resolved.reach(&calc.id, |edge| edge.normal || edge.build, true);
             if direct.contains("dna-onecalc") {
                 findings.push(format!(
-                    "[{target}] dna-calc depends directly on dna-onecalc; what the apps share belongs in dna-formula-ui"
+                    "[{target}] dna-calc-preview depends directly on dna-onecalc; what the apps share belongs in dna-formula-ui"
                 ));
             }
         }

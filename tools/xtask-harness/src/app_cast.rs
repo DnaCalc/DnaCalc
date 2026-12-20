@@ -14,10 +14,10 @@ use std::sync::Arc;
 
 pub(super) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let [flag, out] = args else {
-        return Err("expected app cast calc --out <directory>".into());
+        return Err("expected app cast classic-preview --out <directory>".into());
     };
     if flag != "--out" {
-        return Err("expected app cast calc --out <directory>".into());
+        return Err("expected app cast classic-preview --out <directory>".into());
     }
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
