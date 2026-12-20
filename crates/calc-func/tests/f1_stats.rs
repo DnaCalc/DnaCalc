@@ -4480,6 +4480,47 @@ fn ets_step_needs_an_anchoring_run() {
     exact(stat(&[0xc07f400000000000, 0x4043a41558435fa0, 0x407e58014b029271, 0x408e0f2e424eb446, 0x408e456a9d82a2c0]), w(0x407ea3503812a6ba));
 }
 
+/// Values past the double range in an ETS history (Excel 16.0.20625, sweep280 stats r11 s01 and
+/// s01b; A1:A6 = 10, 12, 15, 14, 18, 21 at times 1 to 6 and C7 = ROUND(8E+307*2,-308)). Each sum or
+/// difference the fit stores is 0 past the range; the starting level and the starting slope's
+/// regression read such a value as 0, the extension and the recurrence as the number past every one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn ets_values_past_the_double_range() {
+    use calc_func::value::CalcValue;
+    let w = f64::from_bits;
+    let a = [10.0, 12.0, 15.0, 14.0, 18.0, 21.0];
+    let times = |k: usize| col(&(1..=k).map(|i| i as f64).collect::<Vec<_>>());
+    let with_past = |k: usize, at: usize| {
+        arr_values(
+            (0..k)
+                .map(|i| vec![if i == at { CalcValue::excel_overflow_number(w(0x7ff1_ccf3_85eb_c8a0)).unwrap() } else { n(a[i]) }])
+                .collect(),
+        )
+    };
+    // =FORECAST.ETS(5,VSTACK(C7,A2:A4),B1:B4), (5,VSTACK(A1:A2,C7,A4),B1:B4), (7,VSTACK(A1:A5,C7),B1:B6)
+    // and (7,VSTACK(C7,A2:A6),B1:B6,0).
+    exact(call("FORECAST.ETS", vec![n(5.0), with_past(4, 0), times(4)]), w(0x401c71b534c02623));
+    exact(call("FORECAST.ETS", vec![n(5.0), with_past(4, 2), times(4)]), w(0x404840ee3b93b00e));
+    exact(call("FORECAST.ETS", vec![n(7.0), with_past(6, 5), times(6)]), w(0x404b680de211ecc2));
+    exact(call("FORECAST.ETS", vec![n(7.0), with_past(6, 0), times(6), n(0.0)]), w(0x4035051636017011));
+    // A gap between -9E+307 and 9E+307 fills -9E+307, their stored change being 0:
+    // =FORECAST.ETS(6,P1:P4,Q1:Q4,0,1) over -9E+307, 9E+307, 1, 2 at times 1, 3, 4, 5.
+    exact(
+        call("FORECAST.ETS", vec![n(6.0), col(&[-9e307, 9e307, 1.0, 2.0]), col(&[1.0, 3.0, 4.0, 5.0]), n(0.0), n(1.0)]),
+        w(0xff720c2e0c1db558),
+    );
+    // Times -DBL_MAX and DBL_MAX have no step: =FORECAST.ETS(5,A1:A2,VSTACK(-C6,C6)), and with ,0.
+    for season in [1.0, 0.0] {
+        error(call("FORECAST.ETS", vec![n(5.0), col(&[10.0, 12.0]), col(&[-f64::MAX, f64::MAX]), n(season)]), Num);
+    }
+    // The seasonal starting states store each overflowing sum as 0:
+    // =FORECAST.ETS(6.5,{9E+307;-9E+307;9E+307;-9E+307;9E+307;-9E+307},B1:B6,2) and at 7.
+    let swing = col(&[9e307, -9e307, 9e307, -9e307, 9e307, -9e307]);
+    exact(call("FORECAST.ETS", vec![n(6.5), swing.clone(), times(6), n(2.0)]), w(0xffc33fc9ee97f70a));
+    exact(call("FORECAST.ETS", vec![n(7.0), swing, times(6), n(2.0)]), w(0x7fb9c84716a61c96));
+}
+
 /// Timelines at the ends of the double range (lane cbn1, run 7, re-asked fuzz rows of seeds 20261217
 /// and 20261219, Excel 16.0.20625): the largest double as the shortest interval of a timeline given in
 /// time order is #DIV/0!; a lone gap of 2^31 or more steps that overflows counts as one step; an

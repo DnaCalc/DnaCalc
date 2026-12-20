@@ -49,6 +49,8 @@ fn is_matrix(value: &CalcValue) -> bool {
 #[derive(Clone, Copy)]
 enum Point {
     Number(f64),
+    /// Excel's number past the largest double ([`CalcValue::is_excel_overflow`]), its NaN bits.
+    Beyond(f64),
     /// A blank cell.
     Blank,
     /// Text, a logical or a reference an array of references holds.
@@ -60,6 +62,7 @@ fn vector(data: &Grid, count_nonempty: bool) -> Step<Vec<Point>> {
     data.cells
         .iter()
         .map(|v| match v.core_ref() {
+            CoreRef::Number(n) if v.is_excel_overflow() => Ok(Point::Beyond(n)),
             CoreRef::Number(v) => Ok(Point::Number(v)),
             CoreRef::Error(e) => fail(e),
             // COUNTA uses the number of admitted observations for each time.
@@ -82,11 +85,22 @@ fn vector(data: &Grid, count_nonempty: bool) -> Step<Vec<Point>> {
 /// neighbours and one at either end shortens the series (sweep280 stats r9 ets1: with the values
 /// D1:D16 blank at rows 1, 5 and 12, `=FORECAST.ETS(17,D1:D16,E1:E16,1,0)` is 18.49619230579932
 /// and over D2:D16 18.827803687633143, while with completion 1 both are 20.44591922279397).
+/// A value past the largest double is the number past every one, here the infinity of its sign
+/// ([`beyond_every_number`]); the fit's stores then read it as they read any overflow
+/// ([`stored`], [`Model::run`]). A time past the largest double keeps its bits (not yet measured).
 fn numeric_pairs(y: Vec<Point>, t: Vec<Point>, completion: f64) -> (Vec<f64>, Vec<f64>) {
-    y.into_iter().zip(t).filter_map(|pair| match pair {
-        (Point::Number(y), Point::Number(t)) => Some((y, t)),
-        (Point::Blank, Point::Number(t)) if completion == 0.0 => Some((0.0, t)),
-        _ => None,
+    use crate::ported::real_policy::beyond_every_number;
+    y.into_iter().zip(t).filter_map(|(y, t)| {
+        let t = match t {
+            Point::Number(t) | Point::Beyond(t) => t,
+            _ => return None,
+        };
+        match y {
+            Point::Number(y) => Some((y, t)),
+            Point::Beyond(y) => Some((beyond_every_number(y), t)),
+            Point::Blank if completion == 0.0 => Some((0.0, t)),
+            _ => None,
+        }
     }).unzip()
 }
 
@@ -685,6 +699,12 @@ fn timeline_step(site: &Site<'_>, times: &[f64], intervals: &[f64]) -> Step<(f64
     let mut sorted: Vec<_> = intervals.iter().copied().enumerate().collect();
     sorted.sort_by(|a, b| a.1.total_cmp(&b.1));
     let minimum = sorted[0].1;
+    // A timeline whose shortest interval overflows has no step: #NUM!, whatever the seasonality
+    // (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: `=FORECAST.ETS(5,A1:A2,VSTACK(-C6,C6))`
+    // over times -DBL_MAX and DBL_MAX, with seasonality 0 too).
+    if minimum == f64::INFINITY {
+        return fail(WorksheetErrorCode::Num);
+    }
     if !minimum.is_finite() || minimum <= 0.0 {
         return Err(unfinished(site));
     }
@@ -1717,11 +1737,9 @@ fn prepare(
         // (Excel 16.0.20625, sweep280 stats r11 s01 and s01b: with SUM, 9E+307 twice at one time
         // among 1, 2, 4, 5 forecasts as 0 there, 7.223221070288287, and at the last time
         // 1.278823021363857; with AVERAGE or SUM, 9E+307 or -9E+307 twice at the first time before
-        // 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does).
-        values.push(if value.is_infinite() { 0.0 } else { value });
-    }
-    if values.iter().any(|v| !v.is_finite()) {
-        return Err(unfinished(site));
+        // 1E+307..4E+307 forecasts 3.893557044399001e307, as 0 there does). A lone reading is
+        // no aggregate and keeps its value, the number past every one included (see Model::run).
+        values.push(if group.len() > 1 && !value.is_finite() { 0.0 } else { value });
     }
     let mut completed = Vec::with_capacity(count);
     completed.push(values[0]);
@@ -1764,21 +1782,23 @@ fn prepare(
                 {
                     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
                     time = excel_x87_sub(time, stride);
-                    let change = excel_x87_sub(values[i + 1], values[i]);
+                    // The change between the neighbours is stored, past the range as 0 ([`stored`]),
+                    // and so is the filled value: -9E+307 and 9E+307 two steps apart fill -9E+307
+                    // (Excel 16.0.20625, sweep280 stats r11 s01: `=FORECAST.ETS(6,P1:P4,Q1:Q4,0,1)`
+                    // over -9E+307, 9E+307, 1, 2 at times 1, 3, 4, 5 is -7.920899999999802e305).
+                    let change = stored(excel_x87_sub(values[i + 1], values[i]));
                     let product = excel_x87_mul(change, excel_x87_sub(time, previous));
                     let delta = excel_x87_div(product, excel_x87_sub(next, previous));
                     if delta.is_finite() {
-                        *cell = excel_x87_add(values[i], delta);
+                        *cell = stored(excel_x87_add(values[i], delta));
                         continue;
                     }
                 }
-                *cell = values[i] + (values[i + 1] - values[i]) * (j as f64 / gap as f64);
+                let change = stored(values[i + 1] - values[i]);
+                *cell = stored(values[i] + stored(change * (j as f64 / gap as f64)));
             }
         }
         completed.push(values[i + 1]);
-    }
-    if completed.iter().any(|v| !v.is_finite()) {
-        return Err(unfinished(site));
     }
     Ok(Series {
         calendar,
@@ -2332,12 +2352,18 @@ fn extended_history(y: &[f64]) -> Vec<f64> {
     extended
 }
 
+/// The starting trend: the regression over the history, extended to seven points when shorter,
+/// with each point read as stored ([`stored`]), so a value past every number counts as 0 there,
+/// while the extension's own regression and its points keep it (each sum of it stored as 0).
+/// Excel 16.0.20625, sweep280 stats r11 s01 and s01b, with C7 = ROUND(8E+307*2,-308) among
+/// 10, 12, 15, 14, 18, 21 at times 1 to 6: `=FORECAST.ETS(5,VSTACK(C7,A2:A4),B1:B4)` is
+/// 7.111042808750002, `=FORECAST.ETS(5,VSTACK(A1:A2,C7,A4),B1:B4)` 48.507270285714284,
+/// `=FORECAST.ETS(7,VSTACK(A1:A5,C7),B1:B6)` 54.812923678161965 and
+/// `=FORECAST.ETS(7,VSTACK(C7,A2:A6),B1:B6,0)` 21.019870162344947.
 fn initial_slope(y: &[f64]) -> f64 {
-    if y.len() >= 7 {
-        regression_slope(y)
-    } else {
-        regression_slope(&extended_history(y))
-    }
+    let history = if y.len() >= 7 { y.to_vec() } else { extended_history(y) };
+    let read: Vec<f64> = history.into_iter().map(stored).collect();
+    regression_slope(&read)
 }
 
 /// The parameter search validates on the last min(floor(0.4 N), max(10, 2p,
@@ -2374,6 +2400,7 @@ struct Initial {
 impl Model {
     /// The application and parameter search use this same recurrence. During
     /// validation only the transition runs; observations no longer update it.
+    /// The starting level is the first value as stored, past every number 0 ([`initial_slope`]).
     fn run(y: &[f64], alpha: f64, beta: f64, validation: Option<usize>) -> Self {
         Self::run_initialized(
             y,
@@ -2381,7 +2408,7 @@ impl Model {
             beta,
             validation,
             Initial {
-                level: y[0],
+                level: stored(y[0]),
                 trend: initial_slope(y),
                 seasons: vec![0.0; 2],
                 period: 2,
@@ -4455,9 +4482,16 @@ const SHORT_TWO_PARAMETERS: &[(f64, f64, f64)] = &[
 ///   (y_0 - raw_0) + c and seasons_q = raw_q - c;
 /// - the initial trend is the least-squares slope of the deseasonalised
 ///   (extended) history e_j - seasons_(j mod p).
+/// Every sum, difference and product here is stored as the fit stores one, past the range as 0
+/// ([`stored`]; Excel 16.0.20625, sweep280 stats r11 s01 and s01b: over 9E+307 and -9E+307 in
+/// turn at times 1 to 6, `=FORECAST.ETS(6.5,...,B1:B6,2)` is -2.703446072460288e307 and
+/// `=FORECAST.ETS(7,...,B1:B6,2)` 1.8104971146117115e307, where the overflowing moving sums
+/// and level kept as infinities gave -5.386182847145855e307 and -5.363120846681855e307).
 /// Returns the initial states and the (extended) history.
 fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
-    use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_sub};
+    let add = |a, b| stored(excel_x87_add(a, b));
+    let sub = |a, b| stored(excel_x87_sub(a, b));
     let p = period;
     let start = (7 * p).div_ceil(2);
     let mut e = y.to_vec();
@@ -4469,13 +4503,13 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
         for q in 0..p {
             let phase: Vec<f64> = (q..n).step_by(p).map(|i| y[i]).collect();
             if phase.len() > 1 {
-                tau += regression_slope(&phase);
+                tau = stored(tau + regression_slope(&phase));
             }
         }
         tau /= p as f64;
         tau /= p as f64;
         for j in n..start {
-            e.push(y[j % p] + (j - j % p) as f64 * tau);
+            e.push(stored(y[j % p] + stored((j - j % p) as f64 * tau)));
         }
     }
     let m = e.len().min(5 * p);
@@ -4484,12 +4518,12 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     let pivot = p / 2 - 1;
     let mut sum = 0.0;
     for &v in &e[..w] {
-        sum += v;
+        sum = stored(sum + v);
     }
     let mut trend = Vec::with_capacity(len);
     trend.push(sum / w as f64);
     for t in 1..len {
-        sum = (sum - e[t - 1]) + e[t + w - 1];
+        sum = stored(stored(sum - e[t - 1]) + e[t + w - 1]);
         trend.push(sum / w as f64);
     }
     let mut phase_sum = vec![0.0; p];
@@ -4512,9 +4546,9 @@ fn excel_seasonal_initial(y: &[f64], period: usize) -> (Initial, Vec<f64>) {
     }
     // Before observation zero, the most recent phase is p - 1.
     let center = seasonal_center(&raw, 0);
-    let seasons: Vec<f64> = raw.iter().map(|&v| v - center).collect();
-    let adjusted: Vec<f64> = e.iter().enumerate().map(|(j, &v)| v - seasons[j % p]).collect();
-    let level = (y[0] - raw[0]) + center;
+    let seasons: Vec<f64> = raw.iter().map(|&v| stored(v - center)).collect();
+    let adjusted: Vec<f64> = e.iter().enumerate().map(|(j, &v)| stored(v - seasons[j % p])).collect();
+    let level = stored(stored(y[0] - raw[0]) + center);
     let initial = Initial { level, trend: regression_slope(&adjusted), seasons, period, gamma: 0.0 };
     (initial, e)
 }
