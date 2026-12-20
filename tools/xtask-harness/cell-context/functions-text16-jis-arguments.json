@@ -1,0 +1,16 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"text16-jis-arguments":{"names":{},"sheets":[{"cells":{"A1":"0x4028ae147ae147ae","A2":"text:ＡＢＣ１２３","A3":"text:ｱｶﾞ","A4":"logical:true","A5":"=1/0","A7":"text:😀"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=JIS(A1)","function":"JIS","id":"text16-jis-arguments 0000","layout":"text16-jis-arguments","layout_sha":"fa02cf3f52fd4655977ccc649416c3bcd31b9d46ae1cf9b2052d1b2fec5cbefa"},
+{"at":"D!AC1","formula":"=JIS(A2)","function":"JIS","id":"text16-jis-arguments 0001","layout":"text16-jis-arguments","layout_sha":"9e6494714593aaed8871a6ba5b3493905b69423473ac3bc6d4282a978bec3278"},
+{"at":"D!AC1","formula":"=JIS(A3)","function":"JIS","id":"text16-jis-arguments 0002","layout":"text16-jis-arguments","layout_sha":"020cf10ffb2d01ceea8cdc2ba87ae0d58db0b3394c750a8fa3f4b64962b732d6"},
+{"at":"D!AC1","formula":"=JIS(A4)","function":"JIS","id":"text16-jis-arguments 0003","layout":"text16-jis-arguments","layout_sha":"ebd48ee104f997bbabd0f8e2f0e54830e4772d0afe3e291181a3e58509b80c76"},
+{"at":"D!AC1","formula":"=JIS(A5)","function":"JIS","id":"text16-jis-arguments 0004","layout":"text16-jis-arguments","layout_sha":"c168b84137405fd332173a0644085aec9c2397495ec0be89631e221bc918dc55"},
+{"at":"D!AC1","formula":"=JIS(A6)","function":"JIS","id":"text16-jis-arguments 0005","layout":"text16-jis-arguments","layout_sha":"82aba5ac60f1aa72c755ed47a9d9dacd61d4e7995999291968b335d8a8cf8430"},
+{"at":"D!AC1","formula":"=JIS(A7)","function":"JIS","id":"text16-jis-arguments 0006","layout":"text16-jis-arguments","layout_sha":"7d3915eecb4f2bb39ef5959941305da2da734ddac97546b195c43816f66246e1"},
+{"at":"D!AC1","formula":"=JIS(\"アガ\")","function":"JIS","id":"text16-jis-arguments 0007","layout":"text16-jis-arguments","layout_sha":"792931c3580bb66df005e4cbaca7ef5139a5b0d1b9edce5ba875dabb8ef4e14b"},
+{"at":"D!AC1","formula":"=JIS(A1:A3)","function":"JIS","id":"text16-jis-arguments 0008","layout":"text16-jis-arguments","layout_sha":"4303e30c34b9797934a85bb1da075bf9ad1d69e7dff4eb7287c050dbce31a9a0"},
+{"at":"D!AC1","formula":"=JIS({\"a\",\"b\"})","function":"JIS","id":"text16-jis-arguments 0009","layout":"text16-jis-arguments","layout_sha":"75bc0eb1a4174e276cba74c91b11a8ed0941ea1f738e08dd1d14377bd7cfdba5"},
+{"at":"D!AC1","formula":"=jis(\"x\")","function":"jis","id":"text16-jis-arguments 0010","layout":"text16-jis-arguments","layout_sha":"0d32c853154023f5d7dcad47471d9688022814f2b205f40405521be780352155"},
+{"at":"D!AC1","formula":"=ISERROR(JIS(A2))","function":"ISERROR","id":"text16-jis-arguments 0011","layout":"text16-jis-arguments","layout_sha":"01eadd99ce467307230310467c4f0b4561d7e533b5b4eea947fb0d1c6735f2cf"},
+{"at":"D!AC1","formula":"=ERROR.TYPE(JIS(A5))","function":"ERROR.TYPE","id":"text16-jis-arguments 0012","layout":"text16-jis-arguments","layout_sha":"2c34ba7825cf18b2c8520ecc091cbd3d37f4d3ec4d71acee8b82972074d4d179"},
+{"at":"D!AC1","formula":"=IFNA(JIS(A3),\"na\")","function":"IFNA","id":"text16-jis-arguments 0013","layout":"text16-jis-arguments","layout_sha":"8f36d3b3b894036bf7f3bc6352f90d34f75d385ab736d77ed89396dc7abb556b"}
+]}

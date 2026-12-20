@@ -6,7 +6,7 @@ use calc_func::value::{
     SheetId, WorksheetErrorCode,
 };
 use calc_func::{
-    CellReader, EvalServices, FunctionCallScratch, FunctionCallTarget, FunctionFault, Notation,
+    Availability, CellReader, EvalServices, FunctionCallScratch, FunctionCallTarget, FunctionFault, Notation,
     ParameterClass, PreparedArguments, ReferenceText, SubtotalExclusions, Unreadable, WeekState,
     catalogue, invoke,
 };
@@ -399,6 +399,19 @@ fn resolve_target(
         .addin_surface(function)
         .is_some_and(|(library, _)| library_open(library) == Some(false))
     {
+        return Err(WitnessOutcome::Value(CalcValue::error(
+            WorksheetErrorCode::Name,
+        )));
+    }
+    // A name Excel on Windows does not hold (JIS) is a name Excel does not know: one #NAME?
+    // whatever its arguments, as the formula route answers it (Catalogue::resolve_surface; Excel
+    // 16.0.20625, sweep280 text/r17 jis1.txt: JIS of a number, a text, TRUE, an error, a blank, a
+    // range and an array are each #NAME?, ERROR.TYPE 5).
+    if catalogue().entries().any(|entry| {
+        entry.notation() == Notation::Call
+            && entry.availability() == Availability::AbsentOnWindows
+            && entry.spelling().eq_ignore_ascii_case(function)
+    }) {
         return Err(WitnessOutcome::Value(CalcValue::error(
             WorksheetErrorCode::Name,
         )));
@@ -1529,6 +1542,25 @@ mod tests {
             "fault:NotCatalogued"
         );
         assert_eq!(calculate("EUROCONVERT", &args, None, Some(&unknown), true), "error:Name");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_name_excel_on_windows_does_not_hold_is_one_name_error() {
+        // Excel 16.0.20625, sweep280 text/r17 jis1.txt: JIS(12.34), JIS("ＡＢＣ１２３"), JIS(TRUE),
+        // JIS(A1:A3) and JIS({"a","b"}) are each one #NAME?.
+        let context = WitnessInvocation::default();
+        for args in [
+            vec![Value::String("0x4028ae147ae147ae".into())],
+            vec![Value::String("ＡＢＣ１２３".into())],
+            vec![Value::Bool(true)],
+            vec![serde_json::json!([["a", "b"]])],
+            vec![],
+        ] {
+            assert_eq!(calculate("JIS", &args, None, Some(&context), true), "error:Name");
+            assert_eq!(calculate("jis", &args, None, None, false), "error:Name");
+        }
+        assert_eq!(calculate("NOSUCHFUNCTION", &[], None, None, false), "fault:NotCatalogued");
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
