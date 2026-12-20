@@ -583,7 +583,10 @@ impl ParsedComplex {
         // IMPOWER("1e150+1e-160i",1) is "1E+150" and "1e300+1e-9i" is #NUM! for its modulus
         // (sweep280 cfr2 09).
         // Excel's overflow number is a positive real (sweep280, Excel 16.0.20625: IMPOWER(G2,0) is
-        // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0).
+        // "1" and IMPOWER(G2,-1) "0", as POWER(G2,0) and POWER(G2,-1) are 1 and 0); the negative one is
+        // not, its argument is #DIV/0! (sweep280 cfr2 S10, C15 = ROUND(-8E+307*2,-308): IMPOWER(C15,0),
+        // IMPOWER(C15,-1) and IMPOWER(C15,-1.5) are #NUM!, IMARGUMENT(C15) #DIV/0!), which is why the
+        // test is the sign bit and not `re >= 0`.
         let positive_real = self.im == 0.0 && self.re.is_sign_positive();
         let argument = if positive_real {
             0.0
@@ -607,7 +610,9 @@ impl ParsedComplex {
         // An angle `argument * n` that overflows binary64 decides before the magnitude: "0" for a
         // negative exponent and #NUM! for a positive one, whatever the modulus (Excel 16.0.20625
         // through Touchstone, dc-3gtyc, lane cbn1: IMPOWER(-0.49, -1e308) is "0" where -1e300 is
-        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883).
+        // #NUM!; the edge is the double at which n * PI overflows, 0x7fd45f306dc9c882 -> c883). It decides
+        // before a zero modulus too: IMPOWER("-1e-200+1e-200i",-(2^1023)), both squares dropped, is "0"
+        // (sweep280 cfr2 S10).
         let angle = crate::ported::excel_numeric::excel_x87_mul(argument, exponent);
         if angle.is_infinite() {
             return if exponent < 0.0 {
