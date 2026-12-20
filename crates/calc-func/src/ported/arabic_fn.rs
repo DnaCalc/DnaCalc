@@ -14,6 +14,15 @@ fn roman_value(ch: char) -> Option<i64> {
     }
 }
 
+/// ARABIC's reading of a Roman numeral. Text of more than 255 UTF-16 units is #VALUE!, counted
+/// before trimming; the space, tab, line feed and carriage return are trimmed from both ends and no
+/// other character (vertical tab, form feed and the no-break space are #VALUE!); one '-' may lead,
+/// with nothing between it and the numerals, and alone it is #NUM!. From the right, a numeral below
+/// the largest seen so far is taken off, any other is added, so the total may be negative (Excel
+/// 16.0.20625, sweep280 whole r13 S19 and f1: ARABIC(CHAR(9)&"IV"&CHAR(10)) 4,
+/// ARABIC(CHAR(13)&"XL"&CHAR(13)) 40, ARABIC(CHAR(11)&"IV") and ARABIC(UNICHAR(160)&"IV") #VALUE!,
+/// ARABIC(" - IV ") #VALUE!, ARABIC(" - ") #NUM!, ARABIC(REPT(" ",254)&"IV") #VALUE!,
+/// ARABIC("IIIIIIV") -1, ARABIC("-IIIIIIV") 1, ARABIC("VIX") 4, ARABIC("IIV") 3).
 pub fn arabic_kernel(text: &ExcelText) -> Result<f64, WorksheetErrorCode> {
     let units = text.utf16_code_units();
     if units.len() > 255 {

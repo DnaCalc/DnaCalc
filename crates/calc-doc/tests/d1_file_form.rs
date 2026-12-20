@@ -381,6 +381,22 @@ fn d1_file_form__prefixed_text_is_left_as_written() {
     }
 }
 
+/// A call's name is a built-in function's before it is a LET name's, as Excel calls it (Excel
+/// 16.0.20625, sweep280 whole r15 nm2: `=LET(t,7,T(t))` is "", `=LET(abs,LAMBDA(x,x*10),abs(-5))`
+/// 5, `=LET(f,LAMBDA(x,x*10),F(5))` 50), so only a call of a name no function has is written as a
+/// call of the parameter. The stored forms are inferred from those answers, not read from a file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn d1_file_form__a_call_named_as_a_function_calls_the_function() {
+    for (entered, stored) in [
+        ("LET(t,7,T(t))", "_xlfn.LET(_xlpm.t,7,T(_xlpm.t))"),
+        ("LET(abs,LAMBDA(x,x*10),abs(-5))", "_xlfn.LET(_xlpm.abs,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*10),abs(-5))"),
+        ("LET(f,LAMBDA(x,x*10),F(5))", "_xlfn.LET(_xlpm.f,_xlfn.LAMBDA(_xlpm.x,_xlpm.x*10),_xlpm.F(5))"),
+    ] {
+        assert_eq!(form(entered, &[]).0, stored, "{entered}");
+    }
+}
+
 /// The save's prefix table is measured over every function Excel 16 knows; calc-func's
 /// file-prefix metadata covers the functions it catalogues. Every catalogued function's prefix
 /// agrees with what Excel stored for it in the measurement.

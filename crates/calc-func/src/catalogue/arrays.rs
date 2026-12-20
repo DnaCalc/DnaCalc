@@ -322,7 +322,7 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
                 CoreRef::Array(array)
                     if (array.is_boxed() || group_reference) && fallback.callable_value().is_none() =>
                 {
-                    CalcValue::array(array.clone().given_as_one_value())
+                    CalcValue::array(array.clone().given_as_one_value(services.one_value_made()))
                 }
                 _ => fallback,
             })
