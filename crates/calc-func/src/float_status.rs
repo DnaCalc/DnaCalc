@@ -212,7 +212,10 @@ pub(crate) fn met(
 // `CUBESET("bad","s")`, `CUBERANKEDMEMBER("bad","s",1)`, `CUBEMEMBERPROPERTY("bad","m","p")` or
 // `CUBEKPIMEMBER("bad","k",1)` DSUM gives record 2's alone (cfr2 fx-fn-9zd-2 0002-0007); as in a
 // formula, an error result cannot tell clearing from being checked, and they stand with the
-// clearing lookup functions. CUBESETCOUNT is not measured in this place.
+// clearing lookup functions. CUBESETCOUNT is not measured in this place. MUNIT, EXPAND, WRAPROWS
+// and WRAPCOLS clear it: with f `MUNIT(1)`, `MUNIT(2)`, `EXPAND({5},1,1)`, `WRAPROWS({5},1)` or
+// `WRAPCOLS({5},1)` DSUM gives 0, and with f `MUNIT(0)`, #VALUE!, record 2's alone (cfr2
+// fx-fn-i71-2, fx-fn-82e-3).
 const CRITERION_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "CELL", "CHOOSE", "ERROR.TYPE",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "INDIRECT", "INFO", "ISBLANK", "ISERR", "ISERROR",
@@ -226,12 +229,12 @@ const CRITERION_CLEARS: &[&str] = &[
     "CONCATENATE", "CONFIDENCE.T", "CONVERT", "COT", "COTH", "COUNT", "COUNTA", "COUPDAYBS",
     "COUPDAYS", "COUPDAYSNC", "COUPNCD", "COUPPCD", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBEVALUE", "DATEVALUE",
-    "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "F.INV", "F.INV.RT",
+    "DAYS", "DB", "DBCS", "DELTA", "DOLLAR", "DROP", "DURATION", "ENCODEURL", "EXACT", "EXPAND", "F.INV", "F.INV.RT",
     "FALSE", "FILTER", "FILTERXML", "FIND", "FINDB", "FINV", "FIXED", "FORECAST.ETS",
     "FORECAST.ETS.CONFINT", "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORMULATEXT",
     "FVSCHEDULE", "GCD", "GESTEP", "GETPIVOTDATA", "HLOOKUP", "HSTACK", "IMABS", "IMAGINARY", "IMCONJUGATE",
     "IMEXP", "IMREAL", "IMSUB", "INDEX", "ISEVEN", "ISFORMULA", "ISODD", "ISOMITTED", "LEFT",
-    "LEFTB", "LEN", "LENB", "LINEST", "LOOKUP", "LOWER", "MAP", "MATCH", "MDURATION", "MID", "MIDB",
+    "LEFTB", "LEN", "LENB", "LINEST", "LOOKUP", "LOWER", "MAP", "MATCH", "MDURATION", "MID", "MIDB", "MUNIT",
     "N", "NETWORKDAYS", "NETWORKDAYS.INTL", "NOT", "NUMBERVALUE", "OFFSET", "OR", "PERCENTOF",
     "PROPER", "RAND", "REDUCE", "REGEXEXTRACT", "REGEXREPLACE", "REGEXTEST", "REPLACE", "REPLACEB",
     "REPT", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS", "SCAN", "SEARCH", "SEARCHB", "SEC", "SECH",
@@ -239,7 +242,7 @@ const CRITERION_CLEARS: &[&str] = &[
     "TEXTAFTER", "TEXTBEFORE", "TEXTJOIN", "TEXTSPLIT", "TIMEVALUE", "TINV", "TOCOL", "TOROW",
     "TRANSPOSE", "TREND", "TRIM", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "UNIQUE",
     "UPPER", "USDOLLAR", "VALUE", "VALUETOTEXT", "VLOOKUP", "VSTACK", "WORKDAY", "WORKDAY.INTL",
-    "WRAPCOLS", "XLOOKUP", "XMATCH", "XOR",
+    "WRAPCOLS", "WRAPROWS", "XLOOKUP", "XMATCH", "XOR",
 ];
 
 const CRITERION_CHECKS: &[&str] = &[
@@ -300,6 +303,12 @@ const CRITERION_CHECKS: &[&str] = &[
 // F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
 // measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
 // all pass it over (asked in fn-5uo-2).
+// MUNIT clears it: with f `MUNIT(1)` the formula is 0, with `MUNIT(0)`, #VALUE!, 10, and
+// `=IF(N1,1,2)*0+IFERROR(SUM(MUNIT(2))*0,10)+IFERROR(ROUND(5,0)*0,1)` is 0 (cfr2 fx-fn-i71-2).
+// EXPAND, WRAPROWS and WRAPCOLS are not checked (`=IF(C1,1,2)*0+ROWS(EXPAND({1},2,2,0))` is 2,
+// alike over WRAPROWS({1,2,3},2) and WRAPCOLS({1,2,3},2); cfr2 rel-B06-10); ROWS clearing it, that
+// cannot tell passing over from clearing, and they stand with TAKE, DROP, TOCOL and TOROW, the
+// reshaping functions that clear it (asked in fn-61c-2 through SUM, which is checked).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -331,19 +340,19 @@ const FORMULA_CLEARS: &[&str] = &[
     "CONCATENATE", "CONVERT", "CORREL", "COT", "COTH", "COUNT", "COUNTA", "COUNTBLANK", "COUNTIF",
     "COUNTIFS", "COVAR", "COVARIANCE.P", "COVARIANCE.S", "CSC", "CSCH", "CUBEKPIMEMBER",
     "CUBEMEMBER", "CUBEMEMBERPROPERTY", "CUBERANKEDMEMBER", "CUBESET", "CUBESETCOUNT", "CUBEVALUE",
-    "DATEVALUE", "DROP", "DSUM", "EXACT", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
+    "DATEVALUE", "DROP", "DSUM", "EXACT", "EXPAND", "FALSE", "FORECAST", "FORECAST.ETS", "FORECAST.ETS.CONFINT",
     "FORECAST.ETS.SEASONALITY", "FORECAST.ETS.STAT", "FORECAST.LINEAR", "FVSCHEDULE", "GCD",
     "IMABS", "IMAGINARY", "IMCONJUGATE", "IMEXP", "IMREAL", "IMSUB", "INTERCEPT", "ISBLANK",
     "ISERR", "ISERROR", "ISLOGICAL", "ISNA", "ISNONTEXT", "ISNUMBER", "ISOMITTED", "ISREF",
     "ISTEXT", "LARGE", "LCM", "LEFT", "LEFTB", "LEN", "MAP", "MAX", "MAXA", "MAXIFS", "MEDIAN",
-    "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "NOT", "OR", "PEARSON",
+    "MID", "MIN", "MINA", "MINIFS", "MODE", "MODE.MULT", "MODE.SNGL", "MUNIT", "NOT", "OR", "PEARSON",
     "PERCENTILE", "PERCENTILE.EXC", "PERCENTILE.INC", "PI", "PROB", "PRODUCT", "QUARTILE",
     "QUARTILE.EXC", "QUARTILE.INC", "RAND", "REDUCE", "RIGHT", "RIGHTB", "ROMAN", "ROW", "ROWS",
     "RSQ", "SCAN", "SEC", "SECH", "SHEET", "SHEETS", "SLOPE", "SMALL", "STDEV", "STDEV.P",
     "STDEV.S", "STDEVA", "STDEVP", "STDEVPA", "STEYX", "SUBTOTAL", "SUMIF", "SUMIFS", "SUMX2MY2",
     "SUMX2PY2", "SUMXMY2", "TAKE", "TANH", "TEXTJOIN", "TIMEVALUE", "TOCOL", "TOROW", "TRIM",
     "TRIMMEAN", "TRIMRANGE", "TRUE", "TYPE", "UNICHAR", "UNICODE", "VALUETOTEXT", "VAR", "VAR.P",
-    "VAR.S", "VARA", "VARP", "VARPA", "XOR",
+    "VAR.S", "VARA", "VARP", "VARPA", "WRAPCOLS", "WRAPROWS", "XOR",
 ];
 
 const FORMULA_CHECKS: &[&str] = &[

@@ -19,7 +19,7 @@
 
 #[cfg(test)]
 use super::FunctionId;
-use super::{CatalogueEntry, Family, Kernel};
+use super::{CatalogueEntry, Family, Kernel, excel_hi16_zero};
 use crate::call::{EvalServices, FunctionFault};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{
@@ -204,15 +204,18 @@ fn whole(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<i64> {
 }
 
 /// The height or width argument `index`, truncated, with the sign of the value given: the
-/// reference's own `own` when it is not given, and `None` for an extent of exactly zero. Zero
-/// is checked after both dimensions have been read.
+/// reference's own `own` when it is not given, and `None` for an extent that is zero as Excel
+/// tests a number for zero, its top 16 bits clear ([`excel_hi16_zero`]): 0 and a positive
+/// subnormal below 2^-1026, where 1E-300 is a fraction (Excel 16.0.20625, cfr2 B06-aggregate,
+/// C4 = 2^-1022*(1+2^-52)-2^-1022, the least subnormal: `=ROWS(OFFSET(A2,0,0,C4,1))` is #REF!).
+/// Zero is checked after both dimensions have been read.
 fn extent(site: &Site<'_>, index: usize, value: Option<&CalcValue>, own: u32) -> Step<(Option<i64>, bool)> {
     match value {
         None => Ok((Some(i64::from(own)), false)),
         Some(value) if value.is_missing() => Ok((Some(i64::from(own)), false)),
         Some(value) => {
             let n = site.whole_number_argument(index, value)?;
-            if n == 0.0 {
+            if n == 0.0 || excel_hi16_zero(n) {
                 return Ok((None, false));
             }
             Ok((Some(n.trunc().clamp(-4_000_000.0, 4_000_000.0) as i64), n < 0.0))
@@ -617,6 +620,12 @@ mod tests {
         // position (`OFFSET(B1,1,0,1,0)` is #REF!, Excel 16.0.20527).
         assert_eq!(
             run(vec![cell.clone(), n(0.0), n(0.0), n(0.0), n(1.0)]),
+            Ok(CalcValue::error(WorksheetErrorCode::Ref))
+        );
+        // The least subnormal is zero as Excel tests it (`=ROWS(OFFSET(A2,0,0,C4,1))` #REF!,
+        // cfr2 B06-aggregate).
+        assert_eq!(
+            run(vec![cell.clone(), n(0.0), n(0.0), n(f64::from_bits(1)), n(1.0)]),
             Ok(CalcValue::error(WorksheetErrorCode::Ref))
         );
         // A zero shift keeps a reference of several cells too.
