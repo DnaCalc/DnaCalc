@@ -28,17 +28,9 @@ pub(crate) fn text_from_str(s: &str) -> ExcelText {
 /// 2^-23 + 2^-34 below one at most 0, are this sum's rounding). It is one rule for every value:
 /// the two boundaries were a reading of it for -2^30 < x <= 2^31 (sweep280 text/r8: equal on
 /// 45,121 values at and around those boundaries).
-///
-/// The floor rounds toward minus infinity, and the offset comes off under that rounding: exact for
-/// every whole number below 2^84, one step down otherwise, so -DBL_MAX overflows to minus infinity
-/// while -1E+300 and DBL_MAX stay finite (Excel, cfr2 S24: `=DATE(2024,1,-DBL_MAX)` is #NUM!,
-/// `=DATE(2000,1,-1E+300)` and `=DATE(2024,1,DBL_MAX)` count their day as 32767).
 pub(crate) fn date_integer_floor(number: f64) -> f64 {
     const OFFSET: f64 = 2_147_483_648.0;
-    let whole = crate::ported::excel_numeric::excel_x87_add(number, OFFSET).floor();
-    let nearest = whole - OFFSET;
-    // `nearest - whole` is exact (Sterbenz), so it shows whether rounding to nearest went up.
-    if nearest - whole > -OFFSET { nearest.next_down() } else { nearest }
+    crate::ported::excel_numeric::excel_x87_add(number, OFFSET).floor() - OFFSET
 }
 
 // --- slices (text_slice_family.rs) --------------------------------------------------------------

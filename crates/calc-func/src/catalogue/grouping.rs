@@ -6,11 +6,12 @@
 //!
 //! - Rows group by equal row fields, text without regard to case (`East` and `east` are one
 //!   group, shown as the first spelling met). Groups sort ascending by each row field: numbers,
-//!   then text without regard to case, then logicals, errors, and blank fields last.
+//!   then text without regard to case, function values by name, then logicals, errors, and blank
+//!   fields last.
 //! - `field_headers`: omitted, the first row is a header row when the values' first cell is text
-//!   and the second a number, and is not shown; 0 no header row; 1 a header row, not shown; 2 no
-//!   header row, with `Row Field n` and `Value n` shown; 3 a header row, shown. Any other is
-//!   #VALUE!.
+//!   and the second is not (both text is #VALUE!), and is not shown; 0 no header row; 1 a header
+//!   row, not shown; 2 no header row, with `Row Field n` and `Value n` shown; 3 a header row,
+//!   shown. Any other is #VALUE!.
 //! - `total_depth`: 1 (default) a `Total` row at the end, 0 none, 2 a subtotal row after each group
 //!   of the first row field and `Grand Total` at the end (with two row fields or more, else
 //!   #VALUE!); a negative depth puts the totals before what they total. `field_relationship` 1
@@ -47,6 +48,7 @@ use super::comparison::{self, Want};
 use super::kit::{fail, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
+use crate::coerce::{self, Stop};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use std::cmp::Ordering;
@@ -209,7 +211,9 @@ fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
 }
 
 /// The sort entries of argument `index` (one value, an array, or the cells of a reference): whole,
-/// non-zero numbers.
+/// non-zero numbers. An entry is read only as a number: text or a logical is #VALUE!, though the
+/// header and depth arguments take them (Excel 16.0.20625, fx-fn-d2z-1: `..,SUM,0,0,"-1")` and
+/// `..,SUM,0,0,TRUE)` are #VALUE!, while `..,SUM,0,"1")` and `..,SUM,0,TRUE)` show the total).
 fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalServices<'_>) -> Step<Vec<i64>> {
     let Some(value) = a.get(index) else {
         return Ok(Vec::new());
@@ -227,6 +231,7 @@ fn sort_entries(site: &Site<'_>, a: &[CalcValue], index: usize, sv: &mut EvalSer
         let n = match cell.core_ref() {
             CoreRef::Number(n) if !cell.is_excel_overflow() => n,
             CoreRef::Error(code) => return fail(code),
+            CoreRef::Text(_) | CoreRef::Logical(_) => return fail(W::Value),
             _ => site.whole_number_argument(index, &cell)?,
         };
         if n == 0.0 || n.fract() != 0.0 || !n.is_finite() {
@@ -306,18 +311,34 @@ fn filter(
     Ok(keep)
 }
 
-/// The rank of a field's kind in the group order: numbers, text, logicals, errors, blanks.
+/// The kind of a blank field, last in the group order.
+const BLANK: u8 = 5;
+
+/// The rank of a field's kind in the group order: numbers, text, function values, logicals,
+/// errors, blanks, the order XMATCH and SORT give the kinds ([`super::lookup::callable_order`]).
 fn kind(value: &CalcValue) -> u8 {
+    if value.callable_value().is_some() {
+        return 2;
+    }
     match value.core_ref() {
         CoreRef::Number(_) => 0,
         CoreRef::Text(_) => 1,
-        CoreRef::Logical(_) => 2,
-        CoreRef::Error(_) => 3,
-        _ => 4,
+        CoreRef::Logical(_) => 3,
+        CoreRef::Error(_) => 4,
+        _ => BLANK,
     }
 }
 
+/// The order of two fields. Function values are told apart and ordered by name, as SORT and
+/// UNIQUE take them, every LAMBDA one (Excel 16.0.20625, fx-fn-d2z-1:
+/// `=GROUPBY(VSTACK(SUM,MAX,SUM),B2:B4,SUM,0,0)` over 1, 2, 4 gives a MAX group of 2 then a SUM
+/// group of 5, each key shown as #CALC!, and `=GROUPBY(VSTACK("a",SUM,"a"),..)` the text first).
 fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
+    match (super::lookup::callable_name(x), super::lookup::callable_name(y)) {
+        (Some(a), Some(b)) => return Ok(super::lookup::callable_order(a, b)),
+        (Some(_), None) | (None, Some(_)) => return Ok(kind(x).cmp(&kind(y))),
+        (None, None) => {}
+    }
     match (x.core_ref(), y.core_ref()) {
         (CoreRef::Number(a), CoreRef::Number(b)) => {
             if x.is_excel_overflow() || y.is_excel_overflow() {
@@ -584,14 +605,25 @@ fn text(s: &str) -> CalcValue {
 }
 
 /// What the header argument says: whether the tables hold a header row, and whether the result
-/// shows headers.
+/// shows headers. Omitted, the values' first column decides: text over a value that is not text
+/// is a header row, text over text cannot be told and is #VALUE!, and anything else is data
+/// (Excel 16.0.20625, fx-fn-d2z-1, COUNTA by A1:A4: values v, TRUE, 1, 2 and v, 1, 2, 4 have a
+/// header; 7, 1, 2, 4 none; h, t, 3, 5 #VALUE!, also as the first of two columns, while
+/// `HSTACK(G1:G4,B1:B4)` (7 above v) has none and `HSTACK(K1:K4,B1:B4)` (1 above x) none).
 fn headers(site: &Site<'_>, a: &[CalcValue], index: usize, values: &Table) -> Step<(bool, bool)> {
     match whole(site, a, index)? {
         None => {
-            let detected = values.height() >= 2
-                && matches!(values.rows[0][0].core_ref(), CoreRef::Text(_))
-                && matches!(values.rows[1][0].core_ref(), CoreRef::Number(_));
-            Ok((detected, false))
+            let is_text = |row: usize| {
+                values
+                    .rows
+                    .get(row)
+                    .is_some_and(|cells| matches!(cells[0].core_ref(), CoreRef::Text(_)))
+            };
+            match (is_text(0), values.height() >= 2, is_text(1)) {
+                (true, true, true) => fail(W::Value),
+                (true, true, false) => Ok((true, false)),
+                _ => Ok((false, false)),
+            }
         }
         Some(0) => Ok((false, false)),
         Some(1) => Ok((true, false)),
@@ -670,7 +702,7 @@ fn sort_groups(
             };
             // A blank key comes last in either direction, as SORT places it (lookup r12 A13:
             // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank).
-            let blank = |value: &CalcValue| kind(value) == 4;
+            let blank = |value: &CalcValue| kind(value) == BLANK;
             match (blank(u), blank(v)) {
                 (true, false) => return Ordering::Greater,
                 (false, true) => return Ordering::Less,
@@ -1021,23 +1053,33 @@ fn pivotby(
     // |SUM|MIN|SUM|MIN, Reg|Amt|Qty|Amt|Qty).
     if show {
         let name = |c: usize| if has_header { col_fields.rows[0][c].clone() } else { text(&format!("Column Field {}", c + 1)) };
-        // Two or more names are joined as text, ", " between them; how a header that is no text
-        // joins is not measured.
-        let names = if kc == 1 {
-            name(0)
-        } else {
-            let mut units: Vec<u16> = Vec::new();
-            for c in 0..kc {
-                if c > 0 {
-                    units.extend(", ".encode_utf16());
+        // The names are joined as text, ", " between them: each header is read as & reads it (a
+        // number as its text, TRUE and FALSE as those words), a blank or empty header adds nothing,
+        // and the first header that is an error is the cell (Excel 16.0, 2026-12-20, sweep280 cfr2
+        // fx-fn-uc5-1, with B1 "Col", C1 5: `=PIVOTBY(A1:A5,B1:C5,D1:D5,SUM,3)` names "Col, 5";
+        // headers 1/3 and TRUE give "Col, 0.333333333333333" and "Col, TRUE"; a blank or "" header
+        // gives "Col", two blanks ""; #N/A then #DIV/0! gives #N/A; one field headed 5 is the text
+        // "5", TYPE 2).
+        let mut units: Vec<u16> = Vec::new();
+        let mut names = None;
+        for c in 0..kc {
+            let header = name(c);
+            match coerce::text(&header) {
+                Ok(part) if part.is_empty() => {}
+                Ok(part) => {
+                    if !units.is_empty() {
+                        units.extend(", ".encode_utf16());
+                    }
+                    units.extend_from_slice(&part);
                 }
-                match name(c).core_ref() {
-                    CoreRef::Text(header) => units.extend_from_slice(header.utf16_code_units()),
-                    _ => return Err(site.not_modelled(Some(1))),
+                Err(Stop::Error(code)) => {
+                    names = Some(CalcValue::error(code));
+                    break;
                 }
+                Err(_) => return Err(site.not_modelled(Some(1))),
             }
-            CalcValue::text(ExcelText::from_utf16_code_units(units))
-        };
+        }
+        let names = names.unwrap_or_else(|| CalcValue::text(ExcelText::from_utf16_code_units(units)));
         let mut header = vec![text(""); kr];
         // The names sit above the first column; a grand total put first stays blank above (Excel
         // 16.0.20527, 2026-11-16, Touchstone sheet cases: `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)`
