@@ -110,9 +110,11 @@ fn stored_horner(coefficients: &[u64], t: f64) -> f64 {
 /// public calls agree on 3,328 adjacent inputs; exponent-edge controls distinguish the final
 /// PC64 store from strict binary64 subtraction.
 ///
-/// The stored product `x*N` reads as 0 below the normal range, so ERF of a computed subnormal is
-/// 0, either sign (Excel 16.0.20625, sweep280 2026-12-17: ERF(2^-1023), ERF(-2^-1023),
-/// ERF(2^-1027) and ERF.PRECISE(2^-1023) are 0; ERF(2^-1023,2^-1022) is ERF(2^-1022)).
+/// The stored product `x*N` reads as 0 below the normal range, so ERF is 0, either sign, where
+/// `|x|*N0` is subnormal, that is below about `0.89523 * 2^-1022`; a subnormal `x` above that
+/// gives a normal answer (Excel 16.0.20625, sweep280 2026-12-17: ERF(2^-1023), ERF(-2^-1023),
+/// ERF(2^-1027) and ERF.PRECISE(2^-1023) are 0; ERF(2^-1023,2^-1022) is ERF(2^-1022); dist r13:
+/// ERF.PRECISE(0.8952*2^-1022) is 0 and ERF.PRECISE(0.8953*2^-1022) is not).
 pub fn erf_approx(x: f64) -> f64 {
     // The rational below holds through |x| = 1/2, as ERFC's own split does ([`erfc_upper`] above
     // it). At exactly 1/2 the rational and 1 - erfc_upper store the same double (0x3fe0a7ef5c18edd2,
