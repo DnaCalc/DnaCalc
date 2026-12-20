@@ -708,8 +708,11 @@ impl SequenceWork {
     ) -> Option<Result<CalcValue, DynamicArrayReshapeEvalError>> {
         let end = self.cells.len().saturating_add(elements).min(self.count);
         for _ in self.cells.len()..end {
-            // Excel stores each binary64 addition, including subnormals. A cell whose
-            // result overflows is #NUM!, and the array keeps the earlier finite results.
+            // Each cell is the previous cell plus the step, the worksheet `+`'s x87 sum rounded
+            // to 64 bits and then stored as binary64, subnormals included (Excel 16.0.20625,
+            // B05-arrays: `=SEQUENCE(2,1,1+2^-52,2^-53-2^-64)` is 1+2^-52 over 1+2^-51, where one
+            // binary64 rounding gives 1+2^-52 twice). A cell whose result overflows is #NUM!, and
+            // the array keeps the earlier finite results.
             let value = match (self.cells.is_empty(), CalcValue::excel_overflow_number(self.next)) {
                 _ if self.next.is_finite() => CalcValue::number(self.next),
                 (true, Some(start)) => start,
@@ -718,7 +721,7 @@ impl SequenceWork {
             self.cells.push(value);
             // Excel adjusts each addition as a final sum (dc-j9k.772): a result 50 binades or more
             // below the running value is zero, and the next cell continues from it.
-            let sum = self.next + self.step;
+            let sum = super::excel_numeric::excel_x87_add(self.next, self.step);
             self.next = if sum.is_finite() { crate::adjust_final_sum(self.next, sum) } else { sum };
         }
         (end == self.count)
@@ -749,4 +752,35 @@ pub fn eval_hstack_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
         }
     }
     build_array(rows, cols, cells)
+}
+
+#[cfg(test)]
+mod sequence_tests {
+    use super::SequenceWork;
+    use crate::value::CalcValue;
+
+    /// Excel 16.0.20625 (B05-arrays): `=SEQUENCE(2,1,1+2^-52,2^-53-2^-64)` spills
+    /// 1.0000000000000002 over 1.0000000000000004: the step is added as the worksheet `+` adds,
+    /// rounded to 64 bits before the binary64 store.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn sequence_steps_by_the_worksheet_sum() {
+        let start = 1.0 + 2f64.powi(-52);
+        let step = 2f64.powi(-53) - 2f64.powi(-64);
+        let args = [
+            CalcValue::number(2.0),
+            CalcValue::number(1.0),
+            CalcValue::number(start),
+            CalcValue::number(step),
+        ];
+        let mut work = SequenceWork::new(&args).expect("a 2 by 1 sequence");
+        let value = work.advance(2).expect("finished").expect("an array");
+        let cells: Vec<f64> = value
+            .as_array()
+            .expect("an array")
+            .iter_row_major()
+            .map(|cell| cell.as_number().expect("a number"))
+            .collect();
+        assert_eq!(cells, [start, 1.0 + 2f64.powi(-51)]);
+    }
 }
