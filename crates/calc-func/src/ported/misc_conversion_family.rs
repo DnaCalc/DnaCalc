@@ -1070,8 +1070,8 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn convert_half_surrogate_unit_is_no_unit() {
-        assert_eq!(convert_kernel(1.0, "\u{FFFD}", "m"), Err(WorksheetErrorCode::Na));
-        assert_eq!(convert_kernel(1.0, "m", "\u{FFFD}"), Err(WorksheetErrorCode::Na));
-        assert_eq!(convert_kernel(1.0, "k\u{FFFD}", "m"), Err(WorksheetErrorCode::Na));
+        assert_eq!(convert_kernel(1.0, "\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
+        assert_eq!(convert_kernel(1.0, "m", "\u{FFFD}"), Err(WorksheetErrorCode::NA));
+        assert_eq!(convert_kernel(1.0, "k\u{FFFD}", "m"), Err(WorksheetErrorCode::NA));
     }
 }
