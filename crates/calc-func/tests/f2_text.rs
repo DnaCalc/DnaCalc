@@ -3343,7 +3343,12 @@ fn value_text_is_calc_past_the_text_limit() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn encodeurl_reads_a_cell_and_returns_less_than_a_cell() {
-    error(call("ENCODEURL", vec![t(&format!("a\u{0}{}", "b".repeat(40000)))]), Value);
+    // A computed text longer than a cell holds, as REGEXREPLACE builds one (t cuts its text to
+    // 32,767 units).
+    let mut units = vec![0x61, 0];
+    units.extend(vec![0x62; 40000]);
+    let long = calc_value::CalcValue::text(calc_value::ExcelText::from_utf16_code_units(units));
+    error(call("ENCODEURL", vec![long]), Value);
     error(call("ENCODEURL", vec![t(&format!("{} ", "a".repeat(32764)))]), Value);
     text(call("ENCODEURL", vec![t("a\u{0}b")]), "a");
 }
