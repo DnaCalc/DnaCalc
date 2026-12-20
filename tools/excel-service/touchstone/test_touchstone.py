@@ -101,6 +101,35 @@ def template_vba_group(**changes):
 
 
 class ProtocolTests(unittest.TestCase):
+    @staticmethod
+    def case_group(*formulas):
+        cases = [protocol.sheet_case([{"name": "S", "cells": {}}], [{"at": "S!A1", "formula": f}]) for f in formulas]
+        return protocol.rows_to_groups(protocol.CASE_FUNCTION, [[c] for c in cases])[0]
+
+    def test_sheet_cases_count_against_the_functions_their_formulas_call(self):
+        self.assertEqual(protocol.budget_keys({"f": "SUM", "k": "n", "n": 1, "v": [ONE]}), {"SUM"})
+        self.assertEqual(protocol.budget_keys(self.case_group("=ROWS(_xlfn.MUNIT(E1))")), {"_CASE:MUNIT+ROWS"})
+        self.assertEqual(protocol.budget_keys(self.case_group("=A1", "=imlog10(-2.5)")), {"_CASE", "_CASE:IMLOG10"})
+
+    def test_six_slow_cases_of_one_pattern_do_not_refuse_cases_of_another(self):
+        # 2026-12-20: six slow AMORLINC, RANDARRAY and ROWS(MUNIT(..)) cases refused =IMLOG10(-2.5) for an hour.
+        from broker import Broker
+
+        now = time.time()
+        fake = SimpleNamespace(options=SimpleNamespace(), crash_times={},
+                               deadline_times={"_CASE:AMORLINC": [now] * 6, "_CASE:MUNIT+ROWS": [now] * 6})
+        fake.opt = lambda name, default: Broker.opt(fake, name, default)
+
+        def refused(*formulas):
+            batch = SimpleNamespace(groups=[self.case_group(*formulas)])
+            return Broker.over_crash_budget(fake, batch, fake.deadline_times, "deadline_budget", 6)
+
+        self.assertTrue(refused("=AMORLINC(1E+25,40000,40000,9E+24,2E+19,1E-20,0)"))
+        self.assertTrue(refused("=ROWS(MUNIT(E2))"))
+        self.assertFalse(refused("=IMLOG10(-2.5)"))
+        self.assertFalse(refused("=ROWS(A1:A3)"))
+        self.assertFalse(refused("=AMORLINC(1,2,3,4,5,6,0)", "=IMLOG10(2)"))
+
     def test_a_cached_refusal_is_replayed_with_its_original_code_and_detail(self):
         from broker import Broker
 
