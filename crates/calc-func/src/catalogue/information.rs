@@ -84,13 +84,7 @@ fn scalar<'v>(site: &Site<'_>, value: &'v CalcValue) -> Step<CoreRef<'v>> {
     }
 }
 
-/// The argument's worksheet value as [`scalar`] reads it; #BLOCKED! and #CONNECT! are errors like
-/// any other (see the module documentation).
-fn known<'v>(site: &Site<'_>, value: &'v CalcValue) -> Step<CoreRef<'v>> {
-    scalar(site, value)
-}
-
-/// How a kernel reads its argument's value: [`scalar`] or [`known`].
+/// How a kernel reads its argument's value ([`scalar`]).
 type Read = for<'v> fn(&Site<'_>, &'v CalcValue) -> Step<CoreRef<'v>>;
 
 /// An IS predicate: `holds` applied to the argument's value as `read` gives it, which is not
@@ -113,7 +107,7 @@ fn isblank(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISBLANK, arguments, services, known, |core| {
+    predicate(ISBLANK, arguments, services, scalar, |core| {
         matches!(core, CoreRef::Empty)
     })
 }
@@ -128,7 +122,7 @@ fn iserr(
         ISERR,
         arguments,
         services,
-        known,
+        scalar,
         |core| matches!(core, CoreRef::Error(code) if code != WorksheetErrorCode::NA),
     )
 }
@@ -138,7 +132,7 @@ fn iserror(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISERROR, arguments, services, known, |core| {
+    predicate(ISERROR, arguments, services, scalar, |core| {
         matches!(core, CoreRef::Error(_))
     })
 }
@@ -148,7 +142,7 @@ fn isna(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
-    predicate(ISNA, arguments, services, known, |core| {
+    predicate(ISNA, arguments, services, scalar, |core| {
         matches!(core, CoreRef::Error(WorksheetErrorCode::NA))
     })
 }
@@ -366,7 +360,8 @@ fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -
 /// dynamic-array formulas `=TYPE(A101:A103)` and `=TYPE(A101:B101)` and for the legacy
 /// `=SUMPRODUCT(TYPE(A101:A103))` (dc-b1l, through COM, 2026-10-30); elsewhere a legacy formula
 /// intersects it first (`=TYPE(@A101:A103)`, calc-fml). A picture, a function and a LAMBDA value
-/// are compound data, 128 ([`type_code`]). #BLOCKED! and #CONNECT! are refused (see [`known`]).
+/// are compound data, 128 ([`type_code`]). #BLOCKED! and #CONNECT! are errors like any other, 16
+/// (see the module documentation).
 fn type_of(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
@@ -398,7 +393,7 @@ fn type_code(site: &Site<'_>, value: &CalcValue) -> Step<f64> {
     if value.image_value().is_some() || value.callable_value().is_some() {
         return Ok(128.0);
     }
-    Ok(match known(site, value)? {
+    Ok(match scalar(site, value)? {
         CoreRef::Number(_) | CoreRef::Empty => 1.0,
         CoreRef::Text(_) => 2.0,
         CoreRef::Logical(_) => 4.0,
@@ -441,7 +436,7 @@ fn n_of(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) 
     if let CoreRef::Array(group) = value.core_ref() {
         return n_of(site, group.get(0, 0).expect("a non-empty array"), services);
     }
-    known(site, &value).and_then(|core| match core {
+    scalar(site, &value).and_then(|core| match core {
         CoreRef::Number(_) if value.is_excel_overflow() => Ok(value.clone()),
         CoreRef::Number(x) if x.is_subnormal() => Ok(value.clone()),
         CoreRef::Number(x) => site
