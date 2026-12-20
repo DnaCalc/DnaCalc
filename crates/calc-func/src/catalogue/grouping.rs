@@ -162,7 +162,7 @@ fn is_lambda(f: &CalcValue) -> bool {
 /// label cells, a blank under the names, and the first cell of each run of `per` value cells; every
 /// other row becomes `per` rows, the `i`th with the row's labels, the name of pair `i` and the
 /// `i`th cell of each run. With `columns`, the name of each pair's value column follows the
-/// function's name, and the header rows are blank past their labels.
+/// function's name, and the header rows hold a blank there too.
 fn laid_down(
     rows: Vec<Vec<CalcValue>>,
     headers: usize,
@@ -176,11 +176,8 @@ fn laid_down(
         let (labels, cells) = row.split_at(lead);
         let pick = |i: usize| cells.chunks(per).map(move |run| run[i].clone());
         if at < headers {
-            let row: Vec<CalcValue> = match columns {
-                Some(_) => labels.iter().cloned().chain([text(""), text("")]).chain(pick(0).map(|_| text(""))).collect(),
-                None => labels.iter().cloned().chain([text("")]).chain(pick(0)).collect(),
-            };
-            out.push(row);
+            let blanks = 1 + usize::from(columns.is_some());
+            out.push(labels.iter().cloned().chain(std::iter::repeat_n(text(""), blanks)).chain(pick(0)).collect());
             continue;
         }
         for (i, name) in names.iter().enumerate().take(per) {
@@ -780,8 +777,12 @@ fn groupby(
                 }
             })
             .collect();
+        // Laid down over several value columns, a column names them, not this row.
+        let named_down = down && values.cols > 1;
         for &(v, _) in &pairs {
-            header.push(if has_header {
+            header.push(if named_down {
+                text("")
+            } else if has_header {
                 values.rows[0][v].clone()
             } else {
                 text(&format!("Value {}", v + 1))
@@ -1006,27 +1007,46 @@ fn pivotby(
     // With several value columns and one function, the total and subtotal columns are blank.
     let blank_totals = values.cols > 1 && functions.list.len() == 1;
     let pair_names: Vec<CalcValue> = pairs.iter().map(|&(_, f)| functions.names[f].clone()).collect();
-    // Header rows.
+    let value_name = |v: usize| if has_header { values.rows[0][v].clone() } else { text(&format!("Value {}", v + 1)) };
+    // Laid down over several value columns, a column of its own names each row's value column, so
+    // no header row names them.
+    let named_down = down && values.cols > 1;
+    // The header rows: with headers shown, one row naming the column fields together above the
+    // first column; a row of labels per column field; a row of function names where several are
+    // laid across; with headers shown, a row of the value columns' names; and the row fields'
+    // names in the lead of the last of these rows (Excel 16.0.20625, sweep280 lookup r13 C-piv:
+    // `=PIVOTBY(P1:P6,R1:S6,T1:T6,VSTACK(SUM,MIN),3,0,,0)` is ||Col, Col2|||, ||u|u|v|v,
+    // ||1|2|1|2, Reg||Amt|Amt|Amt|Amt; over T1:U6 the Amt row is gone and Reg leads the 1|2|1|2
+    // row; `=PIVOTBY(P1:P6,R1:R6,T1:U6,HSTACK(SUM,MIN),3,0,,0)` is |Col|||, |u|u|v|v,
+    // |SUM|MIN|SUM|MIN, Reg|Amt|Qty|Amt|Qty).
     if show {
-        for level in 0..kc {
-            let mut header = vec![text(""); kr];
-            if level == 0 {
-                // The field's name sits above its first column; a grand total put first stays
-                // blank above (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
-                // `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)` names Product above Apples).
-                let before = columns.iter().take_while(|column| column.grand).count() * np;
-                header.extend(std::iter::repeat_n(text(""), before));
-                header.push(if has_header {
-                    col_fields.rows[0][0].clone()
-                } else {
-                    text("Column Field 1")
-                });
-                header.extend(std::iter::repeat_n(text(""), columns.len() * np - 1 - before));
-            } else {
-                header.extend(std::iter::repeat_n(text(""), columns.len() * np));
+        let name = |c: usize| if has_header { col_fields.rows[0][c].clone() } else { text(&format!("Column Field {}", c + 1)) };
+        // Two or more names are joined as text, ", " between them; how a header that is no text
+        // joins is not measured.
+        let names = if kc == 1 {
+            name(0)
+        } else {
+            let mut units: Vec<u16> = Vec::new();
+            for c in 0..kc {
+                if c > 0 {
+                    units.extend(", ".encode_utf16());
+                }
+                match name(c).core_ref() {
+                    CoreRef::Text(header) => units.extend_from_slice(header.utf16_code_units()),
+                    _ => return Err(site.not_modelled(Some(1))),
+                }
             }
-            out.push(header);
-        }
+            CalcValue::text(ExcelText::from_utf16_code_units(units))
+        };
+        let mut header = vec![text(""); kr];
+        // The names sit above the first column; a grand total put first stays blank above (Excel
+        // 16.0.20527, 2026-11-16, Touchstone sheet cases: `=PIVOTBY(A1:A9,B1:B9,C1:C9,SUM,3,0,,-1)`
+        // names Product above Apples).
+        let before = columns.iter().take_while(|column| column.grand).count() * np;
+        header.extend(std::iter::repeat_n(text(""), before));
+        header.push(names);
+        header.extend(std::iter::repeat_n(text(""), columns.len() * np - 1 - before));
+        out.push(header);
     }
     for level in 0..kc {
         let mut header = vec![text(""); kr];
@@ -1037,34 +1057,25 @@ fn pivotby(
         }
         out.push(header);
     }
-    if show {
-        let mut header: Vec<CalcValue> = (0..kr)
-            .map(|c| {
-                if has_header {
-                    row_fields.rows[0][c].clone()
-                } else {
-                    text(&format!("Row Field {}", c + 1))
-                }
-            })
-            .collect();
-        for _ in &columns {
-            for &(v, f) in &pairs {
-                header.push(if functions.list.len() > 1 {
-                    functions.names[f].clone()
-                } else if has_header {
-                    values.rows[0][v].clone()
-                } else {
-                    text(&format!("Value {}", v + 1))
-                });
-            }
-        }
-        out.push(header);
-    } else if (functions.list.len() > 1 || functions.labelled) && !down {
+    if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); kr];
         for _ in &columns {
             header.extend(pair_names.iter().cloned());
         }
         out.push(header);
+    }
+    if show && !named_down {
+        let mut header = vec![text(""); kr];
+        for _ in &columns {
+            header.extend(pairs.iter().map(|&(v, _)| value_name(v)));
+        }
+        out.push(header);
+    }
+    if show {
+        let last = out.last_mut().expect("a header row");
+        for (c, cell) in last.iter_mut().take(kr).enumerate() {
+            *cell = if has_header { row_fields.rows[0][c].clone() } else { text(&format!("Row Field {}", c + 1)) };
+        }
     }
     let headers = out.len();
     let body = |site: &Site<'_>,
@@ -1105,7 +1116,8 @@ fn pivotby(
         out.push(body(site, sv, calls, line.labels, &line.members)?);
     }
     if down {
-        out = laid_down(out, headers, kr, np, &pair_names, None);
+        let columns: Vec<CalcValue> = pairs.iter().map(|&(v, _)| value_name(v)).collect();
+        out = laid_down(out, headers, kr, np, &pair_names, (show && named_down).then_some(columns.as_slice()));
     }
     for row in &mut out {
         for cell in row.iter_mut() {
