@@ -2765,7 +2765,25 @@ impl Run<'_, '_> {
                                 && target.0.parameter_class(*index)
                                     == Some(ParameterClass::Value) =>
                         {
-                            if lifts_over_references(target, self.instance.plan.form) {
+                            // A ToolPak function reads each reference where it reads one value as
+                            // it reads a reference given there: one cell is its value, a range
+                            // #VALUE! (Excel 16.0.20625, sweep280 dist r13 TPREF1, 0.5, 2, 3,
+                            // "abc", blank in M1:M5: `=ERF.PRECISE(OFFSET(M1,{1;2},0))` spills
+                            // 0.9953..|0.99997.., `=ERF.PRECISE(OFFSET(M1,{3;4},0))` #VALUE!|0,
+                            // `=ERFC(OFFSET(M1,{0;1},0,2))` #VALUE!|#VALUE!; ERF, SQRTPI, IMABS,
+                            // DEC2HEX, BESSELJ, DELTA, GESTEP, QUOTIENT, MROUND, CONVERT, EDATE
+                            // and FACTDOUBLE alike, while ABS, GAUSS and GAMMALN.PRECISE spill
+                            // #VALUE!, and GCD, LCM and IMSUM, which take a list, are #VALUE!).
+                            if calc_catalogue::arguments::toolpak(target.0.spelling()) {
+                                let one_cell = value.as_reference().is_some_and(|reference| {
+                                    matches!(reference.areas(), [area] if area.cell_count() == 1)
+                                });
+                                element[*index] = if one_cell {
+                                    self.admit_value(value.clone(), Admission::Lift)?
+                                } else {
+                                    CalcValue::error(WorksheetErrorCode::Value)
+                                };
+                            } else if lifts_over_references(target, self.instance.plan.form) {
                                 // A reference of several cells gives its first cell, as an
                                 // element's array result does ([`lifted_element`]; Excel:
                                 // `=T(OFFSET(A1,{0;1;2},0,2))` spills three empty texts).
