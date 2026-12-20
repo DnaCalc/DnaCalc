@@ -2418,25 +2418,37 @@ pub(super) fn parameter_key(text: &str) -> String {
 
 /// An array constant: rows of number, text, logical and error constants (a number may carry a
 /// sign), separated by `,` within a row and `;` between rows, every row as long as the first.
-/// Anything else inside the braces is syntax Excel does not accept.
+/// An element follows the `{` and every separator: Excel refuses `{}`, `{1,}`, `{1,2,}`, `{1, }`,
+/// `{"a",}` and `{1;}` at entry as it refuses `{,1}` and `{1,,2}`, and takes `{1 , 2}` (Excel
+/// 16.0.20625, sweep280 dist r15 ARRCONST: 40 formulas). Anything else inside the braces is
+/// syntax Excel does not accept.
 fn array(node: &SyntaxNode) -> Result<Literal, CompileError> {
     let span = node.span();
     let mut rows: Vec<Vec<Literal>> = vec![Vec::new()];
+    let mut awaiting_element = false;
     for child in node.children() {
         match child {
             SyntaxChild::Token(token) => match token.kind() {
-                TokenKind::Semicolon => rows.push(Vec::new()),
-                TokenKind::Comma | TokenKind::LBrace | TokenKind::RBrace => {}
+                TokenKind::Comma | TokenKind::Semicolon | TokenKind::RBrace if awaiting_element => {
+                    return Err(syntax(token.span()));
+                }
+                TokenKind::LBrace | TokenKind::Comma => awaiting_element = true,
+                TokenKind::Semicolon => {
+                    rows.push(Vec::new());
+                    awaiting_element = true;
+                }
+                TokenKind::RBrace => {}
                 _ => return Err(syntax(token.span())),
             },
             SyntaxChild::Node(element) => {
                 let literal = array_element(element)?;
                 rows.last_mut().expect("a row").push(literal);
+                awaiting_element = false;
             }
         }
     }
     let cols = rows[0].len();
-    if cols == 0 || rows.iter().any(|row| row.len() != cols) {
+    if rows.iter().any(|row| row.len() != cols) {
         return Err(syntax(span));
     }
     let count = rows.len();
@@ -2743,6 +2755,100 @@ mod tests {
             &Sheets(two),
             &mut PlanCache::new(),
         )
+    }
+
+    /// Excel 16.0.20625 (sweep280 dist r15, ARRCONST and ARRCONST2, 70 formulas through the
+    /// shared service) refuses at entry an array constant with no element after its `{` or after a
+    /// separator, a trailing `,` or `;` included, and takes spaces around an element.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_array_constant_holds_an_element_after_every_separator() {
+        let refused = [
+            "=COLUMNS({1,})",
+            "=COLUMNS({,1})",
+            "=COLUMNS({1,,2})",
+            "=ROWS({1;})",
+            "=ROWS({;1})",
+            "=ROWS({1;;2})",
+            "=COLUMNS({})",
+            "=COLUMNS({,})",
+            "=ROWS({;})",
+            "=ROWS({1,2;})",
+            "=ROWS({1,2;3,})",
+            "=ROWS({1,2;,3})",
+            "=COLUMNS({1,2,})",
+            "=COLUMNS({1, })",
+            "=COLUMNS({ ,1})",
+            "=COLUMNS({ })",
+            "=ROWS({1;2,3})",
+            "=COLUMNS({TRUE,})",
+            "=COLUMNS({\"a\",})",
+            "=COLUMNS({#N/A,})",
+            "=MEDIAN({\"ignored\",})",
+            "=MEDIAN({,\"x\"})",
+            "=SUM({1,})",
+            "=SUM({2;})",
+            "=COUNTA({1,,})",
+            "=COLUMNS({1%})",
+            "=COLUMNS({--1})",
+            "=COLUMNS({(1)})",
+            "=ROWS({1,2;3,4;})",
+            "=COLUMNS({1,2;3,4,})",
+            "=ROWS({\"x\";})",
+            "=ROWS({1;2;})",
+            "=ROWS({TRUE;FALSE,})",
+            "=COLUMNS({-1,})",
+            "=COLUMNS({#DIV/0!,})",
+            "=SUM({1}+{2,})",
+            "=SUM(IF(TRUE,{1,}))",
+            "=INDEX({1,2,},1)",
+            "=COUNT({1,2,3,})",
+            "=ROWS({1;2;3;})",
+            "=SUM({1,2},{3,})",
+            "=COLUMNS({ 1 , 2 , })",
+            "=COLUMNS({\"\",})",
+            "=MAX({3,9;})",
+            "=MIN({;3,9})",
+            "=SUM({4,,5})",
+            "=LEN({\"\",})",
+            "=ROWS({5;6; })",
+            "=COLUMNS({ ,})",
+        ];
+        for formula in refused {
+            assert!(
+                matches!(
+                    compiled(formula),
+                    Err(CompileError::Rejected { rule: Rejection::Grammar(GrammarRule::Syntax), .. })
+                ),
+                "Excel refuses {formula} at entry"
+            );
+        }
+        let taken = [
+            "=COLUMNS({1 , 2})",
+            "=COLUMNS({ 1,2 })",
+            "=COLUMNS({1})",
+            "=COLUMNS({-1,+2})",
+            "=COLUMNS({1.})",
+            "=COLUMNS({.5,1E3})",
+            "=COLUMNS({\"a\"\"b\",1})",
+            "=COUNTA({\"\"})",
+            "=COUNTA({\"\",\"\"})",
+            "=SUM({1,2},)",
+            "=SUM(,{1,2})",
+            "=SUM({1,2;3,4})",
+            "=ROWS({ 1 ; 2 })",
+            "=AVERAGE({4,5})",
+            "=COLUMNS({1;2})",
+            "=SUM({7, 8})",
+            "=COUNTA({\"a\",\"\"})",
+            "=COLUMNS({1,2,3})",
+            "=ROWS({1;2;3})",
+            "=COLUMNS({1,\"\",TRUE})",
+            "=SUM({ 5 })",
+        ];
+        for formula in taken {
+            assert!(compiled(formula).is_ok(), "Excel takes {formula}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

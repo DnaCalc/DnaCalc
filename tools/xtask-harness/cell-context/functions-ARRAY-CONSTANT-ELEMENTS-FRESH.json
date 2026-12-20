@@ -1,0 +1,12 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"ARRAY-CONSTANT-ELEMENTS-FRESH":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SUM({1,2;3,4})","function":"SUM","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0004","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"d82bdb927fc3fe719f9213bae8dcb344b6dc40059c11f6b5ae7ad98d4f2a6811"},
+{"at":"D!AC1","formula":"=ROWS({ 1 ; 2 })","function":"ROWS","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0005","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"f45256e0b4f4ec182b6202e26c2894ddf13178020f1a157c75cc1f03317de29a"},
+{"at":"D!AC1","formula":"=AVERAGE({4,5})","function":"AVERAGE","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0015","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"f9b594fbf95e13eb610e9fbc0b4e893cffc9e58b197ec7769dbf4d72f8b596f0"},
+{"at":"D!AC1","formula":"=COLUMNS({1;2})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0017","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"696b4122310fbb15a5c799af9ad53e918c06243092e355caf814aa472e86654e"},
+{"at":"D!AC1","formula":"=SUM({7, 8})","function":"SUM","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0018","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"b2ff1456a5025cbfad2923d6192824fd7a35c2eefcfae5c701f8ffc0cdd89a6c"},
+{"at":"D!AC1","formula":"=COUNTA({\"a\",\"\"})","function":"COUNTA","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0019","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"b9e65a8e5ca8371fbb5364195c487a911aab37ed2ed6fef60a751b59b9e26362"},
+{"at":"D!AC1","formula":"=COLUMNS({1,2,3})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0020","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"0f1b4917da3e62359e5cd68c3b6932b4385a8983934075bad1f08168d69d3ccb"},
+{"at":"D!AC1","formula":"=ROWS({1;2;3})","function":"ROWS","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0021","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"dc32b7410b0801617a7f2c8a101ca3938628b56006c79acb899776669fd55e10"},
+{"at":"D!AC1","formula":"=COLUMNS({1,\"\",TRUE})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0026","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"5b4a2d83b208cc6c697024534b1b96d0f39aa460ddcb078f774d973be925ae30"},
+{"at":"D!AC1","formula":"=SUM({ 5 })","function":"SUM","id":"ARRAY-CONSTANT-ELEMENTS-FRESH 0027","layout":"ARRAY-CONSTANT-ELEMENTS-FRESH","layout_sha":"8af84d98d7328d26eec99a9c0ccf27fc6a56fe886346e4cb630560c0ec6fccbe"}
+]}

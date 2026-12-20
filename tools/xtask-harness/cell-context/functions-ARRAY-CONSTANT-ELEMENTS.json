@@ -1,0 +1,13 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"ARRAY-CONSTANT-ELEMENTS":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=COLUMNS({1 , 2})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0015","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"b28bcb18b4926582e7e812af027266af82f7d10f6d047e095efc9a899f3cdd85"},
+{"at":"D!AC1","formula":"=COLUMNS({ 1,2 })","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0016","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"3c9f9c390a4a6b89e5957ba98bdafdb661fb2e6395ab54121dcdd256dc48001f"},
+{"at":"D!AC1","formula":"=COLUMNS({1})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0027","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"757503d88b50b5c2f2a406ba4614f8fa513cd5c105b4e83598312eb7c1277294"},
+{"at":"D!AC1","formula":"=COLUMNS({-1,+2})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0028","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"de17cd4a98330f5b8dbd28663a3e8a46808f673ec0e7a9496f0e176b79a98fbc"},
+{"at":"D!AC1","formula":"=COLUMNS({1.})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0032","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"62b2be5e20a6b9d0d23eb2be1a8ac510e5f1ad44637dc637e4511bd0a2174148"},
+{"at":"D!AC1","formula":"=COLUMNS({.5,1E3})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0033","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"860ff1bdbebcebb2aa6acdb03e671ede9e04d7be0ef120b1c46f2b9e0589b1fe"},
+{"at":"D!AC1","formula":"=COLUMNS({\"a\"\"b\",1})","function":"COLUMNS","id":"ARRAY-CONSTANT-ELEMENTS 0035","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"0d53aae7f7db2d3bebd69d683b11a5a155e77479cc27edf7d6fa7126d910d178"},
+{"at":"D!AC1","formula":"=COUNTA({\"\"})","function":"COUNTA","id":"ARRAY-CONSTANT-ELEMENTS 0036","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"2e3b6a68869182828d33efee823380b2c444d29fce19a12582ea27e7adc9dde1"},
+{"at":"D!AC1","formula":"=COUNTA({\"\",\"\"})","function":"COUNTA","id":"ARRAY-CONSTANT-ELEMENTS 0037","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"843750828135ba48a2f9306725b1587d026e0bf86193007e4f3a5302fa31648c"},
+{"at":"D!AC1","formula":"=SUM({1,2},)","function":"SUM","id":"ARRAY-CONSTANT-ELEMENTS 0038","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"e6a86f9e3a8d195919b51024b2e6df8b968dbe94d8f375863b5503b3abf54357"},
+{"at":"D!AC1","formula":"=SUM(,{1,2})","function":"SUM","id":"ARRAY-CONSTANT-ELEMENTS 0039","layout":"ARRAY-CONSTANT-ELEMENTS","layout_sha":"958da0960e64dd82947d41f9178e0f3704f8bb9815b6be3f084411f2afe7d5d9"}
+]}
