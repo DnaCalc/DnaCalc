@@ -161,28 +161,46 @@ fn is_lambda(f: &CalcValue) -> bool {
 /// The rows of a result whose functions are laid down: the first `headers` rows keep their `lead`
 /// label cells, a blank under the names, and the first cell of each run of `per` value cells; every
 /// other row becomes `per` rows, the `i`th with the row's labels, the name of pair `i` and the
-/// `i`th cell of each run.
-fn laid_down(rows: Vec<Vec<CalcValue>>, headers: usize, lead: usize, per: usize, names: &[CalcValue]) -> Vec<Vec<CalcValue>> {
+/// `i`th cell of each run. With `columns`, the name of each pair's value column follows the
+/// function's name, and the header rows are blank past their labels.
+fn laid_down(
+    rows: Vec<Vec<CalcValue>>,
+    headers: usize,
+    lead: usize,
+    per: usize,
+    names: &[CalcValue],
+    columns: Option<&[CalcValue]>,
+) -> Vec<Vec<CalcValue>> {
     let mut out = Vec::new();
     for (at, row) in rows.into_iter().enumerate() {
         let (labels, cells) = row.split_at(lead);
         let pick = |i: usize| cells.chunks(per).map(move |run| run[i].clone());
         if at < headers {
-            out.push(labels.iter().cloned().chain([text("")]).chain(pick(0)).collect());
+            let row: Vec<CalcValue> = match columns {
+                Some(_) => labels.iter().cloned().chain([text(""), text("")]).chain(pick(0).map(|_| text(""))).collect(),
+                None => labels.iter().cloned().chain([text("")]).chain(pick(0)).collect(),
+            };
+            out.push(row);
             continue;
         }
         for (i, name) in names.iter().enumerate().take(per) {
-            out.push(labels.iter().cloned().chain([name.clone()]).chain(pick(i)).collect());
+            let column = columns.map(|columns| columns[i].clone());
+            out.push(labels.iter().cloned().chain([name.clone()]).chain(column).chain(pick(i)).collect());
         }
     }
     out
 }
 
-/// An optional whole-number argument: `None` omitted, #VALUE! when not a whole number.
+/// An optional whole-number argument: `None` omitted, #VALUE! when not a whole number. A blank
+/// cell is 0, as a number argument reads it; only an argument left out takes the default (Excel
+/// 16.0.20625, sweep280 lookup r12 A13 and B-grp: `=GROUPBY(A2:A4,C2:C4,SUM,0,Z1)` over a blank
+/// Z1 shows no total, `=GROUPBY(A1:A4,C1:C4,SUM,Z1,0)` takes the header row k as data, while
+/// `=GROUPBY(A2:A4,C2:C4,SUM,0,)` shows the total and `=GROUPBY(A1:A4,C1:C4,SUM,,0)` finds the header).
 fn whole(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Option<i64>> {
     match a.get(index) {
         None => Ok(None),
-        Some(value) if value.is_missing() || matches!(value.core_ref(), CoreRef::Empty) => Ok(None),
+        Some(value) if value.is_missing() => Ok(None),
+        Some(value) if matches!(value.core_ref(), CoreRef::Empty) => Ok(Some(0)),
         Some(value) => {
             let n = site.whole_number_argument(index, value)?;
             if n.fract() != 0.0 || !n.is_finite() {
@@ -312,8 +330,13 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                     return Err(site.not_modelled(None));
                 }
                 comparison::overflow_numbers(site, a, b)
+            } else if a.is_finite() && b.is_finite() {
+                // Keys are told apart by their exact binary64 values, as SORT orders them (Excel
+                // 16.0.20625, sweep280 lookup r12 B-grp: 1, 1+2^-52 and 1+1E-15 are three groups).
+                site.binary64()?;
+                Ok(a.partial_cmp(&b).unwrap_or(Ordering::Equal))
             } else {
-                comparison::numbers(site, a, b)
+                Err(site.not_modelled(None))
             }
         }
         (CoreRef::Text(a), CoreRef::Text(b)) => {
@@ -321,7 +344,10 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                 .map_err(|_| site.not_modelled(None))
         }
         (CoreRef::Logical(a), CoreRef::Logical(b)) => Ok(a.cmp(&b)),
-        (CoreRef::Error(a), CoreRef::Error(b)) => Ok((a as u8).cmp(&(b as u8))),
+        (CoreRef::Error(a), CoreRef::Error(b)) => match (super::lookup::error_rank(a), super::lookup::error_rank(b)) {
+            (Some(a), Some(b)) => Ok(a.cmp(&b)),
+            _ => Err(site.not_modelled(None)),
+        },
         _ => Ok(kind(x).cmp(&kind(y))),
     }
 }
@@ -645,6 +671,14 @@ fn sort_groups(
             } else {
                 (&x.2[column - fields], &y.2[column - fields])
             };
+            // A blank key comes last in either direction, as SORT places it (lookup r12 A13:
+            // `=GROUPBY(A2:A6,C2:C6,SUM,0,0,-1)` gives q, p, the empty text, then the blank).
+            let blank = |value: &CalcValue| kind(value) == 4;
+            match (blank(u), blank(v)) {
+                (true, false) => return Ordering::Greater,
+                (false, true) => return Ordering::Less,
+                _ => {}
+            }
             match order(site, u, v) {
                 Ok(Ordering::Equal) => continue,
                 Ok(o) => return if descending { o.reverse() } else { o },
@@ -693,7 +727,9 @@ fn groupby(
         Some(_) => return fail(W::Value),
     };
     let k = fields.cols;
-    if !(-2..=2).contains(&depth) || (depth.abs() == 2 && (k < 2 || tabular)) {
+    // A subtotal level for each row field below the depth, as PIVOTBY's (lookup r12 A13 and B-grp:
+    // with three fields depth 3 and -3 subtotal the first two fields, 4 is #VALUE!, and with two 3).
+    if depth.unsigned_abs() > 1 && (depth.unsigned_abs() as usize > k || tabular) {
         return fail(W::Value);
     }
     let pairs = pairs(&functions.list, values.cols)?;
@@ -728,7 +764,6 @@ fn groupby(
         groups.push((key, members, aggregates));
     }
     sort_groups(site, &mut groups, k, &entries, tabular)?;
-    let width = k + pairs.len();
     let mut out: Vec<Vec<CalcValue>> = Vec::new();
     if (functions.list.len() > 1 || functions.labelled) && !down {
         let mut header = vec![text(""); k];
@@ -754,75 +789,29 @@ fn groupby(
         }
         out.push(header);
     }
-    let totals = |site: &Site<'_>,
-                  sv: &mut EvalServices<'_>,
-                  calls: &mut Calls,
-                  label: &str,
-                  prefix: Option<&CalcValue>,
-                  members: &[usize]|
-     -> Step<Vec<CalcValue>> {
-        let mut row = vec![text(""); width];
-        match prefix {
-            Some(key) => row[0] = key.clone(),
-            None => row[0] = text(label),
-        }
-        for (at, &(v, f)) in pairs.iter().enumerate() {
-            row[k + at] = aggregate(site, sv, calls, &functions.list[f], &values, v, members, &rows)?;
-        }
-        Ok(row)
-    };
-    let grand_label = if depth.abs() == 2 {
-        "Grand Total"
-    } else {
-        "Total"
-    };
-    if depth < 0 {
-        out.push(totals(site, sv, calls, grand_label, None, &rows)?);
-    }
-    let mut at = 0;
-    while at < groups.len() {
-        let mut end = at + 1;
-        if depth.abs() == 2 {
-            while end < groups.len() && same(site, &groups[end].0[0], &groups[at].0[0])? {
-                end += 1;
+    for line in lines(site, &groups, k, depth, &rows)? {
+        let mut row = line.labels;
+        match line.group {
+            Some(g) => row.extend(groups[g].2.iter().cloned()),
+            None => {
+                for &(v, f) in &pairs {
+                    row.push(aggregate(site, sv, calls, &functions.list[f], &values, v, &line.members, &rows)?);
+                }
             }
         }
-        let members: Vec<usize> = groups[at..end]
-            .iter()
-            .flat_map(|g| g.1.iter().copied())
-            .collect();
-        if depth == -2 {
-            out.push(totals(
-                site,
-                sv,
-                calls,
-                "",
-                Some(&groups[at].0[0]),
-                &members,
-            )?);
-        }
-        for g in &groups[at..end] {
-            let mut row = g.0.clone();
-            row.extend(g.2.iter().cloned());
-            out.push(row);
-        }
-        if depth == 2 {
-            out.push(totals(
-                site,
-                sv,
-                calls,
-                "",
-                Some(&groups[at].0[0]),
-                &members,
-            )?);
-        }
-        at = end;
-    }
-    if depth > 0 {
-        out.push(totals(site, sv, calls, grand_label, None, &rows)?);
+        out.push(row);
     }
     if down {
-        out = laid_down(out, usize::from(show), k, pairs.len(), &pair_names);
+        // Over several value columns, a result that shows headers names each row's value column
+        // beside its function (Excel 16.0.20625, sweep280 lookup r12 A13 and C-grp:
+        // `=GROUPBY(A1:A4,B1:C4,VSTACK(SUM,MAX),3,0)` is k|||, p|SUM|v1|0, p|MAX|v2|30, ..., with
+        // field_headers 2 "Value 1" and "Value 2", with 0 or 1 no such column).
+        let columns: Vec<CalcValue> = pairs
+            .iter()
+            .map(|&(v, _)| if has_header { values.rows[0][v].clone() } else { text(&format!("Value {}", v + 1)) })
+            .collect();
+        let named = (show && values.cols > 1).then_some(columns.as_slice());
+        out = laid_down(out, usize::from(show), k, pairs.len(), &pair_names, named);
     }
     for row in &mut out {
         for cell in row.iter_mut() {
@@ -842,6 +831,8 @@ struct Line {
     grand: bool,
     /// A subtotal of a run of groups (not the grand total).
     subtotal: bool,
+    /// The group a line of one group shows, by its place in the sorted groups.
+    group: Option<usize>,
 }
 
 /// The lines of an axis whose sorted `groups` have `fields` fields, at total depth `depth`: the
@@ -863,9 +854,10 @@ fn lines(
         members: all.to_vec(),
         grand: true,
         subtotal: false,
+        group: None,
     };
     let mut out = Vec::new();
-    subtotalled(site, groups, 0, levels, before, fields, &mut out)?;
+    subtotalled(site, groups, 0, 0, levels, before, fields, &mut out)?;
     match depth {
         d if d > 0 => out.push(grand),
         d if d < 0 => out.insert(0, grand),
@@ -876,9 +868,11 @@ fn lines(
 
 /// The lines of `groups`, which share their first `level` fields, with a subtotal for each run of
 /// them sharing field `level` while `level + 1` is below `levels`.
+#[allow(clippy::too_many_arguments)]
 fn subtotalled(
     site: &Site<'_>,
     groups: &[(Vec<CalcValue>, Vec<usize>, Vec<CalcValue>)],
+    offset: usize,
     level: usize,
     levels: usize,
     before: bool,
@@ -886,12 +880,13 @@ fn subtotalled(
     out: &mut Vec<Line>,
 ) -> Step<()> {
     if level + 1 >= levels {
-        for g in groups {
+        for (at, g) in groups.iter().enumerate() {
             out.push(Line {
                 labels: g.0.clone(),
                 members: g.1.clone(),
                 grand: false,
                 subtotal: false,
+                group: Some(offset + at),
             });
         }
         return Ok(());
@@ -910,12 +905,13 @@ fn subtotalled(
             members: run.iter().flat_map(|g| g.1.iter().copied()).collect(),
             grand: false,
             subtotal: true,
+            group: None,
         };
         if before {
             out.push(subtotal);
-            subtotalled(site, run, level + 1, levels, before, fields, out)?;
+            subtotalled(site, run, offset + at, level + 1, levels, before, fields, out)?;
         } else {
-            subtotalled(site, run, level + 1, levels, before, fields, out)?;
+            subtotalled(site, run, offset + at, level + 1, levels, before, fields, out)?;
             out.push(subtotal);
         }
         at = end;
@@ -1109,7 +1105,7 @@ fn pivotby(
         out.push(body(site, sv, calls, line.labels, &line.members)?);
     }
     if down {
-        out = laid_down(out, headers, kr, np, &pair_names);
+        out = laid_down(out, headers, kr, np, &pair_names, None);
     }
     for row in &mut out {
         for cell in row.iter_mut() {
