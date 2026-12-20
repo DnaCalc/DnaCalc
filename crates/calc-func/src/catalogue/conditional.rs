@@ -1197,28 +1197,10 @@ impl Criterion {
                     CoreRef::Number(n) => Some((n, value.is_excel_overflow())),
                     // Text is never a number to an ordering or to <>; only = reads it as one.
                     CoreRef::Text(_) if *op != Op::Equal => None,
-                    CoreRef::Text(text) => match site.number_argument(index, value) {
+                    CoreRef::Text(_) => match site.number_argument(index, value) {
                         Ok(n) => Some((n, false)),
                         // Text that reads as no number (see the criterion's operand above).
                         Err(Exit::Error(_)) => None,
-                        // Wildcards and a leading comparison operator in a range cell are
-                        // literal, not numeric text, when neither separator uses them. The
-                        // recorded separators suffice to reject these ASCII labels.
-                        Err(Exit::Fault(FunctionFault::NotImplemented { .. }))
-                            if site.number_separators().is_some_and(|(decimal, group)| {
-                                let units = text.utf16_code_units();
-                                units.iter().all(|u| (0x20..=0x7e).contains(u))
-                                    && [b'*', b'?', b'~', b'<', b'>'].iter().any(|&c| {
-                                        let present = if matches!(c, b'<' | b'>') {
-                                            units.first() == Some(&u16::from(c))
-                                        } else {
-                                            units.contains(&u16::from(c))
-                                        };
-                                        present
-                                            && !decimal.contains(char::from(c))
-                                            && !group.contains(char::from(c))
-                                    })
-                            }) => None,
                         Err(exit) => return decided(Err(exit)),
                     },
                     _ => None,

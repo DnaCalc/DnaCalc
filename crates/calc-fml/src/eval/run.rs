@@ -2811,6 +2811,17 @@ impl Run<'_, '_> {
                         // `=ISBLANK(...)` FALSE), except for the functions that run once per
                         // reference, which read its value (`=T(OFFSET(C1,{0;1},0))` spills x and
                         // empty text).
+                        // A criterion is one value: a reference held there is #VALUE!, also
+                        // for the functions that run once per reference of their ranges, one
+                        // cell or several (Excel 16.0.20625, sweep280 stats r12 refcrit:
+                        // `=COUNTIF(V1:V6,OFFSET(C1,{0;2},0,1))` counts V's #VALUE! cells twice,
+                        // `=SUMIF(V1:V6,OFFSET(C1,{0;2},0,2),W1:W6)` adds their rows twice).
+                        Some(value)
+                            if matches!(value.core_ref(), CoreRef::Reference(_))
+                                && target.0.takes_criterion(*index) =>
+                        {
+                            element[*index] = CalcValue::error(WorksheetErrorCode::Value);
+                        }
                         Some(value)
                             if matches!(value.core_ref(), CoreRef::Reference(_))
                                 && target.0.parameter_class(*index)

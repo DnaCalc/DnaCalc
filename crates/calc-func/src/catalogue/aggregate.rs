@@ -110,7 +110,7 @@ fn sum(
             &site,
             arguments,
             services,
-            Held::NumbersWithSubnormal,
+            Held::Numbers,
             &mut |n| {
                 last_left = total;
                 total = site.add(total, n)?;
@@ -173,7 +173,7 @@ fn product(
             &site,
             arguments,
             services,
-            Held::NumbersWithSubnormal,
+            Held::Numbers,
             &mut |n| {
                 // Preserve the first incoming factor (including a subnormal) without a spurious `* 1`
                 // flush; flush each subsequent multiplication whose product lands in the subnormal
@@ -514,8 +514,10 @@ fn blanks(
     argument: &CalcValue,
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
+    // A LAMBDA is no reference (Excel 16.0.20625, sweep280 stats r12 s23: `=COUNTBLANK(LAMBDA(x,x))`
+    // is #VALUE!).
     if argument.callable_value().is_some() {
-        return Err(site.not_modelled(Some(0)));
+        return Err(Exit::Error(WorksheetErrorCode::Value));
     }
     let reference = match argument.core_ref() {
         CoreRef::Reference(reference) => reference,
@@ -534,6 +536,11 @@ fn blanks(
     let [area] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
+    // A range of a closed workbook is #VALUE!, as for COUNTIF and SUMIF (Microsoft, "SUMIF,
+    // COUNTIF and COUNTBLANK functions return #VALUE! error", KB 260415).
+    if services.host().is_some_and(|host| host.is_external_sheet(area.sheet())) {
+        return Err(Exit::Error(WorksheetErrorCode::Value));
+    }
     let cells = reader(site, services, 0)?;
     let mut held = 0u64;
     read_reference(site, cells, reference, 0, &mut |_, _, value| {
@@ -561,7 +568,11 @@ fn blanks(
 /// a cell below that block, the blank cells of the rest of the block, in the area's columns, are
 /// counted too (dc-nvvb9; Excel 16.0.20625.20108, eg2 probes: sheet W with A1 and A5000,
 /// =COUNTBLANK(W!A1:C401) is 1247 for 1202 blanks; a sheet with no cell below the block counts
-/// exactly). The rest is the rows of the block outside the area.
+/// exactly). The rest is the rows of the block outside the area. A reader that cannot say
+/// (it does not know the area's place, or which rows hold a cell) leaves the count exact: the
+/// witness banks and oracle fixtures read whole sheets through such readers, and Excel counts
+/// them exactly (refusing there turned 55 pinned witness rows that equal Excel into refusals,
+/// sweep280 stats r12).
 fn countblank_block_overcount(
     cells: &mut dyn CellReader,
     area: GridArea,
@@ -589,14 +600,10 @@ fn countblank_block_overcount(
         if outside == 0 {
             continue;
         }
-        // A reader that cannot say leaves the count exact.
         if cells.rows_hold_a_cell(sheet, start, end) != Some(false) {
             continue;
         }
-        if end >= MAX_ROWS {
-            continue;
-        }
-        if cells.rows_hold_a_cell(sheet, end + 1, MAX_ROWS) == Some(true) {
+        if end < MAX_ROWS && cells.rows_hold_a_cell(sheet, end + 1, MAX_ROWS) == Some(true) {
             extra += outside * columns;
         }
     }
@@ -948,9 +955,6 @@ pub(super) enum Origin {
 pub(super) enum Held {
     /// Numbers only: text, logicals and blank cells are skipped.
     Numbers,
-    /// Like [`Held::Numbers`], admitting computed subnormals both directly and when held in
-    /// references or arrays (SUM, PRODUCT; dc-zat2n, dc-87edr).
-    NumbersWithSubnormal,
     /// MODE skips text/logicals, but a direct blank or omission is #VALUE!.
     /// A single-cell reference follows that scalar rule; larger ranges skip blanks.
     ModeNumbers,
@@ -996,16 +1000,9 @@ pub(super) fn number_of(
         {
             return Err(Exit::Error(WorksheetErrorCode::Value));
         }
-        if matches!(held, Held::NumbersWithSubnormal)
-            && let CoreRef::Number(n) = value.core_ref()
-            && n.is_subnormal()
-        {
-            return Ok(Some(n));
-        }
         return site.number_argument(index, value).map(Some);
     }
     match (held, value.core_ref()) {
-        (Held::NumbersWithSubnormal, CoreRef::Number(n)) if n.is_subnormal() => Ok(Some(n)),
         (_, CoreRef::Number(n)) => site.argument(index, coerce::operand(n)).map(Some),
         (_, CoreRef::Error(code)) => Err(Exit::Error(code)),
         (Held::AverageValues, CoreRef::Text(_)) => Ok(Some(0.0)),
@@ -1015,7 +1012,7 @@ pub(super) fn number_of(
         }
         (Held::Values | Held::AverageValues, CoreRef::Text(_) | CoreRef::Logical(_)) => Ok(None),
         (
-            Held::Numbers | Held::NumbersWithSubnormal | Held::ModeNumbers,
+            Held::Numbers | Held::ModeNumbers,
             CoreRef::Text(_) | CoreRef::Logical(_),
         )
         | (_, CoreRef::Empty | CoreRef::Missing) => Ok(None),

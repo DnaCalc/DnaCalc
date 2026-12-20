@@ -721,6 +721,13 @@ impl<'c> FunctionCallTarget<'c> {
         self.entry.traits
     }
 
+    /// Whether argument `index`, which the arity admits, is a criterion
+    /// ([`calc_catalogue::Reading::Criterion`]).
+    pub fn takes_criterion(self, index: usize) -> bool {
+        (index < self.entry.arity.max)
+            && self.entry.reading(index) == calc_catalogue::Reading::Criterion
+    }
+
     /// How argument `index` reads each reference an array of references holds: its parameter's
     /// own rule, or else the entry's ([`EntryTraits::held_references`]).
     pub fn held_references(self, index: usize) -> HeldReferences {

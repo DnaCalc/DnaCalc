@@ -551,8 +551,9 @@ fn text_logical_with_numeric_format_needs_no_locale() {
 }
 
 /// Excel 16.0.20527, typed range cells: wildcard characters in range text are
-/// literal, not numeric matches. Comparison operators at the start of range
-/// text likewise do not form numeric text. Recorded separators suffice.
+/// literal, not numeric matches. Comparison operators in range text likewise do
+/// not form numeric text, in any locale (Excel 16.0.20625, sweep280 stats r12
+/// words3: VALUE of "1*2", "5?", "~5", "<5", ">5" and "1>2" is #VALUE!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn countif_numeric_criterion_rejects_non_numeric_labels() {
@@ -594,14 +595,24 @@ fn countif_numeric_criterion_rejects_non_numeric_labels() {
         );
     }
 
-    // Without the captured separators, the numeric coercion is still unknown.
+    // Without the captured separators a comparison operator still forms no number text: ">1"
+    // does not meet 0. Text whose reading depends on the separators is still unknown: "1,234"
+    // is 1234 under a comma group separator and text under a dot/NBSP one.
     let mut unprofiled = Sheet::new();
     unprofiled.column(1, 1, vec![t(">1")]);
     let area = unprofiled.area(1, 1, 1, 1);
     let mut services = EvalServices::with_cells(&mode, &mut unprofiled);
+    exact(
+        invoke(target, &mut Given(vec![area, n(0.0)]), &mut services, &mut FunctionCallScratch::new()),
+        0.0,
+    );
+    let mut grouped = Sheet::new();
+    grouped.column(1, 1, vec![t("1,234")]);
+    let area = grouped.area(1, 1, 1, 1);
+    let mut services = EvalServices::with_cells(&mode, &mut grouped);
     refused(invoke(
         target,
-        &mut Given(vec![area, n(0.0)]),
+        &mut Given(vec![area, n(1234.0)]),
         &mut services,
         &mut FunctionCallScratch::new(),
     ));
