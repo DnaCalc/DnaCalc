@@ -272,3 +272,46 @@ fn dc_c347c__a_row_deleted_through_a_stale_spill_does_not_bring_back_the_file_ca
         assert!(is_empty(&session, cell), "{cell:?} stays empty {}", &v[..v.len().min(300)]);
     }
 }
+
+/// dc-gev3i: an anchor whose spill range holds its own cell (`=TRANSPOSE(B23:E23)` in E23) is
+/// collapsed by a formula entered into its spill under Manual, as any other spill is (dc-sivbk),
+/// and the recalculation keeps #SPILL!. The anchor reads its own spill range, so after its entry
+/// it projects as Stale, not Calculated; the collapse must find its spill all the same. Excel,
+/// calculating each entry alone under Manual: LAZY-ELEMENTS-C4 0021 E23 #SPILL!, and money r13 SP1
+/// E9 `=TRANSPOSE(B9:E9)` (B9 10, C9 3) #SPILL! with E10 `=ROWS(B10:C10)` entered after it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_gev3i__a_formula_entered_into_the_spill_of_an_anchor_reading_its_own_cell_collapses_it() {
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(calc_host::blank_package())),
+        &OpenPolicy::default(),
+        HostOptions {
+            calc_mode: Some(CalcMode::Manual),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(23, 2), "10");
+    enter(&mut session, at(23, 3), "3");
+    enter(&mut session, at(23, 5), "=TRANSPOSE(B23:E23)");
+    let page = project(session.host(), &ProjectionRequest { cells: vec![at(23, 5)] }).unwrap();
+    assert!(matches!(page.cells()[0].value(), ProjectedValue::Stale(_)), "{:?}", page.cells()[0].value());
+    assert_eq!(session.host().spill_owner(at(24, 5)), Some(at(23, 5)));
+    enter(&mut session, at(24, 5), "=ROWS(B24:C24)");
+    // Collapsed at once; the anchor still awaits its recalculation, so its #SPILL! is shown stale.
+    let page = project(session.host(), &ProjectionRequest { cells: vec![at(23, 5)] }).unwrap();
+    match page.cells()[0].value() {
+        ProjectedValue::Stale(stale) => assert!(
+            matches!(stale.last_value().map(|v| v.core_ref()), Some(CoreRef::Error(WorksheetErrorCode::Spill))),
+            "{stale:?}"
+        ),
+        other => panic!("{other:?}"),
+    }
+    for row in [25, 26] {
+        assert!(is_empty(&session, at(row, 5)), "E{row} is emptied");
+    }
+    assert!(session.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(error_at(&session, at(23, 5)), Some(WorksheetErrorCode::Spill));
+}
