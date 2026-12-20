@@ -801,6 +801,18 @@ fn regression(
         k::regression_forecast_family::checked_before_numbers(&read, if forecast { 3 } else { 2 }).map_err(Exit::Error)?;
         return fail(WorksheetErrorCode::Num);
     }
+    // Once the shapes agree, const and stats are tested as IF tests a condition, so one past the
+    // double range, read FALSE, raises the floating-point status: the call passes it over and a
+    // checked operation after it is #NUM! (Excel 16.0.20625, sweep280 stats r4 constov2 and
+    // constov3, two sheets, A1:A3 = 1, 2, 5: `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1`,
+    // `..)^1`, `=INDEX(LOGEST(A1:A3,{1;2;3},ROUND(8E+307*2,-308)),1,1)/1` and `..)^1` are #NUM!
+    // on both, while `..)+0`, `..)*1`, `..)+0*0` and `..)+0+0` are the fit without a constant).
+    if k::regression_forecast_family::tests_const(&read) {
+        for (_, value) in read.iter().enumerate().filter(|(index, _)| flag(*index)) {
+            let first = value.as_array().and_then(|array| array.get(0, 0)).unwrap_or(value);
+            crate::float_status::tested(sv, first);
+        }
+    }
     let result = evaluate(&read).map_err(Exit::Error)?;
     // The fit stores products and quotients itself. Keep subnormal
     // differences in the intercept, SSreg and TREND's final addition
@@ -935,4 +947,46 @@ fn frequency_counts(site: &Site<'_>, data: &[f64], bins: &[f64]) -> Step<Vec<Vec
         counts[best.unwrap_or(bins.len())] += 1.0;
     }
     Ok(counts.into_iter().map(|c| vec![c]).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FloatStatus;
+    use crate::catalogue::FunctionId;
+    use crate::value::NumericMode;
+
+    /// GROWTH's status after `GROWTH({1;2;5},{1;2;3},4,constant)`, with its result.
+    fn growth_with(known_y: Vec<f64>, constant: CalcValue) -> (Step<CalcValue>, bool) {
+        let numeric = NumericMode::Fast;
+        let status = FloatStatus::formula();
+        let mut services = EvalServices::new(&numeric).with_float_status(&status);
+        let column = |values: Vec<f64>| {
+            CalcValue::array(
+                CalcArray::from_rows(values.into_iter().map(|n| vec![CalcValue::number(n)]).collect()).expect("a column"),
+            )
+        };
+        let arguments = [column(known_y), column(vec![1.0, 2.0, 3.0]), CalcValue::number(4.0), constant];
+        let site = Site::new(FunctionId::new(CODE, 56), &services);
+        let result = regression(&site, &arguments, &mut services, k::regression_forecast_family::eval_growth_surface, true, true);
+        (result, status.is_raised())
+    }
+
+    /// const past the double range reads FALSE and, tested once the shapes agree, raises the
+    /// floating-point status (sweep280 stats r4 constov2, constov3:
+    /// `=GROWTH(A1:A3,{1;2;3},4,ROUND(8E+307*2,-308))/1` is #NUM! and `..)+0` 5.903836027749966).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn growth_tests_const_past_the_range() {
+        let past = CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
+        let (result, raised) = growth_with(vec![1.0, 2.0, 5.0], past.clone());
+        assert!(result.ok().and_then(|value| value.as_number()).is_some_and(|n| (n - 5.903836027749966).abs() < 1e-12));
+        assert!(raised);
+        let (_, raised) = growth_with(vec![1.0, 2.0, 5.0], CalcValue::logical(false));
+        assert!(!raised);
+        // Shapes that do not agree are #REF! before const is tested.
+        let (result, raised) = growth_with(vec![1.0, 2.0], past);
+        assert!(matches!(result, Err(Exit::Error(WorksheetErrorCode::Ref))));
+        assert!(!raised);
+    }
 }

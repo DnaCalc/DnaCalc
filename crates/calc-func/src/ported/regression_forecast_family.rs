@@ -225,10 +225,26 @@ struct CheckedInputs {
     y_non_numeric: bool,
 }
 
-fn shape_first_checked(
-    args: &[CalcValue],
-    const_index: usize,
-) -> Result<CheckedInputs, WorksheetErrorCode> {
+/// known_y and known_x as read for their shapes, before const and stats are tested.
+struct Shapes {
+    known_y: NumericVector,
+    known_x: PreparedPredictorInput,
+    /// Whether a cell of known_x is no number.
+    x_non_numeric: bool,
+    /// Whether the first cell of known_y is no number.
+    y_first_non_numeric: bool,
+    /// Whether a cell of known_y after its first is no number.
+    y_non_numeric: bool,
+}
+
+/// Whether LINEST, LOGEST, TREND and GROWTH come to test const and stats: their shapes agree
+/// ([`shape_first_inputs`]). A const or stats past the double range then raises the floating-point
+/// status, as IF's test of it does ([`crate::float_status`]).
+pub(crate) fn tests_const(args: &[CalcValue]) -> bool {
+    shapes(args).is_ok()
+}
+
+fn shapes(args: &[CalcValue]) -> Result<Shapes, WorksheetErrorCode> {
     let x_argument = args
         .get(1)
         .filter(|arg| !matches!(arg.core_ref(), CoreRef::Missing));
@@ -265,6 +281,20 @@ fn shape_first_checked(
     let y = NumericVector { values: y.values, shape };
     let x_non_numeric = known_x_raw.as_ref().is_some_and(|x| x.non_numeric);
     let known_x = predictor_input(known_x_raw.map(|x| x.value), &y)?;
+    Ok(Shapes {
+        known_y: y,
+        known_x,
+        x_non_numeric,
+        y_first_non_numeric: known_y.first_non_numeric,
+        y_non_numeric: known_y.non_numeric,
+    })
+}
+
+fn shape_first_checked(
+    args: &[CalcValue],
+    const_index: usize,
+) -> Result<CheckedInputs, WorksheetErrorCode> {
+    let Shapes { known_y: y, known_x, x_non_numeric, y_first_non_numeric, y_non_numeric } = shapes(args)?;
     // At most 65 columns fit, the constant's column counted unless const reads FALSE; more are
     // #REF!, as shapes that do not agree are, before a value that is no number (Excel 16.0.20625,
     // sweep280 stats overflow: `=LINEST(SEQUENCE(66),SEQUENCE(66,65))`, `=LOGEST(..)`,
@@ -277,10 +307,10 @@ fn shape_first_checked(
     if known_x.predictors.cols + usize::from(use_const) > MAX_COLUMNS {
         return Err(WorksheetErrorCode::Ref);
     }
-    if known_y.first_non_numeric || x_non_numeric {
+    if y_first_non_numeric || x_non_numeric {
         return Err(WorksheetErrorCode::Value);
     }
-    Ok(CheckedInputs { fit: FitInputs { known_y: y, known_x, use_const, stats }, y_non_numeric: known_y.non_numeric })
+    Ok(CheckedInputs { fit: FitInputs { known_y: y, known_x, use_const, stats }, y_non_numeric })
 }
 
 impl NumericMatrix {
