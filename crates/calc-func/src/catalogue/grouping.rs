@@ -45,6 +45,7 @@
 //!   depths 2 and -2).
 
 use super::comparison::{self, Want};
+use super::information::error_type_number;
 use super::kit::{fail, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
@@ -362,10 +363,9 @@ fn order(site: &Site<'_>, x: &CalcValue, y: &CalcValue) -> Step<Ordering> {
                 .map_err(|_| site.not_modelled(None))
         }
         (CoreRef::Logical(a), CoreRef::Logical(b)) => Ok(a.cmp(&b)),
-        (CoreRef::Error(a), CoreRef::Error(b)) => match (super::lookup::error_rank(a), super::lookup::error_rank(b)) {
-            (Some(a), Some(b)) => Ok(a.cmp(&b)),
-            _ => Err(site.not_modelled(None)),
-        },
+        (CoreRef::Error(a), CoreRef::Error(b)) => {
+            Ok(error_type_number(a).cmp(&error_type_number(b)))
+        }
         _ => Ok(kind(x).cmp(&kind(y))),
     }
 }
