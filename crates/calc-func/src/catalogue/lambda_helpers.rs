@@ -29,7 +29,12 @@
 //! 16.0.20430, 2026-10-25, dc-6au: `=BYCOL(1,#REF!)`, `=MAP(1,1,#REF!)`, `=MAKEARRAY(1,1,#REF!)`,
 //! `=REDUCE(1,1,#REF!)` and `=BYCOL(1,#DIV/0!)` are #VALUE!, where OxFunc gave the error), and a
 //! LAMBDA that does not take the number of arguments the helper passes is #VALUE!. An error among
-//! the other arguments is the result (`=BYCOL(#REF!,LAMBDA(x,x))` is #REF!). MAP, SCAN, BYROW,
+//! the other arguments is the result (`=BYCOL(#REF!,LAMBDA(x,x))` is #REF!), and an array left out
+//! is #VALUE! (Excel 16.0.20625, sweep280 lookup r12 A14: `=BYCOL(,LAMBDA(c,1))`, `=BYROW(,SUM)`,
+//! `=MAP(,LAMBDA(x,ISOMITTED(x)))`, `=REDUCE(0,,LAMBDA(a,v,ISOMITTED(v)))` and `=SCAN(0,,..)`).
+//! REDUCE and SCAN read their array first: its error is the result before the LAMBDA is checked
+//! (`=REDUCE(0,#REF!,99)` and `=SCAN(0,#REF!,LAMBDA(a,v,1))` are #REF!), while the initial value
+//! is passed as it is (`=REDUCE(#DIV/0!,{1,2},LAMBDA(a,v,1))` is 1, `..,99)` #VALUE!). MAP, SCAN, BYROW,
 //! BYCOL and MAKEARRAY admit a one-cell result array and give #CALC! for larger ones.
 //! REDUCE's accumulator may be an array. MAKEARRAY's dimensions are
 //! positive integers, anything else #VALUE!.
@@ -71,6 +76,14 @@ fn prepared(
     )
     .map(CalcValue::array)
     .ok_or_else(|| site.not_modelled(Some(index)))
+}
+
+/// An array argument: left out it is #VALUE!, an error given as one value is the result.
+fn source_given(value: &CalcValue) -> Step<()> {
+    if value.is_missing() {
+        return fail(W::Value);
+    }
+    scalar_error(value)
 }
 
 /// The one area of a reference argument, when it is one.
@@ -205,7 +218,7 @@ fn map_task(
 ) -> Step<Box<dyn KernelTask>> {
     // Fn2 roots031/034: a direct first-source error precedes even a valid LAMBDA.
     // Root035 keeps invalid-LAMBDA validation ahead of a later scalar source error.
-    scalar_error(&a[0])?;
+    source_given(&a[0])?;
     let inputs = a.len() - 1;
     let mut sources = Vec::with_capacity(inputs);
     for index in 0..inputs {
@@ -217,10 +230,11 @@ fn map_task(
     // A later source must be an array or a reference: a direct scalar is #VALUE! as well, though
     // the first may be one (Excel 16.0.20527, 2026-11-16: `=MAP(B1:B3,5,LAMBDA(x,y,x+y))`,
     // `=MAP(B1:B3,"x",...)` and `=MAP(5,6,...)` are #VALUE!, `=MAP(5,B1:B3,...)` and
-    // `=MAP(B1:B3,{5},...)` are {6;#N/A;#N/A}).
+    // `=MAP(B1:B3,{5},...)` are {6;#N/A;#N/A}). A function value is one value too (lookup r12 A14:
+    // `=MAP(A1:A2,SUM,LAMBDA(x,f,f(x)))` is #VALUE!, `=MAP(SUM,LAMBDA(f,f(3)))` 3).
     for value in &a[1..inputs] {
-        if value.callable_value().is_none()
-            && !matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
+        if value.callable_value().is_some()
+            || !matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_))
         {
             return fail(W::Value);
         }
@@ -233,13 +247,15 @@ fn map_task(
     Ok(helper(site, f, HelperInput::Map(sources), shape, count))
 }
 
-/// The value a REDUCE or SCAN accumulator starts with: argument 0, a reference read as its value.
+/// REDUCE (`scan` false) and SCAN: the accumulator starts as argument 0, given as it is, or, left
+/// out, as the first item.
 fn reduce_task(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
     scan: bool,
 ) -> Step<Box<dyn KernelTask>> {
+    source_given(&a[1])?;
     let (shape, list) = source_items(site, a, 1, sv)?;
     let f = lambda(a, 2, 2)?;
     let count = list.len();
@@ -249,16 +265,20 @@ fn reduce_task(
     // {1;FALSE;FALSE}).
     let (accumulator, at, cells) = if a[0].is_missing() && count > 0 {
         if scan {
+            // SCAN shows the first item as its first cell: one that is no single value, a larger
+            // reference an array of references holds, is #CALC! as a LAMBDA's array result is
+            // (lookup r12 A14: `=SCAN(,OFFSET(A1,{0;1},0,2),LAMBDA(a,v,SUM(a,v)))` is #CALC!).
             let first = read_one_cell(site.id(), list[0].clone(), sv).map_err(crate::kernel::Exit::Fault)?;
-            let shown = cell(first.clone()).into_iter().collect();
-            (first, 1, shown)
+            let Some(shown) = cell(first.clone()) else {
+                return fail(W::Calc);
+            };
+            (first, 1, vec![shown])
         } else {
             (list[0].clone(), 1, Vec::new())
         }
     } else {
         // A reference stays a reference (`=SCAN(B1,B1:B3,LAMBDA(a,v,ISREF(a)))` begins TRUE).
-        let initial = if matches!(a[0].core_ref(), CoreRef::Reference(_)) { a[0].clone() } else { prepared(site, a, 0, sv)? };
-        (initial, 0, Vec::new())
+        (a[0].clone(), 0, Vec::new())
     };
     let task = HelperTask {
         id: site.id(),
@@ -309,6 +329,7 @@ fn by_task(
     if a.len() < 2 {
         return fail(W::Calc);
     }
+    source_given(&a[0])?;
     // A reference of one area: each row or column as a reference into it.
     if let Some(area) = one_area(&a[0]) {
         let f = lambda(a, 1, 1)?;
@@ -363,10 +384,16 @@ fn bycol_start(
     by_task(site, a, sv, true)
 }
 
-/// A MAKEARRAY dimension: a positive integer, anything else #VALUE!.
-fn dimension(site: &Site<'_>, value: &CalcValue) -> Step<usize> {
+/// A MAKEARRAY dimension, argument `index`: a positive integer, anything else #VALUE!. Text is read
+/// as the worksheet reads it, under the call's locale (Excel 16.0.20625, sweep280 lookup r12 A13,
+/// en-ZA: `=MAKEARRAY(J5,1,LAMBDA(r,c,r+c))` over "200%" spills 2;3).
+fn dimension(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<usize> {
     use crate::ported::dynamic_array_reshape_family::CoercionError;
-    let raw = match coerce_prepared_to_whole(value) {
+    let read = match value.core_ref() {
+        CoreRef::Text(_) => Ok(site.whole_number_argument(index, value)?),
+        _ => coerce_prepared_to_whole(value),
+    };
+    let raw = match read {
         Ok(raw) => raw,
         Err(CoercionError::WorksheetError(code)) => return fail(code),
         Err(CoercionError::NotModelled) => return Err(site.not_modelled(None)),
@@ -383,8 +410,8 @@ fn makearray_task(
     a: &[CalcValue],
     _: &mut EvalServices<'_>,
 ) -> Step<Box<dyn KernelTask>> {
-    let rows = dimension(site, &a[0])?;
-    let cols = dimension(site, &a[1])?;
+    let rows = dimension(site, 0, &a[0])?;
+    let cols = dimension(site, 1, &a[1])?;
     let f = lambda(a, 2, 2)?;
     // Excel 16.0.20625 (Touchstone, dc-shqi1): rows > 1,048,576 or cols > 16,384 return #SPILL!
     // without evaluating; larger in-grid arrays refuse as not modelled (dc-ztvv.26).
