@@ -97,12 +97,12 @@ pub fn chisq_inv_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Works
 
 pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, WorksheetErrorCode> {
     use crate::ported::beta_gamma_stats_family::{flush_subnormal, huge_shape_inverse_error};
-    // The right-tail inverse checks in GAMMA.INV's order, its tail turned: a probability outside
-    // [0, 1] and degrees below one are #NUM!; the tail's zero end (q = 1) is the answer 0; then the
-    // huge shapes fail whatever the probability; and only then is the infinite end (q = 0) #NUM!, as
-    // GAMMA.INV(1, 6E+307, 2.85) is #DIV/0! where GAMMA.INV(1, 3, 2) is #NUM! (Excel 16.0.20625).
-    // CHIINV(0.5,-6E+307) is #NUM!, degrees before the huge shapes (sweep280 cfr2 05).
-    if !probability.is_finite() || !(0.0..=1.0).contains(&probability) {
+    // The right-tail inverse takes a probability in (0, 1] and degrees of at least one, and checks
+    // both before it looks at the shape: CHIINV(0,6E+307) is #NUM! and CHIINV(0.5,-6E+307) is #NUM!,
+    // where the huge shapes would be #DIV/0! (sweep280 cfr2 05, Excel 16.0.20625). Its zero end
+    // (q = 1) is the answer 0. GAMMA.INV differs: its infinite end p = 1 is refused only after the
+    // huge shapes (GAMMA.INV(1,6E+307,2.85) is #DIV/0!).
+    if !(probability > 0.0 && probability <= 1.0) {
         return Err(WorksheetErrorCode::Num);
     }
     let k = deg_freedom.trunc();
@@ -119,9 +119,6 @@ pub fn chisq_inv_rt_kernel(probability: f64, deg_freedom: f64) -> Result<f64, Wo
     // #NUM! on exhaustion, e.g. df = 5e10, p >= 1 - 1e-12; dc-j9k.653, dc-j9k.631).
     if let Some(error) = huge_shape_inverse_error(k / 2.0, 2.0) {
         return Err(error);
-    }
-    if p == 0.0 {
-        return Err(WorksheetErrorCode::Num);
     }
     if k == 1.0 {
         // Excel 20527 (cb6, dc-j9k.60): df == 1 folds q via comp(q) = 0.5 + (0.5 - q),
@@ -1052,6 +1049,16 @@ mod tests {
         );
         assert!((chisq_dist_rt_kernel(18.307, 10.0).unwrap() - 0.050_000_589_130_671).abs() < 1e-8);
         assert!((chisq_inv_rt_kernel(0.0500006, 10.0).unwrap() - 18.307).abs() < 1e-4);
+    }
+
+    /// Excel 16.0.20625 (sweep280 cfr2 05 and fx-fn-6sx-1): CHIINV(0,6E+307) is #NUM!, the
+    /// probability checked before the huge shape; CHIINV(1,3) is 0 and CHIINV(0,10) is #NUM!.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn chisq_inv_rt_checks_probability_before_huge_shape() {
+        assert_eq!(chisq_inv_rt_kernel(0.0, 6e307), Err(WorksheetErrorCode::Num));
+        assert_eq!(chisq_inv_rt_kernel(0.0, 10.0), Err(WorksheetErrorCode::Num));
+        assert_eq!(chisq_inv_rt_kernel(1.0, 3.0), Ok(0.0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
