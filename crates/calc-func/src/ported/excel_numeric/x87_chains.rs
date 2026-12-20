@@ -731,83 +731,97 @@ fn pow_direct<F: Fpu>(base: f64, exponent: f64) -> f64 {
     F::store(&pow2::<F>(&t), CW)
 }
 
-/// GEOMEAN of positive values: `None` is #NUM!.
-///
-/// Each value is read from its bits as `1.fraction * 2^(field - 1023)`, a subnormal's field 0 as a
-/// normal number's ([`significand`]). The significands' product is formed by x87 multiplies, each
-/// stored, and the fields are summed apart, so the product's rounding is that of the values'
-/// product wherever that stays in range; a significands' product past DBL_MAX is #NUM!. The whole
-/// exponent `T` is divided by the count toward zero (`scale`), and the remainder is written into
-/// the product's significand ([`join`]); its log times the stored reciprocal of the count is
-/// exponentiated and written back by `scale`. A remainder past the largest field keeps the reduced
-/// product extended; one below the smallest wraps the 11-bit field, so a field 0 is zero or a
-/// subnormal and field 2047 holds no number, whose root is 1.
-///
-/// Excel 16.0.20625 (sweep280 stats r14 geo1-geo5): GEOMEAN of 1 and 1,024 twos is 2^(1024/1025),
-/// of 1 and 1,500 halves 2^(548/1501) (field -477 read as 1571), of 1,023 halves and 77 ones 0, of
-/// 1,024 halves and 76 ones 1, of 1,062 quarters and 38 ones 0.5, of 1,061 quarters, a half and 38
-/// ones +inf (a root 0 written back by 2^-1); of 1,700 values 0.4 and 100 ones #NUM! (1.6^1700
-/// overflows) while 1,500 values 0.4 give a root; 2,400 twos or quarters give roots, 2,400 values
-/// 0.7 or 1.5 #NUM!. Earlier: 1,185 of 1,185 random rows past the double range (dc-7zp9k), and the
-/// PC64 product stores of `geomean_stores_each_product_from_pc64`.
-pub(crate) fn excel_geomean(values: &[f64]) -> Option<f64> {
-    geomean::<Native>(values)
+/// GEOMEAN's current root reconstruction from its caller's stored product.
+pub(crate) fn excel_root_x87(product: f64, count: usize) -> f64 {
+    root::<Native>(product, count)
 }
 
-fn geomean<F: Fpu>(values: &[f64]) -> Option<f64> {
-    let mut product = 1.0_f64;
+/// GEOMEAN of positive values when a stored product step leaves the normal range (overflow, or a
+/// subnormal intermediate): the product keeps a 53-bit significand with an unbounded binary exponent
+/// and is reduced by the integer quotient of that exponent and the count, exactly as the normal root
+/// reduces the stored product; the reduced product is rooted by the normal route and the quotient is
+/// restored. Excel 16.0.20625 via Touchstone (dc-7zp9k, dc-84ix7): 1,185 of 1,185 comparable random
+/// rows read the same bits, including products beyond the extended exponent range (the logs-sum
+/// route, dc-j9k.728, read 22 of 29 and 141 of 301).
+pub(crate) fn excel_geomean_extended(values: &[f64]) -> f64 {
+    geomean_extended::<Native>(values)
+}
+
+fn geomean_extended<F: Fpu>(values: &[f64]) -> f64 {
+    // The product's significand rounds to 53 bits at each multiply and its binary exponent is
+    // unbounded: the exponent is carried apart from a significand kept in [1, 2).
+    let mut significand = 1.0_f64;
     let mut exponent: i64 = 0;
     for &v in values {
-        let (m, e) = significand(v);
-        product = F::store(&F::mul(&load(product), &load(m), CW), CW);
-        exponent += e;
+        let (vm, ve) = split(v);
+        let (m, e) = frexp(significand * vm);
+        significand = m;
+        exponent += ve + e;
     }
-    if !product.is_finite() {
-        return None;
-    }
-    let (m, e) = significand(product);
-    let exponent = exponent + e;
+    // frexp gives [0.5, 1); the root works on [1, 2).
+    let significand = significand * 2.0;
+    let exponent = exponent - 1;
     let count = values.len() as i64;
     let scale = exponent / count;
-    let remainder = exponent - scale * count;
-    let log = if 1023 + remainder > 2046 {
-        let reduced = F::scale(&load(m), &load(remainder as f64), CW);
-        F::store(&F::fyl2x(&ext_ln2(), &reduced, CW), CW)
-    } else {
-        let reduced = join(m, remainder);
-        if !reduced.is_finite() {
-            return Some(join(1.0, scale));
-        }
-        log_with::<F>(reduced, &ext_ln2())
-    };
+    let reduced = F::store(&F::scale(&load(significand), &load((exponent - scale * count) as f64), CW), CW);
+    let log = log_with::<F>(reduced, &ext_ln2());
     let reciprocal = F::store(&F::div(&ext_one(), &load(count as f64), CW), CW);
     let mean = F::store(&F::mul(&load(log), &load(reciprocal), CW), CW);
-    Some(join(exp_with::<F>(mean, CW), scale))
+    join(F::store(&exp_ext::<F>(&load(mean)), CW), scale)
 }
 
-/// A value's significand in [1, 2) and binary exponent as GEOMEAN reads them, from the exponent
-/// field: a subnormal's field 0 is read as a normal number's, its leading 1 included, so
+fn frexp(x: f64) -> (f64, i64) {
+    let (m, e) = libm::frexp(x);
+    (m, e as i64)
+}
+
+/// A value's significand in [0.5, 1) and binary exponent as GEOMEAN's split reads them, from the
+/// exponent field: a subnormal's field 0 is read as a normal number's, its leading 1 included, so
 /// 0x0008000000000000 (2^-1023) is 1.5 * 2^-1023 (Excel 16.0.20625, sweep280 stats, s = that
 /// value: `=GEOMEAN(s,1)` is 0x1ffbb67ae8584cab, the root of 1.5 s, `=GEOMEAN(s,4)` and
 /// `=GEOMEAN(s,1E+300)` the roots of 6 s and 1.5E+300 s).
-fn significand(x: f64) -> (f64, i64) {
-    let field = ((x.to_bits() >> 52) & 0x7ff) as i64;
-    (f64::from_bits(x.to_bits() & !(0x7ffu64 << 52) | 1023u64 << 52), field - 1023)
+fn split(x: f64) -> (f64, i64) {
+    if x.is_subnormal() {
+        let fraction = x.to_bits() & ((1u64 << 52) - 1);
+        return (f64::from_bits(1022u64 << 52 | fraction), -1022);
+    }
+    frexp(x)
 }
 
-/// `x * 2^e` as GEOMEAN writes a power of two in: `e` is added to the exponent field of `x`. A
-/// field past the largest is scaled ([`libm::scalbn`]: infinite); a field below 1 wraps modulo
-/// 2048 and keeps the fraction of `x` without its leading 1 (sweep280 stats:
+/// `x * 2^e` as GEOMEAN writes its root back: a result whose exponent field is 0 keeps the
+/// fraction of `x` and no leading 1, the reverse of [`split`] (sweep280 stats:
 /// `=GEOMEAN(1.5*2^-1022-2^-1022,1.75*2^-1022-2^-1022)` is 0x0009ec474a261264, the root of
-/// 2.625 * 2^-2046 written into field 0; r14 geo3, geo4: a root 0 written back by 2^-1 is +inf,
-/// by 2^-2 2^1023).
+/// 2.625 * 2^-2046 with its leading 1 dropped). No split value lies below 2^-1023, so a root does
+/// not reach a lower field.
 fn join(x: f64, e: i64) -> f64 {
-    let field = ((x.to_bits() >> 52) & 0x7ff) as i64 + e;
-    if field > 2046 {
-        return libm::scalbn(x, e.clamp(-100_000, 100_000) as i32);
+    let (_, xe) = frexp(x);
+    if x.is_normal() && xe - 1 + e == -1023 {
+        let fraction = x.to_bits() & ((1u64 << 52) - 1);
+        return f64::from_bits((x.to_bits() & (1u64 << 63)) | fraction);
     }
-    let kept = x.to_bits() & !(0x7ffu64 << 52);
-    f64::from_bits(kept | ((field & 0x7ff) as u64) << 52)
+    libm::scalbn(x, e.clamp(-100_000, 100_000) as i32)
+}
+
+fn root<F: Fpu>(product: f64, count: usize) -> f64 {
+    // Original singleton controls return the stored product unchanged.
+    if count == 1 {
+        return product;
+    }
+    // R28 normalized-product controls distinguish this exact exponent step
+    // independently of the private root. Adjust frexp to a significand in
+    // [1, 2), then divide its integer exponent toward zero (not floor).
+    // The caller supplies a positive normal stored product and count > 0.
+    let exponent = ((product.to_bits() >> 52) & 0x7ff) as i64 - 1023;
+    let n = count as i64;
+    let scale = exponent / n;
+    let reduced = libm::scalbn(product, -(scale * n) as i32);
+    // Paired original LN/EXP controls isolate these assignments. Removing any
+    // one publication contradicts the observed reduced roots. The reciprocal
+    // is assigned before the multiply; direct division is distinguished too.
+    let log = log_with::<F>(reduced, &ext_ln2());
+    let reciprocal = F::store(&F::div(&ext_one(), &load(count as f64), CW), CW);
+    let mean = F::store(&F::mul(&load(log), &load(reciprocal), CW), CW);
+    libm::scalbn(F::store(&exp_ext::<F>(&load(mean)), CW), scale as i32)
 }
 
 #[cfg(test)]
@@ -1148,7 +1162,7 @@ mod tests {
         assert_eq!(log_with::<Soft>(core::f64::consts::E, &ext_ln2()), 1.0);
         assert_eq!(log_with::<Soft>(1000.0, &ext_lg2()), 3.0);
         assert_eq!(pow_direct::<Soft>(2.0, 10.0), 1024.0);
-        assert_eq!(geomean::<Soft>(&[2.0, 8.0]), Some(4.0));
+        assert_eq!(root::<Soft>(16.0, 2), 4.0);
         assert!(exp_with::<Soft>(1.5, CW_RZ) <= exp_with::<Soft>(1.5, CW));
         assert_eq!(
             exp_compensated::<Soft>(1.5, &[0.25]),
