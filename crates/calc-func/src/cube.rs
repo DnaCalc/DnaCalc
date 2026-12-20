@@ -15,8 +15,9 @@
 //! - CUBEVALUE filters by its members; each is a cell that holds a member or set, or text naming
 //!   one: `[T].[C].&[key]`, `[T].[C].[key]`, `[T].[C].[All]`, `[Measures].[name]` or a caption alone.
 //!   A set sums its members. Two members of one hierarchy are #VALUE!. An unknown member, a number
-//!   and empty text are #N/A; a blank, a logical and an error are passed over. With no rows the
-//!   result is empty text, as it is with no member at all. With members and no measure it is 1.
+//!   and empty text are #N/A; a blank and a logical are passed over, and an error is the result.
+//!   With no rows the result is empty text, as it is with no member at all. With members and no
+//!   measure it is 1. A set argument of two measures is refused as not modelled.
 //! - CUBESET shows its caption, or empty text, and holds its set: `.Children`, `.Members` (with
 //!   the All member), `.AllMembers`, `[T].[C].[C].Members`, `{a,b}`, TOPCOUNT and BOTTOMCOUNT over
 //!   a measure, FILTER by a measure against a number, and CROSSJOIN, whose pairs are those with
@@ -26,7 +27,8 @@
 //! - CUBERANKEDMEMBER takes a set cell or set text and a rank read as a truncated number; a rank
 //!   outside the set is #N/A.
 //! - CUBEMEMBERPROPERTY is #N/A for every property tried on a data model member.
-//! - CUBEKPIMEMBER: a text property is #VALUE!, and a number is #N/A for a model with no KPI.
+//! - CUBEKPIMEMBER: the property is read as a number (text that is no number is #VALUE!), and a
+//!   KPI name is #N/A for a model with no KPI.
 //! - A SUM over a column whose every value has at most 6 decimal places is exact, then the nearest
 //!   binary64 (42.3, where binary64 addition gives 42.300000000000004); with one value of 7 or more
 //!   places it adds binary64 in row order. So the model holds such a column as scaled integers.
@@ -561,7 +563,7 @@ impl CubeModel {
     }
 
     /// The value over `filters`, each a list of members that together select the rows, one list
-    /// of alternatives per argument. The first measure among them is the value.
+    /// of alternatives per argument. The measure among them is the value.
     pub fn value(&self, filters: &[Vec<CubeMember>]) -> Result<CalcValue, CubeFailure> {
         let alternatives: Vec<Vec<Vec<CubeMember>>> =
             filters.iter().map(|tuple| vec![tuple.clone()]).collect();
@@ -584,6 +586,11 @@ impl CubeModel {
             for tuple in argument {
                 for member in tuple {
                     if let CubeMember::Measure(at) = member {
+                        // Two measures of one argument come only from a set: what Excel makes
+                        // of a set of measures is not measured.
+                        if measure.is_some_and(|held| held != *at) {
+                            return Err(CubeFailure::NotModelled);
+                        }
                         measure = Some(*at);
                     }
                 }
@@ -867,14 +874,20 @@ fn empty_text() -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(Vec::new()))
 }
 
-/// The parts of a comma-separated list, outside brackets, braces and parentheses.
+/// The parts of a comma-separated list, outside brackets, braces and parentheses. Within a
+/// bracketed name `]]` is one `]` of the name, as [`name_parts`] reads it.
 fn split_top(text: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut depth, mut brackets, mut from) = (0_i32, false, 0);
-    for (at, c) in text.char_indices() {
+    let mut chars = text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
         match c {
-            '[' => brackets = true,
-            ']' => brackets = false,
+            ']' if brackets => {
+                if chars.next_if(|&(_, next)| next == ']').is_none() {
+                    brackets = false;
+                }
+            }
+            '[' if !brackets => brackets = true,
             '(' | '{' if !brackets => depth += 1,
             ')' | '}' if !brackets => depth -= 1,
             ',' if !brackets && depth == 0 => {
@@ -1291,6 +1304,21 @@ mod tests {
         assert_eq!(model.member("[Table1].[Region].&[Nope]"), Err(NA));
         assert_eq!(model.member("[Measures].[Sum of Amount]"), Err(NA));
         assert_eq!(model.member(""), Err(NA));
+    }
+
+    /// A set list splits at its top-level commas; `]]` inside a name is a `]` of the name, so a
+    /// comma after it is still inside the name.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn set_lists_split_outside_escaped_names() {
+        assert_eq!(
+            split_top("[T].[C].&[a]],b],[T].[C].&[x]"),
+            vec!["[T].[C].&[a]],b]", "[T].[C].&[x]"]
+        );
+        assert_eq!(
+            split_top("[T].[C].&[a],CROSSJOIN([x],[y])"),
+            vec!["[T].[C].&[a]", "CROSSJOIN([x],[y])"]
+        );
     }
 
     /// Excel's sums of the p41 and p43 columns (six places are exact) and the ww35 columns (see [`scaled_sum`]).

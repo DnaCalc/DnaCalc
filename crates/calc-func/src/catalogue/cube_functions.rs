@@ -3,6 +3,7 @@
 
 use super::kit::{fail, grid};
 use crate::call::EvalServices;
+use crate::coerce;
 use crate::cube::{CubeFailure, CubeLookup, CubeMember, CubeModel};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, CubeValue, ExcelText, WorksheetErrorCode};
@@ -70,14 +71,17 @@ fn text_value(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
 }
 
-/// A caption argument as text: a number or logical reads as its text.
-fn caption_text(value: &CalcValue) -> Option<String> {
-    match value.core_ref() {
-        CoreRef::Text(text) => Some(text.to_string_lossy()),
-        CoreRef::Number(number) => Some(format!("{number}")),
-        CoreRef::Logical(logical) => Some(if logical { "TRUE" } else { "FALSE" }.to_owned()),
-        _ => None,
-    }
+/// The caption argument `index` read as text, as the worksheet reads any text argument: a number
+/// as its General text, a logical as TRUE or FALSE, a blank as empty text.
+fn caption(
+    site: &Site<'_>,
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<String> {
+    let value = single(site, arguments, index, services)?;
+    let units = site.argument(index, coerce::text(&value))?;
+    Ok(String::from_utf16_lossy(&units))
 }
 
 fn held_value(model: &CubeModel, tuples: &[Vec<CubeMember>], set: bool) -> CubeValue {
@@ -201,7 +205,7 @@ fn cubemember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> St
         }
     }
     let shown = if given(a, 2) {
-        caption_text(&single(site, a, 2, sv)?).unwrap_or_default()
+        caption(site, a, 2, sv)?
     } else {
         tuple
             .last()
@@ -212,7 +216,9 @@ fn cubemember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> St
     Ok(CalcValue::cube(text_value(&shown), held))
 }
 
-/// One CUBEVALUE argument: `None` for what Excel passes over, else its alternative tuples.
+/// One CUBEVALUE argument: `None` for what Excel passes over (a blank or a logical), else its
+/// alternative tuples. An error is the result, as it is in every other place of every CUBE
+/// function.
 fn value_argument(
     site: &Site<'_>,
     model: &CubeModel,
@@ -230,6 +236,7 @@ fn value_argument(
             Err(failure) => failed(site, failure),
         },
         CoreRef::Number(_) => fail(WorksheetErrorCode::NA),
+        CoreRef::Error(code) => fail(code),
         _ => Ok(None),
     }
 }
@@ -291,7 +298,7 @@ fn cubeset(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<
         .ordered(tuples, order, sort_by.as_deref())
         .or_else(|failure| failed(site, failure))?;
     let shown = if given(a, 2) {
-        caption_text(&single(site, a, 2, sv)?).unwrap_or_default()
+        caption(site, a, 2, sv)?
     } else {
         String::new()
     };
@@ -332,7 +339,7 @@ fn cuberankedmember(
     }
     let tuple = tuples[rank as usize - 1].clone();
     let shown = if given(a, 3) {
-        caption_text(&single(site, a, 3, sv)?).unwrap_or_default()
+        caption(site, a, 3, sv)?
     } else {
         tuple
             .last()
@@ -356,10 +363,11 @@ fn cubememberproperty(
 fn cubekpimember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     before_connection(site, a, sv, Some(2))?;
     model(site, a, sv)?;
-    match single(site, a, 2, sv)?.core_ref() {
-        CoreRef::Text(_) => fail(WorksheetErrorCode::Value),
-        _ => fail(WorksheetErrorCode::NA),
-    }
+    // The property is a number, read as the rank of CUBERANKEDMEMBER is. A model as
+    // [`CubeModel`] holds it has no KPI, so every KPI name is unknown: #N/A (Excel 16.0.20527,
+    // `=CUBEKPIMEMBER("ThisWorkbookDataModel","KPI1",1)` is #N/A).
+    whole_argument(site, a, 2, sv)?;
+    fail(WorksheetErrorCode::NA)
 }
 
 /// The function once per cell of every argument the catalogue declares so.
