@@ -26,7 +26,7 @@ use crate::ported::depreciation_family as dep;
 use crate::ported::dollar_fraction_family as dollar;
 use crate::ported::financial_time_value_family::{self as tv, FinancialError, PaymentTiming};
 use crate::ported::real_policy::beyond_every_number;
-use crate::value::{CalcArray, CalcValue, CoreRef, WorksheetErrorCode};
+use crate::value::{CalcArray, CalcValue, CoreRef, ReferenceLike, WorksheetErrorCode};
 
 type W = WorksheetErrorCode;
 
@@ -136,22 +136,60 @@ fn resolved(
         .ok_or_else(|| site.not_modelled(Some(index)))
 }
 
+/// The cells of a reference of several areas, area after area, each row by row, as one row: IRR
+/// reads a union as one list of flows (sweep280 money r16 N07, Excel 16.0.20625:
+/// `=IRR((A1:A2,E1:E3))` with -100, 110, 100, blank, 200 is 1.0580726143102486, the IRR of
+/// -100, 110, 100, 200).
+fn areas_in_turn(
+    site: &Site<'_>,
+    a: &[CalcValue],
+    index: usize,
+    sv: &mut EvalServices<'_>,
+) -> Step<CalcValue> {
+    let mut cells = Vec::new();
+    for &area in a[index].as_reference().map(|reference| reference.areas()).unwrap_or_default() {
+        let mut one = a.to_vec();
+        one[index] = CalcValue::reference(ReferenceLike::area(area));
+        cells.extend(grid(site, &one, index, sv)?.cells);
+    }
+    CalcArray::from_rows(vec![cells])
+        .map(CalcValue::array)
+        .ok_or_else(|| site.not_modelled(Some(index)))
+}
+
 /// A cash-flow collector's or kernel's failure as a worksheet error.
 fn cash_err<T>(error: cash::CashflowRateEvalError) -> Step<T> {
     fail(cash::map_cashflow_rate_error_to_ws(&error))
 }
 
-/// Optional IRR/XIRR guess through worksheet scalar coercion. Each call
-/// selects its measured logical rule; array guesses retain the existing reader.
+/// How a guess argument is read: IRR, a built-in function, takes a logical as its number and an
+/// empty argument as 0, as RATE does (sweep280 money r16 N07, Excel 16.0.20625:
+/// `=IRR({-90,190,-100},)` is 0, the root found from 0, where the default 0.1 finds 0.1111); XIRR,
+/// a ToolPak function, rejects a logical and takes its default for an empty argument
+/// (`=XIRR({-100,1},{45000,45365},)` is the default's answer).
+#[derive(Clone, Copy, PartialEq)]
+enum GuessReading {
+    BuiltIn,
+    ToolPak,
+}
+
+/// Optional IRR/XIRR guess through worksheet scalar coercion, by the call's [`GuessReading`];
+/// array guesses retain the existing reader.
 fn guess(
     site: &Site<'_>,
     a: &[CalcValue],
     index: usize,
     sv: &mut EvalServices<'_>,
-    reject_logicals: bool,
+    reading: GuessReading,
 ) -> Step<Option<f64>> {
-    if !given(a, index) {
+    if index >= a.len() {
         return Ok(None);
+    }
+    if a[index].is_missing() {
+        return Ok(match reading {
+            GuessReading::BuiltIn => Some(0.0),
+            GuessReading::ToolPak => None,
+        });
     }
     let value = resolved(site, a, index, sv)?;
     if matches!(value.core_ref(), CoreRef::Array(_)) {
@@ -160,7 +198,7 @@ fn guess(
             Err(error) => cash_err(error),
         };
     }
-    if reject_logicals { reject_logical(&value)?; }
+    if reading == GuessReading::ToolPak { reject_logical(&value)?; }
     site.number_argument(index, &value).map(Some)
 }
 
@@ -238,9 +276,14 @@ fn dollar_num(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<f64> {
     num(site, a, index)
 }
 
-/// FVSCHEDULE coerces direct numeric text or a single referenced text cell; a logical is #VALUE!
-/// however it is given (Excel 16.0.20625, sweep280: `=FVSCHEDULE(100,TRUE)`, `=FVSCHEDULE(100,{TRUE})`
-/// and `=FVSCHEDULE(100,E4)` with E4 TRUE); a multi-cell range or array accepts numbers and blanks only.
+/// FVSCHEDULE's rates. A single value, given directly or as a reference to one cell, is read as a
+/// worksheet number: blank is 0, numeric text its number, Excel's number past the largest double
+/// as it is stored (FVSCHEDULE(2,ROUND(8E+307*2,-308)) is 0, the product with no value), a logical
+/// #VALUE! however it is given (Excel 16.0.20625, sweep280: `=FVSCHEDULE(100,TRUE)`,
+/// `=FVSCHEDULE(100,{TRUE})` and `=FVSCHEDULE(100,E4)` with E4 TRUE). A larger range or an array
+/// holds numbers and blanks only, and its blank cells are no rates (sweep280 money r16 N07: with C1
+/// = 2^-1074, `=FVSCHEDULE(C1,Z1:Z3)` over three blank cells is C1, never multiplied, while
+/// `=FVSCHEDULE(C1,Z1)` and `=FVSCHEDULE(C1,0)` multiply it by 1 and store +0).
 fn schedule(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -256,20 +299,24 @@ fn schedule(
     let g = super::kit::grid_until(site, a, index, sv, &mut |cell| rate(cell))?;
     if !g.held {
         required_number(&a[index])?;
-        return Ok(vec![num(site, a, index)?]);
+        return Ok(vec![num_as_stored(site, a, index)?]);
     }
-    if matches!(a[index].core_ref(), CoreRef::Reference(reference)
-        if matches!(reference.areas(), [area] if area.cell_count() == 1))
-        && let [cell] = g.cells.as_slice()
-        && matches!(cell.core_ref(), CoreRef::Text(_))
-    {
-        return Ok(vec![site.number_argument(index, cell)?]);
+    let one_cell = matches!(a[index].core_ref(), CoreRef::Reference(reference)
+        if matches!(reference.areas(), [area] if area.cell_count() == 1));
+    if let (true, [cell]) = (one_cell, g.cells.as_slice()) {
+        return match cell.core_ref() {
+            CoreRef::Number(n) => Ok(vec![n]),
+            CoreRef::Empty => Ok(vec![0.0]),
+            CoreRef::Text(_) => Ok(vec![site.number_argument(index, cell)?]),
+            CoreRef::Error(code) => fail(code),
+            _ => fail(W::Value),
+        };
     }
     let mut rates = Vec::with_capacity(g.cells.len());
     for cell in &g.cells {
         match cell.core_ref() {
             CoreRef::Number(n) => rates.push(n),
-            CoreRef::Empty => rates.push(0.0),
+            CoreRef::Empty => {}
             CoreRef::Error(code) => return fail(code),
             _ => return fail(W::Value),
         }
@@ -371,14 +418,17 @@ fn xirr_pairs(
 /// of each later pair before either is judged, and none past the pair that ends the walk (money
 /// r11 OC34: `=XNPV(0.1,E30:F30,B30:C30)` in E30 with B30 #N/A is #N/A, E30 not read; r12 RO1:
 /// `=XNPV(0.1,B3:C3,D3:E3)` in E3 with C3 #N/A reads its own cell E3, and keeps its earlier #NUM!).
-/// A single value is read as a worksheet number before.
-fn xnpv_pairs(
+/// A single value is read as a worksheet number before. The walk takes each pair from here when it
+/// comes to it, so a date before the first or a term past the double range ends the reading as a
+/// pair that cannot be read does; a fault met in reading ends it too and is the answer.
+fn xnpv_by_pairs(
     site: &Site<'_>,
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
+    rate: f64,
     values: Flows,
     dates: Flows,
-) -> Step<Vec<Result<(f64, f64), W>>> {
+) -> Step<Result<f64, W>> {
     if values.len() != dates.len() {
         return fail(W::Num);
     }
@@ -392,9 +442,8 @@ fn xnpv_pairs(
         CoreRef::Error(code) => Err(code),
         _ => Ok(()),
     };
-    let mut pairs = Vec::with_capacity(values.len() as usize);
-    for at in 0..values.len() {
-        let pair = if at == 0 {
+    let mut pair_at = |at: u64| -> Step<Result<(f64, f64), W>> {
+        Ok(if at == 0 {
             match first(&dates.cell(site, a, sv, 0)?).and_then(serial) {
                 Ok(anchor) => first(&values.cell(site, a, sv, 0)?).map(|value| (value, anchor)),
                 Err(code) => Err(code),
@@ -405,14 +454,22 @@ fn xnpv_pairs(
                 (CoreRef::Number(value), CoreRef::Number(date)) => Ok((value, serial(date)?)),
                 _ => Err(W::Num),
             })
-        };
-        let stop = pair.is_err();
-        pairs.push(pair);
-        if stop {
-            break;
+        })
+    };
+    let count = values.len();
+    let mut fault = None;
+    let pairs = (0..count).map_while(|at| match pair_at(at) {
+        Ok(pair) => Some(pair),
+        Err(exit) => {
+            fault = Some(exit);
+            None
         }
+    });
+    let total = cash::xnpv_walk(rate, pairs);
+    match fault {
+        Some(exit) => Err(exit),
+        None => Ok(total),
     }
-    Ok(pairs)
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -446,7 +503,11 @@ ported_shared_family! {
         out_with_subnormal(s, value.map_err(tv_error))
     }
     6 npv_fn |s, a, sv| {
+        // The rate, then the values given directly, then the cells of arrays and references, as
+        // SUM reads them (sweep280 money r16 N07, Excel 16.0.20625: `=NPV(0.1,{1,#REF!},"abc")` is
+        // #VALUE!, while `=NPV(0.1,F1:F3,D2)` with #DIV/0! in F2 and #N/A in D2 is #DIV/0!).
         let rate = num_as_stored(s, a, 0)?;
+        super::aggregate::direct_first(s, &a[1..])?;
         let values = numbers(s, a, 1, a.len(), sv, Held::Numbers)?;
         tv_out(s, tv::npv(rate, &values))
     }
@@ -485,7 +546,8 @@ ported_shared_family! {
         required_number(&a[0])?;
         let principal = num_as_stored(s, a, 0)?;
         let rates = schedule(s, a, 1, sv)?;
-        tv_out(s, tv::fvschedule(principal, &rates))
+        // With no rate the principal is the answer as it was given, a subnormal one too.
+        out_with_subnormal(s, tv::fvschedule(principal, &rates).map_err(tv_error))
     }
     12 pduration_fn |s, a, sv| {
         tv_out(s, tv::pduration(num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?))
@@ -521,8 +583,11 @@ ported_shared_family! {
         {
             return fail(code);
         }
-        let g = guess(s, a, 1, sv, false)?;
-        let mut values = resolved(s, a, 0, sv)?;
+        let g = guess(s, a, 1, sv, GuessReading::BuiltIn)?;
+        let mut values = match a[0].as_reference() {
+            Some(reference) if reference.areas().len() > 1 => areas_in_turn(s, a, 0, sv)?,
+            _ => resolved(s, a, 0, sv)?,
+        };
         if values.callable_value().is_none()
             && (matches!(a[0].core_ref(), CoreRef::Reference(_))
                 && !matches!(values.core_ref(), CoreRef::Array(_))
@@ -545,10 +610,9 @@ ported_shared_family! {
         let values = one_number(s, 1, flows(s, a, 1, sv)?)?;
         let dates = one_number(s, 2, flows(s, a, 2, sv)?)?;
         if rate <= 0.0 { return fail(W::Num); }
-        let pairs = xnpv_pairs(s, a, sv, values, dates)?;
         // The discounted flows are stored as +0 below the normal range, but their sum keeps a
         // subnormal (XNPV(0.1,{3E-308,-2.5E-308},{45000,45000}) is 5.000000000000004e-309).
-        out_with_subnormal(s, cash::xnpv_walk(rate, pairs))
+        out_with_subnormal(s, xnpv_by_pairs(s, a, sv, rate, values, dates)?)
     }
     20 xirr_fn |s, a, sv| {
         // XIRR reads its optional scalar guess, then converts a single value or date as it reads
@@ -558,7 +622,7 @@ ported_shared_family! {
         // 16.0.20625: XIRR({-100,#N/A},{45000,-5}) is #NUM!, XIRR({-100,"x"},{45000,#DIV/0!})
         // #DIV/0!, XIRR({-100,#N/A,50},{45000,45100,-5}) #N/A).
         // Logical guesses are VALUE; IRR's separate call admits them.
-        let g = guess(s, a, 2, sv, true)?;
+        let g = guess(s, a, 2, sv, GuessReading::ToolPak)?;
         let values = one_number(s, 0, flows(s, a, 0, sv)?)?;
         let dates = one_number(s, 1, flows(s, a, 1, sv)?)?;
         if g.is_some_and(|value| value <= -1.0) { return fail(W::Num); }
