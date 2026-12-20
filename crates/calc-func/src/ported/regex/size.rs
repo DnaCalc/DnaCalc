@@ -30,31 +30,22 @@ use super::parse::{Cond, Node, Verb};
 /// The longest compiled pattern, in code units.
 pub(super) const LIMIT: u64 = 65_536;
 
-/// The fewest and the most code units a piece compiles to: one number but for a class that is not
-/// gathered as a plain class's characters and properties (a nested negated class, or such an operand
-/// of a Perl extended class), whose length is not measured (see [`class`]).
+/// The code units a piece compiles to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Units {
-    pub(super) low: u64,
-    pub(super) high: u64,
-}
+pub(super) struct Units(pub(super) u64);
 
 impl Units {
-    const fn exact(n: u64) -> Units {
-        Units { low: n, high: n }
-    }
-
     fn plus(self, other: Units) -> Units {
-        Units { low: self.low.saturating_add(other.low), high: self.high.saturating_add(other.high) }
+        Units(self.0.saturating_add(other.0))
     }
 
     fn times(self, n: u64) -> Units {
-        Units { low: self.low.saturating_mul(n), high: self.high.saturating_mul(n) }
+        Units(self.0.saturating_mul(n))
     }
 }
 
 fn exact(n: u64) -> Units {
-    Units::exact(n)
+    Units(n)
 }
 
 /// The whole pattern: its pieces inside the outer bracket, its closing bracket and the end, and
@@ -418,7 +409,9 @@ fn add_char(set: &Set, low: char, high: char, members: &mut Members) {
 /// - Anything else is an extended class: 4 (its opcode, link, flags and end), the 256-bit map, 16,
 ///   when a character below U+0100 is in it, 3 for each property test, and its characters from
 ///   U+0100 up ([`high_part`]).
-/// - A Perl extended class `(?[...])` is an expression of classes ([`perl_class`]).
+/// - A Perl extended class `(?[...])` is an expression of classes ([`perl_class`]), and so is a
+///   class in brackets that PCRE2 does not gather: one whose operands an operator joins, or that
+///   holds a negated nested class ([`Expression::of`]).
 fn class(set: &Set) -> Single {
     compiled(set).0
 }
@@ -441,14 +434,10 @@ fn compiled(set: &Set) -> (Single, u64) {
     if let Some(single) = written_character(set) {
         return (single, 0);
     }
-    if set.extended
-        && let Some((units, list)) = perl_class(set)
-    {
-        return (Single::Class(exact(units)), list);
-    }
     let mut members = Members::default();
     if set.extended || !gather(set, &mut members) {
-        return (Single::Class(extended_range(set)), 0);
+        let (units, list) = perl_class(&Expression::of(set));
+        return (Single::Class(exact(units)), list);
     }
     let Members { ranges, properties } = members.merged();
     // Characters that cover everything, or everything from U+0100 up, leave the property tests
@@ -566,24 +555,23 @@ fn high_part(ranges: &[(u32, u32)]) -> (u64, u64) {
 /// `(?[[b]+[c]])` 37 (reserved), `(?[[\x{100}]+[\x{200}]])` 16, `(?[[b\x{100}]])` 22 and
 /// `(?[[b\x{100}]+[c\x{200}]])` 32 (written), `(?[[b]+\d+\w])` 35. `None` for an operand that is not a
 /// plain class of characters and properties.
-fn perl_class(root: &Set) -> Option<(u64, u64)> {
-    let [Item::Nested(expression)] = root.operands.first()?.as_slice() else { return None };
+fn perl_class(root: &Set) -> (u64, u64) {
     let mut walk = Expression::default();
-    let value = walk.node(expression)?;
+    let value = walk.node(root);
     let reserved = 3 + walk.reserved + value.xors().1;
     let map = if walk.map { 16 } else { 0 };
     let written = match value {
         Value::Nothing | Value::Everything => {
             // Everything below U+0100 too is a single opcode; the reservation is reported.
             if value == Value::Everything && (0..0x100).filter_map(char::from_u32).all(|ch| root.matches(ch)) {
-                return Some((reserved, walk.lists));
+                return (reserved, walk.lists);
             }
             17
         }
         Value::Class(n) => n + map,
         Value::Compound(_) => 3 + map + value.length(),
     };
-    Some((reserved.max(written), walk.lists))
+    (reserved.max(written), walk.lists)
 }
 
 /// What part of an extended class gives above U+00FF once folded: no character, every character,
@@ -635,20 +623,78 @@ struct Expression {
 }
 
 impl Expression {
-    fn node(&mut self, set: &Set) -> Option<Value> {
+    /// A class as the root of an extended class, whose one operand is the expression (a Perl
+    /// extended class is parsed so).
+    ///
+    /// A class in brackets that PCRE2 does not gather compiles as the Perl extended class of the
+    /// same sets: each operand is the union, left to right, of its parts, each nested class
+    /// (negated or not) and each run of items between them taken as one class; the operands are
+    /// joined by the class's operator, left to right; and `[^` negates the whole. Excel
+    /// 16.0.20625, 2026-12-20, sweep280 text/round17/rx ns1 to ns5 (each class bisected in a
+    /// pattern filled to the limit): `[[^a]]` and `[^[^a]]` 20, `[\d[^a]]` and `[^\d[^a]]` 27,
+    /// `[\x{100}[^a]]` 26, `[a[^b]]` and `[a-z&&[^aeiou]]` 37, as `(?[[a]+[^b]])` and the others
+    /// are; `[a[b][^c]]` 54, as `(?[[a]+[b]+[^c]])` (`(?[[ab]+[^c]])` would be 37); `[b[^\x{101}]c]`
+    /// 43, as `(?[[b]+[^\x{101}]+[c]])` (`(?[[bc]+[^\x{101}]])` would be 26).
+    fn of(set: &Set) -> Set {
+        if set.extended {
+            return set.clone();
+        }
+        let class = |operands: Vec<Vec<Item>>, negated: bool, extended: bool| Set {
+            bracketed: true,
+            negated,
+            operands,
+            op: SetOp::Union,
+            caseless: set.caseless,
+            extended,
+        };
+        let operand = |items: &Vec<Item>| {
+            let mut parts: Vec<Set> = Vec::new();
+            let mut run: Vec<Item> = Vec::new();
+            for item in items {
+                if let Item::Nested(inner) = item {
+                    if !run.is_empty() {
+                        parts.push(class(vec![std::mem::take(&mut run)], false, false));
+                    }
+                    parts.push((**inner).clone());
+                } else {
+                    run.push(item.clone());
+                }
+            }
+            if !run.is_empty() {
+                parts.push(class(vec![run], false, false));
+            }
+            parts.into_iter().reduce(|left, right| Set::combine(SetOp::Union, left, right, set.caseless))
+        };
+        let joined = set
+            .operands
+            .iter()
+            .filter_map(operand)
+            .reduce(|left, right| Set::combine(set.op, left, right, set.caseless))
+            .unwrap_or_else(|| class(vec![Vec::new()], false, false));
+        let expression = if set.negated { class(vec![vec![Item::Nested(Box::new(joined))]], true, true) } else { joined };
+        class(vec![vec![Item::Nested(Box::new(expression))]], false, true)
+    }
+
+    /// A part of an extended class: an operator or `!` over its operands, each one nested class
+    /// (or items read as one class), or one plain class.
+    fn node(&mut self, set: &Set) -> Value {
         if !set.extended {
             return self.operand(set);
         }
-        let mut sides = set.operands.iter().map(|items| match items.as_slice() {
-            [Item::Nested(inner)] => Some(inner),
-            _ => None,
-        });
-        let first = self.node(sides.next()??)?;
+        let sides: Vec<Value> = set
+            .operands
+            .iter()
+            .map(|items| match items.as_slice() {
+                [Item::Nested(inner)] => self.node(inner),
+                items => self.operand(&Set { bracketed: true, negated: false, operands: vec![items.to_vec()], op: SetOp::Union, caseless: set.caseless, extended: false }),
+            })
+            .collect();
+        let mut sides = sides.into_iter();
+        let Some(first) = sides.next() else { return Value::Nothing };
         if set.negated {
-            return Some(Self::not(first));
+            return Self::not(first);
         }
-        let second = self.node(sides.next()??)?;
-        Some(match set.op {
+        sides.fold(first, |first, second| match set.op {
             SetOp::Union => self.or(first, second),
             SetOp::Intersection => self.and(first, second),
             SetOp::Difference => self.and(first, Self::not(second)),
@@ -656,11 +702,12 @@ impl Expression {
         })
     }
 
-    /// One plain class: how it is reserved and what it gives above U+00FF.
-    fn operand(&mut self, set: &Set) -> Option<Value> {
+    /// One plain class: how it is reserved and what it gives above U+00FF. One PCRE2 does not
+    /// gather is an expression itself ([`Expression::of`]).
+    fn operand(&mut self, set: &Set) -> Value {
         let mut members = Members::default();
         if !gather(set, &mut members) {
-            return None;
+            return self.node(&Self::of(set));
         }
         let Members { ranges, properties } = members.merged();
         let low = |code: u32| code < 0x100;
@@ -671,7 +718,7 @@ impl Expression {
         if every {
             // Every character: one opcode.
             self.reserved += 1;
-            return Some(Value::Everything);
+            return Value::Everything;
         }
         if all_high || (properties == 0 && !high_listed) {
             // A map class: what it holds above U+00FF is all or nothing. One that holds everything
@@ -679,7 +726,7 @@ impl Expression {
             self.reserved += 17;
             let above = all_high != set.negated;
             self.map |= above || (0..0x100).filter_map(char::from_u32).any(|ch| set.matches(ch));
-            return Some(if above { Value::Everything } else { Value::Nothing });
+            return if above { Value::Everything } else { Value::Nothing };
         }
         let high: Vec<(u32, u32)> = ranges.iter().filter(|&&(_, end)| !low(end)).map(|&(start, end)| (start.max(0x100), end)).collect();
         let (code, list) = high_part(&high);
@@ -687,7 +734,7 @@ impl Expression {
         self.reserved += length;
         self.lists += list;
         self.map |= listed_low;
-        Some(Value::Class(length))
+        Value::Class(length)
     }
 
     /// An operator written over two parts: one unit, and one more `^` when it is one.
@@ -742,22 +789,4 @@ impl Expression {
             _ => self.compound(first, second, true),
         }
     }
-}
-
-/// The range given to a class [`perl_class`] and [`gather`] do not measure: from 1 to its operands'
-/// lengths with a map and an opcode each.
-fn extended_range(set: &Set) -> Units {
-    fn operands(set: &Set) -> u64 {
-        let mut members = Members::default();
-        if !set.extended && gather(set, &mut members) {
-            let (single, list) = compiled(set);
-            let (Single::Class(n) | Single::Char(n) | Single::Type(n) | Single::Reference(n)) = single;
-            return n.high + list + 18;
-        }
-        set.operands.iter().flatten().map(|item| match item {
-            Item::Nested(inner) => operands(inner),
-            _ => 24,
-        }).sum::<u64>() + 1
-    }
-    Units { low: 1, high: 3 + operands(&Set { extended: false, ..set.clone() }) }
 }

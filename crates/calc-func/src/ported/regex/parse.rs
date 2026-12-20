@@ -990,7 +990,7 @@ impl<'a> Parser<'a> {
                 return Err(Invalid);
             }
         }
-        let set = self.class_body(opts)?;
+        let set = self.class_body(opts, true)?;
         Ok(one_character(&set).unwrap_or(Node::Set(Box::new(set))))
     }
 
@@ -1011,7 +1011,13 @@ impl<'a> Parser<'a> {
     /// and `&&`, `--`, `~~` and `||` combine the operands around them, each operand one or more
     /// items. One kind of operator per class, and none at either end (Excel: "[a-z--aeiou]" holds
     /// b and not e, "[[a][b]]" holds b, "[a[]", "[%--]" and "[a-z--[b]&&[a-c]]" are #VALUE!).
-    fn class_body(&mut self, opts: &Options) -> Parse<Set> {
+    ///
+    /// An operand of a Perl extended class (`uts18` false) is a plain class, where `[` and the
+    /// operators are characters (Excel 16.0.20625, 2026-12-20, sweep280 text/round17/rx ns5 and
+    /// pp1: "(?[[a[b]])" holds [ and a, "(?[[[]])" holds [, "(?[[a&&b]])" holds &, "(?[[a~~b]])"
+    /// ~ and "(?[[a||b]])" |, "(?[[a[^b]])" holds ^ and not c, "(?[[^a[]])" holds neither [ nor
+    /// a; "(?[[a[b]]])" and "(?[[a[b]+[c]]])", whose class ends at the first `]`, are #VALUE!).
+    fn class_body(&mut self, opts: &Options, uts18: bool) -> Parse<Set> {
         let negated = self.eat('^');
         let mut operands: Vec<Vec<Item>> = Vec::new();
         let mut op: Option<SetOp> = None;
@@ -1029,7 +1035,7 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 self.i += 1;
-                self.class_char(ch, &mut items, &mut last_char, opts, true)?;
+                self.class_char(ch, &mut items, &mut last_char, opts, true, uts18)?;
                 first = false;
                 continue;
             }
@@ -1042,7 +1048,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             first = false;
-            if let Some(found) = self.set_operator() {
+            if let Some(found) = self.set_operator().filter(|_| uts18) {
                 if items.is_empty() || op.is_some_and(|known| known != found) {
                     return Err(Invalid);
                 }
@@ -1052,7 +1058,7 @@ impl<'a> Parser<'a> {
                 self.i += 2;
                 continue;
             }
-            if ch == '[' {
+            if ch == '[' && (uts18 || matches!(self.peek_at(1), Some(':' | '.' | '=')) && self.posix_closes()) {
                 if matches!(self.peek_at(1), Some(':' | '.' | '=')) && self.posix_closes() {
                     if self.peek_at(1) != Some(':') {
                         return Err(Invalid);
@@ -1070,7 +1076,7 @@ impl<'a> Parser<'a> {
                         return Err(Invalid);
                     }
                     self.i += 1;
-                    let nested = self.class_body(opts)?;
+                    let nested = self.class_body(opts, true)?;
                     self.depth -= 1;
                     items.push(Item::Nested(Box::new(nested)));
                 }
@@ -1080,7 +1086,7 @@ impl<'a> Parser<'a> {
             if ch == '\\' {
                 self.i += 1;
                 match self.escape(opts, true)? {
-                    Escape::Char(c) => quoting = self.class_char(c, &mut items, &mut last_char, opts, true)?,
+                    Escape::Char(c) => quoting = self.class_char(c, &mut items, &mut last_char, opts, true, uts18)?,
                     Escape::Class(class, negated) => {
                         if self.peek() == Some('-') && !matches!(self.peek_at(1), Some(']') | None) && self.set_operator().is_none() {
                             return Err(Invalid);
@@ -1095,7 +1101,7 @@ impl<'a> Parser<'a> {
                 continue;
             }
             self.i += 1;
-            quoting = self.class_char(ch, &mut items, &mut last_char, opts, false)?;
+            quoting = self.class_char(ch, &mut items, &mut last_char, opts, false, uts18)?;
         }
         if op.is_some() && items.is_empty() {
             return Err(Invalid);
@@ -1190,7 +1196,7 @@ impl<'a> Parser<'a> {
                     return Ok(Set { bracketed: true, negated: false, operands: vec![vec![item]], op: SetOp::Union, caseless: opts.caseless(), extended: false });
                 }
                 self.i += 1;
-                self.class_body(opts)
+                self.class_body(opts, false)
             }
             Some('\\') => {
                 self.i += 1;
@@ -1222,7 +1228,7 @@ impl<'a> Parser<'a> {
     /// One character of a class: alone, or the end of a range begun by the one before and a dash.
     /// One character of a class, or the end of a range it starts. True when the range's end was
     /// quoted and the quote goes on.
-    fn class_char(&mut self, ch: char, items: &mut Vec<Item>, last_char: &mut Option<char>, opts: &Options, literal: bool) -> Parse<bool> {
+    fn class_char(&mut self, ch: char, items: &mut Vec<Item>, last_char: &mut Option<char>, opts: &Options, literal: bool, uts18: bool) -> Parse<bool> {
         if ch == '-' && !literal {
             if let Some(start) = *last_char {
                 // An empty quote after the dash is nothing (Excel: "[a-\Q\Ez]" holds m, "[a-\Q\E]"
@@ -1231,14 +1237,15 @@ impl<'a> Parser<'a> {
                     self.i += 4;
                 }
                 // A range, unless the dash ends the class (white space before the `]` aside in
-                // `(?xx)`), starts an operator or comes before a nested class (Excel: "[A-[z]]"
-                // holds A, - and z, "(?xx)[A- ]" holds A and -).
+                // `(?xx)`), or, in the UTS #18 syntax, starts an operator or comes before a nested
+                // class (Excel: "[A-[z]]" holds A, - and z, "(?xx)[A- ]" holds A and -; in a Perl
+                // class operand "(?[[a--]])" is #VALUE!, a range from a down to -).
                 let mut next = self.i;
                 while opts.extended_more && matches!(self.p.get(next), Some(' ' | '\t')) {
                     next += 1;
                 }
                 let nested = self.peek() == Some('[') && !(matches!(self.peek_at(1), Some(':' | '.' | '=')) && self.posix_closes());
-                if !matches!(self.p.get(next), Some(']' | '-')) && !nested {
+                if self.p.get(next) != Some(&']') && !(uts18 && (nested || self.p.get(next) == Some(&'-'))) {
                     let (end, quoted) = self.range_end(opts)?;
                     if end < start {
                         return Err(Invalid);

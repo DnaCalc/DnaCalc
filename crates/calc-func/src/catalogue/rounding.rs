@@ -356,10 +356,14 @@ fn nearest_digits_with(
     if kept < 0 {
         return Ok(0.0);
     }
-    // Without a wrap, kept from 0 to 14 bounds digits to within 340 of 0.
+    // Fifteen digits or more kept is the whole reading; without a wrap, kept from 0 to 14
+    // bounds digits to within 340 of 0.
+    if kept >= 15 {
+        return whole_reading_with(site, number, &reading, publish);
+    }
     match reading.round_at(-digits.clamp(-PLACES, PLACES), Direction::Nearest) {
-        Some(rounded) if kept < 15 => Ok(flush(publish(site, &rounded)?)),
-        _ => whole_reading_with(site, number, &reading, publish),
+        Some(rounded) => Ok(flush(publish(site, &rounded)?)),
+        None => whole_reading_with(site, number, &reading, publish),
     }
 }
 

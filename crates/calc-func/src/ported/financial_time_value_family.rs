@@ -357,9 +357,10 @@ pub fn rate(
     if tracing {
         crate::trace::observe_boundary("guess_neg_one", guess, -1.0);
     }
-    // The initial guess has its own domain error. Preserve the numeric API's
-    // existing NUM result for nonfinite values, which cannot be worksheet inputs.
-    if guess.is_finite() && guess <= -1.0 {
+    // The initial guess has its own domain error: a guess that is not above -1 is #VALUE!, and
+    // Excel's number past the largest double (stored as NaN) is not above -1 (cfr2 S07, Excel
+    // 16.0.20625: RATE(10,-100,1000,0,0,ROUND(8E+307*2,-308)) is #VALUE!).
+    if !(guess > -1.0) {
         if tracing {
             crate::trace::hit(0);
         }
@@ -2331,6 +2332,18 @@ mod tests {
         )
         .expect("rate");
         assert_close(recovered, expected_rate, 1e-7);
+    }
+
+    /// A guess not above -1 is #VALUE!, and the number past the largest double, stored as NaN, is
+    /// not above -1 (cfr2 S07, Excel 16.0.20625: `=RATE(10,-100,1000,0,0,ROUND(8E+307*2,-308))` is
+    /// #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn rate_guess_not_above_minus_one_is_value() {
+        for guess in [f64::NAN, -1.0, -2.0] {
+            let got = rate(10.0, -100.0, 1000.0, 0.0, PaymentTiming::EndOfPeriod, Some(guess));
+            assert!(matches!(got, Err(FinancialError::Value)), "guess {guess}: {got:?}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
