@@ -536,11 +536,9 @@ fn blanks(
     let [area] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
-    // A range of a closed workbook is #VALUE!, as for COUNTIF and SUMIF (Microsoft, "SUMIF,
-    // COUNTIF and COUNTBLANK functions return #VALUE! error", KB 260415).
-    if services.host().is_some_and(|host| host.is_external_sheet(area.sheet())) {
-        return Err(Exit::Error(WorksheetErrorCode::Value));
-    }
+    // A range of a workbook that is not open is counted on the link's cached values, not #VALUE!
+    // (Excel 16.0.20527, calc-host tests/fixtures/dc_ylr: `=COUNTBLANK([1]Sheet1!A1:C3)` with the
+    // other book absent is 3).
     let cells = reader(site, services, 0)?;
     let mut held = 0u64;
     read_reference(site, cells, reference, 0, &mut |_, _, value| {
