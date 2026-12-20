@@ -356,4 +356,25 @@ mod tests {
             }
         }
     }
+
+    /// A lazy kernel runs outside [`starting`] and [`met`] (call.rs wraps only the eager and the
+    /// resumable kernels), so it can only pass the status over: each one stands in both places'
+    /// tables of operations that pass it over. A lazy kernel that clears or is checked in either
+    /// place, or was not measured there, has to be wired through them first.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_lazy_kernel_passes_the_status_over_in_both_places() {
+        let lazy: Vec<&str> = crate::catalogue::catalogue()
+            .entries()
+            .filter(|target| matches!(target.entry.kernel, crate::catalogue::Kernel::Lazy(_)))
+            .map(|target| target.entry.spelling)
+            .collect();
+        assert!(!lazy.is_empty());
+        for status in [FloatStatus::formula(), FloatStatus::criterion()] {
+            let passes = status.table()[0];
+            for name in &lazy {
+                assert!(passes.binary_search(name).is_ok(), "{name} is lazy and does not pass the status over in {:?}", status.place);
+            }
+        }
+    }
 }
