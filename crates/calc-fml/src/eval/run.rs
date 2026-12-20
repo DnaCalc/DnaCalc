@@ -760,13 +760,11 @@ fn evaluate_slice(
                     None => CalcValue::error(WorksheetErrorCode::Value),
                 }
             }
-            // An array worked out over a box with no one value is #VALUE! as the formula's result,
-            // in a legacy formula as in a dynamic-array one (calc-value `CalcArray::over_box`; Excel
-            // 16.0.20625, sweep280 whole r13 bx4, r16 bx1: `=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},
-            // LAMBDA(x,x),0,0),1,2))` and `=N(INDEX(5,0,0))` are #VALUE!).
-            (_, CoreRef::Array(array)) if array.is_over_box() && value.callable_value().is_none() => {
-                CalcValue::error(WorksheetErrorCode::Value)
-            }
+            // A legacy formula's array result, also one worked out over a box, gives its implicit
+            // intersection: the first element. A root `@` is dropped in the file form, so `=@F(..)`
+            // is such a formula (Excel 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5,
+            // `=@EOMONTH(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),0)` 31,
+            // `=@ISERROR(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` FALSE).
             (FormulaForm::Legacy, CoreRef::Array(_)) => refops::implicit(&value, at),
             // An array worked out over a box with no one value is #VALUE! as the formula's result
             // (calc-value `CalcArray::over_box`; Excel 16.0.20625, sweep280 whole r13 bx4:
@@ -6421,6 +6419,35 @@ mod tests {
             cells(r#"=ISODD(GROUPBY({"a";"a";"b"},{1;2;3},LAMBDA(x,x),0,0))"#),
             vec![value_error.clone(), t.clone(), value_error, t],
         );
+    }
+
+    /// A legacy formula (as `=@F(..)` is stored, its root `@` dropped) gives the first element of
+    /// an array worked out over a box, where a dynamic-array formula gives #VALUE! (Excel
+    /// 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5, `=@QUOTIENT(INDEX(GROUPBY(..{9;8;2}..),
+    /// 1,2),2)` 4, `=@EOMONTH(INDEX(GROUPBY(..{7;2;3}..),1,2),0)` 31, `=@ISERROR(QUOTIENT(..))`
+    /// FALSE; sweep280 whole r16 bx1: `=N(INDEX(5,0,0))` #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_legacy_formula_gives_the_first_element_of_an_array_over_a_box() {
+        let in_form = |formula: &str, form: FormulaForm| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+        };
+        let box7 = r#"INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2)"#;
+        let box9 = r#"INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2)"#;
+        for (formula, legacy) in [
+            ("=N(INDEX(5,0,0))".to_owned(), CalcValue::number(5.0)),
+            (format!("=QUOTIENT({box9},2)"), CalcValue::number(4.0)),
+            (format!("=EOMONTH({box7},0)"), CalcValue::number(31.0)),
+            (format!("=MROUND({box7},1)"), CalcValue::number(7.0)),
+            (format!("=ISERROR(QUOTIENT({box9},2))"), CalcValue::logical(false)),
+        ] {
+            assert_eq!(in_form(&formula, FormulaForm::Legacy), legacy, "{formula}");
+            assert_eq!(
+                in_form(&formula, FormulaForm::Dynamic),
+                CalcValue::error(WorksheetErrorCode::Value),
+                "{formula}"
+            );
+        }
     }
 
     /// Excel 20625 (dc-mlhgn). Placement at the bottom right is
