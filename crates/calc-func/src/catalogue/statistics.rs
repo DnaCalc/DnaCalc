@@ -341,40 +341,6 @@ fn statistical_pairs(site: &Site<'_>, a: &[CalcValue], x: usize, y: usize, sv: &
     pairs(site, a, x, y, sv).map_err(super::kit::paired_cell_error)
 }
 
-/// FORECAST's line through the pairs (x, y), evaluated at `x`.
-fn forecast(site: &Site<'_>, x: f64, pairs: &[(f64, f64)]) -> Step<CalcValue> {
-    use k::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
-    // Products and quotients below DBL_MIN are +0, as Excel's operators store them (dc-tq3mr).
-    use k::real_policy::{excel_stored_div as div, excel_stored_mul as mul};
-    let n = pairs.len();
-    if n == 0 {
-        return fail(WorksheetErrorCode::Div0);
-    }
-    let nf = n as f64;
-    let mean_x = div(pairs.iter().fold(0.0, |acc, (x, _)| add(acc, *x)), nf);
-    let mean_y = div(pairs.iter().fold(0.0, |acc, (_, y)| add(acc, *y)), nf);
-    let (mut num, mut den) = (0.0, 0.0);
-    for (xv, yv) in pairs {
-        let dx = sub(*xv, mean_x);
-        num = add(num, mul(dx, sub(*yv, mean_y)));
-        den = add(den, mul(dx, dx));
-    }
-    if !(num.is_finite() && den.is_finite()) {
-        return fail(WorksheetErrorCode::Num);
-    }
-    if den == 0.0 {
-        return fail(WorksheetErrorCode::Div0);
-    }
-    let b = div(num, den);
-    let a = sub(mean_y, mul(b, mean_x));
-    // x past the double range, or a line that overflows at x, is #NUM!.
-    let value = add(a, mul(b, x));
-    if !value.is_finite() {
-        return fail(WorksheetErrorCode::Num);
-    }
-    out_with_subnormal(site, Ok(value))
-}
-
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
 ported_shared_family! {
     code: CODE;
@@ -625,11 +591,11 @@ ported_shared_family! {
     // the same).
     44 forecast_legacy |s, a, sv| {
         let x = num_as_stored(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
+        out_with_subnormal(s, paired::forecast_from_pairs(&statistical_pairs(s, a, 2, 1, sv)?, x))
     }
     45 forecast_linear |s, a, sv| {
         let x = num_as_stored(s, a, 0)?;
-        forecast(s, x, &statistical_pairs(s, a, 2, 1, sv)?)
+        out_with_subnormal(s, paired::forecast_from_pairs(&statistical_pairs(s, a, 2, 1, sv)?, x))
     }
     46 kurt |s, a, sv| {
         direct_first(s, a)?;

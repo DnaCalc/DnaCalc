@@ -116,11 +116,30 @@ pub fn slope_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode>
     Ok(div(sum_xy, sum_x2))
 }
 
-pub fn intercept_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
+/// The least-squares line through the pairs as (intercept, slope): the intercept is
+/// `mean_y - slope * mean_x`, as INTERCEPT returns it.
+fn line_from_pairs(pairs: &[(f64, f64)]) -> Result<(f64, f64), WorksheetErrorCode> {
     use crate::ported::excel_numeric::{excel_x87_add as add, excel_x87_sub as sub};
     let slope = slope_from_pairs(pairs)?;
     let (mean_x, mean_y) = means_using(pairs, add, div)?;
-    Ok(sub(mean_y, mul(slope, mean_x)))
+    Ok((sub(mean_y, mul(slope, mean_x)), slope))
+}
+
+pub fn intercept_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
+    line_from_pairs(pairs).map(|(intercept, _)| intercept)
+}
+
+/// FORECAST and FORECAST.LINEAR: the line `intercept + slope * x`, INTERCEPT's and SLOPE's own
+/// numbers. An `x` past the double range (its NaN), or a line that leaves the range at `x`, is
+/// #NUM!.
+pub fn forecast_from_pairs(pairs: &[(f64, f64)], x: f64) -> Result<f64, WorksheetErrorCode> {
+    use crate::ported::excel_numeric::excel_x87_add as add;
+    let (intercept, slope) = line_from_pairs(pairs)?;
+    let value = add(intercept, mul(slope, x));
+    if !value.is_finite() {
+        return Err(WorksheetErrorCode::Num);
+    }
+    Ok(value)
 }
 
 pub fn rsq_from_pairs(pairs: &[(f64, f64)]) -> Result<f64, WorksheetErrorCode> {
@@ -256,5 +275,19 @@ mod tests {
         assert_bits(slope_from_pairs(&slope).unwrap(), b(0x4010_8b61_5284_34eb));
         assert_bits(covariance_from_pairs(&slope, CovarianceDivisor::Sample).unwrap(), b(0x3ef7_5dad_27bf_c16c));
         assert_bits(covariance_from_pairs(&slope, CovarianceDivisor::Population).unwrap(), b(0x3ee7_5dad_27bf_c16c));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn forecast_is_the_intercept_plus_the_slope_at_x() {
+        // FORECAST(4,{2;4;7},{1;2;3}): INTERCEPT -2/3 plus SLOPE 2.5 times 4.
+        use crate::ported::excel_numeric::excel_x87_add as add;
+        let pairs = vec![(1.0, 2.0), (2.0, 4.0), (3.0, 7.0)];
+        let line = forecast_from_pairs(&pairs, 4.0).unwrap();
+        let expected = add(intercept_from_pairs(&pairs).unwrap(), mul(slope_from_pairs(&pairs).unwrap(), 4.0));
+        assert_bits(line, expected);
+        assert_eq!(forecast_from_pairs(&pairs, f64::NAN), Err(WorksheetErrorCode::Num));
+        assert_eq!(forecast_from_pairs(&[], 1.0), Err(WorksheetErrorCode::Div0));
+        assert_eq!(forecast_from_pairs(&[(1.0, 2.0), (1.0, 3.0)], 1.0), Err(WorksheetErrorCode::Div0));
     }
 }

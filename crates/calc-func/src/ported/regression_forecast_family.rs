@@ -1,4 +1,4 @@
-//! LINEST, LOGEST, TREND and GROWTH (and FORECAST's pair kernel), ported from OxFunc
+//! LINEST, LOGEST, TREND and GROWTH (FORECAST's line is in paired_stats_common), ported from OxFunc
 //! functions/regression_forecast_family.rs (6fca3518) with its reference resolution removed: the
 //! statistics family reads a reference argument into an array before the call.
 
