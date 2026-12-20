@@ -279,7 +279,7 @@ impl CompiledPlan {
                     | Instruction::ImplicitResult
                     | Instruction::NewArray
                     | Instruction::HandOn
-                    | Instruction::FormulaTextSource
+                    | Instruction::FormulaTextSource { .. }
                     | Instruction::Copy(_)
                     | Instruction::NearZeroGuard { .. }
                     | Instruction::NearZeroCheck => None,
@@ -879,9 +879,10 @@ enum Instruction {
     /// 16.0.20625, sweep280 whole r13 bx3, r14 fg2: `=LET(v,B,N(v))` is 6 and
     /// `=COUNTA(LET(v,B,N(v))+0)` 1 for B the box {6;1} or {7;2}).
     HandOn,
-    /// Replace FORMULATEXT's retained operand and result by the INDEX
-    /// source, preserving the shape of a valid one-cell reference.
-    FormulaTextSource,
+    /// Replace FORMULATEXT's or ISFORMULA's retained operand and result by an array of the
+    /// result, preserving the shape of a valid one-cell reference: at an array place, and
+    /// `boxed` as INDEX's source.
+    FormulaTextSource { boxed: bool },
     /// Pops a reference to one cell and pushes the reference to the range spilled from it (`#`).
     Spill,
     /// Pushes local `.0` of the current frame: a LET name or a LAMBDA parameter.
@@ -948,7 +949,17 @@ enum Literal {
 }
 
 impl Literal {
+    /// The value the literal pushes: a whole number written in the formula is held as written
+    /// ([`CalcValue::written`]), while an array constant holds ordinary numbers.
     fn value(&self) -> CalcValue {
+        match self {
+            Literal::Number(bits) => CalcValue::written(f64::from_bits(*bits)),
+            other => other.element(),
+        }
+    }
+
+    /// The value the literal is as an element of an array constant.
+    fn element(&self) -> CalcValue {
         match self {
             Literal::Empty => CalcValue::empty(),
             Literal::Number(bits) => CalcValue::number(f64::from_bits(*bits)),
@@ -960,7 +971,7 @@ impl Literal {
                     rows: *rows,
                     cols: *cols,
                 };
-                let cells = cells.iter().map(Literal::value).collect();
+                let cells = cells.iter().map(Literal::element).collect();
                 CalcValue::array(
                     CalcArray::new(shape, cells)
                         .expect("compile gives an array constant its shape"),
@@ -1161,10 +1172,10 @@ impl FormulaInstance {
         &self.plan.externals[index]
     }
 
-    /// The value reference operand `index` pushes.
+    /// The value reference operand `index` pushes: a cell as `E2` is written, an area as `E2:E2`.
     fn reference(&self, index: usize) -> CalcValue {
         match self.areas[index] {
-            Ok(area) => CalcValue::reference(ReferenceLike::area(area)),
+            Ok(area) => CalcValue::reference(placed(self.plan.references[index].shape, area)),
             Err(placement) => CalcValue::error(placement.worksheet_error()),
         }
     }
@@ -1182,6 +1193,15 @@ impl FormulaInstance {
             Ok(reference) => CalcValue::reference(reference),
             Err(_) => CalcValue::error(WorksheetErrorCode::Ref),
         }
+    }
+}
+
+/// The reference a placed operand of `shape` names: a cell held as a cell, every other shape as
+/// an area ([`ReferenceLike::is_cell`]).
+pub(crate) fn placed(shape: crate::reference::ReferenceShape, area: GridArea) -> ReferenceLike {
+    match shape {
+        crate::reference::ReferenceShape::Cell(_) => ReferenceLike::cell(area.first()),
+        _ => ReferenceLike::area(area),
     }
 }
 

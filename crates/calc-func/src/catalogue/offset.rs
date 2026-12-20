@@ -133,7 +133,25 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     };
     let area = GridArea::new(corner(top, left), corner(bottom, right))
         .expect("both corners lie on one sheet");
-    Ok(CalcValue::reference(ReferenceLike::area(area)))
+    // The answer is a cell when its height and its width are each 1 written in the formula
+    // ([`CalcValue::written`]), or, given no argument at all, those of a cell base (Excel
+    // 16.0.20625, sweep280 lookup r14 A-kind, D- to F-fresh, G-one and H-one, constants E2, G5, J5
+    // and M5, shown by `=ROWS(-FORMULATEXT(..))`: OFFSET(E1,1,0), OFFSET(E2,0,0,1),
+    // OFFSET(E2:F3,0,0,1,1), OFFSET(G5:G5,0,0,1,1), OFFSET(M5,0,0,+1,1), OFFSET(M5,0,0,(1),1),
+    // OFFSET(M5,0,0,1E0,1) and OFFSET(M5,0,0,LET(h,1,h),1) are cells; OFFSET(E2:E2,0,0),
+    // OFFSET(E2:E3,0,0,1), OFFSET(G5:G5,0,0,,1), OFFSET(J5,0,0,,), OFFSET(J5,0,0,1.5,1.9),
+    // OFFSET(G5,0,0,-1,-1), OFFSET(INDIRECT("E2"),0,0) and, with L1 holding 1, OFFSET(M5,0,0,L1,1),
+    // (M5,0,0,2-1,1), (M5,0,0,"1",1), (M5,0,0,TRUE,1), (M5,0,0,IF(TRUE,1),1), (M5,0,0,1,N(1)),
+    // (P5,0,0,1,+LET(w,1,w)) and (P5,0,0,1,@1) areas).
+    let one = |index: usize| match arguments.get(index) {
+        None => reference.is_cell(),
+        Some(value) => value.is_written() && value.as_number() == Some(1.0),
+    };
+    Ok(CalcValue::reference(if one(3) && one(4) {
+        ReferenceLike::cell(area.first())
+    } else {
+        ReferenceLike::area(area)
+    }))
 }
 
 /// OFFSET of a reference whose worksheet rows (and perhaps columns) the caller does not know: the
