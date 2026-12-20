@@ -235,7 +235,11 @@ fn capped(text: ExcelText, code: WorksheetErrorCode) -> Step<CalcValue> {
 /// ([`held_cells`]): a reference's cells, however many, an array's elements, or the argument
 /// itself. A union of areas is #VALUE!, as a TEXTJOIN delimiter too (Excel 16.0, sweep280 grid:
 /// CONCAT((A1:A2,B1:B3)), TEXTJOIN(", ",TRUE,(A1:A2,B1:B3)) and TEXTJOIN((A1:A2,B1:B3),TRUE,
-/// {"a";"b"})).
+/// {"a";"b"})). A 3-D reference never reaches here: CONCAT's and TEXTJOIN's texts are places that
+/// spread one (calc-catalogue `three_d`), so the call is given one argument per sheet, in sheet
+/// order (calc-fml compile.rs `three_d_argument`; Excel 16.0.20430, 2026-10-25, dc-10y, sheets Ja,
+/// Fe and Ma holding 1, 2, 3 in A1: `=CONCAT(Ja:Ma!A1)` "123", `=TEXTJOIN(",",TRUE,Ja:Ma!A1)`
+/// "1,2,3"; calc-fml acceptance l3.rs). Only TEXTJOIN's delimiter takes one whole ([`delimiters`]).
 fn cells(
     site: &Site<'_>,
     a: &[CalcValue],

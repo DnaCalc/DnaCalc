@@ -46,6 +46,8 @@ use crate::locale::{
 pub(crate) enum Failure {
     /// Excel gives #VALUE!.
     Value,
+    /// Excel gives #NUM!.
+    Num,
     /// Excel's text is not modelled.
     NotModelled,
 }
@@ -350,22 +352,25 @@ pub(crate) fn dollar(
         CurrencySpacing::NarrowNoBreakSpace => "\u{202F}",
     };
     let symbol = profile.currency_symbol;
-    let body = match profile.currency_placement {
-        CurrencyPlacement::Before => format!("{symbol}{spacing}{magnitude}"),
-        CurrencyPlacement::After => format!("{magnitude}{spacing}{symbol}"),
-    };
     let negative =
         value < 0.0
             && (!negative_places || magnitude.chars().any(|c| c.is_ascii_digit() && c != '0'));
-    if !negative {
-        return Ok(body);
-    }
-    Ok(match profile.currency_negative_pattern {
-        CurrencyNegativePattern::LeadingMinus | CurrencyNegativePattern::MinusBeforeSymbol => {
-            format!("-{body}")
-        }
-        CurrencyNegativePattern::TrailingMinus => format!("{body}-"),
-        CurrencyNegativePattern::Parentheses => format!("({body})"),
+    let pattern = negative.then_some(profile.currency_negative_pattern);
+    // The amount carries the minus only where the pattern puts it on the amount.
+    let amount = if pattern == Some(CurrencyNegativePattern::MinusOnAmount) {
+        format!("-{magnitude}")
+    } else {
+        magnitude
+    };
+    let body = match profile.currency_placement {
+        CurrencyPlacement::Before => format!("{symbol}{spacing}{amount}"),
+        CurrencyPlacement::After => format!("{amount}{spacing}{symbol}"),
+    };
+    Ok(match pattern {
+        None | Some(CurrencyNegativePattern::MinusOnAmount) => body,
+        Some(CurrencyNegativePattern::LeadingMinus) => format!("-{body}"),
+        Some(CurrencyNegativePattern::TrailingMinus) => format!("{body}-"),
+        Some(CurrencyNegativePattern::Parentheses) => format!("({body})"),
     })
 }
 
@@ -2424,7 +2429,8 @@ fn render_cell_text(
     use crate::value::CoreRef;
     let failure = |failure: Failure| match failure {
         Failure::Value => CellFormatError::Unshowable,
-        Failure::NotModelled => CellFormatError::NotModelled,
+        // What a cell shows where TEXT is #NUM! is not measured.
+        Failure::Num | Failure::NotModelled => CellFormatError::NotModelled,
     };
     let core = value.core_ref();
     if matches!(core, CoreRef::Number(_) | CoreRef::Text(_)) && has_repeated_format_tag(code) {
@@ -2800,9 +2806,18 @@ fn render_text_overflow(profile: &FormatProfile, value: f64, code: &str) -> Rend
             .map(|i| literal_text(i, profile))
             .collect::<Result<String, Failure>>();
     }
-    if parsed.iter().any(|i| matches!(i, Item::Exponent(_)))
+    if let Some(exponent_at) = parsed.iter().position(|i| matches!(i, Item::Exponent(_)))
         && !parsed.iter().any(|i| matches!(i, Item::TextPlaceholder))
     {
+        // A mantissa of one integer place is written as zero; more places step the exponent by
+        // their count (engineering notation), a step the overflow number, which has no exponent of
+        // its own, cannot take: #NUM! (Excel 16.0.20625, cfr2 fx-fn-s63-1: TEXT(A10,"0.0E+0"),
+        // "0.00E+00", "[Red]0.0E+0", "[Blue]0.0E+0" are 0.0E+0 or 0.00E+00, "##0.0E+0" #NUM!).
+        let mantissa = &parsed[..exponent_at];
+        let whole = &mantissa[..mantissa.iter().position(|i| *i == Item::Point).unwrap_or(mantissa.len())];
+        if whole.iter().filter(|i| matches!(i, Item::Digit(_))).count() > 1 {
+            return Err(Failure::Num);
+        }
         return numeric(profile, 0.0, &parsed, false, None, None);
     }
     Err(Failure::Value)
@@ -3553,6 +3568,10 @@ mod tests {
         );
         assert_eq!(cell(&pos, "#,##0.00"), Err(CellFormatError::Unshowable));
         assert_eq!(cell(&pos, "yyyy-mm-dd"), Err(CellFormatError::Unshowable));
+        // Excel 16.0.20625, cfr2 fx-fn-s63-1: one integer place writes zero, more #NUM!.
+        let overflow = pos.as_number().unwrap();
+        assert_eq!(text_overflow(&profile, overflow, "[Red]0.0E+0"), Ok("0.0E+0".to_owned()));
+        assert_eq!(text_overflow(&profile, overflow, "##0.0E+0"), Err(Failure::Num));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3578,6 +3597,26 @@ mod tests {
         assert_eq!(dollar(&p, -2.2e-83, 0, false).unwrap(), "-R0");
         assert_eq!(dollar(&p, -2.549e-11, 0, true).unwrap(), "R0");
         assert_eq!(dollar(&p, -5.0, -2, true).unwrap(), "R0");
+    }
+
+    /// Each negative currency pattern puts the minus where its Windows format does; Dutch puts
+    /// it on the amount after the euro sign ("€ -1.234,57"), German before the amount.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dollar_puts_the_minus_where_the_locale_pattern_does() {
+        let nl = format_profile(LocaleId::NlNl);
+        assert_eq!(dollar(&nl, -1234.567, 2, false).unwrap(), "\u{20AC} -1.234,57");
+        assert_eq!(dollar(&nl, 1234.567, 2, false).unwrap(), "\u{20AC} 1.234,57");
+        let de = format_profile(LocaleId::DeDe);
+        assert_eq!(dollar(&de, -1234.567, 2, false).unwrap(), "-1.234,57 \u{20AC}");
+        let us = format_profile(LocaleId::EnUs);
+        assert_eq!(dollar(&us, -1234.567, 2, false).unwrap(), "-$1,234.57");
+        let mut parenthesised = us;
+        parenthesised.currency_negative_pattern = CurrencyNegativePattern::Parentheses;
+        assert_eq!(dollar(&parenthesised, -1234.567, 2, false).unwrap(), "($1,234.57)");
+        assert_eq!(dollar(&parenthesised, -5.0, -2, true).unwrap(), "$0");
+        parenthesised.currency_negative_pattern = CurrencyNegativePattern::TrailingMinus;
+        assert_eq!(dollar(&parenthesised, -1.0, 2, false).unwrap(), "$1.00-");
     }
 
     /// Excel 20527 en-ZA bank rows (dc-7ofm): b is the Buddhist-era year, two digits; a, c

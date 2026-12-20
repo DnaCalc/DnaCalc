@@ -558,10 +558,9 @@ pub(crate) fn irr_kernel(cashflows: &[f64], guess: Option<f64>) -> Result<f64, W
 /// * guard: `rate <= 0` (including `-0.0`) publishes `#NUM!` — live-Excel
 ///   probed; `+1e-300` evaluates;
 /// * `base = RN53(RN64(1 + rate))` — x87 double-rounded add;
-/// * `years = (date - anchor) / 365` — strict binary64 division (proven
-///   observationally equivalent to the double-rounded form over the entire
-///   integer-serial date domain: no delta in `1..2.9M` hits a
-///   double-rounding window);
+/// * `years = RN53(RN64(RN53(RN64(date - anchor)) / 365))` — x87 double-rounded
+///   difference, then quotient (the difference only rounds twice for dates
+///   past 2^64, which a serial read as a number may be);
 /// * `pow = POWER(base, years)` — the FULL worksheet POWER kernel
 ///   (`power_kernel`), including the exact-integer binary-exponentiation
 ///   publication (integer year counts take that path, not `exp(y·ln x)`);
@@ -595,7 +594,7 @@ pub(crate) fn xnpv_walk(
     rate: f64,
     pairs: impl IntoIterator<Item = Result<(f64, f64), WorksheetErrorCode>>,
 ) -> Result<f64, WorksheetErrorCode> {
-    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div};
+    use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     use crate::ported::power_fn::power_kernel;
 
     if !rate.is_finite() || rate <= 0.0 {
@@ -630,7 +629,11 @@ pub(crate) fn xnpv_walk(
         if date < anchor {
             return Err(WorksheetErrorCode::Num);
         }
-        let years = (date - anchor) / 365.0;
+        // The day count is an x87 difference stored to a double, then divided by 365: past 2^64 a
+        // date minus the anchor rounds twice (Excel 16.0.20625, fx-fn-yvf-1, rate 2E-16, values
+        // {0,1}, date 2^64+8192: anchors 2049, 2048 and 2047 all give 1.3377748269196277e-5, the
+        // answer of the exact day count 2^64+8192 at anchor 4096 and date 2^64+12288).
+        let years = excel_x87_div(excel_x87_sub(date, anchor), 365.0);
         let pow = if years == 0.0 {
             1.0
         } else {
@@ -1462,6 +1465,23 @@ mod tests {
             xnpv_kernel(0.1, &[-100.0, 121.0], &[45000, 44999]),
             Err(WorksheetErrorCode::Num)
         );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn xnpv_day_count_past_2_pow_64_rounds_twice() {
+        // Excel 16.0.20625 (fx-fn-yvf-1): XNPV(2E-16,{0,1},{2049,2^64+8192}) is
+        // 1.3377748269196277e-5, as with the exact day count {4096,2^64+12288}, and not
+        // 1.3377748269196322e-5, the answer of {4096,2^64+8192}.
+        let big = 2f64.powi(64);
+        let at = |anchor: f64, date: f64| {
+            xnpv_walk(2e-16, [Ok((0.0, anchor)), Ok((1.0, date))]).unwrap().to_bits()
+        };
+        let hi = at(4096.0, big + 12288.0);
+        assert_ne!(hi, at(4096.0, big + 8192.0));
+        for anchor in [2047.0, 2048.0, 2049.0] {
+            assert_eq!(at(anchor, big + 8192.0), hi, "anchor {anchor}");
+        }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

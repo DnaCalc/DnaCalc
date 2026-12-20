@@ -5,7 +5,8 @@
 //! in it. Each starts clear: a formula's status reaches no other formula, and a D function's call
 //! starts clear in a formula whose status is raised. Testing whether a value holds raises it when
 //! the value is Excel's number past the largest ([`CalcValue::is_excel_overflow`]): IF's and IFS's
-//! test of a condition, and in a D function's call its test of each criterion's result; so do the
+//! test of a condition, LINEST's, LOGEST's, TREND's and GROWTH's test of const and stats, and in a
+//! D function's call its test of each criterion's result; so do the
 //! negation of that number and its text by `&` (`-x`, `x&""`). Comparing it, reading it, and
 //! arithmetic on it do not raise it.
 //!

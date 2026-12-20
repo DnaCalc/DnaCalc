@@ -354,7 +354,11 @@ pub fn coupdays_kernel(
             return Ok(calendar_period_days(start, walked.maturity));
         }
         let prior = coupon_date_before_maturity(walked, 2, true).ok_or(WorksheetErrorCode::Num)?;
-        return Ok(if on_origin { calendar_period_days(prior, start) } else { actual_days(prior.max(0), start) });
+        return Ok(if on_origin {
+            calendar_period_days(prior, start)
+        } else {
+            actual_days(prior.max(0), start)
+        });
     }
     // On every other basis a period is the year's days over the frequency, whatever its dates.
     let year = if ctx.basis == CouponBasis::Actual365 { 365.0 } else { 360.0 };
@@ -646,6 +650,44 @@ mod tests {
                 "COUPDAYS({settlement}, {maturity}, {frequency}, 1)"
             );
         }
+    }
+
+    /// Fresh Excel answers (sweep280 fn-dm5-2, 44 of 44 as ours) for the three origin rules of
+    /// COUPDAYS on Actual/Actual, next to the siblings that do not share them: settlement 0 before
+    /// a coupon at serial 0 is COUPDAYS-only (COUPPCD(0,91,4,1) is 0, COUPNCD 91, yet COUPDAYS 92);
+    /// the period before is counted from COUPPCD's clamp at 0 (COUPDAYS(30,212,4,1) is 31 while
+    /// COUPNCD - COUPPCD is 91); maturity 60 steps back as 1900-03-01 (COUPDAYS(0,60,2,1) is 181).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn coupdays_origin_rules_hold_on_fresh_excel_answers() {
+        for (settlement, maturity, frequency, days) in [
+            (0.0, 91.0, 4.0, 92.0),
+            (1.0, 91.0, 4.0, 90.0),
+            (0.0, 1.0, 4.0, 92.0),
+            (0.0, 30.0, 1.0, 365.0),
+            (0.0, 182.0, 2.0, 184.0),
+            (0.0, 60.0, 4.0, 90.0),
+            (0.0, 60.0, 2.0, 181.0),
+            (59.0, 60.0, 4.0, 90.0),
+            (58.0, 60.0, 1.0, 365.0),
+            (30.0, 212.0, 4.0, 31.0),
+            (1.0, 212.0, 4.0, 92.0),
+            (59.0, 425.0, 1.0, 366.0),
+            (30.0, 424.0, 1.0, 365.0),
+            (5.0, 335.0, 2.0, 181.0),
+            (5.0, 336.0, 2.0, 182.0),
+        ] {
+            assert_eq!(
+                coupdays_kernel(settlement, maturity, frequency, Some(1.0)),
+                Ok(days),
+                "COUPDAYS({settlement},{maturity},{frequency},1)"
+            );
+        }
+        assert_eq!(couppcd_kernel(0.0, 91.0, 4.0, Some(1.0)), Ok(0.0));
+        assert_eq!(coupncd_kernel(0.0, 91.0, 4.0, Some(1.0)), Ok(91.0));
+        assert_eq!(couppcd_kernel(30.0, 212.0, 4.0, Some(1.0)), Ok(30.0));
+        assert_eq!(coupncd_kernel(30.0, 212.0, 4.0, Some(1.0)), Ok(121.0));
+        assert_eq!(coupdaybs_kernel(59.0, 60.0, 2.0, Some(1.0)), Ok(59.0));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
