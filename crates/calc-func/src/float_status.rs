@@ -294,12 +294,15 @@ const CRITERION_CHECKS: &[&str] = &[
 // CUBESETCOUNT of text, #N/A (cfr2 fx-fn-9zd-2 0008: `=IF(N1,1,2)*0+IFERROR(CUBESETCOUNT("s")*0,0)+
 // IFERROR(ROUND(5,0)*0,1)` is 0). An error result cannot tell clearing from being checked; they
 // stand with the lookup functions that clear.
+// BETA.DIST is not checked: `=IF(C1,1,2)*0+BETA.DIST(0.5,2,3,TRUE)` is 0.6875 (cfr2 rel-B06-10);
+// that answer cannot tell passing over from clearing, and BETA.DIST and BETADIST stand with the
+// distributions below that pass it over.
 // F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
 // measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
 // all pass it over (asked in fn-5uo-2).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
-    "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
+    "BESSELJ", "BESSELK", "BESSELY", "BETA.DIST", "BETADIST", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
     "CHAR", "CHOOSE", "CHOOSECOLS", "CHOOSEROWS", "CLEAN", "CODE", "CONFIDENCE", "CONFIDENCE.NORM",
     "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
