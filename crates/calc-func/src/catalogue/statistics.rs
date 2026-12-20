@@ -104,6 +104,9 @@ fn nth(
     sv: &mut EvalServices<'_>,
     largest: bool,
 ) -> Step<CalcValue> {
+    // The direct arguments are read first, in order, as QUARTILE's are (Excel 16.0.20625,
+    // sweep280 stats r11 s17: `=LARGE(#DIV/0!,#N/A)` is #DIV/0!, `=SMALL("bad",#N/A)` #VALUE!).
+    direct_first(site, a)?;
     let k = num_as_stored(site, a, 1)?;
     let mut values = order_values(site, a, 0, sv)?;
     let index = order_statistic_index(values.len(), k, largest).map_err(Exit::Error)?;
@@ -185,7 +188,10 @@ fn percentile(
     sv: &mut EvalServices<'_>,
     exclusive: bool,
 ) -> Step<CalcValue> {
-    // p is read before the values, and its domain checked after them, as LARGE's k is ([`nth`]).
+    // The direct arguments are read first (`=PERCENTILE(#DIV/0!,#N/A)` is #DIV/0!,
+    // `=PERCENTILE.EXC("bad",#N/A)` #VALUE!, sweep280 stats r11 s17); p is read before the values,
+    // and its domain checked after them, as LARGE's k is ([`nth`]).
+    direct_first(site, a)?;
     let p = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
     if p.is_nan() {
@@ -215,8 +221,13 @@ fn quartile(
     sv: &mut EvalServices<'_>,
     exclusive: bool,
 ) -> Step<CalcValue> {
-    // Selector coercion precedes sample errors, but domain validation follows
-    // them. Excel rejects negative fractions before truncating the selector.
+    // The direct arguments are read first, in order (Excel 16.0.20625, sweep280 stats r11 s17
+    // and s17b: `=QUARTILE(#DIV/0!,#N/A)`, `=QUARTILE.INC(#DIV/0!,#N/A)` and
+    // `=QUARTILE.EXC(#DIV/0!,#N/A)` are #DIV/0!, `=QUARTILE("bad",#N/A)` and
+    // `=QUARTILE.EXC("bad",#N/A)` #VALUE!, `=QUARTILE({1;2;3},#N/A)` #N/A). Selector coercion
+    // precedes sample errors, but domain validation follows them. Excel rejects negative
+    // fractions before truncating the selector.
+    direct_first(site, a)?;
     let raw_q = num_as_stored(site, a, 1)?;
     let mut values = list(site, a, 0, sv)?;
     if raw_q < 0.0 {

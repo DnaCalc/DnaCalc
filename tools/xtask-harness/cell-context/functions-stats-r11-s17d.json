@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"stats-r11-s17d":{"names":{},"sheets":[{"cells":{"G1":"=1.5*2^-1022-2^-1022","G2":"=-G1","G3":"=(1+2^-3+2^-20)*2^-1022-2^-1022","G4":"=(1+2^-40)*2^-1022-2^-1022","H1":"=2^1023*(2-2^-52)","H2":"=-H1","H3":"=ROUND(8E+307*2,-308)","H4":"=-H3","J1":"0x4024000000000000","J2":"text:text","J3":"logical:true","J4":"=1/0","J5":"=NA()","K1":"0x4000000000000000","K2":"0x4014000000000000","L1":"0x4020000000000000","L2":"0x4028000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SUM(G1,G2)","function":"SUM","id":"stats-r11-s17d 0000","layout":"stats-r11-s17d","layout_sha":"35bb7b69012278610fcaf4278a91ba8d0c9d8e1d69b69d43e96be5d296bebc8c"},
+{"at":"D!AC1","formula":"=SUM(G2,G1)","function":"SUM","id":"stats-r11-s17d 0001","layout":"stats-r11-s17d","layout_sha":"cd91d194651e0a7dd1542fab995c7f026cd3778fe893b3b6ea02e6287f8567cf"},
+{"at":"D!AC1","formula":"=FISHERINV(2^-54)","function":"FISHERINV","id":"stats-r11-s17d 0002","layout":"stats-r11-s17d","layout_sha":"62113024b83d4d41faa5dc6061bb57b29542feb1748510e99a239f960ba9f7f3"},
+{"at":"D!AC1","formula":"=FISHERINV(-2^-54)","function":"FISHERINV","id":"stats-r11-s17d 0003","layout":"stats-r11-s17d","layout_sha":"c9f82a8d5cadcd5fc21bfcf574a2dab46053be2ff894a0cebd27d8a508e15fcb"},
+{"at":"D!AC1","formula":"=FISHERINV(G1)","function":"FISHERINV","id":"stats-r11-s17d 0004","layout":"stats-r11-s17d","layout_sha":"0334656db611db8aa4fff6c9758fd2180a7e7bf307984e7decedd46f1ef70010"},
+{"at":"D!AC1","formula":"=FISHERINV(0-2^1023)","function":"FISHERINV","id":"stats-r11-s17d 0005","layout":"stats-r11-s17d","layout_sha":"f17a74223d3b797c9808f08d1bda8d9fa944104e8f5b95077b29c052b068610e"},
+{"at":"D!AC1","formula":"=SUM(1,,TRUE)","function":"SUM","id":"stats-r11-s17d 0006","layout":"stats-r11-s17d","layout_sha":"830cfe8e851ce7ce72c323c7cc0a4e312d3c125dd7757548883cb30cf41b896e"},
+{"at":"D!AC1","formula":"=AVERAGE(1,,M1:M3)","function":"AVERAGE","id":"stats-r11-s17d 0007","layout":"stats-r11-s17d","layout_sha":"20bda59c6042f460455a11b05045cc49adce8bef31bef054e8f95cb9e19020c7"}
+]}
