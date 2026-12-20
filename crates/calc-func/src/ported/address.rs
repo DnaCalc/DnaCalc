@@ -55,7 +55,16 @@ fn address_name_is_reference(units: &[u16]) -> bool {
     }
     // Excel accepts one or more periods between A1 range endpoints.
     // A following period ends the second cell token, even in a longer name.
-    // The .R1C1 notation suffix instead belongs to the preceding token.
+    // The .R1C1 notation suffix instead belongs to the preceding token: after an A1 range or an
+    // R1C1 axis token, a tail that begins with the text `.R1C1` turns the reading over (a range
+    // stops being a reference, an axis token followed by a period becomes one). It is the text
+    // R1C1 and whatever follows it, not the address ADDRESS gives, the formula's cell or another
+    // R1C1 cell (Excel 16.0.20625, sweep280 lookup r15 D-addr, 46 sheet texts, and money r17 N18:
+    // `A1.B2.R1C1`, `A1.B2.R1C1x` and `A1.B2.R1C1foo` stand unquoted at any address while
+    // `A1.B2.R1C2`, `A1.B2.R2C2` and `A1.B2..R1C1` are quoted; `R1.R1C1`, `R1.R1C10`,
+    // `R1.R1C1.x`, `R1.R1C1foo`, `R1.R1C1R1C1`, `R2.R1C1` and `C2.R1C1` are quoted, also at
+    // ADDRESS(2,2) and in E5, while `R1.R2C2` at ADDRESS(2,2), `R1.R1C2`, `R6.R6C5` in E6,
+    // `R1.R01C1`, `R1.R10C1`, `R1..R1C1` and `R1.R1C29` in AC1 are not).
     if let Some((first, rest)) = name.split_once('.') {
         let rest = rest.trim_start_matches('.');
         let (second, tail) = rest.split_at(rest.find('.').unwrap_or(rest.len()));
@@ -127,6 +136,8 @@ pub(crate) fn quote_sheet_text_if_needed(
     let simple = if units.is_empty() {
         true
     } else if units[0] == 91 {
+        // A workbook in brackets takes any name character, a period or digit first included
+        // (Excel 16.0.20625, sweep280 money r17 N18: `[.a]S` stands unquoted).
         units
             .iter()
             .position(|&unit| unit == 93)
@@ -249,4 +260,63 @@ pub(crate) fn format_address_body(
         }
     }
     Ok(ExcelText::from_utf16_code_units(address.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quoted(name: &str) -> bool {
+        sheet_name_needs_quotes(name)
+    }
+
+    /// Excel's answers for sheet texts around the `.R1C1` tail (Excel 16.0.20625, sweep280
+    /// lookup r15 D-addr and money r17 N18).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn r1c1_tail_turns_the_reading_over() {
+        for name in [
+            "R1.R1C1",
+            "R1.R1C10",
+            "R1.R1C1.x",
+            "R1.R1C1foo",
+            "R1.R1C1R1C1",
+            "R2.R1C1",
+            "C2.R1C1",
+            "R1048576.R1C1",
+            "C16384.R1C1",
+            "r1.r1c1",
+            "A1.B2.R1C2",
+            "A1.B2.R2C2",
+            "A1.B2..R1C1",
+            "A1.B2.A1",
+            "R1.R1",
+            "R1.RC1",
+        ] {
+            assert!(quoted(name), "{name} is quoted in Excel");
+        }
+        for name in [
+            "R1.R2C2",
+            "R1.R1C2",
+            "R6.R6C5",
+            "R1.R01C1",
+            "R1.R10C1",
+            "R1..R1C1",
+            "R1.R1C29",
+            "R1048577.R1C1",
+            "C16385.R1C1",
+            "RC.R1C1",
+            "R1.RC",
+            "R1.R1C",
+            "A1.B2.R1C1",
+            "A1.B2.R1C1x",
+            "A1.B2.R1C1foo",
+            "A1.R1C1",
+            "Z9.R1C1",
+            "XFE1.R1C1",
+            "[.a]S",
+        ] {
+            assert!(!quoted(name), "{name} stands unquoted in Excel");
+        }
+    }
 }
