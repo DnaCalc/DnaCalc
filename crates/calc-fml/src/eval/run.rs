@@ -760,15 +760,22 @@ fn evaluate_slice(
                     None => CalcValue::error(WorksheetErrorCode::Value),
                 }
             }
-            // A legacy formula's array result, also one worked out over a box, gives its implicit
-            // intersection: the first element. A root `@` is dropped in the file form, so `=@F(..)`
-            // is such a formula (Excel 16.0.20625, cfr2 fx-fn-pxt-1: `=@N(INDEX(5,0,0))` 5,
+            // A legacy formula's array result, one worked out over a box included, gives its implicit
+            // intersection: the first element. The box is lifted over inside the formula as in a
+            // dynamic-array one, and only the result takes one value. A root `@` is dropped in the
+            // file form, so `=@F(..)` is such a formula (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
+            // `=@EDATE(INDEX(1,0,0),0)` 1, `=@N(INDEX(5,0,0))` 5, `=@ISERROR(N(INDEX(5,0,0)))` FALSE,
+            // `=@QUOTIENT(INDEX(GROUPBY({"a";"a";"b"},{9;8;2},LAMBDA(x,x),0,0),1,2),2)` 4,
             // `=@EOMONTH(INDEX(GROUPBY({"a";"a";"b"},{7;2;3},LAMBDA(x,x),0,0),1,2),0)` 31,
-            // `=@ISERROR(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` FALSE).
+            // `=@ISERROR(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` FALSE, while
+            // `=@TYPE(N(INDEX(5,0,0)))` is 64 and
+            // `=@COUNT(QUOTIENT(INDEX(GROUPBY(..{5;8;2}..),1,2),2))` 2).
             (FormulaForm::Legacy, CoreRef::Array(_)) => refops::implicit(&value, at),
-            // An array worked out over a box with no one value is #VALUE! as the formula's result
-            // (calc-value `CalcArray::over_box`; Excel 16.0.20625, sweep280 whole r13 bx4:
-            // `=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},LAMBDA(x,x),0,0),1,2))` is #VALUE!).
+            // An array worked out over a box with no one value is #VALUE! as a dynamic-array
+            // formula's result (calc-value `CalcArray::over_box`; Excel 16.0.20625, sweep280 whole
+            // r13 bx4, r16 bx1: `=N(INDEX(GROUPBY({"a";"a";"b"},{6;1;3},LAMBDA(x,x),0,0),1,2))`,
+            // `=N(INDEX(5,0,0))` and `=EDATE(INDEX(1,0,0),0)` are #VALUE!; INDEX with a row or
+            // column of 0 makes the formula a dynamic array).
             (FormulaForm::Dynamic, CoreRef::Array(array))
                 if array.is_over_box() && value.callable_value().is_none() =>
             {
@@ -2395,6 +2402,22 @@ impl Run<'_, '_> {
             whole[index] = value;
         }
         let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
+        // A reference of more than one cell the call gives over the whole arrays spills as the
+        // array of its values, so it shows as any array answer over the whole does
+        // ([`with_whole_face`]); one cell is one value, and the one value's reference shows
+        // (Excel 16.0.20625, sweep280 whole r15 sw1, sw2, shown-face2, U standing for 3;1;4, COUNT
+        // 1 or 3, over A1:A4 = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0 and
+        // `=OFFSET(A1,COUNT(U),0)` is 20).
+        let whole = match whole.as_reference() {
+            Some(reference)
+                if whole.callable_value().is_none()
+                    && !whole.representation_eq(&seen)
+                    && matches!(reference.areas(), [area] if area.cell_count() > 1) =>
+            {
+                self.reader.values_of(reference)?
+            }
+            _ => whole,
+        };
         Ok(with_whole_face(seen, whole, self.one_values))
     }
 
@@ -6450,6 +6473,39 @@ mod tests {
                 "{formula}"
             );
         }
+    }
+
+    /// A legacy formula's result over a box is the first element of what was worked out over it,
+    /// where a dynamic-array one is #VALUE! (Excel 16.0.20625, cfr2 fx-fn-pxt-1:
+    /// `=@EDATE(INDEX(1,0,0),0)` 1, `=@QUOTIENT(INDEX(7,0,0),2)` 3, `=@ISERROR(N(INDEX(5,0,0)))`
+    /// FALSE, `=@DELTA(INDEX(2,0,0),3)` 0 and `=@TYPE(N(INDEX(5,0,0)))` 64, the `@` dropped in the file form; sweep280 whole r16
+    /// bx1: `=EDATE(INDEX(1,0,0),0)` and `=QUOTIENT(INDEX(7,0,0),2)` #VALUE!).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_legacy_result_over_a_box_is_its_first_element() {
+        let in_form = |formula: &str, form| {
+            evaluated_in_form(&NumericMode::Fast, formula, CalcValue::empty(), form).unwrap()
+        };
+        let value_error = CalcValue::error(WorksheetErrorCode::Value);
+        for (formula, legacy) in [
+            ("=EDATE(INDEX(1,0,0),0)", CalcValue::number(1.0)),
+            ("=QUOTIENT(INDEX(7,0,0),2)", CalcValue::number(3.0)),
+            ("=N(INDEX(5,0,0))", CalcValue::number(5.0)),
+            ("=ISERROR(N(INDEX(5,0,0)))", CalcValue::logical(false)),
+        ] {
+            assert_eq!(in_form(formula, FormulaForm::Legacy), legacy, "{formula}");
+            assert_eq!(in_form(formula, FormulaForm::Dynamic), value_error, "{formula}");
+        }
+        assert_eq!(
+            in_form("=TYPE(N(INDEX(5,0,0)))", FormulaForm::Legacy),
+            CalcValue::number(64.0)
+        );
+        // DELTA reads its second argument first, and the box is lifted over all the same (cfr2
+        // fx-fn-pxt-1: `=@DELTA(INDEX(2,0,0),3)` 0).
+        assert_eq!(
+            in_form("=DELTA(INDEX(2,0,0),3)", FormulaForm::Legacy),
+            CalcValue::number(0.0)
+        );
     }
 
     /// Excel 20625 (dc-mlhgn). Placement at the bottom right is

@@ -473,39 +473,43 @@ fn na(_: &[CalcValue], _: &mut EvalServices<'_>) -> Result<CalcValue, FunctionFa
     Ok(CalcValue::error(WorksheetErrorCode::NA))
 }
 
-/// ERROR.TYPE: the number of an error, and #N/A for any other value. Microsoft's page lists #NULL!
-/// to #GETTING_DATA as 1 to 8 and anything else as #N/A; Excel gives #SPILL! 9, #FIELD! 13, #CALC!
-/// 14 and #BUSY! 0 instead. The number of #BLOCKED! and #CONNECT! is unknown, so the call is
-/// refused as not modelled (see the module documentation).
+/// ERROR.TYPE: the number of an error ([`error_type_number`]), and #N/A for any other value.
 fn error_type(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(ERROR_TYPE, services);
-    let step = scalar(&site, &arguments[0]).and_then(|core| {
-        use WorksheetErrorCode as W;
-        let number = match core {
-            CoreRef::Error(code) => match code {
-                W::Null => 1.0,
-                W::Div0 => 2.0,
-                W::Value => 3.0,
-                W::Ref => 4.0,
-                W::Name => 5.0,
-                W::Num => 6.0,
-                W::NA => 7.0,
-                W::GettingData => 8.0,
-                W::Spill => 9.0,
-                W::Field => 13.0,
-                W::Calc => 14.0,
-                W::Busy => 0.0,
-                W::Connect => 10.0,
-                W::Blocked => 11.0,
-            },
-            _ => return Err(Exit::Error(W::NA)),
-        };
-        Ok(CalcValue::number(number))
+    let step = scalar(&site, &arguments[0]).and_then(|core| match core {
+        CoreRef::Error(code) => Ok(CalcValue::number(f64::from(error_type_number(code)))),
+        _ => Err(Exit::Error(WorksheetErrorCode::NA)),
     });
     Site::finish(step)
+}
+
+/// The number ERROR.TYPE gives an error. Microsoft's page lists #NULL! to #GETTING_DATA as 1 to 8;
+/// Excel gives #SPILL! 9, #FIELD! 13, #CALC! 14 and #BUSY! 0; #CONNECT! 10 and #BLOCKED! 11 are
+/// the numbers Microsoft's documentation continues the sequence with (the module documentation).
+/// It is also the place of an error among errors where XMATCH, SORT, SORTBY and GROUPBY order two
+/// errors (Excel 16.0.20625, sorterr.txt: `=SORT(F1:F10)` gives #NULL!, #DIV/0!, #VALUE!, #REF!,
+/// #NAME?, #NUM!, #N/A, #FIELD!, #CALC!).
+pub(super) fn error_type_number(code: WorksheetErrorCode) -> u8 {
+    use WorksheetErrorCode as W;
+    match code {
+        W::Busy => 0,
+        W::Null => 1,
+        W::Div0 => 2,
+        W::Value => 3,
+        W::Ref => 4,
+        W::Name => 5,
+        W::Num => 6,
+        W::NA => 7,
+        W::GettingData => 8,
+        W::Spill => 9,
+        W::Connect => 10,
+        W::Blocked => 11,
+        W::Field => 13,
+        W::Calc => 14,
+    }
 }
 
 /// The one area of `reference` when it is a single cell.
