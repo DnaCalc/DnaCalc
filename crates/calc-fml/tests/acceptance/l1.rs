@@ -751,11 +751,18 @@ mod arrays {
     /// 3;1;4 and A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` 30, `=INDIRECT("B"&COUNT(U))`
     /// B3's, `=OFFSET(A1,0,0,COUNT(U))` spills 10;20;30, `=SUM(OFFSET(A1,0,0,COUNT(U)))` 10,
     /// `=OFFSET(A1,COUNT(U)-1,0,1,1)` 10, `=ROW(INDIRECT("A"&COUNT(U)))` 3,
-    /// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1).
+    /// `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3 and `=ROWS(..)` of that OFFSET is 1; with
+    /// A1:A6 holding 10..60 and C1:C5 100..500, `=OFFSET(INDIRECT("A"&COUNT(U)),0,2)` is C3's 300
+    /// and `=OFFSET(A1:A1,COUNT(U),0)+0` A4's 40; whole r15 shown-face2 0003, A1:A4 holding
+    /// 10..40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
     fn a_reference_area_worked_out_over_a_one_value_array_shows_the_whole() {
         let mut book = data();
+        book.number("A4", 4.0).number("A5", 5.0);
+        for (row, value) in [(1, 100.0), (2, 200.0), (3, 300.0)] {
+            book.number(&format!("C{row}"), value);
+        }
         let u = r#"TRANSPOSE(INDEX(GROUPBY({"p";"q"},{1;2},LAMBDA(x,{3,1,4}),0,0),1,2))"#;
         let shown = |value: CalcValue| -> Vec<CalcValue> {
             match value.as_array() {
@@ -776,6 +783,9 @@ mod arrays {
             (format!(r#"=ROW(INDIRECT("A"&COUNT({u})))"#), vec![n(3.0)]),
             (format!("=ROW(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0), n(2.0), n(3.0)]),
             (format!("=ROWS(OFFSET(A1,0,0,COUNT({u})))"), vec![n(1.0)]),
+            (format!(r#"=OFFSET(INDIRECT("A"&COUNT({u})),0,2)"#), vec![n(300.0)]),
+            (format!("=OFFSET(A1:A1,COUNT({u}),0)+0"), vec![n(4.0)]),
+            (format!("=OFFSET(A1:A2,COUNT({u}),0)"), vec![n(4.0), n(5.0)]),
             // XLOOKUP's match of one cell is a cell over a lookup and a return array both written
             // in the formula, and an area of one cell over arrays given otherwise (Excel
             // 16.0.20625, sweep280 whole r15 shown-face2 0015, r16 rf1 to rf3, U standing for 3;1;4
