@@ -672,9 +672,6 @@ ported_shared_family! {
     }
     27 amordegrc_fn |s, a, sv| {
         let [cost, purchased, first, salvage, period, rate, basis] = amor_arguments(s, a, sv)?;
-        if amor::amordegrc_life_too_short(rate) || basis < 0.0 || !matches!(basis.trunc() as i64, 0 | 1 | 3 | 4) {
-            return fail(W::Num);
-        }
         amor_out(s, amor::amordegrc_kernel(cost, purchased, first, salvage, period, rate, Some(basis)))
     }
     28 dollarde_fn |s, a, sv| {
