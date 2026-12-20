@@ -191,6 +191,33 @@ def holds_lambda(group):
     return bool(LAMBDA_CALL.search(json.dumps(group.get("v"), ensure_ascii=False)))
 
 
+CALL_NAME = re.compile(r"(?<![A-Za-z0-9_.])([A-Za-z_][A-Za-z0-9_.]*)\s*\(")
+
+
+def budget_keys(group):
+    """What the crash and deadline budgets count a group's calls against. A function's own name, except for
+    sheet cases: every case has the function "_CASE", so six slow cases of any kind refused every suspect case
+    for an hour (2026-12-20: IMLOG10(-2.5) refused because AMORLINC and ROWS(MUNIT(..)) cases ran slow). A case
+    counts against the set of functions its probe formulas call, e.g. "_CASE:MUNIT+ROWS" (call patterns, never
+    whole functions, owner 2026-12-19)."""
+    if not isinstance(group, dict) or group.get("f") != CASE_FUNCTION:
+        return {group["f"]}
+    keys = set()
+    for case in group.get("v") or []:
+        names = set()
+        for probe in (case.get("probes") if isinstance(case, dict) else None) or []:
+            formula = probe.get("formula") if isinstance(probe, dict) else None
+            if isinstance(formula, str):
+                for name in CALL_NAME.findall(formula):
+                    name = name.upper()
+                    for prefix in ("_XLFN.", "_XLWS."):
+                        if name.startswith(prefix):
+                            name = name[len(prefix):]
+                    names.add(name)
+        keys.add(f"{CASE_FUNCTION}:{'+'.join(sorted(names))}" if names else CASE_FUNCTION)
+    return keys or {CASE_FUNCTION}
+
+
 def sheet_case(sheets, probes, names=None):
     """A sheet case (token L): sheets [{"name", "cells": {address: typed cell}, "hidden_rows"?, "hidden_columns"?}],
     probes [{"at": "Sheet!A1", "formula": "=..."}], names {"Name": "=refers"}."""
