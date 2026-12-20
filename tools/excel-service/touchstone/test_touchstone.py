@@ -1958,7 +1958,11 @@ class AdmissionTests(unittest.TestCase):
                     {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "error", "code": "#SPILL!"}}}]},
                     {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "text", "text": "x"}}}]},
                     {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "text", "value": 5}}}]},
-                    {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "boolean", "value": "TRUE"}}}]}):
+                    {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "boolean", "value": "TRUE"}}}]},
+                    {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "number", "value": 1}}}]},
+                    {**case["value"], "sheets": [{"name": "S", "cells": {"A1": {"type": "number", "bits": 1}}}]},
+                    {"sheets": "S", "probes": [{"at": "S!A1", "formula": "=1"}]},
+                    {**case["value"], "probes": ["=1"]}):
             with self.assertRaises(ValueError):
                 self.admission.check({"f": "_CASE", "k": "L", "n": 1, "v": [bad]})
         answer = protocol.answer_to_typed("c", {"probes": [
