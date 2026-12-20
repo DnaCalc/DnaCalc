@@ -1276,8 +1276,8 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 ///   every path #VALUE! (`<r><a xmlns='u'/><b xmlns='w'/><c>3</c></r>` and `//c` too), the same
 ///   declaration twice is one. The prefix `xml` is always declared; a prefix the document does not
 ///   declare is #VALUE!.
-/// - The root element's own `xmlns` qualifies the path, as text: unless the path holds an
-///   apostrophe, each piece of it between slashes that is not empty, does not start with `@`, `*`
+/// - The root element's own `xmlns` qualifies the path, as text, under the prefix `xldefault`
+///   (which a path may also write): unless the path holds an apostrophe, each piece of it between slashes that is not empty, does not start with `@`, `*`
 ///   or `.` and holds no `:` or `(` is given that namespace (`//b`, `r/b`, `//b[1]`, `(//b)[1]`,
 ///   `//b[@x]` find `<b>` under `<r xmlns='u'>`; `//child::b`, `//b[last()]`, `//*[b]`,
 ///   `//b | //*[local-name()='b']` look for `<b>` of no namespace; `/r/ b` and ` //b` qualify a
@@ -1291,8 +1291,14 @@ fn encodeurl(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// - Several nodes give a column.
 fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let value = |exit| Exit::Error(exit);
-    let xml = super::kit::text(site, a, 0)?;
-    let path = super::kit::text(site, a, 1)?;
+    // Half a surrogate pair is no XML character: #VALUE! (Excel 16.0.20625, sweep280 lookup r13
+    // A28: the document `<r><a>`, the high half of U+1F600 by MIDB, `</a></r>`).
+    let text = |index: usize| -> Step<String> {
+        let units = site.argument(index, coerce::text(&a[index]))?;
+        String::from_utf16(&units).map_err(|_| value(WorksheetErrorCode::Value))
+    };
+    let xml = text(0)?;
+    let path = text(1)?;
     // sxd parses CDATA and the pieces of character data around references as Text.
     // Mark their origins until the pieces have been joined into XPath text nodes.
     let mut marker = String::from("\u{e000}\u{e000}");
@@ -1308,24 +1314,33 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let declared = filterxml_namespaces(&tags)?;
     filterxml_name_elements(document, &tags);
     let elements = filterxml_elements(document);
+    // The root's own xmlns is a declaration of the prefix xldefault, beside the document's own: a
+    // document that declares xldefault with another namespace gives the name two, #VALUE!, and the
+    // same one is the same declaration. Of the root's declarations of that name the later stands,
+    // and the path is qualified when it is the xmlns (Excel 16.0.20625, sweep280 lookup r13 K-fx,
+    // L-fx, M-fx, Q-fx, R-fx: under `<r xmlns='u'>` the literal "1/2" in a path reads back as
+    // `1/xldefault:2` and `//xldefault:b` finds b; `xmlns:xldefault='w'` on any element makes
+    // `//b`, `//*` and `//*[name()='b']` #VALUE!, `'u'` inside the root leaves `//b` finding;
+    // `<r xmlns='u' xmlns:xldefault='u'>` leaves "1/2" as it is and `//b` #VALUE!, while
+    // `<r xmlns:xldefault='u' xmlns='u'>` qualifies; `<r xmlns:xldefault='w'>` alone is a prefix as
+    // any other).
+    let root = tags.first();
+    let root_default = root.and_then(|tag| tag.default.as_deref());
+    if let Some(uri) = root_default
+        && declared.iter().any(|(prefix, known)| prefix == FILTERXML_ROOT_PREFIX && known != uri)
+    {
+        return fail(WorksheetErrorCode::Value);
+    }
     let written = filterxml_prefixes(&path);
     for (_, prefix) in &written {
-        if prefix != "xml" && !declared.iter().any(|(declared, _)| declared == prefix) {
+        let own = root_default.is_some() && prefix == FILTERXML_ROOT_PREFIX;
+        if prefix != "xml" && !own && !declared.iter().any(|(declared, _)| declared == prefix) {
             return fail(WorksheetErrorCode::Value);
         }
     }
-    let root_default = tags.first().and_then(|tag| tag.default.as_deref());
-    let qualifier = root_default.filter(|_| !path.contains('\'')).map(|uri| {
-        let mut prefix = String::from("d");
-        while declared.iter().any(|(known, _)| *known == prefix)
-            || written.iter().any(|(_, known)| *known == prefix)
-        {
-            prefix.push('d');
-        }
-        (prefix, uri)
-    });
-    let path = match &qualifier {
-        Some((prefix, _)) => filterxml_qualified(&path, prefix),
+    let qualified = root.is_some_and(|tag| !tag.root_prefix_after) && !path.contains('\'');
+    let path = match root_default.filter(|_| qualified) {
+        Some(_) => filterxml_qualified(&path, FILTERXML_ROOT_PREFIX),
         None => path,
     };
     let cdata = filterxml_normalize_text(&elements, &cdata_marker, &reference_marker);
@@ -1334,14 +1349,20 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .ok()
         .flatten()
         .ok_or(value(WorksheetErrorCode::Value))?;
+    // Excel's declaration text reads a tab, line feed or carriage return in a namespace as a space,
+    // while the document's names keep it: such a prefix names no element (Excel 16.0.20625, sweep280
+    // lookup r13 N-fx, O-fx: under `<r xmlns='u&#9;q'>` or a tab written there, `//a` and
+    // `//xldefault:a` are #VALUE! and `//*[local-name()='a']` finds a; `xmlns:p='u&#9;q'` likewise
+    // for `//p:a`; `xmlns='u q'` and `'u&#32;q'` find).
+    let declared_as = |uri: &str| uri.replace(['\t', '\n', '\r'], " ");
     let mut context = sxd_xpath::Context::new();
     context.set_namespace("xml", FILTERXML_XML_NAMESPACE);
     for (prefix, uri) in declared.iter().filter(|(prefix, _)| !prefix.is_empty()) {
-        context.set_namespace(prefix, uri);
+        context.set_namespace(prefix, &declared_as(uri));
     }
     // An empty namespace names no element: no element's name holds it.
-    if let Some((prefix, uri)) = &qualifier {
-        context.set_namespace(prefix, uri);
+    if let Some(uri) = root_default {
+        context.set_namespace(FILTERXML_ROOT_PREFIX, &declared_as(uri));
     }
     let result = expression
         .evaluate(&context, document.root())
@@ -1395,6 +1416,9 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
         .ok_or_else(|| site.not_modelled(None))
 }
 
+/// The prefix the root element's own `xmlns` has in a path (see [`filterxml`]).
+const FILTERXML_ROOT_PREFIX: &str = "xldefault";
+
 /// The namespace the prefix `xml` names in every document.
 const FILTERXML_XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
@@ -1422,6 +1446,8 @@ struct FilterxmlTag {
     prefixed: bool,
     default: Option<String>,
     prefixes: Vec<(String, String)>,
+    /// Whether an `xmlns:xldefault` stands after the tag's `xmlns` (see [`filterxml`]).
+    root_prefix_after: bool,
 }
 
 /// The start tag `tag` (`<p:r a='1' xmlns='u'>`, `<b/>`), or `None` for another piece of markup,
@@ -1431,7 +1457,7 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
     let body = tag.strip_prefix('<').filter(|body| !body.starts_with(['/', '!', '?']))?;
     let name_end = body.find(FILTERXML_WHITE_SPACE).unwrap_or(body.len());
     let name = body[..name_end].trim_end_matches(['/', '>']);
-    let mut out = FilterxmlTag { prefixed: name.contains(':'), default: None, prefixes: Vec::new() };
+    let mut out = FilterxmlTag { prefixed: name.contains(':'), default: None, prefixes: Vec::new(), root_prefix_after: false };
     let mut written = String::with_capacity(tag.len());
     written.push('<');
     written.push_str(&body[..name_end]);
@@ -1443,10 +1469,10 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
         let close = quoted[1..].find(quote)? + 1;
         let (before, after) = rest.split_at(rest.len() - quoted.len());
         let declared = attribute == "xmlns" || attribute.starts_with("xmlns:");
-        let value = filterxml_attribute_value(&quoted[1..close]);
-        let value = value.trim_matches(FILTERXML_WHITE_SPACE);
+        let read = filterxml_attribute_value(&quoted[1..close]);
+        let value = read.as_deref().unwrap_or_default().trim_matches(FILTERXML_WHITE_SPACE);
         written.push_str(before);
-        if declared {
+        if declared && read.is_some() {
             written.push('\'');
             for c in value.chars() {
                 match c {
@@ -1464,7 +1490,9 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
         rest = &quoted[close + 1..];
         if attribute == "xmlns" {
             out.default = Some(value.to_owned());
+            out.root_prefix_after = false;
         } else if let Some(prefix) = attribute.strip_prefix("xmlns:") {
+            out.root_prefix_after |= prefix == FILTERXML_ROOT_PREFIX && out.default.is_some();
             out.prefixes.push((prefix.to_owned(), value.to_owned()));
         }
     }
@@ -1472,18 +1500,16 @@ fn filterxml_tag(tag: &str) -> Option<(FilterxmlTag, String)> {
     Some((out, written))
 }
 
-/// An attribute's value as XML reads it: references replaced, white space characters as spaces.
-fn filterxml_attribute_value(raw: &str) -> String {
+/// A namespace declaration's value with its references replaced, white space kept as written (the
+/// document's names hold it so: sweep280 lookup r13 O-fx), or `None` when a reference in it is
+/// ill-formed (an entity XML does not define, `&` without `;`, a character reference to no
+/// character), which leaves the document ill-formed.
+fn filterxml_attribute_value(raw: &str) -> Option<String> {
     let mut out = String::with_capacity(raw.len());
     let mut rest = raw;
-    while let Some(at) = rest.find(['&', '\t', '\n', '\r']) {
+    while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
-        if !rest[at..].starts_with('&') {
-            out.push(' ');
-            rest = &rest[at + 1..];
-            continue;
-        }
-        let end = rest[at..].find(';').map_or(rest.len(), |end| at + end);
+        let end = at + rest[at..].find(';')?;
         let name = &rest[at + 1..end];
         let named = match name {
             "amp" => Some('&'),
@@ -1498,15 +1524,20 @@ fn filterxml_attribute_value(raw: &str) -> String {
                 .and_then(Result::ok)
                 .and_then(char::from_u32),
         };
-        out.extend(named);
-        rest = rest.get(end + 1..).unwrap_or_default();
+        out.push(named?);
+        rest = &rest[end + 1..];
     }
     out.push_str(rest);
-    out
+    Some(out)
 }
 
 /// The namespaces the start tags declare, each prefix with its namespace and `xmlns` under the
-/// empty name; a name declared with two namespaces is #VALUE! (see [`filterxml`]).
+/// empty name; a name declared with two namespaces is #VALUE! (see [`filterxml`]). Excel declares
+/// them to the path in a text of its own, each namespace between apostrophes, so a namespace that
+/// holds an apostrophe, `&` or `<` leaves that text ill-formed and every path #VALUE! (Excel
+/// 16.0.20625, sweep280 lookup r13 J-fx, M-fx: `<r xmlns='u&lt;'>`, `xmlns='u&#39;'`,
+/// `xmlns:p='u&amp;'` and `<c xmlns='u&lt;'>` inside the root make `//a` and `//*` #VALUE!, while
+/// `xmlns='u&gt;'`, `'u&quot;'` and `'u&#65;'` find).
 fn filterxml_namespaces(tags: &[FilterxmlTag]) -> Step<Vec<(String, String)>> {
     let mut declared: Vec<(String, String)> = Vec::new();
     let written = tags.iter().flat_map(|tag| {
@@ -1514,6 +1545,9 @@ fn filterxml_namespaces(tags: &[FilterxmlTag]) -> Step<Vec<(String, String)>> {
         default.chain(tag.prefixes.iter().map(|(prefix, uri)| (prefix.as_str(), uri.as_str())))
     });
     for (prefix, uri) in written {
+        if uri.contains(['\'', '&', '<']) {
+            return fail(WorksheetErrorCode::Value);
+        }
         match declared.iter().find(|(known, _)| known == prefix) {
             Some((_, known)) if known != uri => return fail(WorksheetErrorCode::Value),
             Some(_) => {}
@@ -1719,6 +1753,11 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
         return Ok(CalcValue::logical(trimmed.eq_ignore_ascii_case("TRUE")));
     }
     let shown = crate::catalogue::kit::text_value(text);
+    // A value longer than a cell entry's 255 units stays text (Excel 16.0.20625, sweep280 lookup
+    // r13 J-fx: 254 zeros and 5 are 5, 255 zeros and 5 text; 253 zeros and .5 are 0.5).
+    if trimmed.encode_utf16().count() > 255 {
+        return Ok(shown);
+    }
     match coerce::number(&crate::catalogue::kit::text_value(&fifteen_digits(trimmed))) {
         Ok(Numeric::Number(n)) => return site.number(n),
         Ok(Numeric::Decimal(decimal)) => {
