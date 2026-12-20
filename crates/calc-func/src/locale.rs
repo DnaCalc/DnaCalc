@@ -1321,8 +1321,7 @@ pub struct CalcEnvironment {
     pub compatibility_version: u32,
     /// Host locale settings, when supplied for this calculation.
     pub profile: Option<FormatProfile>,
-    /// Clock value for this calculation as a 1900-system serial, whatever the workbook's date
-    /// system: NOW, TODAY and the reading of a date without a year take it so.
+    /// Clock value for this calculation as a serial in the workbook's date system.
     pub now: Option<f64>,
 }
 

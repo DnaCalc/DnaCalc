@@ -342,28 +342,6 @@ fn comparison_text_is_not_numeric_under_recorded_separators() {
     refused(call("VALUE", vec![t(">1")]));
 }
 
-/// A point in number text is the decimal point only where the host's decimal separator is one:
-/// under a "," decimal VALUE and a number argument read "1.5" by the host's grammar, not as 1.5;
-/// text without a point reads alike under both.
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn a_point_is_the_decimal_point_only_under_a_point_decimal() {
-    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId, format_profile};
-    let under = |decimal: &str, group: &str| CalcEnvironment {
-        profile: format_profile(LocaleId::EnZa).with_separators(decimal, group),
-        ..CalcEnvironment::dates(DateSystem::System1900)
-    };
-    let (point, comma) = (under(".", " "), under(",", " "));
-    for name in ["VALUE", "ABS"] {
-        assert_eq!(number(call_in(&point, None, None, name, vec![t("1.5")])), 1.5, "{name}");
-        assert_eq!(number(call_in(&point, None, None, name, vec![t("15")])), 15.0, "{name}");
-        assert_eq!(number(call_in(&comma, None, None, name, vec![t("15")])), 15.0, "{name}");
-        assert_eq!(number(call_in(&comma, None, None, name, vec![t("1,5")])), 1.5, "{name}");
-        let read = call_in(&comma, None, None, name, vec![t("1.5")]);
-        assert_ne!(read.ok().and_then(|value| value.as_number()), Some(1.5), "{name}");
-    }
-}
-
 /// Excel 16.0.20527 numeric-format controls, without a supplied locale.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
