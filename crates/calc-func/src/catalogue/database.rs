@@ -548,9 +548,12 @@ fn database(
             (Some(_), Some(_)) => fail(W::Num),
         };
     }
-    // Excel's overflow number stops the count and every sum with #NUM! when it comes after another
-    // number; first among them it passes, and is the sum or the product when it is the only one.
-    // DMAX and DMIN order it as any number (Excel 16.0.20625, sweep280 db6.txt, 2026-12-17).
+    // Excel's overflow number after another number spoils the count and every sum: the result is
+    // #NUM! unless a later record's error is returned first; first among them it passes, and is
+    // the sum or the product when it is the only one. DMAX and DMIN order it as any number (Excel
+    // 16.0.20625, sweep280 db6.txt, 2026-12-17; lookup r12 A12: over 4, 16, the overflow number and
+    // #DIV/0!, DSUM and DPRODUCT are #DIV/0!).
+    let mut spoiled = false;
     let mut numbers = Vec::new();
     let mut held = 0usize;
     let mut past_range: Option<CalcValue> = None;
@@ -574,9 +577,7 @@ fn database(
                 }
             }
             CoreRef::Number(n) if value.is_excel_overflow() => {
-                if !numbers.is_empty() {
-                    return fail(W::Num);
-                }
+                spoiled |= !numbers.is_empty();
                 past_range = Some(value.clone());
                 numbers.push(n);
             }
@@ -587,6 +588,9 @@ fn database(
             CoreRef::Error(code) if !matches!(kind, Kind::Count | Kind::CountA) => return fail(code),
             _ => {}
         }
+    }
+    if spoiled {
+        return fail(W::Num);
     }
     // A status still raised at the end makes the result #NUM!, unless the count of numbers decided
     // it before any arithmetic: DAVERAGE of none, DSTDEV and DVAR of fewer than two (#DIV/0!),
