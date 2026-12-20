@@ -2,7 +2,7 @@
 //! WebDriver session, upload route and committed RenderPlan; never synthesize painted values.
 use super::*;
 
-const HELP: &str = "cargo xtask app paint-compare calc --out DIR [--bundle DIR] [--workbook FILE] [--reference DIR] [--zooms 75,100,150] [--normal-font FAMILY,POINTS] [--locale TAG] [--browser chromium|firefox] [--decimal-separator TEXT] [--thousands-separator TEXT] [--sheet-height PX] [--excel EXE] [--desktop EXE]";
+const HELP: &str = "cargo xtask app paint-compare classic-preview --out DIR [--bundle DIR] [--workbook FILE] [--reference DIR] [--zooms 75,100,150] [--normal-font FAMILY,POINTS] [--locale TAG] [--browser chromium|firefox] [--decimal-separator TEXT] [--thousands-separator TEXT] [--sheet-height PX] [--excel EXE] [--desktop EXE]";
 
 fn python() -> Command {
     Command::new(std::env::var_os("DNACALC_PAINT_PYTHON").unwrap_or_else(|| "python".into()))
@@ -234,9 +234,9 @@ fn execute(ws: &Workspace, app: &App, raw: &[String]) -> Result<(), String> {
         for kind in ["geometry", "text", "borders", "panes", "everyday"] {
             let path = out.join(format!("paint-{kind}.xlsx"));
             let bytes = if let Some((family, points)) = &normal_font {
-                calc_cases::fixtures::paint_with_normal(kind, family, *points)?
+                fixtures::paint_with_normal(kind, family, *points)?
             } else {
-                calc_cases::fixtures::paint(kind)?
+                fixtures::paint(kind)?
             };
             fs::write(&path, bytes).map_err(|e| e.to_string())?;
             books.push(path);

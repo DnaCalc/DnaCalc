@@ -654,7 +654,7 @@ For details, see the [licenses.md file](Documentation/docs/licenses.md).
 ==============================================================================
 
 ==============================================================================
-DNA Calc interface and spreadsheet web fonts (apps/dna-calc/web/fonts)
+DNA Calc interface and spreadsheet web fonts (apps/dna-calc-preview/web/fonts)
 https://github.com/microsoft/Selawik
 ==============================================================================
 
