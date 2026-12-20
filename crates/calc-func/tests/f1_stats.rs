@@ -7763,8 +7763,11 @@ fn randarray_draws_on_the_scale_of_a_top_past_the_double_range() {
     // OVERFLOW-WHOLE-FRESH 0081 and 0082, E2 = -ROUND((2-2^-52)*2^1023,-308): RANDARRAY(1,1,1,E2,FALSE)
     // is 0x7ff0bbb106bdb0c5, past the range and positive, and RANDARRAY(1,1,E2,1,TRUE) #VALUE!).
     let minus_e1 = || past(0xfff1_ccf3_85eb_c8a0);
-    let got = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), minus_e1()]));
-    let positive = cells(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), e1()]));
+    // A bottom of 1 with a draw of 0 would be exactly 2^1024, which is not stored (refused), so
+    // these draws start above 0.
+    let off_zero = || Fixed(vec![0.25, 0.5, 0.875]);
+    let got = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), minus_e1()]));
+    let positive = cells(call_random(&mut off_zero(), "RANDARRAY", vec![n(1.0), n(3.0), n(1.0), e1()]));
     assert!(got.iter().zip(&positive).all(|(a, b)| a.representation_eq(b)));
     assert!(got[2].is_excel_overflow() && got[2].as_number().unwrap().is_sign_positive());
     error(call_random(&mut draws(), "RANDARRAY", vec![n(1.0), n(1.0), minus_e1(), n(1.0), b(true)]), Value);
