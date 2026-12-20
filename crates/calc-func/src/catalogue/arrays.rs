@@ -111,6 +111,40 @@ fn prepared_one(
         .ok_or_else(|| site.not_modelled(Some(index)))
 }
 
+/// TAKE and DROP of a reference of several areas: the counts are read first, as numbers, and their
+/// first error is the result; then the call is #VALUE!, before any count is checked (Excel
+/// 16.0.20625, sweep280 lookup r12 A13, B-union and C-sel: `=DROP((D1:D2,C1:C2),1/0)` and
+/// `=TAKE((D1:D2,C1:C2),5,1/0)` are #DIV/0!, `=TAKE((D1:D2,E3:E4),#N/A)` #N/A,
+/// `=TAKE((D1:D2,C1:C2),0)` and `=TAKE((D1:D2,E3:E4),"R1")` #VALUE!).
+fn several_areas(site: &Site<'_>, a: &[CalcValue]) -> Step<()> {
+    if !a[0].as_reference().is_some_and(|r| r.areas().len() > 1) {
+        return Ok(());
+    }
+    for (index, value) in a.iter().enumerate().skip(1) {
+        if !value.is_missing() {
+            site.whole_number_argument(index, value)?;
+        }
+    }
+    fail(WorksheetErrorCode::Value)
+}
+
+/// A stacking function's arguments with each reference of several areas (a union or a 3-D
+/// reference) given as its areas, one argument each, in the reference's order (Excel 16.0.20625,
+/// sweep280 lookup r12 A13 and B-union: `=HSTACK((D1:D2,C1:C2),1)` is 1|v2|1 over 2|10|#N/A,
+/// `=VSTACK((D1:D2,B1:C1),9)` 1;2;v1|v2;9, `=HSTACK((D1:D2,(C1:C2,B1)))` 1|v2|v1 over 2|10|#N/A).
+fn areas_apart(a: &[CalcValue]) -> Vec<CalcValue> {
+    let mut out = Vec::with_capacity(a.len());
+    for value in a {
+        match value.as_reference() {
+            Some(reference) if reference.areas().len() > 1 => {
+                out.extend(reference.areas().iter().map(|&area| CalcValue::reference(ReferenceLike::area(area))));
+            }
+            _ => out.push(value.clone()),
+        }
+    }
+    out
+}
+
 /// TOCOL (`column`) or TOROW of a reference of several areas (a 3-D reference): each area flattened
 /// by the call's own ignore and scan arguments, in the reference's order (sheet by sheet), the
 /// results joined into one column or row; `None` for any other first argument. Excel 16.0.20430
@@ -417,7 +451,17 @@ fn sub_area(site: &Site<'_>, a: &[CalcValue], take: bool) -> Step<Option<CalcVal
 }
 
 /// CHOOSEROWS and CHOOSECOLS: the selectors after the first argument, each array flattened in
-/// row-major order, as OxFunc's surface expands them.
+/// row-major order, as OxFunc's surface expands them, and read left to right. A selector given as
+/// one value, or in a one-cell reference, is read as a count is ([`read_numbers`]); among the cells
+/// of an array or a larger range only numbers and errors are selectors, text and logicals #VALUE!
+/// (Excel 16.0.20625, sweep280 lookup r12 B-num and C-sel: `=CHOOSEROWS(D1:D5,E1,E2)` over "R2"
+/// and "400%" is rows 2 and 4, `=CHOOSEROWS(D1:D5,TRUE)` row 1, while `=CHOOSEROWS(D1:D5,E1:E2)`,
+/// `=CHOOSEROWS(D1:D5,{"2"})`, `=CHOOSECOLS({1,2,3},{TRUE,2})` and `{"2",#N/A}` are #VALUE! and
+/// `{#N/A,"x"}` #N/A). A selector of several rows and several columns is not read: once every other
+/// selector is read it is #VALUE! (`=CHOOSEROWS(D1:D5,{1,#N/A;3,4})` and `=CHOOSECOLS({1,2,3},H1:I2)`
+/// are #VALUE!, `=CHOOSECOLS({1,2,3},{1,2;3,1},#N/A)` #N/A). A first argument of several areas is
+/// #REF! once the selectors are read (`=CHOOSEROWS((D1:D2,C1:C2),1/0)` is #DIV/0!,
+/// `=CHOOSECOLS((D1:D2,C1:C2),9)` and `=CHOOSEROWS((D1:D2,E3:E4),{1,2;1,2})` #REF!).
 fn choose(
     site: &Site<'_>,
     a: &[CalcValue],
@@ -425,15 +469,63 @@ fn choose(
     kernel: fn(&[CalcValue]) -> Result<CalcValue, E>,
 ) -> Step<CalcValue> {
     source_error(a)?;
-    let args = prepared(site, a, sv)?;
-    let mut flat = vec![args[0].clone()];
-    for arg in &args[1..] {
+    let union = a[0].as_reference().is_some_and(|r| r.areas().len() > 1);
+    let mut flat = vec![if union { CalcValue::empty() } else { prepared_one(site, a, 0, sv)? }];
+    let mut two_way = false;
+    for index in 1..a.len() {
+        let arg = prepared_one(site, a, index, sv)?;
+        let one = a[index].as_reference().is_some_and(|r| r.areas().len() == 1 && r.areas()[0].cell_count() == 1);
         match arg.as_array() {
-            Some(array) => flat.extend(array.iter_row_major().cloned()),
+            Some(array) if one => flat.push(array.get(0, 0).expect("one cell").clone()),
+            Some(array) if array.shape().rows > 1 && array.shape().cols > 1 => two_way = true,
+            Some(array) => flat.extend(array.iter_row_major().map(|cell| match cell.core_ref() {
+                CoreRef::Text(_) | CoreRef::Logical(_) => CalcValue::error(WorksheetErrorCode::Value),
+                _ => cell.clone(),
+            })),
             None => flat.push(arg.clone()),
         }
     }
-    result(site, kernel(&flat))
+    let selectors: Vec<usize> = (1..flat.len()).collect();
+    read_numbers(site, &mut flat, &selectors, &[])?;
+    if union || (two_way && flat.len() == 1) {
+        for selector in &flat[1..] {
+            scalar_error(selector)?;
+        }
+        return fail(if union { WorksheetErrorCode::Ref } else { WorksheetErrorCode::Value });
+    }
+    let chosen = result(site, kernel(&flat))?;
+    if two_way {
+        return fail(WorksheetErrorCode::Value);
+    }
+    Ok(chosen)
+}
+
+/// The numeric arguments at `whole` (counts, sizes, selectors, an ignore mode) and at `numbers`
+/// (SEQUENCE's start and step): text given as one value is read as the worksheet reads text,
+/// under the call's locale, as every numeric argument is (Excel 16.0.20625, sweep280 lookup r12
+/// A13 and B-num, en-ZA, J4 "100%" and J5 "200%": `=TAKE(D1:D3,J5)` keeps 2 rows, `=DROP(D1:D3,J4)`
+/// drops 1, `=CHOOSEROWS(D1:D3,J5)` is row 2, `=TOCOL(B1:C2,J4)` leaves blanks out,
+/// `=EXPAND(D1:D2,J5,2,0)` pads to 2 columns, `=SEQUENCE(J5,1,"50%","10%")` is 0.5;0.6 and
+/// `=TAKE({1,2,3;4,5,6},"R-1","200%")` 4|5).
+fn read_numbers(site: &Site<'_>, args: &mut [CalcValue], whole: &[usize], numbers: &[usize]) -> Step<()> {
+    for &index in whole.iter().chain(numbers) {
+        let Some(value) = args.get(index) else { continue };
+        if !matches!(value.core_ref(), CoreRef::Text(_)) {
+            continue;
+        }
+        let read = if whole.contains(&index) {
+            site.whole_number_argument(index, value)
+        } else {
+            site.number_argument(index, value)
+        };
+        // Text that is no number is #VALUE! where the kernel reads it, after the arguments before it.
+        args[index] = match read {
+            Ok(n) => CalcValue::number(n),
+            Err(Exit::Error(code)) => CalcValue::error(code),
+            Err(fault) => return Err(fault),
+        };
+    }
+    Ok(())
 }
 
 /// A prepared argument as an array (a single value as one by one).
@@ -502,12 +594,15 @@ fn kind(value: &CalcValue) -> u8 {
 /// their places (Excel 16.0.20625, sweep280 whole r6 ref3 to ref5, 68 orders, and ref6, 32 orders
 /// predicted before they were asked, all as this key gives: references K1 and L1 tie with #NULL!
 /// and K2 sorts between #NULL! and #DIV/0!; `=INDEX(SORTBY({1;2},VSTACK({#DIV/0!},OFFSET(K8,{0},0))),1)`
-/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). `None`
-/// for the errors that have no such code.
-fn error_kind_key(value: &CalcValue) -> Option<u32> {
+/// is 1, with K9 2; K16 ties #VALUE!, K43 #N/A, and K50, K1000 and K1048576 sort after #N/A). An
+/// error the XLL SDK has no code for comes before every reference (sweep280 lookup r12 B-sort:
+/// #CALC!, #SPILL! and #FIELD! sort before references to A1, A2, A8, A16, A43 to A45, A101 and
+/// A1048576, whichever comes first, in both orders). `None` for #BUSY!, #BLOCKED! and #CONNECT!,
+/// whose place is not known.
+fn error_kind_key(value: &CalcValue) -> Option<i64> {
     use WorksheetErrorCode::*;
     match value.core_ref() {
-        CoreRef::Reference(reference) => Some(reference.areas()[0].first().row() - 1),
+        CoreRef::Reference(reference) => Some(i64::from(reference.areas()[0].first().row()) - 1),
         CoreRef::Error(code) => match code {
             Null => Some(0),
             Div0 => Some(7),
@@ -517,7 +612,8 @@ fn error_kind_key(value: &CalcValue) -> Option<u32> {
             Num => Some(36),
             NA => Some(42),
             GettingData => Some(43),
-            Spill | Field | Calc | Busy | Blocked | Connect => None,
+            Spill | Field | Calc => Some(-1),
+            Busy | Blocked | Connect => None,
         },
         _ => None,
     }
@@ -1052,7 +1148,9 @@ fn sequence_task(
     args: &[CalcValue],
     _: &mut EvalServices<'_>,
 ) -> Step<Box<dyn crate::call::KernelTask>> {
-    Ok(Box::new(SequenceTask(result(site, k::SequenceWork::new(args))?)))
+    let mut args = args.to_vec();
+    read_numbers(site, &mut args, &[0, 1], &[2, 3])?;
+    Ok(Box::new(SequenceTask(result(site, k::SequenceWork::new(&args))?)))
 }
 
 // 3-D positions: dc-10y, Excel 16.0.20430, 2026-10-25; catalogue oracle ThreeD sheet.
@@ -1077,16 +1175,22 @@ ported_shared_family! {
     // `=TAKE(B1,B1)(3)` enter, and so do DROP's.
     6 take_fn |s, a, sv| {
         source_error(a)?;
-        match sub_area(s, a, true)? {
+        let mut a = a.to_vec();
+        read_numbers(s, &mut a, &[1, 2], &[])?;
+        several_areas(s, &a)?;
+        match sub_area(s, &a, true)? {
             Some(reference) => Ok(reference),
-            None => run(s, a, sv, k::eval_take_prepared),
+            None => run(s, &a, sv, k::eval_take_prepared),
         }
     }
     7 drop_fn |s, a, sv| {
         source_error(a)?;
-        match sub_area(s, a, false)? {
+        let mut a = a.to_vec();
+        read_numbers(s, &mut a, &[1, 2], &[])?;
+        several_areas(s, &a)?;
+        match sub_area(s, &a, false)? {
             Some(reference) => Ok(reference),
-            None => run(s, a, sv, k::eval_drop_prepared),
+            None => run(s, &a, sv, k::eval_drop_prepared),
         }
     }
     8 chooserows_fn |s, a, sv| {
@@ -1098,25 +1202,29 @@ ported_shared_family! {
     10 vstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
         for source in a { source_given(source)?; }
-        run(s, a, sv, k::eval_vstack_prepared)
+        run(s, &areas_apart(a), sv, k::eval_vstack_prepared)
     }
     11 hstack_fn |s, a, sv| {
         // Fn2: a direct error in any source precedes stacking; reference/array cells remain cells.
         for source in a { source_given(source)?; }
-        run(s, a, sv, k::eval_hstack_prepared)
+        run(s, &areas_apart(a), sv, k::eval_hstack_prepared)
     }
     12 tocol_fn |s, a, sv| {
         source_error(a)?;
-        match by_area(s, a, sv, k::eval_tocol_prepared, true)? {
+        let mut a = a.to_vec();
+        read_numbers(s, &mut a, &[1], &[])?;
+        match by_area(s, &a, sv, k::eval_tocol_prepared, true)? {
             Some(value) => Ok(value),
-            None => run(s, a, sv, k::eval_tocol_prepared),
+            None => run(s, &a, sv, k::eval_tocol_prepared),
         }
     }
     13 torow_fn |s, a, sv| {
         source_error(a)?;
-        match by_area(s, a, sv, k::eval_torow_prepared, false)? {
+        let mut a = a.to_vec();
+        read_numbers(s, &mut a, &[1], &[])?;
+        match by_area(s, &a, sv, k::eval_torow_prepared, false)? {
             Some(value) => Ok(value),
-            None => run(s, a, sv, k::eval_torow_prepared),
+            None => run(s, &a, sv, k::eval_torow_prepared),
         }
     }
     14 wraprows_fn |s, a, sv| {
@@ -1138,6 +1246,7 @@ ported_shared_family! {
             scalar_error(array.get(0, 0).expect("one cell"))?;
         }
         for index in 1..a.len() { args.push(prepared_one(s, a, index, sv)?); }
+        read_numbers(s, &mut args, &[1, 2], &[])?;
         // Preserve the previous value admission of a one-cell reference pad. Computed
         // arrays reach the kernel whole (w090-successor-00071-expand-arg4).
         if a.get(3).is_some_and(|value| value.as_reference().is_some())

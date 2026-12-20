@@ -1,0 +1,10 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"lookup-r12-d-sort":{"names":{},"sheets":[{"cells":{"B1":"=NA()","B2":"=1/0","B3":"=FILTER(2,FALSE)","T5":"=FILTER(1,FALSE)","X1":"={1;2}","X2":"0x3ff0000000000000","Y1":"=FIELDVALUE(Z9,\"a\")"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=SORT(VSTACK(OFFSET(A1,{2;0},0),X1,T5,B1))","function":"SORT","id":"lookup-r12-d-sort 0000","layout":"lookup-r12-d-sort","layout_sha":"ccf5e03c4c3e4a426c60fbc41481ec4d6663f37a3156a89614d0f31632648eb4"},
+{"at":"D!AC1","formula":"=SORTBY({1;2;3;4},VSTACK(B2,OFFSET(A1,{3},0),Y1,B1))","function":"SORTBY","id":"lookup-r12-d-sort 0001","layout":"lookup-r12-d-sort","layout_sha":"3e84408e06c6264fe1387e183a04978ad4d7113f1612a2222d48c9fbe782cc70"},
+{"at":"D!AC1","formula":"=SORT(VSTACK(B1,T5,OFFSET(A1,{50},0)))","function":"SORT","id":"lookup-r12-d-sort 0002","layout":"lookup-r12-d-sort","layout_sha":"9e67cc79975a6ed22b9d85d19dbac10598c144759ab974d4ea2e4b62a1afbcf2"},
+{"at":"D!AC1","formula":"=SORT(VSTACK(B1,T5,OFFSET(A1,{50},0)),,-1)","function":"SORT","id":"lookup-r12-d-sort 0003","layout":"lookup-r12-d-sort","layout_sha":"1bf218b4da232d8deef9a2d6a7630c0c7f35ed9935f5840d6912f7889fddf0da"},
+{"at":"D!AC1","formula":"=SORTBY({1;2;3},VSTACK(OFFSET(A1,{8},0),B2,B3))","function":"SORTBY","id":"lookup-r12-d-sort 0004","layout":"lookup-r12-d-sort","layout_sha":"976143aade39eef53a0e6fcf640ead7da41f6a905780dcc74f0dbf61de7664d0"},
+{"at":"D!AC1","formula":"=SORTBY({1;2;3},VSTACK(OFFSET(A1,{6},0),B2,B3),-1)","function":"SORTBY","id":"lookup-r12-d-sort 0005","layout":"lookup-r12-d-sort","layout_sha":"b052a48d30fef3ea1431155271d04e9e4aea2ab07be722abe5b6079f6f17f0af"},
+{"at":"D!AC1","formula":"=INDEX(SORTBY({1;2},VSTACK(OFFSET(A1,{0},0),B3)),1)","function":"INDEX","id":"lookup-r12-d-sort 0006","layout":"lookup-r12-d-sort","layout_sha":"d4c21bec60f1cbf421b2419e298293f68674cc761b6264c0a5c8640e5051a6ef"},
+{"at":"D!AC1","formula":"=INDEX(SORTBY({1;2},VSTACK(B3,OFFSET(A1,{0},0)),-1),1)","function":"INDEX","id":"lookup-r12-d-sort 0007","layout":"lookup-r12-d-sort","layout_sha":"7a83dd4505cd0eb719c75050b8fbe1dfaf9a4f3dbb1dc42d82f8ad5185e1ae8d"}
+]}

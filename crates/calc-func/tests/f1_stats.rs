@@ -1404,25 +1404,29 @@ fn cube_functions_propagate_first_argument_errors() {
     }
 }
 
-/// Excel reads selected scalar arguments before a missing cube connection.
+/// Excel reads every argument left to right before a missing cube connection; a member or set
+/// expression CUBEMEMBER, CUBESET and CUBEVALUE keep whole keeps a reference, read only later
+/// (Excel 16.0.20625, sweep280 lookup r12 B-cube and C-cube: `=CUBEMEMBER("bad",#DIV/0!)` and
+/// `=CUBESET("bad",#DIV/0!,#REF!,#NUM!)` are #DIV/0!, `=CUBEMEMBER("bad",D4,"c")` over a #DIV/0!
+/// cell #N/A, `=CUBERANKEDMEMBER("bad",D4,1)` #DIV/0!).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn cube_functions_read_early_arguments_in_function_order() {
-    for (name, args, expected) in [
-        ("CUBEMEMBER", vec![t("missing"), e(Div0), e(Ref)], Ref),
-        ("CUBESET", vec![t("missing"), e(Div0), e(Ref), e(Num)], Ref),
-        ("CUBERANKEDMEMBER", vec![t("missing"), e(Div0), e(Ref)], Div0),
-        ("CUBEMEMBERPROPERTY", vec![t("missing"), e(Div0), e(Ref)], Div0),
-        ("CUBEKPIMEMBER", vec![t("missing"), e(Div0), e(Ref)], Div0),
-        ("CUBEMEMBER", vec![e(Div0), t("x"), e(Ref)], Div0),
+    for (name, args, from_cells, given) in [
+        ("CUBEMEMBER", vec![t("missing"), e(Div0), e(Ref)], Ref, Div0),
+        ("CUBESET", vec![t("missing"), e(Div0), e(Ref), e(Num)], Ref, Div0),
+        ("CUBERANKEDMEMBER", vec![t("missing"), e(Div0), e(Ref)], Div0, Div0),
+        ("CUBEMEMBERPROPERTY", vec![t("missing"), e(Div0), e(Ref)], Div0, Div0),
+        ("CUBEKPIMEMBER", vec![t("missing"), e(Div0), e(Ref)], Div0, Div0),
+        ("CUBEMEMBER", vec![e(Div0), t("x"), e(Ref)], Div0, Div0),
     ] {
         let mut sheet = Sheet::new();
         sheet.column(1, 1, args.clone());
         let refs = (1..=args.len() as u32).map(|row| sheet.area(row, 1, row, 1)).collect();
-        error(call_on(&mut sheet, name, refs), expected);
-        error(call(name, args), expected);
+        error(call_on(&mut sheet, name, refs), from_cells);
+        error(call(name, args), given);
     }
-    error(call("CUBEMEMBER", vec![t("missing"), e(Div0)]), NA);
+    error(call("CUBEMEMBER", vec![t("missing"), e(Div0)]), Div0);
 }
 
 /// Excel validates rank and KPI numeric text before an unknown connection.

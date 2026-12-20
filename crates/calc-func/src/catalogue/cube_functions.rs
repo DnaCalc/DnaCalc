@@ -3,7 +3,6 @@
 
 use super::kit::{fail, grid};
 use crate::call::EvalServices;
-use crate::coerce::{self, Numeric, Stop};
 use crate::cube::{CubeFailure, CubeLookup, CubeMember, CubeModel};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, CubeValue, ExcelText, WorksheetErrorCode};
@@ -111,86 +110,69 @@ fn is_single(value: &CalcValue) -> bool {
     }
 }
 
-/// The scalar arguments Excel reads before looking up the connection differ
-/// between cube functions. The member/set expression itself can be deferred.
-fn early_errors(
+/// What Excel reads before it looks up the connection: the connection's own error, then every
+/// later argument left to right, where an error given as one value is the result and the numeric
+/// argument `numeric` (a rank, a KPI property, a sort order) is read as the worksheet reads a
+/// number, so text it cannot read is #VALUE!. A range of several cells is no one value, and a member
+/// or set expression the function does not run once per cell of (CUBEMEMBER's, CUBESET's and the
+/// first of CUBEVALUE's) keeps a reference as a reference: their cells are read later (Excel
+/// 16.0.20625, sweep280 lookup r12 A13 and B-cube, connection "bad", D4 holding #DIV/0!:
+/// `=CUBEMEMBER("bad",D4,"c")` and `=CUBEVALUE("bad",D4)` are #N/A, `=CUBEMEMBER("bad",#DIV/0!)` #DIV/0!;
+/// `=CUBEMEMBER("bad",#DIV/0!,"c")`, `=CUBEVALUE("bad",1,#DIV/0!)`,
+/// `=CUBEKPIMEMBER("bad","k","200%",#DIV/0!)`, `=CUBERANKEDMEMBER("bad","s",J1,#DIV/0!)` over the
+/// overflow number and `=CUBESET("bad","s","c","100%",#DIV/0!)` are #DIV/0!,
+/// `=CUBEMEMBERPROPERTY("bad",#DIV/0!,#NAME?)` #DIV/0!, `=CUBEMEMBER("bad",D4:D5,#NAME?)` over
+/// two errors #NAME?, `=CUBEVALUE("bad",D1:D2)` #N/A and, per cell of D1:D2,
+/// `=CUBERANKEDMEMBER("bad",D1:D2,"bad",#DIV/0!)` #VALUE!).
+fn before_connection(
     site: &Site<'_>,
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,
-    indices: &[usize],
+    numeric: Option<usize>,
 ) -> Step<()> {
     let connection = single(site, arguments, 0, services)?;
     if let CoreRef::Error(code) = connection.core_ref() {
         return fail(code);
     }
-    // Controls cover scalars and one-cell references. Keep the existing path
-    // for larger ranges and arrays until their argument order is measured.
-    for &index in indices {
-        let Some(value) = arguments.get(index) else { continue };
-        if !is_single(value) {
-            return Ok(());
+    let declaration = calc_catalogue::declaration(site.id()).expect("a CUBE function is declared");
+    for index in 1..arguments.len() {
+        if !given(arguments, index) || !is_single(&arguments[index]) {
+            continue;
         }
-    }
-    for &index in indices {
-        if given(arguments, index) {
-            let value = single(site, arguments, index, services)?;
-            if let CoreRef::Error(code) = value.core_ref() {
-                return fail(code);
-            }
+        let per_cell = declaration.parameter(index).is_some_and(|parameter| parameter.kernel_lifts);
+        if !per_cell && arguments[index].as_reference().is_some() {
+            continue;
         }
-    }
-    Ok(())
-}
-
-/// Rank and KPI type are numeric arguments, validated before connection lookup.
-/// Reject only text the shared numeric readers have already proved invalid.
-fn early_numeric_text(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<()> {
-    if a.iter().take(3).any(|value| !is_single(value)) {
-        return Ok(());
-    }
-    let value = single(site, a, 2, sv)?;
-    if let CoreRef::Text(_) = value.core_ref() {
-        let invalid = matches!(coerce::number(&value), Err(Stop::Error(WorksheetErrorCode::Value)))
-            || matches!(site.coerced_text(2, &value), Err(Exit::Error(WorksheetErrorCode::Value)));
-        if invalid {
-            return fail(WorksheetErrorCode::Value);
+        let value = single(site, arguments, index, services)?;
+        if let CoreRef::Error(code) = value.core_ref() {
+            return fail(code);
+        }
+        if Some(index) == numeric && matches!(value.core_ref(), CoreRef::Text(_)) {
+            site.whole_number_argument(index, &value)?;
         }
     }
     Ok(())
 }
 
-/// Excel reads the last scalar error after accepting the numeric argument,
-/// before it looks up the connection. Unreadable text and multi-cell cases
-/// remain on the existing path until their validation order has been measured.
-fn early_final_error(
+/// The numeric argument `index` (a rank or a sort order) as a whole number, truncated: text as the
+/// worksheet reads it, a blank 0, Excel's overflow number the most negative whole number.
+fn whole_argument(
     site: &Site<'_>,
-    a: &[CalcValue],
-    sv: &mut EvalServices<'_>,
-    numeric_index: usize,
-    final_index: usize,
-) -> Step<()> {
-    if !given(a, final_index) || a.iter().any(|value| !is_single(value)) {
-        return Ok(());
+    arguments: &[CalcValue],
+    index: usize,
+    services: &mut EvalServices<'_>,
+) -> Step<f64> {
+    let value = single(site, arguments, index, services)?;
+    match value.core_ref() {
+        CoreRef::Empty | CoreRef::Missing => Ok(0.0),
+        _ if value.callable_value().is_some() => fail(WorksheetErrorCode::Value),
+        CoreRef::Array(_) | CoreRef::Reference(_) => fail(WorksheetErrorCode::Value),
+        _ => Ok(site.whole_number_argument(index, &value)?.trunc()),
     }
-    let number = single(site, a, numeric_index, sv)?;
-    let accepted = match number.core_ref() {
-        CoreRef::Number(n) => n.is_finite() && !number.is_excel_overflow(),
-        CoreRef::Logical(_) | CoreRef::Empty => true,
-        CoreRef::Text(_) => matches!(coerce::number(&number), Ok(Numeric::Decimal(decimal)) if decimal.nearest().is_ok()),
-        _ => false,
-    };
-    if !accepted {
-        return Ok(());
-    }
-    let value = single(site, a, final_index, sv)?;
-    if let CoreRef::Error(code) = value.core_ref() {
-        return fail(code);
-    }
-    Ok(())
 }
 
 fn cubemember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    early_errors(site, a, sv, &[2])?;
+    before_connection(site, a, sv, None)?;
     let model = model(site, a, sv)?;
     let mut tuple: Vec<CubeMember> = Vec::new();
     for cell in cells(site, a, 1, sv)? {
@@ -253,6 +235,7 @@ fn value_argument(
 }
 
 fn cubevalue(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
+    before_connection(site, a, sv, None)?;
     let model = model(site, a, sv)?;
     let mut filters = Vec::new();
     for index in 1..a.len() {
@@ -273,8 +256,7 @@ fn cubevalue(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 }
 
 fn cubeset(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    early_errors(site, a, sv, &[2, 3])?;
-    early_final_error(site, a, sv, 3, 4)?;
+    before_connection(site, a, sv, Some(3))?;
     let model = model(site, a, sv)?;
     let mut tuples = Vec::new();
     for cell in cells(site, a, 1, sv)? {
@@ -291,11 +273,7 @@ fn cubeset(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<
         }
     }
     let order = if given(a, 3) {
-        match single(site, a, 3, sv)?.core_ref() {
-            CoreRef::Number(number) => number.trunc() as i64,
-            CoreRef::Logical(logical) => i64::from(logical),
-            _ => return fail(WorksheetErrorCode::NA),
-        }
+        whole_argument(site, a, 3, sv)?.clamp(i64::MIN as f64, i64::MAX as f64) as i64
     } else {
         0
     };
@@ -338,9 +316,7 @@ fn cuberankedmember(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
-    early_errors(site, a, sv, &[1, 2])?;
-    early_numeric_text(site, a, sv)?;
-    early_final_error(site, a, sv, 2, 3)?;
+    before_connection(site, a, sv, Some(2))?;
     let model = model(site, a, sv)?;
     let set = single(site, a, 1, sv)?;
     let tuples = match (set.cube_value(), set.core_ref()) {
@@ -350,16 +326,8 @@ fn cuberankedmember(
             .or_else(|failure| failed(site, failure))?,
         _ => return fail(WorksheetErrorCode::NA),
     };
-    let rank = match single(site, a, 2, sv)?.core_ref() {
-        CoreRef::Number(number) => number.trunc(),
-        CoreRef::Logical(logical) => f64::from(u8::from(logical)),
-        CoreRef::Text(text) => match text.to_string_lossy().trim().parse::<f64>() {
-            Ok(number) => number.trunc(),
-            Err(_) => return fail(WorksheetErrorCode::Value),
-        },
-        _ => return fail(WorksheetErrorCode::Value),
-    };
-    if rank < 1.0 || rank > tuples.len() as f64 {
+    let rank = whole_argument(site, a, 2, sv)?;
+    if !(rank >= 1.0 && rank <= tuples.len() as f64) {
         return fail(WorksheetErrorCode::NA);
     }
     let tuple = tuples[rank as usize - 1].clone();
@@ -380,15 +348,13 @@ fn cubememberproperty(
     a: &[CalcValue],
     sv: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
-    early_errors(site, a, sv, &[1, 2])?;
+    before_connection(site, a, sv, None)?;
     model(site, a, sv)?;
     fail(WorksheetErrorCode::NA)
 }
 
 fn cubekpimember(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
-    early_errors(site, a, sv, &[1, 2])?;
-    early_numeric_text(site, a, sv)?;
-    early_final_error(site, a, sv, 2, 3)?;
+    before_connection(site, a, sv, Some(2))?;
     model(site, a, sv)?;
     match single(site, a, 2, sv)?.core_ref() {
         CoreRef::Text(_) => fail(WorksheetErrorCode::Value),

@@ -532,7 +532,8 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 
 /// TRANSPOSE turns rows into columns and keeps every element as it is: a blank cell of a range
 /// stays blank, an error stays that error and a function stays a function. What is not an array
-/// is one value: a one-cell reference gives that cell's value (a blank cell 0) and a number,
+/// is one value: a blank one is 0, whether a blank cell or a blank a function gave (lookup r12 A14:
+/// `=TRANSPOSE(IFERROR(Z1,1))&"|"` over a blank Z1 is "0|"), and a number,
 /// text, logical or error comes back as it is, while a function becomes a one-element array, the
 /// array a function given where an array is taken is. Excel 16.0.20625 (lookup r3b/TRANSPOSE,
 /// 2026-12-17): `=TRANSPOSE(A1:A3)&"|"` over 5, a blank and #DIV/0! is {"5|","|",#DIV/0!},
@@ -541,12 +542,15 @@ fn address_fn(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 /// `=INDEX(TRANSPOSE(HSTACK(SUM,MAX)),2,1)({1,5})` 5.
 fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let given = match a[0].core_ref() {
-        CoreRef::Missing => return Ok(CalcValue::number(0.0)),
         _ if a[0].callable_value().is_some() => CalcValue::array(CalcArray::from_scalar(a[0].clone())),
+        CoreRef::Missing => CalcValue::missing(),
         _ => super::kit::as_result(site, a, 0, sv)?,
     };
     let CoreRef::Array(array) = given.core_ref() else {
-        return Ok(given);
+        return Ok(match given.core_ref() {
+            CoreRef::Empty | CoreRef::Missing if given.callable_value().is_none() => CalcValue::number(0.0),
+            _ => given,
+        });
     };
     let shape = array.shape();
     let transposed = (0..shape.cols)

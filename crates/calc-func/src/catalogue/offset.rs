@@ -95,11 +95,20 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
     let Some(reference) = arguments[0].as_reference() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
+    // The shifts and extents are read first, so their errors come before a reference of several
+    // areas is #VALUE!, which comes before an extent of zero or an area off the grid is #REF!
+    // (Excel 16.0.20625, sweep280 lookup r12 A13 and B-union: `=OFFSET((D1:D2,C1:C2),1/0,0)` is
+    // #DIV/0!, `..,0,0,1,#N/A)` #N/A, `..,0,0,0)` and `..,-5,0)` #VALUE!).
+    let rows = whole(site, 1, &arguments[1])?;
+    let cols = whole(site, 2, &arguments[2])?;
+    for index in 3..arguments.len().min(5) {
+        if !arguments[index].is_missing() {
+            site.whole_number_argument(index, &arguments[index])?;
+        }
+    }
     let [base] = reference.areas() else {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     };
-    let rows = whole(site, 1, &arguments[1])?;
-    let cols = whole(site, 2, &arguments[2])?;
     // A zero extent alone cannot determine the displayed result when the caller has not
     // supplied the reference position and spill placement (for example, Excel can show #SPILL!).
     let without_position = |exit| match exit {
@@ -123,8 +132,9 @@ fn shifted(site: &Site<'_>, arguments: &[CalcValue], positions_known: bool, colu
             return Ok(arguments[0].clone());
         }
         // A known column and zero row shift identify the destination within the
-        // same relocated row. Its absolute row remains unknown to the caller.
-        if columns_known && rows == 0 && (1..=2).contains(&cols) && height.abs() == 1 && width.abs() == 1
+        // same relocated row, whatever the shift along it. Its absolute row remains unknown to the
+        // caller, whose reader refuses the destination's value if it cannot supply it.
+        if columns_known && rows == 0 && height.abs() == 1 && width.abs() == 1
             && base.row_count() == 1 && base.column_count() == 1
         {
             let column = i64::from(base.first().column()) + cols;
@@ -202,7 +212,9 @@ fn span(start: i64, size: i64, negative: bool) -> (i64, i64) {
 /// leading and trailing blank rows and columns. Each trim argument is 0 (none), 1 (leading), 2
 /// (trailing) or 3 (both, the default); any other, a fraction included, is #VALUE! (sweep280 lookup
 /// r9 Q1: trim_rows 1.5 and 2.9999999 are #VALUE!). A blank cell is one
-/// with no value (empty text is a value). A range with no value is #REF!. The trim references
+/// with no value (empty text is a value). A range of one column and several rows is not trimmed
+/// by columns, one of one row and several columns not by rows ([`across_vectors`]); a range trimmed
+/// to nothing is #REF!. The trim references
 /// `A1:.B9` (trailing), `A1.:B9` (leading) and `A1.:.B9` (both) call it with both arguments the
 /// same (calc-fml).
 fn trimrange(
@@ -211,10 +223,17 @@ fn trimrange(
 ) -> Result<CalcValue, FunctionFault> {
     let site = Site::new(TRIMRANGE, services);
     let step = (|| {
-        site.scalar_operands(&arguments[1..])?;
-        if let CoreRef::Error(code) = arguments[0].core_ref() {
-            return Err(Exit::Error(code));
+        // A range left out, or a blank value, is #VALUE! before anything else is read (Excel
+        // 16.0.20625, lookup r12 A14 and B-trim: `=TRIMRANGE(,0,0)`, `=TRIMRANGE(,1/0)` and
+        // `=TRIMRANGE(IFERROR(Z1,1),0,0)` over a blank Z1 are #VALUE!).
+        if matches!(arguments[0].core_ref(), CoreRef::Empty | CoreRef::Missing) {
+            return Err(Exit::Error(WorksheetErrorCode::Value));
         }
+        site.scalar_operands(&arguments[1..])?;
+        // An error given as the range is the result; a function value is a value like a number,
+        // read after the modes (Excel 16.0.20625, lookup r12 A14: `=TRIMRANGE(LAMBDA(x,x),1/0)` is
+        // #DIV/0!, `..,99)` #VALUE!, `=TRIMRANGE(LAMBDA(x,x))` #CALC!, the function shown).
+        super::kit::scalar_error(&arguments[0])?;
         // Both arguments are coerced (left to right: an error returns, text is #VALUE!) before
         // either is checked: only 0 to 3 exactly is a mode, 2.9 is #VALUE! (Excel 16.0.20625).
         let read = |index: usize| -> Step<Option<f64>> {
@@ -234,19 +253,10 @@ fn trimrange(
         };
         let (rows, cols) = (mode(rows)?, mode(cols)?);
         // The retained unswept scalar controls keep their number, text or logical value.
-        if matches!(
-            arguments[0].core_ref(),
-            CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_)
-        ) {
+        if arguments[0].callable_value().is_some()
+            || matches!(arguments[0].core_ref(), CoreRef::Number(_) | CoreRef::Text(_) | CoreRef::Logical(_))
+        {
             return Ok(Err(Ok(arguments[0].clone())));
-        }
-        // A blank scalar has no value to keep: whole when nothing is trimmed, else #REF!.
-        if matches!(arguments[0].core_ref(), CoreRef::Empty | CoreRef::Missing) {
-            return Ok(Err(if rows == 0 && cols == 0 {
-                Ok(arguments[0].clone())
-            } else {
-                Err(Exit::Error(WorksheetErrorCode::Ref))
-            }));
         }
         if let CoreRef::Array(array) = arguments[0].core_ref() {
             return Ok(Err(trim_array(array, rows, cols)));
@@ -264,6 +274,7 @@ fn trimrange(
         Ok(Err(trimmed)) => return Site::finish(trimmed),
         Err(exit) => return Site::finish(Err(exit)),
     };
+    let (rows, cols) = across_vectors(area.row_count() as usize, area.column_count() as usize, rows, cols);
     // The rows and columns of the cells that hold a value.
     let mut bounds: Option<(u32, u32, u32, u32)> = None;
     let read = match services.cells() {
@@ -306,9 +317,27 @@ fn trimrange(
     Site::finish(Ok(CalcValue::reference(ReferenceLike::area(trimmed))))
 }
 
+/// The trim modes that apply to a range or array of `height` rows and `width` columns: a column of
+/// several rows is not trimmed by columns, and a row of several columns not by rows; a single
+/// cell and a larger area are trimmed both ways; this holds for a range, not an array
+/// ([`trim_array`]) (Excel 16.0.20625, sweep280 lookup r12 B-trim and
+/// C-trim, 54 shapes and modes: over blank R1:R3 trim_cols 1, 2 or 3 keeps all three rows while
+/// trim_rows 1 is #REF!; over blank R5:T5 the other way round; blank R7 and R9:S10 are #REF! under
+/// any trim and themselves under none; with a value in the middle the vector is trimmed along it).
+fn across_vectors(height: usize, width: usize, rows: u8, cols: u8) -> (u8, u8) {
+    match (height, width) {
+        (h, 1) if h > 1 => (rows, 0),
+        (1, w) if w > 1 => (0, cols),
+        _ => (rows, cols),
+    }
+}
+
 /// TRIMRANGE of an array: its leading and trailing rows and columns with no value left out, as
-/// a range's are (Excel 16.0.20527: `ROWS(TRIMRANGE({1,2},1))` is 1); an array with no value is
-/// #REF!.
+/// a range's are (Excel 16.0.20527: `ROWS(TRIMRANGE({1,2},1))` is 1). Unlike a range's, a row or
+/// column of an array is trimmed across too, and an array with no value left is #CALC!, the empty
+/// array (Excel 16.0.20625, sweep280 lookup r12 D-trim: TRIMRANGE of CHOOSEROWS(R1:R3,{1;2;3}) over
+/// blank cells, of a blank row, cell and area so taken, is #CALC! under every trim, and itself under
+/// none).
 fn trim_array(array: &CalcArray, rows: u8, cols: u8) -> Step<CalcValue> {
     let shape = array.shape();
     let held = |r: usize, c: usize| {
@@ -331,7 +360,7 @@ fn trim_array(array: &CalcArray, rows: u8, cols: u8) -> Step<CalcValue> {
         if rows == 0 && cols == 0 {
             return Ok(CalcValue::array(array.clone()));
         }
-        return Err(Exit::Error(WorksheetErrorCode::Ref));
+        return Err(Exit::Error(WorksheetErrorCode::Calc));
     };
     let span = |mode: u8, low: usize, high: usize, first: usize, last: usize| {
         (
@@ -434,10 +463,13 @@ mod tests {
         }
     }
 
-    /// Excel 16.0.20625 (Touchstone, dc-j9k.719/.720): with no trimming asked (both modes 0) the
-    /// argument comes back whole even when it holds no value (a blank 2x2 range answers its
-    /// blank cells, a blank scalar answers 0); any other mode on a range or scalar with no
-    /// value is #REF!.
+    /// With no trimming asked (both modes 0) an array comes back whole even when it holds no value;
+    /// any other mode leaves nothing of a blank array, #CALC!, and a blank value is #VALUE! under
+    /// every mode (Excel 16.0.20625, sweep280 lookup r12 D-trim: TRIMRANGE of a blank 2x2 array
+    /// CHOOSEROWS(R9:S10,{1;2}) is itself under 0,0 and #CALC! under 0,1, 1,0 and 3,3; B-trim:
+    /// `=TRIMRANGE(IFERROR(Z1,1),0,0)` and `=TRIMRANGE(IFERROR(Z1,1))` over a blank Z1 are #VALUE!).
+    /// A blank range is trimmed as Touchstone's dc-j9k.719/.720 measured it, itself under 0,0 and
+    /// #REF! otherwise (C-trim, kept as lookup-r12-c-trim).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn trimrange_without_trimming_keeps_a_blank_argument() {
@@ -452,18 +484,19 @@ mod tests {
             )
         };
         assert_eq!(call(TRIMRANGE, vec![blank(), n(0.0), n(0.0)]), Ok(blank()));
-        assert_eq!(
-            call(TRIMRANGE, vec![CalcValue::empty(), n(0.0), n(0.0)]),
-            Ok(CalcValue::empty())
-        );
+        for (rows, cols) in [(0.0, 0.0), (0.0, 1.0), (1.0, 0.0), (3.0, 3.0), (0.0, 2.0)] {
+            assert_eq!(
+                call(TRIMRANGE, vec![CalcValue::empty(), n(rows), n(cols)]),
+                Ok(CalcValue::error(WorksheetErrorCode::Value)),
+                "{rows} {cols}"
+            );
+        }
         for (rows, cols) in [(0.0, 1.0), (1.0, 0.0), (3.0, 3.0), (0.0, 2.0)] {
-            for argument in [blank(), CalcValue::empty()] {
-                assert_eq!(
-                    call(TRIMRANGE, vec![argument, n(rows), n(cols)]),
-                    Ok(CalcValue::error(WorksheetErrorCode::Ref)),
-                    "{rows} {cols}"
-                );
-            }
+            assert_eq!(
+                call(TRIMRANGE, vec![blank(), n(rows), n(cols)]),
+                Ok(CalcValue::error(WorksheetErrorCode::Calc)),
+                "{rows} {cols}"
+            );
         }
     }
 
