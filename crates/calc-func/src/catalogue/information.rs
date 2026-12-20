@@ -376,7 +376,10 @@ fn odd(site: &Site<'_>, argument: &CalcValue, services: &mut EvalServices<'_>) -
 /// `=SUMPRODUCT(TYPE(A101:A103))` (dc-b1l, through COM, 2026-10-30); elsewhere a legacy formula
 /// intersects it first (`=TYPE(@A101:A103)`, calc-fml). A picture, a function and a LAMBDA value
 /// are compound data, 128 ([`type_code`]). #BLOCKED! and #CONNECT! are errors like any other, 16
-/// (see the module documentation).
+/// (see the module documentation). An array given on as one value arrives as calc-fml admits it:
+/// its one value, or the whole array once a call handed it on as it is (calc-value
+/// `CalcArray::handed_on_as_one_value`: `=TYPE(INDEX(TRANSPOSE(b),3))` is 64 for b a group cell's
+/// {10,20,30}).
 fn type_of(
     arguments: &[CalcValue],
     services: &mut EvalServices<'_>,

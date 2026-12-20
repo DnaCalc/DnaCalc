@@ -2254,11 +2254,18 @@ impl Run<'_, '_> {
             Some(reference) if shown.callable_value().is_none() => self.reader.values_of(reference)?,
             _ => shown,
         };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
-            _ => CalcArray::from_scalar(shown),
+        // INDEX picking a whole row or column hands on that part of the array as it is: an array
+        // so picked is handed on ([`CalcArray::handed_on_as_one_value`]; sweep280 whole r15 ix2, t
+        // standing for 40;50;60;70: `=TYPE(INDEX(t,3))` and `=TYPE(INDEX(t,0,1))` 64, while
+        // `=TYPE(INDEX(t,5))` is 16, #REF! over either face).
+        let (shown, hands_on) = match shown.core_ref() {
+            CoreRef::Array(array) if shown.callable_value().is_none() => {
+                (array.clone(), index_picks_row_or_column(target, arguments))
+            }
+            _ => (CalcArray::from_scalar(shown), false),
         };
-        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
+        let shown = shown.given_as_one_value_seen_as(seen);
+        Ok(CalcValue::array(if hands_on { shown.handed_on_as_one_value() } else { shown }))
     }
 
     /// IFERROR or IFNA (`target`) over `first`, an array given on as one value, with `fallback`
@@ -3456,12 +3463,15 @@ impl Run<'_, '_> {
             Some(reference) => self.reader.values_of(reference)?,
             None => shown,
         };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if !array.is_one_value() => array.clone(),
+        // An array answer is handed on as it is, a single answer is not ([`handed_on`]; sweep280
+        // whole r15 fz-type, fz2: `=TYPE(LAMBDA(x,x)(t))` 64, `=LET(v,..,TYPE(LAMBDA(w,MAX(w))(v)))` 1).
+        let (shown, hands_on) = match shown.core_ref() {
+            CoreRef::Array(array) if !array.is_one_value() => (array.clone(), true),
             CoreRef::Array(_) => return Ok(shown),
-            _ => CalcArray::from_scalar(shown),
+            _ => (CalcArray::from_scalar(shown), false),
         };
-        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen)))
+        let shown = shown.given_as_one_value_seen_as(seen);
+        Ok(CalcValue::array(if hands_on { shown.handed_on_as_one_value() } else { shown }))
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
@@ -4597,6 +4607,19 @@ fn one_value_admitted(
                 return (value, None);
             }
             let whole = CalcValue::array(array.clone().ordinary());
+            // A place that reads an array whole and intersects a reference in a legacy formula
+            // (TYPE's, TRANSPOSE's) reads an array handed on as one value as the whole it stands for
+            // ([`CalcArray::handed_on_as_one_value`]; sweep280 whole r15 ix2, fz-type, t standing for
+            // 40;50;60;70: `=TYPE(IF(TRUE,t))` and `=TYPE(INDEX(t,3))` 64, while `=TYPE(t)` is 1 and
+            // `=TYPE(XLOOKUP(60,t,t))` 16; r14 nm1: `=COLUMNS(TRANSPOSE(IF(TRUE,t)))` is t's length).
+            if array.is_one_value_handed_on()
+                && target
+                    .0
+                    .legacy_place(index)
+                    .is_some_and(|place| place.aggregates() && place.intersects_reference(false))
+            {
+                return (whole, None);
+            }
             // A function that runs once per reference does so from its first such position
             // (`=T(t)` spills, `=AGGREGATE(14,6,t,1)` sees 1: sweep280 stats r9 grp2).
             let traits = target.0.traits();
@@ -4740,6 +4763,9 @@ fn given_on_as_one_value(value: &CalcValue) -> bool {
 /// `=IF(TRUE,N(B))` 9, `=COUNTA(IF(TRUE,N(B))+0)` 1, `=N(IF(TRUE,N(B)))` #VALUE!,
 /// `=SUM(LET(r,N(B),r))` 9 and `=TYPE(LET(r,N(B),r))` 1, while `=ROWS(IF(TRUE,B+0))` and
 /// `=LET(v,B+0,ROWS(v))` are 1).
+///
+/// Any other array given on as one value is handed on as it is, marked so
+/// ([`CalcArray::handed_on_as_one_value`]; `=TYPE(IF(TRUE,t))` and `=LET(t,..,TYPE(t))` are 64).
 fn handed_on(value: CalcValue) -> CalcValue {
     match value.as_array() {
         Some(array) if array.is_one_value_worked_out() && value.callable_value().is_none() => {
@@ -4749,6 +4775,9 @@ fn handed_on(value: CalcValue) -> CalcValue {
             CalcValue::array(array.clone().boxed())
         }
         Some(array) if array.is_value_boxed() && value.callable_value().is_none() => first_element(array),
+        Some(array) if array.is_one_value() && value.callable_value().is_none() => {
+            CalcValue::array(array.clone().handed_on_as_one_value())
+        }
         _ => value,
     }
 }
