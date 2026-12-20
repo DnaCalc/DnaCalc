@@ -77,7 +77,7 @@ host level (skin 0). The Formula Explorer is also a tool inside DNA Calc.
    The message starts with the bead ID and names the legacy repository, commit and paths it
    ported from. Several commits per package is normal.
 
-   `--base <rev>` selects the change baseline used by keepers. Run logs include ordered output
+   `--base <rev>` selects the change baseline. Run logs include ordered output
    and command timings.
 
    Launchers export `DNACALC_AGENT_LOG` as `<host>:<path>`. Commit with
@@ -198,11 +198,11 @@ and what is left.
 
 ## Red master
 
-- Keepers run about every ten minutes in their own clones and target directories, in tmux on Linux and a background process on Windows.
-- They run dependent checks since last green, full checks every 20 commits or two hours, and a nightly Windows sweep; findings are keeper-owned `master-red` P0 beads.
-- The Windows keeper runs `cargo xtask health` weekly during its nightly sweep. When any formatting, line-length (>160 chars) or clone-lint count has grown since the previous report, it files or updates one keeper-owned P2 bead 'Code health drift' with the table (never a P0, never master-red). It is never a per-commit check.
-- Keep pushing after the light check; an exact test named for this platform in an open keeper-owned bead is printed as failed, known red. Full checks and keepers never excuse it.
-- Fix forward within about an hour, with the causing lane or a repair lane citing the bead. The keeper closes the bead when green.
+- There is no keeper loop (owner, 2026-12-20; it pushed a commit and filed a bead every ten minutes). `tools/xtask/nightly-check.sh` runs `cargo xtask check --all` on master once a night at 22:00 on dna-koderbot, in its own clone (`~/keeper/DnaCalc`). It writes one line to `~/keeper/nightly.tsv` (date, commit, green or red, passed, failed, minutes) and the output to `~/keeper/nightly/<date>.log`. It commits nothing and files nothing.
+- The morning loose-ends run reads that line (`tools/housekeeping/housekeeping.py`). When it is red, that run files one `master-red` P0 bead naming the failing tests and the last green commit (`--owner keeper-linux -l keeper,master-red`, which is what the known-red rule below reads), or updates the open one; when it is green again, it closes the bead.
+- Windows and the browsers have no scheduled check: run `cargo xtask sweep` on Windows at a milestone, between 01:00 and 07:00. `cargo xtask health` is run by hand with it; a count that grew goes into one P2 bead 'Code health drift', never a P0.
+- Keep pushing after the light check; an exact test named for this platform in an open `master-red` bead is printed as failed, known red. Full checks never excuse it.
+- Fix forward the same day, with the causing lane or a repair lane citing the bead.
 - Revert only for a major blunder: a platform cannot compile and has no fix within 30 minutes; secrets, unlicensed source or bulk corpus committed; corrupted evidence; or four hours red with no repair under way.
 
 ## Platforms

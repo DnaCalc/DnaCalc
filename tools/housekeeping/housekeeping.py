@@ -94,7 +94,7 @@ for q in ('queue', 'hqueue'):
     if work and q + '.sh' not in alive:
         out['lanes'].append([q, (time.time() - mtime(f)) / 86400, [work[0] + ' waits in it and it is ' + ('stopped on purpose' if mtime(f[:-3] + 'stop') else 'not running')]])
 s = os.statvfs('/'); out['free_gb'] = s.f_bavail * s.f_frsize / 1e9
-out['keeper'] = mtime(H + '/keeper/keeper.log')
+out['nightly'] = (open(H + '/keeper/nightly.tsv').read().rstrip().splitlines() or [''])[-1].split('\t') if mtime(H + '/keeper/nightly.tsv') else None
 if SWEEP:
     S = H + '/codex-runs/sweep'; F = {}; C = {}
     week = time.strftime('%Y-%m-%d', time.gmtime(time.time() - 3 * 86400)); newest = ''
@@ -177,10 +177,13 @@ def check_stopped(hosts, open_beads):
             yield age(s['newest']), f'the fuzzer last ran {day(age(s["newest"]))} ago' + (f' ({" and ".join(s["stopped"])})' if s['stopped'] else '')
         if h['free_gb'] < 12:
             yield 50, f'{name} has {h["free_gb"]:.0f} GB free'
-    # 20 Dec: AGENTS.md says keepers check all of master every ten minutes; the last one stopped on 24 November
-    kept = max([h.get('keeper') or 0 for h in hosts.values() if h] or [0])
-    if any(hosts.values()) and time.time() - kept > 2 * 86400:
-        yield 70, 'no keeper has checked all of master ' + (f'for {day((time.time() - kept) / 86400)}' if kept else 'that I can find') + ' (~/keeper/keeper.log)'
+    # 20 Dec: AGENTS.md said keepers checked all of master every ten minutes; the last one had stopped on 24 November.
+    # Now tools/xtask/nightly-check.sh runs once a night on dna-koderbot and writes one line.
+    last = max((h['nightly'] for h in hosts.values() if h and h.get('nightly') and h['nightly'][0][:2] == '20'), default=None)
+    if any(hosts.values()) and (not last or age(last[0]) > 2):
+        yield 70, 'no full check of master ' + (f'since {last[0]}' if last else 'has run yet') + ' (dna-koderbot:~/keeper/nightly.tsv)'
+    elif last and last[2] != 'green':
+        yield 80, f'full check of master on {last[0]} at {last[1]}: {last[2]}, {last[4]} failed ({last[6]}); log in dna-koderbot:~/keeper/nightly/; one master-red bead, see AGENTS.md'
     for pid_file in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'loop.pid')):  # 10 Dec 2026: an app restart killed one
         lane = os.path.dirname(pid_file)
         with open(pid_file) as f:
