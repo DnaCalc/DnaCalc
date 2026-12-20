@@ -281,6 +281,9 @@ const CRITERION_CHECKS: &[&str] = &[
 // R1, the operators and lazy functions C1 and P2; kept as lookup-r11-t1 .. -t6, -r1, -c1, -c2).
 // An f that is an error gives 10 more: PHONETIC($A$1), #N/A, gives 11, so it passes it over
 // (lookup-r11-t5 0016).
+// F.DIST, F.DIST.RT and FDIST are not measured here yet: they stand with the other distributions
+// measured here (EXPON.DIST, LOGNORM.DIST, NORM.DIST, T.DIST and its tails, WEIBULL.DIST), which
+// all pass it over (asked in fn-5uo-2).
 const FORMULA_PASSES: &[&str] = &[
     "%", "&", "*", "+", "-", "<", "<=", "<>", "=", ">", ">=", "ADDRESS", "ASC", "AVEDEV", "BESSELI",
     "BESSELJ", "BESSELK", "BESSELY", "BITAND", "BITLSHIFT", "BITOR", "BITRSHIFT", "BITXOR", "CELL",
@@ -288,8 +291,8 @@ const FORMULA_PASSES: &[&str] = &[
     "CONFIDENCE.T", "DATEDIF", "DAVERAGE", "DAYS", "DBCS", "DCOUNT", "DCOUNTA", "DDB", "DEGREES",
     "DELTA", "DEVSQ", "DGET", "DISC", "DMAX", "DMIN", "DOLLAR", "DOLLARDE", "DOLLARFR", "DPRODUCT",
     "DSTDEV", "DSTDEVP", "DVAR", "DVARP", "EDATE", "EFFECT", "ENCODEURL", "EOMONTH", "ERF.PRECISE",
-    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.TEST", "FILTER",
-    "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
+    "ERFC", "ERFC.PRECISE", "ERROR.TYPE", "EXPON.DIST", "EXPONDIST", "F.DIST", "F.DIST.RT",
+    "F.TEST", "FDIST", "FILTER", "FILTERXML", "FIND", "FINDB", "FISHER", "FISHERINV", "FIXED", "FORMULATEXT", "FREQUENCY",
     "FTEST", "FV", "GAUSS", "GEOMEAN", "GESTEP", "GROWTH", "HARMEAN", "HLOOKUP", "HSTACK",
     "HYPERLINK", "IF", "IFERROR", "IFNA", "IFS", "IMPRODUCT", "IMSUM", "INDEX", "INDIRECT", "INFO",
     "INTRATE", "IPMT", "ISEVEN", "ISFORMULA", "ISODD", "ISOWEEKNUM", "ISPMT", "KURT", "LENB",
