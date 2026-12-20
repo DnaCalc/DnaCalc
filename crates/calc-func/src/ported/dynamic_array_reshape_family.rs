@@ -155,11 +155,27 @@ fn build_array(
     build_calc_array(rows, cols, cells).map(CalcValue::array)
 }
 
+/// An array these functions make has at most [`GRID_ROWS`] rows and as many columns; a larger one
+/// is #NUM!, while a wider one than the sheet is still an array (Excel 16.0.20625, cfr2
+/// fx-fn-82e-3 and rel-B06-10, A1:B600000 blank: `=ROWS(TOCOL(A1:B600000))`,
+/// `=COLUMNS(TOROW(A1:B600000))`, `=ROWS(VSTACK(A1:A600000,A1:A600000))`,
+/// `=ROWS(VSTACK(SEQUENCE(524289),SEQUENCE(524288)))` and `=ROWS(EXPAND({1},1048577,1))` are
+/// #NUM!, `=COLUMNS(WRAPCOLS(SEQUENCE(32770),2))` 16385).
+fn made_extent(rows: usize, cols: usize) -> Result<(), DynamicArrayReshapeEvalError> {
+    if rows > GRID_ROWS || cols > GRID_ROWS {
+        return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
+            WorksheetErrorCode::Num,
+        )));
+    }
+    Ok(())
+}
+
 fn build_calc_array(
     rows: usize,
     cols: usize,
     cells: Vec<CalcValue>,
 ) -> Result<CalcArray, DynamicArrayReshapeEvalError> {
+    made_extent(rows, cols)?;
     CalcArray::new(ArrayShape { rows, cols }, cells)
         .ok_or(DynamicArrayReshapeEvalError::EmptyArrayResult)
 }
@@ -346,11 +362,7 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
     if target_rows < array.shape().rows || target_cols < array.shape().cols {
         return Err(DynamicArrayReshapeEvalError::DimensionTooSmall);
     }
-    if target_rows > GRID_ROWS || target_cols > GRID_ROWS {
-        return Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
-            WorksheetErrorCode::Num,
-        )));
-    }
+    made_extent(target_rows, target_cols)?;
 
     let pad_cell = if let Some(arg) = args.get(3) {
         if matches!(arg.core_ref(), CoreRef::Array(_)) {
@@ -599,7 +611,8 @@ pub fn filter_kept(
     Ok((!rows.is_empty() && !cols.is_empty()).then_some((rows, cols)))
 }
 
-pub fn filtered_array(
+/// An array these functions make of `cells`, row by row ([`made_extent`]).
+pub fn made_array(
     rows: usize,
     cols: usize,
     cells: Vec<CalcValue>,
@@ -782,5 +795,25 @@ mod sequence_tests {
             .map(|cell| cell.as_number().expect("a number"))
             .collect();
         assert_eq!(cells, [start, 1.0 + 2f64.powi(-51)]);
+    }
+}
+
+#[cfg(test)]
+mod extent_tests {
+    use super::*;
+
+    /// Excel 16.0.20625 (cfr2 fx-fn-82e-3, rel-B06-10): a made array of 1,048,577 rows or columns
+    /// is #NUM! (`=ROWS(VSTACK(SEQUENCE(524289),SEQUENCE(524288)))`, `=COLUMNS(TOROW(A1:B600000))`),
+    /// one of 16,385 columns is an array (`=COLUMNS(WRAPCOLS(SEQUENCE(32770),2))` 16385).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_made_array_has_at_most_a_sheets_rows_each_way() {
+        let num = Err(DynamicArrayReshapeEvalError::Preparation(CoercionError::WorksheetError(
+            WorksheetErrorCode::Num,
+        )));
+        assert_eq!(made_extent(GRID_ROWS + 1, 1), num);
+        assert_eq!(made_extent(1, GRID_ROWS + 1), num);
+        assert_eq!(made_extent(GRID_ROWS, 1), Ok(()));
+        assert_eq!(made_extent(2, GRID_COLS + 1), Ok(()));
     }
 }
