@@ -177,6 +177,18 @@ impl ArrayShape {
 /// its call over the one value makes, which a function reading the result sees
 /// ([`CalcArray::given_as_one_value_seen_as`]).
 ///
+/// Such an array handed on as it is, by a call that gives an argument back (IF, CHOOSE, a LET
+/// name, LET's result) or by an array answer of a LAMBDA's call or of INDEX picking a whole row or
+/// column, is marked so ([`CalcArray::handed_on_as_one_value`]): TYPE and TRANSPOSE, the places that
+/// read an array whole and intersect a reference in a legacy formula, read it whole, where they read
+/// the one value of the array as TRANSPOSE gave it (Excel 16.0.20625, sweep280 whole r15 ix2 and
+/// fz-type, t = TRANSPOSE(b) for the box b of {40,50,60,70} or {11,22,33}: `=TYPE(t)` 1 but
+/// `=TYPE(IF(TRUE,t))`, `=TYPE(CHOOSE(1,t))`, `=LET(t,..,TYPE(t))`, `=TYPE(LET(s,..,s))`,
+/// `=TYPE(LAMBDA(x,x)(t))`, `=TYPE(INDEX(t,1))`, `=TYPE(INDEX(t,3))` and `=TYPE(INDEX(t,0,1))`
+/// 64, while a single answer is no array handed on: `=TYPE(INDEX(t,5))` 16 (#REF! both ways),
+/// `=LET(v,..,TYPE(LAMBDA(w,MAX(w))(v)))` 1, and `=TYPE(XLOOKUP(60,t,t))`, `=TYPE(DROP(t,1))`,
+/// `=TYPE(CHOOSEROWS(t,3))`, `=TYPE(INDEX(t,3,1))` 16 and `=TYPE(SWITCH(1,1,t))` 1 read the one value).
+///
 /// IFERROR and IFNA over such an array work out both too, and what they give is read differently
 /// ([`CalcArray::worked_out_as_one_value`]): a function that aggregates its values (SUM, COUNT,
 /// MEDIAN, CONCAT, MATCH) reads the whole, one that takes an array at the root (ROWS, VSTACK,
@@ -221,6 +233,7 @@ enum ArrayExposure {
     Computed,
     SpillWhenIndexed,
     OneValue,
+    OneValueHandedOn,
     OneValueWorkedOut,
 }
 
@@ -230,6 +243,7 @@ impl PartialEq for CalcArray {
         // PIVOTBY holds it in a cell.
         let exposure = |array: &Self| match array.exposure {
             ArrayExposure::Computed => ArrayExposure::Ordinary,
+            ArrayExposure::OneValueHandedOn => ArrayExposure::OneValue,
             exposure => exposure,
         };
         self.shape == other.shape
@@ -353,14 +367,31 @@ impl CalcArray {
 
     /// Whether this array is given on as one value (see the type's documentation).
     pub const fn is_one_value(&self) -> bool {
-        matches!(self.exposure, ArrayExposure::OneValue | ArrayExposure::OneValueWorkedOut)
+        matches!(
+            self.exposure,
+            ArrayExposure::OneValue | ArrayExposure::OneValueHandedOn | ArrayExposure::OneValueWorkedOut
+        )
+    }
+
+    /// This array given on as one value, marked as handed on as it is (see the type's
+    /// documentation); any other array as it is.
+    pub fn handed_on_as_one_value(mut self) -> Self {
+        if self.exposure == ArrayExposure::OneValue {
+            self.exposure = ArrayExposure::OneValueHandedOn;
+        }
+        self
+    }
+
+    /// Whether [`CalcArray::handed_on_as_one_value`] marks this array.
+    pub const fn is_one_value_handed_on(&self) -> bool {
+        matches!(self.exposure, ArrayExposure::OneValueHandedOn)
     }
 
     /// This array given on as one value, marked as what IFERROR or IFNA worked out element by
     /// element over a one-value array: a function that aggregates values reads it whole (see the
     /// type's documentation).
     pub fn worked_out_as_one_value(mut self) -> Self {
-        if self.exposure == ArrayExposure::OneValue {
+        if matches!(self.exposure, ArrayExposure::OneValue | ArrayExposure::OneValueHandedOn) {
             self.exposure = ArrayExposure::OneValueWorkedOut;
         }
         self

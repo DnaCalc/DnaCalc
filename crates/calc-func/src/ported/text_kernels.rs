@@ -386,6 +386,14 @@ pub(crate) fn trim_ascii_spaces(text: &ExcelText) -> ExcelText {
     ExcelText::from_utf16_code_units(out)
 }
 
+/// The longest text REPT repeats, in UTF-16 units: a longer one is #VALUE! whatever the count,
+/// 0 included (Excel 16.0.20625, 2026-12-20, sweep280 text/round17 rp1, lt1 and the fresh fl1: of
+/// 255 a's once 255; of 254 a's and "c" twice 510; of 127 emoji and "a" once 128; of 256, 1,000,
+/// 16,384 or 32,767 units, held in a cell or built by REGEXREPLACE or MID, #VALUE! for counts 0,
+/// 0.5, 0.9, 1, 1.5, 2 and an omitted count; of 128 emoji once #VALUE!). The count's own error
+/// comes first (of 256 units and 1/0 #DIV/0!).
+pub(crate) const REPT_TEXT_MAX_UTF16_CODE_UNITS: usize = 255;
+
 pub(crate) fn rept(text: &ExcelText, count: f64) -> Result<ExcelText, WorksheetErrorCode> {
     // Excel checks the sign before truncating and admits a signed 32-bit count.
     if !count.is_finite() || !(0.0..2_147_483_648.0).contains(&count) {
@@ -393,6 +401,9 @@ pub(crate) fn rept(text: &ExcelText, count: f64) -> Result<ExcelText, WorksheetE
     }
     let count = count.trunc();
     let units = text.utf16_code_units();
+    if units.len() > REPT_TEXT_MAX_UTF16_CODE_UNITS {
+        return Err(WorksheetErrorCode::Value);
+    }
     // An empty result does not reach the worksheet text-length limit, regardless
     // of the admitted count. Avoid iterating even for very large counts.
     if units.is_empty() {
